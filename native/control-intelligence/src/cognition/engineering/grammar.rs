@@ -150,12 +150,13 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
     let steps = request["grant"]["steps"].as_u64().unwrap_or(4096);
     let memory = request["grant"]["memoryBytes"].as_u64().unwrap_or(64 << 20);
     if steps == 0 { return Err("E_RESOURCE: positive acquisition scheduling grant required".into()); }
-    let mut used = 0u64; let mut reason = "work-grant";
+    let mut used = 0u64; let mut reason = "work-grant"; let mut minimum_memory=None;
     loop {
         if state.source_index == state.corpus.len() { break; }
         if cancel.load(Ordering::Acquire) { reason = "cancelled"; break; }
         if used >= steps { break; }
-        if resident_bytes(&encode(&state)?)?.saturating_mul(2) > memory { reason = "memory-grant"; break; }
+        let resident=resident_bytes(&encode(&state)?)?.saturating_mul(2);
+        if resident > memory { reason = "memory-grant"; minimum_memory=Some(resident); break; }
         let row = &state.corpus[state.source_index];
         let source_root = nonempty(row, "sourceRoot")?;
         let lineage=source_roots(row)?;
@@ -201,7 +202,7 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         } else {
             let production = Production { id: signature.clone(), result_type: node.result_type.clone(), template, requires, source_roots: lineage.clone() };
             let projected = resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&production)?)?.saturating_mul(2));
-            if projected > memory { reason = "memory-grant"; break; }
+            if projected > memory { reason = "memory-grant"; minimum_memory=Some(projected); break; }
             state.signatures.insert(signature, state.grammar.productions.len()); state.grammar.productions.push(production);
         }
         if state.retain_whole_programs&&node.path=="/body"{
@@ -210,7 +211,7 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             if !state.signatures.contains_key(&whole_id){
                 let whole=Production{id:whole_id.clone(),result_type:node.result_type.clone(),template:source.clone(),requires:BTreeMap::new(),source_roots:lineage.clone()};
                 let projected=resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&whole)?)?.saturating_mul(2));
-                if projected>memory{reason="memory-grant";break;}
+                if projected>memory{reason="memory-grant";minimum_memory=Some(projected);break;}
                 state.signatures.insert(whole_id,state.grammar.productions.len());state.grammar.productions.push(whole);
             }else if let Some(index)=state.signatures.get(&whole_id){
                 let roots=&mut state.grammar.productions[*index].source_roots;
@@ -223,6 +224,8 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
     if complete { state.grammar.validate()?; }
     let checkpoint=encode(&state)?;
     Ok(json!({"state":if complete{"acquired"}else{"suspended"},"reason":if complete{Value::Null}else{json!(reason)},
+        "blocker":if complete{Value::Null}else if let Some(bytes)=minimum_memory{json!({"kind":"memory","minimumMemoryBytes":bytes})}
+            else{json!({"kind":if reason=="cancelled"{"interrupted"}else{"renewable-work-grant"}})},
         "grammar":state.grammar,"checkpoint":{"state":checkpoint,"digest":digest("control.engineering.acquisition-checkpoint",&checkpoint)?},"receipt":{"nodesThisGrant":used,"totalNodes":state.total_nodes,
         "originalSourcesRead":state.source_index},"generalizationStatus":"productions inferred from original program syntax; behavioral qualification required",
         "canonicalWrite":false,"independentQualification":false}))

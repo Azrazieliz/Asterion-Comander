@@ -133,7 +133,7 @@ fn consistent(rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> Result<(
         }else{inputs.insert(pin,(row.output.clone(),interval,strict));}
     } Ok(())
 }
-fn tolerances(q:&Value,rows:&[Observation])->Result<BTreeMap<String,f64>,String>{
+pub(crate) fn tolerances(q:&Value,rows:&[Observation])->Result<BTreeMap<String,f64>,String>{
     let values:BTreeMap<String,f64>=serde_json::from_value(q.get("absoluteTolerances").cloned().unwrap_or(json!({}))).map_err(|e|format!("E_TYPE: observation tolerances: {e}"))?;
     for(id,tolerance)in &values{
         if !tolerance.is_finite()||*tolerance<0.0||rows.iter().find(|r|&r.id==id).is_none_or(|r|r.output.as_f64().is_none()){
@@ -173,8 +173,13 @@ fn advance(p: &mut Product) {
 }
 fn fitted(t: &Term, rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> bool {
     t.outcomes.len()==rows.len() && t.outcomes.iter().zip(rows).all(|(o,r)|o["state"]=="observed-execution"&&
-        (o.get("value")==Some(&r.output)||tolerances.get(&r.id).is_some_and(|t|exact_number(&o["value"]).zip(exact_number(&r.output))
-            .zip(decimal_ratio(&t.to_string())).is_some_and(|((a,b),t)|if a>=b{a-b<=t}else{b-a<=t}))))
+        o.get("value").is_some_and(|value|observed_matches(value,&r.output,tolerances.get(&r.id).copied())))
+}
+/// Both construction strategies retain the same exact observation criterion.
+/// Explicit numeric uncertainty does not convert integer inputs to binary64.
+pub(crate) fn observed_matches(actual:&Value,expected:&Value,tolerance:Option<f64>)->bool {
+    actual==expected||tolerance.filter(|t|t.is_finite()&&*t>=0.0).is_some_and(|t|exact_number(actual).zip(exact_number(expected))
+        .zip(decimal_ratio(&t.to_string())).is_some_and(|((a,b),t)|if a>=b{a-b<=t}else{b-a<=t}))
 }
 fn as_program(s: &State, t: &Term) -> Value { engineering::program(t.body.clone(),&s.grammar.functions) }
 fn candidate(s: &State, t: &Term) -> Result<Value,String> {

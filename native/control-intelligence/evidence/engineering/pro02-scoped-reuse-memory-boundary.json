@@ -1,0 +1,1182 @@
+{
+  "schema": "asterion.control.pro02-scoped-source-reuse/1",
+  "completed": false,
+  "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+  "qualifierSha256": "d1fa3a1871dc5626f7e4660c82089910ef55b38bb8bc3f2a921b6b20a75420c6",
+  "sourceRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "claim": "source-derived reconstruction and reuse of an existing original procedure",
+  "algorithmicNoveltyClaimed": false,
+  "originalProcedurePresentInAcquiredSource": true,
+  "independentLabelsSuppliedToSearch": false,
+  "generalEngineeringQualified": false,
+  "activationAuthorized": false,
+  "androidExecuted": false,
+  "elapsedSeconds": 107.34941858499997,
+  "kernelCalls": 48,
+  "sourceUnits": [
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "module": "asterion.owned.resolver_native",
+      "sha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+    },
+    {
+      "path": "asterion/owned/production_native.py",
+      "module": "asterion.owned.production_native",
+      "sha256": "cc0139e6a099bda9d374c3f84c08c09cff48d19a1a530ac946153df773a3a483"
+    },
+    {
+      "path": "asterion/owned/construction_native.py",
+      "module": "asterion.owned.construction_native",
+      "sha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523"
+    }
+  ],
+  "repositoryClosure": {
+    "snapshotDigest": "703e979fb13ad640e4d5ee1003db8a53e6fa4d7cd629708876d4301e654693fa",
+    "closureDigest": "eec20fbd95accc89f5fd7bbac89b7f3b38523c4d5ca59e80745a840e79a9f0a6",
+    "sourceClosure": [
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      }
+    ],
+    "resolvedSymbols": [
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "qualifiedSymbol": "_asterion_link_21bfcaee2469944f54b7_flat",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+        "symbol": "flat"
+      },
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "qualifiedSymbol": "_asterion_link_21bfcaee2469944f54b7_fold",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+        "symbol": "fold"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_const",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "const"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_concat",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "concat"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_var",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "var"
+      }
+    ],
+    "programDigest": "6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+  },
+  "originalExecutable": {
+    "schema": "asterion.program/1",
+    "numericPolicy": "strict-reference-v1",
+    "functions": {},
+    "body": {
+      "body": {
+        "args": [
+          {
+            "name": "acc",
+            "op": "var"
+          },
+          {
+            "name": "flat_item",
+            "op": "var"
+          }
+        ],
+        "op": "concat"
+      },
+      "initial": {
+        "op": "const",
+        "value": []
+      },
+      "itemName": "flat_item",
+      "op": "fold",
+      "value": {
+        "op": "input",
+        "path": "/rows"
+      }
+    }
+  },
+  "constructorReceipt": {
+    "grants": 1,
+    "independentProof": false,
+    "inputDigest": "97569f0a60fe6717ab1377503a2cc7bd00e0cc53ffabfeb41e66b95e377567e6",
+    "lifetimeAllowance": null,
+    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+    "nativeWorkThisGrant": 5273,
+    "remainingFrames": 0,
+    "revision": 1,
+    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+    "sourceProgramDigest": "4a20a9550d02cd831751e9ab35b32c28cb9e8929e90125e27a49fcc6c497688e",
+    "stepsThisGrant": 66,
+    "totalNativeWork": 5273,
+    "totalSteps": 66,
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+  },
+  "grammar": {
+    "functions": {},
+    "productions": [
+      {
+        "id": "d2d2163c8843ca3c4a39f8ede31566854f8dc2d73a2b485f313dcc536d11b9f0",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "body": {
+            "$hole": "p0",
+            "bind": {
+              "acc": "array",
+              "flat_item": "any",
+              "index": "integer"
+            },
+            "type": "array"
+          },
+          "initial": {
+            "$hole": "p1",
+            "bind": {},
+            "type": "array"
+          },
+          "itemName": "flat_item",
+          "op": "fold",
+          "value": {
+            "$hole": "p2",
+            "bind": {},
+            "type": "array"
+          }
+        }
+      },
+      {
+        "id": "727bd169ef7312f555d395b4d70e1a6a2d2a8b4232c295b1baf3cbf67f29d04e",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "op": "input",
+          "path": "/rows"
+        }
+      },
+      {
+        "id": "18038dcac058e465ba880ed86eada42dacb80b0ccefc5ab5027456916dd062c8",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "op": "const",
+          "value": []
+        }
+      },
+      {
+        "id": "ca21e4d6135340d075f0c9be10e5af9b6991cdec20658a021abec9bf6ea9e823",
+        "requires": {
+          "acc": "array",
+          "flat_item": "any"
+        },
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "args": [
+            {
+              "$hole": "p0",
+              "bind": {},
+              "type": "array"
+            },
+            {
+              "$hole": "p1",
+              "bind": {},
+              "type": "any"
+            }
+          ],
+          "op": "concat"
+        }
+      },
+      {
+        "id": "22f40a0baf53c06040ec2858fac9b36b04f939bf2f36dd1aef2a39be3721d7e4",
+        "requires": {
+          "acc": "array"
+        },
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "name": "acc",
+          "op": "var"
+        }
+      },
+      {
+        "id": "1ee6e6a7fbe306d6d1968ced3d6d455c97a0e2a7031089a7e2d2fafe71899539",
+        "requires": {
+          "flat_item": "any"
+        },
+        "resultType": "any",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "name": "flat_item",
+          "op": "var"
+        }
+      }
+    ],
+    "schema": "asterion.control.program-productions/1",
+    "sourceDigests": {
+      "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543"
+    },
+    "start": "array"
+  },
+  "grammarShape": {
+    "productions": 6,
+    "scopeCreatingHoles": 1,
+    "scopeRequiredProductions": 3,
+    "wholeProcedureRetained": false
+  },
+  "fitObservations": [
+    {
+      "id": "fit-multiple",
+      "sourceRoot": "fit:original-flat-reuse:fit-multiple",
+      "input": {
+        "rows": [
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      "output": [
+        1,
+        2,
+        3
+      ],
+      "partition": "fit"
+    },
+    {
+      "id": "fit-empty-positions",
+      "sourceRoot": "fit:original-flat-reuse:fit-empty-positions",
+      "input": {
+        "rows": [
+          [],
+          [
+            4
+          ],
+          []
+        ]
+      },
+      "output": [
+        4
+      ],
+      "partition": "fit"
+    },
+    {
+      "id": "fit-multiplicity",
+      "sourceRoot": "fit:original-flat-reuse:fit-multiplicity",
+      "input": {
+        "rows": [
+          [
+            5,
+            5
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "output": [
+        5,
+        5,
+        0
+      ],
+      "partition": "fit"
+    }
+  ],
+  "initialSearchRequest": {
+    "operation": "cognition.engineering.construct",
+    "grammar": {
+      "functions": {},
+      "productions": [
+        {
+          "id": "d2d2163c8843ca3c4a39f8ede31566854f8dc2d73a2b485f313dcc536d11b9f0",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "body": {
+              "$hole": "p0",
+              "bind": {
+                "acc": "array",
+                "flat_item": "any",
+                "index": "integer"
+              },
+              "type": "array"
+            },
+            "initial": {
+              "$hole": "p1",
+              "bind": {},
+              "type": "array"
+            },
+            "itemName": "flat_item",
+            "op": "fold",
+            "value": {
+              "$hole": "p2",
+              "bind": {},
+              "type": "array"
+            }
+          }
+        },
+        {
+          "id": "727bd169ef7312f555d395b4d70e1a6a2d2a8b4232c295b1baf3cbf67f29d04e",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "op": "input",
+            "path": "/rows"
+          }
+        },
+        {
+          "id": "18038dcac058e465ba880ed86eada42dacb80b0ccefc5ab5027456916dd062c8",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "op": "const",
+            "value": []
+          }
+        },
+        {
+          "id": "ca21e4d6135340d075f0c9be10e5af9b6991cdec20658a021abec9bf6ea9e823",
+          "requires": {
+            "acc": "array",
+            "flat_item": "any"
+          },
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "args": [
+              {
+                "$hole": "p0",
+                "bind": {},
+                "type": "array"
+              },
+              {
+                "$hole": "p1",
+                "bind": {},
+                "type": "any"
+              }
+            ],
+            "op": "concat"
+          }
+        },
+        {
+          "id": "22f40a0baf53c06040ec2858fac9b36b04f939bf2f36dd1aef2a39be3721d7e4",
+          "requires": {
+            "acc": "array"
+          },
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "name": "acc",
+            "op": "var"
+          }
+        },
+        {
+          "id": "1ee6e6a7fbe306d6d1968ced3d6d455c97a0e2a7031089a7e2d2fafe71899539",
+          "requires": {
+            "flat_item": "any"
+          },
+          "resultType": "any",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "name": "flat_item",
+            "op": "var"
+          }
+        }
+      ],
+      "schema": "asterion.control.program-productions/1",
+      "sourceDigests": {
+        "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543"
+      },
+      "start": "array"
+    },
+    "observations": [
+      {
+        "id": "fit-multiple",
+        "sourceRoot": "fit:original-flat-reuse:fit-multiple",
+        "input": {
+          "rows": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ]
+        },
+        "output": [
+          1,
+          2,
+          3
+        ],
+        "partition": "fit"
+      },
+      {
+        "id": "fit-empty-positions",
+        "sourceRoot": "fit:original-flat-reuse:fit-empty-positions",
+        "input": {
+          "rows": [
+            [],
+            [
+              4
+            ],
+            []
+          ]
+        },
+        "output": [
+          4
+        ],
+        "partition": "fit"
+      },
+      {
+        "id": "fit-multiplicity",
+        "sourceRoot": "fit:original-flat-reuse:fit-multiplicity",
+        "input": {
+          "rows": [
+            [
+              5,
+              5
+            ],
+            [
+              0
+            ]
+          ]
+        },
+        "output": [
+          5,
+          5,
+          0
+        ],
+        "partition": "fit"
+      }
+    ],
+    "grant": {
+      "steps": 256,
+      "executionSteps": 256,
+      "primitiveWork": 1000000,
+      "memoryBytes": 536870912
+    }
+  },
+  "searchReceipts": [
+    {
+      "deferred": 0,
+      "executedThisGrant": 2,
+      "executedTotal": 2,
+      "expandedThisGrant": 31,
+      "expandedTotal": 31,
+      "frontierSize": 120,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 2,
+      "nativeStepsTotal": 2,
+      "rejected": 2,
+      "revision": 1,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 2,
+      "expandedThisGrant": 32,
+      "expandedTotal": 63,
+      "frontierSize": 277,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 2,
+      "rejected": 2,
+      "revision": 2,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 8,
+      "executedTotal": 10,
+      "expandedThisGrant": 30,
+      "expandedTotal": 93,
+      "frontierSize": 389,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 72,
+      "nativeStepsTotal": 74,
+      "rejected": 10,
+      "revision": 3,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 10,
+      "expandedThisGrant": 32,
+      "expandedTotal": 125,
+      "frontierSize": 498,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 74,
+      "rejected": 10,
+      "revision": 4,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 8,
+      "executedTotal": 18,
+      "expandedThisGrant": 30,
+      "expandedTotal": 155,
+      "frontierSize": 625,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 72,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 5,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 187,
+      "frontierSize": 767,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 6,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 219,
+      "frontierSize": 888,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 7,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 251,
+      "frontierSize": 1009,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 8,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 283,
+      "frontierSize": 1169,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 9,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 315,
+      "frontierSize": 1284,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 10,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 347,
+      "frontierSize": 1405,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 11,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 379,
+      "frontierSize": 1523,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 12,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 411,
+      "frontierSize": 1644,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 13,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 443,
+      "frontierSize": 1777,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 14,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 475,
+      "frontierSize": 1925,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 15,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 507,
+      "frontierSize": 2052,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 16,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 539,
+      "frontierSize": 2209,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 17,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 571,
+      "frontierSize": 2345,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 18,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 603,
+      "frontierSize": 2472,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 19,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 635,
+      "frontierSize": 2593,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 20,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 667,
+      "frontierSize": 2705,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 21,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 699,
+      "frontierSize": 2865,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 22,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 731,
+      "frontierSize": 3025,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 23,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 763,
+      "frontierSize": 3185,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 24,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 795,
+      "frontierSize": 3345,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 25,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 827,
+      "frontierSize": 3505,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 26,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 859,
+      "frontierSize": 3665,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 27,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 891,
+      "frontierSize": 3825,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 28,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 923,
+      "frontierSize": 3985,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 29,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 955,
+      "frontierSize": 4109,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 30,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 987,
+      "frontierSize": 4257,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 31,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1019,
+      "frontierSize": 4405,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 32,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1051,
+      "frontierSize": 4529,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 33,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1083,
+      "frontierSize": 4689,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 34,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1115,
+      "frontierSize": 4825,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 35,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1147,
+      "frontierSize": 4961,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 36,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1179,
+      "frontierSize": 5112,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 37,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1211,
+      "frontierSize": 5245,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 38,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1243,
+      "frontierSize": 5393,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 39,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1275,
+      "frontierSize": 5553,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 40,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1307,
+      "frontierSize": 5713,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 41,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 32,
+      "expandedTotal": 1339,
+      "frontierSize": 5873,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 42,
+      "schedulingStepsThisGrant": 256
+    },
+    {
+      "deferred": 0,
+      "executedThisGrant": 0,
+      "executedTotal": 18,
+      "expandedThisGrant": 25,
+      "expandedTotal": 1364,
+      "frontierSize": 6000,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 146,
+      "rejected": 18,
+      "revision": 43,
+      "schedulingStepsThisGrant": 203
+    }
+  ],
+  "lastSearchState": "suspended",
+  "error": "{'actualBoundary': {'kind': 'memory', 'minimumMemoryBytes': 536896068}, 'nativeCheckpointRetained': True}",
+  "passed": false
+}

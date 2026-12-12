@@ -1,0 +1,115 @@
+{
+  "schema": "asterion.control.lexical-replay-diagnostic/1",
+  "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+  "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+  "scope": "diagnostic generation with evaluator-supplied meaning; not comprehension and not fit evidence",
+  "selectionUsedToFit": false,
+  "cases": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0001:token-6",
+      "originalText": "by the way,",
+      "suppliedMeaning": {
+        "head": "way",
+        "relations": {
+          "case#0": {
+            "head": "by",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "the",
+            "relations": {}
+          },
+          "punct#0": {
+            "head": ",",
+            "relations": {}
+          }
+        }
+      },
+      "suppliedRootCategory": "NOUN",
+      "result": {
+        "ok": true,
+        "result": {
+          "alternatives": [],
+          "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+          "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+          "generalLanguageQualified": false,
+          "generationCheckpoint": null,
+          "meaning": {
+            "head": "way",
+            "relations": {
+              "case#0": {
+                "head": "by",
+                "relations": {}
+              },
+              "det#0": {
+                "head": "the",
+                "relations": {}
+              },
+              "punct#0": {
+                "head": ",",
+                "relations": {}
+              }
+            }
+          },
+          "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+          "policyBoundary": null,
+          "progress": {
+            "candidatePlans": 660,
+            "grantWork": 2294,
+            "pendingTransitions": 0,
+            "realizationCursor": 6,
+            "semanticGoals": 13,
+            "totalWork": 102294
+          },
+          "selected": null,
+          "state": "unresolved",
+          "suspension": null,
+          "text": null,
+          "verificationDiagnostic": null,
+          "worldFactsAsserted": false
+        }
+      },
+      "grants": [
+        {
+          "candidatePlans": 660,
+          "grantWork": 100000,
+          "pendingTransitions": 34,
+          "realizationCursor": 0,
+          "semanticGoals": 13,
+          "totalWork": 100000
+        },
+        {
+          "candidatePlans": 660,
+          "grantWork": 2294,
+          "pendingTransitions": 0,
+          "realizationCursor": 6,
+          "semanticGoals": 13,
+          "totalWork": 102294
+        }
+      ]
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00008:token-14",
+      "originalText": "de la vie",
+      "suppliedMeaning": {
+        "head": "vie",
+        "relations": {
+          "case#0": {
+            "head": "de",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "le",
+            "relations": {}
+          }
+        }
+      },
+      "suppliedRootCategory": "NOUN",
+      "result": {
+        "error": "E_LANGUAGE_PROOF: witnessed semantic conditions do not hold",
+        "ok": false
+      },
+      "grants": []
+    }
+  ]
+}

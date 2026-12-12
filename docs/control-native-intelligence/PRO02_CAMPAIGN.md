@@ -129,3 +129,62 @@ zero-tolerance observation from accepting distinct integers through binary64
 rounding. The next work continues scoped source construction, original-language
 deficiencies and controlled runtime measurements; this checkpoint is not a
 completed-intelligence or product-acceptance claim.
+
+## Checkpoint 4: actual source reconstruction and recovered original phrases
+
+The next stable native source passes all 342 ordinary tests and three signed
+Character JNI tests. All five application/JNI harnesses pass their 223 checks
+against the same new library. The source-pinned retained application gate passes
+946 tests with unchanged application sources throughout its run.
+
+Original-source execution now admits 23/24 functions and passes 230 four-way
+conformance executions over 222 distinct function/input pairs. Ten supplied
+inputs for the unsupported remaining function stay in the denominator. The
+285 historical constructor executions cover 96 distinct pairs; 96 cross-module
+executions cover 92 distinct constructor/context combinations. Repetition is
+retained for reproducibility and is not additional distinct competence evidence.
+
+Actual original-source loop reconstruction exposed excessive partial-frontier
+growth. The old search reached a 512 MiB grant boundary, then finished from its
+retained checkpoint under 2 GiB. A general completion lower bound now orders
+partial terms by existing production cost plus distinct unresolved holes. It
+does not prune alternatives or consult expected outputs. The identical six-source-
+production problem now needs 67 rather than 2,848 partial expansions, with the
+same 65 completed candidate executions, 811 native steps and selected program.
+Its frontier falls from 12,313 to 88, and the fresh run fits the 512 MiB grant.
+The actual old checkpoint migrates with all 6,000 queued nodes and all previous
+work retained, then reaches the candidate after one further partial expansion.
+All twelve independent inputs pass in every path. These are deterministic search
+work measurements, not wall-time claims or algorithmic novelty claims.
+
+The acquisition cycle selects scoped construction from actual lexical binding
+requirements or initially staged observations. It preserves any earlier closed
+construction cursor and connects original-source discovery, restart, source
+extension, construction, independent assessment, reuse and source retraction.
+Grammar-only refinement no longer demands fabricated new observations. Source
+roots/digests and prior semantics cannot be replaced under a saved search.
+
+The parser's proof reconstruction now preserves the exact acquired lexical form
+it recognized. On the unchanged original 70-excerpt cohort, the relational model
+recovers one exact dependency-content match and the expected content among two
+cases' alternatives. Both literal phrases are absent from fitting originals;
+native ambiguity remains explicit. The original complete-sentence result remains
+0/12. On the larger prospectively selected source cohort, ten aligned complete
+held-outs remain unresolved; one of all 36 nontrivial fresh subtrees matches the
+expected dependency content. Source alignment gaps and all failures are retained.
+Private proof dependency views preserve full-reference results while reducing
+actual work; they do not change the acquired model or fitting evidence.
+
+The quiet runtime trials show 15.973 to 8.664 seconds for the pinned 8,192-item
+renewed workload, and 82.506 to 5.613 seconds for the frozen original 19-function
+constructor, with exact results and work preserved. Both include persisted
+checkpoints and process restart. They are single descriptive host trials at the
+recorded earlier runtime source; they are not final-binary or device benchmarks.
+The small-workload and direct-execution overhead qualifications remain visible.
+
+Full acquired models, large failed and successful checkpoints, raw calls and
+execution journals are retained in verified deterministic archives. Further
+review has identified two specific follow-up corrections: newly added staged
+observations should trigger the same automatic strategy choice as initial ones,
+and generation previews must consume every selected child segment. This tested
+checkpoint preserves the prior behavior before those corrections.

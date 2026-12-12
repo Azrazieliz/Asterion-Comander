@@ -1300,5 +1300,12 @@
     "childMemoryAdmission": "remaining after retained source/model/selection state"
   },
   "continuationAuthority": "controlled native host; --host-continuation",
-  "suspensionsAreFailures": false
+  "suspensionsAreFailures": false,
+  "priorExecutionIdentity": {
+    "kernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+    "prefixThroughTotalWork": 973000,
+    "role": "source import, grammar and semantic fitting; initial independent selection prefix",
+    "prefixReport": "reports/control-native-intelligence/pro02-language-factorized-fitting-prefix.json"
+  },
+  "mixedExecutionScope": "fitted model unchanged; current kernel resumes the preserved independent selection prefix; fresh current-kernel original12 replay is reported separately"
 }

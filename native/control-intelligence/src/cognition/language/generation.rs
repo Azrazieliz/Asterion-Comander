@@ -232,6 +232,10 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             let features=resolve_features(&rule["exports"],&bindings)?.ok_or("E_LANGUAGE_MODEL: unbound generation features")?;
             if requested.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(());}
             let correspondence=&model.rule_meanings[text(rule,"id")?][construction.recipe];
+            // A broad syntactic rule may match a fit node with additional
+            // semantic feature conditions. Reject an unlicensed branch here,
+            // before it can replace a valid derivation or abort final replay.
+            if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(());}
             let meanings=construction.children.iter().map(|(role,goal)|(role.clone(),state.goals[*goal].meaning.clone())).collect::<BTreeMap<_,_>>();
             if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&meanings){return Ok(());}
             let derivation=assemble(state,construction,&choices,features.clone(),rule,correspondence)?;

@@ -1,0 +1,1603 @@
+{
+  "schema": "asterion.control.original-subtree-qualification/1",
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "nativeBuild": {
+    "controlSourceRevision": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "modelFileSha256": "d9576c0a368785b127c865a0c746f81f2239f63e87d2d3915b19fb63815fdc02",
+  "sourceManifestSha256": "e5db8ee3d0defe333d134d5dff755435469fb25fd1c94253bdcb8b2468691997",
+  "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+  "constructionProfile": "relational-attachments-v1",
+  "caseSelection": "every complete aligned original selection utterance; unchanged text and expected meaning",
+  "scope": "complete-original-utterances",
+  "parserInputs": "fit model, exact original text, language, acquired utterance roots",
+  "cases": [
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0006:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0006",
+      "characterSpan": [
+        0,
+        22
+      ],
+      "text": "Is that a money maker?",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "maker",
+          "relations": {
+            "compound#0": {
+              "head": "money",
+              "relations": {}
+            },
+            "cop#0": {
+              "head": "be",
+              "relations": {}
+            },
+            "det#0": {
+              "head": "a",
+              "relations": {}
+            },
+            "nsubj#0": {
+              "head": "that",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": "?",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 6,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:NOUN:maker"
+      ],
+      "unacquiredForms": [
+        "Is"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              1,
+              2
+            ],
+            [
+              20,
+              21
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "a9ebf52c35e2fc0df6108b69002a2595355f2862103d7b514a19d8fb7e1ef244",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14459834,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0007:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_marketview_20050511222700_ENG_20050511_222700-0007",
+      "characterSpan": [
+        0,
+        32
+      ],
+      "text": "I'm staying away from the stock.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "stay",
+          "relations": {
+            "advmod#0": {
+              "head": "away",
+              "relations": {
+                "obl#0": {
+                  "head": "stock",
+                  "relations": {
+                    "case#0": {
+                      "head": "from",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "aux#0": {
+              "head": "be",
+              "relations": {}
+            },
+            "nsubj#0": {
+              "head": "I",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 8,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:VERB:stay",
+        "en:ADV:away"
+      ],
+      "unacquiredForms": [
+        "'m"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              2,
+              3
+            ],
+            [
+              4,
+              6
+            ],
+            [
+              7,
+              8
+            ],
+            [
+              10,
+              11
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "c598a822428346a5aea2f0cabd321251b16899771afe0cd722979745c1ae62b6",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14459884,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0001:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0001",
+      "characterSpan": [
+        0,
+        125
+      ],
+      "text": "I doubt the very few who actually read my blog have not come across this yet, but I figured I would put it out there anyways.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "doubt",
+          "relations": {
+            "ccomp#0": {
+              "head": "come",
+              "relations": {
+                "advmod#0": {
+                  "head": "not",
+                  "relations": {}
+                },
+                "advmod#1": {
+                  "head": "yet",
+                  "relations": {}
+                },
+                "aux#0": {
+                  "head": "have",
+                  "relations": {}
+                },
+                "nsubj#0": {
+                  "head": "few",
+                  "relations": {
+                    "acl:relcl#0": {
+                      "head": "read",
+                      "relations": {
+                        "advmod#0": {
+                          "head": "actually",
+                          "relations": {}
+                        },
+                        "nsubj#0": {
+                          "head": "who",
+                          "relations": {}
+                        },
+                        "obj#0": {
+                          "head": "blog",
+                          "relations": {
+                            "nmod:poss#0": {
+                              "head": "my",
+                              "relations": {}
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "advmod#0": {
+                      "head": "very",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    }
+                  }
+                },
+                "obl#0": {
+                  "head": "this",
+                  "relations": {
+                    "case#0": {
+                      "head": "across",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "conj#0": {
+              "head": "figure",
+              "relations": {
+                "cc#0": {
+                  "head": "but",
+                  "relations": {}
+                },
+                "ccomp#0": {
+                  "head": "put",
+                  "relations": {
+                    "advmod#0": {
+                      "head": "there",
+                      "relations": {
+                        "advmod#0": {
+                          "head": "out",
+                          "relations": {}
+                        }
+                      }
+                    },
+                    "advmod#1": {
+                      "head": "anyways",
+                      "relations": {}
+                    },
+                    "aux#0": {
+                      "head": "would",
+                      "relations": {}
+                    },
+                    "nsubj#0": {
+                      "head": "I",
+                      "relations": {}
+                    },
+                    "obj#0": {
+                      "head": "it",
+                      "relations": {}
+                    }
+                  }
+                },
+                "nsubj#0": {
+                  "head": "I",
+                  "relations": {}
+                },
+                "punct#0": {
+                  "head": ",",
+                  "relations": {}
+                }
+              }
+            },
+            "nsubj#0": {
+              "head": "I",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 28,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:VERB:figure",
+        "en:VERB:put",
+        "en:ADV:anyways",
+        "en:NOUN:blog",
+        "en:ADV:very"
+      ],
+      "unacquiredForms": [
+        "this",
+        "read"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              12,
+              16
+            ],
+            [
+              34,
+              36
+            ],
+            [
+              37,
+              38
+            ],
+            [
+              84,
+              91
+            ],
+            [
+              100,
+              103
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "c7ba93b67fd7048600274eb82a7689644f7900242777b40567da9e54b964440d",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14460349,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0002:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0002",
+      "characterSpan": [
+        0,
+        116
+      ],
+      "text": "John Donovan from Argghhh! has put out a excellent slide show on what was actually found and fought for in Fallujah.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "put",
+          "relations": {
+            "aux#0": {
+              "head": "have",
+              "relations": {}
+            },
+            "compound:prt#0": {
+              "head": "out",
+              "relations": {}
+            },
+            "nsubj#0": {
+              "head": "John",
+              "relations": {
+                "flat#0": {
+                  "head": "Donovan",
+                  "relations": {}
+                },
+                "nmod#0": {
+                  "head": "Argghhh!",
+                  "relations": {
+                    "case#0": {
+                      "head": "from",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "obj#0": {
+              "head": "show",
+              "relations": {
+                "acl#0": {
+                  "head": "find",
+                  "relations": {
+                    "advmod#0": {
+                      "head": "actually",
+                      "relations": {}
+                    },
+                    "aux:pass#0": {
+                      "head": "be",
+                      "relations": {}
+                    },
+                    "conj#0": {
+                      "head": "fight",
+                      "relations": {
+                        "cc#0": {
+                          "head": "and",
+                          "relations": {}
+                        },
+                        "obl#0": {
+                          "head": "for",
+                          "relations": {}
+                        }
+                      }
+                    },
+                    "mark#0": {
+                      "head": "on",
+                      "relations": {}
+                    },
+                    "nsubj:pass#0": {
+                      "head": "what",
+                      "relations": {}
+                    },
+                    "obl#0": {
+                      "head": "Fallujah",
+                      "relations": {
+                        "case#0": {
+                          "head": "in",
+                          "relations": {}
+                        }
+                      }
+                    }
+                  }
+                },
+                "amod#0": {
+                  "head": "excellent",
+                  "relations": {}
+                },
+                "compound#0": {
+                  "head": "slide",
+                  "relations": {}
+                },
+                "det#0": {
+                  "head": "a",
+                  "relations": {}
+                }
+              }
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 22,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:VERB:put",
+        "en:VERB:fight",
+        "en:SCONJ:on",
+        "en:NOUN:slide",
+        "en:ADJ:excellent",
+        "en:PROPN:Argghhh!",
+        "en:PROPN:Donovan"
+      ],
+      "unacquiredForms": [
+        "found"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              9,
+              10
+            ],
+            [
+              19,
+              25
+            ],
+            [
+              31,
+              34
+            ],
+            [
+              41,
+              50
+            ],
+            [
+              51,
+              56
+            ],
+            [
+              83,
+              88
+            ],
+            [
+              93,
+              99
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "e4135cea25de8c5841a79f9922db3518c2ec74e3704877ba412a38bdbd635d1c",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14460304,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0003:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0003",
+      "characterSpan": [
+        0,
+        22
+      ],
+      "text": "Click here To view it.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "click",
+          "relations": {
+            "advcl#0": {
+              "head": "view",
+              "relations": {
+                "mark#0": {
+                  "head": "to",
+                  "relations": {}
+                },
+                "obj#0": {
+                  "head": "it",
+                  "relations": {}
+                }
+              }
+            },
+            "advmod#0": {
+              "head": "here",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 6,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:VERB:click",
+        "en:VERB:view"
+      ],
+      "unacquiredForms": [
+        "here"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              0,
+              5
+            ],
+            [
+              9,
+              10
+            ],
+            [
+              14,
+              18
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "2439dd1365e24efd01ce21164aa444f5463f04c0a2e7297c26b9a72c13d5f9df",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14459834,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0004:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0004",
+      "characterSpan": [
+        0,
+        54
+      ],
+      "text": "He makes some good observations on a few of the pic's.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "make",
+          "relations": {
+            "nsubj#0": {
+              "head": "he",
+              "relations": {}
+            },
+            "obj#0": {
+              "head": "observation",
+              "relations": {
+                "amod#0": {
+                  "head": "good",
+                  "relations": {}
+                },
+                "det#0": {
+                  "head": "some",
+                  "relations": {}
+                },
+                "nmod#0": {
+                  "head": "few",
+                  "relations": {
+                    "case#0": {
+                      "head": "on",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "a",
+                      "relations": {}
+                    },
+                    "nmod#0": {
+                      "head": "pic",
+                      "relations": {
+                        "case#0": {
+                          "head": "of",
+                          "relations": {}
+                        },
+                        "det#0": {
+                          "head": "the",
+                          "relations": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 12,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:NOUN:observation",
+        "en:NOUN:pic"
+      ],
+      "unacquiredForms": [],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              19,
+              25
+            ],
+            [
+              27,
+              28
+            ],
+            [
+              30,
+              31
+            ],
+            [
+              48,
+              51
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "b451b0b4b3a015ca2b06827442c916880ad66ac9d93605c7cf2ac3d364c84661",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14459994,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0005:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0005",
+      "characterSpan": [
+        0,
+        60
+      ],
+      "text": "One of the pictures shows a flag that was found in Fallujah.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "show",
+          "relations": {
+            "nsubj#0": {
+              "head": "one",
+              "relations": {
+                "nmod#0": {
+                  "head": "picture",
+                  "relations": {
+                    "case#0": {
+                      "head": "of",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "obj#0": {
+              "head": "flag",
+              "relations": {
+                "acl:relcl#0": {
+                  "head": "find",
+                  "relations": {
+                    "aux:pass#0": {
+                      "head": "be",
+                      "relations": {}
+                    },
+                    "nsubj:pass#0": {
+                      "head": "that",
+                      "relations": {}
+                    },
+                    "obl#0": {
+                      "head": "Fallujah",
+                      "relations": {
+                        "case#0": {
+                          "head": "in",
+                          "relations": {}
+                        }
+                      }
+                    }
+                  }
+                },
+                "det#0": {
+                  "head": "a",
+                  "relations": {}
+                }
+              }
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 13,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:NOUN:flag",
+        "en:NOUN:picture"
+      ],
+      "unacquiredForms": [
+        "found",
+        "One"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              0,
+              3
+            ],
+            [
+              11,
+              19
+            ],
+            [
+              28,
+              29
+            ],
+            [
+              31,
+              32
+            ],
+            [
+              42,
+              47
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "e35eaf92c7037b1fea35f8a66f92cfd00bb8deccb1568080a4de402bbb45469b",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14460024,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "en-test.conllu:weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0006:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu",
+      "sourceDocumentSha256": "6e2c1cf47bf7e7645f2886e27c1fee20776598c40e161e9717ab4a3b06ba662a",
+      "originalSentenceId": "weblog-blogspot.com_floppingaces_20041126180010_ENG_20041126_180010-0006",
+      "characterSpan": [
+        0,
+        70
+      ],
+      "text": "On the next two pictures he took screenshots of two beheading video's.",
+      "language": "en",
+      "expected": {
+        "content": {
+          "head": "take",
+          "relations": {
+            "nsubj#0": {
+              "head": "he",
+              "relations": {}
+            },
+            "obj#0": {
+              "head": "screenshot",
+              "relations": {
+                "nmod#0": {
+                  "head": "video",
+                  "relations": {
+                    "case#0": {
+                      "head": "of",
+                      "relations": {}
+                    },
+                    "compound#0": {
+                      "head": "beheading",
+                      "relations": {}
+                    },
+                    "nummod#0": {
+                      "head": "two",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "obl#0": {
+              "head": "picture",
+              "relations": {
+                "amod#0": {
+                  "head": "next",
+                  "relations": {}
+                },
+                "case#0": {
+                  "head": "on",
+                  "relations": {}
+                },
+                "det#0": {
+                  "head": "the",
+                  "relations": {}
+                },
+                "nummod#0": {
+                  "head": "two",
+                  "relations": {}
+                }
+              }
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "en"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 13,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "en:NOUN:screenshot",
+        "en:NOUN:video",
+        "en:NOUN:beheading",
+        "en:NOUN:picture"
+      ],
+      "unacquiredForms": [
+        "On"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              0,
+              2
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              33,
+              44
+            ],
+            [
+              60,
+              61
+            ],
+            [
+              62,
+              67
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "044304d6691b2a68d55a4eb768c7fba0d07c554cb05d03136f034d13f5c53256",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14460074,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00013:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceDocumentSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "originalSentenceId": "fr-ud-test_00013",
+      "characterSpan": [
+        0,
+        100
+      ],
+      "text": "Royale donc, cette voie de communication est aussi vouée à être préservée, développée et modernisée.",
+      "language": "fr",
+      "expected": {
+        "content": {
+          "head": "vouer",
+          "relations": {
+            "advcl#0": {
+              "head": "royal",
+              "relations": {}
+            },
+            "advmod#0": {
+              "head": "donc",
+              "relations": {
+                "punct#0": {
+                  "head": ",",
+                  "relations": {}
+                }
+              }
+            },
+            "advmod#1": {
+              "head": "aussi",
+              "relations": {}
+            },
+            "aux:pass#0": {
+              "head": "être",
+              "relations": {}
+            },
+            "nsubj:pass#0": {
+              "head": "voie",
+              "relations": {
+                "det#0": {
+                  "head": "ce",
+                  "relations": {}
+                },
+                "nmod#0": {
+                  "head": "communication",
+                  "relations": {
+                    "case#0": {
+                      "head": "de",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            },
+            "xcomp#0": {
+              "head": "préserver",
+              "relations": {
+                "aux:pass#0": {
+                  "head": "être",
+                  "relations": {}
+                },
+                "conj#0": {
+                  "head": "développer",
+                  "relations": {
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "conj#1": {
+                  "head": "moderniser",
+                  "relations": {
+                    "cc#0": {
+                      "head": "et",
+                      "relations": {}
+                    }
+                  }
+                },
+                "mark#0": {
+                  "head": "à",
+                  "relations": {}
+                }
+              }
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "fr"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 18,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "fr:VERB:vouer",
+        "fr:VERB:préserver",
+        "fr:VERB:moderniser",
+        "fr:VERB:développer",
+        "fr:NOUN:voie",
+        "fr:NOUN:communication",
+        "fr:ADJ:royal"
+      ],
+      "unacquiredForms": [
+        "être"
+      ],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              0,
+              2
+            ],
+            [
+              19,
+              23
+            ],
+            [
+              27,
+              31
+            ],
+            [
+              33,
+              35
+            ],
+            [
+              36,
+              40
+            ],
+            [
+              51,
+              52
+            ],
+            [
+              54,
+              57
+            ],
+            [
+              61,
+              66
+            ],
+            [
+              67,
+              71
+            ],
+            [
+              73,
+              78
+            ],
+            [
+              81,
+              92
+            ],
+            [
+              100,
+              107
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "274e114a935ced1466aca6a0e6624e5de9bd094dce570e16f31e626e1027c9d8",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14447176,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    },
+    {
+      "id": "fr-test.conllu:fr-ud-test_00015:utterance",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu",
+      "sourceDocumentSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "originalSentenceId": "fr-ud-test_00015",
+      "characterSpan": [
+        0,
+        82
+      ],
+      "text": "Belle, grande, claire, séduisante à souhait, elle est pourtant déjà à la retraite.",
+      "language": "fr",
+      "expected": {
+        "content": {
+          "head": "retraite",
+          "relations": {
+            "advcl#0": {
+              "head": "beau",
+              "relations": {
+                "conj#0": {
+                  "head": "grand",
+                  "relations": {
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "conj#1": {
+                  "head": "clair",
+                  "relations": {
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "conj#2": {
+                  "head": "séduisant",
+                  "relations": {
+                    "obl:mod#0": {
+                      "head": "souhait",
+                      "relations": {
+                        "case#0": {
+                          "head": "à",
+                          "relations": {}
+                        }
+                      }
+                    },
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    },
+                    "punct#1": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                }
+              }
+            },
+            "advmod#0": {
+              "head": "pourtant",
+              "relations": {}
+            },
+            "advmod#1": {
+              "head": "déjà",
+              "relations": {}
+            },
+            "case#0": {
+              "head": "à",
+              "relations": {}
+            },
+            "cop#0": {
+              "head": "être",
+              "relations": {}
+            },
+            "det#0": {
+              "head": "le",
+              "relations": {}
+            },
+            "nsubj#0": {
+              "head": "lui",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": ".",
+              "relations": {}
+            }
+          }
+        },
+        "kind": "linguistic-dependency-interpretation",
+        "language": "fr"
+      },
+      "sourceCategory": "utterance",
+      "lexicalNodes": 18,
+      "literalSubstringInFitOriginal": false,
+      "fitSurfaceOverlapSources": [],
+      "unknownLexicalIdentities": [
+        "fr:NOUN:retraite",
+        "fr:ADV:déjà",
+        "fr:ADV:pourtant",
+        "fr:ADJ:beau",
+        "fr:ADJ:séduisant",
+        "fr:NOUN:souhait",
+        "fr:ADJ:clair"
+      ],
+      "unacquiredForms": [],
+      "state": "unresolved",
+      "exactSemanticInterpretation": false,
+      "expectedAmongAlternatives": false,
+      "interpretedAlternatives": 0,
+      "result": {
+        "checkpoint": null,
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "completeSearch": true,
+        "completionProof": {
+          "byteSpans": [
+            [
+              0,
+              1
+            ],
+            [
+              15,
+              16
+            ],
+            [
+              18,
+              21
+            ],
+            [
+              23,
+              26
+            ],
+            [
+              27,
+              29
+            ],
+            [
+              31,
+              34
+            ],
+            [
+              38,
+              39
+            ],
+            [
+              43,
+              45
+            ],
+            [
+              60,
+              61
+            ],
+            [
+              62,
+              64
+            ],
+            [
+              66,
+              69
+            ],
+            [
+              78,
+              79
+            ],
+            [
+              81,
+              82
+            ],
+            [
+              83,
+              86
+            ]
+          ],
+          "expectedMeaningAccessed": false,
+          "kind": "uncovered-acquired-terminal-bytes",
+          "reason": "every possible acquired derivation is a composition of these same literal and lexical terminal yields"
+        },
+        "generalLanguageQualified": false,
+        "inputDigest": "53c78d2a370f73e04b4c7d9f8263d7aaaf5998790642673f804fc20e7846f890",
+        "interpretations": [],
+        "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+        "policyBoundary": null,
+        "progress": {
+          "chartEntries": 0,
+          "grantWork": 1,
+          "pendingTransitions": 0,
+          "residentEstimateBytes": 14447071,
+          "totalWork": 1,
+          "verificationCursor": 0
+        },
+        "scanStrategy": "exact-category-and-surface-index",
+        "state": "unresolved",
+        "suspension": null,
+        "unsupportedDiscontinuousRules": [],
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      },
+      "calls": 1
+    }
+  ],
+  "sourceFragmentBoundaries": [],
+  "sourceAlignmentGaps": [
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "5c0a9f62c2ca843bd2bd6ed2680f9f5170d6b9c89683254236bee4be871b19ba",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 0
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "b7139217c7fbe384f846cb67d097a4bc0b4cef195c89737ede0b71fc6016e7ab",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 1
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "dc2f30e4cbcbd9089eacdaa259b5b4b6f395f4ddcf9c8f8afc7a523862181910",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 2
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "d113904f606caf31ad99d25e3b6e73040b851ff4f8b0acb28ca900834e404443",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 3
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "204b14d4abbca71526f6062f97543e8e53b7cf55bff5eec82a8ce65c799be147",
+      "reason": "unannotated-original-content-between-tokens",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 5
+    },
+    {
+      "document": "fr-test.conllu",
+      "originalBlockSha256": "506f65d65306c3c8f14f029a92fc6f01523d2a45079ee46312d409462b0806c1",
+      "reason": "annotated-form-not-present-in-original-text",
+      "retainedSourceSha256": "0ec088baafd7b0ca25c1d5e168840fdb93abcd442e6ae2bf84a85e38097dd0e1",
+      "sentenceOrdinal": 7
+    }
+  ],
+  "denominator": 10,
+  "exact": 0,
+  "expectedAmongAlternatives": 0,
+  "outcomes": {
+    "unresolved": 10
+  },
+  "knownLexiconCases": 0,
+  "knownLexiconExact": 0,
+  "fitSurfaceAudit": {
+    "literalSubstringSeenInFit": 0,
+    "literalSubstringUnseenInFit": 10,
+    "unseenExact": 0,
+    "unseenExpectedAmongAlternatives": 0
+  },
+  "elapsedSeconds": 13.313912261000041,
+  "selectionUsedToFit": false,
+  "groundedWorldComprehensionQualified": false,
+  "generalLanguageQualified": false,
+  "exactMetric": "complete native search and equality of the entire returned meaning set with the original expected meaning",
+  "nativeUnderstoodAndExact": 0
+}

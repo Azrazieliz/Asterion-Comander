@@ -14,6 +14,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/abstraction.rs"] mod abstraction;
 #[path="language/grounding.rs"] mod grounding;
 #[path="language/factorization.rs"] mod factorization;
+#[path="language/forms.rs"] mod forms;
 #[path="language/ordering.rs"] mod ordering;
 #[path="language/investigation.rs"] mod investigation;
 #[path="language/bootstrap.rs"] mod bootstrap;
@@ -225,7 +226,7 @@ const SEMANTIC_CORRESPONDENCE: &str = "controlSemanticCorrespondence";
 /// Pin the acquired semantic correspondence with WP09's feature mechanism.
 /// Different meanings can share one category; an otherwise cheaper surface
 /// must not substitute a different polarity or speech act after composition.
-fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &AtomicBool,retained:u64,memory:u64) -> Result<Value, String> {
+fn native_realize(model: &LanguageModel, mut tree: Value, request: &Value, cancel: &AtomicBool,retained:u64,memory:u64) -> Result<Value, String> {
     let meaning=verify_tree(model,&tree)?;
     let mut grammar = model.grammar.clone();
     if request["text"].as_str().is_some_and(|text|grammar["limits"]["maximumTextBytes"].as_u64().is_some_and(|limit|text.len()as u64>limit)){
@@ -234,6 +235,16 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
     if grammar["featureDomains"].get(SEMANTIC_CORRESPONDENCE).is_some() {
         return Err("E_LANGUAGE_MODEL: reserved Control semantic-correspondence feature".into());
     }
+    let full_view=request["referenceFullProofGrammar"]==true;
+    let source_rules=array(&grammar,"rules")?.len();let source_lexemes=array(&grammar,"lexemes")?.len();
+    if !full_view{
+        // Every node already names an independently verified correspondence.
+        // Other rules cannot satisfy that exact feature, and every lexical
+        // node names one acquired paradigm. Their omission changes no proof.
+        let used=array(&tree,"nodes")?.iter().map(|node|text(&node["features"],SEMANTIC_CORRESPONDENCE).map(str::to_owned))
+            .collect::<Result<std::collections::BTreeSet<_>,_>>()?;
+        grammar["rules"].as_array_mut().ok_or("E_LANGUAGE_MODEL: rules")?.retain(|rule|used.contains(rule["id"].as_str().unwrap_or("")));
+    }
     let ids = array(&grammar,"rules")?.iter().map(|r| r["id"].clone()).collect::<Vec<_>>();
     grammar["featureDomains"][SEMANTIC_CORRESPONDENCE] = json!(ids);
     for rule in grammar["rules"].as_array_mut().ok_or("E_LANGUAGE_MODEL: rules")? {
@@ -241,10 +252,19 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
         rule["requires"][SEMANTIC_CORRESPONDENCE] = id.clone();
         rule["exports"][SEMANTIC_CORRESPONDENCE] = id;
     }
+    let lexical_forms=forms::anchor(&mut grammar,&mut tree,model,request,cancel,retained,memory)?;
+    if !full_view{
+        let used=array(&tree,"nodes")?.iter().filter_map(|node|node["lexeme"].as_str()).collect::<std::collections::BTreeSet<_>>();
+        grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexemes")?.retain(|lexeme|used.contains(lexeme["id"].as_str().unwrap_or("")));
+    }
+    let proof_view=json!({"scope":if full_view{"full-acquired-grammar-reference"}else{"exact-verified-tree-dependencies"},
+        "acquiredRules":source_rules,"acquiredLexemes":source_lexemes,"retainedRules":array(&grammar,"rules")?.len(),"retainedLexemes":array(&grammar,"lexemes")?.len()});
     grammar["revision"]=json!(digest("control-semantic-realization-view",&grammar)?);
     let mut result=native_reserved("text.realize-grammar",json!({"grammar":grammar,"tree":tree,"events":[]}),request,cancel,retained,Some(memory))?;
     result["acquiredGrammarRevision"]=model.grammar["revision"].clone();
     result["semanticCorrespondencesPinned"]=json!(true);
+    result["lexicalFormReplay"]=json!(lexical_forms);
+    result["proofGrammarView"]=proof_view;
     result["meaning"]=meaning;
     result["acquiredGrammarProfile"]=model.grammar["limits"].clone();
     Ok(result)

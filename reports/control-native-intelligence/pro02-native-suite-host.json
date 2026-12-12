@@ -949,5 +949,8 @@
   "allPassed": true,
   "baseCommit": "d7d19f0654a3c9bd030f00d7c37368d62486bf36",
   "workingTreeHadUncommittedSourceChanges": true,
-  "sourceRevisionBoundary": "baseCommit identifies ancestry, not an exact tested product commit; recorded source snapshots/digests pin the tested working source"
+  "sourceRevisionBoundary": "baseCommit identifies ancestry, not an exact tested product commit; recorded source snapshots/digests pin the tested working source",
+  "testedSourceCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "testedSourceTree": "2427d6d9f21d651713948b84ef6662d2237faf1d",
+  "testedSourceMapping": "The verified working-source snapshot was subsequently published at this commit. Native build revision/dirty metadata remains as captured at compilation."
 }

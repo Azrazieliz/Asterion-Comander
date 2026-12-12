@@ -65,7 +65,7 @@ def main():
         "kernelSha256": sha(args.kernel.read_bytes()), "qualifierSha256": sha(Path(__file__).read_bytes()),
         "sourceHeadAtRun": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "sourceUnits": [{key: row[key] for key in ("path", "module", "sha256")} for row in files],
-        "attribution": {"external": ["compiler implementation", "original source selection", "generic CPython syntax", "independent Python oracle", "post-implementation unfamiliar data"], "native": ["cross-module lexical dependency resolution", "executable source lowering", "construction of ordinary WP09 programs", "execution of constructed programs"]},
+        "attribution": {"external": ["compiler implementation", "original source selection", "generic CPython syntax", "independent Python oracle", "deterministic conformance/regression inputs"], "native": ["cross-module lexical dependency resolution", "executable source lowering", "construction of ordinary WP09 programs", "execution of constructed programs"]},
         "cases": [], "generalRepositoryComprehensionQualified": False, "nativeCompilerInventionClaimed": False,
         "moduleInitializersExecuted": False, "optionalExternalPackagesImported": False, "androidExecuted": False}
     try:
@@ -88,7 +88,11 @@ def main():
             except Exception as error:
                 record["error"] = str(error)
                 record["failed"] += record["provided"] - record["passed"] - record["failed"]
-        report["summary"] = {"entries": len(report["cases"]), "provided": sum(v["provided"] for v in report["cases"]), "passed": sum(v["passed"] for v in report["cases"]), "failed": sum(v["failed"] for v in report["cases"]), "errors": sum("error" in v for v in report["cases"])}
+        for row in report["cases"]:
+            row["distinctInputPairs"] = len({canonical([value["constructorInput"], value["executionInput"]]) for value in row["outcomes"]})
+            row["repeatedInputExecutions"] = len(row["outcomes"]) - row["distinctInputPairs"]
+        report["summary"] = {"entries": len(report["cases"]), "provided": sum(v["provided"] for v in report["cases"]), "passed": sum(v["passed"] for v in report["cases"]), "failed": sum(v["failed"] for v in report["cases"]), "errors": sum("error" in v for v in report["cases"]),
+            "distinctEntryInputPairs": sum(v["distinctInputPairs"] for v in report["cases"]), "repeatedInputExecutions": sum(v["repeatedInputExecutions"] for v in report["cases"])}
     finally:
         report["elapsedSeconds"] = time.monotonic() - start
         report["kernelCalls"] = kernel.calls
@@ -96,7 +100,8 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(report.get("summary", {"complete": False})))
-    return 0 if report.get("summary", {}).get("failed") == 0 else 1
+    summary = report.get("summary", {})
+    return 0 if summary.get("failed") == 0 and summary.get("errors") == 0 and summary.get("passed") == summary.get("provided") and summary.get("provided", 0) > 0 else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())

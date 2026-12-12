@@ -2,7 +2,7 @@
 """Independent original-source and generated-source semantic qualification.
 
 External: generic CPython syntax, exact source selection, behavior oracle and
-unfamiliar inputs. Native: semantic lowering, dependency resolution, source
+deterministic conformance/regression inputs. Native: semantic lowering, dependency resolution, source
 reconstruction and execution of ordinary WP09 programs. This is compiler and
 source-understanding evidence, not autonomous invention of the compiler.
 """
@@ -18,6 +18,28 @@ def sha(value):
 
 def canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+def account_input_repetition(report):
+    original_rows = []
+    historical_rows = []
+    for row in report.get("cases", []):
+        observations = row.get("outcomes", [])
+        distinct = len({canonical(value["input"]) for value in observations})
+        original_rows.append({"entry": row["entry"], "executions": len(observations),
+            "distinctInputs": distinct, "repeatedInputExecutions": len(observations) - distinct})
+    for row in report.get("historicalGeneratedSource", []):
+        observations = row.get("outcomes", [])
+        distinct = len({value["inputSha256"] for value in observations})
+        historical_rows.append({"entry": row["entry"], "executions": len(observations),
+            "distinctInputs": distinct, "repeatedInputExecutions": len(observations) - distinct})
+    report["inputAccounting"] = {"identity": "entry plus exact JSON input; historical inputs use retained SHA-256 of exact canonical JSON",
+        "allOutcomesRetained": True, "repeatedExecutionsAreNotAdditionalDistinctCases": True,
+        "originalFunctions": original_rows, "historicalConstructors": historical_rows}
+    report["summary"].update({
+        "differentialDistinctEntryInputPairs": sum(row["distinctInputs"] for row in original_rows),
+        "differentialRepeatedInputExecutions": sum(row["repeatedInputExecutions"] for row in original_rows),
+        "historicalDistinctEntryInputPairs": sum(row["distinctInputs"] for row in historical_rows),
+        "historicalRepeatedInputExecutions": sum(row["repeatedInputExecutions"] for row in historical_rows)})
 
 def isolated(source):
     selected = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)]
@@ -147,7 +169,7 @@ def main():
     report = {"schema": "asterion.control.pro02-engineering-source-qualification/1", "baselineCommit": BASE, "sourcePath": RELATIVE,
         "sourceSha256": sha(source), "kernelSha256": sha(args.kernel.read_bytes()), "sourceHead": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "actualWorkingTreeChanged": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True) != "", "cases": [], "historicalGeneratedSource": [],
-        "attribution": {"external": ["compiler implementation", "generic CPython syntax", "source selection", "independent CPython oracle", "post-implementation unfamiliar inputs"], "native": ["semantic lowering of exact original function syntax", "lexical and cross-function call binding", "native source emission", "reimported native execution"], "nativeCompilerInventionClaimed": False},
+        "attribution": {"external": ["compiler implementation", "generic CPython syntax", "source selection", "independent CPython oracle", "deterministic conformance/regression inputs"], "native": ["semantic lowering of exact original function syntax", "lexical and cross-function call binding", "native source emission", "reimported native execution"], "nativeCompilerInventionClaimed": False},
         "qualifierSha256": sha(Path(__file__).read_bytes()), "completed": False, "generalEngineeringQualified": False, "generalSelfEvolutionQualified": False, "androidExecuted": False}
     calls = {"kernelSha256": report["kernelSha256"], "firstCaseRawCalls": {}}
     inputs = original_inputs()
@@ -238,6 +260,7 @@ def main():
             "differentialInputs": sum(v["inputsAvailable"] for v in report["cases"]), "differentialPassed": sum(v["passed"] for v in report["cases"]), "differentialFailed": sum(v["failed"] for v in report["cases"]),
             "historicalConstructorPassed": sum(v["passed"] for v in report["historicalGeneratedSource"]), "historicalConstructorFailed": sum(v["failed"] for v in report["historicalGeneratedSource"]),
             "errors": sum("error" in v for v in report["cases"] + report["historicalGeneratedSource"])}
+        account_input_repetition(report)
         report["completed"] = True
         report.pop("activeCase", None)
     finally:

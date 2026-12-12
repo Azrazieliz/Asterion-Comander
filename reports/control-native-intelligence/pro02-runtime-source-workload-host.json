@@ -1,0 +1,101 @@
+{
+  "schema": "asterion.control.independent-source-runtime-comparison/1",
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "baseCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "fixtureSha256": "2a76b7f6dfef3d09fa97ef1321a79ba3bf925f3775c532339be34ff1219a60d5",
+  "programSha256": "701087b670145bd836bc095e67dc582782f75da9e8685be7392dc1e89bdd0f50",
+  "programBytes": 75044,
+  "functionCount": 19,
+  "originalSource": "shared/asterion-files/asterion/owned/resolver_native.py",
+  "originalSourceSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+  "originalEntry": "request_program",
+  "input": {
+    "namespace": "probe:namespace",
+    "catalog_id": "probe:catalog",
+    "decoder_id": "probe:decoder"
+  },
+  "independentCPythonOracleSeconds": 0.04759591199990609,
+  "expectedResultSha256": "eeadb7f6af08346f4aa9a77b70e0a7b7ad1c539714e1908fbd4080d3debc86ca",
+  "harnessSha256": "18566ac06bda920ee63f5b674c2da242abed7ee233cb1b0142ccbff90d411e08",
+  "results": [
+    {
+      "kernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+      "elapsedSeconds": 82.50594058500019,
+      "grants": 10,
+      "stepsPerGrant": 2048,
+      "committedSteps": 20479,
+      "committedNativeWork": 7739091,
+      "resultSha256": "eeadb7f6af08346f4aa9a77b70e0a7b7ad1c539714e1908fbd4080d3debc86ca",
+      "resultBytes": 33540,
+      "exactIndependentCPythonResult": true,
+      "independentResultVerificationSeconds": 0.0006962009997550922,
+      "checkpointFsyncWriteReadSeconds": 0.2299134419999973,
+      "processRestartSeconds": 0.003789312000208156,
+      "actualProcessRestartAfterGrants": 3,
+      "maximumCheckpointBytes": 2656468,
+      "observedProcessPeakRssBytes": 189399040,
+      "temporaryCollectionsReleased": true,
+      "transport": {
+        "pythonEncodeSeconds": 0.07743249600071067,
+        "pythonDecodeSeconds": 0.17904205300055764,
+        "responseWaitSeconds": 81.98233933099982,
+        "requestBytes": 6061340,
+        "responseBytes": 6135762
+      },
+      "currentInternalPhaseSeconds": {},
+      "engine": "before"
+    },
+    {
+      "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+      "elapsedSeconds": 5.612794338000185,
+      "grants": 10,
+      "stepsPerGrant": 2048,
+      "committedSteps": 20479,
+      "committedNativeWork": 7739091,
+      "resultSha256": "eeadb7f6af08346f4aa9a77b70e0a7b7ad1c539714e1908fbd4080d3debc86ca",
+      "resultBytes": 33540,
+      "exactIndependentCPythonResult": true,
+      "independentResultVerificationSeconds": 0.0005813879997731419,
+      "checkpointFsyncWriteReadSeconds": 0.17447810500016203,
+      "processRestartSeconds": 0.003629908999755571,
+      "actualProcessRestartAfterGrants": 3,
+      "maximumCheckpointBytes": 2655588,
+      "observedProcessPeakRssBytes": 188551168,
+      "temporaryCollectionsReleased": true,
+      "transport": {
+        "pythonEncodeSeconds": 0.07260753299942735,
+        "pythonDecodeSeconds": 0.11647757399987313,
+        "responseWaitSeconds": 5.203243861001283,
+        "requestBytes": 6049783,
+        "responseBytes": 6127840
+      },
+      "currentInternalPhaseSeconds": {
+        "stateEncoding": 0.30376678500000004,
+        "checkpointVerification": 0.553193252,
+        "sourceVerification": 0.11711828500000002,
+        "stateSealing": 0.400743849,
+        "stateDecoding": 0.348889726,
+        "restoredStateValidation": 0.005074697,
+        "execution": 2.091643402,
+        "newState": 0.026715992
+      },
+      "engine": "after"
+    }
+  ],
+  "completed": true,
+  "androidExecuted": false,
+  "comparisonBoundary": "Same frozen 19-function native import and inputs in two whole Control binaries. The before binary predates compact snapshots/cached lexical admission; no compiler liveness improvement is included in this frozen program.",
+  "attribution": "Inherited original source algorithm, external input/harness/CPython oracle; native execution is not native algorithmic invention.",
+  "timingScope": "One descriptive trial per binary. Current profiling separates execution and checkpoint stages; the before binary has whole-operation timing only. Both use fsync per snapshot and actual process restart. Encrypted application task-store I/O is outside this isolated timer.",
+  "measurementQualification": "coordinated quiet host run: engineering and language kernels were confirmed stopped; root paused heavy native/JVM work; one descriptive trial per row, not a statistical significance claim",
+  "currentRuntimeSourceCommit": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+  "currentRuntimeSourceTree": "2427d6d9f21d651713948b84ef6662d2237faf1d",
+  "sourceRevisionBoundary": "baseCommit identifies repository ancestry; exact executable/source/fixture hashes identify the experiment; the measured current native source maps to currentRuntimeSourceCommit",
+  "frozenSourceComparison": {
+    "speedup": 14.699619408181755,
+    "elapsedReductionFraction": 0.9319710278047468,
+    "compilerLivenessOptimizationIncluded": false
+  },
+  "beforeRuntimeSourceSha256": "18cd151c6aa28613a8e033b02672a04bb8a8bd469062ebb07c380a2d28ca490a",
+  "afterRuntimeSourceSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3"
+}

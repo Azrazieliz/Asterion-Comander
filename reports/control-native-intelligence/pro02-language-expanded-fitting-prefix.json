@@ -1,0 +1,316 @@
+{
+  "schema": "asterion.control.language-fitting-prefix/1",
+  "state": "native-source-and-semantic-fitting-complete",
+  "modelRevision": "4b2f185aec4a4feb2774ce78a12e0f6ff6655ffe18bade561c78ea7a0f0e338e",
+  "sourceAndAcceptanceCriteriaUnchanged": true,
+  "restartPrefixes": [
+    {
+      "logSha256": "038fb661ecd3134bcb923080ccb7a098b093301810513fa4e57012b1a9e1eaee",
+      "kernelSha256": "01ebdbee32431c4485516669436f64e3a987018bb3a505bb82d629c4b6c223b2",
+      "committedReceipts": [
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 18107024,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 1000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 1736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 18795240,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 2000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 2736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 19364488,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 3000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 3736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 19855108,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 4000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 4736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 20341692,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 5000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 5736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 21007284,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 6000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 6736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 21794304,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 7000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 7736,
+            "grammarPhase": "induction",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 22397572,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 8000
+          }
+        },
+        {
+          "acquisitionPhase": "induction",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 8736,
+            "grammarPhase": "costs",
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 22663964,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 9000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 23593308,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 10000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 24851308,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 11000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 25773452,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 12000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 26566608,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 13000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 27233364,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 14000
+          }
+        },
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 27897440,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 15000
+          }
+        }
+      ]
+    },
+    {
+      "logSha256": "868c04019d3a22bcb6816dc4fb233d1c1a9ce72ea282074a7c14fbdfe0d80b8d",
+      "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+      "committedReceipts": [
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 29853352,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 16000
+          }
+        }
+      ]
+    },
+    {
+      "logSha256": "ea83794e28fc591c891221450e2df9d049184545ae213fb271fc066b542808c1",
+      "kernelSha256": "13819248806d204c7cc6dc630304f753c5f96f7fd08ab8b69cd473dad7898f28",
+      "committedReceipts": [
+        {
+          "acquisitionPhase": "semantics",
+          "state": "suspended",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 1000,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 31135412,
+            "selectionCursor": 0,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 17000
+          }
+        },
+        {
+          "acquisitionPhase": "done",
+          "state": "unresolved",
+          "progress": {
+            "committedInductionSteps": 9323,
+            "grammarPhase": null,
+            "grantWork": 609,
+            "importedObservations": 195,
+            "inductionAttempts": 1,
+            "residentEstimateBytes": 17009240,
+            "selectionCursor": 10,
+            "sourceByteOffset": 0,
+            "sourceCursor": 4,
+            "totalWork": 17609
+          }
+        }
+      ]
+    }
+  ],
+  "processStartsScope": "per-invocation process counts are recorded by the final report; interrupted uncommitted process work is not included in committed receipts",
+  "reproduction": "qualify.py --manifest pro02-expanded/manifest.json --construction-profile relational-attachments-v1 --mode grammar --renewable-acquisition --restart-between-grants"
+}

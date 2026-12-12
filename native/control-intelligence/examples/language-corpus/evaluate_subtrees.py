@@ -45,11 +45,20 @@ def invoke(request):
 build = invoke({"operation": "foundation.inspect"})
 native_build = {key: build[key] for key in ("controlSourceRevision", "sourceDirtyAtBuild", "wp09Revision", "host")}
 documents = []
+fit_surfaces = []
 for source in manifest["sources"]:
-    if source["partition"] != "selection":
-        continue
     raw = (root / source["file"]).read_bytes()
     assert hashlib.sha256(raw).hexdigest() == source["sourceSha256"]
+    if source["partition"] == "fit":
+        # Audit exact surface overlap without reading fit dependency answers.
+        # This does not select cases or change any native parser input.
+        for line in raw.decode().splitlines():
+            if line.startswith("# text = "):
+                fit_surfaces.append({"text": line[len("# text = "):], "language": source["language"],
+                                     "sourceWork": source["sourceWork"], "sourceSha256": source["sourceSha256"]})
+        continue
+    if source["partition"] != "selection":
+        continue
     documents.append({"id": source["file"], "sourceWork": source["sourceWork"], "sourceRoots": [source["sourceSha256"]],
                       "sourceSha256": source["sourceSha256"], "partition": "selection", "language": source["language"], "text": raw.decode()})
 imported = invoke({"operation": "cognition.language.import_conllu", "documents": documents})
@@ -87,9 +96,13 @@ for row in imported["observations"]:
             surface = row["text"][begin:finish]
             if known and not any(form["text"] == surface for form in known["forms"]):
                 unknown_forms.append(surface)
+        literal = row["text"][start:end]
+        overlaps = [{key: value for key, value in source.items() if key != "text"}
+                    for source in fit_surfaces if source["language"] == row["language"] and literal in source["text"]]
         cases.append({"id": identity, "sourceWork": row["sourceWork"], "sourceDocumentSha256": row["sourceDocumentSha256"],
                       "originalSentenceId": row["originalSentenceId"], "characterSpan": [start, end], "text": row["text"][start:end],
                       "language": row["language"], "expected": node["meaning"], "sourceCategory": node["category"], "lexicalNodes": len(lexical),
+                      "literalSubstringInFitOriginal": bool(overlaps), "fitSurfaceOverlapSources": overlaps,
                       "unknownLexicalIdentities": unknown_identities, "unacquiredForms": unknown_forms})
 
 def normalize(meaning):
@@ -130,6 +143,7 @@ for index, case in enumerate(cases):
     print(json.dumps({"id": case["id"], "state": result["state"], "exact": exact, "expectedAmongAlternatives": present,
                       "unknownLexemes": len(case["unknownLexicalIdentities"]), "work": result["progress"]["totalWork"]}), flush=True)
 report = {"schema": "asterion.control.original-subtree-qualification/1", "kernelSha256": kernel_sha, "nativeBuild": native_build, "modelFileSha256": model_sha,
+          "sourceManifestSha256": hashlib.sha256(manifest_file.read_bytes()).hexdigest(),
           "modelRevision": model["revision"], "constructionProfile": args.profile,
           "caseSelection": "every complete aligned original selection utterance; unchanged text and expected meaning" if args.whole_utterances else "every aligned selection subtree with at least three lexical nodes; exact single original span; no selection by parser success or lexical availability",
           "scope": "complete-original-utterances" if args.whole_utterances else "all-nontrivial-original-subtrees",
@@ -137,9 +151,15 @@ report = {"schema": "asterion.control.original-subtree-qualification/1", "kernel
           "cases": results, "sourceFragmentBoundaries": unsupported, "sourceAlignmentGaps": imported["unresolvedAlignments"],
           "denominator": len(results), "exact": sum(row["exactSemanticInterpretation"] for row in results),
           "expectedAmongAlternatives": sum(row["expectedAmongAlternatives"] for row in results),
+          "exactMetric": "complete native search and equality of the entire returned meaning set with the original expected meaning" if args.whole_utterances else "complete native search and equality of all dependency-content interpretations with the original expected content; only the pre-existing utterance wrapper is projected away",
+          "nativeUnderstoodAndExact": sum(row["state"] == "understood" and row["exactSemanticInterpretation"] for row in results),
           "outcomes": dict(collections.Counter(row["state"] for row in results)),
           "knownLexiconCases": sum(not row["unknownLexicalIdentities"] and not row["unacquiredForms"] for row in results),
           "knownLexiconExact": sum(row["exactSemanticInterpretation"] and not row["unknownLexicalIdentities"] and not row["unacquiredForms"] for row in results),
+          "fitSurfaceAudit": {"literalSubstringSeenInFit": sum(row["literalSubstringInFitOriginal"] for row in results),
+                              "literalSubstringUnseenInFit": sum(not row["literalSubstringInFitOriginal"] for row in results),
+                              "unseenExact": sum(row["exactSemanticInterpretation"] and not row["literalSubstringInFitOriginal"] for row in results),
+                              "unseenExpectedAmongAlternatives": sum(row["expectedAmongAlternatives"] and not row["literalSubstringInFitOriginal"] for row in results)},
           "elapsedSeconds": time.perf_counter() - started, "selectionUsedToFit": False,
           "groundedWorldComprehensionQualified": False, "generalLanguageQualified": False}
 args.output.parent.mkdir(parents=True, exist_ok=True)

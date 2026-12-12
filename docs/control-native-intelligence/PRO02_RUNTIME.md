@@ -133,3 +133,100 @@ Runtime efficiency and stack safety do not establish native algorithmic
 invention, acquired language competence, complete automatic health-based resource
 renewal, phone execution or frontier intelligence. Full snapshot transport,
 storage-backed paging and broader extension continuation remain outstanding.
+
+## Executed host gates
+
+The completed ordinary native suite at source checkpoint
+`74467d1e50a66f9941c4afff0e4ed3a0f7926ce9` passed **334 tests across 26 unit and
+integration targets**. Source snapshots remained identical for the entire
+serial run. This includes all 27 retained shared WP09 integration regressions,
+11 continuation fidelity cases, four authority cases and nine shared runtime
+cases. The three explicitly ignored signed Character cases were then invoked
+separately against the same actual native library and all passed. These are
+Linux host and actual JNI results; no Android device execution is implied.
+
+The complete target counts, commands, executable/log hashes and source-snapshot
+identity are in `reports/control-native-intelligence/pro02-native-suite-host.json`.
+The signed Character replay is in
+`reports/control-native-intelligence/pro02-final-character-jni-host.json`.
+The source snapshot was committed after compilation: `baseCommit` identifies
+the build's repository ancestry, while `testedSourceCommit` maps the tested
+source bytes to the published checkpoint. It does not relabel the binary's
+earlier build-revision or dirty-tree marker.
+
+After the subsequent Control-only acquisition, scoped-search and language proof
+corrections, the complete ordinary suite passed **342 tests across 27 targets**.
+The three signed Character JNI cases also passed against the rebuilt library
+`3ac39c6481db518b4a50c749e8e023c239bc4c56df9d4e380fd18fbdae36ef3a`.
+The source snapshot remained
+`95162c122e8206bf80b347a981acef9c3953d30ba0d8185a6c359d07e061b9ec`
+through both disjoint serial target sets and the explicit JNI replay. The full
+coverage and underlying report hashes are in
+`reports/control-native-intelligence/pro02-post-review-native-suite-host.json`;
+the actual Character output is in
+`reports/control-native-intelligence/pro02-post-review-character-jni-host.json`.
+This later gate does not relabel or replace the earlier measured binaries. The
+shared explicit-frame evaluator is unchanged between these two source snapshots.
+
+Intermediate failures were retained during correction: an engineering target
+ran against a stale library after its test changed; the new hygiene regression
+initially used the wrong candidate envelope; a relational language rule lost
+dependency identity and later ordering; one Character launch lacked `javac` on
+PATH. Final consistent-source replays passed the original assertions. No failed
+output was substituted for an expected result.
+
+## Measured runtime outcomes
+
+The final measurements ran after the other native evaluation processes stopped.
+Each row is one descriptive host trial, with the same program, inputs, 2,048-step
+grants, primitive allowance, checkpoint fsync policy and actual process restart.
+They are not statistical significance or phone-performance claims.
+
+| Pinned input size | Pro01 component, one grant | Current, one grant | Pro01 component, renewed | Current, renewed |
+|---|---:|---:|---:|---:|
+| 1,024 | 0.305 s | 0.236 s | 0.560 s | 0.577 s |
+| 4,096 | 1.226 s | 0.889 s | 4.630 s | 2.722 s |
+| 8,192 | 2.815 s | 2.008 s | 15.973 s | 8.664 s |
+
+The 8,192-item run preserves **104 grants, 211,362 committed transitions,
+4,110,712 completed native work units and the independent result 25,305**.
+Renewed execution takes 45.8% less elapsed time (1.84 times as fast). Its observed
+process peak RSS falls from 77.55 MB to 73.25 MB. This is a material constant-cost
+improvement, not removal of the architectural overhead: renewed execution is
+still 51.6 times the current 0.168-second direct route in this trial. The smallest
+renewed row is slightly slower, so the evidence does not establish uniform
+speedup. Results are in `reports/control-native-intelligence/pro02-runtime-comparison-host.json`.
+
+The current 8,192-item renewed run directly measures 1.890 seconds of step
+execution, 0.793 seconds of state encoding/decoding, 2.308 seconds of state
+sealing/checkpoint verification, 0.462 seconds of source verification and 0.829
+seconds of native request parsing. Python transport encoding/decoding, disk
+roundtrips and restart are separately recorded. The remaining transport timer
+also contains reply wrapping/serialization, pipe transfer and scheduling; it is
+not mislabeled as algorithm execution. Full snapshot transport and verification
+still dominate enough of the total to justify future paged or incremental state.
+
+The additional real workload is the original resolver's `request_program`
+constructor, frozen as a 19-function native program before the compiler's new
+liveness correction. It constructs 33,540 bytes of structured program output.
+Both native results match an independently executed original CPython function
+exactly, retain **20,479 transitions and 7,739,091 native work units**, and cross
+ten physical grants with fsync and process restart. The earlier Pro02 binary
+takes **82.506 seconds**, while the current runtime takes **5.613 seconds**:
+14.70 times as fast, or 93.2% less elapsed time. Peak RSS remains approximately
+189 MB; this is principally a computation-cost correction. The current native
+step phase takes 2.092 seconds and checkpoint encoding/decoding takes 0.653
+seconds. The cached lexical-size calculation avoids rescanning immutable trees
+on every transition while preserving the previous conservative count for each
+lexical scope.
+
+This second comparison is between two recorded whole Control binaries, not the
+Pro01-component experiment above. It deliberately excludes compiler liveness
+improvements by executing the same frozen program. The fixture, original source
+hash, independent oracle and reproducible harness are retained in
+`native/control-intelligence/evidence/runtime/request_program-pre-liveness.json`,
+`native/control-intelligence/verify_runtime_source_workload.py` and
+`reports/control-native-intelligence/pro02-runtime-source-workload-host.json`.
+The initial exploratory comparison, which overlapped another evaluation, remains
+separately labeled in `pro02-runtime-comparison-initial-host.json`; it is not the
+qualified timing basis.

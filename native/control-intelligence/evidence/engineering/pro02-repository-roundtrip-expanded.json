@@ -836,7 +836,9 @@
       ],
       "providedSourceUnits": 3,
       "semanticallyReachedSourceUnits": 2,
-      "programDigest": "6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+      "programDigest": "6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305",
+      "distinctInputPairs": 20,
+      "repeatedInputExecutions": 4
     },
     {
       "entry": "kind_is",
@@ -1364,7 +1366,9 @@
       ],
       "providedSourceUnits": 3,
       "semanticallyReachedSourceUnits": 2,
-      "programDigest": "df70a5e80afbff77336af6a8550cdb88e3637ff58729584c0842439721c53b66"
+      "programDigest": "df70a5e80afbff77336af6a8550cdb88e3637ff58729584c0842439721c53b66",
+      "distinctInputPairs": 24,
+      "repeatedInputExecutions": 0
     },
     {
       "entry": "range_",
@@ -2459,7 +2463,9 @@
       ],
       "providedSourceUnits": 3,
       "semanticallyReachedSourceUnits": 2,
-      "programDigest": "474f6645e78e6195bcb0503f878c346c411913e4ea58e0dd684c283112ce5b36"
+      "programDigest": "474f6645e78e6195bcb0503f878c346c411913e4ea58e0dd684c283112ce5b36",
+      "distinctInputPairs": 24,
+      "repeatedInputExecutions": 0
     },
     {
       "entry": "all_",
@@ -3452,7 +3458,9 @@
       ],
       "providedSourceUnits": 3,
       "semanticallyReachedSourceUnits": 3,
-      "programDigest": "d4a76db9ccf20a68ee3453282590118bbb922dd7ae4f737591137f2ba936445c"
+      "programDigest": "d4a76db9ccf20a68ee3453282590118bbb922dd7ae4f737591137f2ba936445c",
+      "distinctInputPairs": 24,
+      "repeatedInputExecutions": 0
     }
   ],
   "generalRepositoryComprehensionQualified": false,
@@ -3465,10 +3473,17 @@
     "provided": 96,
     "passed": 96,
     "failed": 0,
-    "errors": 0
+    "errors": 0,
+    "distinctEntryInputPairs": 92,
+    "repeatedInputExecutions": 4
   },
   "elapsedSeconds": 2.4330536630000097,
   "kernelCalls": 292,
   "qualificationPhase": "Development binary before final clean source checkpoint replay; immutable executable digest recorded.",
-  "binarySourceCommitClaimed": false
+  "binarySourceCommitClaimed": false,
+  "inputAccounting": {
+    "identity": "entry plus exact constructor and execution inputs",
+    "allOutcomesRetained": true,
+    "repeatedExecutionsAreNotAdditionalDistinctCases": true
+  }
 }

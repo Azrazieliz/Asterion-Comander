@@ -1,0 +1,1707 @@
+{
+  "schema": "asterion.control.grounded-context-qualification/1",
+  "state": "mechanism-qualified",
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "nativeBuild": {
+    "controlSourceRevision": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "context": "Control calibrates Nexus.",
+  "contextInvestigation": {
+    "blocker": null,
+    "checkpoint": null,
+    "completeStructuralSearch": true,
+    "diagnosis": {
+      "causeCounts": {},
+      "generalLanguageQualified": false,
+      "groundingBoundary": "linguistic correspondence does not establish a world fact or executable competence",
+      "inputDigest": "e109cbd4316af92c54f5a5aea107b67c15367c4aa22af1676a5880bb07f1be5c",
+      "learningObjectives": [
+        {
+          "kind": "acquire-lexical-evidence",
+          "meaningMustNotBeGuessed": true,
+          "requiredEvidence": [
+            "attributed original contexts",
+            "observable or executable consequences"
+          ],
+          "span": [
+            8,
+            18
+          ],
+          "surface": "calibrates"
+        }
+      ],
+      "modelMutated": false,
+      "modelRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+      "nodeFailures": [],
+      "observation": null,
+      "recognizedForms": [
+        {
+          "byteSpan": [
+            0,
+            7
+          ],
+          "category": "entity",
+          "form": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+          "lexeme": "en:entity:control"
+        },
+        {
+          "byteSpan": [
+            19,
+            24
+          ],
+          "category": "entity",
+          "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+          "lexeme": "en:entity:nexus"
+        }
+      ],
+      "selectionUsedToFit": false,
+      "sourceWork": null,
+      "state": "diagnosed",
+      "unacquiredSurfaces": [
+        {
+          "byteSpan": [
+            8,
+            18
+          ],
+          "kind": "unacquired-surface",
+          "text": "calibrates"
+        }
+      ],
+      "usesProtectedSelectionAnnotation": false
+    },
+    "generalLanguageQualified": false,
+    "hypotheses": [
+      {
+        "cost": 1386,
+        "epistemic": "interpreted-source-assertion-not-world-fact",
+        "evidence": [
+          "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f",
+          "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+          "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "control-linguistic-bootstrap:en:developer-annotations/1",
+          "developer-operational-context"
+        ],
+        "grammarRevision": "7555778525507dac8ebd357252f727ed923e2a7802e13bea35bcf8f8f6ef88e5",
+        "lexicalFormReplay": [
+          {
+            "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+            "nativeMorphology": null,
+            "node": "node-0",
+            "sourceLexeme": "en:entity:nexus",
+            "surface": "Nexus"
+          },
+          {
+            "form": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+            "nativeMorphology": null,
+            "node": "node-1",
+            "sourceLexeme": "en:entity:control",
+            "surface": "Control"
+          },
+          {
+            "form": "1e938d5ebd112621e8f937298191154798dcf7e62860ec49540f1a629268fd48",
+            "nativeMorphology": null,
+            "node": "node-2",
+            "sourceLexeme": "investigated:88a3213515ed9af2fe309c845a4b31911b7a7fd2db9ef6e267dd79aef8fbaf46",
+            "surface": "calibrates"
+          }
+        ],
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "control",
+                "nexus"
+              ],
+              "negative": false,
+              "predicate": {
+                "actualMeaningKnown": false,
+                "category": "utterance",
+                "hypothesis": "88a3213515ed9af2fe309c845a4b31911b7a7fd2db9ef6e267dd79aef8fbaf46",
+                "kind": "unresolved-lexical-reference",
+                "sourceByteSpan": [
+                  8,
+                  18
+                ],
+                "surface": "calibrates"
+              }
+            }
+          ]
+        },
+        "nativeAdmission": {
+          "memoryBytes": 133714212,
+          "observedWork": 8051,
+          "outputBytes": 133714212,
+          "readBytes": 133714212,
+          "retainedEstimateBytes": 328388,
+          "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+          "work": 1000000
+        },
+        "proofGrammarView": {
+          "acquiredLexemes": 38,
+          "acquiredRules": 10,
+          "retainedLexemes": 3,
+          "retainedRules": 2,
+          "scope": "exact-verified-tree-dependencies"
+        },
+        "surfaceReplayed": true,
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "text": "Nexus"
+              },
+              "controlLexicalMeaning": "nexus",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "en:entity:nexus"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+                "text": "Control"
+              },
+              "controlLexicalMeaning": "control",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:entity:control"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "object"
+                },
+                {
+                  "id": "node-1",
+                  "role": "subject"
+                }
+              ],
+              "controlLexicalForm": {
+                "features": {
+                  "construction": "assert",
+                  "language": "en",
+                  "onset": "consonant"
+                },
+                "id": "1e938d5ebd112621e8f937298191154798dcf7e62860ec49540f1a629268fd48",
+                "text": "calibrates"
+              },
+              "controlLexicalMeaning": {
+                "actualMeaningKnown": false,
+                "category": "utterance",
+                "hypothesis": "88a3213515ed9af2fe309c845a4b31911b7a7fd2db9ef6e267dd79aef8fbaf46",
+                "kind": "unresolved-lexical-reference",
+                "sourceByteSpan": [
+                  8,
+                  18
+                ],
+                "surface": "calibrates"
+              },
+              "controlRecipe": 1,
+              "event": null,
+              "features": {
+                "construction": "assert",
+                "controlSemanticCorrespondence": "45ac1f212f4c7c716c9be3dd55a1985fad7a5b25b5e02e408ece4a42733819ee",
+                "language": "en",
+                "onset": "consonant"
+              },
+              "id": "node-2",
+              "lexeme": "investigated:88a3213515ed9af2fe309c845a4b31911b7a7fd2db9ef6e267dd79aef8fbaf46"
+            }
+          ],
+          "root": "node-2"
+        }
+      },
+      {
+        "cost": 1386,
+        "epistemic": "interpreted-source-assertion-not-world-fact",
+        "evidence": [
+          "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f",
+          "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+          "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "control-linguistic-bootstrap:en:developer-annotations/1",
+          "developer-operational-context"
+        ],
+        "grammarRevision": "7555778525507dac8ebd357252f727ed923e2a7802e13bea35bcf8f8f6ef88e5",
+        "lexicalFormReplay": [
+          {
+            "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+            "nativeMorphology": null,
+            "node": "node-0",
+            "sourceLexeme": "en:entity:nexus",
+            "surface": "Nexus"
+          },
+          {
+            "form": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+            "nativeMorphology": null,
+            "node": "node-1",
+            "sourceLexeme": "en:entity:control",
+            "surface": "Control"
+          },
+          {
+            "form": "1d5e520650e906b8c03c0e51c43239070be2f0c77904291efc76cd09ba072a39",
+            "nativeMorphology": null,
+            "node": "node-2",
+            "sourceLexeme": "investigated:606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d",
+            "surface": "calibrates"
+          }
+        ],
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "control",
+                "nexus"
+              ],
+              "negative": false,
+              "predicate": {
+                "actualMeaningKnown": false,
+                "category": "utterance",
+                "hypothesis": "606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d",
+                "kind": "unresolved-lexical-reference",
+                "sourceByteSpan": [
+                  8,
+                  18
+                ],
+                "surface": "calibrates"
+              }
+            }
+          ]
+        },
+        "nativeAdmission": {
+          "memoryBytes": 133699616,
+          "observedWork": 8050,
+          "outputBytes": 133699616,
+          "readBytes": 133699616,
+          "retainedEstimateBytes": 342984,
+          "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+          "work": 1000000
+        },
+        "proofGrammarView": {
+          "acquiredLexemes": 38,
+          "acquiredRules": 10,
+          "retainedLexemes": 3,
+          "retainedRules": 2,
+          "scope": "exact-verified-tree-dependencies"
+        },
+        "surfaceReplayed": true,
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "text": "Nexus"
+              },
+              "controlLexicalMeaning": "nexus",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "en:entity:nexus"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "a728b00c41f67cbb55f61f7f53b6616e3c4b90627bb85e961ec5fb949835ba03",
+                "text": "Control"
+              },
+              "controlLexicalMeaning": "control",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:entity:control"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "object"
+                },
+                {
+                  "id": "node-1",
+                  "role": "subject"
+                }
+              ],
+              "controlLexicalForm": {
+                "features": {
+                  "construction": "assert",
+                  "language": "en",
+                  "onset": "vowel"
+                },
+                "id": "1d5e520650e906b8c03c0e51c43239070be2f0c77904291efc76cd09ba072a39",
+                "text": "calibrates"
+              },
+              "controlLexicalMeaning": {
+                "actualMeaningKnown": false,
+                "category": "utterance",
+                "hypothesis": "606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d",
+                "kind": "unresolved-lexical-reference",
+                "sourceByteSpan": [
+                  8,
+                  18
+                ],
+                "surface": "calibrates"
+              },
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "construction": "assert",
+                "controlSemanticCorrespondence": "45ac1f212f4c7c716c9be3dd55a1985fad7a5b25b5e02e408ece4a42733819ee",
+                "language": "en",
+                "onset": "vowel"
+              },
+              "id": "node-2",
+              "lexeme": "investigated:606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d"
+            }
+          ],
+          "root": "node-2"
+        }
+      }
+    ],
+    "interpretation": "syntactically supported unknown lexical references are acquisition questions, not acquired meanings",
+    "learningObjectives": [
+      {
+        "actualMeaningKnown": false,
+        "kind": "acquire-executable-or-observational-meaning",
+        "lexicalEvidence": {
+          "category": "utterance",
+          "features": {
+            "construction": "assert",
+            "language": "en",
+            "onset": "vowel"
+          },
+          "language": "en",
+          "lemma": "calibrates",
+          "lexeme": "investigated:606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d",
+          "lexicalSpan": [
+            8,
+            18
+          ],
+          "sourceRoots": [
+            "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f"
+          ],
+          "sourceWork": "developer-operational-context",
+          "text": "Control calibrates Nexus."
+        },
+        "requirements": [
+          "attributed original operational evidence",
+          "candidate construction",
+          "source-disjoint evaluation"
+        ],
+        "structurallySupportedCategory": "utterance",
+        "surface": "calibrates"
+      },
+      {
+        "actualMeaningKnown": false,
+        "kind": "acquire-executable-or-observational-meaning",
+        "lexicalEvidence": {
+          "category": "utterance",
+          "features": {
+            "construction": "assert",
+            "language": "en",
+            "onset": "consonant"
+          },
+          "language": "en",
+          "lemma": "calibrates",
+          "lexeme": "investigated:88a3213515ed9af2fe309c845a4b31911b7a7fd2db9ef6e267dd79aef8fbaf46",
+          "lexicalSpan": [
+            8,
+            18
+          ],
+          "sourceRoots": [
+            "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f"
+          ],
+          "sourceWork": "developer-operational-context",
+          "text": "Control calibrates Nexus."
+        },
+        "requirements": [
+          "attributed original operational evidence",
+          "candidate construction",
+          "source-disjoint evaluation"
+        ],
+        "structurallySupportedCategory": "utterance",
+        "surface": "calibrates"
+      }
+    ],
+    "persistentModelChanged": false,
+    "persistentModelRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+    "policyBoundary": null,
+    "progress": {
+      "chartEntries": 4,
+      "grantWork": 109,
+      "pendingTransitions": 0,
+      "residentEstimateBytes": 357548,
+      "totalWork": 222,
+      "verificationCursor": 4
+    },
+    "retainedWrapperEstimateBytes": 175128,
+    "sourceRoots": [
+      "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f"
+    ],
+    "sourceWork": "developer-operational-context",
+    "state": "ambiguous-partial-interpretation",
+    "unresolvedMeaningsInstalled": false,
+    "verificationDiagnostic": null,
+    "worldFactsAsserted": false
+  },
+  "contextGrants": [
+    {
+      "chartEntries": 2,
+      "grantWork": 113,
+      "pendingTransitions": 8,
+      "residentEstimateBytes": 356684,
+      "totalWork": 113,
+      "verificationCursor": 0
+    },
+    {
+      "chartEntries": 4,
+      "grantWork": 109,
+      "pendingTransitions": 0,
+      "residentEstimateBytes": 357548,
+      "totalWork": 222,
+      "verificationCursor": 4
+    }
+  ],
+  "nativeCandidate": {
+    "activationAuthorized": false,
+    "attribution": {
+      "external": "generic induction/search/runtime mechanisms, source availability and actual observations",
+      "native": "typed composition, behavior discrimination and resulting procedure",
+      "noveltyRequiresOriginalArtifactComparison": true,
+      "programNoveltyQualified": false,
+      "suppliedTargetProgram": null
+    },
+    "concept": {
+      "complexity": 5,
+      "operationalRepresentation": "asterion.program/1",
+      "sourceSemantics": {
+        "arbitraryRepositoryComprehension": false,
+        "calls": [],
+        "dataFlow": [],
+        "diagnostics": [
+          {
+            "kind": "unresolved-static-type",
+            "path": "/body/args/0/args/0"
+          },
+          {
+            "kind": "unresolved-static-type",
+            "path": "/body/args/0/args/1"
+          },
+          {
+            "kind": "unresolved-static-type",
+            "path": "/body/args/1"
+          }
+        ],
+        "freeVariables": [],
+        "hostEffectSites": [],
+        "inputPaths": [
+          "/x",
+          "/y"
+        ],
+        "lexicallyClosed": true,
+        "missingFunctions": [],
+        "nodes": [
+          {
+            "controlParent": null,
+            "lexicalDefinitions": {},
+            "lexicalScope": {},
+            "operation": "integer",
+            "path": "/body",
+            "resultType": "integer"
+          },
+          {
+            "controlParent": null,
+            "lexicalDefinitions": {},
+            "lexicalScope": {},
+            "operation": "integer",
+            "path": "/body/args/0",
+            "resultType": "integer"
+          },
+          {
+            "controlParent": null,
+            "lexicalDefinitions": {},
+            "lexicalScope": {},
+            "operation": "input",
+            "path": "/body/args/0/args/0",
+            "resultType": "any"
+          },
+          {
+            "controlParent": null,
+            "lexicalDefinitions": {},
+            "lexicalScope": {},
+            "operation": "input",
+            "path": "/body/args/0/args/1",
+            "resultType": "any"
+          },
+          {
+            "controlParent": null,
+            "lexicalDefinitions": {},
+            "lexicalScope": {},
+            "operation": "input",
+            "path": "/body/args/1",
+            "resultType": "any"
+          }
+        ],
+        "profile": "WP09 typed term programs",
+        "pure": true,
+        "runtimeTypeVerificationRequired": true,
+        "schema": "asterion.control.program-semantics/1",
+        "sourceDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+        "staticTypeCompleteness": "partial"
+      }
+    },
+    "constructedBy": "native-behavioral-compositional-induction",
+    "equivalenceScope": "identical outcomes only on acquired observations; aliases retained for counterexample refinement",
+    "fit": {
+      "absoluteTolerances": {},
+      "allObservedCasesMatched": true,
+      "criterion": "exact values unless explicit original measurement tolerances supplied",
+      "observations": [
+        "fit0",
+        "fit1",
+        "fit2"
+      ],
+      "outputs": [
+        {
+          "state": "observed-execution",
+          "value": 7
+        },
+        {
+          "state": "observed-execution",
+          "value": 10
+        },
+        {
+          "state": "observed-execution",
+          "value": 18
+        }
+      ]
+    },
+    "generalEngineeringQualified": false,
+    "independentQualification": false,
+    "productionDerivation": [
+      "318ece9cf5a91bbd71d662dc4e5061357047cc4a6ef8630a6c860644861f2df5",
+      "8d820c9eab2c85ec4f8e8e529e659d71febb3b2621c35f8731ffe800b1bd4aa3",
+      "82ab3b3c941a6dbc5319c7c54f5215077ba2f6acb46dfebe097ddcae1a93ec43",
+      "82ab3b3c941a6dbc5319c7c54f5215077ba2f6acb46dfebe097ddcae1a93ec43",
+      "50b380227442937642293e135f4628f5d794c9c6b1baaa0583edcf286c7e026f"
+    ],
+    "program": {
+      "body": {
+        "args": [
+          {
+            "args": [
+              {
+                "op": "input",
+                "path": "/x"
+              },
+              {
+                "op": "input",
+                "path": "/x"
+              }
+            ],
+            "op": "integer",
+            "operator": "mul"
+          },
+          {
+            "op": "input",
+            "path": "/y"
+          }
+        ],
+        "op": "integer",
+        "operator": "add"
+      },
+      "functions": {},
+      "numericPolicy": "strict-reference-v1",
+      "schema": "asterion.program/1"
+    },
+    "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+    "schema": "asterion.control.constructed-procedure/1",
+    "trainingRoots": [
+      "1b24e11a0ddf3600a3e20a9687a977b402901c5926cbaaad8c6b0f4c6346dcc3",
+      "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032",
+      "67e379e18f265e6edd952019bf9d63db24eceb952199456013655d908307acaf",
+      "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846",
+      "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6"
+    ]
+  },
+  "inductionProgress": {
+    "behaviorClasses": 13,
+    "complexity": 5,
+    "equivalentAlternativesRetained": 3,
+    "evidenceGeneration": 0,
+    "nativeStepsThisGrant": 162,
+    "nativeStepsTotal": 288,
+    "observationRunsThisGrant": 18,
+    "observationRunsTotal": 48,
+    "phase": "construct",
+    "refinementCursor": 0,
+    "revision": 3,
+    "structuresEvaluated": 16,
+    "transitionsThisGrant": 59,
+    "transitionsTotal": 253
+  },
+  "inductionGrants": [
+    {
+      "behaviorClasses": 8,
+      "complexity": 4,
+      "equivalentAlternativesRetained": 2,
+      "evidenceGeneration": 0,
+      "nativeStepsThisGrant": 126,
+      "nativeStepsTotal": 126,
+      "observationRunsThisGrant": 30,
+      "observationRunsTotal": 30,
+      "phase": "construct",
+      "refinementCursor": 0,
+      "revision": 1,
+      "structuresEvaluated": 10,
+      "transitionsThisGrant": 97,
+      "transitionsTotal": 97
+    },
+    {
+      "behaviorClasses": 8,
+      "complexity": 4,
+      "equivalentAlternativesRetained": 2,
+      "evidenceGeneration": 0,
+      "nativeStepsThisGrant": 0,
+      "nativeStepsTotal": 126,
+      "observationRunsThisGrant": 0,
+      "observationRunsTotal": 30,
+      "phase": "construct",
+      "refinementCursor": 0,
+      "revision": 2,
+      "structuresEvaluated": 10,
+      "transitionsThisGrant": 97,
+      "transitionsTotal": 194
+    },
+    {
+      "behaviorClasses": 13,
+      "complexity": 5,
+      "equivalentAlternativesRetained": 3,
+      "evidenceGeneration": 0,
+      "nativeStepsThisGrant": 162,
+      "nativeStepsTotal": 288,
+      "observationRunsThisGrant": 18,
+      "observationRunsTotal": 48,
+      "phase": "construct",
+      "refinementCursor": 0,
+      "revision": 3,
+      "structuresEvaluated": 16,
+      "transitionsThisGrant": 59,
+      "transitionsTotal": 253
+    }
+  ],
+  "fitObservations": [
+    {
+      "input": {
+        "x": 2,
+        "y": 3
+      },
+      "output": 7,
+      "partition": "fit",
+      "id": "fit0",
+      "sourceRoot": "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846"
+    },
+    {
+      "input": {
+        "x": 3,
+        "y": 1
+      },
+      "output": 10,
+      "partition": "fit",
+      "id": "fit1",
+      "sourceRoot": "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6"
+    },
+    {
+      "input": {
+        "x": 4,
+        "y": 2
+      },
+      "output": 18,
+      "partition": "fit",
+      "id": "fit2",
+      "sourceRoot": "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032"
+    }
+  ],
+  "protectedEvaluation": [
+    {
+      "input": {
+        "x": -3,
+        "y": 4
+      },
+      "output": 13,
+      "partition": "evaluation",
+      "id": "evaluation0",
+      "sourceRoot": "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+    },
+    {
+      "input": {
+        "x": 0,
+        "y": 7
+      },
+      "output": 7,
+      "partition": "evaluation",
+      "id": "evaluation1",
+      "sourceRoot": "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7"
+    },
+    {
+      "input": {
+        "x": 7,
+        "y": -4
+      },
+      "output": 45,
+      "partition": "evaluation",
+      "id": "evaluation2",
+      "sourceRoot": "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe"
+    },
+    {
+      "input": {
+        "x": 11,
+        "y": 19
+      },
+      "output": 140,
+      "partition": "evaluation",
+      "id": "evaluation3",
+      "sourceRoot": "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d"
+    }
+  ],
+  "grounding": {
+    "attribution": {
+      "callerSupplied": "original lexical forms, candidate programs and attributed observations",
+      "externalDevelopment": "grounding, execution, induction and evaluation algorithms",
+      "nativeConstructed": "behaviorally tested lexical-program relationships and retained competing interpretations"
+    },
+    "blocker": null,
+    "candidateAccess": "only each input, with no expected output or host authority",
+    "candidateResults": [
+      {
+        "candidate": 0,
+        "evaluation": {
+          "activationAuthorized": false,
+          "blocker": null,
+          "checkpoint": {
+            "digest": "16ffb4c6410f380944e57ff18e89acaf320303846e1f451f85a7ac4bcf5e240d",
+            "state": {
+              "constructionReceipt": null,
+              "evidenceDigest": "7091f02a5a08cfc6a803ed9c78f88df0cbf749d3ab883f934d6b11389e015539",
+              "generated": null,
+              "nextCase": 4,
+              "observations": [
+                {
+                  "id": "evaluation0",
+                  "input": {
+                    "x": -3,
+                    "y": 4
+                  },
+                  "output": 13,
+                  "partition": "evaluation",
+                  "sourceRoot": "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+                },
+                {
+                  "id": "evaluation1",
+                  "input": {
+                    "x": 0,
+                    "y": 7
+                  },
+                  "output": 7,
+                  "partition": "evaluation",
+                  "sourceRoot": "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7"
+                },
+                {
+                  "id": "evaluation2",
+                  "input": {
+                    "x": 7,
+                    "y": -4
+                  },
+                  "output": 45,
+                  "partition": "evaluation",
+                  "sourceRoot": "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe"
+                },
+                {
+                  "id": "evaluation3",
+                  "input": {
+                    "x": 11,
+                    "y": 19
+                  },
+                  "output": 140,
+                  "partition": "evaluation",
+                  "sourceRoot": "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d"
+                }
+              ],
+              "program": {
+                "body": {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "op": "input",
+                          "path": "/x"
+                        },
+                        {
+                          "op": "input",
+                          "path": "/x"
+                        }
+                      ],
+                      "op": "integer",
+                      "operator": "mul"
+                    },
+                    {
+                      "op": "input",
+                      "path": "/y"
+                    }
+                  ],
+                  "op": "integer",
+                  "operator": "add"
+                },
+                "functions": {},
+                "numericPolicy": "strict-reference-v1",
+                "schema": "asterion.program/1"
+              },
+              "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+              "results": [
+                {
+                  "actual": 13,
+                  "constructionReceipt": null,
+                  "observation": "evaluation0",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "ad2e9802729335c7a749cdba6ce949aca1ce15d49af20ff05d7d34c945fb37a5",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 45,
+                    "remainingFrames": 0,
+                    "revision": 2,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                    "stepsThisGrant": 2,
+                    "totalNativeWork": 90,
+                    "totalSteps": 9,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+                },
+                {
+                  "actual": 7,
+                  "constructionReceipt": null,
+                  "observation": "evaluation1",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "f199f3bedb23b2f929eeaa9c9e3763ff6f8ce4c764ced218b938c51210de97ea",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 45,
+                    "remainingFrames": 0,
+                    "revision": 2,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                    "stepsThisGrant": 2,
+                    "totalNativeWork": 90,
+                    "totalSteps": 9,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7"
+                },
+                {
+                  "actual": 45,
+                  "constructionReceipt": null,
+                  "observation": "evaluation2",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "254c27a87bcac345365e17fbec65e477614ff911ff4dd74054f49d9c7cd7a2e6",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 45,
+                    "remainingFrames": 0,
+                    "revision": 2,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                    "stepsThisGrant": 2,
+                    "totalNativeWork": 90,
+                    "totalSteps": 9,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe"
+                },
+                {
+                  "actual": 140,
+                  "constructionReceipt": null,
+                  "observation": "evaluation3",
+                  "partition": "evaluation",
+                  "passed": true,
+                  "receipt": {
+                    "independentProof": false,
+                    "inputDigest": "9eaacb29007fdab50b0d1948e453b5cb8384c90c6b33574698c65d369625972d",
+                    "lifetimeAllowance": null,
+                    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                    "nativeWorkThisGrant": 45,
+                    "remainingFrames": 0,
+                    "revision": 2,
+                    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                    "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                    "stepsThisGrant": 2,
+                    "totalNativeWork": 90,
+                    "totalSteps": 9,
+                    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+                  },
+                  "sourceRoot": "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d"
+                }
+              ],
+              "schema": "asterion.control.program-evaluation/1",
+              "totalSteps": 36,
+              "trainingRoots": [
+                "1b24e11a0ddf3600a3e20a9687a977b402901c5926cbaaad8c6b0f4c6346dcc3",
+                "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032",
+                "67e379e18f265e6edd952019bf9d63db24eceb952199456013655d908307acaf",
+                "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846",
+                "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6"
+              ],
+              "vm": null
+            }
+          },
+          "complete": true,
+          "evaluatorRevision": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+          "evidenceDigest": "7091f02a5a08cfc6a803ed9c78f88df0cbf749d3ab883f934d6b11389e015539",
+          "evidenceScope": "caller-supplied source-disjoint observations executed by protected native evaluator code",
+          "failedObservations": [],
+          "frontierQualified": false,
+          "independentQualification": false,
+          "passed": true,
+          "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+          "qualificationAuthority": "host must authenticate this source, evidence and evaluator before promotion",
+          "receipt": {
+            "candidateAccess": "only the selected input; no labels, files, evaluator or host capabilities",
+            "casesCompleted": 4,
+            "casesRequired": 4,
+            "nativeStepsThisGrant": 2,
+            "nativeStepsTotal": 36
+          },
+          "resultDigest": "7ff3bfd8c9469b750119d9eee14ffde28c804a06f243fbe258157222cd43a817",
+          "results": [
+            {
+              "actual": 13,
+              "constructionReceipt": null,
+              "observation": "evaluation0",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "ad2e9802729335c7a749cdba6ce949aca1ce15d49af20ff05d7d34c945fb37a5",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 45,
+                "remainingFrames": 0,
+                "revision": 2,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                "stepsThisGrant": 2,
+                "totalNativeWork": 90,
+                "totalSteps": 9,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+            },
+            {
+              "actual": 7,
+              "constructionReceipt": null,
+              "observation": "evaluation1",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "f199f3bedb23b2f929eeaa9c9e3763ff6f8ce4c764ced218b938c51210de97ea",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 45,
+                "remainingFrames": 0,
+                "revision": 2,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                "stepsThisGrant": 2,
+                "totalNativeWork": 90,
+                "totalSteps": 9,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7"
+            },
+            {
+              "actual": 45,
+              "constructionReceipt": null,
+              "observation": "evaluation2",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "254c27a87bcac345365e17fbec65e477614ff911ff4dd74054f49d9c7cd7a2e6",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 45,
+                "remainingFrames": 0,
+                "revision": 2,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                "stepsThisGrant": 2,
+                "totalNativeWork": 90,
+                "totalSteps": 9,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe"
+            },
+            {
+              "actual": 140,
+              "constructionReceipt": null,
+              "observation": "evaluation3",
+              "partition": "evaluation",
+              "passed": true,
+              "receipt": {
+                "independentProof": false,
+                "inputDigest": "9eaacb29007fdab50b0d1948e453b5cb8384c90c6b33574698c65d369625972d",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 45,
+                "remainingFrames": 0,
+                "revision": 2,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+                "stepsThisGrant": 2,
+                "totalNativeWork": 90,
+                "totalSteps": 9,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "sourceRoot": "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d"
+            }
+          ],
+          "state": "evaluated"
+        },
+        "fitResults": [
+          {
+            "actual": 7,
+            "error": null,
+            "observation": "fit0",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "caa073bf1aca508480da0959d667853e431a72a783e4fecd5e7b98f8de164e20",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 45,
+              "remainingFrames": 0,
+              "revision": 2,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+              "stepsThisGrant": 2,
+              "totalNativeWork": 90,
+              "totalSteps": 9,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846"
+          },
+          {
+            "actual": 10,
+            "error": null,
+            "observation": "fit1",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "d323e66d9aad8b47fae108f863abcc64698b3e3844ebef16572215fde0723368",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 45,
+              "remainingFrames": 0,
+              "revision": 2,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+              "stepsThisGrant": 2,
+              "totalNativeWork": 90,
+              "totalSteps": 9,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6"
+          },
+          {
+            "actual": 18,
+            "error": null,
+            "observation": "fit2",
+            "passed": true,
+            "receipt": {
+              "independentProof": false,
+              "inputDigest": "465ea85d0680c4efb89483b4981f79f49d8191658f5e3da99bc288319b5a5edc",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 45,
+              "remainingFrames": 0,
+              "revision": 2,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+              "stepsThisGrant": 2,
+              "totalNativeWork": 90,
+              "totalSteps": 9,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "sourceRoot": "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032"
+          }
+        ],
+        "state": "observationally-supported"
+      }
+    ],
+    "checkpoint": null,
+    "externalEffectsAuthorized": false,
+    "generalConceptualUnderstandingQualified": false,
+    "generalLanguageQualified": false,
+    "predecessorRevision": "1ec8693671c438425574e469878a5c0c59fa81f6fc6a0d68e88458929f750b24",
+    "progress": {
+      "candidatesCompleted": 1,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 63
+    },
+    "selectionUsedToConstructCandidates": false,
+    "state": "grounded-within-observations",
+    "supportedCandidateIndices": [
+      0
+    ]
+  },
+  "groundingGrants": [
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 7
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 9
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 16
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 18
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 25
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 27
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 34
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 36
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 43
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 45
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 52
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 54
+    },
+    {
+      "candidatesCompleted": 0,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 61
+    },
+    {
+      "candidatesCompleted": 1,
+      "candidatesRequired": 1,
+      "grantsUsedThisInvocation": 1,
+      "nativeSteps": 63
+    }
+  ],
+  "retainedModelRevision": "3244e55c421903bdf5900f9f733a2895b3804318e5195556f8a8d19d85b71d81",
+  "unseenClause": {
+    "checkpoint": null,
+    "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+    "completeSearch": true,
+    "generalLanguageQualified": false,
+    "inputDigest": "1016229f0f76592473d2d1208cc9f5b1c51d0976cef6f3da2094e96fb8f8c2db",
+    "interpretations": [
+      {
+        "cost": 1386,
+        "epistemic": "interpreted-source-assertion-not-world-fact",
+        "evidence": [
+          "1b24e11a0ddf3600a3e20a9687a977b402901c5926cbaaad8c6b0f4c6346dcc3",
+          "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f",
+          "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d",
+          "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032",
+          "67e379e18f265e6edd952019bf9d63db24eceb952199456013655d908307acaf",
+          "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846",
+          "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe",
+          "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7",
+          "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+          "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6",
+          "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "control-linguistic-bootstrap:en:developer-annotations/1",
+          "developer-operational-context",
+          "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+        ],
+        "grammarRevision": "be2951966eff8409e6e9d2a27791b3efab1a1c416bc04a0bf5ea7a3e27749adf",
+        "lexicalFormReplay": [
+          {
+            "form": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+            "nativeMorphology": null,
+            "node": "node-0",
+            "sourceLexeme": "en:entity:knowledge",
+            "surface": "Knowledge"
+          },
+          {
+            "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+            "nativeMorphology": null,
+            "node": "node-1",
+            "sourceLexeme": "en:entity:nexus",
+            "surface": "Nexus"
+          },
+          {
+            "form": "060942b7a962f27ba7c128e4e3f553468f7bf3618ee6dc1f5c86a5b059ad5aa5",
+            "nativeMorphology": null,
+            "node": "node-2",
+            "sourceLexeme": "investigated:606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d",
+            "surface": "calibrates"
+          }
+        ],
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "nexus",
+                "knowledge"
+              ],
+              "negative": false,
+              "predicate": {
+                "evidenceDigest": "b4658cb50433f46aed4bcf91e0340d591512333dba9c70a122ad4027ab1a158a",
+                "kind": "executable-concept",
+                "program": {
+                  "body": {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "op": "input",
+                            "path": "/x"
+                          },
+                          {
+                            "op": "input",
+                            "path": "/x"
+                          }
+                        ],
+                        "op": "integer",
+                        "operator": "mul"
+                      },
+                      {
+                        "op": "input",
+                        "path": "/y"
+                      }
+                    ],
+                    "op": "integer",
+                    "operator": "add"
+                  },
+                  "functions": {},
+                  "numericPolicy": "strict-reference-v1",
+                  "schema": "asterion.program/1"
+                },
+                "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+                "qualification": "source-disjoint finite observation agreement; unrestricted meaning unqualified"
+              }
+            }
+          ]
+        },
+        "nativeAdmission": {
+          "memoryBytes": 66811164,
+          "observedWork": 8699,
+          "outputBytes": 16777216,
+          "readBytes": 66811164,
+          "retainedEstimateBytes": 297700,
+          "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+          "work": 1000000
+        },
+        "proofGrammarView": {
+          "acquiredLexemes": 29,
+          "acquiredRules": 10,
+          "retainedLexemes": 3,
+          "retainedRules": 2,
+          "scope": "exact-verified-tree-dependencies"
+        },
+        "surfaceReplayed": true,
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+                "text": "Knowledge"
+              },
+              "controlLexicalMeaning": "knowledge",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "en:entity:knowledge"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalForm": {
+                "features": {
+                  "language": "en"
+                },
+                "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "text": "Nexus"
+              },
+              "controlLexicalMeaning": "nexus",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:entity:nexus"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "object"
+                },
+                {
+                  "id": "node-1",
+                  "role": "subject"
+                }
+              ],
+              "controlLexicalForm": {
+                "features": {
+                  "construction": "assert",
+                  "language": "en",
+                  "onset": "vowel"
+                },
+                "id": "060942b7a962f27ba7c128e4e3f553468f7bf3618ee6dc1f5c86a5b059ad5aa5",
+                "text": "calibrates"
+              },
+              "controlLexicalMeaning": {
+                "evidenceDigest": "b4658cb50433f46aed4bcf91e0340d591512333dba9c70a122ad4027ab1a158a",
+                "kind": "executable-concept",
+                "program": {
+                  "body": {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "op": "input",
+                            "path": "/x"
+                          },
+                          {
+                            "op": "input",
+                            "path": "/x"
+                          }
+                        ],
+                        "op": "integer",
+                        "operator": "mul"
+                      },
+                      {
+                        "op": "input",
+                        "path": "/y"
+                      }
+                    ],
+                    "op": "integer",
+                    "operator": "add"
+                  },
+                  "functions": {},
+                  "numericPolicy": "strict-reference-v1",
+                  "schema": "asterion.program/1"
+                },
+                "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+                "qualification": "source-disjoint finite observation agreement; unrestricted meaning unqualified"
+              },
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "construction": "assert",
+                "controlSemanticCorrespondence": "45ac1f212f4c7c716c9be3dd55a1985fad7a5b25b5e02e408ece4a42733819ee",
+                "language": "en",
+                "onset": "vowel"
+              },
+              "id": "node-2",
+              "lexeme": "investigated:606ae1a444a23dc207d0515fd6433705fed07a1adcc195ae667f3cf4c1362d4d"
+            }
+          ],
+          "root": "node-2"
+        }
+      }
+    ],
+    "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+    "modelRevision": "3244e55c421903bdf5900f9f733a2895b3804318e5195556f8a8d19d85b71d81",
+    "policyBoundary": null,
+    "progress": {
+      "chartEntries": 4,
+      "grantWork": 102,
+      "pendingTransitions": 0,
+      "residentEstimateBytes": 317480,
+      "totalWork": 102,
+      "verificationCursor": 4
+    },
+    "scanStrategy": "exact-category-and-surface-index",
+    "state": "understood",
+    "suspension": null,
+    "unsupportedDiscontinuousRules": [],
+    "verificationDiagnostic": null,
+    "worldFactsAsserted": false
+  },
+  "unseenOperationalInput": {
+    "x": 23,
+    "y": -19
+  },
+  "actualOperationalResult": {
+    "blocker": null,
+    "checkpoint": {
+      "binding": "6e18e2853a555ad841f37535437534324a5495f88a6a75622f8bd4c1a1d1244e",
+      "machine": {
+        "digest": "02769dbd409c9aa88b6d52eb6d23a1c2221f1c79c9afbe0170a33aad080e514c",
+        "digestEncoding": "ordered-json-sha256/1",
+        "state": {
+          "baseBytes": 7070,
+          "collections": {},
+          "frames": [],
+          "input": {
+            "x": 23,
+            "y": -19
+          },
+          "inputDigest": "35a7f01464688170ba72cc1dd5220d36016148657119c0e4ac6a681b8f97fda5",
+          "nativeWork": 90,
+          "nextCollection": 0,
+          "pending": {
+            "state": "empty"
+          },
+          "program": {
+            "body": {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "op": "input",
+                      "path": "/x"
+                    },
+                    {
+                      "op": "input",
+                      "path": "/x"
+                    }
+                  ],
+                  "op": "integer",
+                  "operator": "mul"
+                },
+                {
+                  "op": "input",
+                  "path": "/y"
+                }
+              ],
+              "op": "integer",
+              "operator": "add"
+            },
+            "functions": {},
+            "numericPolicy": "strict-reference-v1",
+            "schema": "asterion.program/1"
+          },
+          "programDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+          "result": {
+            "state": "value",
+            "value": 510
+          },
+          "revision": 1,
+          "schema": "asterion.control.program-continuation/3",
+          "totalSteps": 9
+        }
+      },
+      "schema": "asterion.control.grounded-application/1"
+    },
+    "externalEffectsAuthorized": false,
+    "programDigest": "680b50503e709194df78a1131296ef499f5d884ebfa57f6d0ebce0058adbf1c0",
+    "receipt": {
+      "independentProof": false,
+      "inputDigest": "35a7f01464688170ba72cc1dd5220d36016148657119c0e4ac6a681b8f97fda5",
+      "lifetimeAllowance": null,
+      "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+      "nativeWorkThisGrant": 90,
+      "remainingFrames": 0,
+      "revision": 1,
+      "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+      "sourceProgramDigest": "2d9f760e826956b82cb844be89756154eb6e9ae76eafe896ea9890334d93d65d",
+      "stepsThisGrant": 9,
+      "totalNativeWork": 90,
+      "totalSteps": 9,
+      "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+    },
+    "result": 510,
+    "sourceEvidence": [
+      "1b24e11a0ddf3600a3e20a9687a977b402901c5926cbaaad8c6b0f4c6346dcc3",
+      "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f",
+      "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d",
+      "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032",
+      "67e379e18f265e6edd952019bf9d63db24eceb952199456013655d908307acaf",
+      "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846",
+      "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe",
+      "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7",
+      "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6",
+      "developer-operational-context",
+      "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+    ],
+    "state": "completed"
+  },
+  "retraction": {
+    "derivedGrammarRetained": false,
+    "derivedLexiconRetained": false,
+    "derivedSemanticsRetained": false,
+    "invalidated": true,
+    "model": null,
+    "previousRevision": "3244e55c421903bdf5900f9f733a2895b3804318e5195556f8a8d19d85b71d81",
+    "reason": "shared learned structures lack independently separable source justification; rebuild only from surviving authorized originals",
+    "removedSources": [
+      "e0c5fec392b09652b4c646352b1deeccfb682651561808ad307a9e5fac9d4190"
+    ],
+    "state": "needs-reacquisition",
+    "survivingOriginalSourceIdentities": [
+      "17a4fe306074896553b79da75813f9af922c0274dd614ac67e39804ac01cde77",
+      "1b24e11a0ddf3600a3e20a9687a977b402901c5926cbaaad8c6b0f4c6346dcc3",
+      "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+      "3b38c781ab072de48b7829f9c718633936ab339468c439f3fa0e86bbb251b69f",
+      "41ba8d6219c76eaa6c3ca7747177b06700a52e3ff0005d957d3084835b47681d",
+      "5139852a677da7b867f2db3ab2a4b091d9048e49d8501baf5b2e27ac5a3de032",
+      "58f26f9f985b98ecd4f16135aa991b924361b3cf4cb0b0916ce61749d58bbed0",
+      "67e379e18f265e6edd952019bf9d63db24eceb952199456013655d908307acaf",
+      "83b5a9916544d011895c4411d174b4b816db0e08b2f068edeab4d442111f9846",
+      "8427a53300401a3561c500f2fd2ecddc7554b46dba588bfcb8d753349f99f3fe",
+      "946ca2746228913a5d9e652a81433567155d67d57fb5df37239a327447ba3af7",
+      "Azrazieliz/Asterion-Comander:OWNER_REQUIREMENTS.md@12a39f23599886aac90057ddeb67ca71d9558f3d",
+      "a69ae87bc7ff73fc419ab56918c83591c06cebbfc216430914854cb62a4414d6",
+      "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+      "control-linguistic-bootstrap:en:developer-annotations/1",
+      "control-linguistic-bootstrap:fr:developer-annotations/1",
+      "developer-operational-context"
+    ]
+  },
+  "nativeProcessStarts": 17,
+  "attribution": {
+    "externalDevelopment": [
+      "bootstrap annotations",
+      "raw regression context",
+      "numeric observation fixtures",
+      "source induction grammar seeds",
+      "algorithms and harness"
+    ],
+    "nativeAcquired": [
+      "structural lexical hypotheses from raw context",
+      "new composed executable program selected by observed behavior",
+      "independently evaluated lexical-program meaning",
+      "meaning transfer to unfamiliar clause",
+      "execution on unfamiliar input"
+    ]
+  },
+  "targetProgramSupplied": false,
+  "fitOutputsSuppliedAsEvidence": true,
+  "protectedExpectedOutputsAvailableToCandidate": false,
+  "generalLanguageQualified": false,
+  "realWorldGeneralizationQualified": false,
+  "qualificationScope": "connected regression mechanism with explicitly developer-authored evidence",
+  "retainedModelSerializedSha256": "dfeac7f25f441a2d293fc328a1099cefe3eaf961651d07d12c2fb1320572e5e8",
+  "retainedModelArtifact": "native/control-intelligence/evidence/language/operational-context-grounded.json.gz",
+  "retainedModelArtifactSha256": "497bb7cba902a3927b9ea529f0100bdc27d1354feffa38da27c38252de991011"
+}

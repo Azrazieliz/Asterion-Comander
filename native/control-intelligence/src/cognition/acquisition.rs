@@ -17,13 +17,18 @@ struct Cycle {
     previous_candidates:Vec<Value>,gap:Value,transitions:u64,revision:u64,
     #[serde(default)] absolute_tolerances:Value,
     #[serde(default)] investigations:Vec<Value>,
+    #[serde(default="default_strategy")] construction_strategy:String,
+    #[serde(default)] scoped_cursor:Option<Value>,
+    #[serde(default)] construction_history:Vec<Value>,
 }
+fn default_strategy()->String{"behavioral-composition".into()}
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{engineering::encode(v)}
 fn seal(s:&Cycle)->Result<Value,String>{let v=encode(s)?;Ok(json!({"state":v,"digest":engineering::digest("control.acquisition-cycle",&v)?}))}
 fn open(cp:&Value)->Result<Cycle,String>{
     if cp["digest"]!=engineering::digest("control.acquisition-cycle",&cp["state"])?{return Err("E_INTEGRITY: intellectual acquisition cursor".into());}
     let s:Cycle=serde_json::from_value(cp["state"].clone()).map_err(|e|format!("E_TYPE: acquisition cycle: {e}"))?;
-    if s.schema!=SCHEMA||!matches!(s.phase.as_str(),"source"|"construct"|"awaiting-assessment"|"assess"|"assessed"|"experiment"|"awaiting-observation"|"needs-evidence"){
+    if s.schema!=SCHEMA||!matches!(s.phase.as_str(),"source"|"construct"|"awaiting-assessment"|"assess"|"assessed"|"experiment"|"awaiting-observation"|"needs-evidence")||
+        !matches!(s.construction_strategy.as_str(),"behavioral-composition"|"scope-directed-construction"){
         return Err("E_REVISION: intellectual acquisition phase".into());
     }Ok(s)
 }
@@ -31,10 +36,12 @@ fn report(s:&Cycle,state:&str,blocker:Value)->Result<Value,String>{
     Ok(json!({"state":state,"phase":s.phase,"checkpoint":seal(s)?,"candidate":s.candidate,
         "assessment":s.assessment,"gap":s.gap,"blocker":blocker,"sourceRoots":s.source_roots,
         "investigationHistory":s.investigations,
+        "constructionStrategy":s.construction_strategy,"constructionHistory":s.construction_history,
+        "priorBehavioralCursorRetained":s.scoped_cursor.is_some()&&s.induction_cursor.is_some(),
         "progress":{"transitionsTotal":s.transitions,"revision":s.revision},
         "objectiveComplete":false,"computationComplete":s.phase=="assessed",
         "retention":"dependent host task state; independent Knowledge retention requires existing owner authority",
-        "attribution":{"external":"generic algorithms, supplied originals/measurements and independent assessment","native":"source-production acquisition, novel composition, observed trial execution and experiment ranking"},
+        "attribution":{"external":"generic algorithms, supplied originals/measurements and independent assessment","native":"source-production acquisition, executable composition, observed trial execution and experiment ranking"},
         "canonicalWrite":false,"activationAuthorized":false,"generalIntelligenceQualified":false}))
 }
 fn start(q:&Value)->Result<Cycle,String>{
@@ -52,7 +59,50 @@ fn start(q:&Value)->Result<Cycle,String>{
         observations:json!(rows),grammar:Value::Null,source_cursor:None,induction_cursor:None,
         candidate:Value::Null,evaluation_cursor:None,assessment:Value::Null,probe_cursor:None,
         probe_inputs:q.get("probeInputs").cloned().unwrap_or(json!([])),previous_candidates:vec![],gap:Value::Null,transitions:0,revision:0,
-        absolute_tolerances:q.get("absoluteTolerances").cloned().unwrap_or(json!({})),investigations:vec![]})
+        absolute_tolerances:q.get("absoluteTolerances").cloned().unwrap_or(json!({})),investigations:vec![],
+        construction_strategy:default_strategy(),scoped_cursor:None,construction_history:vec![]})
+}
+fn binds_scope(value:&Value)->bool{
+    if value["op"]=="const"{return false;}
+    if value.get("$hole").is_some(){return value["bind"].as_object().is_some_and(|v|!v.is_empty());}
+    match value{
+        Value::Array(values)=>values.iter().any(binds_scope),
+        Value::Object(values)=>values.iter().any(|(key,child)|(value["op"]!="match"||key!="pattern")&&binds_scope(child)),
+        _=>false,
+    }
+}
+/// Choose an existing construction mechanism from the actual source's binding
+/// requirements, rather than asking the caller to supply a target program or
+/// discard an earlier search. Staged constructors also require scoped search.
+fn prepare_constructor(s:&mut Cycle,cancel:&AtomicBool)->Result<(),String>{
+    let grammar=engineering::Grammar::read(&s.grammar)?;
+    let lexical=grammar.productions.iter().any(|p|!p.requires.is_empty()||binds_scope(&p.template));
+    let staged=s.observations.as_array().is_some_and(|rows|rows.iter().any(|r|r.get("executionInput").is_some()));
+    let scoped=s.scoped_cursor.is_some()||lexical||staged;
+    let next=if scoped{"scope-directed-construction"}else{"behavioral-composition"};
+    let first=if scoped{s.scoped_cursor.is_none()}else{s.induction_cursor.is_none()};
+    if first||s.construction_strategy!=next{
+        s.construction_history.push(json!({"selected":next,"sourceRequiresLexicalScope":lexical,"observationsRequireStagedExecution":staged,
+            "priorBehavioralCursorRetained":scoped&&s.induction_cursor.is_some(),
+            "priorBehavioralCursorDigest":if scoped{s.induction_cursor.as_ref().map(|cp|cp["digest"].clone())}else{None},
+            "criterion":"admitted source binding and observation semantics; no held-out labels or supplied target program",
+            "newStrategyMayExecuteExistingFitInputs":scoped&&s.induction_cursor.is_some()}));
+    }
+    if scoped{
+        s.scoped_cursor=Some(if let Some(previous)=&s.scoped_cursor{
+            engineering::execute_cancelable(&json!({"operation":"cognition.engineering.refine","checkpoint":previous,"grammar":s.grammar}),cancel)?["checkpoint"].clone()
+        }else{engineering::start_search(&json!({"grammar":s.grammar,"observations":s.observations,"absoluteTolerances":s.absolute_tolerances}),false)?});
+    }else{
+        s.induction_cursor=Some(if let Some(previous)=&s.induction_cursor{
+            induction::refine(&json!({"checkpoint":previous,"grammar":s.grammar}))?["checkpoint"].clone()
+        }else{induction::start(&json!({"grammar":s.grammar,"observations":s.observations,"absoluteTolerances":s.absolute_tolerances,"objectiveId":s.objective}))?});
+    }
+    s.construction_strategy=next.into();Ok(())
+}
+fn reserve_blocker(mut value:Value,reserved:u64)->Value{
+    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=value[field].as_u64(){value[field]=json!(n.saturating_add(reserved));}}
+    for field in ["blocker","detail"]{if value[field].is_object(){let child=value[field].take();value[field]=reserve_blocker(child,reserved);}}
+    value
 }
 fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut s=if q.get("checkpoint").is_some(){open(&q["checkpoint"])?}else{start(q)?};
@@ -70,18 +120,19 @@ fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let r=engineering::acquire_grammar(&request,cancel)?;s.source_cursor=Some(r["checkpoint"].clone());
             if r["state"]=="acquired"{
                 s.grammar=r["grammar"].clone();s.source_cursor=None;s.source_request=Value::Null;
-                s.induction_cursor=Some(if let Some(previous)=&s.induction_cursor{
-                    induction::refine(&json!({"checkpoint":previous,"grammar":s.grammar}))?["checkpoint"].clone()
-                }else{induction::start(&json!({"grammar":s.grammar,"observations":s.observations,"absoluteTolerances":s.absolute_tolerances,"objectiveId":s.objective}))?});
+                prepare_constructor(&mut s,cancel)?;
                 s.phase="construct".into();
-            }else{blocker=json!({"kind":r["reason"],"scope":"original source acquisition"});}
+            }else{blocker=r["blocker"].clone();}
         },
         "construct"=>{
-            let r=induction::resume(s.induction_cursor.as_ref().ok_or("E_CHECKPOINT: missing induction")?,&grant,cancel)?;
-            s.induction_cursor=Some(r["checkpoint"].clone());blocker=r["blocker"].clone();
+            let scoped=s.construction_strategy=="scope-directed-construction";
+            let r=if scoped{engineering::resume_search(s.scoped_cursor.as_ref().ok_or("E_CHECKPOINT: missing scoped construction")?,&grant,cancel)?}
+                else{induction::resume(s.induction_cursor.as_ref().ok_or("E_CHECKPOINT: missing induction")?,&grant,cancel)?};
+            if scoped{s.scoped_cursor=Some(r["checkpoint"].clone());blocker=r["reason"].clone();}
+            else{s.induction_cursor=Some(r["checkpoint"].clone());blocker=r["blocker"].clone();}
             if r["state"]=="candidate"{s.candidate=r["candidate"].clone();s.phase="awaiting-assessment".into();result_state="awaiting-evidence";}
-            else if r["state"]=="awaiting-evidence"||r["state"]=="blocked"{
-                s.gap=json!({"kind":"operational-construction-gap","diagnostic":r["blocker"],"excludedProductions":r["excludedProductions"],
+            else if r["state"]=="awaiting-evidence"||r["state"]=="blocked"||r["state"]=="grammar-exhausted"{
+                s.gap=json!({"kind":"operational-construction-gap","diagnostic":blocker,"excludedProductions":r["excludedProductions"],"constructionStrategy":s.construction_strategy,
                     "proposedInvestigation":"obtain additional original procedures or observations distinguishing currently equivalent behavior","falseConclusion":false});
                 s.phase="needs-evidence".into();result_state="awaiting-evidence";
             }
@@ -109,7 +160,7 @@ fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "assessed"=>result_state="assessed",
         _=>result_state="awaiting-evidence",
     }
-    for field in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=blocker[field].as_u64(){blocker[field]=json!(n.saturating_add(reserved));}}
+    blocker=reserve_blocker(blocker,reserved);
     s.transitions=s.transitions.checked_add(1).ok_or("E_RESOURCE: acquisition transition counter")?;
     s.revision=s.revision.checked_add(1).ok_or("E_RESOURCE: acquisition revision")?;
     report(&s,result_state,blocker)
@@ -147,12 +198,16 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if !matches!(s.phase.as_str(),"awaiting-observation"|"awaiting-assessment"|"needs-evidence"){return Err("E_CONFLICT: finish or preserve current computation before acquiring new observations".into());}
             let rows=engineering::observations(&q["observations"],true)?;
             // A completed independent assessment is not convertible into fitting data.
-            let revised=induction::refine(&json!({"checkpoint":s.induction_cursor,"observations":rows,"absoluteTolerances":q.get("absoluteTolerances").cloned().unwrap_or(json!({}))}))?;
+            let scoped=s.construction_strategy=="scope-directed-construction";
+            let request=json!({"operation":"cognition.engineering.refine","checkpoint":if scoped{&s.scoped_cursor}else{&s.induction_cursor},
+                "observations":rows,"absoluteTolerances":q.get("absoluteTolerances").cloned().unwrap_or(json!({}))});
+            let revised=if scoped{engineering::execute_cancelable(&request,cancel)?}else{induction::refine(&request)?};
             s.investigations.push(json!({"kind":"acquired-observations","observations":rows,
                 "provenance":"newly supplied attributed observations; distinct from prior model predictions",
                 "priorCandidateDigests":s.previous_candidates.iter().chain(std::iter::once(&s.candidate)).filter(|c|!c.is_null()).map(|c|c["programDigest"].clone()).collect::<Vec<_>>() }));
             if let Some(values)=q["absoluteTolerances"].as_object(){s.absolute_tolerances.as_object_mut().ok_or("E_CHECKPOINT: observation tolerances")?.extend(values.clone());}
-            s.induction_cursor=Some(revised["checkpoint"].clone());s.observations.as_array_mut().ok_or("E_CHECKPOINT: observation inventory")?.extend(rows.iter().map(|r|json!(r)));
+            if scoped{s.scoped_cursor=Some(revised["checkpoint"].clone());}else{s.induction_cursor=Some(revised["checkpoint"].clone());}
+            s.observations.as_array_mut().ok_or("E_CHECKPOINT: observation inventory")?.extend(rows.iter().map(|r|json!(r)));
             s.source_roots.extend(rows.iter().map(|r|r.source_root.clone()));s.candidate=Value::Null;s.previous_candidates.clear();s.assessment=Value::Null;s.probe_cursor=None;s.gap=Value::Null;s.phase="construct".into();
             report(&s,"suspended",Value::Null)
         },

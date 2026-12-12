@@ -1,0 +1,2914 @@
+{
+  "schema": "asterion.control.pro02-scoped-source-reuse/1",
+  "completed": true,
+  "kernelSha256": "a3740a54602e5adfc1aa8d4fb4b2e643f18f0f34c858c3214632ee16c50eaa93",
+  "qualifierSha256": "30b1564c7972a97e966b5db2ae5d0b46c38a9195fcdef417308f2f62c97e114f",
+  "sourceRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "claim": "source-derived reconstruction and reuse of an existing original procedure",
+  "algorithmicNoveltyClaimed": false,
+  "originalProcedurePresentInAcquiredSource": true,
+  "independentLabelsSuppliedToSearch": false,
+  "generalEngineeringQualified": false,
+  "activationAuthorized": false,
+  "androidExecuted": false,
+  "elapsedSeconds": 1.427694163000524,
+  "kernelCalls": 9,
+  "sourceUnits": [
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "module": "asterion.owned.resolver_native",
+      "sha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+    },
+    {
+      "path": "asterion/owned/production_native.py",
+      "module": "asterion.owned.production_native",
+      "sha256": "cc0139e6a099bda9d374c3f84c08c09cff48d19a1a530ac946153df773a3a483"
+    },
+    {
+      "path": "asterion/owned/construction_native.py",
+      "module": "asterion.owned.construction_native",
+      "sha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523"
+    }
+  ],
+  "repositoryClosure": {
+    "snapshotDigest": "703e979fb13ad640e4d5ee1003db8a53e6fa4d7cd629708876d4301e654693fa",
+    "closureDigest": "eec20fbd95accc89f5fd7bbac89b7f3b38523c4d5ca59e80745a840e79a9f0a6",
+    "sourceClosure": [
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+      }
+    ],
+    "resolvedSymbols": [
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "qualifiedSymbol": "_asterion_link_21bfcaee2469944f54b7_flat",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+        "symbol": "flat"
+      },
+      {
+        "module": "asterion.owned.construction_native",
+        "path": "asterion/owned/construction_native.py",
+        "qualifiedSymbol": "_asterion_link_21bfcaee2469944f54b7_fold",
+        "sourceSha256": "490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+        "symbol": "fold"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_const",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "const"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_concat",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "concat"
+      },
+      {
+        "module": "asterion.owned.resolver_native",
+        "path": "asterion/owned/resolver_native.py",
+        "qualifiedSymbol": "_asterion_link_c72f69ed02aab8e33560_var",
+        "sourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "symbol": "var"
+      }
+    ],
+    "programDigest": "6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+  },
+  "originalExecutable": {
+    "schema": "asterion.program/1",
+    "numericPolicy": "strict-reference-v1",
+    "functions": {},
+    "body": {
+      "body": {
+        "args": [
+          {
+            "name": "acc",
+            "op": "var"
+          },
+          {
+            "name": "flat_item",
+            "op": "var"
+          }
+        ],
+        "op": "concat"
+      },
+      "initial": {
+        "op": "const",
+        "value": []
+      },
+      "itemName": "flat_item",
+      "op": "fold",
+      "value": {
+        "op": "input",
+        "path": "/rows"
+      }
+    }
+  },
+  "constructorReceipt": {
+    "grants": 1,
+    "independentProof": false,
+    "inputDigest": "97569f0a60fe6717ab1377503a2cc7bd00e0cc53ffabfeb41e66b95e377567e6",
+    "lifetimeAllowance": null,
+    "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+    "nativeWorkThisGrant": 5273,
+    "remainingFrames": 0,
+    "revision": 1,
+    "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+    "sourceProgramDigest": "4a20a9550d02cd831751e9ab35b32c28cb9e8929e90125e27a49fcc6c497688e",
+    "stepsThisGrant": 66,
+    "totalNativeWork": 5273,
+    "totalSteps": 66,
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+  },
+  "grammar": {
+    "functions": {},
+    "productions": [
+      {
+        "id": "d2d2163c8843ca3c4a39f8ede31566854f8dc2d73a2b485f313dcc536d11b9f0",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "body": {
+            "$hole": "p0",
+            "bind": {
+              "acc": "array",
+              "flat_item": "any",
+              "index": "integer"
+            },
+            "type": "array"
+          },
+          "initial": {
+            "$hole": "p1",
+            "bind": {},
+            "type": "array"
+          },
+          "itemName": "flat_item",
+          "op": "fold",
+          "value": {
+            "$hole": "p2",
+            "bind": {},
+            "type": "array"
+          }
+        }
+      },
+      {
+        "id": "727bd169ef7312f555d395b4d70e1a6a2d2a8b4232c295b1baf3cbf67f29d04e",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "op": "input",
+          "path": "/rows"
+        }
+      },
+      {
+        "id": "18038dcac058e465ba880ed86eada42dacb80b0ccefc5ab5027456916dd062c8",
+        "requires": {},
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "op": "const",
+          "value": []
+        }
+      },
+      {
+        "id": "ca21e4d6135340d075f0c9be10e5af9b6991cdec20658a021abec9bf6ea9e823",
+        "requires": {
+          "acc": "array",
+          "flat_item": "any"
+        },
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "args": [
+            {
+              "$hole": "p0",
+              "bind": {},
+              "type": "array"
+            },
+            {
+              "$hole": "p1",
+              "bind": {},
+              "type": "any"
+            }
+          ],
+          "op": "concat"
+        }
+      },
+      {
+        "id": "22f40a0baf53c06040ec2858fac9b36b04f939bf2f36dd1aef2a39be3721d7e4",
+        "requires": {
+          "acc": "array"
+        },
+        "resultType": "array",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "name": "acc",
+          "op": "var"
+        }
+      },
+      {
+        "id": "1ee6e6a7fbe306d6d1968ced3d6d455c97a0e2a7031089a7e2d2fafe71899539",
+        "requires": {
+          "flat_item": "any"
+        },
+        "resultType": "any",
+        "sourceRoots": [
+          "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+          "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+          "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+        ],
+        "template": {
+          "name": "flat_item",
+          "op": "var"
+        }
+      }
+    ],
+    "schema": "asterion.control.program-productions/1",
+    "sourceDigests": {
+      "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543"
+    },
+    "start": "array"
+  },
+  "grammarShape": {
+    "productions": 6,
+    "scopeCreatingHoles": 1,
+    "scopeRequiredProductions": 3,
+    "wholeProcedureRetained": false
+  },
+  "fitObservations": [
+    {
+      "id": "fit-multiple",
+      "sourceRoot": "fit:original-flat-reuse:fit-multiple",
+      "input": {
+        "rows": [
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ]
+      },
+      "output": [
+        1,
+        2,
+        3
+      ],
+      "partition": "fit"
+    },
+    {
+      "id": "fit-empty-positions",
+      "sourceRoot": "fit:original-flat-reuse:fit-empty-positions",
+      "input": {
+        "rows": [
+          [],
+          [
+            4
+          ],
+          []
+        ]
+      },
+      "output": [
+        4
+      ],
+      "partition": "fit"
+    },
+    {
+      "id": "fit-multiplicity",
+      "sourceRoot": "fit:original-flat-reuse:fit-multiplicity",
+      "input": {
+        "rows": [
+          [
+            5,
+            5
+          ],
+          [
+            0
+          ]
+        ]
+      },
+      "output": [
+        5,
+        5,
+        0
+      ],
+      "partition": "fit"
+    }
+  ],
+  "initialSearchRequest": {
+    "operation": "cognition.engineering.construct",
+    "grammar": {
+      "functions": {},
+      "productions": [
+        {
+          "id": "d2d2163c8843ca3c4a39f8ede31566854f8dc2d73a2b485f313dcc536d11b9f0",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "body": {
+              "$hole": "p0",
+              "bind": {
+                "acc": "array",
+                "flat_item": "any",
+                "index": "integer"
+              },
+              "type": "array"
+            },
+            "initial": {
+              "$hole": "p1",
+              "bind": {},
+              "type": "array"
+            },
+            "itemName": "flat_item",
+            "op": "fold",
+            "value": {
+              "$hole": "p2",
+              "bind": {},
+              "type": "array"
+            }
+          }
+        },
+        {
+          "id": "727bd169ef7312f555d395b4d70e1a6a2d2a8b4232c295b1baf3cbf67f29d04e",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "op": "input",
+            "path": "/rows"
+          }
+        },
+        {
+          "id": "18038dcac058e465ba880ed86eada42dacb80b0ccefc5ab5027456916dd062c8",
+          "requires": {},
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "op": "const",
+            "value": []
+          }
+        },
+        {
+          "id": "ca21e4d6135340d075f0c9be10e5af9b6991cdec20658a021abec9bf6ea9e823",
+          "requires": {
+            "acc": "array",
+            "flat_item": "any"
+          },
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "args": [
+              {
+                "$hole": "p0",
+                "bind": {},
+                "type": "array"
+              },
+              {
+                "$hole": "p1",
+                "bind": {},
+                "type": "any"
+              }
+            ],
+            "op": "concat"
+          }
+        },
+        {
+          "id": "22f40a0baf53c06040ec2858fac9b36b04f939bf2f36dd1aef2a39be3721d7e4",
+          "requires": {
+            "acc": "array"
+          },
+          "resultType": "array",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "name": "acc",
+            "op": "var"
+          }
+        },
+        {
+          "id": "1ee6e6a7fbe306d6d1968ced3d6d455c97a0e2a7031089a7e2d2fafe71899539",
+          "requires": {
+            "flat_item": "any"
+          },
+          "resultType": "any",
+          "sourceRoots": [
+            "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+            "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+          ],
+          "template": {
+            "name": "flat_item",
+            "op": "var"
+          }
+        }
+      ],
+      "schema": "asterion.control.program-productions/1",
+      "sourceDigests": {
+        "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543"
+      },
+      "start": "array"
+    },
+    "observations": [
+      {
+        "id": "fit-multiple",
+        "sourceRoot": "fit:original-flat-reuse:fit-multiple",
+        "input": {
+          "rows": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ]
+        },
+        "output": [
+          1,
+          2,
+          3
+        ],
+        "partition": "fit"
+      },
+      {
+        "id": "fit-empty-positions",
+        "sourceRoot": "fit:original-flat-reuse:fit-empty-positions",
+        "input": {
+          "rows": [
+            [],
+            [
+              4
+            ],
+            []
+          ]
+        },
+        "output": [
+          4
+        ],
+        "partition": "fit"
+      },
+      {
+        "id": "fit-multiplicity",
+        "sourceRoot": "fit:original-flat-reuse:fit-multiplicity",
+        "input": {
+          "rows": [
+            [
+              5,
+              5
+            ],
+            [
+              0
+            ]
+          ]
+        },
+        "output": [
+          5,
+          5,
+          0
+        ],
+        "partition": "fit"
+      }
+    ],
+    "grant": {
+      "steps": 4096,
+      "executionSteps": 256,
+      "primitiveWork": 1000000,
+      "memoryBytes": 536870912
+    }
+  },
+  "searchReceipts": [
+    {
+      "deferred": 0,
+      "executedThisGrant": 65,
+      "executedTotal": 65,
+      "expandedThisGrant": 67,
+      "expandedTotal": 67,
+      "frontierSize": 88,
+      "invalid": 0,
+      "lifetimeAllowance": null,
+      "nativeStepsThisGrant": 811,
+      "nativeStepsTotal": 811,
+      "rejected": 64,
+      "revision": 1,
+      "schedulingStepsThisGrant": 669
+    }
+  ],
+  "lastSearchState": "candidate",
+  "searchOrdering": {
+    "admissibleCompletionLowerBound": true,
+    "frontierPrunedByHeuristic": false,
+    "profile": "production-cost-plus-unfilled-holes/1"
+  },
+  "candidate": {
+    "acquisitionScope": "observational fit within acquired source grammar",
+    "activationAuthorized": false,
+    "attribution": {
+      "external": "generic algorithms, supplied originals/measurements and independent evaluation",
+      "native": "typed scoped composition and observed execution",
+      "noveltyRequiresOriginalArtifactComparison": true,
+      "programNoveltyQualified": false
+    },
+    "constructedBy": "native-typed-production-search",
+    "constructionMechanisms": [
+      "source-acquired structural correspondence",
+      "typed executable composition"
+    ],
+    "fit": {
+      "absoluteTolerances": {},
+      "allObservedCasesMatched": true,
+      "criterion": "exact values unless explicit original measurement tolerances supplied",
+      "observations": [
+        "fit-multiple",
+        "fit-empty-positions",
+        "fit-multiplicity"
+      ],
+      "outputs": [
+        {
+          "actual": [
+            1,
+            2,
+            3
+          ],
+          "constructedProgramSemantics": null,
+          "constructionReceipt": null,
+          "executionReceipt": {
+            "independentProof": false,
+            "inputDigest": "db485be3438c39bf9465ad7e8c614f0864dfce7ae114956bef4cc5beb59fb607",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 118,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+            "stepsThisGrant": 20,
+            "totalNativeWork": 118,
+            "totalSteps": 20,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "matched": true,
+          "observation": "fit-multiple"
+        },
+        {
+          "actual": [
+            4
+          ],
+          "constructedProgramSemantics": null,
+          "constructionReceipt": null,
+          "executionReceipt": {
+            "independentProof": false,
+            "inputDigest": "515a1d928d394d0df4211666bc21c41d895745e161e180fb2a217fb023e64cce",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 149,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+            "stepsThisGrant": 27,
+            "totalNativeWork": 149,
+            "totalSteps": 27,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "matched": true,
+          "observation": "fit-empty-positions"
+        },
+        {
+          "actual": [
+            5,
+            5,
+            0
+          ],
+          "constructedProgramSemantics": null,
+          "constructionReceipt": null,
+          "executionReceipt": {
+            "independentProof": false,
+            "inputDigest": "24c99eb4126f1878d15a79921bb809eac5418e3fe3045ab74f411b0348270219",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 125,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+            "stepsThisGrant": 20,
+            "totalNativeWork": 125,
+            "totalSteps": 20,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "matched": true,
+          "observation": "fit-multiplicity"
+        }
+      ]
+    },
+    "generalEngineeringQualified": false,
+    "independentQualification": false,
+    "inputCorrespondences": {},
+    "productionDerivation": [
+      "d2d2163c8843ca3c4a39f8ede31566854f8dc2d73a2b485f313dcc536d11b9f0",
+      "ca21e4d6135340d075f0c9be10e5af9b6991cdec20658a021abec9bf6ea9e823",
+      "22f40a0baf53c06040ec2858fac9b36b04f939bf2f36dd1aef2a39be3721d7e4",
+      "1ee6e6a7fbe306d6d1968ced3d6d455c97a0e2a7031089a7e2d2fafe71899539",
+      "18038dcac058e465ba880ed86eada42dacb80b0ccefc5ab5027456916dd062c8",
+      "727bd169ef7312f555d395b4d70e1a6a2d2a8b4232c295b1baf3cbf67f29d04e"
+    ],
+    "program": {
+      "body": {
+        "body": {
+          "args": [
+            {
+              "name": "acc",
+              "op": "var"
+            },
+            {
+              "name": "flat_item",
+              "op": "var"
+            }
+          ],
+          "op": "concat"
+        },
+        "initial": {
+          "op": "const",
+          "value": []
+        },
+        "itemName": "flat_item",
+        "op": "fold",
+        "value": {
+          "op": "input",
+          "path": "/rows"
+        }
+      },
+      "functions": {},
+      "numericPolicy": "strict-reference-v1",
+      "schema": "asterion.program/1"
+    },
+    "programDigest": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543",
+    "schema": "asterion.control.constructed-procedure/1",
+    "trainingRootScope": "conservative complete acquired-grammar dependency closure and fit observations",
+    "trainingRoots": [
+      "asterion/owned/construction_native.py@490ae200cbf0a21644f2f2c14c32c9cecbb7b11b7cc24de40c0ea01bb82df523",
+      "asterion/owned/resolver_native.py@57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "fit:original-flat-reuse:fit-empty-positions",
+      "fit:original-flat-reuse:fit-multiple",
+      "fit:original-flat-reuse:fit-multiplicity",
+      "original-flat-construction:6bdaa181d1a363bd34d8955df3e3d6d3f0a68dc23750852b59859e7009f23305"
+    ]
+  },
+  "candidateSearchCheckpointArtifact": {
+    "path": "pro02-scoped-source-reuse-priority.search-checkpoint.json.gz",
+    "sha256": "908b113ef21ccd9623e0bb0211d6240e854c328c92a436b6440cfbb9f285032e",
+    "encoding": "gzip",
+    "uncompressedSha256": "d139364a25552332ecd6ff60578a4755f48b65127498747d4a5c951c19981a04",
+    "uncompressedBytes": 238765,
+    "archiveBytes": 14959
+  },
+  "independentCases": [
+    {
+      "id": "independent-0",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-0",
+      "input": {
+        "rows": []
+      },
+      "output": [],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-1",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-1",
+      "input": {
+        "rows": [
+          []
+        ]
+      },
+      "output": [],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-2",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-2",
+      "input": {
+        "rows": [
+          [
+            null
+          ],
+          [
+            false,
+            true
+          ]
+        ]
+      },
+      "output": [
+        null,
+        false,
+        true
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-3",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-3",
+      "input": {
+        "rows": [
+          [
+            "λ",
+            "名"
+          ],
+          [],
+          [
+            "é",
+            "̀",
+            "̀"
+          ]
+        ]
+      },
+      "output": [
+        "λ",
+        "名",
+        "é",
+        "̀",
+        "̀"
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-4",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-4",
+      "input": {
+        "rows": [
+          [
+            1,
+            2
+          ],
+          [
+            [
+              3
+            ]
+          ],
+          []
+        ]
+      },
+      "output": [
+        1,
+        2,
+        [
+          3
+        ]
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-5",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-5",
+      "input": {
+        "rows": [
+          [
+            {
+              "a": [
+                1
+              ]
+            }
+          ],
+          [
+            {
+              "b": 2
+            },
+            null
+          ]
+        ]
+      },
+      "output": [
+        {
+          "a": [
+            1
+          ]
+        },
+        {
+          "b": 2
+        },
+        null
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-6",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-6",
+      "input": {
+        "rows": [
+          [
+            0,
+            [
+              3,
+              4
+            ],
+            9007199254740993,
+            -7
+          ]
+        ]
+      },
+      "output": [
+        0,
+        [
+          3,
+          4
+        ],
+        9007199254740993,
+        -7
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-7",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-7",
+      "input": {
+        "rows": [
+          [
+            -7,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [],
+          [
+            true
+          ]
+        ]
+      },
+      "output": [
+        -7,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        true
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-8",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-8",
+      "input": {
+        "rows": [
+          [
+            9007199254740993
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            [
+              3,
+              4
+            ],
+            false,
+            false
+          ],
+          [],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            true,
+            "λ/名"
+          ],
+          [
+            null
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            true,
+            -7
+          ],
+          [
+            true,
+            true
+          ]
+        ]
+      },
+      "output": [
+        9007199254740993,
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          4
+        ],
+        false,
+        false,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        true,
+        "λ/名",
+        null,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        true,
+        -7,
+        true,
+        true
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-9",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-9",
+      "input": {
+        "rows": [
+          [
+            9007199254740993,
+            0,
+            9007199254740993
+          ],
+          [
+            false
+          ],
+          [
+            null,
+            0,
+            9007199254740993,
+            -7
+          ],
+          [
+            -7
+          ],
+          [
+            false,
+            true,
+            -7
+          ],
+          [
+            true,
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            9007199254740993
+          ],
+          [
+            null,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            -7
+          ],
+          [
+            null,
+            null,
+            9007199254740993
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            true
+          ],
+          [],
+          [
+            false,
+            9007199254740993,
+            true
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            -7
+          ],
+          [
+            -7,
+            false,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            null,
+            [
+              3,
+              4
+            ],
+            false,
+            false
+          ],
+          []
+        ]
+      },
+      "output": [
+        9007199254740993,
+        0,
+        9007199254740993,
+        false,
+        null,
+        0,
+        9007199254740993,
+        -7,
+        -7,
+        false,
+        true,
+        -7,
+        true,
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        9007199254740993,
+        null,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        -7,
+        null,
+        null,
+        9007199254740993,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        true,
+        false,
+        9007199254740993,
+        true,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        -7,
+        -7,
+        false,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        null,
+        [
+          3,
+          4
+        ],
+        false,
+        false
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-10",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-10",
+      "input": {
+        "rows": [
+          [
+            true,
+            -7,
+            false,
+            "λ/名"
+          ],
+          [
+            0,
+            0,
+            [
+              3,
+              4
+            ]
+          ],
+          [],
+          [
+            false
+          ],
+          [
+            false,
+            true
+          ],
+          [
+            null,
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            "λ/名"
+          ],
+          [
+            0,
+            [
+              3,
+              4
+            ],
+            false,
+            0
+          ],
+          [],
+          [
+            "λ/名",
+            true,
+            false,
+            0
+          ],
+          [
+            9007199254740993,
+            0,
+            "λ/名"
+          ],
+          [
+            "λ/名"
+          ],
+          [
+            9007199254740993
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            true,
+            [
+              3,
+              4
+            ],
+            9007199254740993
+          ],
+          [],
+          [
+            -7,
+            "λ/名"
+          ],
+          [
+            null,
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            "λ/名"
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [],
+          [
+            "λ/名",
+            true
+          ],
+          [
+            false,
+            true
+          ],
+          [
+            -7,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            -7
+          ],
+          [
+            false
+          ],
+          [
+            9007199254740993,
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            -7
+          ],
+          [
+            0,
+            false,
+            [
+              3,
+              4
+            ],
+            false
+          ],
+          [],
+          [
+            0,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            9007199254740993,
+            [
+              3,
+              4
+            ]
+          ],
+          [],
+          [
+            0,
+            false,
+            [
+              3,
+              4
+            ],
+            0
+          ],
+          []
+        ]
+      },
+      "output": [
+        true,
+        -7,
+        false,
+        "λ/名",
+        0,
+        0,
+        [
+          3,
+          4
+        ],
+        false,
+        false,
+        true,
+        null,
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        0,
+        [
+          3,
+          4
+        ],
+        false,
+        0,
+        "λ/名",
+        true,
+        false,
+        0,
+        9007199254740993,
+        0,
+        "λ/名",
+        "λ/名",
+        9007199254740993,
+        [
+          3,
+          4
+        ],
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          4
+        ],
+        true,
+        [
+          3,
+          4
+        ],
+        9007199254740993,
+        -7,
+        "λ/名",
+        null,
+        [
+          3,
+          4
+        ],
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        true,
+        false,
+        true,
+        -7,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        -7,
+        false,
+        9007199254740993,
+        [
+          3,
+          4
+        ],
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        -7,
+        0,
+        false,
+        [
+          3,
+          4
+        ],
+        false,
+        0,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        9007199254740993,
+        [
+          3,
+          4
+        ],
+        0,
+        false,
+        [
+          3,
+          4
+        ],
+        0
+      ],
+      "partition": "evaluation"
+    },
+    {
+      "id": "independent-11",
+      "sourceRoot": "evaluation:original-flat-reuse:independent-11",
+      "input": {
+        "rows": [
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            -7
+          ],
+          [
+            true,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            [
+              3,
+              4
+            ],
+            null
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            -7
+          ],
+          [],
+          [],
+          [],
+          [
+            null,
+            -7,
+            "λ/名",
+            true
+          ],
+          [
+            9007199254740993,
+            9007199254740993,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [],
+          [
+            "λ/名",
+            true,
+            "λ/名",
+            true
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            null,
+            "λ/名",
+            0
+          ],
+          [
+            false,
+            false
+          ],
+          [
+            null
+          ],
+          [
+            false,
+            null,
+            false
+          ],
+          [],
+          [
+            -7,
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            "λ/名",
+            null
+          ],
+          [],
+          [
+            9007199254740993,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            "λ/名",
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            -7,
+            0
+          ],
+          [
+            true
+          ],
+          [],
+          [
+            null,
+            true
+          ],
+          [
+            null
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            false,
+            9007199254740993
+          ],
+          [
+            true,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            "λ/名",
+            0
+          ],
+          [
+            true,
+            "λ/名",
+            true,
+            -7
+          ],
+          [],
+          [
+            null,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            "λ/名",
+            "λ/名"
+          ],
+          [],
+          [
+            "λ/名",
+            9007199254740993,
+            0
+          ],
+          [
+            "λ/名"
+          ],
+          [
+            true,
+            "λ/名",
+            false
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            -7
+          ],
+          [
+            "λ/名",
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            false,
+            0
+          ],
+          [
+            "λ/名",
+            9007199254740993
+          ],
+          [
+            [
+              3,
+              4
+            ],
+            false,
+            false
+          ],
+          [
+            false,
+            {
+              "nested": [
+                1,
+                null
+              ]
+            }
+          ],
+          [
+            false,
+            0,
+            "λ/名"
+          ],
+          [],
+          [
+            -7
+          ],
+          [
+            false,
+            false
+          ],
+          [
+            true
+          ],
+          [
+            true,
+            "λ/名",
+            -7
+          ],
+          [],
+          [
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            false,
+            false
+          ],
+          [],
+          [
+            "λ/名"
+          ],
+          [
+            -7,
+            0,
+            true
+          ],
+          [
+            0
+          ],
+          [
+            null
+          ],
+          [],
+          [
+            [
+              3,
+              4
+            ]
+          ],
+          [],
+          [],
+          [
+            false,
+            [
+              3,
+              4
+            ],
+            false,
+            [
+              3,
+              4
+            ]
+          ],
+          [
+            {
+              "nested": [
+                1,
+                null
+              ]
+            },
+            0
+          ],
+          [
+            null
+          ]
+        ]
+      },
+      "output": [
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        -7,
+        true,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        [
+          3,
+          4
+        ],
+        null,
+        [
+          3,
+          4
+        ],
+        -7,
+        null,
+        -7,
+        "λ/名",
+        true,
+        9007199254740993,
+        9007199254740993,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        true,
+        "λ/名",
+        true,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        [
+          3,
+          4
+        ],
+        null,
+        "λ/名",
+        0,
+        false,
+        false,
+        null,
+        false,
+        null,
+        false,
+        -7,
+        [
+          3,
+          4
+        ],
+        "λ/名",
+        null,
+        9007199254740993,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        [
+          3,
+          4
+        ],
+        "λ/名",
+        [
+          3,
+          4
+        ],
+        -7,
+        0,
+        true,
+        null,
+        true,
+        null,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        false,
+        9007199254740993,
+        true,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        0,
+        true,
+        "λ/名",
+        true,
+        -7,
+        null,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        "λ/名",
+        "λ/名",
+        "λ/名",
+        9007199254740993,
+        0,
+        "λ/名",
+        true,
+        "λ/名",
+        false,
+        [
+          3,
+          4
+        ],
+        -7,
+        "λ/名",
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        false,
+        0,
+        "λ/名",
+        9007199254740993,
+        [
+          3,
+          4
+        ],
+        false,
+        false,
+        false,
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        false,
+        0,
+        "λ/名",
+        -7,
+        false,
+        false,
+        true,
+        true,
+        "λ/名",
+        -7,
+        [
+          3,
+          4
+        ],
+        false,
+        false,
+        "λ/名",
+        -7,
+        0,
+        true,
+        0,
+        null,
+        [
+          3,
+          4
+        ],
+        false,
+        [
+          3,
+          4
+        ],
+        false,
+        [
+          3,
+          4
+        ],
+        {
+          "nested": [
+            1,
+            null
+          ]
+        },
+        0,
+        null
+      ],
+      "partition": "evaluation"
+    }
+  ],
+  "evaluation": {
+    "activationAuthorized": false,
+    "blocker": null,
+    "complete": true,
+    "evaluatorRevision": "74467d1e50a66f9941c4afff0e4ed3a0f7926ce9",
+    "evidenceDigest": "095451a3fbf9e7df715eaa508dfb02f7ac23bef8655a7a288de8aec49df4aac5",
+    "evidenceScope": "caller-supplied source-disjoint observations executed by protected native evaluator code",
+    "failedObservations": [],
+    "frontierQualified": false,
+    "independentQualification": false,
+    "passed": true,
+    "programDigest": "fedea3984c5dc998a6039302ecb976277cda7804645fac24fb8828fb4f62a543",
+    "qualificationAuthority": "host must authenticate this source, evidence and evaluator before promotion",
+    "receipt": {
+      "candidateAccess": "only the selected input; no labels, files, evaluator or host capabilities",
+      "casesCompleted": 12,
+      "casesRequired": 12,
+      "nativeStepsThisGrant": 198,
+      "nativeStepsTotal": 1017
+    },
+    "resultDigest": "b01bf7d7ccf3377bc455dcaa3a7aabc6b4ca5ebb3fc5d630f613c19e2691be06",
+    "results": [
+      {
+        "actual": [],
+        "constructionReceipt": null,
+        "observation": "independent-0",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "fd5eb3e38ee7337263669804d7764b9bbb7c795d33d60fcd3f539e21e30b4bed",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 0,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 6,
+          "totalNativeWork": 0,
+          "totalSteps": 6,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-0"
+      },
+      {
+        "actual": [],
+        "constructionReceipt": null,
+        "observation": "independent-1",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "2eee7736707a921e2749956207400a6d12b6aacac4ef6e24e7b269f5f53a20e2",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 45,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 13,
+          "totalNativeWork": 45,
+          "totalSteps": 13,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-1"
+      },
+      {
+        "actual": [
+          null,
+          false,
+          true
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-2",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "4fc5bccc4d42dedcf7ca275e95e8d94e8e4a45b3f37ae725a6c4130f71d0e85c",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 119,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 20,
+          "totalNativeWork": 119,
+          "totalSteps": 20,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-2"
+      },
+      {
+        "actual": [
+          "λ",
+          "名",
+          "é",
+          "̀",
+          "̀"
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-3",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "d7de79e50024e9c065034aa1899af24f1fbaf37de114ce18e615bcb51ed39e0f",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 223,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 27,
+          "totalNativeWork": 223,
+          "totalSteps": 27,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-3"
+      },
+      {
+        "actual": [
+          1,
+          2,
+          [
+            3
+          ]
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-4",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "50e2dfc87053700dbffe8701edbb4171473214c9918e80baceba0a356a1ec7bd",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 203,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 27,
+          "totalNativeWork": 203,
+          "totalSteps": 27,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-4"
+      },
+      {
+        "actual": [
+          {
+            "a": [
+              1
+            ]
+          },
+          {
+            "b": 2
+          },
+          null
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-5",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "02c971dc2c1d1f2db629f79c63e94143211273b918e431e17639c438998e65e3",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 862,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 20,
+          "totalNativeWork": 862,
+          "totalSteps": 20,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-5"
+      },
+      {
+        "actual": [
+          0,
+          [
+            3,
+            4
+          ],
+          9007199254740993,
+          -7
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-6",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "a93b0e17b31201c5cb4c66ea33cba5c7d612853c16b025841b4d9542cd5e51fd",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 86,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 13,
+          "totalNativeWork": 86,
+          "totalSteps": 13,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-6"
+      },
+      {
+        "actual": [
+          -7,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          true
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-7",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "cbca7fb527025aa0c4f93d02877e21b2ecfe1e549bef46b2145cb454eee68840",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 958,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 27,
+          "totalNativeWork": 958,
+          "totalSteps": 27,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-7"
+      },
+      {
+        "actual": [
+          9007199254740993,
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          false,
+          false,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          true,
+          "λ/名",
+          null,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          true,
+          -7,
+          true,
+          true
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-8",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c4a5bdae157217639f7d1a685ba6509d9a1150df6519ee1a0f233578dc8eb5de",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 2932,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 55,
+          "totalNativeWork": 2932,
+          "totalSteps": 55,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-8"
+      },
+      {
+        "actual": [
+          9007199254740993,
+          0,
+          9007199254740993,
+          false,
+          null,
+          0,
+          9007199254740993,
+          -7,
+          -7,
+          false,
+          true,
+          -7,
+          true,
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          9007199254740993,
+          null,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          -7,
+          null,
+          null,
+          9007199254740993,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          true,
+          false,
+          9007199254740993,
+          true,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          -7,
+          -7,
+          false,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          null,
+          [
+            3,
+            4
+          ],
+          false,
+          false
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-9",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "00a07068a816b62882ee114450f2611ef536eb68e89e21a388210efc80221739",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 12389,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 118,
+          "totalNativeWork": 12389,
+          "totalSteps": 118,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-9"
+      },
+      {
+        "actual": [
+          true,
+          -7,
+          false,
+          "λ/名",
+          0,
+          0,
+          [
+            3,
+            4
+          ],
+          false,
+          false,
+          true,
+          null,
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          0,
+          [
+            3,
+            4
+          ],
+          false,
+          0,
+          "λ/名",
+          true,
+          false,
+          0,
+          9007199254740993,
+          0,
+          "λ/名",
+          "λ/名",
+          9007199254740993,
+          [
+            3,
+            4
+          ],
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          true,
+          [
+            3,
+            4
+          ],
+          9007199254740993,
+          -7,
+          "λ/名",
+          null,
+          [
+            3,
+            4
+          ],
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          true,
+          false,
+          true,
+          -7,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          -7,
+          false,
+          9007199254740993,
+          [
+            3,
+            4
+          ],
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          -7,
+          0,
+          false,
+          [
+            3,
+            4
+          ],
+          false,
+          0,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          9007199254740993,
+          [
+            3,
+            4
+          ],
+          0,
+          false,
+          [
+            3,
+            4
+          ],
+          0
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-10",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "9616440809bce3ff3f7278a29a73ed07c41df8422ed7d38e3ca982c9d79818a9",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 44492,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 237,
+          "totalNativeWork": 44492,
+          "totalSteps": 237,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-10"
+      },
+      {
+        "actual": [
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          -7,
+          true,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          [
+            3,
+            4
+          ],
+          null,
+          [
+            3,
+            4
+          ],
+          -7,
+          null,
+          -7,
+          "λ/名",
+          true,
+          9007199254740993,
+          9007199254740993,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          true,
+          "λ/名",
+          true,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          [
+            3,
+            4
+          ],
+          null,
+          "λ/名",
+          0,
+          false,
+          false,
+          null,
+          false,
+          null,
+          false,
+          -7,
+          [
+            3,
+            4
+          ],
+          "λ/名",
+          null,
+          9007199254740993,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          [
+            3,
+            4
+          ],
+          "λ/名",
+          [
+            3,
+            4
+          ],
+          -7,
+          0,
+          true,
+          null,
+          true,
+          null,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          false,
+          9007199254740993,
+          true,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          0,
+          true,
+          "λ/名",
+          true,
+          -7,
+          null,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          "λ/名",
+          "λ/名",
+          "λ/名",
+          9007199254740993,
+          0,
+          "λ/名",
+          true,
+          "λ/名",
+          false,
+          [
+            3,
+            4
+          ],
+          -7,
+          "λ/名",
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          false,
+          0,
+          "λ/名",
+          9007199254740993,
+          [
+            3,
+            4
+          ],
+          false,
+          false,
+          false,
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          false,
+          0,
+          "λ/名",
+          -7,
+          false,
+          false,
+          true,
+          true,
+          "λ/名",
+          -7,
+          [
+            3,
+            4
+          ],
+          false,
+          false,
+          "λ/名",
+          -7,
+          0,
+          true,
+          0,
+          null,
+          [
+            3,
+            4
+          ],
+          false,
+          [
+            3,
+            4
+          ],
+          false,
+          [
+            3,
+            4
+          ],
+          {
+            "nested": [
+              1,
+              null
+            ]
+          },
+          0,
+          null
+        ],
+        "constructionReceipt": null,
+        "observation": "independent-11",
+        "partition": "evaluation",
+        "passed": true,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "c4c433e0917babea3cb8787906cc48fbd13aba11d1bf7ee074b717060383d386",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 108358,
+          "remainingFrames": 0,
+          "revision": 2,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "e876fc7242b3a67bde21b6df332090abf812b730ad6d532d34a934ea262fcd47",
+          "stepsThisGrant": 198,
+          "totalNativeWork": 171746,
+          "totalSteps": 454,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "sourceRoot": "evaluation:original-flat-reuse:independent-11"
+      }
+    ],
+    "state": "evaluated"
+  },
+  "leakedSourceRejected": true,
+  "leakedSourceError": "{'error': 'E_SCOPE: independent assessment and retained evidence must be source-disjoint from acquisition', 'ok': False}",
+  "summary": {
+    "fitCases": 3,
+    "independentCases": 12,
+    "passed": 12,
+    "failed": 0,
+    "nativeExpanded": 67,
+    "nativeExecuted": 65,
+    "nativeRejected": 64,
+    "nativeInvalid": 0,
+    "scopeCreatingHoles": 1,
+    "wholeProcedureRetained": false,
+    "frontierAtCandidate": 88
+  },
+  "passed": true,
+  "qualificationLabel": "regression of source-derived reconstruction/reuse on source-disjoint assessment cases; not a new generalization estimate",
+  "timingScope": "external journaling and overlapping native gates; no controlled timing comparison claimed",
+  "independentCaseAccounting": {
+    "executions": 12,
+    "distinctInputs": 12,
+    "sameSuiteReusedAcrossScopePaths": true,
+    "notAdditiveAsDistinctCasesAcrossReports": true
+  },
+  "qualifierSourceArtifact": {
+    "path": "pro02-scoped-source-reuse-priority.qualifier.py",
+    "sha256": "30b1564c7972a97e966b5db2ae5d0b46c38a9195fcdef417308f2f62c97e114f"
+  }
+}

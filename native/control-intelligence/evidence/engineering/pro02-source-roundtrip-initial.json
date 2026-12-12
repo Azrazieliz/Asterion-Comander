@@ -19603,11 +19603,162 @@
     "differentialFailed": 0,
     "historicalConstructorPassed": 285,
     "historicalConstructorFailed": 0,
-    "errors": 0
+    "errors": 0,
+    "differentialDistinctEntryInputPairs": 202,
+    "differentialRepeatedInputExecutions": 8,
+    "historicalDistinctEntryInputPairs": 96,
+    "historicalRepeatedInputExecutions": 189
   },
   "completed": true,
   "kernelCalls": 778,
   "elapsedSeconds": 58.086709173000145,
   "qualificationPhase": "initial development execution; exact final immutable source replay still required",
-  "sourceIdentityCaveat": "sourceHead is the report-time commit, not a claim that the copied development binary was built from a clean checkout of that commit; binary SHA is exact"
+  "sourceIdentityCaveat": "sourceHead is the report-time commit, not a claim that the copied development binary was built from a clean checkout of that commit; binary SHA is exact",
+  "inputAccounting": {
+    "identity": "entry plus exact JSON input; historical inputs use retained SHA-256 of exact canonical JSON",
+    "allOutcomesRetained": true,
+    "repeatedExecutionsAreNotAdditionalDistinctCases": true,
+    "originalFunctions": [
+      {
+        "entry": "array",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "at",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "bind",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "branch",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "call",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "compare",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "concat",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "const",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "filter_",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "function",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "get_or",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "map_",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "merge",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "native_role",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "record",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "require",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "resolver_contract",
+        "executions": 10,
+        "distinctInputs": 2,
+        "repeatedInputExecutions": 8
+      },
+      {
+        "entry": "schema_const",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "schema_object",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "unique",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      },
+      {
+        "entry": "var",
+        "executions": 10,
+        "distinctInputs": 10,
+        "repeatedInputExecutions": 0
+      }
+    ],
+    "historicalConstructors": [
+      {
+        "entry": "map_",
+        "executions": 143,
+        "distinctInputs": 48,
+        "repeatedInputExecutions": 95
+      },
+      {
+        "entry": "filter_",
+        "executions": 142,
+        "distinctInputs": 48,
+        "repeatedInputExecutions": 94
+      }
+    ]
+  }
 }

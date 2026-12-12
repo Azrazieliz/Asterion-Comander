@@ -68,6 +68,46 @@ fn grounded_acquisition_generalizes_roles_negation_and_bilingual_meaning(){
 }
 
 #[test]
+fn native_surface_proof_replays_the_selected_acquired_form_without_canonical_substitution(){
+    let mut rows=fixture();
+    // Both witnessed forms carry the same lexical features and meaning. The
+    // canonical surface selection is independent of the two new parse inputs.
+    rows.retain(|row|row["id"]!="en-held");
+    rows.push(example("form-upper-fit","en",("Control","control"),("READS","read"),("Nexus","nexus"),false,"fit"));
+    rows.push(example("form-upper-selection","en",("Control","control"),("READS","read"),("Knowledge","knowledge"),false,"selection"));
+    let model=acquire(rows);let before=model.clone();
+    for form in ["reads","READS"]{
+        let surface=format!("Nexus {form} Artoria.");let result=parse(&model,&surface,"en");
+        assert_eq!(result["state"],"understood","{surface}: {result}");
+        let interpretation=&result["interpretations"][0];
+        assert_eq!(interpretation["meaning"],atom("read","nexus","artoria",false));
+        assert_eq!(interpretation["surfaceReplayed"],true);
+        assert!(interpretation["lexicalFormReplay"].as_array().unwrap().iter().any(|row|row["surface"]==form));
+        assert!(interpretation["tree"]["nodes"].as_array().unwrap().iter().any(|row|row["controlLexicalForm"]["text"]==form));
+        let reference=dispatch(json!({"operation":"cognition.language.parse","model":model,"text":surface,"language":"en","referenceFullProofGrammar":true})).unwrap();
+        assert_eq!(reference["state"],result["state"]);
+        assert_eq!(reference["interpretations"][0]["meaning"],interpretation["meaning"]);
+        assert_eq!(reference["interpretations"][0]["lexicalFormReplay"],interpretation["lexicalFormReplay"]);
+        assert!(interpretation["nativeAdmission"]["observedWork"].as_u64().unwrap()<reference["interpretations"][0]["nativeAdmission"]["observedWork"].as_u64().unwrap());
+        assert_eq!(interpretation["proofGrammarView"]["scope"],"exact-verified-tree-dependencies");
+    }
+    assert_eq!(model,before,"surface proof must leave the acquired model untouched");
+    assert_eq!(parse(&model,"Nexus ReAdS Artoria.","en")["state"],"unresolved");
+}
+
+#[test]
+fn generation_preserves_other_derivations_when_a_correspondence_needs_extra_features(){
+    let mut formal=example("form-register-fit","en",("Control","control"),("uses","use"),("Nexus","nexus"),false,"fit");
+    formal["tree"]["nodes"][2]["features"]["register"]=json!("formal");
+    let mut rows=vec![formal];rows.extend(fixture());let model=acquire(rows);
+    let meaning=atom("use","nexus","artoria",false);
+    let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"meaning":meaning,"language":"en"})).unwrap();
+    assert_eq!(generated["state"],"realized","{generated}");
+    assert_eq!(generated["text"],"Nexus uses Artoria.");
+    assert_eq!(generated["meaning"],meaning);
+}
+
+#[test]
 fn semantic_generation_and_translation_use_actual_acquired_grammar(){
     let model=acquire(fixture());let meaning=atom("read","nexus","artoria",true);
     let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"meaning":meaning,"language":"en"})).unwrap();

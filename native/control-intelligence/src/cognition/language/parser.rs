@@ -453,7 +453,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
         verification_cursor:0,verified:BTreeMap::new(),state_digest:String::new()})
 }
 
-fn reconstruct(model:&LanguageModel,nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
+fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
     if !visiting.insert(index){return Err("E_LANGUAGE_CHECKPOINT: cyclic parse derivation".into());}
     let node=nodes.get(index).ok_or("E_LANGUAGE_CHECKPOINT: parse identity")?;
     let rule=array(&model.grammar,"rules")?.get(node.rule).ok_or("E_LANGUAGE_CHECKPOINT: parse rule")?;
@@ -461,19 +461,28 @@ fn reconstruct(model:&LanguageModel,nodes:&[Node],index:usize,out:&mut Vec<Value
     let mut edges=Vec::new();let mut meanings=BTreeMap::new();
     for(role,child)in &node.children{
         if *child>=index{return Err("E_LANGUAGE_CHECKPOINT: parse dependency must precede its parent".into());}
-        let(id,meaning)=reconstruct(model,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
+        let(id,meaning)=reconstruct(model,lexicon,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
     }
     if let Some(lexeme)=&node.lexeme{
         if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|Some(&r.value)==node.lexical_meaning.as_ref())){
             return Err("E_LANGUAGE_CHECKPOINT: invented lexical meaning".into());
         }
     }
+    let selected_form=match(&node.lexeme,&node.form){
+        (Some(lexeme),Some(form))=>{
+            let choice=lexicon.iter().find(|choice|choice.lexeme==*lexeme&&choice.form==*form&&Some(&choice.meaning)==node.lexical_meaning.as_ref())
+                .ok_or("E_LANGUAGE_CHECKPOINT: selected lexical form has no acquired evidence")?;
+            json!({"id":choice.form,"features":choice.features,"text":choice.text})
+        },
+        (None,None)=>Value::Null,
+        _=>return Err("E_LANGUAGE_CHECKPOINT: lexical identity and selected form must agree".into()),
+    };
     let meaning=instantiate(&correspondence.value,&meanings,node.lexical_meaning.as_ref())?;
     if meaning!=node.meaning{return Err("E_LANGUAGE_CHECKPOINT: semantic replay mismatch".into());}
     let id=format!("node-{}",out.len());
     let mut features=node.features.clone();features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
-        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning}));
+        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
     visiting.remove(&index);Ok((id,meaning))
 }
 
@@ -547,7 +556,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if node.start!=0||node.end!=input.len()||!node.segments.is_empty()||!chart.roots.contains(&node.category){
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
-            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
             let tree=json!({"root":root,"nodes":tree_nodes});
             let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
@@ -560,7 +569,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let key=digest("control-language-meaning",&meaning)?;
             let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
-                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
                 let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
                 if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
