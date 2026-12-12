@@ -467,3 +467,53 @@ def test_forward_partial_checkpoint_requires_bound_observed_progress(env, monkey
     assert projected(prepared) == projected(prepared, prepared_bundle_sha256="9" * 64) == 0
     assert projected(prepared, prepared_bundle_sha256=child["sha256"]) == t.CHUNK
     assert ledger.get_transfer_receipt(child["id"]) == child and ledger.read_transfer_batch(BATCH) == parent
+
+
+@pytest.mark.parametrize("phase,extra,expected", [
+    ("cancelled", {}, "cancelled"), ("failed", {}, "failed"), ("receiving", {}, "outcome_unknown"),
+    ("failed", {"verified": True}, "outcome_unknown"),
+    ("cancelled", {"result": {"verified": True}}, "outcome_unknown"),
+    ("cancelled", {"cancellation_requested": True}, "outcome_unknown"),
+    ("failed", {"id": "8" * 32}, "outcome_unknown"),
+])
+def test_exact_android_stop_receipt_does_not_erase_acknowledged_batch_progress(
+        env, monkeypatch, phase, extra, expected):
+    with monkeypatch.context() as interrupted:
+        peer, parent, child = _interrupt_send(env, interrupted, "committed")
+        before = batches.status(BATCH)["children"][1]
+        assert before["state"] == "outcome_unknown" and before["bytes_sent"] == t.CHUNK
+
+    # An independent inspection of the original file resolves its status.
+    # This fixture never requests cancellation or dispatches another transfer.
+    calls = []
+
+    def final_status(instance, request):
+        calls.append((request.method, request.url.path))
+        if calls != [("GET", "/transfer/status/" + child["phone_transfer_id"])]:
+            pytest.fail("Only one read of the original Android status is expected")
+        status = {"id": child["phone_transfer_id"], "phase": phase, "received": child["bytes_sent"],
+                  "size": child["size"], "name": child["android_name"], "sha256": child["sha256"]}
+        return t.httpx.Response(200, json={**status, **extra})
+
+    monkeypatch.setattr(type(peer), "__call__", final_status)
+    assert t.transfer_status(child["id"])["state"] == expected
+    assert len(calls) == 1
+    saved = ledger.get_transfer_receipt(child["id"])
+    _deny_interaction(monkeypatch)
+    for _ in range(2):
+        restored = batches.status(BATCH)
+        assert restored["state"] == "outcome_unknown" and restored["files_verified"] == 1
+        assert restored["replay_allowed"] is False
+        done, stopped, remaining = restored["children"]
+        assert stopped["state"] == expected and not stopped["verified"] and not stopped.get("result")
+        assert stopped["bytes_sent"] == t.CHUNK and restored["bytes_sent"] == done["size"] + t.CHUNK
+        assert remaining["state"] == "not_submitted"
+    if expected in ("cancelled", "failed"):
+        # A stopped file does not need to advance its count again. The same
+        # observation must not apply if the parent belongs to another source.
+        current = copy.deepcopy(parent[1])
+        current["children"][1].update(state="transferring", bytes_sent=t.CHUNK)
+        assert batches._public(current, False)["children"][1]["state"] == expected
+        current["children"][1]["source_key"] = "8" * 64
+        assert batches._public(current, False)["children"][1]["state"] == "outcome_unknown"
+    assert ledger.get_transfer_receipt(child["id"]) == saved and ledger.read_transfer_batch(BATCH) == parent

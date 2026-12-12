@@ -174,20 +174,26 @@ def _retained_manifest_verified(record,children):
             and record["size"]==sum(child["size"] for child in children))
 
 
-def _newer_partial_checkpoint(row,child,record):
-    """Report durable child progress only. Neither boundary proves release."""
+def _retained_child_checkpoint(row,child,record):
+    """Match an interrupted child's progress or stop, never infer release."""
     direction=record["direction"]
+    # Reconciliation explicitly clears the cancellation flag on a confirmed
+    # Android stop. A missing flag or local interruption is not that proof.
+    phase=row.get("state")
+    stopped=(direction=="pc_to_phone" and phase in ("cancelled","failed")
+             and row.get("cancellation_requested") is False)
     if (direction not in ("pc_to_phone","phone_to_pc") or row.get("direction")!=direction
             or row.get("source")!="durable_transfer_receipt"
             or record["state"] not in ("transferring","outcome_unknown")
             or child.get("verified") is not False or child.get("result") is not None
-            or row.get("state")!="outcome_unknown" or row.get("worker_active") is not False
+            or (not stopped and phase!="outcome_unknown") or row.get("worker_active") is not False
             or row.get("result") is not None or row.get("publication_pending",False) is not False
             or row.get("cancellation_requested",False) is not False):
         return False
     previous,sent,size=child.get("bytes_sent"),row.get("bytes_sent"),row.get("size")
     if (not all(transfer._byte_count(value) for value in (previous,sent,size,child.get("size")))
-            or not previous<sent<size==child["size"]):
+            or not previous<=sent<=size==child["size"]
+            or (not stopped and (previous==sent or sent==size))):
         return False
     bindings=(("source_key",) if direction=="pc_to_phone" else
               ("export_id","destination_key","destination_parent_key","staging_file_key","prefix_sha256"))
@@ -209,7 +215,7 @@ def _newer_partial_checkpoint(row,child,record):
         expected,prepared=child.get("expected_sha256"),row.get("prepared_bundle_sha256")
         return (type(row.get("transfer_protocol")) is int and row["transfer_protocol"]==2
                 and row.get("phone_transfer_id")==row["id"] and row["source_key"]==child.get("source_key")
-                and transfer._byte_count(initial) and initial<sent
+                and transfer._byte_count(initial) and (initial<=sent if stopped else initial<sent)
                 and ((expected is None and prepared is None) or expected==prepared==row["sha256"]))
     # The receive worker instead syncs a prefix of a bound Windows staging file.
     admitted=row.get("expected_export_size")
@@ -238,9 +244,11 @@ def _public(record,active):
                 if (row and _verified(row,child,record["direction"],record["pairing_key"])
                         and transfer._retained_publication_verified({"name":child["name"],**row},record["direction"])):
                     _accept(child,row)
+                elif row and _retained_child_checkpoint(row,child,record):
+                    child.update(state=row["state"],bytes_sent=row["bytes_sent"],
+                                 error="inspect_retained_child_receipt" if row["state"]=="outcome_unknown"
+                                 else "child_not_verified")
                 else:
-                    if row and _newer_partial_checkpoint(row,child,record):
-                        child["bytes_sent"]=row["bytes_sent"]
                     child.update(state="outcome_unknown",error="inspect_retained_child_receipt")
             # A completed parent caches the normalized child receipt. Check
             # that copy too, without resubmitting or rewriting any child.

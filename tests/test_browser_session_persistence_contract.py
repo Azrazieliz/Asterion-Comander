@@ -52,9 +52,15 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     assert "regularSelectionOrder.get(regularSelectionOrder.size()-1)" in persistence
     assert "if(tab==selected)return index;" in persistence
     assert "i<=active" not in persistence
-    restore = area(source, "ArrayList<String> restoredUrls=", "loadHomeWallpaper();")
+    restore = area(source, "ArrayList<String> restoredUrls=", "@Override protected void onNewIntent(")
     assert "if(restoredUrls==null)restorePersistedTabs();" in restore
     assert "for(String url:restoredUrls)" in restore
+    # Stage the prior selection without loading it behind a reviewed search.
+    disk = area(source, "private void restorePersistedTabs()", "private String currentCommittedPageLink()")
+    assert "regularSelectionOrder.add(" in disk and "showTab(" not in disk
+    search = restore.index("if(saved==null)consumeAssistantSearch(getIntent());")
+    assert restore.index("restorePersistedTabs();") < search < restore.index("if(tabs.isEmpty())")
+    assert search < restore.index("if(current()==null)showTab(normalActiveIndex());")
 
 
 def test_browser_action_sheet_retires_before_rendering_or_dispatching_for_a_replaced_tab():
@@ -187,13 +193,21 @@ class SelectedTabProgress {
         if(viewport.child!=first.web)throw new AssertionError("Detached page was not remounted");
         first.emit(100);expect(-1);
     }
-    void checkRestoredClose(){
+    void checkRestoredClose(boolean reviewedSearch){
         BrowserTab reading=new BrowserTab(),deferred=new BrowserTab(),extra=new BrowserTab();
         deferred.pageUrl=deferred.savedUrl="https://reader.example.test/book?page=3#notes";
         deferred.committedUrl=null;deferred.restorePending=true;
-        extra.pageUrl=START;
+        extra.pageUrl=reviewedSearch?"https://search.example.test/find?q=tea+house":START;
         tabs.add(reading);tabs.add(deferred);
-        select(reading);select(extra);closeTab(active);
+        if(reviewedSearch){
+            reading.restorePending=true;reading.committedUrl=null;
+            regularSelectionOrder.add(reading);
+        }else select(reading);
+        select(extra);
+        if(reading.web.loads!=0)throw new AssertionError("Unexpected background restore");
+        if(reviewedSearch)reading.web.expectedLoad=reading.savedUrl;
+        closeTab(active);
+        if(reading.web.loads!=(reviewedSearch?1:0))throw new AssertionError("Prior selection not resumed");
         if(current()!=reading||savedIndex!=0||!deferred.restorePending||deferred.web.loads!=0)
             throw new AssertionError("Closing a new tab must not resume a deferred neighbor");
         deferred.web.expectedLoad=deferred.savedUrl;
@@ -205,7 +219,8 @@ class SelectedTabProgress {
     }
     public static void main(String[] args){
         new SelectedTabProgress().check();
-        new SelectedTabProgress().checkRestoredClose();
+        new SelectedTabProgress().checkRestoredClose(false);
+        new SelectedTabProgress().checkRestoredClose(true);
     }
 }
 """

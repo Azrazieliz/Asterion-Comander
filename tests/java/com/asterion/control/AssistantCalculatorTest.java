@@ -90,7 +90,8 @@ public final class AssistantCalculatorTest {
         AssistantCalculator.DirectReceipt plain=AssistantCalculator.directQuestion(question);
         if(plain==null||!plain.verified||!plain.answer.contains("No. 65.11 < 65.9"))
             throw new AssertionError("Plain comparison failed");
-        for(String copy:new String[]{question.replace("?",space+"?"),question.replace(' ',space)}){
+        for(String copy:new String[]{question.replace("?",space+"?"),question.replace(' ',space),
+                question.replace(" and",","+space+"and")}){
             AssistantCalculator.DirectReceipt direct=AssistantCalculator.directQuestion(copy);
             if(!AssistantCalculator.looksDirect(copy)||direct==null||!direct.verified)
                 throw new AssertionError("Missed copied calculation U+"+Integer.toHexString(space)+": "+copy);
@@ -223,6 +224,13 @@ public final class AssistantCalculatorTest {
         rejects("sqrt(-4)");rejects("sqrt 4");rejects("√".repeat(25)+"4");
         AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
         if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
+        AssistantCalculator.DirectReceipt comma=AssistantCalculator.directQuestion("What is 1/3, and is it = 0.333?");
+        if(comma==null||comma.verified||!comma.answer.contains("not certified"))
+            throw new AssertionError("Clause comma lost a rounded comparison");
+        for(String excluded:new String[]{"What is 65,11, and is it < 65.9?","What is 1,000, and is it > 99?",
+                "What is 42,, and is it > 1?","What is 2026-12-05, and is it > 2000?",
+                "What is 2026-12-05., and is it > 2000?"})
+            if(AssistantCalculator.looksDirect(excluded))throw new AssertionError("Unexpected comma parsing: "+excluded);
         comparisonBoundaries();
         sentencePeriods();
         symbolicQuestions();

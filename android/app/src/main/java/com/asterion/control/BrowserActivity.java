@@ -310,9 +310,12 @@ public final class BrowserActivity extends Activity {
             }
             if(!tabs.isEmpty())showTab(Math.min(tabs.size()-1,Math.max(0,saved.getInt("current",0))));
         }
-        if(tabs.isEmpty()) newTab();
-        loadHomeWallpaper();
+        // A reviewed search on cold launch owns the initial surface. Do not
+        // first display and load a previous page or create a spare Home tab.
         if(saved==null)consumeAssistantSearch(getIntent());
+        if(tabs.isEmpty()) newTab();
+        else if(current()==null)showTab(normalActiveIndex());
+        loadHomeWallpaper();
     }
     @Override protected void onNewIntent(Intent incoming){
         super.onNewIntent(incoming);setIntent(incoming);
@@ -826,7 +829,7 @@ public final class BrowserActivity extends Activity {
         if(selected==removed&&tabs.get(next).restorePending&&!regularSelectionOrder.isEmpty()){
             BrowserTab previous=regularSelectionOrder.get(regularSelectionOrder.size()-1);
             int previousIndex=tabs.indexOf(previous);
-            if(previousIndex>=0&&!previous.restorePending)next=previousIndex;
+            if(previousIndex>=0)next=previousIndex;
         }
         active=-1;leaveAddressEdit();showTab(next);
     }
@@ -2380,9 +2383,12 @@ public final class BrowserActivity extends Activity {
                 restoreTab(stored.optString(i,START),BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length(),
                     recovery==null?0:recovery.length(),recovery==null?null:recovery.opt(i)));
             }
-            if(!tabs.isEmpty())
-                showTab(Math.max(0,Math.min(tabs.size()-1,
-                    browserPrefs.getInt("active",0))));
+            if(!tabs.isEmpty()){
+                // Remember the previous selection even if a reviewed search
+                // takes its place. The other restored tabs remain deferred.
+                int previous=Math.max(0,Math.min(tabs.size()-1,browserPrefs.getInt("active",0)));
+                regularSelectionOrder.add(tabs.get(previous));
+            }
         }catch(Exception ignored){}
     }
     private String currentCommittedPageLink(){

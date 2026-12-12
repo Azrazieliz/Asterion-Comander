@@ -166,7 +166,8 @@ final class AssistantCalculator {
     // Both question forms accept the same symbols as a bare comparison.
     // Worded relations still need whitespace on both sides.
     private static final String QUESTION_RELATION="(\\s+(?:"+RELATION+")\\s+|\\s*(?:"+SYMBOL+")\\s*)";
-    private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)\\s+and\\s+is\\s+it"+QUESTION_RELATION+"(.+)$");
+    // Allow one clause comma after a digit or ')', not inside numbers or after other punctuation.
+    private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)(?:(?<=[0-9)]),)?\\s+and\\s+is\\s+it"+QUESTION_RELATION+"(.+)$");
     private static final Pattern IS_COMPARE=Pattern.compile("(?i)^is\\s+(.+?)"+QUESTION_RELATION+"(.+)$");
     private static final Pattern SYMBOL_COMPARE=Pattern.compile("^(.+?)\\s*("+SYMBOL+")\\s*(.+)$");
     private static final class DirectInput {

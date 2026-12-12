@@ -811,6 +811,12 @@ def _reconcile_receipt(job: dict, *, fresh_status: dict | None = None) -> dict:
             return job
         observed=dict(job,bytes_sent=offset,updated_at=time.time())
         phase=state.get("phase")
+        # A pending cancellation or a concurrent publication claim is not
+        # an unambiguous negative terminal receipt. Preserve the prior row.
+        if phase in ("cancelled","failed") and (state.get("result") is not None
+                or state.get("verified",False) is not False
+                or state.get("cancellation_requested",False) is not False):
+            return job
         if phase=="completed":
             if offset!=job["size"] or state.get("verified",True) is not True:return job
             done=_android_publication_receipt(state.get("result"),identity,checksum,job["size"])
