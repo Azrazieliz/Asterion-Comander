@@ -216,6 +216,37 @@ public final class PartnerAuthorityTest {
             check(libraryNotice(shown)&&shown.contains(ACTION)==available,"signed registry scope: "+available);
             check(panel.discoveries==1&&panel.invocations==0&&panel.localOpens==0,"registry made an extra request");
         }
+        // A read-only registry must agree with the name-only v1 selector.
+        // Identical declarations are deduplicated by AppBridge before display.
+        for(String shape:List.of("empty","single","moved","copy","module","intent","mixed")){
+            OwnerPanel panel=new OwnerPanel(PKG,true,true);panel.labels.clear();panel.dialogs.clear();
+            JSONObject pack=new JSONObject(switch(shape){
+                case "module","mixed"->AMBIGUOUS;
+                case "moved"->MOVED;
+                default->PACK;
+            });
+            JSONArray actions=pack.getJSONArray("actions");
+            if(shape.equals("empty"))pack.put("actions",new JSONArray());
+            if(shape.equals("copy"))actions.put(new JSONObject(ROUTE));
+            if(shape.equals("intent"))actions.put(new JSONObject(ROUTE).put("intent","other"));
+            if(shape.equals("mixed"))actions.put(new JSONObject().put("name","status").put("intent","status"));
+            panel.pack=pack.put("knowledge",new JSONArray().put(new JSONObject().put("category","limit")
+                .put("id","example").put("description","Example limit."))).toString();
+            panel.rows.get(registry).run();
+            String shown=String.join(" ",panel.labels);
+            boolean conflict=List.of("module","intent","mixed").contains(shape);
+            boolean single=List.of("single","moved","copy").contains(shape),mixed=shape.equals("mixed");
+            String module=shape.equals("moved")?"other":"downloader";
+            check(shown.contains(ACTION)==single,"registry exposed or dropped an action: "+shape);
+            if(single)check(java.util.Collections.frequency(panel.labels,ACTION+" · download · "+module)==1,
+                "registry did not identify the exact advertised module: "+shape);
+            check(panel.labels.contains("Advertised actions · "+(single||mixed?1:0))&&
+                panel.labels.contains("status · status")==mixed,"wrong registry inventory: "+shape);
+            check(shown.contains("same action name")==conflict,"wrong ambiguity notice: "+shape);
+            check(libraryNotice(shown)&&shown.contains("Example limit.")&&panel.discoveries==1&&
+                panel.invocations==0&&panel.localOpens==0&&panel.statusChecks==0&&panel.cancellations==0,
+                "registry changed scope, dropped knowledge or made an extra request: "+shape);
+        }
         // An old or incomplete observation cannot establish an affordance.
         JSONObject scope=new JSONObject().put("contract",AppBridge.NEXUS_LIBRARY_CONTRACT)
             .put("read_granted_by_bridge",false).put("write_granted_by_bridge",false);

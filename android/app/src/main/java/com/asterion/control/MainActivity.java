@@ -4738,12 +4738,7 @@ public final class MainActivity extends Activity {
         wide(panel,t("Observed from the locally authorized signed provider. Published metadata is not proof of executed workflows.",12,DesignSystem.MUTED,false));gap(panel,12);
         String library=nexusLibraryNotice(pkg,data);
         if(!library.isEmpty()){wide(panel,t(library,13,DesignSystem.WARNING,true));gap(panel,12);}
-        JSONArray actions=data.optJSONArray("actions");
-        wide(panel,t("Advertised actions · "+(actions==null?0:actions.length()),15,DesignSystem.TEXT,true));
-        if(actions!=null)for(int i=0;i<actions.length();i++){
-          JSONObject row=actions.optJSONObject(i);
-          if(row!=null)wide(panel,t(row.optString("name")+" · "+row.optString("intent"),13,DesignSystem.TEXT,false));
-        }
+        showPartnerActions(panel,data);
         JSONArray knowledge=data.optJSONArray("knowledge");
         for(String category:new String[]{"mode","model","limit","known_issue","data_format","owner_change"}){
           gap(panel,10);wide(panel,t(category.replace('_',' '),15,DesignSystem.TEXT,true));
@@ -4761,6 +4756,28 @@ public final class MainActivity extends Activity {
           .setPositiveButton("Close",null).setNeutralButton("Refresh",(d,w)->showPartnerKnowledge(pkg,label,bridge,approved)).show();
       });
     });
+  }
+
+  private void showPartnerActions(LinearLayout panel,JSONObject data){
+    // Binder v1 carries the name only. Check it against the entire vetted
+    // inventory, not just other actions with the same intent or module.
+    java.util.ArrayList<String> rows=new java.util.ArrayList<>();
+    boolean ambiguous=false;
+    try{
+      JSONArray actions=data.getJSONArray("actions");
+      for(int i=0;i<actions.length();i++){
+        JSONObject row=actions.getJSONObject(i);
+        String name=row.getString("name");
+        if(!AppBridge.uniqueAction(actions,name)){ambiguous=true;continue;}
+        String module=row.optString("module","");
+        rows.add(name+" · "+row.getString("intent")+(module.isEmpty()?"":" · "+module));
+      }
+    }catch(Exception incomplete){
+      wide(panel,t("Action inventory unavailable.",13,DesignSystem.WARNING,false));return;
+    }
+    wide(panel,t("Advertised actions · "+rows.size(),15,DesignSystem.TEXT,true));
+    for(String row:rows)wide(panel,t(row,13,DesignSystem.TEXT,false));
+    if(ambiguous)wide(panel,t("Some entries are hidden because they share the same action name. Control cannot choose between them.",13,DesignSystem.WARNING,false));
   }
 
   // The outbound v1 approval never confers a Library grant. This is a local
