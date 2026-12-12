@@ -416,10 +416,14 @@ public final class ControlCognitiveStore {
         // effect that may hitchhike on a corroborating fact during deduplication.
         String fingerprint=sha256(category+"\n"+slot(row)+"\n"+canonical(row.get("value"))+"\n"+epistemic+"\n"+text+"\n"+canonical(supersedes)+"\n"+(span==null?"":canonical(span))+
             ("experience".equals(category)?"\n"+canonical(row.getJSONObject("appraisal"))+"\n"+row.optString("id",UUID.randomUUID().toString()):""));
+        // All supports on a record share its deadline. Matching content alone
+        // must not extend a temporary observation or shorten independent memory.
+        // Compare separately so existing content fingerprints stay compatible.
+        long deadline=expiry(row);
         JSONObject records=next.getJSONObject("records");
         for(String id:keys(records)){
             JSONObject old=records.getJSONObject(id);
-            if(fingerprint.equals(old.optString("fingerprint"))){
+            if(fingerprint.equals(old.optString("fingerprint"))&&deadline==expiry(old)){
                 JSONArray merged=old.getJSONArray("supports");
                 Set<String> known=new HashSet<>();for(int i=0;i<merged.length();i++)known.add(canonical(merged.getJSONObject(i)));
                 for(int i=0;i<support.length();i++)if(known.add(canonical(support.getJSONObject(i))))merged.put(support.getJSONObject(i));
@@ -812,7 +816,8 @@ public final class ControlCognitiveStore {
             throw new IllegalStateException("conversation_deleted");
     }
     private static String slot(JSONObject row){return row.optString("project","General")+"\n"+row.optString("subject")+"\n"+row.optString("predicate");}
-    private static boolean expired(JSONObject row,long now){long until=row.optLong("expires_at_ms",0);return until>0&&until<=now;}
+    private static long expiry(JSONObject row){return Math.max(0L,row.optLong("expires_at_ms",0L));}
+    private static boolean expired(JSONObject row,long now){long until=expiry(row);return until>0&&until<=now;}
     private static Set<String> tokens(String text){
         Set<String> terms=new LinkedHashSet<>();
         String normalized=Normalizer.normalize(text,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);

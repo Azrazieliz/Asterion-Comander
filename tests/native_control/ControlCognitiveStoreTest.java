@@ -30,8 +30,55 @@ public final class ControlCognitiveStoreTest {
             .put("predicate",predicate).put("value",value).put("epistemic","observation")
             .put("source_ids",new JSONArray().put(source));
     }
+    private static void evidenceLifetimes(SecretKey key)throws Exception{
+        File dir=Files.createTempDirectory("control-cognition-lifetime-").toFile();
+        ControlCognitiveStore store=new ControlCognitiveStore(dir,key);
+        String project="project:Engineering";
+        store.apply("source.put",source("independent","Independent project reference"),project);
+        store.apply("source.put",source("chat","Synthetic original").put("kind","conversation")
+            .put("conversation_id","removed"),"conversation:removed");
+        store.apply("memory.put",row("decision","workspace","mode","privatefixture","chat"),"conversation:removed");
+        store.apply("memory.put",new JSONObject().put("id","dependent").put("text","privatefixture consequence")
+            .put("project","Engineering").put("record_ids",new JSONArray().put("decision")),project);
+        // An expired observation must not inherit the lifetime of an identical
+        // live value and keep that value (or its dependants) after chat erasure.
+        store.apply("memory.put",row("expired","workspace","mode","privatefixture","independent")
+            .put("expires_at_ms",1),project);
+        store.deleteConversation("removed");
+        check(new ControlCognitiveStore(dir,key).recall("privatefixture","Engineering",5).length()==0,
+            "expired corroboration kept deleted conversation memory and dependent records alive");
+
+        long until=4_102_444_800_000L;
+        for(String id:new String[]{"a","b"})store.apply("source.put",source(id,"Preview "+id)
+            .put("kind","conversation").put("conversation_id","preview"),"conversation:preview");
+        store.apply("world.observe",row("temporary","guide","colour","indigo","a").put("expires_at_ms",until),"conversation:preview");
+        store.apply("world.observe",row("durable","guide","colour","indigo","independent"),project);
+        store.apply("world.observe",row("no-expiry","guide","colour","indigo","b").put("expires_at_ms",0),"conversation:preview");
+        store.apply("world.observe",row("same-window","guide","colour","indigo","b").put("expires_at_ms",until),"conversation:preview");
+        store.apply("world.observe",row("other-window","guide","colour","indigo","b").put("expires_at_ms",until+1),"conversation:preview");
+        JSONObject rows=store.metadataSnapshot().getJSONObject("records");
+        check(rows.has("durable")&&!rows.getJSONObject("durable").has("expires_at_ms"),
+            "independent observation inherited a temporary deadline");
+        check(rows.getJSONObject("durable").getJSONArray("supports").length()==2&&!rows.has("no-expiry"),
+            "explicit zero and omitted expiry no longer share the same retention semantics");
+        check(rows.getJSONObject("temporary").getJSONArray("supports").length()==2&&!rows.has("same-window"),
+            "equal lifetimes no longer deduplicate independent supports");
+        check(rows.getJSONObject("other-window").getLong("expires_at_ms")==until+1
+            &&rows.getJSONObject("durable").getJSONArray("conflicts").length()==0,
+            "different deadlines merged or invented a value disagreement");
+        long revision=store.metadataSnapshot().getLong("revision");
+        rejects(()->store.apply("world.observe",row("durable","guide","colour","indigo","independent")
+            .put("expires_at_ms",until+2),project),"immutable identity accepted a changed deadline");
+        check(store.metadataSnapshot().getLong("revision")==revision,"rejected deadline rewrite mutated the store");
+        store.deleteConversation("preview");
+        JSONArray found=new ControlCognitiveStore(dir,key).recall("indigo","Engineering",5);
+        check(found.length()==1&&found.getJSONObject(0).getString("id").equals("durable")
+            &&!found.getJSONObject(0).has("expires_at_ms")&&!found.toString().contains("Preview"),
+            "removing temporary evidence changed independent lifetime or attribution");
+    }
     public static void main(String[] args) throws Exception {
         KeyGenerator generator=KeyGenerator.getInstance("AES");generator.init(256);SecretKey key=generator.generateKey();
+        evidenceLifetimes(key);
         Path directory=Files.createTempDirectory("control-cognition-test-");
         ControlCognitiveStore store=new ControlCognitiveStore(directory.toFile(),key);
         check(store.snapshot().getLong("revision")==0,"empty revision");
