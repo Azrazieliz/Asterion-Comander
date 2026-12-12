@@ -292,7 +292,7 @@ def dialogue_runner(tmp_path_factory):
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
                     "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
                     "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java",
-                    "VoiceTerminalTimingTest.java"))
+                    "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -432,5 +432,18 @@ def test_speaker_callback_timing(dialogue_runner, case):
 ])
 def test_terminal_audio_timing(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceTerminalTimingTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "question_late_ready", "question_no_ready", "question_error", "question_no_endpoint",
+    "question_terminal", "question_interrupt", "question_replacement", "question_revoked_ready",
+    "question_expired_ready", "test_late_ready", "test_repeat_endpoint", "test_permission_error",
+    "talk_late_ready", "ambient_late_ready", "ambient_late_partial", "ambient_duplicate_ready",
+    "ambient_early_partial", "ambient_revoked_partial", "ambient_expired_partial", "ambient_retry",
+])
+def test_recognizer_progress(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceRecognizerProgressTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

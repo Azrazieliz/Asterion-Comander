@@ -1018,24 +1018,32 @@ public final class VoiceDialogueService extends Service {
       throw failure;
     }
     RecognitionListener callbacks=new RecognitionListener(){
+      // This is a single-utterance attempt. End of input closes progress,
+      // not the final result/error window. Even stale progress must run the
+      // existing access and elapsed-time checks before being ignored.
+      private boolean inputEnded,readySeen,wakePreview;
+      private boolean acceptProgress(){
+        return acceptRecognitionEvent(id,generation,source)&&!inputEnded;
+      }
       @Override public void onReadyForSpeech(Bundle extras){
         synchronized(VoiceDialogueService.this){
-          if(acceptRecognitionEvent(id,generation,source)){
-            microphoneActive=true;audioEvent(id,"microphone_ready");state("listening","");
+          if(acceptProgress()&&!readySeen){
+            readySeen=true;microphoneActive=true;audioEvent(id,"microphone_ready");
+            if(!wakePreview)state("listening","");
           }
         }
       }
       @Override public void onBeginningOfSpeech(){
         synchronized(VoiceDialogueService.this){
-          if(acceptRecognitionEvent(id,generation,source))audioEvent(id,"speech_started");
+          if(acceptProgress())audioEvent(id,"speech_started");
         }
       }
       @Override public void onRmsChanged(float rmsdB){}
       @Override public void onBufferReceived(byte[] data){}
       @Override public void onEndOfSpeech(){
         synchronized(VoiceDialogueService.this){
-          if(acceptRecognitionEvent(id,generation,source)){
-            microphoneActive=false;audioEvent(id,"speech_ended");state("processing","");
+          if(acceptProgress()){
+            inputEnded=true;microphoneActive=false;audioEvent(id,"speech_ended");state("processing","");
           }
         }
       }
@@ -1107,14 +1115,16 @@ public final class VoiceDialogueService extends Service {
       }
       @Override public void onPartialResults(Bundle results){
         synchronized(VoiceDialogueService.this){
-          if(results==null||!ambientCapture||!acceptRecognitionEvent(id,generation,source))return;
+          if(results==null||!ambientCapture||!acceptProgress()||wakePreview)return;
           ArrayList<String> partial=results.getStringArrayList(
             SpeechRecognizer.RESULTS_RECOGNITION);
           if(partial==null||partial.isEmpty())return;
           // Preview only. Dispatch exclusively from final recognition to avoid
           // sending duplicate or incomplete owner instructions.
-          if(VoiceWakeWords.matchesWake(partial.get(0)))
+          if(VoiceWakeWords.matchesWake(partial.get(0))){
+            wakePreview=true;
             state("ambient_listening","Asterion wake phrase heard; awaiting final recognition");
+          }
         }
       }
       @Override public void onEvent(int type,Bundle params){}

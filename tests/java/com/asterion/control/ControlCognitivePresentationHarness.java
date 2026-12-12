@@ -62,6 +62,30 @@ public final class ControlCognitivePresentationHarness {
         certificate.put("nonzero_right","1/6");
         require(ControlCognitivePresentation.render(result).contains("Contradiction: 0 = 1/6\n"),
             "Opposite signed contradictions became indistinguishable");
+        // x = 2, y = -1, (9/5)y = -58/35: row 3 minus (9/5) row 2 leaves 0 = 1/7.
+        String status="No solution satisfies all equations.\n";
+        String verified=status+"\nThe elimination certificate was independently recomputed.";
+        certificate.put("nonzero_right","1/7").put("row_combination",new JSONArray().put("0").put("-9/5").put("1"));
+        String exact=verified+"\nContradiction: 0 = 1/7\nEquation weights (input order): [0, -9/5, 1]";
+        require(exact.equals(ControlCognitivePresentation.render(result,exact.length()))&&
+            exact.equals(ControlCognitivePresentation.render(wrapped,1200)),"Sparse signed weights lost their input positions");
+        result.remove("verification");
+        require(status.equals(ControlCognitivePresentation.render(result)),"Raw certificate alone was promoted to proof");
+        result.put("verification",verification);
+        for(Object flag:new Object[]{false,"true",1,JSONObject.NULL}){
+            verification.put("certificate_recomputed",flag);
+            require(status.equals(ControlCognitivePresentation.render(wrapped)),"Untyped or failed replay disclosed a proof");
+        }
+        verification.put("certificate_recomputed",true);
+        result.remove("certificate");
+        require(verified.equals(ControlCognitivePresentation.render(wrapped)),"Missing details should leave only the verified summary");
+        result.put("certificate",certificate);
+        for(JSONArray weights:new JSONArray[]{new JSONArray(),new JSONArray().put("0").put("0").put("0"),
+                new JSONArray().put("0").put("1/0").put("1"),new JSONArray().put("0").put(1).put("1")}){
+            certificate.put("row_combination",weights);
+            require(verified.equals(ControlCognitivePresentation.render(result)),"Invalid row weights produced a contradiction");
+        }
+        certificate.put("row_combination",new JSONArray().put("-2").put("1"));
         String ratio="1/"+"9".repeat(1300);
         certificate.put("nonzero_right",ratio);
         text=ControlCognitivePresentation.render(result,1200);
@@ -71,9 +95,6 @@ public final class ControlCognitivePresentationHarness {
         text=ControlCognitivePresentation.render(wrapped,1200);
         require(text.contains("Contradiction: 0 = 1/6\n")&&!text.contains("Equation weights")&&text.contains("complete evidence"),
             "A partial row combination was presented as complete");
-        verification.put("certificate_recomputed","true");
-        require(!ControlCognitivePresentation.render(result).contains("independently"),"String was treated as verification");
-        verification.put("certificate_recomputed",true);
         for(String invalid:new String[]{"0","1/0","not a number"}){
             certificate.put("nonzero_right",invalid);
             require(!ControlCognitivePresentation.render(result).contains("Contradiction:"),"Invalid exact contradiction shown");
