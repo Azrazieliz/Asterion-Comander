@@ -27,8 +27,14 @@ public final class ControlAffect {
         experience.sort(Comparator.comparingLong(r->r.optLong("created_ms")));
         Map<String,Double> state=new LinkedHashMap<>(),traits=new LinkedHashMap<>(),topics=new LinkedHashMap<>();
         for(String k:new String[]{"valence","activation","curiosity","confidence","focus"})state.put(k,0.0);
-        // Neutral priors express lack of individual experience, not a scripted persona.
-        for(String k:new String[]{"curiosity","warmth","expressiveness","patience","precision"})traits.put(k,0.5);
+        for(String k:new String[]{"curiosity","warmth","patience","precision"})traits.put(k,0.5);
+        // Q17 specifies relative temperament, not an emotion or fabricated event.
+        // On this unit scale .5 is neutral; keep headroom for experience and
+        // the existing curiosity contribution to expressive openness.
+        traits.put("liveliness",.75);
+        traits.put("playfulness",.75);
+        traits.put("expressiveness",.8);
+        Map<String,Double> styleEvidence=new LinkedHashMap<>();
         double mass=0;
         for(JSONObject row:experience) {
             JSONObject a=row.optJSONObject("appraisal");
@@ -55,7 +61,11 @@ public final class ControlAffect {
             double rate=0.04*strength/(1+0.02*mass);
             adapt(traits,"curiosity",0.5+0.5*novelty*(1-0.5*Math.max(0,-progress)),rate);
             adapt(traits,"warmth",0.5+0.5*feedback,rate);
-            adapt(traits,"expressiveness",0.5+0.3*surprise+0.2*feedback,rate);
+            if(extra!=null||surprise>0||feedback!=0) {
+                learnStyle(traits,styleEvidence,extra,"liveliness",0,strength);
+                learnStyle(traits,styleEvidence,extra,"playfulness",0,strength);
+                learnStyle(traits,styleEvidence,extra,"expressiveness",.6*surprise+.4*feedback,strength);
+            }
             adapt(traits,"patience",0.5+0.35*effort*Math.max(0,progress),rate);
             adapt(traits,"precision",0.5+0.4*uncertainty*effort+0.1*Math.max(0,progress),rate);
             String topic=row.optString("topic","");
@@ -74,6 +84,19 @@ public final class ControlAffect {
         return new JSONObject().put("computed_at_ms",nowMs).put("evidence_count",experience.size())
             .put("dimensions",dimensions).put("personality",personality).put("interests",interests)
             .put("expression",expression).put("subjective_consciousness_claimed",false);
+    }
+
+    // Signed style feedback uses the existing grounded appraisal.dimensions
+    // extension channel. A missing signal is not a request for neutrality.
+    // Unrelated task volume must not drown out later feedback on a trait.
+    private static void learnStyle(Map<String,Double> traits,Map<String,Double> evidence,JSONObject extra,
+                                   String trait,double contextualSignal,double strength) {
+        double signal=read(extra,"temperament."+trait,contextualSignal,-1,1);
+        if(signal==0)return;
+        double weight=strength*Math.abs(signal);
+        double rate=.04*weight/(1+.02*evidence.getOrDefault(trait,0.0));
+        adapt(traits,trait,signal>0?1:0,rate);
+        accumulate(evidence,trait,weight);
     }
 
     // The encoder and partial-snapshot decoder must agree: activation is a raw
@@ -112,6 +135,20 @@ public final class ControlAffect {
             (float)(.5+.5*signedConfidence),
             (float)read(expression,"openness",fallback.openness(),0,1),
             (float)read(expression,"attention",fallback.attention(),0,1));
+    }
+
+    /** Manner modulates movement, never the underlying emotion or task result. */
+    record Motion(float tempo,float playfulAccent) {}
+
+    static Motion motion(JSONObject affect,Presence expression) {
+        JSONObject traits=affect==null?null:affect.optJSONObject("personality");
+        float liveliness=(float)read(traits,"liveliness",.5,0,1);
+        float playfulness=(float)read(traits,"playfulness",0,0,1);
+        // Invert the focus projection (.5 + .5 * focus). Do not manufacture
+        // cheer in neutral, adverse, uncertain or intensely focused contexts.
+        float latitude=Math.min(1,2*(1-expression.attention()));
+        float accent=playfulness*Math.max(0,expression.valence())*expression.confidence()*latitude;
+        return new Motion(.5f+liveliness,accent);
     }
 
     private static double read(JSONObject object,String key,double fallback,double min,double max) {

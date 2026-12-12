@@ -108,11 +108,81 @@ public final class ElysiumPresenceViewTest {
         List<Float> resumed=draw(view);
         check(view.delayed==1&&view.getContentDescription().toString().contains("available"),
             "no endless loop after missed frames");
-        view.bindSnapshot(state,true);
-        check(resumed.equals(draw(view)),"first late draw reached the exact target");
+        // Compare with a separately settled normal view, not quiet mode,
+        // which intentionally suppresses contextual emphasis.
+        check(resumed.equals(pose(state.getJSONObject("affect"),false,false,true)),
+            "first late draw reached the exact target");
         view.bindSnapshot(null,true);
         check(draw(view).equals(render(new ElysiumPresenceView(new Context()),null)),
             "unavailable snapshot clears the previous expression");
+    }
+
+    private static void temperament(ControlCognitiveStore store,File directory,SecretKey key) throws Exception {
+        JSONObject initial=store.snapshot().getJSONObject("affect");
+        JSONObject prior=initial.getJSONObject("personality");
+        check(prior.optDouble("liveliness",.5)>.5&&prior.optDouble("playfulness",.5)>.5
+            &&prior.optDouble("expressiveness",.5)>.5,"Q17 initial temperament is missing or neutral");
+        check(initial.getInt("evidence_count")==0&&initial.getJSONObject("interests").length()==0
+            &&!initial.getBoolean("subjective_consciousness_claimed"),"temperament is not an experience");
+        for(String axis:new String[]{"valence","activation","curiosity","confidence","focus"})
+            check(initial.getJSONObject("dimensions").getDouble(axis)==0,"no invented "+axis);
+        JSONObject task=new JSONObject().put("progress",-1).put("agency",1).put("effort",.8).put("uncertainty",1);
+        store.apply("experience",new JSONObject().put("id","failed-task").put("appraisal",task),"conversation:task");
+        JSONObject failed=store.snapshot().getJSONObject("affect");
+        check(failed.getJSONObject("expression").getDouble("valence")<0,"failure is not forced into a smile");
+        for(String trait:new String[]{"liveliness","playfulness","expressiveness"})
+            check(failed.getJSONObject("personality").getDouble(trait)==prior.getDouble(trait),
+                "ordinary task outcomes are not manner feedback: "+trait);
+        JSONObject axes=new JSONObject().put("temperament.liveliness",1).put("temperament.playfulness",-1)
+            .put("temperament.expressiveness",-1).put("novelAxis",.4);
+        store.apply("experience",new JSONObject().put("id","manner-feedback").put("appraisal",
+            new JSONObject().put("dimensions",axes)),"conversation:style");
+        JSONObject after=store.snapshot().getJSONObject("affect");
+        JSONObject traits=after.getJSONObject("personality");
+        check(traits.getDouble("liveliness")>prior.getDouble("liveliness")
+            &&traits.getDouble("playfulness")<prior.getDouble("playfulness")
+            &&traits.getDouble("expressiveness")<prior.getDouble("expressiveness"),"signed style feedback evolves traits");
+        check(after.getJSONObject("dimensions").has("extension.novelAxis"),"new dimensions remain open");
+        JSONObject reopened=new ControlCognitiveStore(directory,key).snapshot().getJSONObject("affect");
+        for(String trait:new String[]{"liveliness","playfulness","expressiveness"})
+            check(reopened.getJSONObject("personality").getDouble(trait)==traits.getDouble(trait),"restart: "+trait);
+        store.deleteConversation("style");
+        JSONObject surviving=store.snapshot().getJSONObject("affect");
+        check(surviving.getInt("evidence_count")==1&&surviving.getJSONObject("dimensions").getDouble("valence")<0,
+            "deleting feedback preserves independently supported failure");
+        for(String trait:new String[]{"liveliness","playfulness","expressiveness"})
+            check(surviving.getJSONObject("personality").getDouble(trait)==prior.getDouble(trait),
+                "deletion reverses only the learned style: "+trait);
+        store.deleteConversation("task");
+    }
+
+    private static List<Float> pose(JSONObject affect,boolean active,boolean quiet,boolean settle) {
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        view.bind(affect,active,quiet);
+        if(settle)SystemClock.now+=1000;
+        return draw(view);
+    }
+
+    private static void context(JSONObject affect) throws Exception {
+        JSONObject animated=new JSONObject(affect.toString());
+        JSONObject restrained=new JSONObject(affect.toString());
+        restrained.getJSONObject("personality").put("liveliness",0);
+        check(!pose(animated,false,false,false).equals(pose(restrained,false,false,false)),"liveliness changes movement rate");
+        check(pose(animated,false,false,true).equals(pose(restrained,false,false,true)),"tempo cannot change the final affect");
+        restrained.getJSONObject("personality").put("playfulness",0);
+        check(!pose(animated,false,false,true).equals(pose(restrained,false,false,true)),"positive context permits playful emphasis");
+        check(pose(animated,false,true,true).equals(pose(restrained,false,true,true)),"quiet suppresses emphasis");
+        check(pose(animated,true,false,true).equals(pose(restrained,true,false,true)),"active work stays focused");
+        for(JSONObject state:new JSONObject[]{animated,restrained})state.getJSONObject("expression").put("attention",1);
+        check(pose(animated,false,false,true).equals(pose(restrained,false,false,true)),"full focus suppresses emphasis");
+        for(JSONObject state:new JSONObject[]{animated,restrained})state.getJSONObject("expression").put("attention",.6).put("valence",-.2);
+        check(pose(animated,false,false,true).equals(pose(restrained,false,false,true)),"negative appraisal suppresses emphasis");
+        for(JSONObject state:new JSONObject[]{animated,restrained}){
+            state.getJSONObject("expression").put("valence",1);
+            state.getJSONObject("dimensions").put("confidence",-1);
+        }
+        check(pose(animated,false,false,true).equals(pose(restrained,false,false,true)),
+            "complete uncertainty suppresses emphasis");
     }
 
     public static void main(String[] args) throws Exception {
@@ -139,6 +209,8 @@ public final class ElysiumPresenceViewTest {
         store.deleteConversation("surface");
         check(resting.equals(render(view,store.snapshot().getJSONObject("affect"))),
             "deleting sole experience restores initial expression");
+        temperament(store,directory,key);
+        context(affect);
         mapping();
         channels(affect);
         lifecycle(snapshot,changed);

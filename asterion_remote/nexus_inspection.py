@@ -231,6 +231,39 @@ def preview_kind(mime,size,allow_large=False):
     return "attachment"
 
 
+class _StagedOriginalChanged(HTTPException):
+    def __init__(self):
+        super().__init__(409,"Staged original no longer matches the admitted bytes; select it again")
+
+
+class _VerifiedRasterReader(io.RawIOBase):
+    """Seekable decoder view. Never give Pillow the mutable staging handle."""
+    def __init__(self,original):
+        super().__init__()
+        self.original=original
+        self.position=0
+
+    def readable(self):return True
+    def seekable(self):return True
+    def tell(self):return self.position
+
+    def seek(self,offset,whence=io.SEEK_SET):
+        if whence==io.SEEK_CUR:offset+=self.position
+        elif whence==io.SEEK_END:offset+=len(self.original)
+        elif whence!=io.SEEK_SET:raise ValueError("Invalid original seek mode")
+        if offset<0:raise ValueError("Invalid original seek offset")
+        self.position=offset
+        return offset
+
+    def readinto(self,target):
+        length=min(len(target),len(self.original)-self.position,
+                   self.original.block_size-self.position%self.original.block_size)
+        if length<=0:return 0
+        target[:length]=self.original.read(self.position,length)
+        self.position+=length
+        return length
+
+
 class OriginalBuffer:
     """One exact original prefix; large reads never aggregate in host RAM.
 
@@ -240,7 +273,9 @@ class OriginalBuffer:
     """
     def __init__(self,staged):
         self.staged=staged
-        self.file=tempfile.TemporaryFile(mode="w+b",prefix="asterion-nexus-") if staged else None
+        self.file=tempfile.TemporaryFile(mode="w+b",buffering=0,prefix="asterion-nexus-") if staged else None
+        self.block_size=min(ORIGINAL_RANGE,STREAM_BLOCK)
+        self.commitments=None
         self.memory=None if staged else bytearray()
         self.extent=0
         self.sha=hashlib.sha256();self.md5=hashlib.md5(usedforsecurity=False)
@@ -248,6 +283,7 @@ class OriginalBuffer:
     def __len__(self):return self.extent
 
     def extend(self,data):
+        if self.commitments is not None:raise ValueError("Staged original is sealed")
         if self.file is not None:
             self.file.seek(self.extent)
             if self.file.write(data)!=len(data):raise IOError("Original staging write incomplete")
@@ -258,23 +294,58 @@ class OriginalBuffer:
     def read(self,offset,length):
         if offset<0 or length<0 or offset+length>self.extent:raise ValueError("Invalid retained original range")
         if self.file is None:return bytes(self.memory[offset:offset+length])
-        self.file.seek(offset)
-        data=self.file.read(length)
-        if len(data)!=length:raise IOError("Retained original range incomplete")
-        return data
+        if not length:return b""
+        # Verify exactly the bytes about to be released, not a second read
+        # and not a self-reported digest of an already altered range.
+        end=offset+length
+        start=offset-offset%self.block_size
+        parts=[]
+        try:
+            if self.commitments is None or os.fstat(self.file.fileno()).st_size!=self.extent:
+                raise _StagedOriginalChanged()
+            self.commitments.seek(32*(start//self.block_size))
+            self.file.seek(start)
+            for pos in range(start,end,self.block_size):
+                count=min(self.block_size,self.extent-pos)
+                data=self.file.read(count)
+                if len(data)!=count or hashlib.sha256(data).digest()!=self.commitments.read(32):
+                    raise _StagedOriginalChanged()
+                parts.append(data[max(offset-pos,0):min(count,end-pos)])
+        except (OSError,ValueError):
+            raise _StagedOriginalChanged() from None
+        return b"".join(parts)
 
     def digest_prefix(self,sha,md5):
-        for offset in range(0,self.extent,ORIGINAL_RANGE):
-            data=self.read(offset,min(ORIGINAL_RANGE,self.extent-offset))
+        # Seal block commitments during the existing single readback. The
+        # full digest must still match ingested bytes and every source pin
+        # before this handle can be admitted. Store only 32 bytes per block;
+        # very large files spill that index to a second delete-on-close handle.
+        if self.file is None:
+            sha.update(self.memory);md5.update(self.memory)
+            return
+        if self.commitments is not None:raise ValueError("Staged original already sealed")
+        budget=1024*1024
+        index_bytes=32*((self.extent+self.block_size-1)//self.block_size)
+        if index_bytes>budget and index_bytes>staging_space():
+            raise HTTPException(507,"Insufficient private space for original verification")
+        self.commitments=tempfile.SpooledTemporaryFile(max_size=budget,mode="w+b",prefix="asterion-checks-")
+        self.file.seek(0)
+        if os.fstat(self.file.fileno()).st_size!=self.extent:raise _StagedOriginalChanged()
+        for pos in range(0,self.extent,self.block_size):
+            count=min(self.block_size,self.extent-pos)
+            data=self.file.read(count)
+            if len(data)!=count:raise _StagedOriginalChanged()
             sha.update(data);md5.update(data)
+            if self.commitments.write(hashlib.sha256(data).digest())!=32:
+                raise IOError("Incomplete original verification metadata")
 
     def image_source(self):
         if self.file is None:return io.BytesIO(self.memory)
-        self.file.flush();self.file.seek(0)
-        return self.file
+        return io.BufferedReader(_VerifiedRasterReader(self),buffer_size=self.block_size)
 
     def close(self):
         if self.file is not None:self.file.close()
+        if self.commitments is not None:self.commitments.close()
         if self.memory is not None:self.memory.clear()
 
 
@@ -522,7 +593,7 @@ class Inspector:
             raw=original if staged else original.read(0,len(original))
             w=h=None;animated=False
             if kind=="raster":
-                with Image.open(original.image_source()) as image:
+                with original.image_source() as source, Image.open(source) as image:
                     if image.format!=FORMAT[mime]:
                         raise HTTPException(422,"Original format disagrees with Nexus metadata")
                     w,h=image.size
@@ -610,7 +681,9 @@ class Inspector:
                 raise HTTPException(422,"Selected original does not use staged range delivery")
             if request.offset+request.length>record["size"]:
                 raise HTTPException(416,"Requested range exceeds original extent")
-            data=raw.read(request.offset,request.length)
+            try:data=raw.read(request.offset,request.length)
+            except _StagedOriginalChanged:
+                self._clear();raise
             if backend.authorize(token,record["asset"])!=revision or self.clock()>=record["expires"]:
                 self._clear();raise HTTPException(401,"Staged original grant or lifetime changed")
             record["expires"]=self.clock()+STAGED_TTL
@@ -677,7 +750,9 @@ class Inspector:
                 if record["id"]!=expected_id:
                     raise HTTPException(409,"Original stream identity changed")
                 extent=min(STREAM_BLOCK,end-offset+1)
-                data=record["raw"].read(offset,extent)
+                try:data=record["raw"].read(offset,extent)
+                except _StagedOriginalChanged:
+                    self._clear();raise
                 # Recheck authorization after reading, before releasing bytes.
                 self._stream_record(backend,token,revision,ident,secret)
                 if record["expires"]-self.clock()<STAGED_TTL-10:
@@ -731,7 +806,7 @@ class Inspector:
             if (request.frame+1)*record["width"]*record["height"]>MAX_FRAME_WORK:
                 raise HTTPException(413,"Selected animation frame exceeds decoding budget")
             source=record["raw"].image_source() if isinstance(record["raw"],OriginalBuffer) else io.BytesIO(record["raw"])
-            with Image.open(source) as image:
+            with source, Image.open(source) as image:
                 try:image.seek(request.frame)
                 except EOFError:raise HTTPException(422,"Requested original frame unavailable") from None
                 if image.size!=(record["width"],record["height"]):
@@ -761,6 +836,8 @@ class Inspector:
             if backend.authorize(token,record["asset"])!=grant_revision or self.clock()>=record["expires"]:
                 self._clear();raise HTTPException(401,"Nexus grant or lifetime changed during rendering")
             return Response(png,media_type="image/png",headers=headers)
+        except _StagedOriginalChanged:
+            self._clear();raise
         except Exception as error:
             if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None

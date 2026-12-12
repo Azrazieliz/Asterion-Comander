@@ -219,10 +219,16 @@ def _android_publication_receipt(receipt,transfer_id,checksum,size):
             or receipt["size"]!=size or receipt.get("phase","completed")!="completed"
             or ("received" in receipt and (not _byte_count(receipt["received"]) or receipt["received"]!=size))):
         raise _AndroidReceiptUnverified("android_verified_publication_receipt_mismatch")
+    _check_download_row(receipt.get("name"),receipt.get("location"),receipt.get("uri"))
+    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
+        raise _AndroidReceiptUnverified("android_pre_release_proof_receipt_invalid")
+    return receipt
+
+
+def _check_download_row(name,location,uri):
     # MediaStore may have chosen a collision suffix. Check the actual visible
     # name against its exact location, not the originally requested filename.
-    name=receipt.get("name")
-    if not isinstance(name,str) or receipt.get("location")!="Downloads/Asterion Control/"+name:
+    if not isinstance(name,str) or location!="Downloads/Asterion Control/"+name:
         raise _AndroidReceiptUnverified("android_unexpected_publication_location")
     try:
         _name(name)
@@ -230,15 +236,43 @@ def _android_publication_receipt(receipt,transfer_id,checksum,size):
         raise _AndroidReceiptUnverified("android_unexpected_publication_location") from exc
     # TransferStore inserts in MediaStore.Downloads. Keep both historical
     # short row forms, not arbitrary content providers or directory URIs.
-    uri=receipt.get("uri")
     row=isinstance(uri,str) and re.fullmatch(
         r"content://(?:downloads|media(?:/(?:external(?:_primary)?|[0-9a-fA-F]{4}-[0-9a-fA-F]{4})/downloads)?)/([1-9][0-9]{0,18})",
         uri)
     if not row or int(row.group(1))>2**63-1:
         raise _AndroidReceiptUnverified("android_download_uri_not_verified")
-    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
-        raise _AndroidReceiptUnverified("android_pre_release_proof_receipt_invalid")
-    return receipt
+
+
+def _retained_publication_verified(row,direction):
+    """Check a saved publication without contacting a peer or changing the journal.
+
+    Unlike Android wire replies, normalized results record verified + android_uri.
+    Older forward entries need no direction, pre-release flag or derivable ID.
+    A valid visible name can differ from the requested one after a collision.
+    """
+    result=row.get("result")
+    size=row.get("size")
+    digest=row.get("sha256")
+    if (not isinstance(result,dict) or result.get("verified") is not True
+            or not _byte_count(size) or not _byte_count(row.get("bytes_sent"))
+            or not _byte_count(result.get("size")) or result["size"]!=size or row["bytes_sent"]!=size
+            or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest)
+            or result.get("sha256")!=digest or any(row.get(field) not in (None,digest)
+                for field in ("expected_sha256","prepared_bundle_sha256","expected_export_sha256"))):
+        return False
+    name=result.get("name")
+    if direction=="phone_to_pc":
+        return (result.get("direction")==direction and isinstance(name,str)
+                and name==row.get("pc_name",row.get("name")) and name not in ("",".","..")
+                and "/" not in name and "\\" not in name)
+    if (direction!="pc_to_phone" or result.get("direction",direction)!=direction
+            or ("verified_before_release" in result and type(result["verified_before_release"]) is not bool)):
+        return False
+    try:
+        _check_download_row(name,result.get("location"),result.get("android_uri"))
+    except _AndroidReceiptUnverified:
+        return False
+    return True
 
 
 class _AndroidPublicationCancelRequested(RuntimeError):
@@ -803,6 +837,12 @@ def transfer_status(key: str):
             snapshot=session_journal.get_transfer_receipt(key)
     if snapshot is None:raise HTTPException(404,"Unknown transfer")
     if snapshot["worker_active"]:return snapshot
+    if snapshot.get("state")=="completed":
+        # A conflicting terminal record is not a request for recovery.
+        # Return only a projected status; preserve the original for review.
+        if snapshot.get("id")!=key or not _retained_publication_verified(snapshot,snapshot.get("direction","pc_to_phone")):
+            return dict(snapshot,state="outcome_unknown",result=None,error="Stored publication evidence inconsistent")
+        return snapshot
     # Never hold the worker lock during network reads.
     observed=_reconcile_receipt(snapshot)
     with _guard:

@@ -690,3 +690,128 @@ def test_original_range_receipt_requires_an_exact_integer_extent(env,monkeypatch
     monkeypatch.setattr(backend,"run",invalid_extent)
     assert open_original(client).status_code==502
     assert inspector.selected is None and inspector.partial is None
+
+
+@pytest.mark.parametrize("change",["replacement","truncate","append"])
+def test_staged_range_requires_the_admitted_bytes_and_extent(env,monkeypatch,change):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    raw=inspector.selected["raw"]
+    count=len(backend.calls)
+    with inspector.lock:
+        if change=="replacement":raw.file.seek(8);raw.file.write(b"!")
+        if change=="truncate":raw.file.truncate(10)
+        if change=="append":raw.file.seek(0,2);raw.file.write(b"!")
+        raw.file.flush()
+    request={"inspection_id":record["inspection_id"],"offset":3,"length":10}
+    result=client.post("/api/v1/nexus-inspection/original-range",json=request)
+    assert result.status_code==409
+    assert "x-nexus-range-sha256" not in result.headers
+    assert raw.file.closed and inspector.selected is None
+    assert len(backend.calls)==count
+    assert client.post("/api/v1/nexus-inspection/original-range",json=request).status_code==404
+
+
+def test_staged_stream_stops_before_a_changed_block_is_yielded(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    request={"inspection_id":record["inspection_id"],"mode":"media"}
+    url=client.post("/api/v1/nexus-inspection/stream-open",json=request).json()["url"]
+    chunks=inspector.stream_chunks(url.rsplit("/",1)[1],client.cookies.get(n.STREAM_COOKIE,path=url),
+                                   0,len(backend.raw)-1,record["inspection_id"])
+    assert next(chunks)==backend.raw[:5]
+    raw=inspector.selected["raw"]
+    with inspector.lock:
+        raw.file.seek(6);raw.file.write(b"?");raw.file.flush()
+    with pytest.raises(HTTPException) as error:next(chunks)
+    assert error.value.status_code==409
+    assert raw.file.closed and inspector.selected is None
+    assert client.head(url).status_code==404
+
+
+def test_staged_raster_is_verified_before_each_new_decoder_session(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"STREAM_BLOCK",17)
+    response=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    ident=response.json()["inspection_id"];raw=inspector.selected["raw"]
+    for _ in range(2):
+        crop=pixels(client,ident,mode="detail",left=5,top=3,width=10,height=6)
+        assert crop.status_code==200,crop.text
+        with Image.open(io.BytesIO(crop.content)) as image:
+            assert image.tobytes()==backend.original.crop((5,3,15,9)).tobytes()
+        assert not raw.file.closed
+    with inspector.lock:
+        raw.file.seek(0);raw.file.write(b"!");raw.file.flush()
+    failed=pixels(client,ident,mode="overview")
+    assert failed.status_code==409
+    assert raw.file.closed and inspector.selected is None
+    assert "x-nexus-pixel-sha256" not in failed.headers
+
+
+def test_verified_random_access_reads_only_touched_blocks(env,monkeypatch):
+    backend,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    raw=inspector.selected["raw"]
+    read=raw.file.read;sizes=[]
+    def count(length):
+        sizes.append(length)
+        return read(length)
+    monkeypatch.setattr(raw.file,"read",count)
+    calls=len(backend.calls)
+    result=client.post("/api/v1/nexus-inspection/original-range",
+        json={"inspection_id":record["inspection_id"],"offset":3,"length":8})
+    assert result.status_code==200 and result.content==backend.raw[3:11]
+    assert sizes==[5,5,5] and len(backend.calls)==calls
+
+
+def test_sealed_index_spills_and_closes_without_replacing_the_original(env,monkeypatch):
+    backend,inspector,client=env
+    # Shrink blocks to exercise the actual 1 MiB index rollover on a small fixture.
+    monkeypatch.setattr(n,"MAX_ORIGINAL",128)
+    monkeypatch.setattr(n,"STREAM_BLOCK",4)
+    backend.raw=bytes(range(256))*513
+    backend.asset.update(mime="application/octet-stream",size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    response=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert response.status_code==200,response.text
+    raw=inspector.selected["raw"]
+    assert raw.commitments.tell()>1024*1024 and raw.commitments._rolled
+    assert raw.memory is None
+    with pytest.raises(ValueError):raw.extend(b"extra")
+    original_size=len(backend.raw)
+    assert raw.read(original_size-23,23)==backend.raw[-23:]
+    ident={"inspection_id":response.json()["inspection_id"]}
+    assert client.post("/api/v1/nexus-inspection/close",json=ident).status_code==200
+    assert raw.file.closed and raw.commitments.closed
+
+
+def test_missing_block_commitment_never_releases_bytes_or_leaks_handles(env,monkeypatch):
+    _,inspector,client,record=_staged_stream_fixture(env,monkeypatch)
+    raw=inspector.selected["raw"]
+    with inspector.lock:raw.commitments.truncate(31)
+    response=client.post("/api/v1/nexus-inspection/original-range",
+        json={"inspection_id":record["inspection_id"],"offset":1,"length":1})
+    assert response.status_code==409 and inspector.selected is None
+    assert raw.file.closed and raw.commitments.closed
+
+
+@pytest.mark.parametrize("mime",["image/jpeg","image/bmp","image/gif","image/webp"])
+def test_staged_decoder_view_keeps_supported_formats_seekable(env,monkeypatch,mime):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"MAX_ORIGINAL",8)
+    monkeypatch.setattr(n,"STREAM_BLOCK",113)
+    buffer=io.BytesIO()
+    backend.original.save(buffer,format=n.FORMAT[mime])
+    backend.raw=buffer.getvalue()
+    backend.asset.update(mime=mime,size_bytes=len(backend.raw),
+        provider_md5=hashlib.md5(backend.raw,usedforsecurity=False).hexdigest())
+    opened=client.post("/api/v1/nexus-inspection/open-large",
+        json={"account":ACCOUNT,"asset_id":ASSET,"path":PATH,"revision":REV})
+    assert opened.status_code==200,opened.text
+    ident=opened.json()["inspection_id"]
+    result=pixels(client,ident,mode="detail",left=0,top=1,width=5,height=9)
+    assert result.status_code==200,result.text
+    with Image.open(io.BytesIO(result.content)) as crop,Image.open(io.BytesIO(backend.raw)) as source:
+        assert crop.convert("RGB").tobytes()==source.convert("RGB").crop((0,1,5,10)).tobytes()
+    assert not inspector.selected["raw"].file.closed

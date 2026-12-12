@@ -89,10 +89,12 @@ public final class CaptureService extends Service {
   // Main thread only: every notification gets a fresh, one-shot action. A
   // stale click cannot re-enable observation for a different grant or geometry.
   private long trackingAction;
+  private boolean contentVisible=true;
+  private static long visibleAfter=-1;
   private static ControlScreenContext.Session observation;
   static ControlScreenContext.Session observationSession(Frame frame){
     synchronized(FRAME_LOCK){
-      return active&&frame!=null&&frame.generation==captureGeneration&&
+      return active&&frame!=null&&frame.generation==captureGeneration&&frame.capturedElapsedMs>visibleAfter&&
           frame.fresh(android.os.SystemClock.elapsedRealtime(),ControlScreenContext.FRESH_MS)?observation:null;
     }
   }
@@ -108,6 +110,7 @@ public final class CaptureService extends Service {
 
   private static void clearFrameLocked(){
     if(observation!=null){observation.setTracking(false,0);observation=null;}
+    visibleAfter=-1;
     published=null;latest=null;latestAtMs=0L;width=0;height=0;
     if(nativePixels!=null){nativePixels.recycle();nativePixels=null;}
     if(sparePixels!=null){sparePixels.recycle();sparePixels=null;}
@@ -178,22 +181,26 @@ public final class CaptureService extends Service {
     mgr.createNotificationChannel(new NotificationChannel("asterion_capture","Asterion screen sharing",NotificationManager.IMPORTANCE_LOW));
     android.app.PendingIntent stop=android.app.PendingIntent.getService(this,0,stopIntent(this,session),
         android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT);
-    trackingAction=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
-    Intent request=new Intent(this,CaptureService.class).setAction(tracking?UNTRACK:TRACK)
-        .setData(android.net.Uri.parse("asterion-control://capture/changes/"+session+"/"+trackingAction))
-        .putExtra(STOP_SESSION,session).putExtra(TRACK_ACTION,trackingAction);
-    android.app.PendingIntent change=android.app.PendingIntent.getService(this,0,request,
-        android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT);
-    Notification.Action.Builder control=new Notification.Action.Builder(
-        android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_view),
-        tracking?"Stop tracking":"Track pixel changes",change);
-    if(!tracking&&Build.VERSION.SDK_INT>=31)control.setAuthenticationRequired(true);
+    String status=!contentVisible?"Screen sharing • shared content not visible":
+        tracking?"Screen sharing • tracking pixel changes in memory":"Screen sharing active";
     Notification.Builder builder=new Notification.Builder(this,"asterion_capture").setSmallIcon(android.R.drawable.ic_menu_camera)
-      .setContentTitle("Asterion Control").setOnlyAlertOnce(true).setOngoing(true)
-      .setContentText(tracking?"Screen sharing • tracking pixel changes in memory":"Screen sharing active")
-      .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),"Stop sharing",stop).build())
-      .addAction(control.build());
-    if(tracking)builder.setDeleteIntent(change);
+      .setContentTitle("Asterion Control").setOnlyAlertOnce(true).setOngoing(true).setContentText(status)
+      .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),"Stop sharing",stop).build());
+    trackingAction=0;
+    if(contentVisible){
+      trackingAction=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
+      Intent request=new Intent(this,CaptureService.class).setAction(tracking?UNTRACK:TRACK)
+          .setData(android.net.Uri.parse("asterion-control://capture/changes/"+session+"/"+trackingAction))
+          .putExtra(STOP_SESSION,session).putExtra(TRACK_ACTION,trackingAction);
+      android.app.PendingIntent change=android.app.PendingIntent.getService(this,0,request,
+          android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_ONE_SHOT);
+      Notification.Action.Builder control=new Notification.Action.Builder(
+          android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_view),
+          tracking?"Stop tracking":"Track pixel changes",change);
+      if(!tracking&&Build.VERSION.SDK_INT>=31)control.setAuthenticationRequired(true);
+      builder.addAction(control.build());
+      if(tracking)builder.setDeleteIntent(change);
+    }
     Notification notice=builder.build();
     notice.extras.putLong(TRACK_ACTION,trackingAction);
     return notice;
@@ -204,8 +211,12 @@ public final class CaptureService extends Service {
       NotificationChannel channel=manager.getNotificationChannel("asterion_capture");
       if(!manager.areNotificationsEnabled()||channel==null||channel.getImportance()==NotificationManager.IMPORTANCE_NONE||
           getSystemService(android.app.KeyguardManager.class).isDeviceLocked())return false;
-      for(android.service.notification.StatusBarNotification entry:manager.getActiveNotifications())
-        if(entry.getId()==CAPTURE_NOTIFICATION&&entry.getNotification().extras.getLong(TRACK_ACTION,0)==action)return true;
+      for(android.service.notification.StatusBarNotification entry:manager.getActiveNotifications()){
+        if(entry.getId()!=CAPTURE_NOTIFICATION)continue;
+        Notification n=entry.getNotification();
+        if(n.extras.getLong(TRACK_ACTION,0)==action&&n.actions!=null&&n.actions.length>=2&&
+            n.actions[0].actionIntent!=null&&n.deleteIntent!=null&&n.deleteIntent.equals(n.actions[1].actionIntent))return true;
+      }
     }catch(RuntimeException unavailable){/* no visibility proof */}
     return false;
   }
@@ -222,8 +233,9 @@ public final class CaptureService extends Service {
   }
   private void showTracking(long session,boolean requested){
     ControlScreenContext.Session expected=observation;
-    if(expected==null||session!=activeSession())return;
-    expected.setTracking(false,0);
+    if(session<=0||session!=activeSession()||captureOwner!=this)return;
+    if(expected!=null)expected.setTracking(false,0);
+    else requested=false;
     try{
       getSystemService(NotificationManager.class).notify(CAPTURE_NOTIFICATION,notification(session,requested));
       if(requested){
@@ -256,6 +268,7 @@ public final class CaptureService extends Service {
       return START_NOT_STICKY;
     }
     long requestedSession=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
+    contentVisible=true;
     startForeground(CAPTURE_NOTIFICATION,notification(requestedSession,false),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
     try {
       if(projection!=null||reader!=null||display!=null)stopCapture();
@@ -268,6 +281,18 @@ public final class CaptureService extends Service {
       if(projection==null)throw new IllegalStateException("Permission denied");
       final MediaProjection session=projection;
       projection.registerCallback(new MediaProjection.Callback(){
+      @Override public void onCapturedContentVisibilityChanged(boolean visible){
+        // A single-app projection can continue while another app is foreground.
+        // Never attach that other window's text to an unseen projected surface.
+        synchronized(FRAME_LOCK){
+          if(projection!=session||captureOwner!=CaptureService.this||!active||contentVisible==visible)return;
+          contentVisible=visible;
+          if(observation!=null)observation.setTracking(false,0);
+          observation=visible?new ControlScreenContext.Session(captureGeneration):null;
+          visibleAfter=android.os.SystemClock.elapsedRealtime();
+        }
+        showTracking(activeSession(),false);
+      }
       @Override public void onCapturedContentResize(int newWidth,int newHeight){
         if(projection!=session||display==null)return;
         try{resizeCapture(session,newWidth,newHeight);}
@@ -413,7 +438,7 @@ public final class CaptureService extends Service {
       // Replace its surface; do not make a new display or reuse the grant.
       synchronized(FRAME_LOCK){
         clearFrameLocked();reader=next;lastFrame=0;
-        observation=new ControlScreenContext.Session(captureGeneration);
+        if(contentVisible)observation=new ControlScreenContext.Session(captureGeneration);
       }
       display.setSurface(null);
       display.resize(w,h,densityDpi);

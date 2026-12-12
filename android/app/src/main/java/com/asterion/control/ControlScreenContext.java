@@ -40,7 +40,8 @@ final class ControlScreenContext {
         // callback cannot silently keep the capture worker observing forever.
         private volatile long visibleUntil;
         private Tracker authorized(){
-            return SystemClock.elapsedRealtime()<visibleUntil?tracker:null;
+            Tracker current=tracker;
+            return current!=null&&SystemClock.elapsedRealtime()<visibleUntil&&current==tracker?current:null;
         }
         boolean tracking(){return authorized()!=null;}
         void setTracking(boolean enable,long now){

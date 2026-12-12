@@ -208,18 +208,27 @@ final class AssistantCalculator {
     }
     static final class Receipt {
         final String expression,value,error;
-        Receipt(String expression,String value,String error){
-            this.expression=expression;this.value=value;this.error=error;
+        // Successful execution does not imply an exact result. Even an integer
+        // can depend on a rounded intermediate, so keep the parser's verdict.
+        private final boolean exact;
+        private Receipt(String expression,NumberResult result){
+            this.expression=expression;value=result.text();exact=result.exact;error="";
+        }
+        private Receipt(String error){
+            expression="";value="";exact=false;this.error=error;
         }
         boolean ok(){return error.isEmpty();}
         String reference(){
             if(!ok())throw new IllegalStateException("calculator_result_not_verified");
-            return "Verified local calculator execution: "+expression+" = "+value+
-                ". Use this exact arithmetic result when answering the original request. "+
-                "No additional calculator execution is authorized in this reasoning pass.";
+            String result=exact
+                ?"Verified local calculator execution: "+expression+" = "+value+
+                    ". Use this exact arithmetic result when answering the original request. "
+                :"Local calculator (rounded): "+expression+" ≈ "+value+
+                    ". Report this as an approximation; do not certify a comparison from it. ";
+            return result+"No additional calculator execution is authorized in this reasoning pass.";
         }
         String render(){
-            return ok()?"\n\n**Local calculator result:** "+value+"\n":
+            return ok()?"\n\n**Local calculator result:** "+value+(exact?"":" (approximately)")+"\n":
                 "\n\nLocal calculator: "+error+".";
         }
     }
@@ -228,11 +237,11 @@ final class AssistantCalculator {
         if(body==null)return null;
         String line=body.strip();
         if(!line.startsWith("expression|")||line.indexOf('\n')>=0||line.indexOf('\r')>=0)
-            return new Receipt("","","invalid expression request; no result");
+            return new Receipt("invalid expression request; no result");
         String expression=line.substring("expression|".length()).strip();
-        try{return new Receipt(expression,calculate(expression),"");}
+        try{return new Receipt(expression,number(expression));}
         catch(IllegalArgumentException|ArithmeticException invalid){
-            return new Receipt("","","expression could not be evaluated within its supported arithmetic bounds");
+            return new Receipt("expression could not be evaluated within its supported arithmetic bounds");
         }
     }
     static String attachResult(String response){

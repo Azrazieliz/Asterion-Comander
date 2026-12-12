@@ -7,6 +7,21 @@ public final class AssistantCalculatorTest {
         try{AssistantCalculator.calculate(text);throw new AssertionError("accepted "+text);}
         catch(IllegalArgumentException|ArithmeticException expected){}
     }
+    private static void receiptAccuracy(String expression,String expected,boolean exact){
+        String request="```asterion_calculation\nexpression|"+expression+"\n```";
+        AssistantCalculator.Receipt receipt=AssistantCalculator.evaluate(request);
+        if(receipt==null||!receipt.ok())throw new AssertionError("Failed calculation: "+expression);
+        equal(expected,receipt.value);
+        String reference=receipt.reference();
+        if(!reference.contains(expression+(exact?" = ":" ≈ ")+expected)
+                ||reference.contains("Use this exact arithmetic result")!=exact
+                ||!reference.contains("No additional calculator execution"))
+            throw new AssertionError("Misleading calculator reference: "+reference);
+        String rendered=receipt.render();
+        if(!rendered.contains(expected)||rendered.contains("approximately")!=(!exact))
+            throw new AssertionError("Misleading calculator result: "+rendered);
+        equal(request+rendered,AssistantCalculator.attachResult(request));
+    }
     public static void main(String[] args){
         equal("0.3",AssistantCalculator.calculate("0.1+0.2"));
         equal("48",AssistantCalculator.calculate("72/(90/60)"));
@@ -23,6 +38,13 @@ public final class AssistantCalculatorTest {
         if(!AssistantCalculator.attachResult(request).contains("Local calculator result:** 48"))throw new AssertionError();
         AssistantCalculator.Receipt receipt=AssistantCalculator.evaluate(request);
         if(receipt==null||!receipt.ok()||!receipt.reference().contains("72/(90/60) = 48"))throw new AssertionError();
+        receiptAccuracy("1/3","0."+"3".repeat(34),false);
+        receiptAccuracy("sqrt(2)","1.414213562373095048801688724209698",false);
+        receiptAccuracy("-(2/3)*3","-2",false); // Rounded intermediate, integer-looking result.
+        receiptAccuracy("-sqrt(4)","-2",true);
+        receiptAccuracy("1."+"0".repeat(33)+"1","1",false);
+        receiptAccuracy("2^-3","0.125",true);
+        receiptAccuracy("√64/0.125+1.11","65.11",true);
         AssistantCalculator.Receipt invalid=AssistantCalculator.evaluate(fence+"asterion_calculation\nexpression|1/0\n"+fence);
         if(invalid==null||invalid.ok())throw new AssertionError();
         try{invalid.reference();throw new AssertionError("invalid result admitted");}catch(IllegalStateException expected){}

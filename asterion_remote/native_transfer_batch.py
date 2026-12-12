@@ -163,9 +163,21 @@ def _accept(child,row):
                  sha256=row["sha256"],result=row["result"],error=None)
 
 
+def _retained_manifest_verified(record,children):
+    """Match admission invariants without recalculating historical child IDs."""
+    identities=[child.get("id") for child in children]
+    return (1<=len(children)<=MAX_FILES
+            and all(isinstance(k,str) and len(k)==32 and all(c in "0123456789abcdef" for c in k)
+                    for k in identities)
+            and record["id"] not in identities and len(set(identities))==len(children)
+            and type(record.get("size")) is int and 0<=record["size"]<=MAX_TOTAL
+            and record["size"]==sum(child["size"] for child in children))
+
+
 def _public(record,active):
     children=[dict(child) for child in record["children"]]
     state=record["state"]
+    error=record.get("error")
     if not active:
         # A child may have finished between its durable commit and the
         # parent's last journal update. Read the actual child receipt only.
@@ -179,9 +191,23 @@ def _public(record,active):
                     _accept(child,row)
                 else:
                     child.update(state="outcome_unknown",error="inspect_retained_child_receipt")
+            # A completed parent caches the normalized child receipt. Check
+            # that copy too, without resubmitting or rewriting any child.
+            if child["state"]=="completed" and (child.get("verified") is not True or
+                    not transfer._retained_publication_verified(child,record["direction"])):
+                child.update(state="outcome_unknown",verified=False,result=None,
+                             error="stored_publication_evidence_inconsistent")
+                if not transfer._byte_count(child.get("bytes_sent")):child["bytes_sent"]=0
         if state not in _TERMINAL:state="outcome_unknown"
     completed=sum(child["state"]=="completed" and child.get("verified") is True for child in children)
-    if completed==len(children):state="completed"
+    if completed==len(children):
+        # Each retained child has already proved its own integer extent.
+        if not active and not _retained_manifest_verified(record,children):
+            state="outcome_unknown";error="stored_manifest_evidence_inconsistent"
+        else:
+            state="completed"
+    elif state=="completed":
+        state="outcome_unknown";error="stored_publication_evidence_inconsistent"
     for child in children:
         for field in ("source_key","destination_key","destination_parent_key","expected_sha256"):
             child.pop(field,None)
@@ -189,7 +215,7 @@ def _public(record,active):
         "state":state,"worker_active":active,"files_total":len(children),
         "files_verified":completed,"children":children,"size":record["size"],
         "bytes_sent":sum(child.get("bytes_sent",0) for child in children),
-        "error":None if state=="completed" else record.get("error"),"replay_allowed":False,
+        "error":None if state=="completed" else error,"replay_allowed":False,
         "created_at":record["created_at"],"updated_at":record["updated_at"]}
 
 
