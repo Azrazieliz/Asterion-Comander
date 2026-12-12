@@ -465,9 +465,57 @@ public final class ControlReasoningContinuationTest {
             check("reasoning_checkpoint_invalid".equals(state.optString("reason")),"Incorrect checkpoint blocker");
         }
     }
+    /** Both 256-byte jobs fit alone; together they no longer fit after a
+     * contraction. Existing stop requests remain real live reservations
+     * until acknowledgement and cannot trigger repeated cascading stops. */
+    private static void pressure(File directory,String mode)throws Exception{
+        boolean unsafe=mode.equals("unsafe");
+        boolean memory=mode.equals("memory")||unsafe;
+        CountDownLatch live=new CountDownLatch(2),keep=new CountDownLatch(1),acknowledge=new CountDownLatch(1);
+        AtomicInteger keeperCalls=new AtomicInteger(),proofCalls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(e.taskId().equals("keeper")){
+                keeperCalls.incrementAndGet();live.countDown();
+                if(!keep.await(10,TimeUnit.SECONDS))throw new AssertionError("Keeper timed out");
+                e.checkCancelled();return new JSONObject().put("ok",true);
+            }
+            if(proofCalls.incrementAndGet()==1){
+                next(e,1);live.countDown();
+                if(!acknowledge.await(10,TimeUnit.SECONDS))throw new AssertionError("Stop timed out");
+                e.checkCancelled();
+                throw new AssertionError("Pressure signal did not reach actual worker");
+            }
+            if(e.checkpoint().getJSONObject("continuation").getInt("completedWork")!=1||
+                e.attempt()!=2||r.getLong("memory_bytes")!=256)throw new AssertionError("Wrong checkpoint or grant on resume");
+            return fixture(1,true);
+        },codec())){
+            tasks.setWorkerLimit(2);tasks.updateHealth(health().put("available_memory_bytes",600));
+            JSONObject fixed=specification("keeper").put("resources",new JSONArray()).put("foreground",!unsafe).put("replaySafe",!unsafe);
+            fixed.getJSONObject("request").put("operation","reasoning.compose");
+            tasks.submit(fixed);tasks.submit(specification("proof").put("foreground",unsafe));
+            tasks.setExecutionAvailable(true);check(live.await(10,TimeUnit.SECONDS),"No concurrent admission");
+            JSONObject contracted=health().put("available_memory_bytes",memory?400:600);
+            if(mode.equals("thermal"))contracted.put("thermal_status",3);
+            if(mode.equals("saver"))contracted.put("power_save",true);
+            for(int i=0;i<3;i++){
+                if(mode.equals("limit"))tasks.setWorkerLimit(1);else tasks.updateHealth(contracted);
+                JSONObject retiring=tasks.task("proof"),survivor=tasks.task("keeper");
+                check("suspend".equals(retiring.optString("requestedControl")),"Ignored aggregate "+mode+" contraction");
+                check((memory?"memory_pressure":"worker_capacity").equals(retiring.optString("suspensionReason")),"Wrong suspension evidence: "+mode);
+                check(survivor.optString("requestedControl").isEmpty()&&tasks.snapshot().getInt("running")==2,"Repeated health signal stopped the survivor or fabricated acknowledgement");
+            }
+            acknowledge.countDown();
+            JSONObject waiting=awaitState(tasks,"proof",memory?"blocked":"queued");
+            check(!waiting.getBoolean("workerActive")&&proofCalls.get()==1&&tasks.snapshot().getInt("running")==1,"Readmission preceded worker release");
+            check(waiting.getJSONObject("checkpoint").getJSONObject("continuation").getInt("completedWork")==1,"Pressure lost a completed proof step");
+            keep.countDown();awaitState(tasks,"keeper","completed");
+            check(awaitState(tasks,"proof","completed").getLong("attempts")==2&&keeperCalls.get()==1&&proofCalls.get()==2,"Pressure recovery duplicated a worker");
+        }finally{keep.countDown();acknowledge.countDown();}
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        for(String mode:new String[]{"memory","thermal","saver","limit","unsafe"})pressure(new File(base,"pressure-"+mode),mode);
         fairness(new File(base,"fair"),false,false);
         fairness(new File(base,"restored-fair"),true,false);
         fairness(new File(base,"two-urgent"),false,true);

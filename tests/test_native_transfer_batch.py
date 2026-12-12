@@ -212,6 +212,58 @@ def test_reverse_batch_actual_multichunk_and_zero_byte_publication(env):
     assert peer.reads==previous
 
 
+@pytest.mark.parametrize("save", ["in-place", "new-copy"])
+def test_windows_edit_before_receive_acknowledgement_stops_batch_without_replay(env, monkeypatch, save):
+    """An editor saves during the final destination check, after published SHA readback."""
+    import os
+
+    peer, safe, _, dest, _, reverse = env
+    target = dest / "two.bin"
+    incoming = DATA[target.name]
+    saved = incoming[::-1] if save == "in-place" else incoming
+    checked, edits = [], []
+    digest = t._digest_file
+
+    def observe_readback(path, *args, **kwargs):
+        result = digest(path, *args, **kwargs)
+        if path == target:
+            checked.append(result)
+        return result
+
+    def during_destination_check(value):
+        path = safe(value)
+        if path == target and checked and not edits:
+            before = path.stat()
+            if save == "in-place":
+                with path.open("r+b") as editor:
+                    editor.write(saved)
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+            else:
+                # A normal save-as can replace the file even with identical bytes.
+                copy = dest / "editor-save.tmp"
+                copy.write_bytes(saved)
+                copy.replace(path)
+            edits.append(path.stat().st_ino != before.st_ino)
+        return path
+
+    monkeypatch.setattr(t, "_digest_file", observe_readback)
+    b.start(reverse(), during_destination_check)
+    assert checked == [hashlib.sha256(incoming).hexdigest()] and edits == [save == "new-copy"]
+    assert target.read_bytes() == saved and (dest / "one.bin").read_bytes() == DATA["one.bin"]
+    t._jobs.clear()
+    result = b.status(BATCH)
+    first, changed, last = result["children"]
+    child = t.transfer_status(changed["id"])
+    assert child["state"] == "outcome_unknown", (save, child["state"], child.get("result"))
+    assert not child.get("result") and not child["worker_active"] and child["publication_pending"]
+    assert child["bytes_sent"] == len(incoming) and child["prefix_sha256"] == checked[0]
+    assert result["state"] == "outcome_unknown" and result["files_verified"] == 1
+    assert first["verified"] and not changed["verified"] and not result["replay_allowed"]
+    assert changed["state"] == "outcome_unknown" and changed["bytes_sent"] == len(incoming)
+    assert last["state"] == "not_submitted" and not (dest / last["name"]).exists()
+    assert peer.reads == [("1" * 32, 0), ("2" * 32, 0), ("2" * 32, t.CHUNK)]
+
+
 @pytest.mark.parametrize("hold_receive", [False, True], ids=["send-last", "receive-last"])
 def test_opposite_directions_keep_same_name_and_size_receipts_independent(env, monkeypatch, hold_receive):
     """Both inline workers share the real queue/ledger. Hold one before publication."""

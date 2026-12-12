@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 from typing import Literal
 
 from .security import configured_token
@@ -83,6 +83,7 @@ class PageRequest(RequestModel):
     cursor:str|None=Field(default=None,max_length=65536)
     recursive:bool=False
     media:Literal["all","image","video"]="all"
+    include_owner_rating:StrictBool=False
     limit:StrictInt=Field(default=30,ge=1,le=50)
 
 
@@ -230,6 +231,53 @@ def preview_kind(mime,size,allow_large=False):
     if mime in AUDIO_MIME:return "audio"
     if mime in VIDEO_MIME:return "video"
     return "attachment"
+
+
+def _rating_evidence(row,page_revision):
+    """Project the gateway's manual decision only. Never score or resolve conflicts here."""
+    knowledge=row.get("knowledge")
+    if not isinstance(knowledge,dict):return None
+    status=knowledge.get("knowledge_status")
+    if status in ("not_authorized","knowledge_store_unavailable","store_unavailable",
+                  "binding_conflict","stale_or_unverified_binding"):
+        return {"knowledge_status":status}
+    # Live traversal does not freeze the Knowledge publication. Do not mix
+    # row evidence from an earlier revision with the page's final revision.
+    if (status not in ("indexed_binding","registry_only","not_indexed_in_snapshot") or
+        not isinstance(page_revision,str) or not re.fullmatch(r"[a-f0-9]{64}",page_revision) or
+        knowledge.get("knowledge_revision")!=page_revision):
+        return None
+    result={"knowledge_status":status,"knowledge_revision":page_revision}
+    ratings=knowledge.get("ratings")
+    if not isinstance(ratings,dict):return result
+    decision,owner=ratings.get("status"),ratings.get("owner")
+    if decision in ("unknown","unrated","owner_rating_conflict") and owner is None:
+        result["ratings"]={"status":decision,"owner":None}
+        return result
+    if decision!="rated" or not isinstance(owner,dict):return result
+    score,source,revision=owner.get("score"),owner.get("source"),owner.get("revision")
+    if (owner.get("manual") is not True or type(score) is not int or not 0<=score<=100 or
+        type(revision) is not int or not 0<=revision<=MAX_EXACT_EXTENT):
+        return result
+    # Both v1 bindings depend on an exact provider checksum. The registry
+    # additionally pins a SHA-256; neither is a local readback receipt.
+    if (row.get("provider")!="terabox" or not isinstance(row.get("provider_md5"),str) or
+        not re.fullmatch(r"[a-f0-9]{32}",row["provider_md5"])):
+        return result
+    if source=="fusion.precision_overall":
+        if status!="indexed_binding" or ratings.get("core")!=owner:return result
+    elif source=="nexus.file_ratings":
+        proof=knowledge.get("source_provenance")
+        if (ratings.get("registry")!=owner or row.get("verification")!="existing_verified_remote_sha256" or
+            not isinstance(proof,dict) or proof.get("proof")!="nexus.remote_content_proofs" or
+            not isinstance(row.get("sha256"),str) or not re.fullmatch(r"[a-f0-9]{64}",row["sha256"]) or
+            any(proof.get(k)!=row.get(k) for k in ("account","asset_id","provider"))):
+            return result
+    else:return result
+    # Preserve explicit zero. Do not return other nested subjects, scores,
+    # classifications, source payloads, or an original verification claim.
+    result["ratings"]={"status":decision,"owner":{k:owner[k] for k in ("manual","score","source","revision")}}
+    return result
 
 
 def _matches_original_range(asset,confirmed):
@@ -464,7 +512,9 @@ class Inspector:
     def page(self,request):
         backend,token,revision=self._enter()
         try:
-            body=request.model_dump(exclude_none=True)
+            # Projection is local and opt-in. Never forward a new permission
+            # or fetch per-item details to fill in unavailable evidence.
+            body=request.model_dump(exclude_none=True,exclude={"include_owner_rating"})
             # Media filtering belongs to the provider traversal, not a local
             # post-filter: the gateway binds it to its signed continuation.
             body["mode"]="live"
@@ -508,6 +558,8 @@ class Inspector:
                         raise HTTPException(502,"Nexus page lacks a pinned source identity") from None
                 item={k:row.get(k) for k in ("account","asset_id","path","revision","size_bytes","mime","folder")}
                 item["preview_kind"]="folder" if folder else preview_kind(mime,row.get("size_bytes"))
+                if request.include_owner_rating and not folder:
+                    item["rating_evidence"]=_rating_evidence(row,result.get("knowledge_revision"))
                 items.append(item)
             scope=request.model_dump(include={"account","root","recursive","media"})
             return {"scope":scope,"consistency":result["consistency"],"items":items,"next_cursor":cursor,

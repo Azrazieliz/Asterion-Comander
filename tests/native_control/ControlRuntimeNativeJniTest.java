@@ -5,9 +5,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.Key;
 import java.security.KeyStoreSpi;
+import java.security.MessageDigest;
 import java.security.Provider;
 import java.security.SecureRandom;
 import java.security.Security;
@@ -45,7 +48,16 @@ public final class ControlRuntimeNativeJniTest {
     public static final class TestGenerator extends KeyGeneratorSpi{
         String alias;SecureRandom random=new SecureRandom();protected void engineInit(SecureRandom random){this.random=random;}protected void engineInit(int size,SecureRandom random){this.random=random;}
         protected void engineInit(AlgorithmParameterSpec parameters,SecureRandom random){alias=((android.security.keystore.KeyGenParameterSpec)parameters).alias;}
-        protected SecretKey engineGenerateKey(){byte[] bytes=new byte[32];random.nextBytes(bytes);SecretKey key=new SecretKeySpec(bytes,"AES");KEYS.put(alias,key);return key;}
+        protected SecretKey engineGenerateKey(){
+            byte[] bytes=new byte[32];
+            if(Boolean.getBoolean("asterion.control.test.restart-key")){
+                // Deterministic test double only. The child processes never
+                // attach to a real keystore or workspace.
+                try{bytes=MessageDigest.getInstance("SHA-256").digest(("synthetic-jni-restart:"+alias).getBytes(StandardCharsets.UTF_8));}
+                catch(Exception unavailable){throw new AssertionError(unavailable);}
+            }else random.nextBytes(bytes);
+            SecretKey key=new SecretKeySpec(bytes,"AES");KEYS.put(alias,key);return key;
+        }
     }
     private static JSONObject request(String operation)throws Exception{return new JSONObject().put("operation",operation);}
     private static JSONObject task(ControlCognitionRuntime runtime,String id)throws Exception{
@@ -181,15 +193,18 @@ public final class ControlRuntimeNativeJniTest {
     private static JSONObject atom(String predicate)throws Exception{
         return new JSONObject().put("predicate",predicate).put("args",new JSONArray().put("fixture")).put("negative",false);
     }
-    private static JSONObject groundedContinuation(ControlCognitionRuntime runtime)throws Exception{
+    private static JSONObject groundedRequest()throws Exception{
         String[] predicates={"source","parsed","checked","accepted","complete"};
         JSONArray rules=new JSONArray();
         for(int i=1;i<predicates.length;i++)rules.put(new JSONObject().put("id","stage-"+i)
             .put("if",new JSONArray().put(atom(predicates[i-1]))).put("then",atom(predicates[i])));
-        JSONObject logical=request("reasoning.deduce").put("rounds",1)
+        return request("reasoning.deduce").put("rounds",1)
             .put("facts",new JSONArray().put(new JSONObject().put("id","grounded-input")
                 .put("atom",atom(predicates[0])).put("source",new JSONObject().put("kind","observation").put("id","jni-fixture"))))
             .put("rules",rules).put("queries",new JSONArray().put(atom(predicates[4])));
+    }
+    private static JSONObject groundedContinuation(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject logical=groundedRequest();
         JSONObject direct=runtime.execute(new JSONObject(logical.toString()));
         check("checkpointed".equals(direct.opt("status"))&&Boolean.FALSE.equals(direct.opt("objectiveComplete"))
             &&!Boolean.TRUE.equals(direct.opt("continuationSaved")),"A direct JNI slice implied a resolved or durably saved objective");
@@ -203,15 +218,78 @@ public final class ControlRuntimeNativeJniTest {
             "One-round native result did not resume under the same bounded task");
         check("complete".equals(settled.opt("status"))&&
             "supported".equals(settled.getJSONArray("queries").getJSONObject(0).getString("status"))&&
-            settled.getJSONArray("derivations").length()==rules.length()&&settled.isNull("checkpoint"),
+            settled.getJSONArray("derivations").length()==logical.getJSONArray("rules").length()&&settled.isNull("checkpoint"),
             "Completed task did not contain the actual native fixed point");
         check(direct.getJSONObject("verification").getString("input_digest")
             .equals(settled.getJSONObject("verification").getString("input_digest")),
             "Continuation lost the immutable native input binding");
         return new JSONObject().put("id",id).put("attempts",row.getLong("attempts"));
     }
+    private static final String INTERRUPTED="jni-interrupted-native-deduction";
+    private static ControlCognitiveTasks taskStore(ControlCognitionRuntime runtime)throws Exception{
+        java.lang.reflect.Field field=ControlCognitionRuntime.class.getDeclaredField("tasks");
+        field.setAccessible(true);return (ControlCognitiveTasks)field.get(runtime);
+    }
+    private static void interruptedChild(String phase,Path fixture)throws Exception{
+        check(Boolean.getBoolean("asterion.control.test.restart-key"),"The synthetic child key was not enabled");
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(new Context(fixture.toFile()));
+        if("seal".equals(phase)){
+            taskStore(runtime).setObserver(()->{
+                try{
+                    JSONObject row=task(runtime,INTERRUPTED);
+                    if(row==null||!Boolean.TRUE.equals(row.opt("continuationPending")))return;
+                    JSONObject envelope=row.getJSONObject("checkpoint").getJSONObject("continuation");
+                    boolean ready="running".equals(row.opt("status"))&&Boolean.FALSE.equals(row.opt("objectiveComplete"))&&
+                        row.getLong("attempts")==1&&envelope.getJSONObject("kernelCheckpoint").getJSONArray("derivations").length()==1;
+                    System.out.println(ready?"CONTROL_JNI_CRASH_AFTER_SEAL":"CONTROL_JNI_CRASH_INVALID_SEAL");System.out.flush();
+                    Runtime.getRuntime().halt(ready?0:8);
+                }catch(Exception invalid){throw new AssertionError(invalid);}
+            });
+            runtime.attach();
+            runtime.submit(new JSONObject().put("id",INTERRUPTED).put("objective","Continue a four-step proof")
+                .put("request",groundedRequest()));
+            Thread.sleep(15000);
+            throw new AssertionError("Native worker never reached a durable checkpoint: "+task(runtime,INTERRUPTED));
+        }
+        check("recover".equals(phase),"Unexpected child phase");
+        JSONObject retained=task(runtime,INTERRUPTED);
+        check(retained!=null&&"queued".equals(retained.opt("status"))&&Boolean.FALSE.equals(retained.opt("objectiveComplete")),
+            "The cold runtime did not reopen the unfinished task");
+        JSONObject checkpoint=retained.getJSONObject("checkpoint").getJSONObject("continuation");
+        check(retained.getLong("attempts")==1&&checkpoint.getJSONObject("kernelCheckpoint").getJSONArray("derivations").length()==1,
+            "The cold runtime did not recover the precise sealed prefix");
+        String oldInput=checkpoint.getJSONObject("kernelCheckpoint").getString("input_digest");
+        runtime.attach();
+        JSONObject result=completed(runtime,INTERRUPTED),settled=task(runtime,INTERRUPTED);
+        check(settled.getLong("attempts")==5&&result.getJSONArray("derivations").length()==4&&
+            oldInput.equals(result.getJSONObject("verification").getString("input_digest"))&&
+            "supported".equals(result.getJSONArray("queries").getJSONObject(0).getString("status")),
+            "The restarted runtime repeated or lost native proof work");
+        runtime.detach();
+        System.out.println("CONTROL_JNI_PROCESS_RESTART_PASS attempts=5 derivations=4 host_only=true");
+    }
+    private static void processRestart()throws Exception{
+        Path fixture=Files.createTempDirectory("control-native-process-restart-");
+        for(String phase:new String[]{"seal","recover"}){
+            Path log=fixture.resolve(phase+".log");
+            Process child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+                "--enable-native-access=ALL-UNNAMED","-XX:-UsePerfData",
+                "-Dasterion.control.test.restart-key=true","-Djava.library.path="+System.getProperty("java.library.path"),
+                "-cp",System.getProperty("java.class.path"),ControlRuntimeNativeJniTest.class.getName(),phase,fixture.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            if(!child.waitFor(25,TimeUnit.SECONDS)){
+                child.destroyForcibly();throw new AssertionError("JNI continuation subprocess exceeded host test deadline: "+phase);
+            }
+            String output=Files.readString(log);
+            check(child.exitValue()==0&&output.contains("seal".equals(phase)?"CONTROL_JNI_CRASH_AFTER_SEAL":"CONTROL_JNI_PROCESS_RESTART_PASS"),
+                "Actual native continuation across process interruption failed for "+phase+": "+output);
+            System.out.print(output);
+        }
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native library unavailable");Security.addProvider(new TestProvider());
+        if(args.length==2){interruptedChild(args[0],Path.of(args[1]));return;}
+        processRestart();
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         JSONObject continued=groundedContinuation(runtime);

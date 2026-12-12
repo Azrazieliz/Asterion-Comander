@@ -846,6 +846,98 @@ def test_collection_retains_partial_results_and_does_not_restart_a_stale_cursor(
     assert len(backend.calls)==2 and backend.calls[-1][1]["cursor"]=="signed-cursor"
 
 
+def _rated_live_page(backend,monkeypatch,source):
+    # Synthetic Knowledge.asset result from a live list, with independently
+    # authorized manual evidence and unrelated fields that must stay private.
+    revision="3"*64
+    owner={"manual":True,"score":0,"source":source,"revision":1700000000100}
+    registry=source=="nexus.file_ratings"
+    ratings={"status":"rated","owner":owner,"registry" if registry else "core":dict(owner),
+             "technical_quality":{"raw_score":95},"predicted_preference":{"score":98}}
+    knowledge={"knowledge_status":"registry_only" if registry else "indexed_binding",
+               "knowledge_revision":revision,"ratings":ratings,"subjects":["fixture-only"]}
+    row=dict(backend.asset,knowledge=knowledge)
+    if registry:
+        row.update(verification="existing_verified_remote_sha256",sha256=hashlib.sha256(backend.raw).hexdigest())
+        knowledge["source_provenance"]={"provider":"terabox","account":ACCOUNT,"asset_id":ASSET,
+                                        "verified_at_ms":1700000000000,"proof":"nexus.remote_content_proofs"}
+    actual=backend.run
+    def listing(token,route,body):
+        assert route=="/v1/list" and "include_owner_rating" not in body
+        response=actual(token,route,body)
+        response.update(items=[row],knowledge_revision=revision)
+        return response
+    monkeypatch.setattr(backend,"run",listing)
+    return row
+
+
+@pytest.mark.parametrize("source",["nexus.file_ratings","fusion.precision_overall"])
+def test_optional_owner_rating_preserves_zero_source_and_publication_without_fetching_originals(env,monkeypatch,source):
+    backend,inspector,client=env
+    row=_rated_live_page(backend,monkeypatch,source)
+    query={"account":ACCOUNT,"root":"/approved","recursive":True,"media":"image"}
+    default=client.post("/api/v1/nexus-inspection/list",json=query)
+    assert default.status_code==200 and "rating_evidence" not in default.json()["items"][0]
+    assert client.post("/api/v1/nexus-inspection/list",json={**query,"include_owner_rating":"true"}).status_code==422
+    response=client.post("/api/v1/nexus-inspection/list",json={**query,"include_owner_rating":True})
+    assert response.status_code==200,response.text
+    page=response.json()
+    item,=page["items"]
+    assert item["asset_id"]==ASSET and item["revision"]==REV and item["path"]==PATH
+    assert item["rating_evidence"]=={"knowledge_status":row["knowledge"]["knowledge_status"],
+        "knowledge_revision":page["knowledge_revision"],"ratings":{"status":"rated","owner":{
+            "score":0,"manual":True,"source":source,"revision":1700000000100}}}
+    assert all(value not in response.text for value in ("fixture-only","technical_quality","predicted_preference",
+                                                        "source_provenance","provider_md5","sha256"))
+    assert backend.calls==[("/v1/list",{**query,"mode":"live","limit":30})]*2
+    assert inspector.selected is None and inspector.partial is None
+
+
+@pytest.mark.parametrize("fault",["denied","stale_binding","changed_publication","conflict","automatic",
+                                  "wrong_asset","wrong_source","missing_revision","invalid_score",
+                                  "missing_manifest_pin","missing_provider_pin","publication_unavailable"])
+def test_rating_projection_never_promotes_unavailable_ambiguous_or_automatic_scores(env,monkeypatch,fault):
+    backend,_,client=env
+    row=_rated_live_page(backend,monkeypatch,"nexus.file_ratings")
+    k=row["knowledge"]
+    ratings=k["ratings"]
+    if fault=="denied":k["knowledge_status"]="not_authorized"
+    if fault=="stale_binding":k["knowledge_status"]="stale_or_unverified_binding"
+    if fault=="changed_publication":k["knowledge_revision"]="b"*64
+    if fault=="conflict":ratings.update(status="owner_rating_conflict",owner=None)
+    if fault=="automatic":ratings["owner"]["manual"]=False
+    if fault=="wrong_asset":k["source_provenance"]["asset_id"]="other"
+    if fault=="wrong_source":ratings["owner"]["source"]="technical_quality"
+    if fault=="missing_revision":ratings["owner"]["revision"]=None
+    if fault=="invalid_score":ratings["owner"]["score"]=False
+    if fault=="missing_manifest_pin":row["sha256"]=None
+    if fault=="missing_provider_pin":row["provider_md5"]=None
+    if fault=="publication_unavailable":k["knowledge_revision"]=None
+    response=client.post("/api/v1/nexus-inspection/list",json={
+        "account":ACCOUNT,"root":"/approved","include_owner_rating":True})
+    assert response.status_code==200,response.text
+    item,=response.json()["items"]
+    assert item["asset_id"]==ASSET and "score" not in response.text and "fixture-only" not in response.text
+    if fault=="denied":assert item["rating_evidence"]=={"knowledge_status":"not_authorized"}
+    if fault=="conflict":assert item["rating_evidence"]["ratings"]=={"status":"owner_rating_conflict","owner":None}
+    assert len(backend.calls)==1
+
+
+def test_opt_in_rating_page_is_discarded_if_the_machine_grant_changes(env,monkeypatch):
+    backend,_,client=env
+    _rated_live_page(backend,monkeypatch,"fusion.precision_overall")
+    actual=backend.run
+    def changed(token,route,body):
+        response=actual(token,route,body)
+        backend.grant="new-grant"
+        return response
+    monkeypatch.setattr(backend,"run",changed)
+    failed=client.post("/api/v1/nexus-inspection/list",json={
+        "account":ACCOUNT,"root":"/approved","include_owner_rating":True})
+    assert failed.status_code==401 and len(backend.calls)==1
+    assert "rating_evidence" not in failed.text and ASSET not in failed.text
+
+
 def test_recursive_listing_preserves_non_ascii_paths_and_does_not_expand_flat_pages(env,monkeypatch):
     backend,_,client=env
     actual=backend.run

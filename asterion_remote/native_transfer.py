@@ -1219,9 +1219,14 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     raise ValueError("Staged Windows file changed before publication")
                 _publish_export(part,dest)
                 require_destination()
+                # Publication can itself change metadata. Pin the published
+                # object through the final destination check, just as on recovery.
+                published_signature=_source_signature(dest.lstat())
                 if _digest_file(dest,size,threading.Event(),file_key=stage_key)!=digest:
                     raise ValueError("Published Windows checksum mismatch")
                 require_destination()
+                if _source_signature(dest.lstat())!=published_signature:
+                    raise ValueError("Published Windows file changed before acknowledgement")
             _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
                 "name":dest.name,"size":size,"sha256":digest,"verified":True,
                 "direction":"phone_to_pc","transport":route.route})

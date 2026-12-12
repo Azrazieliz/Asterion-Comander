@@ -191,9 +191,7 @@ public final class ControlCognitiveStore {
                 JSONArray result=new JSONArray();
                 for(JSONObject score:selected){
                     JSONObject row=copy(records.getJSONObject(score.getString("id"))).put("relevance",score.getDouble("relevance"));
-                    JSONObject evidence=new JSONObject();
-                    expandEvidence(image,row,new HashSet<>(),evidence);
-                    row.put("evidence",evidence);result.put(hydrate(image,row));
+                    row.put("evidence",evidence(image,row));result.put(hydrate(image,row));
                 }
                 return result;
             }
@@ -762,7 +760,16 @@ public final class ControlCognitiveStore {
         }
         return image;
     }
-    private static void expandEvidence(Image image,JSONObject row,Set<String> seen,JSONObject out) throws Exception {
+    private static JSONObject evidence(Image image,JSONObject row)throws Exception{
+        JSONObject out=new JSONObject();Map<String,JSONObject> whole=new HashMap<>();
+        expandEvidence(image,row,new HashSet<>(),out,whole);
+        // A later support path can narrow a source to one or more exact spans.
+        // Read a paged original only if its own entry survived that resolution.
+        for(Map.Entry<String,JSONObject> item:whole.entrySet())
+            if(out.optJSONObject(item.getKey())==item.getValue())image.materialize(item.getValue());
+        return out;
+    }
+    private static void expandEvidence(Image image,JSONObject row,Set<String> seen,JSONObject out,Map<String,JSONObject> whole) throws Exception {
         if(!seen.add(row.getString("id")))return;
         JSONObject state=image.data;
         JSONArray supports=row.getJSONArray("supports");
@@ -786,13 +793,13 @@ public final class ControlCognitiveStore {
                             if(!duplicate)passages.put(new JSONObject().put("sourceSpan",copy(span)).put("text",passage));
                             evidence=previous;
                         }
-                    }else if(!out.has(id))image.materialize(evidence);
+                    }else if(!out.has(id)&&image.pages.containsKey(id))whole.put(id,evidence);
                     if(!out.has(id)||evidence.optBoolean("text_is_passage",false))out.put(id,evidence);
                 }
             }
             for(int j=0;j<records.length();j++){
                 String id=records.getString(j);JSONObject record=state.getJSONObject("records").optJSONObject(id);
-                if(record!=null){out.put(id,copy(record));expandEvidence(image,record,seen,out);}
+                if(record!=null){out.put(id,copy(record));expandEvidence(image,record,seen,out,whole);}
             }
         }
     }

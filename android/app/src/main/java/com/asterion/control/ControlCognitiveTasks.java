@@ -229,19 +229,46 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             });scheduleLocked();result=publicTask(task);
         }changed();return result;
     }
+    private static long reserve(long used,JSONObject task){
+        long need=task.optLong("memoryBytes",-1);
+        return need<0||Long.MAX_VALUE-used<need?Long.MAX_VALUE:used+need;
+    }
+    /** Plan a viable set of workers after actual stop acknowledgements.
+     * Irreversible work is never interrupted by this policy. Already stopping
+     * replayable work is not selected twice. Until a worker really stops,
+     * scheduleLocked still charges its slot, memory and resource ownership. */
+    private void reassessActiveLocked()throws Exception{
+        long now=System.currentTimeMillis(),reserved=0;
+        int kept=0;
+        List<JSONObject> adjustable=new ArrayList<>();
+        for(String id:active.keySet()){
+            JSONObject task=requireTask(id);
+            if(!task.optBoolean("replaySafe",false)){
+                reserved=reserve(reserved,task);kept++;
+            }else if(task.optString("requestedControl","").isEmpty())adjustable.add(task);
+        }
+        adjustable.sort(Comparator.comparingDouble((JSONObject t)->ControlAttentionPolicy.priority(t,now)).reversed()
+            .thenComparingLong(t->t.optLong("lastServedTurn",0)).thenComparing(t->t.optString("id")));
+        Map<String,String> suspend=new LinkedHashMap<>();
+        for(JSONObject task:adjustable){
+            ControlAttentionPolicy.Decision state=ControlAttentionPolicy.assess(health,task,reserved,kept,workerLimit,now);
+            if(state.admitted){reserved=reserve(reserved,task);kept++;}
+            else suspend.put(task.getString("id"),state.reason);
+        }
+        if(!suspend.isEmpty())mutateLocked(()->{
+            for(Map.Entry<String,String> stop:suspend.entrySet())requireTask(stop.getKey())
+                .put("requestedControl","suspend").put("reason","device_suspension_requested")
+                .put("suspensionReason",stop.getValue()).put("updatedAt",now);
+        });
+    }
     public void updateHealth(JSONObject telemetry)throws Exception{
         synchronized(this){ensureOpen();health=telemetry==null?new JSONObject():copy(telemetry);
-            for(String id:active.keySet()){
-                JSONObject task=tasks.get(id);
-                if(task==null||!task.optBoolean("replaySafe",false)||!task.optString("requestedControl","").isEmpty())continue;
-                ControlAttentionPolicy.Decision state=ControlAttentionPolicy.assess(health,task,0,0,workerLimit,System.currentTimeMillis());
-                if(!state.admitted&&!"worker_capacity".equals(state.reason))mutateLocked(()->task.put("requestedControl","suspend").put("reason","device_suspension_requested").put("suspensionReason",state.reason));
-            }scheduleLocked();
+            reassessActiveLocked();scheduleLocked();
         }changed();
     }
     public void setWorkerLimit(int maximum)throws Exception{
         if(maximum<1)throw new IllegalArgumentException("positive_worker_limit_required");
-        synchronized(this){ensureOpen();workerLimit=maximum;scheduleLocked();}changed();
+        synchronized(this){ensureOpen();workerLimit=maximum;reassessActiveLocked();scheduleLocked();}changed();
     }
     public synchronized JSONObject snapshot()throws Exception{
         JSONArray rows=new JSONArray();int queued=0,blocked=0,completed=0;
@@ -475,9 +502,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 else task.put("reason","waiting_dependencies");continue;
             }
             if(conflicts(task)){task.put("reason","waiting_ownership");continue;}
-            long reserved=0;for(String running:active.keySet()){
-                long need=tasks.get(running).optLong("memoryBytes",0);if(Long.MAX_VALUE-reserved<need){reserved=Long.MAX_VALUE;break;}reserved+=need;
-            }
+            long reserved=0;
+            for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
             JSONObject resume=continuation(task);
             if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
                 try{valid(pending(task));validateStored(task,resume);}

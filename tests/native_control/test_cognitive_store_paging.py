@@ -27,7 +27,8 @@ def test_control_encrypted_source_paging_and_restart(tmp_path):
                         str(tmp_path / directory)], check=True, timeout=90)
 
     invoke("seed", "large")
-    invoke("bounded", "large", "24m")
+    invoke("bounded", "large", "12m")
+    invoke("mixed", "mixed")
     invoke("legacy", "legacy")
     invoke("retention", "retention")
     invoke("compact", "compact")

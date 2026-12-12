@@ -40,8 +40,11 @@ public final class ControlCognitiveStorePagingTest {
         String input="ctx ".repeat(1_048_576)+PASSAGE+" tail";
         store.apply("source.put",source("big",input),"conversation:review");
         store.apply("memory.put",span("proof","big",input.indexOf(PASSAGE),input.indexOf(PASSAGE)+PASSAGE.length()),"conversation:review");
+        // A direct source reference and an exact passage reached through a
+        // supporting record are both legitimate in the same evidence path.
         store.apply("memory.put",new JSONObject().put("id","derived").put("text","Conclusion")
-            .put("project","Control").put("record_ids",new JSONArray().put("proof")),"project:Control");
+            .put("project","Control").put("source_ids",new JSONArray().put("big"))
+            .put("record_ids",new JSONArray().put("proof")),"project:Control");
         store.apply("memory.put",span("document","big",0,input.length()).put("project","Archive"),"conversation:review");
         System.out.println("Seeded 1048576 synthetic words plus an exact source span");
     }
@@ -71,6 +74,52 @@ public final class ControlCognitiveStorePagingTest {
         rejects(()->store.apply("source.put",source("big","resurrection"),"conversation:review"),"stale source resurrected");
         try(var entries=Files.list(dir)){check(entries.count()==2,"no sidecar corpus, journal or staging file");}
         System.out.println("Bounded restart, commit, recall and deletion passed: "+assertions);
+    }
+    private static void rejectsBadTag(Checked read,String message)throws Exception{
+        try{read.run();}catch(javax.crypto.AEADBadTagException expected){assertions++;return;}
+        throw new AssertionError(message);
+    }
+    private static void mixed(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        String text="x".repeat(PAGE)+PASSAGE+" second";
+        store.apply("source.put",source("mixed",text),"conversation:review");
+        store.apply("memory.put",span("a","mixed",PAGE,PAGE+PASSAGE.length()),"conversation:review");
+        store.apply("memory.put",span("b","mixed",text.length()-6,text.length()),"conversation:review");
+        JSONObject broad=new JSONObject().put("source_ids",new JSONArray().put("mixed"));
+        JSONObject narrow=new JSONObject().put("record_ids",new JSONArray().put("a").put("b"));
+        for(String order:new String[]{"whole","first","last"}){
+            JSONArray paths=new JSONArray();
+            if(order.equals("first"))paths.put(narrow);
+            paths.put(broad);
+            if(order.equals("last"))paths.put(narrow);
+            store.apply("memory.put",new JSONObject().put("project","Control").put("text",order)
+                .put("supports",paths).put("importance",order.equals("last")?1:.5),"project:Control");
+        }
+        check(text.equals(store.recall("whole","Control",1).getJSONObject(0).getJSONObject("evidence")
+            .getJSONObject("mixed").getString("text")),"whole-source evidence remains exact");
+        // Only the second page contains requested passages. A damaged first
+        // page must not affect those reads, regardless of evidence path order.
+        byte[] intact=Files.readAllBytes(file(dir)),damaged=intact.clone();
+        damaged[8+17]^=1;Files.write(file(dir),damaged);
+        rejectsBadTag(()->store.recall("whole","Control",1),"whole evidence bypassed page authentication");
+        for(String order:new String[]{"first","last"}){
+            JSONObject cited=open(dir).recall(order,"Control",1).getJSONObject(0).getJSONObject("evidence").getJSONObject("mixed");
+            JSONArray parts=cited.getJSONArray("passages");
+            check(cited.getBoolean("text_is_passage")&&cited.getInt("original_length")==text.length()&&parts.length()==2,
+                "mixed evidence lost its passage bounds: "+order);
+            check(parts.getJSONObject(0).getString("text").equals(PASSAGE)&&parts.getJSONObject(1).getString("text").equals("second")
+                &&!cited.toString().contains("x".repeat(32)),"unexpected passage expansion: "+order);
+            check(parts.getJSONObject(0).getJSONObject("sourceSpan").getInt("start")==PAGE
+                &&parts.getJSONObject(1).getJSONObject("sourceSpan").getString("source_sha256").equals(cited.getString("sha256")),
+                "selected citations lost their offsets or source revision: "+order);
+        }
+        // Empty query ranks by metadata alone. The following failure must come
+        // from the winning evidence itself, not a scan of other candidates.
+        check(store.recall("","Control",1).getJSONObject(0).getString("text").equals("last"),"unexpected metadata winner");
+        damaged=intact.clone();damaged[8+2*PAGE+28+17]^=1;Files.write(file(dir),damaged);
+        rejectsBadTag(()->store.recall("","Control",1),"selected passage bypassed page authentication");
+        check(Arrays.equals(damaged,Files.readAllBytes(file(dir))),"failed read rewrote the sealed source");
+        System.out.println("Mixed-path selection and whole-source authentication passed: "+assertions);
     }
     private static void retention(Path dir)throws Exception{
         ControlCognitiveStore store=open(dir);
@@ -166,6 +215,7 @@ public final class ControlCognitiveStorePagingTest {
         switch(args[0]){
             case "seed":seed(dir);break;
             case "bounded":smallHeap(dir);break;
+            case "mixed":mixed(dir);break;
             case "legacy":legacy(dir);break;
             case "retention":retention(dir);break;
             case "compact":compact(dir);break;
