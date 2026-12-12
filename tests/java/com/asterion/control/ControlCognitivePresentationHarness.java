@@ -47,6 +47,40 @@ public final class ControlCognitivePresentationHarness {
         require(ControlCognitivePresentation.render(wrapped).contains("Column 1 (\"\") = 1/3\nColumn 2 (\"a\\nb\") = 0\n"),
             "A blank or multiline column name broke the assignment boundaries");
     }
+    private static void contradictions()throws Exception{
+        // x + 2y = 1/3 and 2x + 4y = 1/2 give 0 = -1/6 after elimination.
+        JSONObject certificate=new JSONObject().put("zero_left",new JSONArray().put("0").put("0"))
+            .put("nonzero_right","-1/6").put("row_combination",new JSONArray().put("-2").put("1"));
+        JSONObject verification=new JSONObject().put("certificate_recomputed",true);
+        JSONObject result=new JSONObject().put("schema","asterion.control.exact-linear-result/1")
+            .put("status","inconsistent").put("variables",2).put("certificate",certificate).put("verification",verification);
+        JSONObject wrapped=new JSONObject().put("ok",true).put("result",result);
+        String before=wrapped.toString(),text=ControlCognitivePresentation.render(wrapped,1200);
+        require(text.startsWith("No solution")&&text.contains("Contradiction: 0 = -1/6\n")&&
+            text.contains("Equation weights (input order): [-2, 1]"),"Verified contradiction was hidden");
+        require(before.equals(wrapped.toString()),"Rendering changed the original certificate");
+        certificate.put("nonzero_right","1/6");
+        require(ControlCognitivePresentation.render(result).contains("Contradiction: 0 = 1/6\n"),
+            "Opposite signed contradictions became indistinguishable");
+        String ratio="1/"+"9".repeat(1300);
+        certificate.put("nonzero_right",ratio);
+        text=ControlCognitivePresentation.render(result,1200);
+        require(text.length()<=1200&&!text.contains("Contradiction:")&&text.contains("complete evidence"),
+            "A truncated contradiction looked like a smaller fraction");
+        certificate.put("nonzero_right","1/6").put("row_combination",new JSONArray().put(ratio).put("1"));
+        text=ControlCognitivePresentation.render(wrapped,1200);
+        require(text.contains("Contradiction: 0 = 1/6\n")&&!text.contains("Equation weights")&&text.contains("complete evidence"),
+            "A partial row combination was presented as complete");
+        verification.put("certificate_recomputed","true");
+        require(!ControlCognitivePresentation.render(result).contains("independently"),"String was treated as verification");
+        verification.put("certificate_recomputed",true);
+        for(String invalid:new String[]{"0","1/0","not a number"}){
+            certificate.put("nonzero_right",invalid);
+            require(!ControlCognitivePresentation.render(result).contains("Contradiction:"),"Invalid exact contradiction shown");
+        }
+        certificate.put("nonzero_right","1/6").put("zero_left",new JSONArray().put("0").put("1"));
+        require(!ControlCognitivePresentation.render(result).contains("Contradiction:"),"Nonzero coefficients rendered as zero");
+    }
     private static void hypothesisLabels()throws Exception{
         JSONObject observation=new JSONObject().put("proof","sensor").put("hypothetical",false);
         JSONObject assumption=new JSONObject().put("proof","forecast").put("hypothetical",true);
@@ -205,6 +239,7 @@ public final class ControlCognitivePresentationHarness {
             "A failed response displayed the nested result as successful");
     }
     public static void main(String[] args)throws Exception{
+        contradictions();
         linearColumnIdentity();
         sourcePreviews();
         distinctQueries();

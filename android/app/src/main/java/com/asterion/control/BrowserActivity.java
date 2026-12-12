@@ -2512,7 +2512,7 @@ public final class BrowserActivity extends Activity {
                     bookmarkCurrent();
                 });
             }
-        }else builder.setPositiveButton("Clear history",(d,w)->confirmClearBrowserHistory());
+        }else builder.setPositiveButton("Clear history",null);
         AlertDialog dialog=builder.create();
         saved.setOnClickListener(v->{if(!bookmarks){dialog.dismiss();showEntryList("bookmarks","Saved bookmarks");}});
         history.setOnClickListener(v->{if(bookmarks){dialog.dismiss();showEntryList("history","Recent history");}});
@@ -2558,6 +2558,10 @@ public final class BrowserActivity extends Activity {
         });
         render.run();
         dialog.show();
+        // Keep this filtered list mounted behind the confirmation. The
+        // default positive-button listener would dismiss it even on Cancel.
+        if(!bookmarks)dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->
+            confirmClearBrowserHistory(dialog,render));
         if(dialog.getWindow()!=null){
             // Keep the search and close actions visible in portrait or landscape.
             android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
@@ -2568,15 +2572,23 @@ public final class BrowserActivity extends Activity {
         }
         panel.setFocusableInTouchMode(true);panel.requestFocus();
     }
-    private void confirmClearBrowserHistory(){
-        new AlertDialog.Builder(this).setTitle("Clear browsing history?")
-            .setMessage("Only Asterion Browser's saved navigation history is cleared. Bookmarks and signed Control sessions are preserved.")
+    private void confirmClearBrowserHistory(AlertDialog library,Runnable refresh){
+        new AlertDialog.Builder(this).setTitle("Clear all browsing history?")
+            .setMessage("This removes all saved Asterion Browser history, including pages outside the current filter. Bookmarks and signed Control sessions are preserved.")
             .setPositiveButton("Clear",(d,w)->{
+                if(!library.isShowing())return;
+                BrowserTab tab=current();
+                if(tab==null||tab.privateProfile!=null){
+                    library.dismiss();notice("Reopen History in a regular tab.");return;
+                }
                 if(browserPrefs.edit().remove("history").commit()){
-                    notice("History cleared");if(current()!=null&&START.equals(current().pageUrl))showTab(active);
-                    showEntryList("history","Recent history");
+                    notice("History cleared");if(START.equals(tab.pageUrl))showTab(active);
+                    refresh.run();
                 }else notice("Unable to clear history");
-            }).setNegativeButton("Cancel",(d,w)->showEntryList("history","Recent history")).show();
+            }).setNegativeButton("Cancel",null).setOnDismissListener(d->{
+                BrowserTab tab=current();
+                if(tab==null||tab.privateProfile!=null)library.dismiss();
+            }).show();
     }
     private void confirmRemoveSavedPage(String key,String url,String name,JSONObject reviewed,Runnable refresh){
         boolean history="history".equals(key);

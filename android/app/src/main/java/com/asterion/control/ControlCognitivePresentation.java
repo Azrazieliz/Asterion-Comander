@@ -1,5 +1,6 @@
 package com.asterion.control;
 import java.util.HashSet;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -90,6 +91,28 @@ public final class ControlCognitivePresentation {
         String name=names.optString(index);
         return numbered?"Column "+(index+1)+" ("+quoted(name)+")":name;
     }
+    // The native certificate combines input rows into 0 = nonzero_right.
+    // Its coordinates are exact strings, not machine-precision numbers.
+    private static final Pattern NONZERO=Pattern.compile("-?[1-9][0-9]*(?:/[1-9][0-9]*)?");
+    private static boolean nonzeroRational(Object value){
+        return value instanceof String text&&NONZERO.matcher(text).matches();
+    }
+    private static JSONObject contradiction(JSONObject result){
+        JSONObject proof=result.optJSONObject("certificate");
+        if(proof==null||!nonzeroRational(proof.opt("nonzero_right")))return null;
+        JSONArray zeros=proof.optJSONArray("zero_left"),weights=proof.optJSONArray("row_combination");
+        if(zeros==null||weights==null||!(result.opt("variables") instanceof Number width)||
+            !Integer.toString(zeros.length()).equals(width.toString()))return null;
+        for(int i=0;i<zeros.length();i++)if(!"0".equals(zeros.opt(i)))return null;
+        boolean used=false;
+        for(int i=0;i<weights.length();i++){
+            Object weight=weights.opt(i);
+            if("0".equals(weight))continue;
+            if(!nonzeroRational(weight))return null;
+            used=true;
+        }
+        return used?proof:null;
+    }
     private static String linear(JSONObject result,int budget){
         // The caller also trims previews by character count. Never hand it a
         // partial numerator, denominator or direction that reads as a value.
@@ -114,8 +137,17 @@ public final class ControlCognitivePresentation {
                 if(out.length()<=previewLimit)complete=out.length();
             }
         }
-        JSONObject verification=result.optJSONObject("verification");if(out.length()<=budget&&verification!=null&&verification.optBoolean("certificate_recomputed")){
+        JSONObject verification=result.optJSONObject("verification");if(out.length()<=budget&&verification!=null&&Boolean.TRUE.equals(verification.opt("certificate_recomputed"))){
             out.append("\nThe elimination certificate was independently recomputed.");
+            JSONObject proof="inconsistent".equals(status)?contradiction(result):null;
+            if(proof!=null){
+                out.append('\n');
+                if(out.length()<=previewLimit)complete=out.length();
+                out.append("Contradiction: 0 = ").append(proof.optString("nonzero_right")).append('\n');
+                if(out.length()<=previewLimit)complete=out.length();
+                if(out.length()<=budget)out.append("Equation weights (input order): [")
+                    .append(join(proof.optJSONArray("row_combination"))).append(']');
+            }
             if(verification.has("original_residuals"))out.append(" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
             if(verification.optBoolean("nullspace_recomputed")&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
         }

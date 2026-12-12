@@ -151,7 +151,7 @@ class SelectedTabProgress {
 
 def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions():
     source = SRC.read_text(encoding="utf-8")
-    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")
     assert "new BrowserNavigationPolicy.SavedPageFilter(search.getText().toString())" in rows
     assert 'String url=filter.matchingUrl(entry.optString("url",START),entry.optString("title",""));' in rows
     assert rows.index("if(START.equals(url))continue;") < rows.index("matched++;")
@@ -162,7 +162,7 @@ def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions
 
 def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_filtered_dialog():
     source = SRC.read_text(encoding="utf-8")
-    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")
     assert "search.setSaveEnabled(false)" in rows
     manage = area(rows, 'TextView manage=control(bookmarks?', "manage.setContentDescription(")
     assert "if(bookmarks)editBookmarkFromLibrary(url,name,dialog,search,scroll,this);" in manage
@@ -194,6 +194,76 @@ def run_json_fixture(tmp_path, name, program):
                    check=True, timeout=30)
     subprocess.run([runtime, "-cp", os.pathsep.join([str(tmp_path), jar]), name],
                    check=True, timeout=15)
+
+
+def test_clear_history_confirms_over_the_same_filtered_library(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")
+    assert 'builder.setPositiveButton("Clear history",null)' in rows
+    assert rows.index("dialog.show();") < rows.index("if(!bookmarks)dialog.getButton(AlertDialog.BUTTON_POSITIVE)") < rows.index("confirmClearBrowserHistory(dialog,render)")
+    start = source.index("private void confirmClearBrowserHistory(")
+    confirm = source[start:source.index("private void confirmRemoveSavedPage(", start)]
+    assert "showEntryList(" not in confirm and "outside the current filter" in confirm
+    run_json_fixture(tmp_path, "HistoryPrompt", """
+class HistoryPrompt {
+    static final String START="about:blank";
+    interface Click { void run(Object d,int w); }
+    interface Dismiss { void run(Object d); }
+    static class AlertDialog {
+        boolean visible=true;
+        boolean isShowing(){return visible;}
+        void dismiss(){visible=false;}
+        static class Builder {
+            HistoryPrompt owner;
+            Builder(HistoryPrompt app){owner=app;}
+            Builder setTitle(String text){return this;}
+            Builder setMessage(String text){return this;}
+            Builder setPositiveButton(String label,Click yes){owner.approve=yes;return this;}
+            Builder setNegativeButton(String label,Click no){owner.cancel=no;return this;}
+            Builder setOnDismissListener(Dismiss listener){owner.dismissed=listener;return this;}
+            void show(){}
+        }
+    }
+    class BrowserTab {String privateProfile,pageUrl="https://reader.example.test/";}
+    BrowserTab tab=new BrowserTab();
+    BrowserTab current(){return tab;}
+    int active,writes,redraws;
+    boolean success=true;
+    String result;
+    Click approve,cancel;
+    Dismiss dismissed;
+    HistoryPrompt browserPrefs=this;
+    HistoryPrompt edit(){return this;}
+    HistoryPrompt remove(String key){
+        if(!"history".equals(key))throw new AssertionError("Wrong store");
+        return this;
+    }
+    boolean commit(){writes++;return success;}
+    void notice(String text){result=text;}
+    void showTab(int i){throw new AssertionError("Unexpected navigation");}
+""" + confirm + """
+    void check(String mode){
+        AlertDialog library=new AlertDialog();
+        confirmClearBrowserHistory(library,()->redraws++);
+        if(!library.visible||writes!=0||approve==null)throw new AssertionError("Prompt dismissed library");
+        if(mode.equals("closed"))library.dismiss();
+        if(mode.endsWith("private"))tab.privateProfile="isolated";
+        if(mode.endsWith("retired"))tab=null;
+        if(mode.equals("failed"))success=false;
+        if(mode.startsWith("cancel")){if(cancel!=null)cancel.run(null,0);}
+        else if(!mode.startsWith("back"))approve.run(null,0);
+        if(dismissed!=null)dismissed.run(null);
+        boolean clear=mode.equals("clear"),failed=mode.equals("failed");
+        boolean detached=mode.equals("closed")||mode.endsWith("retired")||mode.endsWith("private");
+        if(writes!=(clear||failed?1:0)||redraws!=(clear?1:0)||library.visible==detached||
+            "History cleared".equals(result)!=clear)throw new AssertionError(mode);
+    }
+    public static void main(String[] args){
+        for(String mode:new String[]{"clear","failed","cancel","back","closed","retired","private","cancel-retired","back-private"})
+            new HistoryPrompt().check(mode);
+    }
+}
+""")
 
 
 def test_history_visit_selector_uses_the_reviewed_visit_not_just_the_address(tmp_path):

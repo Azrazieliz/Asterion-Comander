@@ -1,0 +1,21 @@
+package com.asterion.control;
+
+final class Equivalent {
+    static long next(long due, long now, int interval) {
+        if (interval == 0) return 0;
+        long period = Math.multiplyExact(interval, 60000L);
+        if (now < due) return due;
+        return due + period + ((now - due) / period) * period;
+    }
+
+    static long adjusted(int x) { return safeMillis(x) + 10; }
+
+    private static long safeMillis(int n) {
+        if (n <= 0 || n > 35791) return 0;
+        return n * 60000;
+    }
+
+    static long quotient(long x) { return x / 31536000000L; }
+    static long reserve(long x) { return Math.max(8L << 20, x * 8L); }
+    static long amount(long x) { return 2 * x + 1; }
+}
