@@ -187,6 +187,68 @@ public final class ControlCognitiveTasksTest {
             fail.set(false);tasks.retryPersistence();awaitState(tasks,"completion-outage","completed");check(calls.get()==2,"Durability recovery did not recompute safe unknown outcome");awaitNoWorkers(tasks);
         }
     }
+    private static void pressureDuringWriteOutage(File directory,String mode)throws Exception{
+        ControlCognitiveTasks.Codec original=codec();
+        java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();
+        ControlCognitiveTasks.Codec fault=new ControlCognitiveTasks.Codec(){
+            public byte[] open(byte[] value)throws Exception{return original.open(value);}
+            public byte[] seal(byte[] value)throws Exception{
+                if(fail.getAndSet(false))throw new java.io.SyncFailedException("temporary fixture outage");
+                return original.seal(value);
+            }
+        };
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks queue=new ControlCognitiveTasks(directory,(r,e)->success(calls.incrementAndGet()),fault);
+        try(ControlCognitiveTasks tasks=queue){
+            tasks.updateHealth(health());
+            tasks.submit(specification("ordinary","memory.recall",true).put("memoryBytes",4096));
+            tasks.submit(specification("held","memory.recall",true));tasks.pause("held");
+            fail.set(true);boolean failed=false;
+            try{tasks.setExecutionAvailable(true);}catch(java.io.SyncFailedException expected){failed=true;}
+            check(failed&&tasks.transientWritePending()&&calls.get()==0,"No failed pre-dispatch transition");
+            if(mode.equals("closed")){
+                queue.close();boolean closed=false;
+                try{queue.updateHealth(health());}catch(IllegalStateException expected){closed=true;}
+                check(closed&&!queue.recoverTransientWrite()&&calls.get()==0,"A closed worker queue accepted telemetry or restarted");
+                return;
+            }
+            long revision=tasks.snapshot().getLong("revision");
+            JSONObject sample=health();String reason;
+            switch(mode){
+                case "memory":sample.put("available_memory_bytes",1024);reason="memory_pressure";break;
+                case "battery":sample.put("battery_percent",8);reason="battery_reserve";break;
+                default:sample.put("thermal_status",4);reason="thermal_critical";
+                    if(mode.equals("stale"))sample.put("observed_at_ms",System.currentTimeMillis()-180000);
+            }
+            tasks.updateHealth(sample);
+            sample.put("thermal_status",0).put("available_memory_bytes",1L<<30).put("battery_percent",80);
+            tasks.updateHealth(null); // no new observation must not mean the device cooled
+            boolean refused=false;
+            try{tasks.submit(specification("during-outage","memory.recall",true));}catch(java.io.IOException expected){refused=true;}
+            check(refused&&tasks.transientWritePending()&&tasks.snapshot().getLong("revision")==revision&&calls.get()==0,
+                "Telemetry opened storage or changed the durable revision");
+            check(tasks.recoverTransientWrite()&&!tasks.snapshot().getBoolean("executionAvailable")&&calls.get()==0,
+                "Recovery bypassed host availability");
+            tasks.setExecutionAvailable(true);
+            JSONObject row=tasks.task("ordinary");
+            check("blocked".equals(row.opt("status"))&&reason.equals(row.opt("reason"))&&row.getInt("attempts")==0
+                &&!row.has("result")&&calls.get()==0,"Stale pre-outage admission dispatched ordinary work: "+mode);
+            if(reason.equals("thermal_critical")){
+                tasks.submit(specification("later","memory.recall",true));
+                check(tasks.task("later").getInt("attempts")==0&&reason.equals(tasks.task("later").opt("reason")),
+                    "Newly submitted work bypassed retained thermal pressure");
+                tasks.cancel("later");
+            }
+            if(mode.equals("memory")){
+                tasks.submit(specification("smaller","memory.recall",true).put("memoryBytes",128));
+                awaitState(tasks,"smaller","completed");
+                check(tasks.task("ordinary").getInt("attempts")==0&&calls.get()==1,"An unrelated small grant lifted memory pressure");
+            }
+            tasks.updateHealth(health());awaitState(tasks,"ordinary","completed");awaitNoWorkers(tasks);
+            check(tasks.task("ordinary").getInt("attempts")==1&&"paused".equals(tasks.task("held").opt("status"))
+                &&calls.get()==(mode.equals("memory")?2:1),"Cooling repeated work or overrode owner control");
+        }
+    }
     private static void incompleteObjectiveRetainsEvidence(File directory)throws Exception{
         AtomicInteger constructions=new AtomicInteger(),dependents=new AtomicInteger();
         ControlCognitiveTasks.Handler handler=(request,execution)->{
@@ -416,6 +478,8 @@ public final class ControlCognitiveTasksTest {
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
+        for(String mode:new String[]{"thermal","stale","memory","battery","closed"})
+            pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);
         for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})
             fairDrain(new File(base,"fair-drain-"+mode),mode);
         ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));

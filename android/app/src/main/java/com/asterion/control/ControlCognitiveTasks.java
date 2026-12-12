@@ -523,7 +523,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         });
     }
     public void updateHealth(JSONObject telemetry)throws Exception{
-        synchronized(this){ensureOpen();health=telemetry==null?new JSONObject():copy(telemetry);
+        synchronized(this){
+            // Device pressure can change while the task store is unavailable.
+            // Preserve the sample for readmission, not permission to write or run.
+            if(!closed&&!persistenceProblem.isEmpty()){
+                if(telemetry!=null)health=copy(telemetry);
+                return;
+            }
+            ensureOpen();health=telemetry==null?new JSONObject():copy(telemetry);
             reassessActiveLocked();scheduleLocked();
         }changed();
     }

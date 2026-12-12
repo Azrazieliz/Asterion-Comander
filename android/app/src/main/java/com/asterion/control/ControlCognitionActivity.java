@@ -827,17 +827,26 @@ public final class ControlCognitionActivity extends Activity {
         RelatedEntries related=new RelatedEntries(scoped,positions);
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
             JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;
-            MemoryHeading heading=MemoryHeading.from(memory);String title=heading.title();
+            MemoryHeading heading=MemoryHeading.from(memory);String title=heading.title(),entry=heading.entry(i);
             LinearLayout c=card(title,memoryPreview(memory));
             gap(c,8);c.addView(text(heading.project(),12,DesignSystem.MUTED,false));
             String status=memory.optString("epistemic",memory.optString("status",memory.optString("kind","")));if(!status.isBlank()){gap(c,10);c.addView(DesignSystem.pill(this,(memory.optBoolean("active",true)?"":"Historical · ")+human(status),DesignSystem.MUTED));}
             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
-            related.attach(i,c,actions,title);
+            related.attach(i,c,actions,entry);
             JSONObject invocation=memory.optJSONObject("value");
             if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
             if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage(heading.forgetMessage())
-                .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());scroll.addView(actions);c.addView(scroll);card(memoryResults,c);
+                .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());
+            // TalkBack can traverse actions independently of their cards. Name
+            // the current row without repeating its body or reading its sources.
+            String target=entry+", "+MemoryHeading.brief(heading.project());
+            for(int n=0;n<actions.getChildCount();n++){
+                View action=actions.getChildAt(n);
+                CharSequence label=action.getContentDescription();
+                if(label!=null)action.setContentDescription(label+", "+target);
+            }
+            scroll.addView(actions);c.addView(scroll);card(memoryResults,c);
         }
         if(selected!=null&&selected.matches(previous,state,positions,related.links))
             related.open(selected.row(),selected.offset(),selected.reveal());
@@ -979,12 +988,10 @@ public final class ControlCognitionActivity extends Activity {
             links=new MemoryLinks(state,scoped,memoryVisible,project,memoryMatches!=null);
             cards=new LinearLayout[links.size()];titles=new String[links.size()];
         }
-        void attach(int index,LinearLayout card,LinearLayout actions,String title){
+        void attach(int index,LinearLayout card,LinearLayout actions,String entry){
             int count=links.count(index);if(count==0)return;
             cards[index]=card;
-            String name=title.startsWith("note:")||title.startsWith("source:")?"":title;
-            if(name.length()>80)name=name.substring(0,Character.isHighSurrogate(name.charAt(79))?79:80)+"…";
-            titles[index]="Entry "+(index+1)+(name.isBlank()?"":" · "+name);
+            titles[index]=entry;
             addAction(actions,"Shared source · "+count+(count==1?" entry":" entries"),()->open(index,-1));
         }
         boolean current(int index){
@@ -1160,6 +1167,13 @@ public final class ControlCognitionActivity extends Activity {
     // subject and coordinates intact in the explicit provenance receipt.
     record MemoryHeading(String title,String project){
         private static final java.util.regex.Pattern NOTE=java.util.regex.Pattern.compile("note:[a-f0-9]{64}");
+        // Use the already qualified title, even when an authored label
+        // happens to begin with "note:" or "source:".
+        private static String brief(String label){
+            if(label.length()<=80)return label;
+            return label.substring(0,Character.isHighSurrogate(label.charAt(79))?79:80)+"…";
+        }
+        String entry(int index){return "Entry "+(index+1)+" · "+brief(title);}
         String forgetMessage(){
             return project+"\n\nThis record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.";
         }
