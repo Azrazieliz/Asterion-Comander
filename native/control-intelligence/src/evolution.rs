@@ -22,6 +22,7 @@ pub(super) enum Expr {
     Sub { args: [Box<Expr>; 2] },
     Mul { args: [Box<Expr>; 2] },
     Quot { args: [Box<Expr>; 2] },
+    IfLt { name: String, threshold: i64, args: [Box<Expr>; 2] },
 }
 pub(super) type Domain = BTreeMap<String, [i64; 2]>;
 
@@ -51,6 +52,12 @@ impl Expr {
             Expr::Const { value } => {
                 if value.unsigned_abs() > SAFE as u64 { return Err("E_TYPE: constant outside WP09 safe-int-v1".into()); }
             }
+            Expr::IfLt { name, threshold, args } => {
+                if threshold.unsigned_abs() > SAFE as u64 { return Err("E_TYPE: guard threshold outside WP09 safe-int-v1".into()); }
+                out.insert(name.clone());
+                args[0].names(out, meter)?;
+                args[1].names(out, meter)?;
+            }
             Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => {
                 args[0].names(out, meter)?;
                 args[1].names(out, meter)?;
@@ -66,11 +73,14 @@ impl Expr {
             Expr::Sub { args } => format!("({} - {})", args[0].source(), args[1].source()),
             Expr::Mul { args } => format!("({} * {})", args[0].source(), args[1].source()),
             Expr::Quot { args } => format!("quot({},{})", args[0].source(), args[1].source()),
+            Expr::IfLt { name, threshold, args } =>
+                format!("(if {name} < {threshold} then {} else {})", args[0].source(), args[1].source()),
         }
     }
     pub fn nodes(&self) -> u64 {
         match self {
             Expr::Input { .. } | Expr::Const { .. } => 1,
+            Expr::IfLt { args, .. } => 4 + args[0].nodes() + args[1].nodes(),
             Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => 1 + args[0].nodes() + args[1].nodes(),
         }
     }
@@ -168,6 +178,11 @@ fn admit_source_memory(expr:&Expr,domain:&Domain,maximum_candidates:usize,memory
             Expr::Const{value}=>Shape{terms:u128::from(*value!=0),degree:0,
                 bits:u128::from((64-value.unsigned_abs().leading_zeros()).max(1))},
             Expr::Quot{args}=>shape(&args[0],meter)?,
+            Expr::IfLt{args,..}=>{
+                let a=shape(&args[0],meter)?;let b=shape(&args[1],meter)?;
+                Shape{terms:a.terms.saturating_add(b.terms).saturating_add(1),
+                    degree:a.degree.max(b.degree),bits:a.bits.max(b.bits).max(53)}
+            },
             Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
                 let a=shape(&args[0],meter)?;let b=shape(&args[1],meter)?;
                 if matches!(expr,Expr::Mul{..}){
@@ -248,6 +263,7 @@ fn verify_current(q:&Value,store:&store::Store,cancel:&AtomicBool)->Result<Value
         .ok_or("E_EVIDENCE: current executable lacks retained independently checked inputs")?;
     let fresh=count(q,"challengeCount",8)?;
     inputs.extend(independent_inputs(&domain,fresh,&mut meter)?);
+    verifier::boundary_inputs(&original,&domain,&mut inputs,&mut meter)?;
     let mut distinct=BTreeSet::new();inputs.retain(|row|distinct.insert(row.to_string()));
     let package=store.open_package(&record)?;
     let budget=execution_budget(q)?;
@@ -297,7 +313,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         (serde_json::from_value(saved["baselineExpression"].clone()).map_err(|e|e.to_string())?,
             serde_json::from_value(saved["domain"].clone()).map_err(|e|e.to_string())?,saved["baselineParent"].as_str().unwrap_or("").to_owned())
     }else if before.is_empty() {
-        (serde_json::from_value(q["expression"].clone()).map_err(|e| format!("E_TYPE: bounded polynomial expression: {e}"))?,
+        (serde_json::from_value(q["expression"].clone()).map_err(|e| format!("E_TYPE: bounded integer expression: {e}"))?,
          serde_json::from_value(q["domain"].clone()).map_err(|e| format!("E_TYPE: domain: {e}"))?, String::new())
     } else {
         let record = store.current_record()?;
@@ -327,7 +343,10 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
     }
     // Producer sees the source and domain, never these generated values.
     let mut candidates = producer::candidates(&baseline, &domain, maximum_candidates, &mut meter)?;
-    if resumed.is_none(){retained.extend(independent_inputs(&domain, challenge_count, &mut meter)?);}
+    if resumed.is_none(){
+        retained.extend(independent_inputs(&domain, challenge_count, &mut meter)?);
+        verifier::boundary_inputs(&baseline,&domain,&mut retained,&mut meter)?;
+    }
     let mut unique = BTreeSet::new();
     retained.retain(|v| unique.insert(v.to_string()));
     let mut baseline_steps = resumed.and_then(|v|v["baselineRuntimeSteps"].as_u64()).unwrap_or(0);
@@ -342,7 +361,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "expression":baseline, "domain":domain, "source":source(&baseline,&domain), "packageRevision":baseline_pin,
         "verifierRevision":verifier::revision(), "retainedInputs":retained,
         "evidence":{"kind":"baseline-compiled-and-independent-arithmetic-checked","cases":retained.len(),"runtimeSteps":baseline_steps},
-        "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
+        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
     let baseline_revision = if let Some(saved)=resumed{saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline revision")?.to_owned()}
         else if before.is_empty() { store.retain(&baseline_record, &baseline_path)? } else { before.clone() };
     let mut best = baseline.clone();
@@ -401,7 +420,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
                         "verifierRevision":verifier::revision(),"retainedInputs":retained,
                         "evidence":{"kind":"verified-nonactive-candidate","proof":report["proof"],"cases":retained.len(),
                             "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps},
-                        "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
+                        "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
                     best_revision=store.retain(&retained_candidate,&best_path)?;
                 }
                 reports.push(report);
@@ -425,7 +444,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
             "verifierRevision":verifier::revision(),"retainedInputs":retained,
             "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
                 "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
-            "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
+            "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","generalIntelligenceQualified":false});
         let revision = store.retain(&record, &best_path)?;
         meter.charge(1)?;
         store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
@@ -440,7 +459,9 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
         "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
         "independentChecks":{"verifierRevision":verifier::revision(),"exactProgramEquivalence":true,
-            "exactPolynomialEquivalence":!matches!(baseline,Expr::Quot{..}),"exactNumeratorPolynomialEquivalence":true,
+            "exactPolynomialEquivalence":!matches!(baseline,Expr::Quot{..}|Expr::IfLt{..}),
+            "exactNumeratorPolynomialEquivalence":!matches!(baseline,Expr::IfLt{..}),
+            "guardBoundariesChecked":matches!(baseline,Expr::IfLt{..}),
             "quotientDivisorPreserved":matches!(baseline,Expr::Quot{..}),"safeIntermediateDomain":true,
             "freshChallengeCount":challenge_count,"retainedAndBoundaryCases":retained.len(),"candidateHasVerifierImports":false},
         "trials":reports,"work":meter.spent,"source":source(&best,&domain),"expression":best,

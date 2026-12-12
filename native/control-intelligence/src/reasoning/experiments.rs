@@ -26,7 +26,16 @@ fn validate_expression(
                 .as_i64()
                 .ok_or("E_TYPE: integer constant")?;
         }
-        "add" | "sub" | "mul" | "quot" => {
+        "if_lt" | "add" | "sub" | "mul" | "quot" => {
+            if expression["op"] == "if_lt" {
+                let name = text(expression, "name")?;
+                if !variables.iter().any(|v| v.as_str() == name) {
+                    return Err("E_SCOPE: split references undeclared variable".into());
+                }
+                field(expression, "threshold")?
+                    .as_i64()
+                    .ok_or("E_TYPE: integer threshold")?;
+            }
             let args = array(expression, "args")?;
             if args.len() != 2 {
                 return Err("E_TYPE: binary expression".into());
@@ -113,7 +122,9 @@ pub(super) fn discriminate(request: &Value, cancel: &AtomicBool) -> Result<Value
         let mut groups = BTreeMap::<String, Vec<String>>::new();
         let mut min = None::<i64>;
         let mut max = None::<i64>;
+        let mut execution_failed = false;
         for (id, name, package) in &packages {
+            cancelled(cancel)?;
             let environment = asterion_store::executor::Environment::new(package, &[])
                 .map_err(|e| format!("E_EXECUTOR: {e}"))?;
             match environment.run_budget(
@@ -141,10 +152,9 @@ pub(super) fn discriminate(request: &Value, cancel: &AtomicBool) -> Result<Value
                     if error.contains("E_CANCELLED") {
                         return Err(error);
                     }
-                    groups
-                        .entry(format!("error:{error}"))
-                        .or_default()
-                        .push(id.clone());
+                    // Execution failures are not predictions; a failed witness
+                    // must not make an experiment look more informative.
+                    execution_failed = true;
                     outcomes.push(json!({"hypothesis":id,"error":error}));
                 }
             }
@@ -153,7 +163,8 @@ pub(super) fn discriminate(request: &Value, cancel: &AtomicBool) -> Result<Value
             || BigInt::from(0),
             |(lo, hi)| BigInt::from(hi) - BigInt::from(lo),
         );
-        experiments.push((groups.len(),spread,index,json!({"input":point,"outcomes":outcomes,"distinct_outcomes":groups.len(),"hypothesis_partitions":groups,"numeric_spread":min.zip(max).map(|(lo,hi)|(BigInt::from(hi)-BigInt::from(lo)).to_string()),"observed":false})));
+        let score = if execution_failed { 0 } else { groups.len() };
+        experiments.push((score,spread,index,json!({"input":point,"outcomes":outcomes,"all_predictions_executed":!execution_failed,"distinct_outcomes":groups.len(),"hypothesis_partitions":groups,"numeric_spread":min.zip(max).map(|(lo,hi)|(BigInt::from(hi)-BigInt::from(lo)).to_string()),"observed":false})));
     }
     experiments.sort_by(|a, b| {
         b.0.cmp(&a.0)
@@ -163,8 +174,8 @@ pub(super) fn discriminate(request: &Value, cancel: &AtomicBool) -> Result<Value
     let useful = experiments.iter().filter(|e| e.0 > 1).count();
     Ok(
         json!({"schema":"asterion.control.experiment-design/1","status":if useful==0{"no_discriminating_point"}else{"experiments_ranked"},"frozen_hypotheses":frozen,"ranked_experiments":experiments.into_iter().map(|e|e.3).collect::<Vec<_>>(),"discriminating_points":useful,
-        "selection_criterion":"maximize distinct hypothesis predictions, then exact numerical separation; no probability model assumed",
+        "selection_criterion":"require every hypothesis to execute, then maximize distinct hypothesis predictions, then exact numerical separation; no probability model assumed",
         "verification":{"shared_compiler_executed":true,"shared_executor_executed":true,"hypotheses_frozen_before_predictions":true,"empirical_observations_performed":false},
-        "next_action":"Obtain an authorized independent observation at a feasible discriminating input, then compare the observed value with these frozen predictions.","hypotheses_are_not_facts":true}),
+        "next_action":if useful==0 {"No fully executed point separates the hypotheses. Check errors or propose different inputs."} else {"Obtain an authorized independent observation at a feasible discriminating input, then compare the observed value with these frozen predictions."},"hypotheses_are_not_facts":true}),
     )
 }

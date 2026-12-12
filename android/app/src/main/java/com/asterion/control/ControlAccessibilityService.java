@@ -782,6 +782,11 @@ public final class ControlAccessibilityService extends AccessibilityService {
     catch(InterruptedException e){Thread.currentThread().interrupt();}
     return name[0];
   }
+  /** A local one-shot observation is not the remote control tree export.
+   * Keep the main-thread read cancellable and scoped to the live projection. */
+  JSONObject visibleScreen(CaptureService.Frame frame){
+    return ControlScreenContext.visibleScreen(this,main,frame);
+  }
   public JSONObject dump() {
     final CountDownLatch done = new CountDownLatch(1);
     final JSONObject result = new JSONObject();

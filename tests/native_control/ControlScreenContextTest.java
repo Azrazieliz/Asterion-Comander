@@ -3,6 +3,7 @@ package com.asterion.control;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import javax.imageio.ImageIO;
@@ -53,8 +54,9 @@ public final class ControlScreenContextTest {
         JSONObject child=new JSONObject().put("text","private-descendant");
         JSONObject secret=new JSONObject().put("password",true).put("text","private-password")
             .put("children",new JSONArray().put(child));
-        JSONObject root=new JSONObject().put("text","private-label").put("clickable",true)
-            .put("children",new JSONArray().put(secret)).put("bounds",new JSONArray().put(1).put(2).put(3).put(4));
+        JSONObject label=new JSONObject().put("text","private-label").put("clickable",true)
+            .put("bounds",new JSONArray().put(1).put(2).put(3).put(4));
+        JSONObject root=new JSONObject().put("children",new JSONArray().put(label).put(secret));
         access.page=new JSONObject().put("available",true).put("foreground_package",access.pkg)
             .put("keyboard","private-keyboard").put("root",root);
         BufferedImage red=pattern(0xff0000,0,0,0,0,0);
@@ -172,6 +174,46 @@ public final class ControlScreenContextTest {
                 preview(s,red,1020,65);access.duringRead=()->s.setTracking(false,1030);
                 require(!tracking().getBoolean("enabled"),"Stop raced with observation receipt");break;
             }
+            case "restricted_fields":{
+                for(String property:new String[]{"editable","sensitive","hidden","foreign","other_window","input_field"})
+                    root.getJSONArray("children").put(new JSONObject().put(property,true).put("text","private-"+property));
+                root.put("description","private-merged-content");
+                JSONArray regions=visible().getJSONArray("text_regions");
+                require(regions.length()==1&&"private-label".equals(regions.getJSONObject(0).getString("text"))
+                    &&AccessibilityNodeInfo.labels==1,"Sensitive, merged, invisible or unscoped field read");break;
+            }
+            case "unfocused":
+                root.put("unfocused",true);require(!visible().toString().contains("private-"),"Unfocused app returned");break;
+            case "system_ui":
+                root.put("system",true);require(!visible().toString().contains("private-"),"System UI returned");break;
+            case "bounded_labels":{
+                label.put("text","X".repeat(22000));
+                JSONObject observed=visible();
+                require(observed.getJSONObject("accessibility").optBoolean("truncated")
+                    &&observed.getJSONArray("text_regions").getJSONObject(0).getString("text").length()<=2048,
+                    "Unbounded or silently truncated accessible text");break;
+            }
+            case "queued_revoke":
+                access.main.beforeDispatch=()->CaptureService.posted=null;
+                denied();require(access.dumps==0,"Revoked projection later read a window");break;
+            case "timed_out":
+                access.main.deferred=true;
+                require(!visible().toString().contains("private-"),"Timed out tree leaked");
+                require(access.main.removed,"Timed out read left queued");
+                access.main.pending.run();require(access.dumps==0,"Late dispatch read a subsequent window");break;
+            case "tree_revocation":
+                AccessibilityNodeInfo.beforeChild=()->CaptureService.posted=null;
+                denied();require(AccessibilityNodeInfo.labels==0,"Read labels after projection ended");break;
+            case "wide_tree":{
+                for(int i=0;i<500;i++)root.getJSONArray("children").put(new JSONObject().put("text","row"+i));
+                JSONObject observed=visible();
+                require(observed.getJSONObject("accessibility").getBoolean("truncated")
+                    &&observed.getJSONArray("text_regions").length()<250,"Node budget exceeded");break;
+            }
+            case "main_caller":
+                android.os.Looper.current=access.main.getLooper();access.main.deferred=true;
+                require(visible().getJSONArray("text_regions").length()==1&&access.main.pending==null,
+                    "Main looper blocked on its own queue");break;
             default:throw new AssertionError("Unrecognized fixture");
         }
     }

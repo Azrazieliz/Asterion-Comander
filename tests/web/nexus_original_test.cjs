@@ -10,10 +10,11 @@ const {webcrypto,createHash}=require('node:crypto');
 const source=fs.readFileSync(path.join(__dirname,'../../asterion_remote/static/nexus_inspection.js'),'utf8');
 function fixture(bytes=Buffer.from('fixture source bytes')){
  const sha=createHash('sha256').update(bytes).digest('hex');
- const record={inspection_id:'a'.repeat(32),bytes:bytes.length,sha256:sha,
+ const record={inspection_id:'a'.repeat(32),bytes:bytes.length,sha256:sha,revision:'c'.repeat(64),
   original_ready:true,preview_kind:'video',mime:'video/mp4'};
  const state={token:'owner-fixture',page:'nexus'};
  const nodes=new Map(),urls=new Map(),downloads=[],revoked=[],requests=[];
+ let replyRevision=record.revision;
  let seq=0,reply=bytes,declared=bytes.length,headerId=record.inspection_id,onRead=null,streamUrl='/api/v1/nexus-inspection/stream/'+'b'.repeat(32);
  function node(){
   return {hidden:false,value:'',dataset:{},children:[],src:'',textContent:'movie.mp4',
@@ -31,11 +32,12 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
    requests.push({url,options});
    if(url.endsWith('/stream-open')){
     const {mode}=JSON.parse(options.body);
-    return {ok:true,json:async()=>({inspection_id:record.inspection_id,bytes:record.bytes,sha256:record.sha256,mode,url:streamUrl})};
+    return {ok:true,json:async()=>({inspection_id:record.inspection_id,bytes:record.bytes,sha256:record.sha256,revision:replyRevision,mode,url:streamUrl})};
    }
    let data=reply;
    const headers=new Headers({'X-Nexus-Inspection':headerId,'X-Nexus-SHA256':sha,
     'Content-Type':'application/octet-stream','Content-Length':String(declared)});
+   if(replyRevision!==undefined)headers.set('X-Nexus-Source-Revision',replyRevision);
    if(url.endsWith('/original-range')){
     const {offset,length}=JSON.parse(options.body);
     data=reply.subarray(offset,offset+length);
@@ -54,6 +56,7 @@ function fixture(bytes=Buffer.from('fixture source bytes')){
   deliver:save=>context.testUi.nexusOriginal(context.testUi.nexusUi.generation,state.token,save),
   picker:fn=>{context.showSaveFilePicker=fn;},
   changeBytes:x=>{reply=Buffer.from(x);},changeHeaderId:x=>{headerId=x;},
+  changeRevision:x=>{replyRevision=x;},
   changeExtent:x=>{declared=x;},onRead:f=>{onRead=f;},streamUrl:x=>{streamUrl=x;}};
 }
 test('exact verified original bytes are admitted to private local media element',async()=>{
@@ -248,4 +251,43 @@ test('large original stream cannot redirect media or downloads to another origin
  await assert.rejects(f.deliver(false),/identity/);
  await assert.rejects(f.deliver(true),/identity/);
  assert.equal(f.downloads.length,0);assert.equal(f.urls.size,0);
+});
+
+test('same-byte originals require the selected revision on every inline, range and stream delivery',async()=>{
+ for(const mode of ['inline','bounded_ranges','stream']){
+  for(const revision of ['d'.repeat(64),undefined]){
+   const f=fixture();
+   if(mode!=='inline')f.record.delivery_mode='bounded_ranges';
+   if(mode==='stream')f.record.bytes=8000000000;
+   f.changeRevision(revision);
+   let reads=0;f.onRead(()=>reads++);
+   await assert.rejects(f.deliver(false),/identity/);
+   await assert.rejects(f.deliver(true),/identity/);
+   assert.equal(reads,0);
+   assert.equal(f.downloads.length+f.urls.size,0);
+   assert.equal(f.$('#nexus-video').src,'');
+  }
+ }
+});
+
+test('same bytes with a stale revision partway through saving abort before publication',async t=>{
+ const f=fixture(Buffer.alloc(2097152+1,19));f.record.delivery_mode='bounded_ranges';
+ const {target,temp,counters}=await localSaveFixture(t,f);
+ f.onRead(()=>f.changeRevision('d'.repeat(64)));
+ await assert.rejects(f.deliver(true),/different identity/);
+ assert.equal(counters.aborted,true);assert.equal(counters.committed,false);
+ assert.deepEqual(counters.writes,[2097152]);
+ assert.equal(await fs.promises.readFile(target,'utf8'),'existing owner target');
+ await assert.rejects(fs.promises.stat(temp),{code:'ENOENT'});
+});
+
+test('invalid local revision cannot reach the file picker, resolver or media element',async()=>{
+ for(const revision of [undefined,['c'.repeat(64)],'c'.repeat(63),'C'.repeat(64)]){
+  const f=fixture();f.record.revision=revision;
+  let picked=false;f.picker(()=>{picked=true;throw Error('unexpected picker');});
+  await assert.rejects(f.deliver(true),/revision/);
+  await assert.rejects(f.deliver(false),/revision/);
+  assert.equal(picked,false);
+  assert.equal(f.requests.length+f.downloads.length+f.urls.size,0);
+ }
 });

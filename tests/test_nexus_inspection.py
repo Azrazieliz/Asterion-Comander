@@ -273,6 +273,7 @@ def test_nonraster_original_bytes_delivered_inertly_and_exactly(env,mime,kind):
     assert got.headers["content-type"]=="application/octet-stream"
     assert got.headers["content-disposition"]=="attachment"
     assert got.headers["x-nexus-sha256"]==result["sha256"]
+    assert got.headers["x-nexus-source-revision"]==REV
     assert got.headers["cache-control"]=="no-store"
     assert pixels(client,result["inspection_id"]).status_code==422
     backend.revoked=True
@@ -329,6 +330,7 @@ def test_explicit_large_original_uses_temporary_handle_and_verified_ranges(env,m
         part=client.post("/api/v1/nexus-inspection/original-range",json={**ident,"offset":offset,"length":length})
         assert part.status_code==200,part.text
         assert part.headers["x-nexus-range-offset"]==str(offset)
+        assert part.headers["x-nexus-source-revision"]==REV
         assert part.headers["x-nexus-range-sha256"]==hashlib.sha256(part.content).hexdigest()
         assert part.headers["x-nexus-sha256"]==r["sha256"]
         parts.append(part.content)
@@ -471,6 +473,7 @@ def test_private_stream_range_and_complete_download(env,monkeypatch):
     assert opened.status_code==200,opened.text
     row=opened.json();url=row["url"]
     assert row["sha256"]==record["sha256"] and row["bytes"]==len(backend.raw)
+    assert row["revision"]==REV
     assert "httponly" in opened.headers["set-cookie"].lower()
     assert "samesite=strict" in opened.headers["set-cookie"].lower()
     assert "path="+url in opened.headers["set-cookie"].lower()
@@ -484,6 +487,7 @@ def test_private_stream_range_and_complete_download(env,monkeypatch):
         assert got.headers["content-type"]=="video/mp4"
         assert int(got.headers["content-length"])==len(expected)
         assert got.headers["x-nexus-sha256"]==record["sha256"]
+        assert got.headers["x-nexus-source-revision"]==REV
     for value in ("bytes=999-","bytes=4-2","bytes=0-1,4-5","bytes=-0","items=1-2"):
         got=client.get(url,headers={"Range":value})
         assert got.status_code==416 and got.headers["content-range"]=="bytes */"+str(len(backend.raw))
@@ -534,3 +538,155 @@ def test_stream_never_embeds_active_document(env,monkeypatch):
     assert got.status_code==200 and got.content==backend.raw
     assert got.headers["content-type"]=="application/octet-stream"
     assert got.headers["content-security-policy"]=="default-src 'none'; sandbox"
+
+
+@pytest.mark.parametrize("endpoint",["scopes","list"])
+@pytest.mark.parametrize("change",["replacement","revocation"])
+def test_discovery_must_finish_under_the_same_grant(env,monkeypatch,endpoint,change):
+    backend,inspector,client=env
+    assert open_original(client).status_code==200
+    actual=backend.run
+    def during(token,route,body):
+        response=actual(token,route,body)
+        if change=="replacement":backend.grant="grant-v2"
+        else:backend.revoked=True
+        return response
+    monkeypatch.setattr(backend,"run",during)
+    response=client.post("/api/v1/nexus-inspection/"+endpoint,json={"account":ACCOUNT,"root":"/approved"})
+    assert response.status_code==401
+    assert inspector.selected is None and inspector.partial is None
+    assert ACCOUNT not in response.text and PATH not in response.text
+
+
+@pytest.mark.parametrize("fault",["account","root","traversal","extent","cursor"])
+def test_listing_receipt_is_bounded_to_requested_page(env,monkeypatch,fault):
+    backend,inspector,client=env
+    actual=backend.run
+    def changed(token,route,body):
+        response=actual(token,route,body)
+        item=dict(response["items"][0])
+        if fault=="account":item["account"]="another-account"
+        if fault=="root":item["path"]="/approved-other/elsewhere"
+        if fault=="traversal":item["path"]="/approved/../other"
+        if fault=="cursor":response["next_cursor"]=123
+        response["items"]=[item]*(3 if fault=="extent" else 1)
+        return response
+    monkeypatch.setattr(backend,"run",changed)
+    response=client.post("/api/v1/nexus-inspection/list",json={"account":ACCOUNT,"root":"/approved","limit":2})
+    assert response.status_code==502
+    assert "items" not in response.json() and "next_cursor" not in response.json()
+    assert [route for route,_ in backend.calls]==["/v1/list"]
+
+
+@pytest.mark.parametrize("field,value",[
+    ("account","different"),("asset_id","wrong-original"),("revision","b"*64),
+    ("path","/other"),("size_bytes",0),("sha256",""),("provider_md5",False),
+])
+def test_original_requires_matching_normalized_identity_before_ranges(env,monkeypatch,field,value):
+    backend,inspector,client=env
+    actual=backend.identity
+    monkeypatch.setattr(backend,"identity",lambda row:{**actual(row),field:value})
+    response=open_original(client)
+    assert response.status_code==502
+    assert inspector.selected is None and inspector.partial is None
+    assert [route for route,_ in backend.calls]==["/v1/asset"]
+
+
+@pytest.mark.parametrize("digest",["sha256","provider_md5"])
+def test_empty_checksum_cannot_be_reported_as_verified(env,digest):
+    backend,inspector,client=env
+    backend.asset[digest]=""
+    response=open_original(client)
+    assert response.status_code==502
+    assert inspector.selected is None
+
+
+@pytest.mark.parametrize("endpoint",["original","stream-open"])
+def test_grant_check_cannot_revive_expired_original(env,monkeypatch,endpoint):
+    backend,inspector,client=env
+    if endpoint=="stream-open":
+        _,_,_,record=_staged_stream_fixture(env,monkeypatch)
+    else:record=open_original(client).json()
+    original_authorize=backend.authorize
+    def delayed(token,asset=None):
+        answer=original_authorize(token,asset)
+        if asset is not None:inspector.selected["expires"]=inspector.clock()-1
+        return answer
+    monkeypatch.setattr(backend,"authorize",delayed)
+    args={"inspection_id":record["inspection_id"]}
+    if endpoint=="stream-open":args["mode"]="media"
+    response=client.post("/api/v1/nexus-inspection/"+endpoint,json=args)
+    assert response.status_code==404
+    assert inspector.selected is None and "set-cookie" not in response.headers
+
+
+def test_expired_partial_is_not_reused_after_a_slow_identity_refresh(env,monkeypatch):
+    backend,inspector,client=env
+    monkeypatch.setattr(n,"ORIGINAL_RANGE",20)
+    clock=[100.]
+    inspector.clock=lambda:clock[0]
+    actual=backend.run
+    offsets=[]
+    def slow_refresh(token,route,body):
+        if route=="/v1/original":
+            offsets.append(body["offset"])
+            if offsets==[0,20]:raise HTTPException(503,"temporary provider interruption")
+        if route=="/v1/asset" and offsets:clock[0]+=n.TTL
+        return actual(token,route,body)
+    monkeypatch.setattr(backend,"run",slow_refresh)
+    assert open_original(client).status_code==503
+    clock[0]+=2
+    assert open_original(client).status_code==408
+    assert offsets==[0,20]
+    assert inspector.partial is None and inspector.selected is None
+
+
+def test_scopes_require_an_exact_read_permission_not_text_substrings(env,monkeypatch):
+    backend,_,client=env
+    actual=backend.run
+    def scopes(token,route,body):
+        response=actual(token,route,body)
+        response["roots"].append({"account":ACCOUNT,"path":"/not-selected","permissions":"not_read"})
+        return response
+    monkeypatch.setattr(backend,"run",scopes)
+    result=client.post("/api/v1/nexus-inspection/scopes")
+    assert result.status_code==200 and [row["path"] for row in result.json()["roots"]]==["/approved"]
+
+
+def test_recursive_listing_preserves_non_ascii_paths_and_does_not_expand_flat_pages(env,monkeypatch):
+    backend,_,client=env
+    actual=backend.run
+    nested="/approved/Projet/日本語.png"
+    def listing(token,route,body):
+        response=actual(token,route,body)
+        response["items"]=[dict(response["items"][0],path=nested)]
+        return response
+    monkeypatch.setattr(backend,"run",listing)
+    body={"account":ACCOUNT,"root":"/approved","limit":1}
+    assert client.post("/api/v1/nexus-inspection/list",json=body).status_code==502
+    page=client.post("/api/v1/nexus-inspection/list",json={**body,"recursive":True})
+    assert page.status_code==200 and page.json()["items"][0]["path"]==nested
+    assert page.json()["next_cursor"]=="signed-cursor"
+    assert all(route=="/v1/list" for route,_ in backend.calls)
+
+
+@pytest.mark.parametrize("bad_revision",[None,"",False])
+def test_unbound_machine_grant_cannot_admit_an_original(env,bad_revision):
+    backend,inspector,client=env
+    backend.grant=bad_revision
+    response=open_original(client)
+    assert response.status_code==401 and not backend.calls
+    assert inspector.selected is None and inspector.partial is None
+
+
+def test_original_range_receipt_requires_an_exact_integer_extent(env,monkeypatch):
+    backend,inspector,client=env
+    actual=backend.run
+    def invalid_extent(token,route,body):
+        response=actual(token,route,body)
+        if route!="/v1/original":return response
+        data,row,offset=response
+        return data,dict(row,size_bytes=float(row["size_bytes"])),offset
+    monkeypatch.setattr(backend,"run",invalid_extent)
+    assert open_original(client).status_code==502
+    assert inspector.selected is None and inspector.partial is None

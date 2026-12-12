@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod algebra;
 mod experiments;
+mod guarded;
 mod logic;
 mod source;
 mod synthesis;
@@ -36,7 +37,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 {"operation":"reasoning.counterfactual","domain":"source retraction and hypothetical additions","evidence":"isolated recomputation, explicit hypothetical provenance"},
                 {"operation":"reasoning.verify_proof","domain":"independent Horn proof replay","evidence":"rechecks every substitution and premise"},
                 {"operation":"reasoning.analyze_source","domain":"lexical source structure and candidate dependency graph","evidence":"exact source digests and line spans; call resolution remains inferred"},
-                {"operation":"reasoning.synthesize","domain":"example-constrained integer expression construction","evidence":"actual shared Asterion compilation and execution; finite observations do not prove generality"},
+                {"operation":"reasoning.synthesize","domain":"integer program construction from observations","models":["polynomial","piecewise_affine"],"evidence":"shared Asterion execution, guarded branch coverage and active threshold disagreement; finite observations do not prove generality"},
                 {"operation":"reasoning.discriminate","domain":"active experiment selection between executable hypotheses","evidence":"actual shared executions at proposed input points; predicted outcomes remain hypothetical"}
             ],"natural_language_competence":false,"frontier_qualified":false
         })),

@@ -221,3 +221,56 @@ pub(super) fn fit_coefficients(
         ))
     }
 }
+
+/// A split search asks about many overlapping subsets of the observations.
+/// Keep just a basis of feature rows, not a row-by-row certificate for every
+/// subset. A leaf must determine *all* coefficients, including the intercept.
+/// The emitted source is separately replayed on every original observation.
+pub(super) fn unique_affine(
+    rows: &[usize],
+    samples: &[(&Vec<i64>, &Value)],
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<Value>>, String> {
+    let width = samples[rows[0]].0.len() + 1;
+    let mut basis = vec![None::<Vec<Q>>; width];
+    for &id in rows {
+        cancelled(cancel)?;
+        let (x, y) = samples[id];
+        let mut row = Vec::with_capacity(width + 1);
+        row.push(Q::one());
+        row.extend(x.iter().map(|&v| Q::from_integer(v.into())));
+        row.push(rational(y)?);
+        // Keep the basis reduced even when a pivot arrives out of order.
+        for (col, pivot) in basis.iter().enumerate() {
+            if let Some(pivot) = pivot {
+                let scale = row[col].clone();
+                if !scale.is_zero() {
+                    for (cell, source) in row.iter_mut().zip(pivot) {
+                        *cell -= source * &scale;
+                    }
+                }
+            }
+        }
+        let Some(col) = row[..width].iter().position(|v| !v.is_zero()) else {
+            if !row[width].is_zero() {
+                return Ok(None);
+            }
+            continue;
+        };
+        let scale = row[col].clone();
+        for cell in &mut row {
+            *cell /= &scale;
+        }
+        for previous in basis.iter_mut().flatten() {
+            let scale = previous[col].clone();
+            for (cell, source) in previous.iter_mut().zip(&row) {
+                *cell -= source * &scale;
+            }
+        }
+        basis[col] = Some(row);
+    }
+    Ok(basis
+        .into_iter()
+        .map(|row| row.map(|r| encoded(&r[width])))
+        .collect())
+}

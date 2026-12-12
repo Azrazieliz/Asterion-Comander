@@ -2,11 +2,22 @@ package com.asterion.control;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Local measurements only. No OCR, identification, translation or pixel uploads. */
 final class ControlScreenContext {
@@ -215,17 +226,11 @@ final class ControlScreenContext {
         if(CaptureService.observationSession(frame)!=session)return unavailable();
 
         ControlAccessibilityService access=ControlAccessibilityService.active;
-        JSONObject hierarchy=access==null||sample.nearBlack?null:access.dump();
+        JSONObject page=access==null||sample.nearBlack?null:access.visibleScreen(frame);
         if(CaptureService.observationSession(frame)!=session)return unavailable();
         JSONObject result=base();
-        String pkg=hierarchy==null?"":hierarchy.optString("foreground_package");
-        JSONObject root=hierarchy==null?null:hierarchy.optJSONObject("root");
-        if(root!=null&&hierarchy.optBoolean("available")&&!pkg.isEmpty()&&access==ControlAccessibilityService.active
-                &&pkg.equals(access.currentPackage())&&access==ControlAccessibilityService.active){
-            result.put("accessibility",new JSONObject().put("available",true).put("foreground_package",pkg)
-                .put("coordinate_space","accessibility_screen").put("pixel_alignment_verified",false));
-            collectText(root,result.getJSONArray("text_regions"));
-        }
+        if(page!=null&&access==ControlAccessibilityService.active)
+            result.put("text_regions",page.remove("regions")).put("accessibility",page);
         boolean comparable=sample.comparable(prior);
         JSONObject measured=new JSONObject().put("available",true).put("same_observation",repeat).put("sha256",digest)
             .put("captured_at_ms",sample.wall).put("generation",frame.generation)
@@ -249,14 +254,100 @@ final class ControlScreenContext {
         return result.put("change_tracking",tracker!=null&&tracker==session.authorized()?
             tracking:new JSONObject().put("enabled",false));
     }
-    private static void collectText(JSONObject node,JSONArray out)throws Exception{
-        if(node.optBoolean("password",false))return;
-        if(!node.optString("text").isEmpty()||!node.optString("description").isEmpty())out.put(new JSONObject()
-            .put("text",node.optString("text")).put("description",node.optString("description")).put("bounds",node.optJSONArray("bounds"))
-            .put("clickable",node.optBoolean("clickable")).put("id",node.optString("id")));
-        JSONArray children=node.optJSONArray("children");
-        if(children!=null)for(int i=0;i<children.length();i++){
-            JSONObject child=children.optJSONObject(i);if(child!=null)collectText(child,out);
+    /** A queued read can outlive either authorization. Re-check on the UI
+     * thread before touching the window and during traversal, not just before
+     * posting. A timeout cannot leave a delayed task reading a later screen. */
+    static JSONObject visibleScreen(ControlAccessibilityService service,Handler main,CaptureService.Frame frame){
+        AccessibleRead read=new AccessibleRead(service,frame);
+        FutureTask<JSONObject> task=new FutureTask<>(read::inspect);
+        try{
+            if(Looper.myLooper()==main.getLooper())task.run();
+            else if(!main.post(task))return null;
+            return task.get(Math.max(0,read.deadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+        }catch(InterruptedException stopped){
+            Thread.currentThread().interrupt();return null;
+        }catch(ExecutionException|TimeoutException|CancellationException unavailable){
+            return null;
+        }finally{
+            read.cancelled=true;
+            task.cancel(false);
+            main.removeCallbacks(task);
+        }
+    }
+
+    private static final class AccessibleRead {
+        final ControlAccessibilityService service;
+        final CaptureService.Frame frame;
+        final long deadline;
+        final JSONArray regions=new JSONArray();
+        volatile boolean cancelled;
+        int visited,window,remaining=16384;
+        String pkg;
+        boolean truncated;
+
+        AccessibleRead(ControlAccessibilityService service,CaptureService.Frame frame){
+            this.service=service;this.frame=frame;
+            deadline=Math.min(frame.capturedElapsedMs+FRESH_MS,SystemClock.elapsedRealtime()+400L);
+        }
+        void check(){
+            if(cancelled||SystemClock.elapsedRealtime()>=deadline||ControlAccessibilityService.active!=service||
+                    CaptureService.observationSession(frame)==null)throw new CancellationException();
+        }
+        boolean belongs(AccessibilityNodeInfo node){
+            return node!=null&&node.getWindowId()==window&&node.getPackageName()!=null&&pkg.contentEquals(node.getPackageName());
+        }
+        boolean focused(AccessibilityNodeInfo root){
+            if(!belongs(root))return false;
+            AccessibilityWindowInfo active=root.getWindow();
+            return active!=null&&active.getType()==AccessibilityWindowInfo.TYPE_APPLICATION&&active.isActive()&&active.isFocused();
+        }
+        JSONObject inspect()throws Exception{
+            check();
+            AccessibilityNodeInfo root=service.getRootInActiveWindow();
+            check();
+            if(root==null||root.getPackageName()==null)return null;
+            window=root.getWindowId();pkg=root.getPackageName().toString();
+            if(window<0||pkg.isEmpty()||!focused(root))return null;
+            collect(root,0);
+            check();
+            if(!focused(service.getRootInActiveWindow()))return null;
+            check();
+            return new JSONObject().put("available",true).put("foreground_package",pkg).put("window_id",window)
+                .put("coordinate_space","accessibility_screen").put("pixel_alignment_verified",false)
+                .put("truncated",truncated).put("regions",regions);
+        }
+        String copy(CharSequence value){
+            if(value==null)return "";
+            int length=Math.min(Math.min(value.length(),2048),remaining);
+            if(length<value.length()){
+                truncated=true;
+                if(length>0&&Character.isHighSurrogate(value.charAt(length-1)))length--;
+            }
+            remaining-=length;
+            return value.subSequence(0,length).toString();
+        }
+        /** Suppress a parent's merged text too if any descendant is private,
+         * invisible, from another window, or omitted by the traversal budget. */
+        boolean collect(AccessibilityNodeInfo node,int depth)throws Exception{
+            check();visited++;
+            if(!belongs(node)||!node.isVisibleToUser()||node.isPassword()||node.isEditable()||
+                    node.getInputType()!=0||(Build.VERSION.SDK_INT>=34&&node.isAccessibilityDataSensitive()))return false;
+            boolean safe=true;
+            for(int i=0;i<node.getChildCount();i++){
+                if(visited>=250||depth>=12||remaining==0){truncated=true;return false;}
+                check();
+                if(!collect(node.getChild(i),depth+1))safe=false;
+            }
+            if(!safe)return false;
+            check();
+            Rect bounds=new Rect();node.getBoundsInScreen(bounds);
+            if(bounds.isEmpty())return false;
+            String text=copy(node.getText()),description=copy(node.getContentDescription());
+            if(!text.isEmpty()||!description.isEmpty())regions.put(new JSONObject()
+                .put("text",text).put("description",description).put("clickable",node.isClickable())
+                .put("id",copy(node.getViewIdResourceName())).put("bounds",new JSONArray()
+                    .put(bounds.left).put(bounds.top).put(bounds.right).put(bounds.bottom)));
+            return true;
         }
     }
 }

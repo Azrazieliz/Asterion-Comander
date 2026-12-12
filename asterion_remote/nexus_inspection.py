@@ -328,6 +328,10 @@ class Inspector:
             if self.backend is None:self.backend=self.factory()
             token=self.backend.token()
             revision=self.backend.authorize(token)
+            # Do not let two absent grant identities count as a stable lease.
+            if (revision is None or isinstance(revision,bool) or
+                isinstance(revision,(str,bytes)) and not revision.strip()):
+                raise HTTPException(401,"Nexus grant revision unavailable")
             retained=self.selected or self.partial
             if retained is not None and (retained["expires"]<=self.clock() or
                 retained["grant_revision"]!=revision):
@@ -337,12 +341,26 @@ class Inspector:
             self._clear();self.lock.release()
             raise _error(error) from None
 
+    def _discovery(self,backend,token,revision,route,body):
+        # The gateway still owns authorization. A listing may take long enough
+        # for the machine grant to be replaced or revoked while it is running.
+        try:
+            result=backend.run(token,route,body)
+            if backend.authorize(token)!=revision:
+                raise HTTPException(401,"Nexus grant changed during discovery")
+            return result
+        except Exception as error:
+            failure=_error(error)
+            if failure.status_code in (401,403):self._clear()
+            raise failure from None
+
     def scopes(self):
         backend,token,revision=self._enter()
         try:
-            result=backend.run(token,"/v1/scopes",{})
-            roots=[{"account":row["account"],"path":row["path"],"permissions":row.get("permissions",[])}
-                for row in result.get("roots",[]) if "read" in row.get("permissions",[])]
+            result=self._discovery(backend,token,revision,"/v1/scopes",{})
+            roots=[{"account":row["account"],"path":row["path"],"permissions":row["permissions"]}
+                for row in result.get("roots",[]) if isinstance(row.get("permissions"),(tuple,list)) and
+                "read" in row["permissions"]]
             return {"roots":roots,"knowledge_revision":result.get("knowledge_revision"),
                     "grant_expires_at":result.get("grant_expires_at"),"read_only":True}
         except Exception as error:raise _error(error) from None
@@ -353,13 +371,28 @@ class Inspector:
         try:
             body=request.model_dump(exclude_none=True)
             body.update(media="all",mode="live")
-            result=backend.run(token,"/v1/list",body)
+            result=self._discovery(backend,token,revision,"/v1/list",body)
+            rows=result.get("items",[])
+            cursor=result.get("next_cursor")
+            if (not isinstance(rows,list) or len(rows)>request.limit or
+                cursor is not None and (not isinstance(cursor,str) or not 1<=len(cursor)<=65536)):
+                raise HTTPException(502,"Nexus page extent or continuation is invalid")
+            # Check only the response against what was requested. Do not
+            # reconstruct or widen the gateway's canonical permissions here.
+            prefix=request.root.rstrip("/")+"/"
             items=[]
-            for row in result.get("items",[]):
+            for row in rows:
+                path=row.get("path") if isinstance(row,dict) else None
+                if (not isinstance(path,str) or not path.startswith(prefix) or
+                    row.get("account")!=request.account or len(path)>2048):
+                    raise HTTPException(502,"Nexus page is outside the selected account or folder")
+                relative=path[len(prefix):].rstrip("/").split("/")
+                if (not request.recursive and len(relative)!=1) or any(part in ("",".","..") for part in relative):
+                    raise HTTPException(502,"Nexus page does not match the requested folder depth")
                 item={k:row.get(k) for k in ("account","asset_id","path","revision","size_bytes","mime","folder")}
                 item["preview_kind"]="folder" if row.get("folder") else preview_kind(row.get("mime"),row.get("size_bytes"))
                 items.append(item)
-            return {"items":items,"next_cursor":result.get("next_cursor"),"state":result.get("state"),
+            return {"items":items,"next_cursor":cursor,"state":result.get("state"),
                     "retry_after_seconds":result.get("retry_after_seconds"),"knowledge_revision":result.get("knowledge_revision")}
         except Exception as error:raise _error(error) from None
         finally:self.lock.release()
@@ -392,12 +425,26 @@ class Inspector:
                     retained["retry_at"]=self.clock()+delay
                     keep_partial=True
                 raise error from None
-            identity=backend.identity(asset)
             if any(asset.get(k)!=v for k,v in body.items()):
                 raise HTTPException(409,"Selected original identity or path changed")
-            size=identity["size_bytes"]
-            if type(size) is not int or size<0:
+            identity=backend.identity(asset)
+            # A normalized identifier supplies the acquisition and verification
+            # receipt. It must describe the selected metadata, not a second asset.
+            if (not isinstance(identity,dict) or
+                any(identity.get(k)!=body[k] for k in ("asset_id","revision")) or
+                any(k in identity and identity[k]!=asset.get(k) for k in ("account","path","mime"))):
+                raise HTTPException(502,"Nexus identity conflicts with the selected original")
+            size=identity.get("size_bytes")
+            if (type(size) is not int or not 0<=size<=MAX_EXACT_EXTENT or
+                type(asset.get("size_bytes")) is not int or asset["size_bytes"]!=size):
                 raise HTTPException(502,"Original size is not a valid exact extent")
+            for key,width in (("provider_md5",32),("sha256",64)):
+                digest=identity.get(key)
+                if digest!=asset.get(key) or digest is not None and (not isinstance(digest,str) or
+                        len(digest)!=width or not re.fullmatch(r"[a-f0-9]+",digest)):
+                    raise HTTPException(502,"Original checksum declaration is inconsistent")
+            if retained is not None and retained["expires"]<=self.clock():
+                raise HTTPException(408,"Original prefix expired during metadata retrieval")
             mime=asset.get("mime")
             if not isinstance(mime,str) or not re.fullmatch(r"[A-Za-z0-9.+-]{1,80}/[A-Za-z0-9.+-]{1,100}",mime):
                 mime="application/octet-stream"
@@ -420,8 +467,8 @@ class Inspector:
             expires=retained["expires"] if retained is not None else self.clock()+(STAGED_ACQUISITION_TTL if staged else TTL)
             step_started=self.clock()
             while len(original)<size:
-                if staged and self.clock()>=expires:
-                    raise HTTPException(408,"Private staged acquisition idle deadline elapsed")
+                if (staged or retained is not None) and self.clock()>=expires:
+                    raise HTTPException(408,"Private acquisition idle deadline elapsed")
                 offset=len(original);length=min(ORIGINAL_RANGE,size-offset)
                 if staged and length>staging_space():
                     raise HTTPException(507,"Private staging space exhausted during acquisition")
@@ -445,10 +492,13 @@ class Inspector:
                         keep_partial=True
                     raise error from None
                 if (type(actual) is not int or actual!=offset or not isinstance(data,bytes) or len(data)!=length or
+                    not isinstance(confirmed,dict) or type(confirmed.get("size_bytes")) is not int or
                     any(confirmed.get(k)!=asset.get(k) for k in ("account","asset_id","path","revision","size_bytes","provider_md5","sha256","mime"))):
                     raise HTTPException(502,"Original range identity or extent mismatch")
-                if backend.authorize(token,asset)!=grant_revision or (staged and self.clock()>=expires):
-                    raise HTTPException(401,"Nexus grant or acquisition lifetime changed during range retrieval")
+                if backend.authorize(token,asset)!=grant_revision:
+                    raise HTTPException(401,"Nexus grant changed during range retrieval")
+                if (staged or retained is not None) and self.clock()>=expires:
+                    raise HTTPException(408,"Original prefix expired during range retrieval")
                 original.extend(data)
                 if staged:
                     expires=self.clock()+STAGED_ACQUISITION_TTL
@@ -520,14 +570,22 @@ class Inspector:
         self._arm_expiry(self.selected)
         return result
 
+    def _authorized_selection(self,backend,token,ident):
+        record=self.selected
+        if record is None or record["id"]!=ident:
+            raise HTTPException(404,"Selected original expired or was closed")
+        if backend.authorize(token,record["asset"])!=record["grant_revision"]:
+            self._clear();raise HTTPException(401,"Nexus grant changed")
+        # Authorization may block. Do not deliver bytes or revive a stream
+        # lease if the original expired while the check was in progress.
+        if self.clock()>=record["expires"]:
+            self._clear();raise HTTPException(404,"Selected original expired or was closed")
+        return record
+
     def original(self,request):
         backend,token,revision=self._enter()
         try:
-            record=self.selected
-            if record is None or record["id"]!=request.inspection_id:
-                raise HTTPException(404,"Selected original expired or was closed")
-            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
-                self._clear();raise HTTPException(401,"Nexus grant changed")
+            record=self._authorized_selection(backend,token,request.inspection_id)
             if record["raw"] is None:
                 raise HTTPException(413,"Original exceeds local inspection limits; only metadata is available")
             if isinstance(record["raw"],OriginalBuffer):
@@ -536,7 +594,8 @@ class Inspector:
             # PDF or arbitrary provider MIME to the dashboard origin.
             return Response(record["raw"],media_type="application/octet-stream",
                 headers={**NO_STORE,"Content-Disposition":"attachment",
-                         "X-Nexus-Inspection":record["id"],"X-Nexus-SHA256":record["digest"]})
+                         "X-Nexus-Inspection":record["id"],"X-Nexus-SHA256":record["digest"],
+                         "X-Nexus-Source-Revision":record["asset"]["revision"]})
         except Exception as error:
             if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None
@@ -545,11 +604,7 @@ class Inspector:
     def original_range(self,request):
         backend,token,revision=self._enter()
         try:
-            record=self.selected
-            if record is None or record["id"]!=request.inspection_id:
-                raise HTTPException(404,"Selected original expired or was closed")
-            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
-                self._clear();raise HTTPException(401,"Nexus grant changed")
+            record=self._authorized_selection(backend,token,request.inspection_id)
             raw=record["raw"]
             if not isinstance(raw,OriginalBuffer) or not raw.staged:
                 raise HTTPException(422,"Selected original does not use staged range delivery")
@@ -562,6 +617,7 @@ class Inspector:
             self._arm_expiry(record)
             return Response(data,media_type="application/octet-stream",headers={**NO_STORE,
                 "Content-Disposition":"attachment","X-Nexus-Inspection":record["id"],
+                "X-Nexus-Source-Revision":record["asset"]["revision"],
                 "X-Nexus-SHA256":record["digest"],"X-Nexus-Range-Offset":str(request.offset),
                 "X-Nexus-Range-SHA256":hashlib.sha256(data).hexdigest()})
         except Exception as error:
@@ -572,11 +628,7 @@ class Inspector:
     def admit_stream(self,request):
         backend,token,revision=self._enter()
         try:
-            record=self.selected
-            if record is None or record["id"]!=request.inspection_id:
-                raise HTTPException(404,"Selected original expired or was closed")
-            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
-                self._clear();raise HTTPException(401,"Nexus grant changed")
+            record=self._authorized_selection(backend,token,request.inspection_id)
             raw=record["raw"]
             if not isinstance(raw,OriginalBuffer) or not raw.staged:
                 raise HTTPException(422,"Only a verified staged original can be streamed")
@@ -591,7 +643,7 @@ class Inspector:
             record["expires"]=self.clock()+STAGED_TTL
             self._arm_expiry(record)
             return {"inspection_id":record["id"],"bytes":record["size"],"sha256":record["digest"],
-                    "mode":request.mode,"url":STREAM_PREFIX+ident},secret
+                    "revision":record["asset"]["revision"],"mode":request.mode,"url":STREAM_PREFIX+ident},secret
         except Exception as error:
             if getattr(error,"status_code",getattr(error,"status",0)) in (401,403):self._clear()
             raise _error(error) from None
@@ -646,7 +698,8 @@ class Inspector:
             start,end,status=stream_extent(range_header,size)
             headers={**NO_STORE,"Cross-Origin-Resource-Policy":"same-origin",
                 "Accept-Ranges":"bytes","Content-Length":str(end-start+1),"ETag":etag,
-                "X-Nexus-Inspection":original_id,"X-Nexus-SHA256":digest}
+                "X-Nexus-Inspection":original_id,"X-Nexus-SHA256":digest,
+                "X-Nexus-Source-Revision":record["asset"]["revision"]}
             if status==206:headers["Content-Range"]=f"bytes {start}-{end}/{size}"
             media=lease["mode"]=="media"
             mime=record["mime"] if media else "application/octet-stream"
@@ -664,11 +717,7 @@ class Inspector:
         from PIL import Image
         backend,token,grant_revision=self._enter()
         try:
-            record=self.selected
-            if record is None or record["id"]!=request.inspection_id:
-                raise HTTPException(404,"Selected original expired or was closed")
-            if backend.authorize(token,record["asset"])!=record["grant_revision"]:
-                self._clear();raise HTTPException(401,"Nexus grant changed")
+            record=self._authorized_selection(backend,token,request.inspection_id)
             if record["kind"]!="raster":
                 raise HTTPException(422,"Selected original does not have a supported raster pixel decoder")
             bounds=(request.left,request.top,request.width,request.height)

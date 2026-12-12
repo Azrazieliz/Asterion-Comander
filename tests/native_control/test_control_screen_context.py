@@ -44,13 +44,72 @@ public final class BitmapFactory{
         }catch(IOException invalid){throw new AssertionError(invalid);}
     }
 }""",
-    "com/asterion/control/ControlAccessibilityService.java": """package com.asterion.control;
+    "android/os/Build.java": """package android.os;
+public final class Build{public static final class VERSION{public static int SDK_INT=37;}}""",
+    "android/os/Looper.java": """package android.os;
+public final class Looper{public static Looper current;public static Looper myLooper(){return current;}}""",
+    "android/os/Handler.java": """package android.os;
+public final class Handler{
+    final Looper looper=new Looper();public boolean deferred;public Runnable pending;
+    public Runnable beforeDispatch=()->{};public boolean removed;
+    public Looper getLooper(){return looper;}
+    public boolean post(Runnable work){
+        pending=work;if(!deferred){beforeDispatch.run();work.run();}return true;
+    }
+    public void removeCallbacks(Runnable work){removed=pending==work;}
+}""",
+    "android/graphics/Rect.java": """package android.graphics;
+public final class Rect{
+    public int left,top,right,bottom;
+    public boolean isEmpty(){return left>=right||top>=bottom;}
+}""",
+    "android/view/accessibility/AccessibilityWindowInfo.java": """package android.view.accessibility;
 import org.json.*;
+public final class AccessibilityWindowInfo{
+    public static final int TYPE_APPLICATION=1;
+    private final JSONObject node;
+    AccessibilityWindowInfo(JSONObject node){this.node=node;}
+    public boolean isActive(){return !node.optBoolean("inactive");}
+    public boolean isFocused(){return !node.optBoolean("unfocused");}
+    public int getType(){return node.optBoolean("system")?3:TYPE_APPLICATION;}
+}""",
+    "android/view/accessibility/AccessibilityNodeInfo.java": """package android.view.accessibility;
+import android.graphics.Rect;import org.json.*;
+public final class AccessibilityNodeInfo{
+    private final JSONObject node;private final String pkg;
+    public static Runnable beforeChild=()->{};public static int labels;
+    public AccessibilityNodeInfo(JSONObject node,String pkg){this.node=node;this.pkg=pkg;}
+    public CharSequence getPackageName(){return node.optBoolean("foreign")?"another.pkg":pkg;}
+    public int getWindowId(){return node.optBoolean("other_window")?2:1;}
+    public AccessibilityWindowInfo getWindow(){return new AccessibilityWindowInfo(node);}
+    public int getInputType(){return node.optBoolean("input_field")?1:0;}
+    public boolean isVisibleToUser(){return !node.optBoolean("hidden");}
+    public boolean isPassword(){return node.optBoolean("password");}
+    public boolean isEditable(){return node.optBoolean("editable");}
+    public boolean isClickable(){return node.optBoolean("clickable");}
+    public boolean isAccessibilityDataSensitive(){return node.optBoolean("sensitive");}
+    public void getBoundsInScreen(Rect b){
+        JSONArray a=node.optJSONArray("bounds");
+        b.left=a==null?0:a.optInt(0);b.top=a==null?0:a.optInt(1);
+        b.right=a==null?100:a.optInt(2);b.bottom=a==null?100:a.optInt(3);
+    }
+    public int getChildCount(){return node.has("children")?node.optJSONArray("children").length():0;}
+    public AccessibilityNodeInfo getChild(int i){
+        beforeChild.run();return new AccessibilityNodeInfo(node.optJSONArray("children").optJSONObject(i),pkg);
+    }
+    public String getText(){labels++;return node.optString("text");}
+    public String getContentDescription(){return node.optString("description");}
+    public String getViewIdResourceName(){return node.optString("id");}
+}""",
+    "com/asterion/control/ControlAccessibilityService.java": """package com.asterion.control;
+import org.json.*;import android.os.*;import android.view.accessibility.AccessibilityNodeInfo;
 final class ControlAccessibilityService{
     static ControlAccessibilityService active;String pkg="fixture.example";
-    int dumps;JSONObject page;Runnable duringRead=()->{};
-    JSONObject dump(){dumps++;duringRead.run();return page;}
-    String currentPackage(){return pkg;}
+    int dumps;JSONObject page;Runnable duringRead=()->{};Handler main=new Handler();
+    AccessibilityNodeInfo getRootInActiveWindow(){
+        dumps++;String before=pkg;duringRead.run();return new AccessibilityNodeInfo(page.optJSONObject("root"),before);
+    }
+    JSONObject visibleScreen(CaptureService.Frame frame){return ControlScreenContext.visibleScreen(this,main,frame);}
 }""",
     "com/asterion/control/CaptureService.java": """package com.asterion.control;
 import android.os.SystemClock;
@@ -106,6 +165,8 @@ def screen_runner(tmp_path_factory):
     "revoke_accessibility", "foreground_switch", "private_subtree", "equal_luminance",
     "local_change", "no_redecode", "masked_frame", "motion", "opt_in", "cadence",
     "expired_notice", "new_grant", "replace_during_read", "concurrent_stop",
+    "restricted_fields", "unfocused", "system_ui", "bounded_labels", "queued_revoke",
+    "timed_out", "tree_revocation", "wide_tree", "main_caller",
 ])
 def test_screen_observation(screen_runner, case):
     result = subprocess.run([*screen_runner, case], text=True, capture_output=True, timeout=10)

@@ -697,3 +697,193 @@ def test_transfer_rpc_refuses_response_after_pairing_changes():
         route=_TransferTransport(client,pair["base_url"],"old",lambda:dict(pair))
         with pytest.raises(RuntimeError,match="authorization changed during request"):
             route.put(pair["base_url"]+"/transfer/chunk/valid-id-123",content=b"abcd")
+
+
+# Publication remains unverified until the same exact Android Downloads row
+# and integer extent are proved. The peer here is always an offline fixture.
+def test_direct_finish_binds_exact_media_destination_without_rejecting_real_renames():
+    import pytest
+    runner = PublicationAcceptance()
+    renamed = "asset (1).bin"
+    publication = {**LEGACY, "name": renamed, "location": "Downloads/Asterion Control/" + renamed}
+    for uri in ("content://downloads/857", "content://media/1", "content://media/external/downloads/42",
+                "content://media/external_primary/downloads/42"):
+        receipt = dict(publication, uri=uri)
+        assert runner.run_case(FakeClient(receipt))[0] == receipt
+    for changes in ({"size": SIZE + 0.9}, {"size": str(SIZE)}, {"id": "another-transfer"},
+                    {"received": SIZE - 1}, {"phase": "publishing"},
+                    {"location": LEGACY["location"]}, {"name": "../x", "location": "Downloads/Asterion Control/../x"},
+                    {"uri": "content://"}, {"uri": "content://unrelated/42"},
+                    {"uri": "content://media/external/images/42"}, {"uri": "content://media/external/downloads/42?pending=1"},
+                    {"uri": "content://media/external/downloads/0"}, {"uri": "content://media/external/downloads/42/extra"}):
+        client = FakeClient({**publication, **changes})
+        with pytest.raises(RuntimeError):
+            runner.run_case(client)
+        assert (client.posts, client.gets) == (1, 0)
+    # Zero bytes are legitimate. False == 0 is not a byte count.
+    empty = dict(publication, size=0)
+    assert runner.run_case(FakeClient(empty), size=0)[0] == empty
+    with pytest.raises(RuntimeError):
+        runner.run_case(FakeClient(dict(empty, size=False)), size=0)
+
+
+def test_lost_finish_needs_exact_counter_evidence_and_never_resubmits():
+    import pytest
+    runner = PublicationAcceptance()
+    status = {"id": "stable-id-123", "size": SIZE, "received": SIZE,
+              "phase": "completed", "sha256": EXPECTED, "result": LEGACY}
+    for changes in ({"size": float(SIZE)}, {"received": SIZE - 1}, {"received": SIZE + 0.5},
+                    {"received": str(SIZE)}, {"verified": False}, {"result": dict(LEGACY, uri="content://")}):
+        client = FakeClient(httpx.ReadTimeout("lost finish"), [{**status, **changes}])
+        with pytest.raises(RuntimeError):
+            runner.run_case(client)
+        assert (client.posts, client.gets) == (1, 1)
+
+
+def test_restart_rejects_malformed_completion_then_recovers_from_exact_row(tmp_path, monkeypatch):
+    t, j, _, ident, digest = _resume_fixture(tmp_path, monkeypatch)
+    calls = []
+    done = {"ok": True, "size": 4, "sha256": digest, "name": "test (1).txt",
+            "location": "Downloads/Asterion Control/test (1).txt",
+            "uri": "content://media/external/downloads/42", "verified_before_release": True}
+    status = {"id": "phone-identifier", "name": "test.txt", "size": 4, "received": 4,
+              "sha256": digest, "phase": "completed", "verified": True, "result": done}
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        return httpx.Response(200, json=observed)
+
+    factory = httpx.Client
+    monkeypatch.setattr(t.httpx, "Client", lambda **kw: factory(transport=httpx.MockTransport(handler), **kw))
+    invalid = ({"size": 4.7}, {"received": 4.9}, {"received": "4"}, {"verified": False},
+               {"result": dict(done, size="4")}, {"result": dict(done, uri="content://")},
+               {"result": dict(done, location="Downloads/Asterion Control/test.txt")})
+    for changes in invalid:
+        observed = {**status, **changes}
+        assert t.transfer_status(ident)["state"] == "outcome_unknown"
+        saved = j.get_transfer_receipt(ident)
+        assert saved["bytes_sent"] == 2 and not saved.get("result")
+    observed = status
+    actual = t.transfer_status(ident)
+    assert actual["state"] == "completed" and actual["bytes_sent"] == 4
+    assert actual["result"]["android_uri"] == done["uri"] and actual["result"]["name"] == done["name"]
+    assert j.get_transfer_receipt(ident)["result"]["verified_before_release"] is True
+    assert calls == [("GET", "/transfer/status/phone-identifier")] * (len(invalid) + 1)
+
+
+def test_resume_never_rounds_a_remote_checkpoint_before_writing(tmp_path, monkeypatch):
+    t, j, src, ident, digest = _resume_fixture(tmp_path, monkeypatch)
+    calls = []
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        if req.url.path == "/health":
+            return httpx.Response(200, json={"ok": True})
+        if req.method != "GET":
+            raise AssertionError("Unexpected write after unverified checkpoint")
+        return httpx.Response(200, json={"id": "phone-identifier", "name": "test.txt", "size": 4,
+                                         "sha256": digest, "received": 2.8, "phase": "receiving"})
+
+    factory = httpx.Client
+    monkeypatch.setattr(t.httpx, "Client", lambda **kw: factory(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(t.time, "sleep", lambda _: None)
+    t.resume_transfer(ident, t.ResumeTransferRequest(pc_path=str(src)), lambda _: src)
+    assert calls == [("GET", "/health"), ("GET", "/transfer/status/phone-identifier")]
+    saved = j.get_transfer_receipt(ident)
+    assert saved["state"] == "outcome_unknown" and saved["bytes_sent"] == 2
+
+
+def test_bad_publication_ack_remains_recoverable_without_second_finish(tmp_path, monkeypatch):
+    import hashlib
+    calls = []
+    ident = "7" * 32
+    digest = hashlib.sha256(b"abcd").hexdigest()
+    publication = {"ok": True, "name": "file.bin", "location": "Downloads/Asterion Control/file.bin",
+                   "size": 4, "sha256": digest, "uri": "content://media/external/downloads/93"}
+    status = {"id": ident, "name": "file.bin", "size": 4, "sha256": digest}
+
+    def handler(req):
+        path = req.url.path
+        calls.append((req.method, path))
+        if path == "/health":
+            return httpx.Response(200, json={"ok": True, "transfer_client_identity_v2": True})
+        if path == "/transfer/start":
+            return httpx.Response(200, json=dict(status, received=0, phase="receiving"))
+        if path == "/transfer/chunk/" + ident:
+            return httpx.Response(200, json={"id": ident, "received": 4, "total": 4})
+        if path == "/transfer/finish/" + ident:
+            return httpx.Response(200, json=dict(publication, location="Downloads/Asterion Control/another.bin"))
+        if path == "/transfer/status/" + ident:
+            return httpx.Response(200, json=dict(status, received=4, phase="completed", result=publication))
+        raise AssertionError(path)
+
+    t, j, src, _, _ = _forward_fixture(tmp_path, monkeypatch, handler)
+    t.start_transfer(t.TransferRequest(pc_path=str(src), request_id=ident), lambda _: src)
+    saved = j.get_transfer_receipt(ident)
+    assert saved["state"] == "outcome_unknown" and not saved.get("result")
+    assert t.transfer_status(ident)["state"] == "completed"
+    assert j.get_transfer_receipt(ident)["result"]["android_uri"] == publication["uri"]
+    assert calls == [("GET", "/health"), ("POST", "/transfer/start"), ("PUT", "/transfer/chunk/" + ident),
+                     ("POST", "/transfer/finish/" + ident), ("GET", "/transfer/status/" + ident)]
+
+
+def test_invalid_start_counters_never_select_a_chunk_or_erase_the_retained_id(tmp_path, monkeypatch):
+    import hashlib
+    calls = []
+    digest = hashlib.sha256(b"abcd").hexdigest()
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        if req.url.path == "/health":
+            return httpx.Response(200, json={"ok": True, "transfer_client_identity_v2": True})
+        if req.url.path != "/transfer/start":
+            raise AssertionError("No guessed byte range or publication")
+        return httpx.Response(200, json={"id": ident, "name": "file.bin", "sha256": digest,
+                                         "size": 4, "received": 0, "chunk_max": 4096, **changes})
+
+    t, j, src, _, _ = _forward_fixture(tmp_path, monkeypatch, handler)
+    cases = ({"size": 4.1}, {"received": False}, {"received": 0.1}, {"chunk_max": "4096"})
+    for index, changes in enumerate(cases, 1):
+        ident = str(index) * 32
+        t.start_transfer(t.TransferRequest(pc_path=str(src), request_id=ident), lambda _: src)
+        saved = j.get_transfer_receipt(ident)
+        assert saved["state"] == "outcome_unknown" and saved["bytes_sent"] == 0
+        assert saved["phone_transfer_id"] == ident
+    assert calls == [("GET", "/health"), ("POST", "/transfer/start")] * len(cases)
+
+
+def test_truncated_finish_ack_only_reads_the_original_status():
+    import json
+    client = FakeClient(json.JSONDecodeError("truncated", "", 0),
+                        [{"id": "stable-id-123", "size": SIZE, "received": SIZE,
+                          "phase": "completed", "sha256": EXPECTED, "result": LEGACY}])
+    reply, phases = PublicationAcceptance().run_case(client)
+    assert reply == LEGACY and phases == ["outcome_unknown"]
+    assert client.posts == client.gets == 1
+
+
+def test_legacy_fresh_start_can_omit_its_initial_zero(tmp_path, monkeypatch):
+    import hashlib
+    digest = hashlib.sha256(b"abcd").hexdigest()
+    calls = []
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        if req.url.path == "/health":
+            return httpx.Response(200, json={"ok": True})
+        if req.url.path == "/transfer/start":
+            return httpx.Response(200, json={"id": "legacy-key", "size": 4, "sha256": digest})
+        if req.url.path == "/transfer/chunk/legacy-key":
+            assert req.headers["x-transfer-offset"] == "0" and req.content == b"abcd"
+            return httpx.Response(200, json={"received": 4})
+        if req.url.path == "/transfer/finish/legacy-key":
+            return httpx.Response(200, json={"ok": True, "size": 4, "sha256": digest,
+                "name": "file.bin", "location": "Downloads/Asterion Control/file.bin", "uri": "content://downloads/1"})
+        raise AssertionError(req.url.path)
+
+    t, j, src, _, _ = _forward_fixture(tmp_path, monkeypatch, handler)
+    ident = t.start_transfer(t.TransferRequest(pc_path=str(src)), lambda _: src)["id"]
+    saved = j.get_transfer_receipt(ident)
+    assert saved["state"] == "completed" and saved["phone_transfer_id"] == "legacy-key"
+    assert calls == [("GET", "/health"), ("POST", "/transfer/start"), ("PUT", "/transfer/chunk/legacy-key"),
+                     ("POST", "/transfer/finish/legacy-key")]

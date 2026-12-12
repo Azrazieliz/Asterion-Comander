@@ -26,9 +26,49 @@ pub(super) fn validate_shape(expr:&Expr,meter:&mut Meter<'_>)->Result<(),String>
                 polynomial(&args[0],meter)?;polynomial(&args[1],meter)
             },
             Expr::Quot{..}=>Err("E_UNSUPPORTED: only a top-level constant-divisor quotient is currently qualified".into()),
+            Expr::IfLt{..}=>Err("E_UNSUPPORTED: guards cannot be embedded in arithmetic".into()),
         }
     }
+    if let Expr::IfLt{args,..}=expr {
+        meter.charge(1)?;
+        validate_shape(&args[0],meter)?;
+        return validate_shape(&args[1],meter);
+    }
     let (numerator,_)=quotient_parts(expr)?;polynomial(numerator,meter)
+}
+
+/// Intersect the input box with both sides of a strict integer comparison.
+/// Reject unreachable arms rather than accepting unexercised retained code.
+fn split_domain(domain:&Domain, name:&str, threshold:i64, meter:&mut Meter<'_>) -> Result<[Domain;2],String> {
+    meter.charge(1+2*domain.len() as u64)?;
+    let &[lo,hi]=domain.get(name).ok_or("E_SCOPE: guard outside the declared domain")?;
+    if threshold<=lo || threshold>hi {
+        return Err("E_DOMAIN: every retained guard must have two reachable arms".into());
+    }
+    let mut left=domain.clone();
+    let mut right=domain.clone();
+    left.insert(name.into(),[lo,threshold-1]);
+    right.insert(name.into(),[threshold,hi]);
+    Ok([left,right])
+}
+
+/// Fresh random challenges can miss narrow regions. Force both adjacent
+/// integer sides of each reachable guard, satisfying all its ancestors.
+pub(super) fn boundary_inputs(expr:&Expr, domain:&Domain, cases:&mut Vec<Value>, meter:&mut Meter<'_>) -> Result<(),String> {
+    if let Expr::IfLt{name,threshold,args}=expr {
+        let regions=split_domain(domain,name,*threshold,meter)?;
+        for (index,region) in regions.iter().enumerate() {
+            let mut input=json!({});
+            for (variable,[lo,hi]) in region {
+                meter.charge(1)?;
+                input[variable]=json!(0i64.clamp(*lo,*hi));
+            }
+            input[name]=json!(if index==0 { threshold-1 } else { *threshold });
+            cases.push(input);
+            boundary_inputs(&args[index],region,cases,meter)?;
+        }
+    }
+    Ok(())
 }
 
 /// Conservative interval propagation proves that each intermediate is defined
@@ -37,6 +77,12 @@ pub(super) fn safe_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -
     meter.charge(1)?;
     let bounds = match expr {
         Expr::Const { value } => (BigInt::from(*value), BigInt::from(*value)),
+        Expr::IfLt { name, threshold, args } => {
+            let [left,right]=split_domain(domain,name,*threshold,meter)?;
+            let (a,b)=safe_domain(&args[0],&left,meter)?;
+            let (c,d)=safe_domain(&args[1],&right,meter)?;
+            (a.min(c),b.max(d))
+        }
         Expr::Input { name } => {
             let [lo, hi] = domain.get(name).ok_or("E_SCOPE: verifier input outside domain")?;
             (BigInt::from(*lo), BigInt::from(*hi))
@@ -87,6 +133,10 @@ pub(super) fn evaluate(expr: &Expr, inputs: &Value, meter: &mut Meter<'_>) -> Re
     meter.charge(1)?;
     let value = match expr {
         Expr::Const { value } => BigInt::from(*value),
+        Expr::IfLt { name, threshold, args } => {
+            let input=inputs[name].as_i64().ok_or("E_TYPE: exact guard input")?;
+            evaluate(&args[usize::from(input>=*threshold)],inputs,meter)?
+        }
         Expr::Input { name } => BigInt::from(inputs[name].as_i64().ok_or("E_TYPE: exact verifier input")?),
         Expr::Add { args } => evaluate(&args[0], inputs, meter)? + evaluate(&args[1], inputs, meter)?,
         Expr::Sub { args } => evaluate(&args[0], inputs, meter)? - evaluate(&args[1], inputs, meter)?,
@@ -136,13 +186,26 @@ fn normalize(expr: &Expr, meter: &mut Meter<'_>) -> Result<Terms, String> {
             }
             terms
         }
-        Expr::Quot { .. } => return Err("E_UNSUPPORTED: independent polynomial proof requires quotient-free numerator".into()),
+        Expr::Quot { .. } | Expr::IfLt { .. } => return Err("E_UNSUPPORTED: independent polynomial proof requires guard-free quotient-free numerator".into()),
     };
     Ok(result.into_iter().filter(|(_,coefficient)| !coefficient.is_zero()).collect())
 }
 
 pub(super) fn equivalent(before: &Expr, after: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Value, String> {
     validate_shape(before,meter)?;validate_shape(after,meter)?;
+    match (before,after) {
+        (Expr::IfLt{name,threshold,args},Expr::IfLt{name:other,threshold:cut,args:branches})
+            if name==other && threshold==cut => {
+            let [left,right]=split_domain(domain,name,*threshold,meter)?;
+            let low=equivalent(&args[0],&branches[0],&left,meter)?;
+            let high=equivalent(&args[1],&branches[1],&right,meter)?;
+            return Ok(json!({"kind":"exact-guarded-program-identity","verifierRevision":revision(),
+                "guard":{"name":name,"threshold":threshold,"comparison":"strict-integer-less-than"},
+                "branches":[low,high],"equal":true,"allIntermediatesSafeOnDomain":true,"qualifiedDomain":domain}));
+        }
+        (Expr::IfLt{..},_) | (_,Expr::IfLt{..}) => return Err("E_PROOF: source rewrite changed guard structure or threshold".into()),
+        _=>()
+    }
     let (original_numerator,original_divisor)=quotient_parts(before)?;
     let (candidate_numerator,candidate_divisor)=quotient_parts(after)?;
     if original_divisor!=candidate_divisor{return Err("E_PROOF: source rewrite changed the exact quotient divisor".into());}

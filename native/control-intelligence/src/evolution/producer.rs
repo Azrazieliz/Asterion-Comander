@@ -88,7 +88,7 @@ fn expand(expr: &Expr, variables: &[String], meter: &mut Meter<'_>) -> Result<Po
             }
             Ok(product)
         }
-        Expr::Quot { .. } => Err("E_UNSUPPORTED: polynomial producer requires quotient-free numerator".into()),
+        Expr::Quot { .. } | Expr::IfLt { .. } => Err("E_UNSUPPORTED: polynomial producer requires a guard-free, quotient-free numerator".into()),
     }
 }
 
@@ -135,6 +135,23 @@ fn horner(poly: &Polynomial, variables: &[String], order: &[usize], meter: &mut 
 }
 
 pub(super) fn candidates(expr: &Expr, domain: &Domain, maximum: usize, meter: &mut Meter<'_>) -> Result<VecDeque<(String, Expr)>, String> {
+    if let Expr::IfLt { name, threshold, args }=expr {
+        // Never flatten a conditional into eager arithmetic. Each proposal
+        // rewrites one reachable leaf while preserving all routing predicates.
+        let mut result=VecDeque::new();
+        for index in 0..2 {
+            if result.len()==maximum { break; }
+            let variants=candidates(&args[index],domain,maximum-result.len(),meter)?;
+            for (hypothesis,branch) in variants {
+                meter.charge(expr.nodes())?;
+                let mut children=args.clone();
+                children[index]=Box::new(branch);
+                result.push_back((format!("guard {name} < {threshold}, arm {index}: {hypothesis}"),
+                    Expr::IfLt{name:name.clone(),threshold:*threshold,args:children}));
+            }
+        }
+        return Ok(result);
+    }
     if let Expr::Quot { args }=expr {
         match args[1].as_ref(){
             Expr::Const{value} if *value>0 && *value<=SAFE=>{},

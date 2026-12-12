@@ -1,7 +1,7 @@
 //! Executable integer-expression induction from observations. The hypothesis
-//! language is polynomial structure, with explicit rational quotients. A fit
+//! language includes guarded control flow and rational polynomial leaves. A fit
 //! is never presented as proof of unseen generalization.
-use super::{algebra, array, cancelled, field};
+use super::{algebra, array, cancelled, field, guarded};
 use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
 use serde_json::{json, Value};
@@ -11,7 +11,7 @@ use std::{
 };
 const SAFE: i64 = 9_007_199_254_740_991;
 
-fn integer(v: &Value) -> Result<i64, String> {
+pub(super) fn integer(v: &Value) -> Result<i64, String> {
     let n = if let Some(s) = v.as_str() {
         s.parse::<i64>()
             .map_err(|_| "E_TYPE: expected safe integer")?
@@ -19,7 +19,9 @@ fn integer(v: &Value) -> Result<i64, String> {
         v.as_i64().ok_or("E_TYPE: expected safe integer")?
     };
     if n.unsigned_abs() > SAFE as u64 {
-        return Err("E_RANGE: shared checked integer execution requires magnitude <= 2^53-1".into());
+        return Err(
+            "E_RANGE: shared checked integer execution requires magnitude <= 2^53-1".into(),
+        );
     }
     Ok(n)
 }
@@ -75,6 +77,22 @@ pub(super) fn render(expr: &Value) -> Result<String, String> {
     match expr["op"].as_str().ok_or("E_EXPRESSION")? {
         "const" => Ok(integer(field(expr, "value")?)?.to_string()),
         "input" => Ok(expr["name"].as_str().ok_or("E_EXPRESSION")?.to_owned()),
+        "if_lt" => {
+            let name = expr["name"]
+                .as_str()
+                .ok_or("E_EXPRESSION: guard variable")?;
+            validate_vars(&[name.to_owned()])?;
+            let threshold = integer(field(expr, "threshold")?)?;
+            let args = array(expr, "args")?;
+            if args.len() != 2 {
+                return Err("E_EXPRESSION: guard branches".into());
+            }
+            Ok(format!(
+                "(if {name} < {threshold} then {} else {})",
+                render(&args[0])?,
+                render(&args[1])?
+            ))
+        }
         "add" | "sub" | "mul" | "quot" => {
             let args = array(expr, "args")?;
             if args.len() != 2 {
@@ -110,7 +128,7 @@ fn big_gcd(mut a: BigInt, mut b: BigInt) -> BigInt {
         a
     }
 }
-fn fit_expression(
+pub(super) fn fit_expression(
     vars: &[String],
     powers: &[Vec<usize>],
     coefficients: &[Value],
@@ -235,6 +253,17 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
             }
         }
     }
+    match request.get("model") {
+        None if request.get("max_splits").is_some() => {
+            return guarded::synthesize(request, &variables, &ys, &identical, cancel);
+        }
+        None => (),
+        Some(model) if model == "polynomial" && request.get("max_splits").is_none() => (),
+        Some(model) if model == "piecewise_affine" => {
+            return guarded::synthesize(request, &variables, &ys, &identical, cancel);
+        }
+        _ => return Err("E_INPUT: unsupported synthesis model".into()),
+    }
     // n distinct points admit interpolation by total degree n-1. This extent
     // follows the observations; it is not a fixed intelligence ceiling.
     let max_degree = request
@@ -320,6 +349,25 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
             fitted = Some((degree, coefficients));
             break;
         }
+        // The existing Android competence flow supplies observations, not a
+        // model selector. Before attempting high-degree interpolation, look
+        // for an overdetermined low-complexity branch structure. The search
+        // is chosen by acquisition data alone: never retry a different model
+        // because a held-out result disagreed with a frozen candidate.
+        if degree == 2
+            && request.get("model").is_none()
+            && request.get("max_degree").is_none()
+            && request.get("start_degree").is_none()
+            && !variables.is_empty()
+            && identical.len() / (variables.len() + 2) >= 2
+        {
+            let alternative = guarded::synthesize(request, &variables, &ys, &identical, cancel)?;
+            if alternative["status"] != "no_fit_in_requested_search"
+                && alternative["status"] != "resource_blocked"
+            {
+                return Ok(alternative);
+            }
+        }
     }
     let Some((degree, coefficients)) = fitted else {
         return Ok(
@@ -327,7 +375,26 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
         );
     };
     let (expression, polynomial) = fit_expression(&variables, &powers, &coefficients)?;
-    let expression_source = render(&expression)?;
+    let mut result = exercise(request, &variables, &ys, &identical, &expression, cancel)?;
+    result["hypothesis"] = json!("integer-valued polynomial expression");
+    result["degree"] = json!(degree);
+    result["polynomial"] = polynomial;
+    result["limitations"].as_array_mut().unwrap().push(json!("Finite observations can admit multiple explanations; this selects a lowest-degree fit in the requested basis."));
+    Ok(result)
+}
+
+/// Freeze, compile and execute the candidate before examining any validation
+/// outputs. Both model families take the same path through the WP09 runtime.
+pub(super) fn exercise(
+    request: &Value,
+    variables: &[String],
+    ys: &[Value],
+    identical: &BTreeMap<Vec<i64>, Value>,
+    expression: &Value,
+    cancel: &AtomicBool,
+) -> Result<Value, String> {
+    let examples = array(request, "examples")?;
+    let expression_source = render(expression)?;
     let params = variables
         .iter()
         .map(|name| format!("{name}:int"))
@@ -347,7 +414,7 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
     )
     .map_err(|e| e.to_string())?;
     let mut outputs = Vec::new();
-    for (example, y) in examples.iter().zip(&ys) {
+    for (example, y) in examples.iter().zip(ys) {
         cancelled(cancel)?;
         let out = environment
             .run_budget(
@@ -379,7 +446,7 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
             .ok_or("E_INPUT: validation must be an array")?
         {
             cancelled(cancel)?;
-            let values = inputs(case, &variables)?;
+            let values = inputs(case, variables)?;
             if identical.contains_key(&values) {
                 return Err(
                     "E_EVALUATION: validation inputs overlap acquisition observations".into(),
@@ -410,6 +477,7 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
                     validation_results.push(json!({"inputs":case["inputs"],"expected":expected,"actual":actual,"passed":passed,"receipt":receipt}));
                 }
                 Err(error) => {
+                    cancelled(cancel)?;
                     validation_passed = false;
                     validation_results.push(json!({"inputs":case["inputs"],"expected":expected,"passed":false,"error":error.to_string()}));
                 }
@@ -425,7 +493,7 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
         predict
             .iter()
             .map(|input| {
-                inputs(&json!({"inputs":input}), &variables)?;
+                inputs(&json!({"inputs":input}), variables)?;
                 environment
                     .run_budget("ControlSynth/predict", input, 0, false, cancel, &budget)
                     .map_err(|e| format!("E_EXECUTE: {e}"))
@@ -435,13 +503,12 @@ pub(super) fn synthesize(request: &Value, cancel: &AtomicBool) -> Result<Value, 
         Vec::new()
     };
     Ok(
-        json!({"schema":"asterion.control.induction-result/1","status":if validation_count>0&&!validation_passed{"candidate_rejected"}else{"candidate_constructed"},"candidate_constructed":true,"hypothesis":"integer-valued polynomial expression",
-        "degree":degree,"variables":variables,"expression":expression,"polynomial":polynomial,"source":source,"source_sha256":frozen_source_hash,"package_revision":revision,"entrypoint":"ControlSynth/predict","executed_observations":outputs,"predictions":predictions,"validation":validation_results,
+        json!({"schema":"asterion.control.induction-result/1","status":if validation_count>0&&!validation_passed{"candidate_rejected"}else{"candidate_constructed"},"candidate_constructed":true,
+        "variables":variables,"expression":expression,"source":source,"source_sha256":frozen_source_hash,"package_revision":revision,"entrypoint":"ControlSynth/predict","executed_observations":outputs,"predictions":predictions,"validation":validation_results,
         "verification":{"shared_compiler_executed":true,"shared_executor_executed":true,"observations_reproduced":true,"observations_agree":true,"observations":examples.len(),"validation_passed":validation_passed,"validation_status":if validation_count==0{"unexecuted"}else if validation_passed{"passed"}else{"failed"},"case_count":validation_count,"validation_excluded_from_fit":true,"validation_acquisition_overlap":false,"frozen_source_sha256":frozen_source_hash,"unseen_generalization_established":false},
-        // Every emitted expression is an integer polynomial or a top-level
-        // quotient by a strictly positive safe integer. Evolution preserves
-        // this denominator and proves numerator equivalence independently.
+        // Every leaf is a polynomial or a quotient by a positive constant.
+        // Evolution verifies the guards and each leaf independently.
         "evolution_compatible":true,
-        "limitations":["Finite observations can admit multiple explanations; this selects a lowest-degree fit in the requested basis.","Predictions are hypotheses until checked against independently observed outcomes.","Construction currently targets checked safe-integer Asterion source; coefficient/range failures remain explicit."],"external_intelligence_used":false}),
+        "limitations":["Predictions are hypotheses until checked against independently observed outcomes.","Construction currently targets checked safe-integer Asterion source; coefficient/range failures remain explicit."],"external_intelligence_used":false}),
     )
 }

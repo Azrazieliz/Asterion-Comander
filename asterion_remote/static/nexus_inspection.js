@@ -198,10 +198,15 @@ function nexusKnowledge(record){
  }
  $('#nexus-metadata').textContent=JSON.stringify(record,null,2);
 }
+// An equal payload hash does not identify a revision: metadata, permissions
+// and provenance may differ while the original bytes stay the same.
+function nexusPinnedRevision(value){
+ return typeof value==='string'&&value.length===64&&/^[a-f0-9]{64}$/.test(value);
+}
 async function nexusOpen(item,name,large=false){
  return nexusOperation(async(generation,token)=>{
   if(nexusUi.retryUntil>Date.now())throw Error('Wait for the provider retry deadline.');
-  if(!/^[a-f0-9]{64}$/.test(item.revision||'')||typeof item.asset_id!=='string')throw Error('Selected original has no valid pinned identity');
+  if(!nexusPinnedRevision(item.revision)||typeof item.asset_id!=='string')throw Error('Selected original has no valid pinned identity');
   nexusClearRecord();
   if(large)nexusUi.stageItem={item,name};
   nexusMessage(large?'Preparing a private temporary original and verifying all source ranges…':'Retrieving and verifying the selected original…');
@@ -325,7 +330,7 @@ async function nexusStream(record,generation,token,save,media){
  const receipt=await response.json();
  if(!live())return;
  // Never accept a server-provided external URL or URL credential.
- if(receipt.inspection_id!==record.inspection_id||receipt.bytes!==record.bytes||
+ if(receipt.inspection_id!==record.inspection_id||receipt.revision!==record.revision||receipt.bytes!==record.bytes||
     receipt.sha256!==record.sha256||receipt.mode!==mode||
     !/^\/api\/v1\/nexus-inspection\/stream\/[a-f0-9]{32}$/.test(receipt.url||''))
    throw Error('Private stream identity differs from the verified original');
@@ -423,6 +428,7 @@ async function nexusDigest(data){
 function nexusOriginalHeaders(response,record,length){
  const headers=response.headers;
  return headers.get('X-Nexus-Inspection')===record.inspection_id&&headers.get('X-Nexus-SHA256')===record.sha256&&
+  headers.get('X-Nexus-Source-Revision')===record.revision&&
   headers.get('Content-Length')===String(length)&&
   (headers.get('Content-Type')||'').split(';')[0]==='application/octet-stream';
 }
@@ -503,6 +509,7 @@ async function nexusVerifiedSave(record,generation,token,staged){
 async function nexusOriginal(generation,token,save){
  const record=nexusUi.record;
  if(!record||record.original_ready!==true)return;
+ if(!nexusPinnedRevision(record.revision))throw Error('Missing or invalid original revision.');
  const staged=record.delivery_mode==='bounded_ranges';
  if(!Number.isSafeInteger(record.bytes)||record.bytes<1||(!staged&&record.bytes>33554432))
   throw Error('Invalid original extent or delivery mode.');

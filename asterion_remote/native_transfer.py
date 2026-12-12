@@ -7,6 +7,7 @@ MediaStore only after a matching SHA-256 checksum is verified.
 """
 from __future__ import annotations
 import hashlib
+import json
 import base64
 import os
 import re
@@ -201,6 +202,45 @@ def _post(client: httpx.Client,base: str,token: str,path: str,body: dict):
     response.raise_for_status()
     return response.json()
 
+class _AndroidReceiptUnverified(RuntimeError):
+    """The write may have landed. A bad reply proves neither failure nor success."""
+
+
+def _byte_count(value):
+    # int(4.9), int("4") and even int(True) can invent a valid checkpoint.
+    return type(value) is int and 0<=value<=TRANSFER_LIMIT
+
+
+def _android_publication_receipt(receipt,transfer_id,checksum,size):
+    """Same proof for synchronous finish, asynchronous polling and recovery."""
+    if (not isinstance(receipt,dict) or receipt.get("ok") is not True
+            or receipt.get("verified",True) is not True or receipt.get("id",transfer_id)!=transfer_id
+            or receipt.get("sha256")!=checksum or not _byte_count(receipt.get("size"))
+            or receipt["size"]!=size or receipt.get("phase","completed")!="completed"
+            or ("received" in receipt and (not _byte_count(receipt["received"]) or receipt["received"]!=size))):
+        raise _AndroidReceiptUnverified("android_verified_publication_receipt_mismatch")
+    # MediaStore may have chosen a collision suffix. Check the actual visible
+    # name against its exact location, not the originally requested filename.
+    name=receipt.get("name")
+    if not isinstance(name,str) or receipt.get("location")!="Downloads/Asterion Control/"+name:
+        raise _AndroidReceiptUnverified("android_unexpected_publication_location")
+    try:
+        _name(name)
+    except HTTPException as exc:
+        raise _AndroidReceiptUnverified("android_unexpected_publication_location") from exc
+    # TransferStore inserts in MediaStore.Downloads. Keep both historical
+    # short row forms, not arbitrary content providers or directory URIs.
+    uri=receipt.get("uri")
+    row=isinstance(uri,str) and re.fullmatch(
+        r"content://(?:downloads|media(?:/(?:external(?:_primary)?|[0-9a-fA-F]{4}-[0-9a-fA-F]{4})/downloads)?)/([1-9][0-9]{0,18})",
+        uri)
+    if not row or int(row.group(1))>2**63-1:
+        raise _AndroidReceiptUnverified("android_download_uri_not_verified")
+    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
+        raise _AndroidReceiptUnverified("android_pre_release_proof_receipt_invalid")
+    return receipt
+
+
 class _AndroidPublicationCancelRequested(RuntimeError):
     """Local abort still needs a single request on the original phone job."""
 
@@ -230,7 +270,7 @@ def finalize_verified_android_transfer(
     if initial_phase=="receiving":
         try:
             envelope=_post(client,base,token,"/transfer/finish/"+transfer_id,{})
-        except (httpx.TimeoutException,httpx.TransportError):
+        except (httpx.TimeoutException,httpx.TransportError,json.JSONDecodeError,UnicodeDecodeError):
             publish_state("outcome_unknown")
             # Android might have received the command; ONLY safe reads below.
         except httpx.HTTPStatusError as ex:
@@ -244,7 +284,7 @@ def finalize_verified_android_transfer(
         raise _AndroidPublicationCancelled("android_publication_cancelled")
     elif initial_phase not in ("verifying","publishing","completed","failed"):
         raise RuntimeError("android_unknown_initial_transfer_phase")
-    if envelope is not None and envelope.get("ok") is True:
+    if isinstance(envelope,dict) and envelope.get("ok") is True:
         receipt=envelope
     else:
         receipt=None
@@ -265,12 +305,22 @@ def finalize_verified_android_transfer(
                     publish_state("outcome_unknown")
                     continue
                 raise RuntimeError(f"android_transfer_receipt_http_{code}") from ex
-            state=probe.json()
-            if (state.get("sha256")!=checksum or int(state.get("size",-1))!=size
+            try:
+                state=probe.json()
+            except ValueError as exc:
+                raise _AndroidReceiptUnverified("android_transfer_status_invalid") from exc
+            if (not isinstance(state,dict) or state.get("sha256")!=checksum
+                or not _byte_count(state.get("size")) or state["size"]!=size
                 or state.get("id",transfer_id)!=transfer_id):
-                raise RuntimeError("android_transfer_identity_changed")
+                raise _AndroidReceiptUnverified("android_transfer_identity_changed")
             phase=state.get("phase")
+            # Legacy publication status omitted progress. If supplied, it
+            # must be an exact count and completion must cover the whole file.
+            if "received" in state and (not _byte_count(state["received"]) or state["received"]>size):
+                raise _AndroidReceiptUnverified("android_transfer_status_invalid")
             if phase=="completed":
+                if state.get("received",size)!=size or state.get("verified",True) is not True:
+                    raise _AndroidReceiptUnverified("android_verified_publication_receipt_mismatch")
                 receipt=state.get("result")
                 break
             if phase=="outcome_unknown":
@@ -285,22 +335,11 @@ def finalize_verified_android_transfer(
                     error="android_publication_failed"
                 raise RuntimeError(error)
             if phase not in ("verifying","publishing","receiving"):
-                raise RuntimeError("android_unknown_publication_phase")
+                raise _AndroidReceiptUnverified("android_unknown_publication_phase")
             publish_state(phase)
         else:
             raise RuntimeError("android_publication_outcome_unknown")
-    if not isinstance(receipt,dict) or receipt.get("sha256")!=checksum or \
-       int(receipt.get("size",-1))!=size or receipt.get("ok") is not True:
-        raise RuntimeError("android_verified_publication_receipt_mismatch")
-    if not isinstance(receipt.get("location"),str) or not \
-       receipt["location"].startswith("Downloads/Asterion Control/"):
-        raise RuntimeError("android_unexpected_publication_location")
-    if not isinstance(receipt.get("uri"),str) or not \
-       receipt["uri"].startswith("content://"):
-        raise RuntimeError("android_download_uri_not_verified")
-    if "verified_before_release" in receipt and type(receipt["verified_before_release"]) is not bool:
-        raise RuntimeError("android_pre_release_proof_receipt_invalid")
-    return receipt
+    return _android_publication_receipt(receipt,transfer_id,checksum,size)
 
 
 def _send_verified_chunk(client,base,headers,transfer_id,checksum,size,offset,payload,cancel):
@@ -393,17 +432,18 @@ def _admit_source(path):
 
 def _resume_remote(client,base,headers,receipt,checksum,size):
     # A resumed job never requests a second Android transfer identity.
-    if checksum!=receipt.get("sha256") or size!=receipt.get("size"):
+    if checksum!=receipt.get("sha256") or not _byte_count(receipt.get("size")) or size!=receipt["size"]:
         raise ValueError("Selected source does not match the retained transfer")
     ident=receipt["phone_transfer_id"]
     reply=client.get(base+"/transfer/status/"+ident,headers=headers)
     reply.raise_for_status()
     init=reply.json()
-    if (init.get("id")!=ident or init.get("name")!=receipt.get("android_name") or
-        init.get("sha256")!=checksum or int(init.get("size",-1))!=size):
+    if (not isinstance(init,dict) or init.get("id")!=ident or init.get("name")!=receipt.get("android_name") or
+        init.get("sha256")!=checksum or not _byte_count(init.get("size")) or init["size"]!=size):
         raise RuntimeError("Retained Android transfer identity does not match")
-    offset=int(init.get("received",-1))
-    if not receipt.get("bytes_sent",0)<=offset<=size:
+    offset=init.get("received")
+    retained=receipt.get("bytes_sent",0)
+    if not _byte_count(offset) or not _byte_count(retained) or not retained<=offset<=size:
         raise RuntimeError("Retained Android transfer offset is inconsistent")
     phase=init.get("phase")
     if phase not in ("receiving","verifying","publishing","completed","cancelled"):
@@ -472,15 +512,21 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                 transfer_id=init["id"]
                 if not isinstance(transfer_id,str) or not transfer_id or len(transfer_id)>64 or not all(
                     character.isalnum() or character in "_-" for character in transfer_id):
-                    raise RuntimeError("Phone returned invalid transfer identifier")
-                chunk_size=min(CHUNK,int(init.get("chunk_max",CHUNK)))
-                if not (4096 <= chunk_size <= CHUNK):
-                    raise RuntimeError("Phone refused safe transfer chunk size")
-                if init.get("sha256") != checksum or int(init.get("size",-1))!=size:
-                    raise RuntimeError("Phone resumed a different file; refusing transmission")
-                offset=int(init.get("received",0))
-                if not 0<=offset<=size:
-                    raise RuntimeError("Phone returned invalid transfer offset")
+                    raise _AndroidReceiptUnverified("Phone returned invalid transfer identifier")
+                limit=init.get("chunk_max",CHUNK)
+                if not _byte_count(limit) or limit<4096:
+                    raise _AndroidReceiptUnverified("Phone refused safe transfer chunk size")
+                chunk_size=min(CHUNK,limit)
+                if init.get("sha256")!=checksum or not _byte_count(init.get("size")) or init["size"]!=size:
+                    raise _AndroidReceiptUnverified("Phone resumed a different file; refusing transmission")
+                offset=init.get("received")
+                # Only a fresh legacy start may omit its initial zero. Never
+                # infer an offset for a resumed or client-bound transfer.
+                if (resume is None and "request_id" not in start and "received" not in init
+                        and init.get("resumed",False) is False and init.get("phase","receiving")=="receiving"):
+                    offset=0
+                if not _byte_count(offset) or offset>size:
+                    raise _AndroidReceiptUnverified("Phone returned invalid transfer offset")
                 _update(key,state="transferring",size=size,bytes_sent=offset,
                         recovered_bytes=offset,transport=client.route,phone_transfer_id=transfer_id)
                 if init.get("phase")=="cancelled":
@@ -521,7 +567,7 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
         # A disconnected sender cannot assume the phone did not accept data.
         # Keep partial bytes until explicit cancellation or Android TTL cleanup;
         # the same SHA/name can resume without a second media publication.
-        unknown=isinstance(e,(httpx.TransportError,httpx.TimeoutException)) or \
+        unknown=isinstance(e,(httpx.TransportError,httpx.TimeoutException,_AndroidReceiptUnverified)) or \
             "outcome uncertain" in str(e).lower() or \
             "outcome_unknown" in str(e).lower() or \
             "cancel_ambiguous" in str(e).lower()
@@ -709,23 +755,19 @@ def _reconcile_receipt(job: dict) -> dict:
             probe=route.get(base+"/transfer/status/"+identity,headers=headers)
             probe.raise_for_status()
             state=probe.json()
-        if (state.get("id")!=identity or state.get("sha256")!=checksum or
-                int(state.get("size",-1))!=job["size"] or state.get("name")!=job["android_name"]):
+        if (not isinstance(state,dict) or state.get("id")!=identity or state.get("sha256")!=checksum
+                or not _byte_count(job.get("size")) or not _byte_count(state.get("size"))
+                or state["size"]!=job["size"] or state.get("name")!=job["android_name"]):
             return job
-        offset=int(state.get("received",-1))
-        if not 0<=offset<=job["size"]:return job
+        offset=state.get("received")
+        retained=job.get("bytes_sent",0)
+        if not _byte_count(offset) or not _byte_count(retained) or not retained<=offset<=job["size"]:
+            return job
         observed=dict(job,bytes_sent=offset,updated_at=time.time())
         phase=state.get("phase")
         if phase=="completed":
-            done=state.get("result")
-            if (not isinstance(done,dict) or done.get("ok") is not True or
-                done.get("sha256")!=checksum or int(done.get("size",-1))!=job["size"] or
-                offset!=job["size"] or not isinstance(done.get("name"),str) or
-                done.get("location")!="Downloads/Asterion Control/"+done["name"] or
-                not isinstance(done.get("uri"),str) or not done["uri"].startswith("content://") or
-                ("verified_before_release" in done and type(done["verified_before_release"]) is not bool)):
-                return job
-            _name(done["name"])
+            if offset!=job["size"] or state.get("verified",True) is not True:return job
+            done=_android_publication_receipt(state.get("result"),identity,checksum,job["size"])
             result={
                 "name":done["name"],"size":done["size"],"sha256":checksum,
                 "location":done["location"],"android_uri":done["uri"],
