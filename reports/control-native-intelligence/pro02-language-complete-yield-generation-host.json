@@ -2298,5 +2298,11 @@
     },
     "scope": "a retained frontier already pruned under the defective old generator; distinct from interruption of corrected generation",
     "limitation": "pre-correction pruning discarded valid alternatives and retained invalid best candidates; the corrected generator does not automatically reconstruct that already-pruned frontier. Fresh corrected generation and its own interrupted continuations are independently exercised above."
+  },
+  "publishedNativeSource": {
+    "commit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+    "tree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+    "nativeSourceSnapshotSha256": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+    "relationship": "published native source matches the frozen-source gate; embedded build ancestry remains separately recorded and unchanged"
   }
 }

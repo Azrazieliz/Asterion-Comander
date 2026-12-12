@@ -1137,5 +1137,180 @@
     "retainedNativeHostRegressionsPassed": 6,
     "renewableDependencyHostRegressionPassed": true,
     "verificationRun": 49009882184
-  }
+  },
+  "pro02": {
+    "schema": "asterion.control.campaign-status/1",
+    "campaign": "Pro 02",
+    "branch": "pro/control-native-intelligence-02-20261212",
+    "overallStatus": "partial",
+    "coverage": "docs/control-native-intelligence/PRO02_COVERAGE.json",
+    "evidenceIndex": "docs/control-native-intelligence/PRO02_EVIDENCE.json",
+    "handoff": "docs/control-native-intelligence/PRO02_HANDOFF.md",
+    "historicalRegisterBoundary": "Every prior IMPLEMENTATION_STATUS field remains byte-value-equivalent as parsed JSON. Historical WORK-01, combinedIntegration and prior evidence refer to their original source epochs. The additive pro02 section is the current campaign record; old correction counts and blocker descriptions are not silently rewritten into new claims.",
+    "historicalRegisterSha256BeforeAdditiveUpdate": "84aa78987dd23af4d738c2d77f74eb63a6399f425b5a6b4dc8ce2b14875a8609",
+    "sourceIdentity": {
+      "publishedProductSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+      "publishedProductSourceTree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+      "testedNativeSourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+      "kernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+      "nativeLibrarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+      "embeddedBuildBaseCommit": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+      "embeddedBuildState": "dirty working tree at build time",
+      "sourceManifest": "reports/control-native-intelligence/pro02-corrective-source-manifest.json",
+      "committedSourceManifest": "reports/control-native-intelligence/pro02-final-committed-source-manifest.json",
+      "additionalEmbeddedInputs": "reports/control-native-intelligence/pro02-corrective-embedded-inputs.json",
+      "scope": "758 Rust source/test and listed manifest/build inputs; companion separately verifies 14 literal non-Rust inputs. Later documentation/evidence descendants do not relabel the binary build metadata or constitute a new execution."
+    },
+    "authorityVerification": {
+      "baseline": "074041ed67a37b863f933ee4f23de3627674423e",
+      "publishedSource": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+      "allFiveFilesUnchanged": true,
+      "files": {
+        "OWNER_REQUIREMENTS.md": {
+          "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+          "bytes": 51179,
+          "unchangedFromReviewBaseline": true,
+          "unchangedInPublishedSource": true
+        },
+        "REQUIREMENTS.json": {
+          "sha256": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+          "bytes": 19348,
+          "unchangedFromReviewBaseline": true,
+          "unchangedInPublishedSource": true
+        },
+        "DESIGN_CLARIFICATIONS.md": {
+          "sha256": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+          "bytes": 39468,
+          "unchangedFromReviewBaseline": true,
+          "unchangedInPublishedSource": true
+        },
+        "DESIGN_CLARIFICATIONS.json": {
+          "sha256": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+          "bytes": 53375,
+          "unchangedFromReviewBaseline": true,
+          "unchangedInPublishedSource": true
+        },
+        "IMPLEMENTATION_CAMPAIGNS.md": {
+          "sha256": "fd45b859eb93fec5a5ec163dd7428a5ce03fa8e370847b0a8f0f55a942ef9d3b",
+          "bytes": 10785,
+          "unchangedFromReviewBaseline": true,
+          "unchangedInPublishedSource": true
+        }
+      }
+    },
+    "requirementCount": 59,
+    "clarificationCount": 64,
+    "workPackageCount": 15,
+    "allOverallObligationsRemainPartial": true,
+    "completedRequirements": [],
+    "completedClarifications": [],
+    "completedWorkPackages": [],
+    "generalIntelligenceQualified": false,
+    "frontierParity": false,
+    "frontierParityClaimed": false,
+    "targetDevice": false,
+    "deviceExecuted": false,
+    "apkBuilt": false,
+    "incompleteOwnerFacingDeploymentPerformed": false,
+    "executedQualification": {
+      "native": {
+        "ordinaryPassed": 344,
+        "ordinaryTargets": 27,
+        "ordinaryFailed": 0,
+        "ordinaryIgnoredCharacterCases": 3,
+        "explicitSignedCharacterPassed": 3,
+        "sourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+        "report": "reports/control-native-intelligence/pro02-corrective-native-suite-host.json"
+      },
+      "hostJni": {
+        "harnesses": 5,
+        "assertions": 223,
+        "assertionsByHarness": {
+          "runtime": 93,
+          "continuation": 73,
+          "physicalRenewal": 27,
+          "automaticAdaptiveRenewal": 17,
+          "connectedAcquisition": 13
+        },
+        "librarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+        "report": "reports/control-native-intelligence/pro02-corrective-host-jni-gate.json",
+        "androidServices": "explicit host doubles"
+      },
+      "applicationRetention": {
+        "passed": 946,
+        "testFiles": 22,
+        "distinctCognitiveCompetenciesClaimed": false,
+        "report": "reports/control-native-intelligence/pro02-final-application-regressions.json",
+        "log": "reports/control-native-intelligence/pro02-final-application-regressions.log"
+      },
+      "hostRetention": {
+        "passed": 5,
+        "report": "reports/control-native-intelligence/pro02-final-host-regressions.json"
+      },
+      "productionJava": {
+        "sourceCount": 164,
+        "compiled": true,
+        "release": 17,
+        "androidApiJars": 36,
+        "report": "reports/control-native-intelligence/pro02-final-production-java.json"
+      },
+      "sharedIntegration": {
+        "originalFilesCompared": 1666,
+        "explicitCorrections": 10,
+        "explicitAdditions": 2,
+        "baselineEightCorrectionsRetained": true,
+        "integrityTestsPassed": 8,
+        "upstreamModified": false,
+        "report": "reports/control-native-intelligence/pro02-source-integrity-gate.json"
+      },
+      "qualificationBoundary": "Test/assertion/experiment counts are not counts of distinct acquired competencies. Actual source/function inputs, repeated executions, computational fixture authorship and ambiguous linguistic outcomes retain their separate denominators."
+    },
+    "nativeAdvances": [
+      "Observed typed procedure construction and exact uncertainty/refinement",
+      "Connected source acquisition, scoped strategy selection, staged execution, protected assessment and dependent reuse",
+      "Actual original-source lowering/linking/emission/reimport and scoped reconstruction",
+      "Durable linguistic fitting, narrow structural comprehension and executable lexical attachment",
+      "Shared explicit-frame runtime, exact continuations, measured workload improvements and automatic host grants"
+    ],
+    "unchangedResponsibilities": [
+      "Broad grounded language/world knowledge and original complete-utterance competence",
+      "General independent science, source discovery, repository engineering and self-authored intelligence evolution",
+      "Full perception, speech, personality, self-awareness, embodiment and premium UI acceptance",
+      "Nexus and ecosystem authority/operation, selective persistent memory and complete release obligations",
+      "Target-phone Android/ARM64/accelerator execution, energy/thermal and sustained-use qualification"
+    ],
+    "remainingObligations": {
+      "general": "Open-domain general intelligence and contextual/pragmatic understanding remain unqualified.",
+      "frontier": "No moving-frontier parity or broad independent comparative assessment was established.",
+      "language": "Complete originals remain 0/12 and fresh utterances 0/10. Narrow subtree comparisons remain ambiguous dependency-content interpretations; final generation of both original probes has incorrect word order/forms. Raw-world semantics, discourse, translation, broad lexicon and creative multilingual communication remain open.",
+      "perception": "No new qualified pixel, GUI, spatial, document, video or physical-environment semantic perception was acquired.",
+      "voice": "Native speech recognition/synthesis, wake word, continuous dialogue, multilingual prosody and barge-in remain unacquired.",
+      "embodiment": "Reusable Nexus Character Knowledge 2D/3D embodiment, rig/motion/voice, multiple manifestations and virtual environments were not completed.",
+      "personality": "Natural expressive personality, open-ended affect development and coherent lived interaction remain unqualified; grounded computational state is not sentience.",
+      "scale": "Full JSON snapshots and verification/transport still dominate many renewed workloads. No storage-backed paging, million-token project cognition or general scalable semantic memory was qualified; 8192-item renewed execution still costs 51.6 times direct in the measured trial.",
+      "memory-selection": "Autonomous useful-memory selection, conversational correction/exploration and approved separate Knowledge retention remain incomplete.",
+      "nexus": "Authorized cross-app Nexus Library/originals-to-action integration remains open; no private UID boundary was bypassed.",
+      "storage": "Nexus/TeraBox streaming, offline cache integration, cross-device backup/deletion and recovery remain unqualified.",
+      "repository": "Only 23/24 original functions are admitted; normalize_catalog and its 10 supplied inputs remain unsupported. Mutable aliases/deepcopy, generators, sets, structured exceptions, full module initialization and general repositories remain outside demonstrated semantics. Supplied parser/source correspondence is not independently authenticated by native import.",
+      "evolution": "Native composition, source-derived reconstruction and acquisition are demonstrated in declared scopes. Runtime/compiler/proof corrections were externally authored, not native-discovered architectural improvements. Open-ended self-reconstruction, autonomous source defect correction and repeatable whole-intelligence succession remain unqualified.",
+      "device": "No Android APK/signing/install or SM-S948B execution occurred. Production Java used Android36 jars; Linux Rust/JNI with explicit Android service doubles is distinct from Android17/ARM64/QAIRT/V81/Vulkan qualification.",
+      "sustained": "Automatic physical renewal and durable restart are host-qualified for declared computations; no 50-hour or multi-hour phone thermal/energy/voice/capture/VPN coexistence qualification.",
+      "ui": "Premium complete chat/artifact/memory/agent/embodiment interface and actual phone usability remain incomplete.",
+      "ecosystem": "Broad typed tool intelligence, independent external postcondition verification, compensation and full ecosystem workflows remain unqualified.",
+      "reverse-engineering": "No new general binary/protocol compatibility or reverse-engineering competence was implemented.",
+      "qualification": "Mechanism regressions, original-source conformance, repeated deterministic cases and narrowly independent observations do not qualify entire CI/Q/C obligations. Original/fresh denominators, ambiguity and all observed failures are retained.",
+      "deletion-review": "Reproduced host defects are corrected and covered by the final scoped JNI and retained host regressions. Device, storage-failure and general cross-device acceptance remain open.",
+      "atomic-induction": "Complete syntactic fitting is now durable internally. Individual surface realizations, some preparation/admission operations and unsupported primitive profiles remain atomic or limited; arbitrary interruptible acquisition is not established.",
+      "branch-integration": "Verified combined Dot79/Pro01 foundation preserved. Original non-AI and physical acceptance obligations remain open; retained host tests and final source publication do not qualify every product branch/device workflow.",
+      "release": "Q62 remains binding: no incomplete owner-facing app release/replacement; complete qualified rollout remains unexecuted.",
+      "initiative": "General autonomous opportunity selection, open-ended research and useful unsolicited creation are not established.",
+      "rendering": "Actual character visual quality, geometry, animation and measured rendering performance were not qualified.",
+      "historical-deletion-recovery": "Already-acknowledged pre-fix deletions with erased provenance and no surviving intent cannot be reconstructed by the new callbacks; no installed-data cleanup or blanket migration was performed.",
+      "scientific-models": "Native source compositions can enter the scientific measurement engine, but demonstrated observations are supplied computational cases; physical experiments, broad causal model invention and research autonomy remain open.",
+      "scoped-reactivation": "Scoped terms rejected as statically unclosed for missing functions are not all archived for later reactivation after source extension. Behavioral induction has dependency-aware invalidation; scoped search explicitly does not revisit prior rejected trials.",
+      "source-authority": "Exact identities/provenance remain distinct from authorization. Native lowering consumes host-supplied syntax; authorized discovery and byte-to-parser correspondence remain host responsibilities."
+    },
+    "attribution": "All campaign runtime/compiler/search/parser/host corrections and experimental harnesses were externally implemented. Actual native construction, source conformance, computational observations and fixture boundaries are separately recorded in the coverage/evidence. No overall intelligence, frontier or product completion claim."
+  },
+  "latestEvidenceSection": "pro02"
 }

@@ -232,6 +232,42 @@
       ],
       "generalLanguageQualified": false,
       "worldFactsAsserted": false
+    },
+    {
+      "name": "original-get-constructor-grounded",
+      "file": "original-get-constructor-grounded.json.gz",
+      "compression": "gzip; mtime=0; filename empty",
+      "compressedSha256": "af424c53c23c9a23d067f5573395958d58667c9b257a2085b42c824484392b2b",
+      "serializedJsonSha256": "0289b0f1ba16556236e99c0a614bc07c6d8c9834d2f1949bb0d5dd533c8faa4b",
+      "serializedBytes": 79064,
+      "compressedBytes": 8654,
+      "modelRevision": "ac6905446193102f18dcdb27b810a71524736e6de7f86a55037d63689bcdc977",
+      "grammarRevision": "14d74c2b87fc29e71312e12b2480f77d1faa3a513e89a5ff7cfa57fe0f077e24",
+      "rules": 10,
+      "lexemes": 28,
+      "producingKernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+      "originalSource": {
+        "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+        "path": "asterion/owned/resolver_native.py",
+        "sha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+        "entry": "get"
+      },
+      "sourceAttribution": "WP09 original function authors; developer bootstrap/context/input fixtures; native source semantic lowering, lexical investigation, behavioral testing and operational retention",
+      "nativeProgramDigest": "e07aaf0b7f911403bf02e946c5f5a9b4c50bdd5b3e4e165a27e6f9a0567323a9",
+      "qualificationReports": [
+        "reports/control-native-intelligence/pro02-language-original-function-grounding-host.json"
+      ],
+      "qualificationScope": "fresh-input and independent-runtime conformance to the declared original constructor function",
+      "sharedOriginalSourceForCandidateAndOracle": true,
+      "independentAlgorithmDiscovery": false,
+      "generalLanguageQualified": false,
+      "worldFactsAsserted": false,
+      "publishedNativeSource": {
+        "commit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+        "tree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+        "nativeSourceSnapshotSha256": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+        "relationship": "published native source matches the frozen-source gate; embedded build ancestry remains separately recorded and unchanged"
+      }
     }
   ]
 }

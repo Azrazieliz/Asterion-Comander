@@ -1,0 +1,42 @@
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java b/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
+index 965b1b54b8e2b9dd76f8f7c239cff8e80f912759..d42585f77a6eb4df43504d0d2ffb0b97f6b857d8 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
+@@ -77,16 +77,12 @@ public final class ControlCognitionRuntime {
+             public byte[] open(byte[] bytes)throws Exception{return decrypt(taskKey,bytes);}
+         });
+         nativeState=NativeControlKernel.availability();
+-<<<<<<< 8739ff88c7763cf4545ef5fde1c3c4428c99944d
+-        try{tasks.setObserver(()->{changed();scheduleDeletionRecovery();});tasks.setMemoryEstimator(this::resourceReservation);
+-            tasks.setAutomaticResourceRenewal(true);tasks.start();}
+-=======
+         try{
+             tasks.setObserver(()->{changed();scheduleDeletionRecovery();});
+             tasks.setStorageWake(this::scheduleStorageRecovery);
+-            tasks.setMemoryEstimator(this::resourceReservation);tasks.start();
++            tasks.setMemoryEstimator(this::resourceReservation);
++            tasks.setAutomaticResourceRenewal(true);tasks.start();
+         }
+->>>>>>> d8039fffe7f95e1e5bf29c376e0db77bf05af21e
+         catch(Exception failure){tasks.close();throw failure;}
+         try{observeImplementation();}catch(Exception unavailable){persistenceIssue="Implementation observation could not be retained";}
+         updateDeviceHealth();
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java b/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
+index 4e6758a3fa09e957f2239a3f33409ef80965cf22..b13abf5fa1a522f0206e0b5643faa85b94c183be 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
+@@ -684,13 +684,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         }
+         return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("running",active.size())
+             .put("queued",queued).put("blocked",blocked).put("completed",completed).put("workerLimit",workerLimit)
+-<<<<<<< 8739ff88c7763cf4545ef5fde1c3c4428c99944d
+             .put("closed",closed).put("executionAvailable",executionAvailable).put("automaticResourceRenewal",automaticResourceRenewal)
+-            .put("health",copy(health)).put("persistenceProblem",persistenceProblem);
+-=======
+-            .put("closed",closed).put("executionAvailable",executionAvailable).put("health",copy(health))
+-            .put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
+->>>>>>> d8039fffe7f95e1e5bf29c376e0db77bf05af21e
++            .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
+     }
+     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+     public void retryPersistence()throws Exception{

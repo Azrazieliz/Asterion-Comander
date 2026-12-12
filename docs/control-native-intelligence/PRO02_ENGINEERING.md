@@ -52,7 +52,7 @@ The independent repository qualifier uses original `resolver_native.py`, `produc
 | Qualification errors | 0 |
 | Frozen engineering regression gate | 18/18 passed |
 | Broader targeted native gate | 78 passed |
-| Ordinary native suite | 334/334 passed |
+| Historical checkpoint-3 ordinary native suite | 334/334 passed |
 
 `pro02-repository-roundtrip-lifetime.json` and `pro02-perceptual-source-guard-lifetime.json` record the multi-module and guard replays on the same executable SHA-256. These repeated deterministic cases are conformance/regression evidence, not a fresh generalization estimate.
 
@@ -70,7 +70,7 @@ The initial attempt reached a 512 MiB logical memory boundary at 1,364 expanded 
 
 `pro02-scoped-source-reuse.json` contains the exact grammar, initial search request, production derivation, candidate, independent cases and receipts. Its companion `.search-checkpoint.json.gz` retains the final native frontier, and the original and renewed qualifier source snapshots match their recorded SHA-256 values. The large frontier exposed a substantive scheduler deficiency despite the successful reconstruction. The correction and replays below retain this result and the earlier memory boundary.
 
-`pack_engineering_evidence.py` archives raw calls, events and checkpoints with deterministic gzip (empty filename, modification time zero). `pro02-evidence-archives.json` records SHA-256 and byte sizes for both the original and archived forms. All 27 archives were decompressed and verified against their recorded original bytes: 102,705,383 original bytes are represented by 2,974,450 archive bytes. The scoped qualifier transparently restores compressed checkpoints; it requires an explicit `--allow-kernel-migration` option when the binary changes and records both binary hashes while leaving checkpoint validation and frontier migration to native code.
+`pack_engineering_evidence.py` archives raw calls, events and checkpoints with deterministic gzip (empty filename, modification time zero). `pro02-evidence-archives.json` records SHA-256 and byte sizes for both the original and archived forms. All 28 archives were decompressed and verified against their recorded original bytes: 109,619,947 original bytes are represented by 3,289,330 archive bytes. The expanded source report is now a readable summary/index: its exact original 6,914,564 bytes remain in `pro02-source-roundtrip-expanded.full.json.gz`, while the same-name JSON index preserves headline metadata, per-function counts, case identities, inputs and output digests. Its representation field and archive descriptor distinguish the index from the complete original report; no observed outcome was removed from retained evidence. The scoped qualifier transparently restores compressed checkpoints; it requires an explicit `--allow-kernel-migration` option when the binary changes and records both binary hashes while leaving checkpoint validation and frontier migration to native code.
 
 ## Scheduler correction and connected original-source acquisition
 
@@ -94,7 +94,9 @@ These are deterministic operation and frontier counts. Other native gates overla
 
 `pro02-connected-original-source.json` exercises the connected acquisition operations with the actual native output of the original cross-file `flat` constructor. The external source selector initially supplies only that program's actual input subtree, producing an operational source gap. After a native process restart, the full original constructed program is supplied as additional source. The controller detects its binding requirements and selects the existing scoped construction engine automatically. It preserves the earlier behavioral construction cursor exactly, acquires no complete-procedure production during construction, reconstructs the procedure, rejects leaked fitting evidence, passes all 12 independent cases, extracts reusable source only after assessment, and invalidates dependent competence when its original source root is retracted. No external complete candidate is supplied to construction, and the original procedure's presence in the acquired source remains explicit.
 
-The new kernel passed the coordinated 138-test target gate, including 18 engineering round-trip tests and six scoped-acquisition regressions, before these actual-source replays. The larger campaign manifest records the remaining native and application gates separately.
+The historical `a3740a…` kernel passed the coordinated 138-test target gate, including 18 engineering round-trip tests and six scoped-acquisition regressions, before these actual-source replays. The larger campaign manifest records the remaining native and application gates separately.
+
+The later corrective final-source suite passed 344 ordinary tests across 27 targets, with three existing ignored tests separately exercised and passed through the actual signed Character JNI path. `pro02-corrective-native-suite-host.json` pins that separate gate to source snapshot `64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a`, kernel `222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc` and library `7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd`. The 230 original-source executions, 285 historical-constructor executions and scoped-source experiments retain their earlier recorded binary identities; this final test gate does not relabel them as reruns on the later binary.
 
 ## Narrow correction to the integrated WP09 source
 

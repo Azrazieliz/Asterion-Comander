@@ -136,6 +136,35 @@ storage-backed paging and broader extension continuation remain outstanding.
 
 ## Executed host gates
 
+The latest corrective source passed **344 ordinary native tests across 27
+targets**, followed by **three signed Character JNI tests** against the rebuilt
+library `7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd`.
+This includes the added staged-observation strategy transition and the acquired
+language mixed-yield generation regression. The source remained unchanged across
+the complete serial gate; its fingerprint is
+`64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a`.
+
+`reports/control-native-intelligence/pro02-corrective-native-suite-host.json`
+records complete coverage and hashes of the component reports, current kernel
+and library, build log, source manifest and fingerprint verifier. The ordered
+758-file manifest is
+`reports/control-native-intelligence/pro02-corrective-source-manifest.json`.
+It records each relative path, byte size and SHA-256. The aggregate hashes each
+UTF-8 relative path, a NUL byte, the complete raw file bytes, and another NUL byte.
+Rust paths use POSIX path-component ordering; four manifest/build inputs follow
+in the historical fixed order. The exact procedure is repository-backed in
+`native/control-intelligence/verify_source_snapshot.py`; its `--revision` and
+`--expected` options independently map a published Git commit to the tested
+source without rebuilding it. This verifier also reproduced the original
+334-test source fingerprint directly from the published `74467d1e` tree.
+
+The shared explicit-frame evaluator is unchanged by these final Control-only
+corrections. Performance reports retain their original measured binaries and
+source boundary. These tests are Linux host and actual JNI results; no Android
+device execution is implied.
+
+### Preserved earlier gates
+
 The completed ordinary native suite at source checkpoint
 `74467d1e50a66f9941c4afff0e4ed3a0f7926ce9` passed **334 tests across 26 unit and
 integration targets**. Source snapshots remained identical for the entire

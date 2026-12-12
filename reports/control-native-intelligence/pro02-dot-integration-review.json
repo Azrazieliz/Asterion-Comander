@@ -1,0 +1,216 @@
+{
+  "schema": "asterion.control.pro02-dot-integration-resolution/1",
+  "scope": "Reviewable resolution of two additive conflicts in an isolated detached checkout. No integration commit, branch update, publication, merged native build, Android build or device acceptance.",
+  "baselineCommit": "074041ed67a37b863f933ee4f23de3627674423e",
+  "proSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+  "proSourceTree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+  "dotPinnedCommit": "d8039fffe7f95e1e5bf29c376e0db77bf05af21e",
+  "dotPinnedTree": "296bb1d836b4fa7c9150edcb7c453c44585c0370",
+  "mergePreviewTree": "64e7f231c610e8a2f6c16b129806b8777763a739",
+  "resolvedTree": "fe2142727ffb7bd5eb396bcc3a40eee6330d67ca",
+  "treeIsPublishedMergeCommit": false,
+  "isolatedCheckout": "/workspace/scratch/9402a733cc24/pro02-dot-integration",
+  "isolatedHeadDetached": true,
+  "branchRefsUpdatedByThisAid": false,
+  "mainProductionFilesChanged": false,
+  "gitVersion": "git version 2.56.1",
+  "resolutionPatch": "reports/control-native-intelligence/pro02-dot-integration-resolution.patch",
+  "resolutionPatchSha256": "dfd3ced79bba1a25b9c550546b856882e89df5ca66e0f5dec4da1755128533d0",
+  "resolutionPatchBytes": 3176,
+  "patchPreimage": "The exact conflict-marker contents of mergePreviewTree; other marker labels or later parent commits require a fresh review.",
+  "patchAppliesAndReproducesExactResolvedBytes": true,
+  "onlyTwoConflictFilesDifferFromPreview": true,
+  "files": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "baseline": {
+        "sha256": "f2c4102b3ccdb1af3ee5b522418d1635e9ae0616c34b44dda3bd75bc7188ceb2",
+        "gitBlob": "e377c755778930ee13f8935c0a325e3f0db1bdac",
+        "bytes": 71286
+      },
+      "pro": {
+        "sha256": "7d6989c2289a66e7cfdfc749da4934d06f8774a2e25670b2af4d9ab8d2908be2",
+        "gitBlob": "57beae10f90ef4c1fe3547b7d8d4ca691b004e5d",
+        "bytes": 71962
+      },
+      "dot": {
+        "sha256": "e19c36a9146c587c2528aff0d0e93e907f5dcf5a89e88664c0fd98a9fe404919",
+        "gitBlob": "f85ef1c80df999645c1549884cdb91ad43aaa790",
+        "bytes": 73386
+      },
+      "preview": {
+        "sha256": "553effecb5a5616e2f0c0953450cb2964fa29442c6e1f55a88dd25873aa41895",
+        "gitBlob": "965b1b54b8e2b9dd76f8f7c239cff8e80f912759",
+        "bytes": 74311
+      },
+      "resolved": {
+        "sha256": "fd3ed863def74b86b74bc97004f05ae08d7e9e694104045830ba370bc499d368",
+        "gitBlob": "d42585f77a6eb4df43504d0d2ffb0b97f6b857d8",
+        "bytes": 74062
+      },
+      "mainCheckoutBeforeSha256": "7d6989c2289a66e7cfdfc749da4934d06f8774a2e25670b2af4d9ab8d2908be2",
+      "mainCheckoutAfterSha256": "7d6989c2289a66e7cfdfc749da4934d06f8774a2e25670b2af4d9ab8d2908be2"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "baseline": {
+        "sha256": "313b6eeeefb0aacb13d3cbfd15dcde84ae47d8222b1ac31c9a3c9c0c572ec086",
+        "gitBlob": "de77457af17cf013e078d9b466157f38ea07728d",
+        "bytes": 83092
+      },
+      "pro": {
+        "sha256": "b227dfc02b8261794cbca07159266d68ee977650f843f775ae067a6b42cca9b0",
+        "gitBlob": "bd4efc46fc72da78e4aefdfae9b04259119dfd0d",
+        "bytes": 95596
+      },
+      "dot": {
+        "sha256": "49bc851efb85da1f36f71738620569db642040d0568f10a64868195510c82e3b",
+        "gitBlob": "51a92db3b98710372b5fc6e810a008bbd332a085",
+        "bytes": 92177
+      },
+      "preview": {
+        "sha256": "97826328b778f11c202de9ac2e519fdadfdcf61491127bdcd9a1270e7a8795d6",
+        "gitBlob": "4e6758a3fa09e957f2239a3f33409ef80965cf22",
+        "bytes": 104939
+      },
+      "resolved": {
+        "sha256": "d80fbec47d861a7126f86c17c33ca0a2c3560f9d554258eded8a5f2587803dd9",
+        "gitBlob": "b13abf5fa1a522f0206e0b5643faa85b94c183be",
+        "bytes": 104668
+      },
+      "mainCheckoutBeforeSha256": "b227dfc02b8261794cbca07159266d68ee977650f843f775ae067a6b42cca9b0",
+      "mainCheckoutAfterSha256": "b227dfc02b8261794cbca07159266d68ee977650f843f775ae067a6b42cca9b0"
+    }
+  ],
+  "resolutions": [
+    {
+      "file": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "reason": "Register the Dot transient-storage wake callback and the Pro resource estimator, then enable automatic native-resource renewal before starting the scheduler. Both mechanisms retain their existing admission, cancellation, retained-state and deletion checks.",
+      "retainedDot": [
+        "setStorageWake(this::scheduleStorageRecovery)",
+        "bounded transient-write recovery",
+        "seal identity verification",
+        "pending-deletion reconciliation before readmission"
+      ],
+      "retainedPro": [
+        "setAutomaticResourceRenewal(true)",
+        "native resource-hint admission",
+        "work.acquire.advance dispatch and evidence closure"
+      ]
+    },
+    {
+      "file": "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "reason": "Expose both independent scheduler facts in the snapshot: automaticResourceRenewal and persistenceRetryable. No state transition, permission, retry or completion policy is changed in this resolution.",
+      "retainedDot": [
+        "persistenceRetryable",
+        "retired dependency graph recovery",
+        "strict terminal completion flags",
+        "workspace resource fairness"
+      ],
+      "retainedPro": [
+        "automaticResourceRenewal",
+        "stage-specific acquisition advancement",
+        "authenticated private continuations",
+        "resource, source and deletion authority"
+      ]
+    }
+  ],
+  "validation": {
+    "java": {
+      "report": "reports/control-native-intelligence/pro02-dot-integration-java.json",
+      "exitCode": 0,
+      "productionSourceCount": 165,
+      "languageRelease": 17,
+      "compiler": "javac 25.0.2",
+      "annotationWarnings": 9
+    },
+    "host": {
+      "report": "reports/control-native-intelligence/pro02-dot-integration-host.json",
+      "exitCode": 0,
+      "pytestTestsPassed": 2,
+      "pytestTestsSkipped": 0,
+      "durableWorkerAssertions": 175,
+      "schedulerContinuationAssertions": 513,
+      "runtimeIntegrationAssertions": 169,
+      "storageAndRestartChildScenarios": 13,
+      "nativeResponses": "explicit host doubles",
+      "androidServices": "explicit host doubles"
+    },
+    "jni": {
+      "report": "reports/control-native-intelligence/pro02-dot-integration-jni.json",
+      "allPassed": true,
+      "checksByHarness": {
+        "ControlCognitiveResourceRenewalTest": 27,
+        "ControlCognitiveAdaptiveResourcesTest": 17,
+        "ControlIntellectualAcquisitionJniTest": 13
+      },
+      "actualExistingProLibrarySha256": "7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd",
+      "actualLibraryProductSourceCommit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+      "rebuiltForMergedTree": false,
+      "androidServices": "explicit host doubles"
+    }
+  },
+  "unqualifiedBoundaries": [
+    "The pinned Dot also changes native/control-intelligence/src/character.rs and src/character/tests.rs without conflicts. The reused Pro library does not contain those merged native changes.",
+    "The JNI results qualify selected resolved Java contracts against the verified Pro library only. They are not execution of a newly built merged native tree.",
+    "No Character acceptance, complete application regression, native regression, APK build, signing, installation or physical-device execution was performed for this aid.",
+    "No branch merge was committed or published, and the current Dot ref may advance beyond the pinned input. A later real integration needs its own source fingerprint, rebuilt library and gates."
+  ],
+  "artifacts": [
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveAdaptiveResourcesTest.json",
+      "sha256": "20986df4ffb0f7d7ad629db4426ce8807c25738a3afadf73bafb198af2d4cc4f",
+      "bytes": 2210
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveAdaptiveResourcesTest.log",
+      "sha256": "89e0389b12f3d2ca5fd2f06bf63d35ec25504883ef5dae88963c11e9c21fdcf4",
+      "bytes": 147
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveResourceRenewalTest.json",
+      "sha256": "b5571f75b44b63bf1eb2fea6f0f3855eec83e68a06dea3193a9668cb7c668503",
+      "bytes": 2238
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlCognitiveResourceRenewalTest.log",
+      "sha256": "0edda3d13aca1b49b0e66da220d385d4c1352930aedef085b610a0208e9b8448",
+      "bytes": 177
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlIntellectualAcquisitionJniTest.json",
+      "sha256": "118f19707269965b97d0438869cad52a32ffe02ab3f4bf0dcd9fb19abc8b0c2a",
+      "bytes": 2411
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-ControlIntellectualAcquisitionJniTest.log",
+      "sha256": "8e8b045631cba34c4fe16eb4b4e10e51e370e24540027c5e40167958d2bb9295",
+      "bytes": 338
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-host.json",
+      "sha256": "579bac634a3bb149e3e0cfd4870ba88bb4937c87dab0a16c09dc2f5414d95515",
+      "bytes": 747
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-host.log",
+      "sha256": "79b8bea6dbb558788bdf7d417928233e3a01e004fb2d47d2557542114b3e950a",
+      "bytes": 1879
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-java.json",
+      "sha256": "4c2fc543cf68c9d25234fd127f6252543316a1d9de06bbc9a598697e536363b5",
+      "bytes": 32518
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-jni.json",
+      "sha256": "c3c24f1bbf9d8303c21282dc3eeae269dc0c7708aa7a3920e248fef4b6bfb35d",
+      "bytes": 4215
+    },
+    {
+      "path": "reports/control-native-intelligence/pro02-dot-integration-resolution.patch",
+      "sha256": "dfd3ced79bba1a25b9c550546b856882e89df5ca66e0f5dec4da1755128533d0",
+      "bytes": 3176
+    }
+  ]
+}

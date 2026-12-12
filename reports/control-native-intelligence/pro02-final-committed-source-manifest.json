@@ -1,0 +1,4575 @@
+{
+  "schema": "asterion.control.native-source-snapshot/1",
+  "sourceSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+  "mode": "git-commit",
+  "algorithm": "SHA-256 of concatenated UTF-8 relative path + NUL + complete raw file bytes + NUL, in entries order",
+  "ordering": "All .rs paths recursively under rustRoots, sorted lexicographically by POSIX path components (Python pathlib.Path ordering); then trailingInputs in their listed order",
+  "rustRoots": [
+    "native/control-intelligence/src/",
+    "shared/asterion-files/native/src/",
+    "native/control-intelligence/tests/"
+  ],
+  "trailingInputs": [
+    "native/control-intelligence/Cargo.toml",
+    "native/control-intelligence/Cargo.lock",
+    "native/control-intelligence/build.rs",
+    "shared/asterion-files/native/Cargo.toml"
+  ],
+  "fileCount": 758,
+  "totalFileBytes": 22898535,
+  "entries": [
+    {
+      "index": 0,
+      "path": "native/control-intelligence/src/bin/control-kernel.rs",
+      "bytes": 708,
+      "sha256": "a45fdd6031508c6a827813f7c9ec6d7d8074223f367aaf8779f534b3817e9b3b"
+    },
+    {
+      "index": 1,
+      "path": "native/control-intelligence/src/character/tests.rs",
+      "bytes": 27724,
+      "sha256": "ace7ea34a9fe4610af55dac3e61ae06b84b8f1115393199959ca1ac2cb2788d4"
+    },
+    {
+      "index": 2,
+      "path": "native/control-intelligence/src/character.rs",
+      "bytes": 25240,
+      "sha256": "f4f858ba64f61585319e4612cf56e32efee22359488f09c98c1474971acd6637"
+    },
+    {
+      "index": 3,
+      "path": "native/control-intelligence/src/cognition/acquisition.rs",
+      "bytes": 20683,
+      "sha256": "680437c88361b2f29faba0d4e394d4bd0c3b9c63db6f214e59bae7d9f8b23bc3"
+    },
+    {
+      "index": 4,
+      "path": "native/control-intelligence/src/cognition/continuation.rs",
+      "bytes": 5027,
+      "sha256": "fd998d383b504fd7a49c06cab34886703c5a66df3cf3d7a0275949c5c40c13ec"
+    },
+    {
+      "index": 5,
+      "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+      "bytes": 13828,
+      "sha256": "16413a90594f5537d9f29c24ea6d59a6a3a953107df1dd32a1b5fd068f73e2a7"
+    },
+    {
+      "index": 6,
+      "path": "native/control-intelligence/src/cognition/engineering/evaluation.rs",
+      "bytes": 12872,
+      "sha256": "cab8f90cac0b3ab4cd6fa21e35cb04e0024f1a7c046257d52ac51f9001690a4e"
+    },
+    {
+      "index": 7,
+      "path": "native/control-intelligence/src/cognition/engineering/grammar.rs",
+      "bytes": 14464,
+      "sha256": "a9293aa44d4cf48cd54a038938e70c5ed733bdc84f3cc3087e00a1fae2f6d622"
+    },
+    {
+      "index": 8,
+      "path": "native/control-intelligence/src/cognition/engineering/hygiene.rs",
+      "bytes": 7132,
+      "sha256": "1374cd99ad65e68299231da73743f598576e56eaf65a9d93d0fb95f0d5e94ffe"
+    },
+    {
+      "index": 9,
+      "path": "native/control-intelligence/src/cognition/engineering/python_backend.rs",
+      "bytes": 21883,
+      "sha256": "580a59d7c9866fa8a88d9291227cc17d483eef9d40a853d4e87a146acc60ccdf"
+    },
+    {
+      "index": 10,
+      "path": "native/control-intelligence/src/cognition/engineering/python_frontend.rs",
+      "bytes": 71606,
+      "sha256": "37a8e4f2cf66a7f7158a23feb5d2a243fa93bcbf41837a4dbaab167c44ada431"
+    },
+    {
+      "index": 11,
+      "path": "native/control-intelligence/src/cognition/engineering/python_scan.rs",
+      "bytes": 10264,
+      "sha256": "441005a00598436baf280aa4248c9b8e2e14f853db41e983685b4ff1b9b7f46e"
+    },
+    {
+      "index": 12,
+      "path": "native/control-intelligence/src/cognition/engineering/python_source.rs",
+      "bytes": 10521,
+      "sha256": "a65e82d2e337af71660a0d15abe33ffc186da57297d8a39d96b41983b568640b"
+    },
+    {
+      "index": 13,
+      "path": "native/control-intelligence/src/cognition/engineering/repository.rs",
+      "bytes": 24473,
+      "sha256": "3b3cc7b25621c5138c0c474b67b5c8cbccfad34a3564f10fb025599e285e8c2c"
+    },
+    {
+      "index": 14,
+      "path": "native/control-intelligence/src/cognition/engineering/search.rs",
+      "bytes": 36173,
+      "sha256": "04add41df921b8f79b32a83f73fed0ee83655ebd4fd2ecd1b7c11a16f693532a"
+    },
+    {
+      "index": 15,
+      "path": "native/control-intelligence/src/cognition/engineering/tests.rs",
+      "bytes": 18983,
+      "sha256": "3208a9aaa1c808be5a0bd3ecd599dd107dacee2edfe358f2e1ea6495987228c0"
+    },
+    {
+      "index": 16,
+      "path": "native/control-intelligence/src/cognition/engineering.rs",
+      "bytes": 8795,
+      "sha256": "d8b93b11d2d48941acd0f3e2c56501f734d4952fe5566cf0c5beb322408958e4"
+    },
+    {
+      "index": 17,
+      "path": "native/control-intelligence/src/cognition/induction.rs",
+      "bytes": 28370,
+      "sha256": "6c8306b09ddccce4b2e89e8409e987073d5453de42285ebf42e615e01da22b57"
+    },
+    {
+      "index": 18,
+      "path": "native/control-intelligence/src/cognition/language/abstraction.rs",
+      "bytes": 2666,
+      "sha256": "ebc386d534cfbbf312064e9684f1752109ed6e122b6a200ee2136b644a1bc435"
+    },
+    {
+      "index": 19,
+      "path": "native/control-intelligence/src/cognition/language/acquisition.rs",
+      "bytes": 18695,
+      "sha256": "7cb3afce0c7bb6f2339715dd9011404fabb445d2f59e1fe19f46a2d975def302"
+    },
+    {
+      "index": 20,
+      "path": "native/control-intelligence/src/cognition/language/bootstrap.rs",
+      "bytes": 8862,
+      "sha256": "4063d30bae0d7cb7c7cb9e4c8f987bc019eb159d04f21d406ce3200074bd01cd"
+    },
+    {
+      "index": 21,
+      "path": "native/control-intelligence/src/cognition/language/corpus.rs",
+      "bytes": 11587,
+      "sha256": "4690a4198a97a6fa782f62e7a5488ca3dff5e8d42167fb5d05e1c70755c152fa"
+    },
+    {
+      "index": 22,
+      "path": "native/control-intelligence/src/cognition/language/diagnostics.rs",
+      "bytes": 6994,
+      "sha256": "e3395be2d302ee127225433531d2a727dc198959df0ff805fa9cf38fead05c54"
+    },
+    {
+      "index": 23,
+      "path": "native/control-intelligence/src/cognition/language/factorization.rs",
+      "bytes": 3733,
+      "sha256": "7acb57a4724c7129c0df459c5dbf97003515d5d1e5f6bc59ebfa788aedeb6bbd"
+    },
+    {
+      "index": 24,
+      "path": "native/control-intelligence/src/cognition/language/forms.rs",
+      "bytes": 3405,
+      "sha256": "ad06dc6776e00188874de8dc0f1aeef0baf77c3e74602f8898d557159c4d501e"
+    },
+    {
+      "index": 25,
+      "path": "native/control-intelligence/src/cognition/language/generation.rs",
+      "bytes": 30849,
+      "sha256": "e91b87a96be0d5684fbac962915e876ab252e1b15eeffb214da3b2302ae7a620"
+    },
+    {
+      "index": 26,
+      "path": "native/control-intelligence/src/cognition/language/grounding.rs",
+      "bytes": 14319,
+      "sha256": "f266ce4d99ec8c6f546c1b4cde08f714ccd91b40343724cd9b27cc73742716e5"
+    },
+    {
+      "index": 27,
+      "path": "native/control-intelligence/src/cognition/language/investigation.rs",
+      "bytes": 8076,
+      "sha256": "33da389d985f598c45f85184da831f797cedd928ce908e3a3be1755350ac43b3"
+    },
+    {
+      "index": 28,
+      "path": "native/control-intelligence/src/cognition/language/learning.rs",
+      "bytes": 17892,
+      "sha256": "c739714d30ef02b96375bf4d608584c2fbe71cc4426dfb3d540bf69e85a97839"
+    },
+    {
+      "index": 29,
+      "path": "native/control-intelligence/src/cognition/language/ordering.rs",
+      "bytes": 2603,
+      "sha256": "84e9b355bc7be53db0fe33433445e8f689fe5b144a7ae0fa37ee6609362ce965"
+    },
+    {
+      "index": 30,
+      "path": "native/control-intelligence/src/cognition/language/parser.rs",
+      "bytes": 39059,
+      "sha256": "5318a20e4b39056d451c856576a3db466ba9db0aaad8dac59a135df6ea1a760a"
+    },
+    {
+      "index": 31,
+      "path": "native/control-intelligence/src/cognition/language/translation.rs",
+      "bytes": 7895,
+      "sha256": "78f51864487c20719c93c7bb1dba5f4de156059edb922cd29abc1faa0b404932"
+    },
+    {
+      "index": 32,
+      "path": "native/control-intelligence/src/cognition/language.rs",
+      "bytes": 22777,
+      "sha256": "6513c91e7570ab65dad7f054610b29ce6411c6dae6a72d2676d231f578ee564b"
+    },
+    {
+      "index": 33,
+      "path": "native/control-intelligence/src/cognition/mod.rs",
+      "bytes": 2104,
+      "sha256": "d36127b0413e4a5d126739f863eb7b1b2baf8a9c5abf6bca0a3a5ff09a216632"
+    },
+    {
+      "index": 34,
+      "path": "native/control-intelligence/src/cognition/planning/acquisition.rs",
+      "bytes": 5276,
+      "sha256": "b3c24132b6b46f3056a1e778559e6cb23b399bda1df009a63a7fd9a9fb68b91a"
+    },
+    {
+      "index": 35,
+      "path": "native/control-intelligence/src/cognition/planning/parallel.rs",
+      "bytes": 10377,
+      "sha256": "e26bae64ac0499ca7237fce37d75280cfc182ed496f9fd28bcf4e9d8f3d8017e"
+    },
+    {
+      "index": 36,
+      "path": "native/control-intelligence/src/cognition/planning/regression.rs",
+      "bytes": 12313,
+      "sha256": "af02e5f3353fdbf605d8cc0cc56b982f332b7f3f3049cbc2f3ddb75d228f684c"
+    },
+    {
+      "index": 37,
+      "path": "native/control-intelligence/src/cognition/planning.rs",
+      "bytes": 20915,
+      "sha256": "e784f0520ccca057a34feb7f545ccf12745b464496bedb63904316bdaff688db"
+    },
+    {
+      "index": 38,
+      "path": "native/control-intelligence/src/cognition/science.rs",
+      "bytes": 25378,
+      "sha256": "a2ee324f1bab2d6883c795cf5606302aae920cb23c78ee450b5aa5af7b5892c1"
+    },
+    {
+      "index": 39,
+      "path": "native/control-intelligence/src/cognition/semantic/causal.rs",
+      "bytes": 12680,
+      "sha256": "440ec3ca1c58df7a49eec73ae2b6af66016be0746c573ae659e5ea3b14e5263e"
+    },
+    {
+      "index": 40,
+      "path": "native/control-intelligence/src/cognition/semantic/learning.rs",
+      "bytes": 15974,
+      "sha256": "2b50b5b5d2d40ab7718b2e8c4bb209c7fa4a60ac2f25c70e2ee30fb2307e873a"
+    },
+    {
+      "index": 41,
+      "path": "native/control-intelligence/src/cognition/semantic/proof.rs",
+      "bytes": 4325,
+      "sha256": "c34917df162bfb03ba2fc02083c5c7a6954df5f9dabec541cc71684a4be18e71"
+    },
+    {
+      "index": 42,
+      "path": "native/control-intelligence/src/cognition/semantic/reason.rs",
+      "bytes": 27852,
+      "sha256": "596f6548c8a45acb8cce6d4f5b8e3c46e847351038c7469372b46092ec6834e4"
+    },
+    {
+      "index": 43,
+      "path": "native/control-intelligence/src/cognition/semantic/regression_tests.rs",
+      "bytes": 8177,
+      "sha256": "42cd93995267e52f092374dad4777e97a5215d51c3a458ed05872280301d0af6"
+    },
+    {
+      "index": 44,
+      "path": "native/control-intelligence/src/cognition/semantic/terms.rs",
+      "bytes": 8301,
+      "sha256": "6eb01af77f799221f1ab63a5236665443a0dd14ac85ba225e1c6f4943bed4f76"
+    },
+    {
+      "index": 45,
+      "path": "native/control-intelligence/src/cognition/semantic.rs",
+      "bytes": 1621,
+      "sha256": "52b656d7635267c69150b767671d65e072dcc3b580a380a7a3826495fd5cf1a4"
+    },
+    {
+      "index": 46,
+      "path": "native/control-intelligence/src/cognition/workspace/query.rs",
+      "bytes": 7311,
+      "sha256": "20c8e1f008fc3256ffddbecaf04617691978595ef1bf1f2c0d73ff27802e663a"
+    },
+    {
+      "index": 47,
+      "path": "native/control-intelligence/src/cognition/workspace.rs",
+      "bytes": 30719,
+      "sha256": "56995e417ee13066a38360badd27282933a2afc83b30c2d8d61330f03ffad36e"
+    },
+    {
+      "index": 48,
+      "path": "native/control-intelligence/src/evolution/challenge.rs",
+      "bytes": 21011,
+      "sha256": "17740cfdcfb568ac71801a843ee8f6e745ac5dc72c308e02f4187abbb0b789b3"
+    },
+    {
+      "index": 49,
+      "path": "native/control-intelligence/src/evolution/lowering/acquisition.rs",
+      "bytes": 8331,
+      "sha256": "b1a897021c61731700f2c13758bf7158c73286f4875d231f492bab3f5d1fae21"
+    },
+    {
+      "index": 50,
+      "path": "native/control-intelligence/src/evolution/lowering/affine.rs",
+      "bytes": 1692,
+      "sha256": "ddae0de8380e3709384d686ffdabeda21fcc1f5321e4065baa57c9876010a99d"
+    },
+    {
+      "index": 51,
+      "path": "native/control-intelligence/src/evolution/lowering/comparison/grid.rs",
+      "bytes": 4382,
+      "sha256": "cc171f76b437c6b826a4281b9ca7d52b719bff819b7c45a19513735c8979df3e"
+    },
+    {
+      "index": 52,
+      "path": "native/control-intelligence/src/evolution/lowering/comparison/quotient.rs",
+      "bytes": 8588,
+      "sha256": "efea092a59e9f42bf17b86f1dc118f85dee30492485984bb0d13cc81e2ae3b41"
+    },
+    {
+      "index": 53,
+      "path": "native/control-intelligence/src/evolution/lowering/comparison.rs",
+      "bytes": 13865,
+      "sha256": "dee6d7b9542b06f106795937497de5df2d460709faa3c451029c1b2b17f4d985"
+    },
+    {
+      "index": 54,
+      "path": "native/control-intelligence/src/evolution/lowering/coverage.rs",
+      "bytes": 5431,
+      "sha256": "aab25b9797db72c9ec8e27f4d91973851715b8fa5b66b3288420540f7d4ebcb2"
+    },
+    {
+      "index": 55,
+      "path": "native/control-intelligence/src/evolution/lowering.rs",
+      "bytes": 5833,
+      "sha256": "493d72ac807132f3e7bf7fdf2e0daa58c37329591551803ce04e72e5308030f9"
+    },
+    {
+      "index": 56,
+      "path": "native/control-intelligence/src/evolution/producer.rs",
+      "bytes": 9760,
+      "sha256": "5c19c3f3417a6536de7d4c9748baea0191c457a0fdd0c5201d64953be1a3fafa"
+    },
+    {
+      "index": 57,
+      "path": "native/control-intelligence/src/evolution/store.rs",
+      "bytes": 19215,
+      "sha256": "0685aa27473c1398b723a5f4be46ea566320a8bed30641ba09c2aa23d20240f0"
+    },
+    {
+      "index": 58,
+      "path": "native/control-intelligence/src/evolution/verifier.rs",
+      "bytes": 13762,
+      "sha256": "71132f32c5fc5a56a8c4b84be97a794bf1c5db04d710e97e9b8e616218ab7902"
+    },
+    {
+      "index": 59,
+      "path": "native/control-intelligence/src/evolution.rs",
+      "bytes": 35280,
+      "sha256": "69f9942f18a079894f5219900ac2ed991e2d489fd1a27221c6085de4dead817c"
+    },
+    {
+      "index": 60,
+      "path": "native/control-intelligence/src/foundation.rs",
+      "bytes": 14367,
+      "sha256": "396fd33ada575b77585a7e72e067e92f69c24d2bbe124198508a9bac6789f498"
+    },
+    {
+      "index": 61,
+      "path": "native/control-intelligence/src/lib.rs",
+      "bytes": 4537,
+      "sha256": "4bf95b6ee4f06423f9b648877a53738e33fcfe21b63f87757560fdcb6ecd4e63"
+    },
+    {
+      "index": 62,
+      "path": "native/control-intelligence/src/reasoning/algebra.rs",
+      "bytes": 10358,
+      "sha256": "966e12635cb2ef9706219cfed0ca2db41c76a088f6e43ecf3da80c3a39e7163d"
+    },
+    {
+      "index": 63,
+      "path": "native/control-intelligence/src/reasoning/experiments.rs",
+      "bytes": 8576,
+      "sha256": "0f6c45081f42e7695c69a689e372fe1cc16be6bea6b66bdebd472b6131026b0b"
+    },
+    {
+      "index": 64,
+      "path": "native/control-intelligence/src/reasoning/guarded.rs",
+      "bytes": 18689,
+      "sha256": "13f836a3c7d8e09f4881bc56305c4e6ac7ad7b91762a8165f86ef3a09e67c742"
+    },
+    {
+      "index": 65,
+      "path": "native/control-intelligence/src/reasoning/logic/certificate.rs",
+      "bytes": 14858,
+      "sha256": "85b22d0c72fa68cb93fd9ea06877d2238ad7b863c6eddf87a9d616e49858374b"
+    },
+    {
+      "index": 66,
+      "path": "native/control-intelligence/src/reasoning/logic/join.rs",
+      "bytes": 7641,
+      "sha256": "92a38c6262a546779193ce2951d33e243fb3ffc05c4b139fe9e81c8436532e44"
+    },
+    {
+      "index": 67,
+      "path": "native/control-intelligence/src/reasoning/logic/join_tests.rs",
+      "bytes": 4647,
+      "sha256": "b1ab68d0abfb3b992be462e9864684181889763ca38d258614ec0e04e31f5ebd"
+    },
+    {
+      "index": 68,
+      "path": "native/control-intelligence/src/reasoning/logic/work.rs",
+      "bytes": 3801,
+      "sha256": "862d68a5ee1381d3a01c8a38a4b403846a9a35ee9a6367d0d99c9bdad50f2f57"
+    },
+    {
+      "index": 69,
+      "path": "native/control-intelligence/src/reasoning/logic.rs",
+      "bytes": 14692,
+      "sha256": "6218cc3fe8de115d3db17ba9a3f42327d9b0392076c96bcdb9fd9d74f3c8c64c"
+    },
+    {
+      "index": 70,
+      "path": "native/control-intelligence/src/reasoning/refinement.rs",
+      "bytes": 9311,
+      "sha256": "624baf0891e7189bb7d1773c1eb8de356d389376da2d6d42a5219df274ce32a5"
+    },
+    {
+      "index": 71,
+      "path": "native/control-intelligence/src/reasoning/source/java/extrema.rs",
+      "bytes": 4445,
+      "sha256": "1d0fbef585543828e9027b0ed56be90849df69a0406c3688ae41a386ea399b7d"
+    },
+    {
+      "index": 72,
+      "path": "native/control-intelligence/src/reasoning/source/java/guards.rs",
+      "bytes": 11923,
+      "sha256": "b24c3c53e7aac05aba5e663a58298bd00d68a61a61a55d737e9a9074aba751f6"
+    },
+    {
+      "index": 73,
+      "path": "native/control-intelligence/src/reasoning/source/java/helpers.rs",
+      "bytes": 6756,
+      "sha256": "d8dbf5393d5997e66fe68a707616f6ba03a252a7682e05f585eaf1fcf9175c73"
+    },
+    {
+      "index": 74,
+      "path": "native/control-intelligence/src/reasoning/source/java/interpret.rs",
+      "bytes": 11903,
+      "sha256": "284b37c84e2a7f7faca75cc0a3c139f9da53bbc90a47d5eae1a1b129dfaed192"
+    },
+    {
+      "index": 75,
+      "path": "native/control-intelligence/src/reasoning/source/java/overflow.rs",
+      "bytes": 7194,
+      "sha256": "4523754c8366796fe9a8be89cb7f0d8d2138edd6542e2f8c31c1a47923af674c"
+    },
+    {
+      "index": 76,
+      "path": "native/control-intelligence/src/reasoning/source/java/widening.rs",
+      "bytes": 9248,
+      "sha256": "77ef85d09bb9df9e88d67dd616d45310e79c65c9120bd53fc4a1c9375509c4ae"
+    },
+    {
+      "index": 77,
+      "path": "native/control-intelligence/src/reasoning/source/java.rs",
+      "bytes": 28080,
+      "sha256": "1472c3925b9aa55f70031b7a0f17adf51f84af7acc20d82c9701bde5fcef3f77"
+    },
+    {
+      "index": 78,
+      "path": "native/control-intelligence/src/reasoning/source.rs",
+      "bytes": 20410,
+      "sha256": "35f8645477caf321da54e6db18d6a4c3fb0519f0705592cc077e5e664b809cb3"
+    },
+    {
+      "index": 79,
+      "path": "native/control-intelligence/src/reasoning/synthesis.rs",
+      "bytes": 21566,
+      "sha256": "b91ca9810386901f820ef4a0840f5d45662a0ccc6db4d00e2f69bb1d437fa981"
+    },
+    {
+      "index": 80,
+      "path": "native/control-intelligence/src/reasoning.rs",
+      "bytes": 4316,
+      "sha256": "054523fd771fdf9a75d495dbb9df094c0ae92120b069b52470cd11202f8a00f4"
+    },
+    {
+      "index": 81,
+      "path": "native/control-intelligence/tests/active_refinement.rs",
+      "bytes": 10118,
+      "sha256": "cc1c1b07e938b935bb4da9cfc8c830d9f3b329ecc2554360b467b90192425959"
+    },
+    {
+      "index": 82,
+      "path": "native/control-intelligence/tests/behavioral_induction.rs",
+      "bytes": 9209,
+      "sha256": "3d59bc4f3428549594e927067501ceed2723a5c3ad8a1618355e377a08158bda"
+    },
+    {
+      "index": 83,
+      "path": "native/control-intelligence/tests/blind_challenge.rs",
+      "bytes": 10923,
+      "sha256": "946edbf7e017512a9b4ca391cdbb5049df601ea816a8f6e0d078d726eb829fa5"
+    },
+    {
+      "index": 84,
+      "path": "native/control-intelligence/tests/checkpoint_authority.rs",
+      "bytes": 4517,
+      "sha256": "5b50705221523a1c3ecc060f488d7c80d469a5a7022a438555dd117e4d5358c5"
+    },
+    {
+      "index": 85,
+      "path": "native/control-intelligence/tests/cognitive_workspace.rs",
+      "bytes": 18218,
+      "sha256": "ed67ecb04ee54874fbfb211ebca2c7638a8878aebb29d250af3900e51f9e3036"
+    },
+    {
+      "index": 86,
+      "path": "native/control-intelligence/tests/continuation_fidelity.rs",
+      "bytes": 13146,
+      "sha256": "4b62f5f8cf33d854363906a8b3b310e009812d32977a8f634894f7b43d0ef642"
+    },
+    {
+      "index": 87,
+      "path": "native/control-intelligence/tests/engineering_roundtrip.rs",
+      "bytes": 17499,
+      "sha256": "9550a74c832403d54396e67203877a1d58c85cb44f570ef4dd56697cfe20c086"
+    },
+    {
+      "index": 88,
+      "path": "native/control-intelligence/tests/evolution_source.rs",
+      "bytes": 15225,
+      "sha256": "f519742a9337711fadb5ac0c7b0e977fd05d8a0ac58e2c9fbf3ad5bebeaa41fd"
+    },
+    {
+      "index": 89,
+      "path": "native/control-intelligence/tests/foundation_cancellation.rs",
+      "bytes": 1947,
+      "sha256": "3fc2eeecb2f9e3fa655f345d266813bb8ba3af10caae18b4e0c8fced5407df07"
+    },
+    {
+      "index": 90,
+      "path": "native/control-intelligence/tests/goal_regression.rs",
+      "bytes": 5517,
+      "sha256": "5e7c8dd23920c8ed279ad90f2004c217482a58e5cd62ecd49d864a2d255207ae"
+    },
+    {
+      "index": 91,
+      "path": "native/control-intelligence/tests/grounded_proof.rs",
+      "bytes": 10780,
+      "sha256": "6fee3fbc4480c9864187f0c802375e484ce96c981bb7b163183a4619258cc9c4"
+    },
+    {
+      "index": 92,
+      "path": "native/control-intelligence/tests/guarded_competence.rs",
+      "bytes": 13140,
+      "sha256": "462840de7dace6617ec27d7f1ca7cd1c114310d193791659bf0163655ca572ac"
+    },
+    {
+      "index": 93,
+      "path": "native/control-intelligence/tests/integrated_competence.rs",
+      "bytes": 6564,
+      "sha256": "741d0e5c00351a8e7630e4422bc6febdf8ed879ebd95b71123034c1cd352b172"
+    },
+    {
+      "index": 94,
+      "path": "native/control-intelligence/tests/intellectual_acquisition.rs",
+      "bytes": 7165,
+      "sha256": "e287b430571ba3e1f0008ee64e66df19c84f4f6930edc9b655ab69e65bec400a"
+    },
+    {
+      "index": 95,
+      "path": "native/control-intelligence/tests/java_acquisition.rs",
+      "bytes": 17633,
+      "sha256": "7060c9d1bf5f0bf9e054de6a8f033c4725f551a79a696286d7bf92bd632231f1"
+    },
+    {
+      "index": 96,
+      "path": "native/control-intelligence/tests/java_comparison.rs",
+      "bytes": 19083,
+      "sha256": "fc50dfb7a2243a6bc711db21d61d53c115b57f73790dc84ba4bd62da8e1b245c"
+    },
+    {
+      "index": 97,
+      "path": "native/control-intelligence/tests/java_guards.rs",
+      "bytes": 19968,
+      "sha256": "f9215f3d136517d017807f5c8088337f68d882323835e27287fdcfee6a7d5646"
+    },
+    {
+      "index": 98,
+      "path": "native/control-intelligence/tests/java_lowering.rs",
+      "bytes": 34210,
+      "sha256": "26a66ae80663184e9bb0fe8e19a481a09b9bf8897c6b03f2dc5a68a492f0ca15"
+    },
+    {
+      "index": 99,
+      "path": "native/control-intelligence/tests/language_acquisition.rs",
+      "bytes": 54891,
+      "sha256": "23da05f741b101bce0d301e80bfef59798d314af15eaed60adb2508197c055e6"
+    },
+    {
+      "index": 100,
+      "path": "native/control-intelligence/tests/language_corpus.rs",
+      "bytes": 2042,
+      "sha256": "f9865c5d4352f22c543f2287ffa320d16b9054e456b40b7ac75fdc5eadfefd3a"
+    },
+    {
+      "index": 101,
+      "path": "native/control-intelligence/tests/reasoning_integration.rs",
+      "bytes": 14642,
+      "sha256": "a3e5b36a0ff7df7dbb430de32614541382555341a1f9c723e949199257068206"
+    },
+    {
+      "index": 102,
+      "path": "native/control-intelligence/tests/retention_requalification.rs",
+      "bytes": 6622,
+      "sha256": "6cef8bdbe4ecb5e712a0b064db5f1864b12e9278615377275ec9b57db0807ebf"
+    },
+    {
+      "index": 103,
+      "path": "native/control-intelligence/tests/scoped_acquisition.rs",
+      "bytes": 13061,
+      "sha256": "64f15a0379e08250137ba2104b387fab7b2f5027e58193ba116d2a29b5d505a6"
+    },
+    {
+      "index": 104,
+      "path": "native/control-intelligence/tests/semantic_alpha_freshness.rs",
+      "bytes": 4046,
+      "sha256": "3a71ffe6c2fd4007c3d9e1d88d69adad18316d87e38416c72c5d0629e4cda452"
+    },
+    {
+      "index": 105,
+      "path": "native/control-intelligence/tests/shared_iterative_runtime.rs",
+      "bytes": 9956,
+      "sha256": "70900abcc26971bdd8816f8c7fa11001977d8accada5999e927b051676d06517"
+    },
+    {
+      "index": 106,
+      "path": "native/control-intelligence/tests/wp09_regression.rs",
+      "bytes": 523,
+      "sha256": "41af932d83fbf689385bd59dacf48b5a9cefc5199f445255d22892c6498c2d0a"
+    },
+    {
+      "index": 107,
+      "path": "shared/asterion-files/native/src/android.rs",
+      "bytes": 11181,
+      "sha256": "9413892ceac100ba6e951a3d83760f97974cf64b5d2768dcef2a358c6a267ea7"
+    },
+    {
+      "index": 108,
+      "path": "shared/asterion-files/native/src/bin/studio.rs",
+      "bytes": 21877,
+      "sha256": "8a4414cd5085e35d0a11616d27e18b831c49487ceb4c1caf972eef231c5f063b"
+    },
+    {
+      "index": 109,
+      "path": "shared/asterion-files/native/src/canonical_catalog.rs",
+      "bytes": 119360,
+      "sha256": "08785c80894617e16fa4d9007099a6fe214be0a2365ceb3db7f8b6167671adcf"
+    },
+    {
+      "index": 110,
+      "path": "shared/asterion-files/native/src/canonical_external.rs",
+      "bytes": 60543,
+      "sha256": "ed7426c94c210bfd90e4918180510e8585d1a63a34b9270cc4bae1c15f7d69dd"
+    },
+    {
+      "index": 111,
+      "path": "shared/asterion-files/native/src/canonical_legacy_evidence.rs",
+      "bytes": 29668,
+      "sha256": "dc8a26d723cdd9cc968ed7141c1371063257f99a1ec182f34d7fec31d21edc18"
+    },
+    {
+      "index": 112,
+      "path": "shared/asterion-files/native/src/canonical_legacy_projection.rs",
+      "bytes": 26106,
+      "sha256": "88dc277eda2013293a96b84798d9c7e32ff923d954edafe8c3e49a3ff5172dc7"
+    },
+    {
+      "index": 113,
+      "path": "shared/asterion-files/native/src/canonical_legacy_stream.rs",
+      "bytes": 14645,
+      "sha256": "b696f0effc192d156d1498c80925b3ed0a98dc09a5649d34974bc5143c357a87"
+    },
+    {
+      "index": 114,
+      "path": "shared/asterion-files/native/src/canonical_series.rs",
+      "bytes": 35385,
+      "sha256": "ee5c7ccbd4d960b586977d27efd731304aeb106ac9f35cb24aa0609c830ef88e"
+    },
+    {
+      "index": 115,
+      "path": "shared/asterion-files/native/src/canonical_series_external.rs",
+      "bytes": 3465,
+      "sha256": "e73fccbfdfa248a75d1c1bc6530f141e9abf6d09727cfa86e7833b00df4d34de"
+    },
+    {
+      "index": 116,
+      "path": "shared/asterion-files/native/src/collaboration.rs",
+      "bytes": 7988,
+      "sha256": "46bcbf32977e6b5c39bddf082c4ad44be720363e49abebc94807d4c6b1164675"
+    },
+    {
+      "index": 117,
+      "path": "shared/asterion-files/native/src/compiler.rs",
+      "bytes": 22820,
+      "sha256": "a59bfe3998aa239ebd38f0acb067d6cf567c280c38a2e2b07793bfe97037ebc6"
+    },
+    {
+      "index": 118,
+      "path": "shared/asterion-files/native/src/component.rs",
+      "bytes": 7966,
+      "sha256": "718ec33a09e886198e1884ef59bb6b3381f00c9fd0a6c7300b87caa83a58505d"
+    },
+    {
+      "index": 119,
+      "path": "shared/asterion-files/native/src/component_binary.rs",
+      "bytes": 19357,
+      "sha256": "9d8a51a7c92de219ac1eb8d216ce6214476a0eeeb97db0f6fd105869c63d3256"
+    },
+    {
+      "index": 120,
+      "path": "shared/asterion-files/native/src/compute.rs",
+      "bytes": 20765,
+      "sha256": "99668abb3917c58cb41b118c099567f914d8f8d50202d819a51c8362fdfd94b9"
+    },
+    {
+      "index": 121,
+      "path": "shared/asterion-files/native/src/derivatives.rs",
+      "bytes": 11305,
+      "sha256": "bc7eda29d6b0ad5cea4d5e4902ebd7f2bb6b4ff61a90d1e8073d18955b0e85d8"
+    },
+    {
+      "index": 122,
+      "path": "shared/asterion-files/native/src/derivatives_bounded.rs",
+      "bytes": 75203,
+      "sha256": "c31d6b218ce1cc891ef9d88e5b3b54bcee48b84b45ea269f56701141f9bb38f8"
+    },
+    {
+      "index": 123,
+      "path": "shared/asterion-files/native/src/desktop_author.rs",
+      "bytes": 21746,
+      "sha256": "fd154b64b786782146e275ae01024e053de90fa4d1eb48b30985b1e161b89094"
+    },
+    {
+      "index": 124,
+      "path": "shared/asterion-files/native/src/desktop_prompt.rs",
+      "bytes": 10387,
+      "sha256": "3b2cbc7c9126296ed4455cf275a4e9047aea84a7c34dc385b5cb961c1f3f2c58"
+    },
+    {
+      "index": 125,
+      "path": "shared/asterion-files/native/src/evolution.rs",
+      "bytes": 5256,
+      "sha256": "708ef59983af4a88ded6aae4eb8fad22fb2a214a58d02faa748d42d7fedef2d6"
+    },
+    {
+      "index": 126,
+      "path": "shared/asterion-files/native/src/execution_budget.rs",
+      "bytes": 3332,
+      "sha256": "1564fa70d1fcc61682922ad74a55ebcd906ffb05d4e413d29e393ff3629573b7"
+    },
+    {
+      "index": 127,
+      "path": "shared/asterion-files/native/src/executor.rs",
+      "bytes": 21744,
+      "sha256": "105f51864d8fcf3c12697036ed84e219687eb46a33fdf49e58bf280347396f65"
+    },
+    {
+      "index": 128,
+      "path": "shared/asterion-files/native/src/external_model.rs",
+      "bytes": 4459,
+      "sha256": "84c2763f7bdc6737a0fcba24effefeece3788880cab1c14606a079680ef4658b"
+    },
+    {
+      "index": 129,
+      "path": "shared/asterion-files/native/src/host.rs",
+      "bytes": 90079,
+      "sha256": "15805b472bd7c70ce1ea65c35fcfe46d44df5ba3362b9efb59966bb3fefa9668"
+    },
+    {
+      "index": 130,
+      "path": "shared/asterion-files/native/src/inspection.rs",
+      "bytes": 11096,
+      "sha256": "aaa88cd92b9704aa7db22caaaa84c2f2814c3bd5527b60b723c603cd2c7250c3"
+    },
+    {
+      "index": 131,
+      "path": "shared/asterion-files/native/src/knowledge.rs",
+      "bytes": 26401,
+      "sha256": "4312343382c789ba25b1400e060e22ad5a941b7034ff478daa2bc771a5393398"
+    },
+    {
+      "index": 132,
+      "path": "shared/asterion-files/native/src/knowledge_budget.rs",
+      "bytes": 4205,
+      "sha256": "bf5a0109b680be12bc45b67960550be7173c45d84bca98569e312f9fa7605c88"
+    },
+    {
+      "index": 133,
+      "path": "shared/asterion-files/native/src/knowledge_native.rs",
+      "bytes": 120101,
+      "sha256": "8febb776f1d26dc53beb5bd39f65ffa3549b9ca0556752df027099ee90191098"
+    },
+    {
+      "index": 134,
+      "path": "shared/asterion-files/native/src/legacy.rs",
+      "bytes": 10586,
+      "sha256": "0304fdfd2bf264345fc67ace57d5069f832fc06863712fdc4320ed3fd0ffef2e"
+    },
+    {
+      "index": 135,
+      "path": "shared/asterion-files/native/src/legacy_metadata.rs",
+      "bytes": 7868,
+      "sha256": "1775a6160ee2bd7d53caab74a701da71b4d532359e8ab86620d319b1c256aa01"
+    },
+    {
+      "index": 136,
+      "path": "shared/asterion-files/native/src/lib.rs",
+      "bytes": 12536,
+      "sha256": "4868c23735a263f69a50d9e1de9c7eb06d539aa61fd1177aaebbcd95c59b8cc8"
+    },
+    {
+      "index": 137,
+      "path": "shared/asterion-files/native/src/linear_proof.rs",
+      "bytes": 5426,
+      "sha256": "041cfda548529a2f57ff8d700080fa12aa25afcd91900461bde0adcda9ce94a5"
+    },
+    {
+      "index": 138,
+      "path": "shared/asterion-files/native/src/main.rs",
+      "bytes": 4260,
+      "sha256": "2708182004c9647058113720eb76a707aeec4c3224689db0041a0d2addb74ffe"
+    },
+    {
+      "index": 139,
+      "path": "shared/asterion-files/native/src/media.rs",
+      "bytes": 5995,
+      "sha256": "64837982fa925ac692d492a03dbc7ccf10519bd1ac165eb1e692f95fceef0997"
+    },
+    {
+      "index": 140,
+      "path": "shared/asterion-files/native/src/migrate.rs",
+      "bytes": 5867,
+      "sha256": "715d5c108eb4f586a7bada4958cef16d549e22169e8625b343ff3cb191cb3fa1"
+    },
+    {
+      "index": 141,
+      "path": "shared/asterion-files/native/src/model_graph.rs",
+      "bytes": 84920,
+      "sha256": "949484a2b2736d5e5236d97cb441213010a2bab6ec160b63d339f66bf03b46af"
+    },
+    {
+      "index": 142,
+      "path": "shared/asterion-files/native/src/native_acceleration.rs",
+      "bytes": 85638,
+      "sha256": "013ea122c8659ef9caa750f9146f6081e33c5ddcf2050adbe37293b252a79d02"
+    },
+    {
+      "index": 143,
+      "path": "shared/asterion-files/native/src/native_acceleration_android.rs",
+      "bytes": 9178,
+      "sha256": "066b1f25c26b1e2e74f5abc1fa64c53440f9edf8c053297a0883a7bc7296b44a"
+    },
+    {
+      "index": 144,
+      "path": "shared/asterion-files/native/src/native_acceleration_phone_fixtures.rs",
+      "bytes": 20639,
+      "sha256": "9626bcdaab1ac3939d4ab6758b1f0b71666ec7e90358bd9ee0b27cfce4ae8419"
+    },
+    {
+      "index": 145,
+      "path": "shared/asterion-files/native/src/native_acceleration_qualification.rs",
+      "bytes": 26333,
+      "sha256": "3ef02fe114b903c2a267a115f73c5679dddb14ca5d7969a62be2862e3ca9a51d"
+    },
+    {
+      "index": 146,
+      "path": "shared/asterion-files/native/src/native_acceleration_reverse_wave.rs",
+      "bytes": 14719,
+      "sha256": "95af9631db7a7dcdf639fa06495b5dbcbc7579db0ae8971d7f2ce2d50f7a7daf"
+    },
+    {
+      "index": 147,
+      "path": "shared/asterion-files/native/src/native_acceleration_wave.rs",
+      "bytes": 15199,
+      "sha256": "53b7b3287c8ab5f9dd018c3c7b5f55a85556771e99e7fe1cac9ccdea212f8e9b"
+    },
+    {
+      "index": 148,
+      "path": "shared/asterion-files/native/src/native_acoustic_fit.rs",
+      "bytes": 22017,
+      "sha256": "cd1f6ea40195f80acd4ff9d3dfaa315cd993a2a6037ce95c102c68ce4151e70d"
+    },
+    {
+      "index": 149,
+      "path": "shared/asterion-files/native/src/native_acquisition.rs",
+      "bytes": 21705,
+      "sha256": "9fee083162547f81c66b14b253120704f14d7e18b8c32856340fec10b1fe143d"
+    },
+    {
+      "index": 150,
+      "path": "shared/asterion-files/native/src/native_acquisition_corpus.rs",
+      "bytes": 4013,
+      "sha256": "6ffadc7ca6ab8e79bc2aa55a5dd8d7c954aeb29f8a0c89d79d7cd8cec5d67b81"
+    },
+    {
+      "index": 151,
+      "path": "shared/asterion-files/native/src/native_acquisition_storage.rs",
+      "bytes": 80159,
+      "sha256": "ff04f93f621940c1794e71b149409bc59079e02cb8e4591dfa8ef74587f6b8a4"
+    },
+    {
+      "index": 152,
+      "path": "shared/asterion-files/native/src/native_action_forms.rs",
+      "bytes": 181968,
+      "sha256": "c1aae6c65de55300bab6f8bffd3457114f4b2aad06e68939cccefb9192159dd5"
+    },
+    {
+      "index": 153,
+      "path": "shared/asterion-files/native/src/native_action_tasks.rs",
+      "bytes": 132491,
+      "sha256": "c87594f3edce67ca20f5150802ca62cc124748dc072756afde08d954e80d1723"
+    },
+    {
+      "index": 154,
+      "path": "shared/asterion-files/native/src/native_affine.rs",
+      "bytes": 7482,
+      "sha256": "794400bbc128629603963dd7734c1fd11ce6ddb7045a425a77c3a483e9e42d79"
+    },
+    {
+      "index": 155,
+      "path": "shared/asterion-files/native/src/native_affine_row_projection.rs",
+      "bytes": 17918,
+      "sha256": "7c1b1e5f31f2fd62d0d58980ee8b3ca8bfdf7ab1c0ca399a36bddbbb198ce15a"
+    },
+    {
+      "index": 156,
+      "path": "shared/asterion-files/native/src/native_animation_interface.rs",
+      "bytes": 38651,
+      "sha256": "1c52039c7ceb65b1ef2844778c4d66e0c43fe7457e18e46d7025373105c1778f"
+    },
+    {
+      "index": 157,
+      "path": "shared/asterion-files/native/src/native_animation_study.rs",
+      "bytes": 17462,
+      "sha256": "21cbcba2dc287ff8d98cf59e60aef29838ded1a2d5492797e7383c9f7c6af1d9"
+    },
+    {
+      "index": 158,
+      "path": "shared/asterion-files/native/src/native_assignment.rs",
+      "bytes": 15278,
+      "sha256": "1ca5192fe9a0ab4514d8ccadadd5fe28e9f9cf781ec506704462e900a1298224"
+    },
+    {
+      "index": 159,
+      "path": "shared/asterion-files/native/src/native_callbacks.rs",
+      "bytes": 5708,
+      "sha256": "0cc2aa69d5029524b37c1b828bafb859efe4abf71069b79556eca596ebb6445b"
+    },
+    {
+      "index": 160,
+      "path": "shared/asterion-files/native/src/native_camera_fit.rs",
+      "bytes": 16395,
+      "sha256": "06f63bf3d94f03e41d0497192616f960f74f9fe6c64908c416bfcb52ecb5efa5"
+    },
+    {
+      "index": 161,
+      "path": "shared/asterion-files/native/src/native_candidate_postings.rs",
+      "bytes": 36831,
+      "sha256": "2a51f020f1bdc945b5b08701def39f470c444b92b5ab78b2f7144cda7a1253d6"
+    },
+    {
+      "index": 162,
+      "path": "shared/asterion-files/native/src/native_candidate_ranges.rs",
+      "bytes": 7659,
+      "sha256": "c90a4c1d905be1a70fef1e8af499b690bfb4c376c9e3e4dd96ccc29c9267fcf9"
+    },
+    {
+      "index": 163,
+      "path": "shared/asterion-files/native/src/native_canonical_session.rs",
+      "bytes": 40042,
+      "sha256": "9bbbf69557095a1fba85efc4f107b86df0019df88b507f32a2b1ee8d45783db6"
+    },
+    {
+      "index": 164,
+      "path": "shared/asterion-files/native/src/native_collection.rs",
+      "bytes": 32411,
+      "sha256": "ffdefd8a68cd3e9a4de720a9e9265bd5878c8051e2ea7fbd391beac051c802e9"
+    },
+    {
+      "index": 165,
+      "path": "shared/asterion-files/native/src/native_collection_action.rs",
+      "bytes": 4502,
+      "sha256": "d3ba9254153000487c9a78b43d330d3e87cb07cdab9107bf0463c03010353b3a"
+    },
+    {
+      "index": 166,
+      "path": "shared/asterion-files/native/src/native_collection_external.rs",
+      "bytes": 32152,
+      "sha256": "a5f28d820c1c6098d0bdafd4852161c5338a02276d5e2a8b8fd4a0a724fb6f23"
+    },
+    {
+      "index": 167,
+      "path": "shared/asterion-files/native/src/native_collection_runner.rs",
+      "bytes": 68435,
+      "sha256": "ac09235cb26d9d7f6b88a9b7ff0bf5c838b7977f1ae23d4480b79e275b8da524"
+    },
+    {
+      "index": 168,
+      "path": "shared/asterion-files/native/src/native_collection_source.rs",
+      "bytes": 45768,
+      "sha256": "49a59a1f97e8732704048fd9e9ed424b175e87e555fde2a096ae54a44e7d4db8"
+    },
+    {
+      "index": 169,
+      "path": "shared/asterion-files/native/src/native_conformance.rs",
+      "bytes": 13892,
+      "sha256": "3f9e859752bf9aae5deac3d4e7c37c13e5d7462800da715c8ee5315bf05690a5"
+    },
+    {
+      "index": 170,
+      "path": "shared/asterion-files/native/src/native_construct.rs",
+      "bytes": 59681,
+      "sha256": "fc79522544c4a07f7c46ffcf5bcf84277b93ab755dbf7b32c6f1a3ef250c9f16"
+    },
+    {
+      "index": 171,
+      "path": "shared/asterion-files/native/src/native_construct_budget.rs",
+      "bytes": 2653,
+      "sha256": "e62ff09db4e7fc18ee7c6ba72f2e8da69d19d2c9c02658d04048aef4f2d19a2a"
+    },
+    {
+      "index": 172,
+      "path": "shared/asterion-files/native/src/native_corpus_acquisition.rs",
+      "bytes": 157810,
+      "sha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a"
+    },
+    {
+      "index": 173,
+      "path": "shared/asterion-files/native/src/native_corpus_assets.rs",
+      "bytes": 53774,
+      "sha256": "f4b3d82f6ff946ba89be7feb04a4e6e5ccbdcf331d446053bfb6d711487f7e5c"
+    },
+    {
+      "index": 174,
+      "path": "shared/asterion-files/native/src/native_corpus_consumption.rs",
+      "bytes": 19088,
+      "sha256": "e0c6b498da6d2f0270662a2ab3b554dbdc5eb0e608c83a914afc2f271957b0ee"
+    },
+    {
+      "index": 175,
+      "path": "shared/asterion-files/native/src/native_corpus_prepared_cache.rs",
+      "bytes": 18808,
+      "sha256": "3442f968c305cac0db0beea20fc7789ade7868ffe914cf16d25a92fa9f84ff49"
+    },
+    {
+      "index": 176,
+      "path": "shared/asterion-files/native/src/native_creative_tasks.rs",
+      "bytes": 14821,
+      "sha256": "0f884165f1258cd3186b4a0d55cc0d051c0ccc201e445ceddae51a57f8a98e35"
+    },
+    {
+      "index": 177,
+      "path": "shared/asterion-files/native/src/native_creator.rs",
+      "bytes": 78139,
+      "sha256": "1b3c34a0ddb785687a578c0e1c04c3eb54f8c004a2a94111676a79bd4935e8a2"
+    },
+    {
+      "index": 178,
+      "path": "shared/asterion-files/native/src/native_creator_action.rs",
+      "bytes": 39988,
+      "sha256": "1aa12311313a8f489efc6f4ba1c7f8edf105bc0ab080d00656d5f52abdbb1657"
+    },
+    {
+      "index": 179,
+      "path": "shared/asterion-files/native/src/native_creator_calibration.rs",
+      "bytes": 12213,
+      "sha256": "829e868a684facf31e5e38811800f94cd03a83d6c37bd46a657c678b818d5645"
+    },
+    {
+      "index": 180,
+      "path": "shared/asterion-files/native/src/native_creator_clinical_candidate.rs",
+      "bytes": 26892,
+      "sha256": "b37c109039166c0ec19362a94ecd1a5dd296cedfba26ceab483ad6fe2df73f9b"
+    },
+    {
+      "index": 181,
+      "path": "shared/asterion-files/native/src/native_creator_clinical_panel.rs",
+      "bytes": 29266,
+      "sha256": "d3d05e7a6ec61fe54b69c3f81195c40d5ab911d674c9920e2bb2672dde928349"
+    },
+    {
+      "index": 182,
+      "path": "shared/asterion-files/native/src/native_creator_correspondence.rs",
+      "bytes": 12276,
+      "sha256": "c754efe3997813ab3d03b8039bfcf0fe7bc08449bda8f567e537fde1e4f17656"
+    },
+    {
+      "index": 183,
+      "path": "shared/asterion-files/native/src/native_creator_experience.rs",
+      "bytes": 52630,
+      "sha256": "3d9df0e45978c86b53f273649e7343285ca43fc80818fe033183cfaead2f65d3"
+    },
+    {
+      "index": 184,
+      "path": "shared/asterion-files/native/src/native_creator_retained.rs",
+      "bytes": 3853,
+      "sha256": "3a4a8e69c1b841fc3b7825881857335368c704ee440c1ba418c359971bfb1710"
+    },
+    {
+      "index": 185,
+      "path": "shared/asterion-files/native/src/native_creator_source.rs",
+      "bytes": 105582,
+      "sha256": "6d542f0e4b6ba38260115d6723d7774291e4162090434fde1f283b95acf5ed9d"
+    },
+    {
+      "index": 186,
+      "path": "shared/asterion-files/native/src/native_creator_specialists.rs",
+      "bytes": 47608,
+      "sha256": "b5ad97f6491c995322e32e4ef92a0b88f420bf62465cc1fb9ba426f3388f0ed3"
+    },
+    {
+      "index": 187,
+      "path": "shared/asterion-files/native/src/native_creator_store.rs",
+      "bytes": 54494,
+      "sha256": "8a4c19844b95894e175b057916436875d48410e45d706a7b247b346a0e869329"
+    },
+    {
+      "index": 188,
+      "path": "shared/asterion-files/native/src/native_creator_successor.rs",
+      "bytes": 59388,
+      "sha256": "076409cdce7fc240c30d62cd8fcf4ef19851773d2d28b239de27ec04bf3975c3"
+    },
+    {
+      "index": 189,
+      "path": "shared/asterion-files/native/src/native_creator_verify.rs",
+      "bytes": 74856,
+      "sha256": "eb541502d901cff25eed1eeb27b2f7ef78e34752ca23786c82ba25e4f3c15c71"
+    },
+    {
+      "index": 190,
+      "path": "shared/asterion-files/native/src/native_creator_voice.rs",
+      "bytes": 18544,
+      "sha256": "cc04ffb18cec994ae3bc8ad561409c3b1633593df1f95e2c34768db56b2208d4"
+    },
+    {
+      "index": 191,
+      "path": "shared/asterion-files/native/src/native_d29_preflight.rs",
+      "bytes": 5744,
+      "sha256": "602d65a98a16b5f0c3cc3578483493f238c2973049bdb636e595e8e00d925052"
+    },
+    {
+      "index": 192,
+      "path": "shared/asterion-files/native/src/native_direct_experience.rs",
+      "bytes": 23457,
+      "sha256": "c69e9982accae18469cca92998e07dc100b972de8234ed540c1d805561118ecf"
+    },
+    {
+      "index": 193,
+      "path": "shared/asterion-files/native/src/native_edit.rs",
+      "bytes": 23198,
+      "sha256": "2c525f9bdb21fdd70a44fb5034e6e81f41fc399a4c60b30e51a9bffe1b2b6f8e"
+    },
+    {
+      "index": 194,
+      "path": "shared/asterion-files/native/src/native_evolution.rs",
+      "bytes": 33954,
+      "sha256": "73589efc8321eb7425c483152e647d7c84d4926abb47b8a50babc2ff3d967d9a"
+    },
+    {
+      "index": 195,
+      "path": "shared/asterion-files/native/src/native_evolution_review.rs",
+      "bytes": 26714,
+      "sha256": "6ffb612e535245a71773778fa6c97d99b63ae0a09e7e13f2d04f39345497d8fd"
+    },
+    {
+      "index": 196,
+      "path": "shared/asterion-files/native/src/native_experience.rs",
+      "bytes": 59095,
+      "sha256": "36c04e96fbdb9ca62fd5fe619f65fe9913073a9fcda3575fb96d8acb77c50a14"
+    },
+    {
+      "index": 197,
+      "path": "shared/asterion-files/native/src/native_experience_publish.rs",
+      "bytes": 11893,
+      "sha256": "d7df564b8ee0a1f11e25611b57195627c0656043516dd8cbaee60b5a78fc947c"
+    },
+    {
+      "index": 198,
+      "path": "shared/asterion-files/native/src/native_geometry.rs",
+      "bytes": 55772,
+      "sha256": "034174dfc9c7ff32a16bc5564c24f5338bb4f32dd4edc78af568d2781a13dff1"
+    },
+    {
+      "index": 199,
+      "path": "shared/asterion-files/native/src/native_geometry_clearance.rs",
+      "bytes": 8731,
+      "sha256": "ddb3939678eafc78d352637c55fce6c9fe2c253a4782ec24b731bc78958291aa"
+    },
+    {
+      "index": 200,
+      "path": "shared/asterion-files/native/src/native_geometry_distance.rs",
+      "bytes": 11453,
+      "sha256": "31365577d30ebd33edba345ab545e4a17dee6042182fad1c17ff384ac4b66a87"
+    },
+    {
+      "index": 201,
+      "path": "shared/asterion-files/native/src/native_geometry_exact_planes.rs",
+      "bytes": 28514,
+      "sha256": "dac617c30a26627c609b49b41e448e6be5fe29b052224168e0734fb85195712e"
+    },
+    {
+      "index": 202,
+      "path": "shared/asterion-files/native/src/native_geometry_planar_chart.rs",
+      "bytes": 8042,
+      "sha256": "d47bfcbfdf697420fd5ba9cd7a08d9c023c31c350db9d6e7bd612cd7396b6f75"
+    },
+    {
+      "index": 203,
+      "path": "shared/asterion-files/native/src/native_geometry_predicates.rs",
+      "bytes": 49623,
+      "sha256": "deb1af46b796f737c1bb8254c952d2b5b75c90487a80df9d050311d26697cfe6"
+    },
+    {
+      "index": 204,
+      "path": "shared/asterion-files/native/src/native_gesture.rs",
+      "bytes": 29724,
+      "sha256": "c02ce36cd82128636ef1b82b50ae4e54f1b5c79ce89b2dd28bf818f4d42aee6a"
+    },
+    {
+      "index": 205,
+      "path": "shared/asterion-files/native/src/native_grammar.rs",
+      "bytes": 17644,
+      "sha256": "2244bf149a981d57f94da9babc051576853cd0adddc94c4e38bf62082899cb0f"
+    },
+    {
+      "index": 206,
+      "path": "shared/asterion-files/native/src/native_graph.rs",
+      "bytes": 9446,
+      "sha256": "b75aae6b32c8faa66c1bbcf186d10f010b643db94b29eefa694509f134199a14"
+    },
+    {
+      "index": 207,
+      "path": "shared/asterion-files/native/src/native_graph_tests.rs",
+      "bytes": 3884,
+      "sha256": "f8b17701a9acc0156f243eb854f35362f104689adab19b33ba51c388f35da8e3"
+    },
+    {
+      "index": 208,
+      "path": "shared/asterion-files/native/src/native_independent_audio.rs",
+      "bytes": 22228,
+      "sha256": "794d3d9b4b8fd639c0038da442ee62a95834dc92fcf89d7400bc05782d22ba9f"
+    },
+    {
+      "index": 209,
+      "path": "shared/asterion-files/native/src/native_independent_metrics.rs",
+      "bytes": 63675,
+      "sha256": "400c1d8420967c275620f58972f886d105addb94d1ede538d12355dd76a1b8a4"
+    },
+    {
+      "index": 210,
+      "path": "shared/asterion-files/native/src/native_independent_review.rs",
+      "bytes": 31724,
+      "sha256": "ffeca56e1576fdd8a5e1291f3b549167c22df5575a220a6c9753492de53ff925"
+    },
+    {
+      "index": 211,
+      "path": "shared/asterion-files/native/src/native_independent_writing.rs",
+      "bytes": 9511,
+      "sha256": "c9fe57c9b07c940ccf5a0f287c73c09fab809419b099d0f10be511e651ccf929"
+    },
+    {
+      "index": 212,
+      "path": "shared/asterion-files/native/src/native_input.rs",
+      "bytes": 49569,
+      "sha256": "e5aa776be3901abfee289657ccea7f1f18bba4a02afec71dcfd708675a6eafcf"
+    },
+    {
+      "index": 213,
+      "path": "shared/asterion-files/native/src/native_input_store.rs",
+      "bytes": 13107,
+      "sha256": "27887bfdd0d860aa34a6c0bf614882645194a93fd9b5e03edfa57d559a2e8f8f"
+    },
+    {
+      "index": 214,
+      "path": "shared/asterion-files/native/src/native_intervention_discovery.rs",
+      "bytes": 18403,
+      "sha256": "d2aa7569bb0d6656b31f71c30011d0ffc862f5f5b34de5ddd4e589b5664dc225"
+    },
+    {
+      "index": 215,
+      "path": "shared/asterion-files/native/src/native_intervention_learning.rs",
+      "bytes": 63973,
+      "sha256": "dd01af76ef477460509671bb135e96a77079cb315acd09abe1aef4d2991736b9"
+    },
+    {
+      "index": 216,
+      "path": "shared/asterion-files/native/src/native_invocation.rs",
+      "bytes": 17555,
+      "sha256": "cf4d51c112ffbcbd29448a25341a909b684c098185a302ae39c9ddc04c3c8478"
+    },
+    {
+      "index": 217,
+      "path": "shared/asterion-files/native/src/native_joint_identity_calibration.rs",
+      "bytes": 23517,
+      "sha256": "f4e2ef4fe193eb7b81b5051047cc85cf309abac4a73995cd1a6914636a484be2"
+    },
+    {
+      "index": 218,
+      "path": "shared/asterion-files/native/src/native_kernels.rs",
+      "bytes": 46366,
+      "sha256": "884a09669e949bd8bdc51b0a8b2e1e162fad130b552ed2d55061042ba930db6d"
+    },
+    {
+      "index": 219,
+      "path": "shared/asterion-files/native/src/native_learning_candidate.rs",
+      "bytes": 44367,
+      "sha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496"
+    },
+    {
+      "index": 220,
+      "path": "shared/asterion-files/native/src/native_learning_cycle.rs",
+      "bytes": 103424,
+      "sha256": "3ab106b775c7d6effa5f4ddf020069b44d30c331dddf988fb6c2a1cecc7c34b7"
+    },
+    {
+      "index": 221,
+      "path": "shared/asterion-files/native/src/native_learning_d17.rs",
+      "bytes": 20699,
+      "sha256": "815598eea0a73627e481daaeb3fc299e3e9ea9ba70e304ce47d3b94d5d26a3e4"
+    },
+    {
+      "index": 222,
+      "path": "shared/asterion-files/native/src/native_learning_d18_read.rs",
+      "bytes": 9894,
+      "sha256": "b0624a6d3c84bc616ea6988d320cf293ffd18eb482083f59b767fdc12ca128d4"
+    },
+    {
+      "index": 223,
+      "path": "shared/asterion-files/native/src/native_learning_governance.rs",
+      "bytes": 7685,
+      "sha256": "d0901708ce0d9a9c702c25d80ffcf93b7fde77365e67595e589f5ba0f1618d6f"
+    },
+    {
+      "index": 224,
+      "path": "shared/asterion-files/native/src/native_learning_observation.rs",
+      "bytes": 80513,
+      "sha256": "479181bb36b8897c33a45446c2650b68a27b285ff8cc8f20737f2376d51ae557"
+    },
+    {
+      "index": 225,
+      "path": "shared/asterion-files/native/src/native_learning_projector.rs",
+      "bytes": 28600,
+      "sha256": "dd1ed05a2b00c55b9adb1bff93561716a65b78841e3de0b2b4e8727054c1c1f1"
+    },
+    {
+      "index": 226,
+      "path": "shared/asterion-files/native/src/native_learning_rollback.rs",
+      "bytes": 11617,
+      "sha256": "c54f1bb4dd3dfd0413468d7ac76a38ae5f2adb38541084e5f343d4d53a998661"
+    },
+    {
+      "index": 227,
+      "path": "shared/asterion-files/native/src/native_library_port.rs",
+      "bytes": 21791,
+      "sha256": "c1a08c6b16fd7b9632a9dfc36dc269fb7b8da3e3ec4089898978229e9228816b"
+    },
+    {
+      "index": 228,
+      "path": "shared/asterion-files/native/src/native_linguistic_acquisition.rs",
+      "bytes": 15824,
+      "sha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba"
+    },
+    {
+      "index": 229,
+      "path": "shared/asterion-files/native/src/native_linguistic_fitting.rs",
+      "bytes": 13538,
+      "sha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2"
+    },
+    {
+      "index": 230,
+      "path": "shared/asterion-files/native/src/native_lyric_scansion.rs",
+      "bytes": 9367,
+      "sha256": "d7f7a53c28f85e0bac2c22bbe79745fa19674820056029ab20565f8f3548c5c9"
+    },
+    {
+      "index": 231,
+      "path": "shared/asterion-files/native/src/native_manifest_metadata.rs",
+      "bytes": 4460,
+      "sha256": "3ef73c2b58e2753093948402da72433d89bfb32d7cc486f03d14599825fa5df0"
+    },
+    {
+      "index": 232,
+      "path": "shared/asterion-files/native/src/native_mechanism_abstraction.rs",
+      "bytes": 13579,
+      "sha256": "ef9b07ada99a8eba124f283d02819e6014b07e829bf4e943e2397ffc2dfc9ba4"
+    },
+    {
+      "index": 233,
+      "path": "shared/asterion-files/native/src/native_mechanism_affine.rs",
+      "bytes": 17388,
+      "sha256": "d314fe95a4950d06fc168eaa425c02baae8b32e80a743969eebae233ebea3955"
+    },
+    {
+      "index": 234,
+      "path": "shared/asterion-files/native/src/native_mechanism_composition.rs",
+      "bytes": 17954,
+      "sha256": "423a51a14cefad2743073d44f2d6411b49a476fd7e11586d70bbda16a14274f5"
+    },
+    {
+      "index": 235,
+      "path": "shared/asterion-files/native/src/native_mechanism_continuation.rs",
+      "bytes": 15172,
+      "sha256": "7d07dce8b7fa158ea6efcc914ddb0263001fe4fd3a784480c5c90aa933fbade8"
+    },
+    {
+      "index": 236,
+      "path": "shared/asterion-files/native/src/native_mechanism_induction.rs",
+      "bytes": 140920,
+      "sha256": "7f3be866f736cbe096215e7711e08ee0c63b6938d9425d4717a6467755778e16"
+    },
+    {
+      "index": 237,
+      "path": "shared/asterion-files/native/src/native_mechanism_paths.rs",
+      "bytes": 18391,
+      "sha256": "36f9863bac5aa7d58c92e74785ad949dc202ec5c2513d9e480b03db0db5c36ab"
+    },
+    {
+      "index": 238,
+      "path": "shared/asterion-files/native/src/native_mechanism_row_laws.rs",
+      "bytes": 17217,
+      "sha256": "e565110480dac57e7f5e9646656421cea57b1827fbf5498de903aed7f84ee195"
+    },
+    {
+      "index": 239,
+      "path": "shared/asterion-files/native/src/native_memory.rs",
+      "bytes": 8310,
+      "sha256": "410a49695162f29fc9e76d631416428af9faafebebddab28d7eda245b9a60693"
+    },
+    {
+      "index": 240,
+      "path": "shared/asterion-files/native/src/native_nasal_fit.rs",
+      "bytes": 20884,
+      "sha256": "414162907ea0dd140b814866658762998be422cc4d564e43eadf3a269672cce8"
+    },
+    {
+      "index": 241,
+      "path": "shared/asterion-files/native/src/native_nexus_corpus.rs",
+      "bytes": 98354,
+      "sha256": "6c77b40c1cafcaab48534b0372a177425aab98e0ca94a3a92ecc0bd808404935"
+    },
+    {
+      "index": 242,
+      "path": "shared/asterion-files/native/src/native_nexus_index_history.rs",
+      "bytes": 23271,
+      "sha256": "8a7ca32891aa1ebb757c9bf4cc4c0ddcc3e31213e7220e1488bd65a8063210bb"
+    },
+    {
+      "index": 243,
+      "path": "shared/asterion-files/native/src/native_nexus_receipt.rs",
+      "bytes": 4952,
+      "sha256": "6012927592628a5d42edad49f97e61b0f49dcafbe5bd4c47d3a5abd6a66fa835"
+    },
+    {
+      "index": 244,
+      "path": "shared/asterion-files/native/src/native_open.rs",
+      "bytes": 4030,
+      "sha256": "4bd8c8d1f55bfcf0deed14d2f0586d05bece6d343511a0835c55bf3506f04f82"
+    },
+    {
+      "index": 245,
+      "path": "shared/asterion-files/native/src/native_phonology.rs",
+      "bytes": 18132,
+      "sha256": "a32fc8fc512327ed9f4bfead96f03246c2a558a921ba6bfb54aca943f432aabd"
+    },
+    {
+      "index": 246,
+      "path": "shared/asterion-files/native/src/native_phonology_fit.rs",
+      "bytes": 10071,
+      "sha256": "340bb4b467e02c529543d86d641a2cf73c60c510634e79e246721e1b93e4be85"
+    },
+    {
+      "index": 247,
+      "path": "shared/asterion-files/native/src/native_planar_animation_interface.rs",
+      "bytes": 31617,
+      "sha256": "fd2c2132e8c0255009eefcf929f19a6b7342b8cb93adcab29a5451e4a631602e"
+    },
+    {
+      "index": 248,
+      "path": "shared/asterion-files/native/src/native_portrait_reference.rs",
+      "bytes": 21286,
+      "sha256": "55d95f41a0ccf7c62b3916aac5929c70d913ab1491f51be5c5949ab28823b230"
+    },
+    {
+      "index": 249,
+      "path": "shared/asterion-files/native/src/native_pregraph_identity_likelihood.rs",
+      "bytes": 28019,
+      "sha256": "21561839e82d24f225564aea7034d997faa5650cdb830d18eec44dcf25b8e534"
+    },
+    {
+      "index": 250,
+      "path": "shared/asterion-files/native/src/native_production.rs",
+      "bytes": 18363,
+      "sha256": "5c9848c748bd28eb1c22c2a52dc819f4111fd63ec8797b5ca6341803baeefdfe"
+    },
+    {
+      "index": 251,
+      "path": "shared/asterion-files/native/src/native_program.rs",
+      "bytes": 212523,
+      "sha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e"
+    },
+    {
+      "index": 252,
+      "path": "shared/asterion-files/native/src/native_program_continuation.rs",
+      "bytes": 47137,
+      "sha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3"
+    },
+    {
+      "index": 253,
+      "path": "shared/asterion-files/native/src/native_projection_cache.rs",
+      "bytes": 12882,
+      "sha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7"
+    },
+    {
+      "index": 254,
+      "path": "shared/asterion-files/native/src/native_projection_head.rs",
+      "bytes": 8911,
+      "sha256": "64cc0fcd76d33b41f486310a1f9d7489ff929818cf0519dd2597b617f3b62042"
+    },
+    {
+      "index": 255,
+      "path": "shared/asterion-files/native/src/native_quality_review.rs",
+      "bytes": 2025,
+      "sha256": "8f39854c0302a49b0cae3b093e675ea048363b1b8911c4f58ead83e84651d9de"
+    },
+    {
+      "index": 256,
+      "path": "shared/asterion-files/native/src/native_recognition_calibration.rs",
+      "bytes": 20621,
+      "sha256": "e97532fb21cd558bcd3c21ae06f65da0feb2eaba75c606dec38889d6a731f52f"
+    },
+    {
+      "index": 257,
+      "path": "shared/asterion-files/native/src/native_recognition_correction.rs",
+      "bytes": 30863,
+      "sha256": "85466a875bdb561dc3aa82a5bac619a70185fe18f2e7d57f5ee03ab4a7c7a77a"
+    },
+    {
+      "index": 258,
+      "path": "shared/asterion-files/native/src/native_registration.rs",
+      "bytes": 19215,
+      "sha256": "a14e88178f9c510e6fc07791a2ea2262f306a82c8f5c78d67102e7042ab0247a"
+    },
+    {
+      "index": 259,
+      "path": "shared/asterion-files/native/src/native_research.rs",
+      "bytes": 81626,
+      "sha256": "23a151201dd9fd95b3117e55b70cd36611f639b98d957225f6141e67936febd0"
+    },
+    {
+      "index": 260,
+      "path": "shared/asterion-files/native/src/native_research_admission.rs",
+      "bytes": 75589,
+      "sha256": "c8d11e12a50d588174dee772aff58ef1aff2e3f3373e86afae04efba5c7a3207"
+    },
+    {
+      "index": 261,
+      "path": "shared/asterion-files/native/src/native_research_calibration.rs",
+      "bytes": 23776,
+      "sha256": "46cb65ec8930bf827e83c1ee13b41def6438afd2b6a9288bae6e52447228fc16"
+    },
+    {
+      "index": 262,
+      "path": "shared/asterion-files/native/src/native_research_capture.rs",
+      "bytes": 52260,
+      "sha256": "c6109c72c598a49cc5b68c69536ac5ecebfc10e317555b2cd6e22620a3323d31"
+    },
+    {
+      "index": 263,
+      "path": "shared/asterion-files/native/src/native_research_population.rs",
+      "bytes": 20004,
+      "sha256": "656b81f56400149ae78718f0fb4528f700143915a15b75b73a8e8312d58688d7"
+    },
+    {
+      "index": 264,
+      "path": "shared/asterion-files/native/src/native_research_portraits.rs",
+      "bytes": 31597,
+      "sha256": "7110941e31b1a3644e91410ccce3d90f1ef645c8a05b6324157ac267a6532c20"
+    },
+    {
+      "index": 265,
+      "path": "shared/asterion-files/native/src/native_research_reasoning.rs",
+      "bytes": 44410,
+      "sha256": "459f92a7179b26513550411876cb3476d067c28ead264d3415273379e6c45114"
+    },
+    {
+      "index": 266,
+      "path": "shared/asterion-files/native/src/native_resource_buffer.rs",
+      "bytes": 2351,
+      "sha256": "e94c519155af72685eb51cc7802c9c239e707b5ef01f494f9a582f7cee9be43b"
+    },
+    {
+      "index": 267,
+      "path": "shared/asterion-files/native/src/native_room_broadband_fit.rs",
+      "bytes": 16719,
+      "sha256": "241326de718055db28b97ac5a05b59d6f75215ed7fa015d806f671c4d5bac22c"
+    },
+    {
+      "index": 268,
+      "path": "shared/asterion-files/native/src/native_room_decay_fit.rs",
+      "bytes": 14859,
+      "sha256": "d6dceac8921bbc0048056718d0b546bb420001b1ee6964d6a177573ad2cc4d3d"
+    },
+    {
+      "index": 269,
+      "path": "shared/asterion-files/native/src/native_save_e03.rs",
+      "bytes": 52163,
+      "sha256": "29bfdfd5c6e1e1088cfdcd5ac593aa7b15ab9da188e7cef399eaee4e5630114d"
+    },
+    {
+      "index": 270,
+      "path": "shared/asterion-files/native/src/native_semantic_conformance.rs",
+      "bytes": 26127,
+      "sha256": "40f9735d4c86ad37ded6ba82e0c2f8db004273026037ac1d3a29b198a6d9b0be"
+    },
+    {
+      "index": 271,
+      "path": "shared/asterion-files/native/src/native_session.rs",
+      "bytes": 232891,
+      "sha256": "c95f4c1d53b08bcd7524dfbe098dfb8c9b1c7e88a807cac6475425b3925ac758"
+    },
+    {
+      "index": 272,
+      "path": "shared/asterion-files/native/src/native_singing.rs",
+      "bytes": 18064,
+      "sha256": "be6d1504462c42860fc14aaf852589b4fa246d010d9547a6a9c9fd0a2c036545"
+    },
+    {
+      "index": 273,
+      "path": "shared/asterion-files/native/src/native_snapshot.rs",
+      "bytes": 53693,
+      "sha256": "f41d6b0f53a573b1dbd1f39b6fe12df731151c148438232a265f85b8323a5acd"
+    },
+    {
+      "index": 274,
+      "path": "shared/asterion-files/native/src/native_spatial_animation_interface.rs",
+      "bytes": 35122,
+      "sha256": "98958807def3a94d1d04406d35f5c37e967cb4620c6379cbdd9802d8300aac4a"
+    },
+    {
+      "index": 275,
+      "path": "shared/asterion-files/native/src/native_specular_fit.rs",
+      "bytes": 14731,
+      "sha256": "c71f50be05589116abd2c7f4463089f0e30cefecf7d3724a777970436b22375d"
+    },
+    {
+      "index": 276,
+      "path": "shared/asterion-files/native/src/native_staged_reads.rs",
+      "bytes": 7740,
+      "sha256": "ad9fec135c304da079e05f8ceed0cbc11d8ab4a1ce8a67e79051c3845bdc1e2e"
+    },
+    {
+      "index": 277,
+      "path": "shared/asterion-files/native/src/native_storage.rs",
+      "bytes": 17252,
+      "sha256": "ef6869259e368dc36556243549e1c914cdf8b7ee295706bc9a1e1602648423e8"
+    },
+    {
+      "index": 278,
+      "path": "shared/asterion-files/native/src/native_structural_correction.rs",
+      "bytes": 16888,
+      "sha256": "48802f156b410c2084fc950bdb2bf49e3306a0c06736493f529c472d74ab1c6d"
+    },
+    {
+      "index": 279,
+      "path": "shared/asterion-files/native/src/native_surface_fit.rs",
+      "bytes": 34630,
+      "sha256": "928423249201499a97a28d92cc97d3f86e4213e7bbc415a376ba6431281f7838"
+    },
+    {
+      "index": 280,
+      "path": "shared/asterion-files/native/src/native_surface_fit_coupled.rs",
+      "bytes": 13342,
+      "sha256": "dff47a49e73f1a319c9257ef65d8b4bac652abc60279901e01718d2bc996c28b"
+    },
+    {
+      "index": 281,
+      "path": "shared/asterion-files/native/src/native_surface_interface.rs",
+      "bytes": 40137,
+      "sha256": "cdef62951d097503073fca8e4e5872f6745c5d95cc84cf41631a89bff160958a"
+    },
+    {
+      "index": 282,
+      "path": "shared/asterion-files/native/src/native_task_cache.rs",
+      "bytes": 23292,
+      "sha256": "4354fb834596364ed2e303426373de05c63bb779f4bd70c912636dba0a2ad037"
+    },
+    {
+      "index": 283,
+      "path": "shared/asterion-files/native/src/native_task_stage.rs",
+      "bytes": 45798,
+      "sha256": "6ad64cb5e1af35420f4be41d4b70a322a35eaf276c513007cc62ead0176fb6e5"
+    },
+    {
+      "index": 284,
+      "path": "shared/asterion-files/native/src/native_tasks.rs",
+      "bytes": 28273,
+      "sha256": "0686520dabd2e253182860790a9468dd31118c9e135337818e6c78aaeaa9959f"
+    },
+    {
+      "index": 285,
+      "path": "shared/asterion-files/native/src/native_text_selection.rs",
+      "bytes": 7810,
+      "sha256": "1f24991675d264b5d67f756574cabbb06e68803a134f18483cebfde34e81bc7b"
+    },
+    {
+      "index": 286,
+      "path": "shared/asterion-files/native/src/native_transactions.rs",
+      "bytes": 77709,
+      "sha256": "b2798470f20ebde799ce9398a7695959359e23b226a5d1c569418449efa6878b"
+    },
+    {
+      "index": 287,
+      "path": "shared/asterion-files/native/src/native_vocal_alignment.rs",
+      "bytes": 9538,
+      "sha256": "c17ecd2cd75e70eef9823a5bc59d4c33cf0f3f11dd77d1ab6025177f08c3eb4e"
+    },
+    {
+      "index": 288,
+      "path": "shared/asterion-files/native/src/native_vocal_identity_evidence.rs",
+      "bytes": 15876,
+      "sha256": "6c3e080c0a00994aaaf4927f5a876d4cde947be3d01186a61bf51103ce285cb9"
+    },
+    {
+      "index": 289,
+      "path": "shared/asterion-files/native/src/native_wire.rs",
+      "bytes": 12280,
+      "sha256": "912ef16a8e45724922c09a6e6075debfe69a3c73564fd3db80a293a43cbc51a7"
+    },
+    {
+      "index": 290,
+      "path": "shared/asterion-files/native/src/neutral/cbor.rs",
+      "bytes": 20138,
+      "sha256": "1d030318e13b3122aebaf0ba8f7ee43d3b9a0c3f9895260c0f2b0e63a6d39469"
+    },
+    {
+      "index": 291,
+      "path": "shared/asterion-files/native/src/neutral/closure.rs",
+      "bytes": 20607,
+      "sha256": "3a8635cb0514d2cd1bc943888d0f4909f233732ec30d8223ded6bdf70f36f8be"
+    },
+    {
+      "index": 292,
+      "path": "shared/asterion-files/native/src/neutral/container.rs",
+      "bytes": 104831,
+      "sha256": "3c4ac91a94ce2b99b7bf8e03d11610946671ec16e5f1cbde89fb23e3ebb2c074"
+    },
+    {
+      "index": 293,
+      "path": "shared/asterion-files/native/src/neutral/container_opening_tests.rs",
+      "bytes": 25223,
+      "sha256": "51419de704b555dce440f8a7bd08074a41e9684e5e7003725393099f83e73827"
+    },
+    {
+      "index": 294,
+      "path": "shared/asterion-files/native/src/neutral/container_private_tests.rs",
+      "bytes": 6742,
+      "sha256": "d630234bb1ea465637a3590c3b44726636fa24be0f2c4729414d05feede98474"
+    },
+    {
+      "index": 295,
+      "path": "shared/asterion-files/native/src/neutral/container_storage.rs",
+      "bytes": 6347,
+      "sha256": "eeeee466092769ce2be1fcdf6002d2447db6da95e7b0a4766933cf7774fd7b32"
+    },
+    {
+      "index": 296,
+      "path": "shared/asterion-files/native/src/neutral/identity.rs",
+      "bytes": 26376,
+      "sha256": "4c4c1d24bfb26c4a59996a361fb68081ee9c914ba54c61e6940ad23a1d0f48e4"
+    },
+    {
+      "index": 297,
+      "path": "shared/asterion-files/native/src/neutral/identity_accounting.rs",
+      "bytes": 10449,
+      "sha256": "f270b73561887593c82443b72327288d9459987c556e585a12b27787dd59c25f"
+    },
+    {
+      "index": 298,
+      "path": "shared/asterion-files/native/src/neutral/merkle.rs",
+      "bytes": 27873,
+      "sha256": "f1a0574fec966aa083809492f127582a4bb8cbd08dc06a4718e83ea7d8c95a52"
+    },
+    {
+      "index": 299,
+      "path": "shared/asterion-files/native/src/neutral/mod.rs",
+      "bytes": 4217,
+      "sha256": "ac07fe5b6320aad0c4e9d511adb8c9aa48d8c9b38a5687e9fbefae5204f57dab"
+    },
+    {
+      "index": 300,
+      "path": "shared/asterion-files/native/src/neutral_view/editorial.rs",
+      "bytes": 12536,
+      "sha256": "04617ea97b0b537d1b2ae0e41493fed726dc0a1c24965b49cd56ff1dafb2e100"
+    },
+    {
+      "index": 301,
+      "path": "shared/asterion-files/native/src/neutral_view/identification.rs",
+      "bytes": 27282,
+      "sha256": "702c58788d89a6ab6972809a5cae93f460dacbf3691bc0c0f3ec1bd023d4cf0d"
+    },
+    {
+      "index": 302,
+      "path": "shared/asterion-files/native/src/neutral_view/knowledge.rs",
+      "bytes": 11126,
+      "sha256": "7987a0a086e700fece9ea7548fe4278490947fe55c0a817dfc41b944892ab515"
+    },
+    {
+      "index": 303,
+      "path": "shared/asterion-files/native/src/neutral_view/media.rs",
+      "bytes": 145731,
+      "sha256": "815dd1de75cf91b17c1621d2c7b9dbdd95073ff332a6f5809abbc4e0b3086fb2"
+    },
+    {
+      "index": 304,
+      "path": "shared/asterion-files/native/src/neutral_view/music.rs",
+      "bytes": 26380,
+      "sha256": "b99b68754de6abc4061b47b53e3da6e6322a4b4d8f0c440ae0dceceadcdc4584"
+    },
+    {
+      "index": 305,
+      "path": "shared/asterion-files/native/src/neutral_view/music_detail.rs",
+      "bytes": 20687,
+      "sha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9"
+    },
+    {
+      "index": 306,
+      "path": "shared/asterion-files/native/src/neutral_view/music_spectrum.rs",
+      "bytes": 7430,
+      "sha256": "2db01b122ef60af6e8c27552b3ccce2eac70b079e50177dd431a31e2ec21fe88"
+    },
+    {
+      "index": 307,
+      "path": "shared/asterion-files/native/src/neutral_view/recognition_pages.rs",
+      "bytes": 22049,
+      "sha256": "4cf281a0e05eab40dd014141043ca307067ccd735278f870c951c1ef2d9ee225"
+    },
+    {
+      "index": 308,
+      "path": "shared/asterion-files/native/src/neutral_view/studies.rs",
+      "bytes": 22816,
+      "sha256": "adcc38833ba04637e4efe65e987cdfc60f0f594bb49571e78993ab0963c9e424"
+    },
+    {
+      "index": 309,
+      "path": "shared/asterion-files/native/src/neutral_view/study_images.rs",
+      "bytes": 15634,
+      "sha256": "c45023c9c4332a055e1df6a80771cc3025858ed83b70cf33f144b8a88e42dba6"
+    },
+    {
+      "index": 310,
+      "path": "shared/asterion-files/native/src/neutral_view.rs",
+      "bytes": 138149,
+      "sha256": "f5defb7837ab15ac7e88d94f9e230e77340c4fe8bcf1f9605eff0c73cc3bec02"
+    },
+    {
+      "index": 311,
+      "path": "shared/asterion-files/native/src/operative/contracts.rs",
+      "bytes": 17560,
+      "sha256": "a053c9b99c72b4bef37834ea19ae17c71b52d622e605f2bc2ab7b94b312baf51"
+    },
+    {
+      "index": 312,
+      "path": "shared/asterion-files/native/src/operative/conversation.rs",
+      "bytes": 19893,
+      "sha256": "422cb72690daa1ece2e8969cd9e3fd79ab61b58d82c61592b2a85907c771e282"
+    },
+    {
+      "index": 313,
+      "path": "shared/asterion-files/native/src/operative/durable.rs",
+      "bytes": 2120,
+      "sha256": "c2033abd23c31785a28e1a803fb0b6968787a5cd17bd6b326421c21225194b27"
+    },
+    {
+      "index": 314,
+      "path": "shared/asterion-files/native/src/operative/evolution.rs",
+      "bytes": 15846,
+      "sha256": "b83304395a117f2237a099ad1da582d875c2be59db8e26edaf2c42e968955611"
+    },
+    {
+      "index": 315,
+      "path": "shared/asterion-files/native/src/operative/leases.rs",
+      "bytes": 11484,
+      "sha256": "204b6cf46aecd16a3ba2724518cba740ee50da87bc88290d7437fb9cd2d87aed"
+    },
+    {
+      "index": 316,
+      "path": "shared/asterion-files/native/src/operative/mod.rs",
+      "bytes": 27766,
+      "sha256": "599b7ff0804502bd78cd4ab558666137b16193a7a6f93b86d0474a96138e3f69"
+    },
+    {
+      "index": 317,
+      "path": "shared/asterion-files/native/src/operative/sandbox.rs",
+      "bytes": 30549,
+      "sha256": "779154856160baa34b0942eb73f09b09b1b6cc24cf8e69473968e4613cb16e35"
+    },
+    {
+      "index": 318,
+      "path": "shared/asterion-files/native/src/operative/tasks.rs",
+      "bytes": 117331,
+      "sha256": "7a51679cf00b7bf0c0c9c80528bfc78fd4365869673d1f004486c7e1ed874c71"
+    },
+    {
+      "index": 319,
+      "path": "shared/asterion-files/native/src/operative/tasks_collection.rs",
+      "bytes": 39452,
+      "sha256": "3ca6115884ed3903ea287f44dbc837da6d0b48ceba962679347ef533e3109bf8"
+    },
+    {
+      "index": 320,
+      "path": "shared/asterion-files/native/src/operative/tasks_collection_tests.rs",
+      "bytes": 10028,
+      "sha256": "1679b5b17a8b43a43a5bd6968f0dfc11df774657b0f52b38061abe8c50ace1dc"
+    },
+    {
+      "index": 321,
+      "path": "shared/asterion-files/native/src/operative/tasks_live_projection.rs",
+      "bytes": 4788,
+      "sha256": "0bb7b86a572ce12c8ca4f2484177ae894c7c174afe507e688ea290d5910654a0"
+    },
+    {
+      "index": 322,
+      "path": "shared/asterion-files/native/src/operative/tasks_projection_transition.rs",
+      "bytes": 12147,
+      "sha256": "477caacd08d9ab5c53d3512d7c203d6ee3ec60c0d169421ceeb500d3801c8833"
+    },
+    {
+      "index": 323,
+      "path": "shared/asterion-files/native/src/operative/tasks_stream.rs",
+      "bytes": 44531,
+      "sha256": "bc4f615d53713a875f4b2a7a2d1320335b062bf31ff7db8cd9b120069d44bde0"
+    },
+    {
+      "index": 324,
+      "path": "shared/asterion-files/native/src/operative/tasks_vfs.rs",
+      "bytes": 25004,
+      "sha256": "acfc38428b9dd020bab73cdc37e16d286685e225632b64dfe2c92b03a8af02b0"
+    },
+    {
+      "index": 325,
+      "path": "shared/asterion-files/native/src/operative/text.rs",
+      "bytes": 19819,
+      "sha256": "0265ecdebac616166c79f741b04aa7fd17b274c942d8b0a614781e5385bde47f"
+    },
+    {
+      "index": 326,
+      "path": "shared/asterion-files/native/src/operative/transactions.rs",
+      "bytes": 65779,
+      "sha256": "2ea82a9cbf58c1b6ac2f418ef8b3b0972ecabbfca585aff1e97399841c8cfae6"
+    },
+    {
+      "index": 327,
+      "path": "shared/asterion-files/native/src/owned_acoustics.rs",
+      "bytes": 27873,
+      "sha256": "286c9607b79e1e63649598c408b0d0047c1fb8d37e18a09b8d26ada7026dbd0c"
+    },
+    {
+      "index": 328,
+      "path": "shared/asterion-files/native/src/owned_animation_feature_gap.rs",
+      "bytes": 15255,
+      "sha256": "45f4beb7705a2c5ba81046f8ab95bd0eacb70d29bf1e30b37d7f264e21cdfcdc"
+    },
+    {
+      "index": 329,
+      "path": "shared/asterion-files/native/src/owned_animation_feature_track.rs",
+      "bytes": 48266,
+      "sha256": "9600622546ced6c3df79e24948662169d2725304853d8d8de80e31cd67e4737e"
+    },
+    {
+      "index": 330,
+      "path": "shared/asterion-files/native/src/owned_animation_learned_layers.rs",
+      "bytes": 21871,
+      "sha256": "8d42e6f36e99ef2b8fe7971c665f5f5c8caef14cd62d09b01cf0409014ac3156"
+    },
+    {
+      "index": 331,
+      "path": "shared/asterion-files/native/src/owned_animation_material_continuity.rs",
+      "bytes": 182713,
+      "sha256": "1681e66bfda9b664324a774bd97119b71067e3868d2c5d6326be0bdf2a205067"
+    },
+    {
+      "index": 332,
+      "path": "shared/asterion-files/native/src/owned_animation_phase_acquisition.rs",
+      "bytes": 31357,
+      "sha256": "f0371a1d05b7b33dba09a9e5dd5867d9de4bf55d473dc8611f17c8635fcad26a"
+    },
+    {
+      "index": 333,
+      "path": "shared/asterion-files/native/src/owned_animation_phase_adjudication.rs",
+      "bytes": 12059,
+      "sha256": "98352eccb78b34400393bce093b923e2580964ddfded818b8af1195371ed7ef4"
+    },
+    {
+      "index": 334,
+      "path": "shared/asterion-files/native/src/owned_animation_phase_replay.rs",
+      "bytes": 22609,
+      "sha256": "8a984afbc38031bf50bc614ed5005945983655179d7a8883beec1767e2bf8659"
+    },
+    {
+      "index": 335,
+      "path": "shared/asterion-files/native/src/owned_animation_playback_paint.rs",
+      "bytes": 26998,
+      "sha256": "5ff4354fdc63674622e4a949017d78dd58ed585af103513303c399086c8975dc"
+    },
+    {
+      "index": 336,
+      "path": "shared/asterion-files/native/src/owned_animation_reappearance.rs",
+      "bytes": 13404,
+      "sha256": "6ea20cbb14624b805aef801426fb43773591b013497ad1e888e4e359b6acb980"
+    },
+    {
+      "index": 337,
+      "path": "shared/asterion-files/native/src/owned_animation_stream.rs",
+      "bytes": 26983,
+      "sha256": "2fa3b31312742f4be8173b9c8fc0bd8386dc97cbe5c3c0dd6c121405af23a836"
+    },
+    {
+      "index": 338,
+      "path": "shared/asterion-files/native/src/owned_animation_subframe.rs",
+      "bytes": 31061,
+      "sha256": "19063c8c6d3a7cfac87f312e9bd33b40f24ddcbe2518d38f12b7e370c39fa15e"
+    },
+    {
+      "index": 339,
+      "path": "shared/asterion-files/native/src/owned_animation_temporal_flow.rs",
+      "bytes": 8588,
+      "sha256": "26564b8cfe3c680ad430910a5802da2d5f20ddee7d812c1e86dd8837e4372c1e"
+    },
+    {
+      "index": 340,
+      "path": "shared/asterion-files/native/src/owned_animation_ugoira_stream.rs",
+      "bytes": 18163,
+      "sha256": "882b42f280ff4df7b9aa4f49c7e8ac9e06c7af93dc8f92c2d2b5bd00b2f90500"
+    },
+    {
+      "index": 341,
+      "path": "shared/asterion-files/native/src/owned_animation_vector.rs",
+      "bytes": 113514,
+      "sha256": "5c31e784e349184976ad964558d2ce2bf80b44dfefef1e84d764efeb93f00a80"
+    },
+    {
+      "index": 342,
+      "path": "shared/asterion-files/native/src/owned_animation_vector_interval.rs",
+      "bytes": 35296,
+      "sha256": "98843e79d3e51a28376d112be3b70dd6e98f1703e431da3c4189a753abc1aa4f"
+    },
+    {
+      "index": 343,
+      "path": "shared/asterion-files/native/src/owned_animation_vector_split.rs",
+      "bytes": 16391,
+      "sha256": "7e09594228bac4eba47edbb9332e9c1181aa88d854316b3a7a9c0ccf0fbe64ee"
+    },
+    {
+      "index": 344,
+      "path": "shared/asterion-files/native/src/owned_animation_windows.rs",
+      "bytes": 101077,
+      "sha256": "ef0e32360519e021b33114abf31ac5a039c0135216cc26539f0565089f7cf4b9"
+    },
+    {
+      "index": 345,
+      "path": "shared/asterion-files/native/src/owned_artwork_raster.rs",
+      "bytes": 135530,
+      "sha256": "d3cd06300fde5a1462e0c48572be2c0d46051de27eb4e9a190ae197ffffca21d"
+    },
+    {
+      "index": 346,
+      "path": "shared/asterion-files/native/src/owned_audio_blocks.rs",
+      "bytes": 20179,
+      "sha256": "ec6c883ec40b228306d0b910a60e1310ec0984ae2349540ca618118ed0a50501"
+    },
+    {
+      "index": 347,
+      "path": "shared/asterion-files/native/src/owned_audio_elementary.rs",
+      "bytes": 8254,
+      "sha256": "9edd4636f48c79e19d9905c93d7b5cb8790150e41a74bcc7cfbe3c95a878ed29"
+    },
+    {
+      "index": 348,
+      "path": "shared/asterion-files/native/src/owned_audio_flac.rs",
+      "bytes": 18418,
+      "sha256": "b30a38459407b121a5b38707899039a3e0ca8e19f043ad81206086a2d48d28ba"
+    },
+    {
+      "index": 349,
+      "path": "shared/asterion-files/native/src/owned_audio_resource.rs",
+      "bytes": 76769,
+      "sha256": "f1a246080cce0b65d69eb38898701f092f948609815069a7425be9f44f640467"
+    },
+    {
+      "index": 350,
+      "path": "shared/asterion-files/native/src/owned_audio_stream.rs",
+      "bytes": 23603,
+      "sha256": "3b5cef81f65fbc68e9e8857c34d5e86376c8d24363df4b67dd694144c37ed342"
+    },
+    {
+      "index": 351,
+      "path": "shared/asterion-files/native/src/owned_axis_assembly.rs",
+      "bytes": 32706,
+      "sha256": "34d531299152f97bf18860423c1c03efdad71c66b84c9e49cbe806047ca62bb4"
+    },
+    {
+      "index": 352,
+      "path": "shared/asterion-files/native/src/owned_axis_assembly_ports.rs",
+      "bytes": 7654,
+      "sha256": "44c202affd930690cb68ce1fd082ec328d1090f07c5008d3d1fb5ae0ecfd8a95"
+    },
+    {
+      "index": 353,
+      "path": "shared/asterion-files/native/src/owned_backward.rs",
+      "bytes": 24764,
+      "sha256": "464e9f58cd346ba6e2df9c37ba9f85cf81134c7a35eda1eb4b69a014fe63e32e"
+    },
+    {
+      "index": 354,
+      "path": "shared/asterion-files/native/src/owned_bmp_conditioning.rs",
+      "bytes": 25505,
+      "sha256": "eb5e058037485abb179c9449f695fe0a7ffc019744e867f9e29a84a447c0c5eb"
+    },
+    {
+      "index": 355,
+      "path": "shared/asterion-files/native/src/owned_cap_corrective.rs",
+      "bytes": 68762,
+      "sha256": "7029de4a03f33a1aa9b21f676f44f3c7e7d5df0e28ecf2b3e44d80bcb80adadb"
+    },
+    {
+      "index": 356,
+      "path": "shared/asterion-files/native/src/owned_character_appearance.rs",
+      "bytes": 46478,
+      "sha256": "70320ffc65f2c4151f4d7fa36cc21a53f6df80c95a48bb99b0c62dc04906d59f"
+    },
+    {
+      "index": 357,
+      "path": "shared/asterion-files/native/src/owned_character_attached_pose.rs",
+      "bytes": 22170,
+      "sha256": "498c3c64e3e9da142ebc0202376832a2fb78dbaee550fdf23712e31b41eada3c"
+    },
+    {
+      "index": 358,
+      "path": "shared/asterion-files/native/src/owned_character_attached_rig.rs",
+      "bytes": 59366,
+      "sha256": "3e3bfd4acc197277b8dbf126e18320408c029257cdb7bf061ab97140c194ec40"
+    },
+    {
+      "index": 359,
+      "path": "shared/asterion-files/native/src/owned_character_attached_rig_sweep.rs",
+      "bytes": 24404,
+      "sha256": "9e8951affa0072b1982a13b8f9e0b2e737a71d9f5199d14e2f4594c4446c2c5e"
+    },
+    {
+      "index": 360,
+      "path": "shared/asterion-files/native/src/owned_character_bare_counterpart.rs",
+      "bytes": 130790,
+      "sha256": "ebcb86cf98c3d57b825c75b9fd36c4fa18d242fc52e9e9631a701ecacab6a350"
+    },
+    {
+      "index": 361,
+      "path": "shared/asterion-files/native/src/owned_character_bare_folded.rs",
+      "bytes": 37267,
+      "sha256": "3491c2a5fbebba4671a44ecba90a5ff938472731954c80a417871cffdd4608c5"
+    },
+    {
+      "index": 362,
+      "path": "shared/asterion-files/native/src/owned_character_bare_fusion.rs",
+      "bytes": 24205,
+      "sha256": "97d7c85cd146a2bacaf373e6b8fda6aa320257e03a933b2465f33b607fe8d5e0"
+    },
+    {
+      "index": 363,
+      "path": "shared/asterion-files/native/src/owned_character_bare_near.rs",
+      "bytes": 33203,
+      "sha256": "7c46f897a7e67f54beb5cf7508d6239a3e23f16935288e64b63fb4c160e05e3e"
+    },
+    {
+      "index": 364,
+      "path": "shared/asterion-files/native/src/owned_character_bare_overlap_certificate.rs",
+      "bytes": 6467,
+      "sha256": "896f990cc5d62b1ab62583a7d78fcd90f97a79d0223c9c88ca016f7e70b293cf"
+    },
+    {
+      "index": 365,
+      "path": "shared/asterion-files/native/src/owned_character_bare_overlay.rs",
+      "bytes": 19266,
+      "sha256": "0f64af9e2b4cd52c5af654f8e1f1fdd8c4bb29b78fe5148d4867afb94835a316"
+    },
+    {
+      "index": 366,
+      "path": "shared/asterion-files/native/src/owned_character_bare_partial.rs",
+      "bytes": 41429,
+      "sha256": "ce73a7a59f23616e3ba8fa21be48a0aa5de767242b1d3a7359c8dfd3b5e47fae"
+    },
+    {
+      "index": 367,
+      "path": "shared/asterion-files/native/src/owned_character_bare_reprojection.rs",
+      "bytes": 7581,
+      "sha256": "66ba6fa340c44df6eee6c0c05f0d2233e50b82ee3b89789872425c3621b2c854"
+    },
+    {
+      "index": 368,
+      "path": "shared/asterion-files/native/src/owned_character_body_marker_pose.rs",
+      "bytes": 10731,
+      "sha256": "7795e4cda888d76f2f967e9e8765c6771df767534e002fbae47b206822d4e4f0"
+    },
+    {
+      "index": 369,
+      "path": "shared/asterion-files/native/src/owned_character_body_rig.rs",
+      "bytes": 98204,
+      "sha256": "26112cb0dca51cae3772c6313b847b01f5edfc0737f791262708432e94dd0bed"
+    },
+    {
+      "index": 370,
+      "path": "shared/asterion-files/native/src/owned_character_body_rig_multi.rs",
+      "bytes": 19333,
+      "sha256": "434ae42c991ad8027faa4ef60c220b0a9dbc4661a1563a0ba980f42bddf6224f"
+    },
+    {
+      "index": 371,
+      "path": "shared/asterion-files/native/src/owned_character_carried_equipment.rs",
+      "bytes": 59072,
+      "sha256": "9b32ab1fb132ded309a5ba960986e57317b6f59cd5b8cda297ed9a0bc61c8656"
+    },
+    {
+      "index": 372,
+      "path": "shared/asterion-files/native/src/owned_character_chart_links.rs",
+      "bytes": 3636,
+      "sha256": "57a84b7de392f70b42abec0f3f8607acb0a56ada7192399785f5360381a32684"
+    },
+    {
+      "index": 373,
+      "path": "shared/asterion-files/native/src/owned_character_completion.rs",
+      "bytes": 77627,
+      "sha256": "264ff6266005967178792dab57d37bc1cbc71f30e45811ee135eaea8b2c166b3"
+    },
+    {
+      "index": 374,
+      "path": "shared/asterion-files/native/src/owned_character_completion_chart.rs",
+      "bytes": 18878,
+      "sha256": "37b81f72afed5b3d7fb1314b28b4b717894919162b34f07f3c95f4b527a5ac3f"
+    },
+    {
+      "index": 375,
+      "path": "shared/asterion-files/native/src/owned_character_curve_refit.rs",
+      "bytes": 17610,
+      "sha256": "a8cf950a1ad07fd723f95abc8e4f09eeb93f02429baa0cc67f5ed6509965bbcf"
+    },
+    {
+      "index": 376,
+      "path": "shared/asterion-files/native/src/owned_character_depth.rs",
+      "bytes": 15142,
+      "sha256": "6b8997c3bf091caa115adc974c50daecad2745084ef11a68d2a2ff7526373020"
+    },
+    {
+      "index": 377,
+      "path": "shared/asterion-files/native/src/owned_character_depth_observation.rs",
+      "bytes": 9367,
+      "sha256": "4051a18052fa92e51726141ea30fc2bf6af7bbbfa81cc9e8bcace58dcabd7d8b"
+    },
+    {
+      "index": 378,
+      "path": "shared/asterion-files/native/src/owned_character_detached_equipment.rs",
+      "bytes": 17775,
+      "sha256": "8f9dc05bad48074968b9eb97bd25e55d529d6b244124e25e8549feb9e027b7f4"
+    },
+    {
+      "index": 379,
+      "path": "shared/asterion-files/native/src/owned_character_editable_completion.rs",
+      "bytes": 45998,
+      "sha256": "66545ed4640e5416981b3c482553a305f6503b980d0bf5e10f22d91983e6a925"
+    },
+    {
+      "index": 380,
+      "path": "shared/asterion-files/native/src/owned_character_editable_portable.rs",
+      "bytes": 41358,
+      "sha256": "94a98c3b5eae50402298f88acb355fe97331a0b317193b9b0be953a5f138c8dc"
+    },
+    {
+      "index": 381,
+      "path": "shared/asterion-files/native/src/owned_character_element_rigid_region.rs",
+      "bytes": 15980,
+      "sha256": "88c9b85fbacad8c8edad0f3628a4a2839c987c29a45794d525283325cae535b4"
+    },
+    {
+      "index": 382,
+      "path": "shared/asterion-files/native/src/owned_character_element_skin.rs",
+      "bytes": 36656,
+      "sha256": "6f904eb994c64d47ffdef9609aa7078a86399b1b30f0d33bc327c430b57d7d54"
+    },
+    {
+      "index": 383,
+      "path": "shared/asterion-files/native/src/owned_character_equipment_membership.rs",
+      "bytes": 106648,
+      "sha256": "a58393c63b082e50fbae8a6d46f0eb1c3f7c3b65732a199a992231c893495407"
+    },
+    {
+      "index": 384,
+      "path": "shared/asterion-files/native/src/owned_character_exact_body_seam.rs",
+      "bytes": 50899,
+      "sha256": "1bd4a361bc3fe80e9a46d74e1f24cd3d6650e8cebac99157bc11a8ea147694a6"
+    },
+    {
+      "index": 385,
+      "path": "shared/asterion-files/native/src/owned_character_hidden_texture.rs",
+      "bytes": 44204,
+      "sha256": "1ce219b39e5d52381e3881865164c154aa06cf40a9f517700814ed3bd50ba928"
+    },
+    {
+      "index": 386,
+      "path": "shared/asterion-files/native/src/owned_character_hull.rs",
+      "bytes": 66488,
+      "sha256": "f2b8cad74fc9844f9226bd875f1b14128da2888f3095e7f1a5a26b5759991952"
+    },
+    {
+      "index": 387,
+      "path": "shared/asterion-files/native/src/owned_character_independent_body.rs",
+      "bytes": 192562,
+      "sha256": "6e699fb2ce7e0746c2325287a84223184ffd41ac1cdd243070ea48f6d11840d6"
+    },
+    {
+      "index": 388,
+      "path": "shared/asterion-files/native/src/owned_character_independent_body_appearance.rs",
+      "bytes": 144193,
+      "sha256": "832fa05f3fd2756e7dac5e108226c872948481df24d5c572feca357c9771321e"
+    },
+    {
+      "index": 389,
+      "path": "shared/asterion-files/native/src/owned_character_independent_equipment.rs",
+      "bytes": 26183,
+      "sha256": "4cf72022fd90700aac13ddeafd0e4ec228011c1e1843945c3bdb6becaae53e1a"
+    },
+    {
+      "index": 390,
+      "path": "shared/asterion-files/native/src/owned_character_mask.rs",
+      "bytes": 7021,
+      "sha256": "cc5fc134fc141c5d95700c984f66e3250e7d3fea0ecc89635afce397893a96b5"
+    },
+    {
+      "index": 391,
+      "path": "shared/asterion-files/native/src/owned_character_matched_body.rs",
+      "bytes": 37499,
+      "sha256": "0df11c455dd9c287455fd49823cde84a8f1fd4bd80419ad2ce534f98079cb848"
+    },
+    {
+      "index": 392,
+      "path": "shared/asterion-files/native/src/owned_character_membership_attach.rs",
+      "bytes": 32964,
+      "sha256": "32329e078eedac6e759c950b1e7a33f87505ec0fc8bb53a1313dd2b6ea339f81"
+    },
+    {
+      "index": 393,
+      "path": "shared/asterion-files/native/src/owned_character_membership_subfacets.rs",
+      "bytes": 28100,
+      "sha256": "263cd0d335040e8d1352b109f36771fcc64c7cbfca11ac019707b45a75707535"
+    },
+    {
+      "index": 394,
+      "path": "shared/asterion-files/native/src/owned_character_patch_occlusion.rs",
+      "bytes": 12665,
+      "sha256": "4edc5016aa87032e8b5efca1d752d14ece934df0afb3cab73ffb03d7bd19024e"
+    },
+    {
+      "index": 395,
+      "path": "shared/asterion-files/native/src/owned_character_patch_registration.rs",
+      "bytes": 25626,
+      "sha256": "913ea99123b780b36a41648bae63051aeeb6cb1e5e5e6046bdc75faa8c7f0174"
+    },
+    {
+      "index": 396,
+      "path": "shared/asterion-files/native/src/owned_character_plate_match.rs",
+      "bytes": 69112,
+      "sha256": "7ef5fc8e4a654e8bd77e99156e49b2833ed7b13a9bc197915a58efb53b7a41e6"
+    },
+    {
+      "index": 397,
+      "path": "shared/asterion-files/native/src/owned_character_plate_preservation.rs",
+      "bytes": 5713,
+      "sha256": "c6d0e0d03c0d4450fb7b64ff3e22966cdfa90f4aaf94d0e3608e4cc15ed75521"
+    },
+    {
+      "index": 398,
+      "path": "shared/asterion-files/native/src/owned_character_plate_projective.rs",
+      "bytes": 18404,
+      "sha256": "e9b5b4654ed7ada5399c444900cb119e11f65280b35ba8c4d3b780f6f08e9bb6"
+    },
+    {
+      "index": 399,
+      "path": "shared/asterion-files/native/src/owned_character_plate_tracing.rs",
+      "bytes": 15771,
+      "sha256": "401b5b845a7e6c92c3350f253bea05c83d6e5b3667e79397bd17eef76407dab5"
+    },
+    {
+      "index": 400,
+      "path": "shared/asterion-files/native/src/owned_character_reconstructed_rig.rs",
+      "bytes": 23079,
+      "sha256": "3874534ca22ba0c6f5396e4964397124d66e6c873128e2075a563cbf8fe7bc45"
+    },
+    {
+      "index": 401,
+      "path": "shared/asterion-files/native/src/owned_character_reconstructed_semantics.rs",
+      "bytes": 22747,
+      "sha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e"
+    },
+    {
+      "index": 402,
+      "path": "shared/asterion-files/native/src/owned_character_reflectance.rs",
+      "bytes": 35409,
+      "sha256": "f0476ee4dc12da33044dd4f2e5bc65fe8f215ced412aca7f30908b8fc1d29bf5"
+    },
+    {
+      "index": 403,
+      "path": "shared/asterion-files/native/src/owned_character_reflectance_view.rs",
+      "bytes": 19640,
+      "sha256": "db320a04b09bda497a8d5d48937caf7cc6c76edf8a1bf6b2f6f37dfb8f8360cb"
+    },
+    {
+      "index": 404,
+      "path": "shared/asterion-files/native/src/owned_character_registration_collar.rs",
+      "bytes": 7451,
+      "sha256": "d6622befa4ac07dd4e05c7d22620734a2ab17988e52253db71a9ff24b434c7e6"
+    },
+    {
+      "index": 405,
+      "path": "shared/asterion-files/native/src/owned_character_semantic_neighborhood.rs",
+      "bytes": 19920,
+      "sha256": "34458c7ffae6f40c8998a34a400bfabe938ca69822479f5be64136994fbe0457"
+    },
+    {
+      "index": 406,
+      "path": "shared/asterion-files/native/src/owned_character_semantic_regions.rs",
+      "bytes": 46193,
+      "sha256": "08717a7c60dab8916a114a665b631ace7fd7d59158b118a7715022cc981792cd"
+    },
+    {
+      "index": 407,
+      "path": "shared/asterion-files/native/src/owned_character_texture.rs",
+      "bytes": 21877,
+      "sha256": "98f1c2b49d4eeda2b4a371ef99bef9fabf2153686447f2b80c114f09db4a2a55"
+    },
+    {
+      "index": 408,
+      "path": "shared/asterion-files/native/src/owned_character_texture_completion.rs",
+      "bytes": 21297,
+      "sha256": "c775eb98a8b3cbdb6b932f7433ac28b296c9d7604f920ef6347081639bb3d39d"
+    },
+    {
+      "index": 409,
+      "path": "shared/asterion-files/native/src/owned_character_texture_preview.rs",
+      "bytes": 12695,
+      "sha256": "4a38f9a563ff7f7bfb2572cb28e5da92182b88fc714f2d85e66ea64a38efc5df"
+    },
+    {
+      "index": 410,
+      "path": "shared/asterion-files/native/src/owned_character_triangulation.rs",
+      "bytes": 21558,
+      "sha256": "57fc754c1010faa3b6973817015a73866ddceda0e6d17ec63aaf02281a2bab47"
+    },
+    {
+      "index": 411,
+      "path": "shared/asterion-files/native/src/owned_character_visible_contour.rs",
+      "bytes": 15262,
+      "sha256": "33f77ccc7274d8fc175a62dc369f96c4419e79c28cd400eec4cb0d4d6dced6fc"
+    },
+    {
+      "index": 412,
+      "path": "shared/asterion-files/native/src/owned_codec.rs",
+      "bytes": 251193,
+      "sha256": "a688b96842268815e0dc3576fc4a88f7e5a6994db2c333cbfa526256c356137d"
+    },
+    {
+      "index": 413,
+      "path": "shared/asterion-files/native/src/owned_codec_appearance_compositing.rs",
+      "bytes": 9115,
+      "sha256": "bde60821cd14c321477fa20a825533997b4f11b1620e90ae0c4f3e727adba151"
+    },
+    {
+      "index": 414,
+      "path": "shared/asterion-files/native/src/owned_codec_character_diffuse.rs",
+      "bytes": 9234,
+      "sha256": "f2e481632d5c91f6fbd98891e8680b1012aa07e80d12ab01a51de0285a97608f"
+    },
+    {
+      "index": 415,
+      "path": "shared/asterion-files/native/src/owned_codec_direct_light_glb.rs",
+      "bytes": 15569,
+      "sha256": "60d04bbab9d25c2c3db46437d6ee222441b44ff029b5fd7fe01b0495a32bf382"
+    },
+    {
+      "index": 416,
+      "path": "shared/asterion-files/native/src/owned_codec_glb_edit.rs",
+      "bytes": 92962,
+      "sha256": "1160b701fd44251a62689dd10a0e7ae85e2c80ac83c534d55e14f451cb0db2bd"
+    },
+    {
+      "index": 417,
+      "path": "shared/asterion-files/native/src/owned_codec_material_glb.rs",
+      "bytes": 81272,
+      "sha256": "1b7a5acc58800dc12a257ae20ec61b4c7c51cd54b6e4160e4f6d26a23ade8186"
+    },
+    {
+      "index": 418,
+      "path": "shared/asterion-files/native/src/owned_codec_mechanical_axis_glb.rs",
+      "bytes": 13826,
+      "sha256": "5ce600c801dc4f6b36b3979d2ff5b83846de571b833b7e663422b41d5feb2b66"
+    },
+    {
+      "index": 419,
+      "path": "shared/asterion-files/native/src/owned_codec_mechanical_glb.rs",
+      "bytes": 175116,
+      "sha256": "5d3543d87272d434d18a7ce502642805ec789aedf57127fd1c6e61f49d10a2ff"
+    },
+    {
+      "index": 420,
+      "path": "shared/asterion-files/native/src/owned_codec_mechanical_log_glb.rs",
+      "bytes": 15507,
+      "sha256": "5ab8d6d5cd9fc3c871c7b41c8f4bdd2c0644c15db38d4d0e2dbbddb94864e053"
+    },
+    {
+      "index": 421,
+      "path": "shared/asterion-files/native/src/owned_codec_mechanical_normals.rs",
+      "bytes": 11678,
+      "sha256": "c3ff828303c1d527d67502e73104b1a73a9ee4495490b1088990d1626181a2f2"
+    },
+    {
+      "index": 422,
+      "path": "shared/asterion-files/native/src/owned_codec_primary_glb_clip.rs",
+      "bytes": 4230,
+      "sha256": "7835af494c18ed5e884bcd26243439eecb4e87d9ec73f73a907be7aee8f6fa54"
+    },
+    {
+      "index": 423,
+      "path": "shared/asterion-files/native/src/owned_codec_production_camera_interval.rs",
+      "bytes": 19436,
+      "sha256": "faef7ebc15a6d8b0e3f99f20eb5b6cab3cf63cfc3a9fdfcea6b4c33b1838e78e"
+    },
+    {
+      "index": 424,
+      "path": "shared/asterion-files/native/src/owned_codec_production_camera_observation.rs",
+      "bytes": 11029,
+      "sha256": "8856116d73640f72b7953bc5215d16e468201ae101ed820b251773e993afd962"
+    },
+    {
+      "index": 425,
+      "path": "shared/asterion-files/native/src/owned_codec_render_parity.rs",
+      "bytes": 59170,
+      "sha256": "611d38b57a0789ace8f810cb8ecdb045a72fc80c952f4a7a6754e458c021344c"
+    },
+    {
+      "index": 426,
+      "path": "shared/asterion-files/native/src/owned_codec_rotor_glb.rs",
+      "bytes": 38604,
+      "sha256": "4b0d44a9ea55a0b290c7c020b15688394a6322d41cdfe71a52834b06416a8264"
+    },
+    {
+      "index": 427,
+      "path": "shared/asterion-files/native/src/owned_codec_stereo_roles.rs",
+      "bytes": 6399,
+      "sha256": "b97bed615f1b57535dbdcb0c73076331e4e3eabdfeec53aed61916f72b0d8c9e"
+    },
+    {
+      "index": 428,
+      "path": "shared/asterion-files/native/src/owned_codec_surface_anchor_parity.rs",
+      "bytes": 20615,
+      "sha256": "4d50b78cef7625a8e31ff27a057bbf83767c029825df312e111cc7226712b76f"
+    },
+    {
+      "index": 429,
+      "path": "shared/asterion-files/native/src/owned_codec_surface_render_parity.rs",
+      "bytes": 45211,
+      "sha256": "de0775e8b12db707f6bc8401dfc1f73977fe1340b9e5de4d01354779c78124e9"
+    },
+    {
+      "index": 430,
+      "path": "shared/asterion-files/native/src/owned_codec_timed_light_glb.rs",
+      "bytes": 28345,
+      "sha256": "33080135255a3b1654c248c073789609a398f2343f9c7d17b5fa26b7ae623f2f"
+    },
+    {
+      "index": 431,
+      "path": "shared/asterion-files/native/src/owned_codec_view_camera_glb.rs",
+      "bytes": 15393,
+      "sha256": "11fca02075ff023f882fe878ec7299a5c04f2fadf64afff3356be63da94d843d"
+    },
+    {
+      "index": 432,
+      "path": "shared/asterion-files/native/src/owned_codec_view_camera_path.rs",
+      "bytes": 34921,
+      "sha256": "3be3583b832bb08034ac421343df26bd6d993f7d7507835914b385b3437ce493"
+    },
+    {
+      "index": 433,
+      "path": "shared/asterion-files/native/src/owned_decode.rs",
+      "bytes": 38886,
+      "sha256": "9a17461a85d77c293ee2b92b197fc5614dc7813aba79119140c536d4498814b2"
+    },
+    {
+      "index": 434,
+      "path": "shared/asterion-files/native/src/owned_document_codec.rs",
+      "bytes": 26371,
+      "sha256": "c4fff9fba3b5ab328e3f182157e02b19c63abc67225b467e0a9037e5fd54de9b"
+    },
+    {
+      "index": 435,
+      "path": "shared/asterion-files/native/src/owned_element.rs",
+      "bytes": 74473,
+      "sha256": "e42018468c51b918e288d1e7ac18df2ff99ad48bf2f32d7126431c735815cce1"
+    },
+    {
+      "index": 436,
+      "path": "shared/asterion-files/native/src/owned_gif.rs",
+      "bytes": 17312,
+      "sha256": "4064797869d78d7a91adf372248a3bec914d40374724fe9e0f94a401487fa9a3"
+    },
+    {
+      "index": 437,
+      "path": "shared/asterion-files/native/src/owned_gif_conditioning.rs",
+      "bytes": 21232,
+      "sha256": "1ac38ad37ddd6429071fdb9ad344ad5216b6e1a0a2bc4e7d8582eab442b6f2a3"
+    },
+    {
+      "index": 438,
+      "path": "shared/asterion-files/native/src/owned_graph.rs",
+      "bytes": 25259,
+      "sha256": "c3d3642124678a0c8030290cd43a42e09eba0cf6a8c0f23831b09a938ac22602"
+    },
+    {
+      "index": 439,
+      "path": "shared/asterion-files/native/src/owned_image_color.rs",
+      "bytes": 24369,
+      "sha256": "52d4f8661d9faa81c05ec81a75798f358b7dc5cb42cc0d213c565d6a57a019fe"
+    },
+    {
+      "index": 440,
+      "path": "shared/asterion-files/native/src/owned_image_region_measurements.rs",
+      "bytes": 16689,
+      "sha256": "4e11a9d3995b83af9fae806bbc6a733448516aabef9e12dbc29cf13be020b634"
+    },
+    {
+      "index": 441,
+      "path": "shared/asterion-files/native/src/owned_image_resource.rs",
+      "bytes": 40492,
+      "sha256": "7647ed89524eece7026ddcb3a34a66be7a8f5417bb932137b3df8ed778399e59"
+    },
+    {
+      "index": 442,
+      "path": "shared/asterion-files/native/src/owned_image_stream.rs",
+      "bytes": 39636,
+      "sha256": "01cd050dda1e5a5ebc8542cc491e9bb9e3c0387e665e8687d6890618e06f9303"
+    },
+    {
+      "index": 443,
+      "path": "shared/asterion-files/native/src/owned_image_stream_tests.rs",
+      "bytes": 19362,
+      "sha256": "36fa832084862a6f8e4067f52631cd89d36497d780dea0523f9dcbf80a7ff30b"
+    },
+    {
+      "index": 444,
+      "path": "shared/asterion-files/native/src/owned_inference.rs",
+      "bytes": 50124,
+      "sha256": "3cb2971cd71625b4ac9c9ccd7c250aa3693055a7b7e4075ec7810df4a4ea4ff2"
+    },
+    {
+      "index": 445,
+      "path": "shared/asterion-files/native/src/owned_inference_paged.rs",
+      "bytes": 17322,
+      "sha256": "c6cd552709346c9832d8ea9bb24aec12fd304fb4f6e258a9e806c3d7a3e99833"
+    },
+    {
+      "index": 446,
+      "path": "shared/asterion-files/native/src/owned_inverse_observation.rs",
+      "bytes": 17151,
+      "sha256": "5e778cf4714e560d9dbac6a5263edd12cb01c9ef573b2c042adb2e7aef379ed3"
+    },
+    {
+      "index": 447,
+      "path": "shared/asterion-files/native/src/owned_inverse_parameters.rs",
+      "bytes": 12094,
+      "sha256": "d0bd99ee2b9bee58a818b2a12a830afba805e9d2d5ec9a761653d7fe38aa95e4"
+    },
+    {
+      "index": 448,
+      "path": "shared/asterion-files/native/src/owned_inverse_transport.rs",
+      "bytes": 21048,
+      "sha256": "0b5bebf560af26aa279c92126cafc17fd7ac5634160382cbc8144d9cd228c394"
+    },
+    {
+      "index": 449,
+      "path": "shared/asterion-files/native/src/owned_jpeg_conditioning.rs",
+      "bytes": 36087,
+      "sha256": "689f1b89b161c28a17eebb52650c845402f128c6b5210bdc7a2200f27469266e"
+    },
+    {
+      "index": 450,
+      "path": "shared/asterion-files/native/src/owned_jpeg_replay.rs",
+      "bytes": 16918,
+      "sha256": "7fa8f74f6f23e679dda05697aaa8521936e4666968077cb18a8f828bdd78643d"
+    },
+    {
+      "index": 451,
+      "path": "shared/asterion-files/native/src/owned_json.rs",
+      "bytes": 3059,
+      "sha256": "34dc92f68c87bcbcb9d0456375947742ba7828b32628779737368a84f38cee51"
+    },
+    {
+      "index": 452,
+      "path": "shared/asterion-files/native/src/owned_mechanics.rs",
+      "bytes": 14586,
+      "sha256": "ad66a17fe41ed99a4a75721ac67a7005ce4c01281864b3cb4a5e6613fcc50c50"
+    },
+    {
+      "index": 453,
+      "path": "shared/asterion-files/native/src/owned_mechanics_affine_impact.rs",
+      "bytes": 132912,
+      "sha256": "853b1723eebc492e554a4154e5d11ca6fbf43c92d110bc1d2270957e77697c11"
+    },
+    {
+      "index": 454,
+      "path": "shared/asterion-files/native/src/owned_mechanics_affine_time.rs",
+      "bytes": 18311,
+      "sha256": "145b1e1715bbd51a568849227c38a2f80915a9b4911d5b41979483141bc78f40"
+    },
+    {
+      "index": 455,
+      "path": "shared/asterion-files/native/src/owned_mechanics_artwork_contact.rs",
+      "bytes": 27497,
+      "sha256": "e59a143bdc6cfcaedca02afbd130057c05fee18681d8d89fcb408bbd1443325e"
+    },
+    {
+      "index": 456,
+      "path": "shared/asterion-files/native/src/owned_mechanics_auto_finite_features.rs",
+      "bytes": 88874,
+      "sha256": "fe3e4f6fb980efb5eb24ddabea5afd00feb9b02995b7736e4f427252744f587e"
+    },
+    {
+      "index": 457,
+      "path": "shared/asterion-files/native/src/owned_mechanics_axis_friction.rs",
+      "bytes": 15371,
+      "sha256": "16516dba7bd8edb25eb433d22b9ac6283f2adc07cb36fe5bba94a7c104e3e54a"
+    },
+    {
+      "index": 458,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_coulomb_uniqueness.rs",
+      "bytes": 12688,
+      "sha256": "bce78c9e64471cd3de8021af4ae6ac020b02be768c24722690fb60d8b8fcd24a"
+    },
+    {
+      "index": 459,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_coupled_slide.rs",
+      "bytes": 12154,
+      "sha256": "437e197625bf9b754368edc911cef71a076b8d055676aac43eb31101a08b963c"
+    },
+    {
+      "index": 460,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_event.rs",
+      "bytes": 107087,
+      "sha256": "af40cf726ca4eb310df521b6b36b4eb84f3e51b1cf54aa9a3bbec4a978746fac"
+    },
+    {
+      "index": 461,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_impulse.rs",
+      "bytes": 18652,
+      "sha256": "5eea0f05be882fbe9b14ecfcf49324a3eec491f1079f1b43ebafac95713a9c95"
+    },
+    {
+      "index": 462,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_inertia.rs",
+      "bytes": 5929,
+      "sha256": "c251e5e08c9605da8ad4ed252ad599356da7162af1de68b313c7b87f1d660ed2"
+    },
+    {
+      "index": 463,
+      "path": "shared/asterion-files/native/src/owned_mechanics_bounded_tangent.rs",
+      "bytes": 12797,
+      "sha256": "ac547dc52750d3966977669d7c64b7c8bb59d819f8dca8b2c7f50028fd903657"
+    },
+    {
+      "index": 464,
+      "path": "shared/asterion-files/native/src/owned_mechanics_cartesian_face_slide.rs",
+      "bytes": 132930,
+      "sha256": "1e90076d25f852297ccdeb07339e27dff798b753b9a881876bd2a6ed951de0cd"
+    },
+    {
+      "index": 465,
+      "path": "shared/asterion-files/native/src/owned_mechanics_centroidal_support.rs",
+      "bytes": 48356,
+      "sha256": "8e2fdbc32672aa10952267fa1e735bc042bb6b371a89a70c8be5a0719d6633bf"
+    },
+    {
+      "index": 466,
+      "path": "shared/asterion-files/native/src/owned_mechanics_collision.rs",
+      "bytes": 361412,
+      "sha256": "ac163f3c746ef6b8efce9b02b02f83a2ea1c9478310b02cfd8616ebc9c4f3ea3"
+    },
+    {
+      "index": 467,
+      "path": "shared/asterion-files/native/src/owned_mechanics_contact_area.rs",
+      "bytes": 10549,
+      "sha256": "c59b95dfc25d77118b54319f328a1831cc0294a32fb5ef8cc3c2f50759e63c76"
+    },
+    {
+      "index": 468,
+      "path": "shared/asterion-files/native/src/owned_mechanics_contact_bracket.rs",
+      "bytes": 20733,
+      "sha256": "85b3c0db674f7e863577575e73c50c482d890551f3ac40a34092fb65c7af9311"
+    },
+    {
+      "index": 469,
+      "path": "shared/asterion-files/native/src/owned_mechanics_continuous.rs",
+      "bytes": 27855,
+      "sha256": "e6c0f798f3b4d81bb2bf81c763985c6d4b29a081509a36a1637502131a0f8f0f"
+    },
+    {
+      "index": 470,
+      "path": "shared/asterion-files/native/src/owned_mechanics_correlated_narrow.rs",
+      "bytes": 53405,
+      "sha256": "3859c1af1ea970e48c66ac4a932f4e2bbc66e3e0ef2ab6ee22bc3b6f1cb7b193"
+    },
+    {
+      "index": 471,
+      "path": "shared/asterion-files/native/src/owned_mechanics_corridor_replay.rs",
+      "bytes": 35943,
+      "sha256": "b74bb5f96d80c6f3520e7770c60a6d36e0b1020d835e9ce7fe387065ffd5c678"
+    },
+    {
+      "index": 472,
+      "path": "shared/asterion-files/native/src/owned_mechanics_cycle.rs",
+      "bytes": 56663,
+      "sha256": "5d051a09d5dfbe042a9e41d4f9a44b9694152ab5da21f9f9feee88ee5748f574"
+    },
+    {
+      "index": 473,
+      "path": "shared/asterion-files/native/src/owned_mechanics_deformable_body_rediscovery.rs",
+      "bytes": 26980,
+      "sha256": "d3fa8ea05401ada1f1fb06544198762295f9918041a079a9edd4cfd97f22903c"
+    },
+    {
+      "index": 474,
+      "path": "shared/asterion-files/native/src/owned_mechanics_deformable_surface.rs",
+      "bytes": 47235,
+      "sha256": "8cf48344670cf9116ea132b014ff79867576e93192b92eb21818d3a796b34487"
+    },
+    {
+      "index": 475,
+      "path": "shared/asterion-files/native/src/owned_mechanics_deformable_terminal_friction.rs",
+      "bytes": 36749,
+      "sha256": "1cdd96aad5a4907705359b471b3da0a8683b68c077674b6ecc854894ba20fb04"
+    },
+    {
+      "index": 476,
+      "path": "shared/asterion-files/native/src/owned_mechanics_deforming_edge_transport.rs",
+      "bytes": 7575,
+      "sha256": "c8da28ae2228dc0ef5af86170713bd421bcb6092c9fbe4699e52dce0c317cd45"
+    },
+    {
+      "index": 477,
+      "path": "shared/asterion-files/native/src/owned_mechanics_edge_bearing.rs",
+      "bytes": 31601,
+      "sha256": "a74a296e56d4d244cbf5968a2cc68050611f593fbd2e57a910c8205a3cbcc5ae"
+    },
+    {
+      "index": 478,
+      "path": "shared/asterion-files/native/src/owned_mechanics_edge_contact.rs",
+      "bytes": 18746,
+      "sha256": "c122017e189423b4572de10f19d2cb69da651ea5ded71fd84dec3fc106ea4800"
+    },
+    {
+      "index": 479,
+      "path": "shared/asterion-files/native/src/owned_mechanics_edge_impact_binding.rs",
+      "bytes": 12459,
+      "sha256": "7206f72ef84b91b67eb154dcd414dc22c9f4271906830774bfb0905876eb6bb4"
+    },
+    {
+      "index": 480,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_continuity.rs",
+      "bytes": 12408,
+      "sha256": "ff75aa8e62760338488206b05782a1e28d97611eeb1071d7e58b97104ea8951a"
+    },
+    {
+      "index": 481,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_impedance.rs",
+      "bytes": 5936,
+      "sha256": "d4cc034508ae989c8f0ac445991c5f48e2bdd54565ab342a84c4f8b02f55f322"
+    },
+    {
+      "index": 482,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_initial_phase.rs",
+      "bytes": 6156,
+      "sha256": "3175cd2bccb1c6f4c42844b552631e3c1652a4ed601b267b8c85b68855f72bcb"
+    },
+    {
+      "index": 483,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_panel.rs",
+      "bytes": 7997,
+      "sha256": "bd049ab39e20085994d93c100836e013fe23284f7c66c3f9101efe436c6b522b"
+    },
+    {
+      "index": 484,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_pressure.rs",
+      "bytes": 116027,
+      "sha256": "ae335f0794e2053ea1e5b43878cb4d10196fd36e53ce87a5af6619a9ac3c3932"
+    },
+    {
+      "index": 485,
+      "path": "shared/asterion-files/native/src/owned_mechanics_environment_wide_plate.rs",
+      "bytes": 7476,
+      "sha256": "b061f00b51fbc33d8db4b70b233938c081c671c32f2a1ea3acfd3958537d90a0"
+    },
+    {
+      "index": 486,
+      "path": "shared/asterion-files/native/src/owned_mechanics_exact_root_chart.rs",
+      "bytes": 6989,
+      "sha256": "b40cea8911cc7453ede9ed8622c6346723381c3d63191a1d7047c8f7ffdb5652"
+    },
+    {
+      "index": 487,
+      "path": "shared/asterion-files/native/src/owned_mechanics_expression.rs",
+      "bytes": 11624,
+      "sha256": "c069310da94b206026dd0202f53aeea191c2b67beddbc9dee70a38443fd81904"
+    },
+    {
+      "index": 488,
+      "path": "shared/asterion-files/native/src/owned_mechanics_feedback_curve.rs",
+      "bytes": 17424,
+      "sha256": "aaf6e8f2bdfdf6f3f3b33242d9165035dd5415246b480e3cea4f57286fb11775"
+    },
+    {
+      "index": 489,
+      "path": "shared/asterion-files/native/src/owned_mechanics_feedback_seam.rs",
+      "bytes": 4395,
+      "sha256": "67c9415f777d770d8c714373712c41c5b147e49719e09993482ef8bb95b77251"
+    },
+    {
+      "index": 490,
+      "path": "shared/asterion-files/native/src/owned_mechanics_finite_load.rs",
+      "bytes": 14383,
+      "sha256": "0810a31b0dede34ccebd5850f641a129882482ff0ce815f72bc72ee621e996ea"
+    },
+    {
+      "index": 491,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid.rs",
+      "bytes": 182444,
+      "sha256": "5ba7c98d40e4cc734bf5a9923bf7a78d216b4886b30445c18ee703be0adedc18"
+    },
+    {
+      "index": 492,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_bottom.rs",
+      "bytes": 71768,
+      "sha256": "49ff01bcecc126d2495ef2ba7e9ad42f88b8e0a9b9c5dbbf2403100ced027928"
+    },
+    {
+      "index": 493,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_bottom_footprint.rs",
+      "bytes": 19049,
+      "sha256": "d0784d7a77d2e171879efad2733a54b05e17eae34f104b0514578c8e22a959d8"
+    },
+    {
+      "index": 494,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_bottom_links.rs",
+      "bytes": 22904,
+      "sha256": "064027cde920f6d01db6a67c8a5296860c0149079189f68ec240c25206765139"
+    },
+    {
+      "index": 495,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_bottom_partial.rs",
+      "bytes": 18869,
+      "sha256": "2726672ea4946b18213d2d43e00adc4a4f77cd0050d7ea98a865425bbffbc30f"
+    },
+    {
+      "index": 496,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_bottom_wetting.rs",
+      "bytes": 12036,
+      "sha256": "4e5f36406d12ce10acc6ff8ea222dfee9bf30801945e24e876748e617617fdaf"
+    },
+    {
+      "index": 497,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_crest.rs",
+      "bytes": 9996,
+      "sha256": "4316aea457f2ac468d1929702b82ecc6e87235a8c62542f0b31cb55c410b52b4"
+    },
+    {
+      "index": 498,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_drive.rs",
+      "bytes": 20744,
+      "sha256": "ae1b7b441734b308b7b3deb68a624ec75ebbca9c530ce67520ff744160ed7fc2"
+    },
+    {
+      "index": 499,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_energy.rs",
+      "bytes": 24863,
+      "sha256": "7c7ade0f369fa22ca21e70bde159025762d1bf7a3465e50e0fdd84b70335d577"
+    },
+    {
+      "index": 500,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_fleet.rs",
+      "bytes": 15590,
+      "sha256": "6dd00dcdfe7ee64df2d5f155ba5fcc8ae5fcfa40f6efb13f6d4b9a07f0371b73"
+    },
+    {
+      "index": 501,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_footprints.rs",
+      "bytes": 41149,
+      "sha256": "1da42feb27d5717aa094cd54d6cf5f6b108b6ffed34c39864dfff36300ef6a25"
+    },
+    {
+      "index": 502,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_grid.rs",
+      "bytes": 112476,
+      "sha256": "5a47b00e6ae3ff9fe2ca555ed93041bcd48ac3f314b9fc41cad7c8c3582a1325"
+    },
+    {
+      "index": 503,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_momentum.rs",
+      "bytes": 22014,
+      "sha256": "57ff4927075d2d55a54e61b8f462fc48a7c882f17cdf3b09ea497be9d97b14c0"
+    },
+    {
+      "index": 504,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle.rs",
+      "bytes": 38375,
+      "sha256": "6593dd3336bf6bb3504729549a655a1757319e6c45c60300bb963ac7d6523916"
+    },
+    {
+      "index": 505,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_cross.rs",
+      "bytes": 43610,
+      "sha256": "b2705cb6f20b563378ec2aeb9fccf4b58733bc4db9b498f99c19d5a604a908cc"
+    },
+    {
+      "index": 506,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_displacement.rs",
+      "bytes": 25288,
+      "sha256": "506c86a4c0f78dd36c5863881b2aee9e37507c30dd974fb9c512955d10e93f87"
+    },
+    {
+      "index": 507,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_momentum.rs",
+      "bytes": 12686,
+      "sha256": "cc1dd887ad05e372abee215947aae06acf284785fb50f21aec2d704a9f65fe4c"
+    },
+    {
+      "index": 508,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_occupancy.rs",
+      "bytes": 73247,
+      "sha256": "440a1847f0a4d1fa3e2291dab1586cc2f01ec702f10aa65db084a50eebee2c36"
+    },
+    {
+      "index": 509,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_pair.rs",
+      "bytes": 19540,
+      "sha256": "0525b151d5d3b4c48977b26e739f4d8e44bc8ebac4200e72272a7d6ec64bb2f8"
+    },
+    {
+      "index": 510,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_pressure.rs",
+      "bytes": 17725,
+      "sha256": "7e378d6ada062e95602de41c0c9fd6f22c182e9babce231f16ce57b26c43a2ef"
+    },
+    {
+      "index": 511,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_particle_rotor.rs",
+      "bytes": 19678,
+      "sha256": "2d022d3af69f8b2a5dc11a604e98c3663f67667e962591d00b9450c91914f994"
+    },
+    {
+      "index": 512,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_bearing.rs",
+      "bytes": 24430,
+      "sha256": "3568c63010acc85d0b94fc1d9fbd1f63fb06894b0f8da7434dd148aaef86bb1c"
+    },
+    {
+      "index": 513,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_drag_calibration.rs",
+      "bytes": 13352,
+      "sha256": "4d7821e704885b8e56283635709e74c5fc15c12b7a3d9d9ee6373c7af6286f2b"
+    },
+    {
+      "index": 514,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_float.rs",
+      "bytes": 30971,
+      "sha256": "0bc9af8cb04cd49a32eb9491a40ad3f1adc4064960e9c78d01e533c17ba51ef1"
+    },
+    {
+      "index": 515,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_float_columns.rs",
+      "bytes": 12412,
+      "sha256": "96188fa299c094c8bec392e715b680faa813d4b026dd8075107b4f090af24925"
+    },
+    {
+      "index": 516,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_hull.rs",
+      "bytes": 63055,
+      "sha256": "cf923044fd11ef4017e9bc0196a17de86d51905bd22337ebdc420ef4326e4b8c"
+    },
+    {
+      "index": 517,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_mass.rs",
+      "bytes": 11178,
+      "sha256": "b121c68b32d3875ec927687be2d43308e80eb309529983655542078f8efd8636"
+    },
+    {
+      "index": 518,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_rigid.rs",
+      "bytes": 53127,
+      "sha256": "8b6b51a8e0046f77a0026c20d7bacdb7da332ad79a21baaf1c7b019541b3f009"
+    },
+    {
+      "index": 519,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_rigid_drag.rs",
+      "bytes": 17547,
+      "sha256": "b6325e1268dee02c22c93849b450cc9dc36f32c090cd2a5122e8c384a7861dbd"
+    },
+    {
+      "index": 520,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_rigid_wet.rs",
+      "bytes": 12654,
+      "sha256": "e5c49c73a661622284b328f5309125020a6d31e1bd396fcef1c1ecb9ceb08c17"
+    },
+    {
+      "index": 521,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_planar_vertical.rs",
+      "bytes": 14693,
+      "sha256": "551db45d9ca3e0ee54ae0ee7e420e7e64e1b2bf9e69036c82121991ce4ee2808"
+    },
+    {
+      "index": 522,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_smooth_drive.rs",
+      "bytes": 8407,
+      "sha256": "93b6ef0192d00f24c547099dfcb96ec1f72f05ef6088e14bb244429ab720e72d"
+    },
+    {
+      "index": 523,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_stage.rs",
+      "bytes": 73240,
+      "sha256": "84b7bcc7741cdd8b40cca158a00b774d66013714ae2914df282718be991b83d9"
+    },
+    {
+      "index": 524,
+      "path": "shared/asterion-files/native/src/owned_mechanics_fluid_wet.rs",
+      "bytes": 23753,
+      "sha256": "d5f165ed2261b445b1248d585c496af131b2c27d34b7f657b3545c6313fa901d"
+    },
+    {
+      "index": 525,
+      "path": "shared/asterion-files/native/src/owned_mechanics_focal_selection.rs",
+      "bytes": 20169,
+      "sha256": "7b271262e96818caa7ba21b9e505cf1f289c0d782c5c6691db85bde75b308e74"
+    },
+    {
+      "index": 526,
+      "path": "shared/asterion-files/native/src/owned_mechanics_force_acceleration.rs",
+      "bytes": 13382,
+      "sha256": "ded0d0f9cf4b126944926f05b6092d57ca56666224e1818b2c6c922ce9f24c0b"
+    },
+    {
+      "index": 527,
+      "path": "shared/asterion-files/native/src/owned_mechanics_force_cubic.rs",
+      "bytes": 13358,
+      "sha256": "0981cf4e41e97b73ca6264e4aff629804d9b33050dc8ced1232933492fe66ee7"
+    },
+    {
+      "index": 528,
+      "path": "shared/asterion-files/native/src/owned_mechanics_force_window.rs",
+      "bytes": 19514,
+      "sha256": "d7df13439acc87013ff81c25f87fed7badc7830461b25586c2df2ebbde70be63"
+    },
+    {
+      "index": 529,
+      "path": "shared/asterion-files/native/src/owned_mechanics_friction.rs",
+      "bytes": 62281,
+      "sha256": "fabb4587fe50491c87a925f0dff3d40cb72db36c8dc19b03080faf96fd1bfc78"
+    },
+    {
+      "index": 530,
+      "path": "shared/asterion-files/native/src/owned_mechanics_harmonic_seed.rs",
+      "bytes": 14803,
+      "sha256": "ddec8d53f962722b754cf05ca482c02c94cd5a5344cb7a81c51cde6ca51127d4"
+    },
+    {
+      "index": 531,
+      "path": "shared/asterion-files/native/src/owned_mechanics_hybrid_blocks.rs",
+      "bytes": 16254,
+      "sha256": "33a6bd37c804fb931939eb47c04299abc2d31ae548fb714d2ad02255d5abcfbe"
+    },
+    {
+      "index": 532,
+      "path": "shared/asterion-files/native/src/owned_mechanics_hybrid_pattern.rs",
+      "bytes": 10223,
+      "sha256": "c3083ecb57e1a26931121676ceafe5ab40e3e930cd2c03c9263e2a22e649dc30"
+    },
+    {
+      "index": 533,
+      "path": "shared/asterion-files/native/src/owned_mechanics_impact_components.rs",
+      "bytes": 7164,
+      "sha256": "7aa8a6f378719cf668bf41d3a234c6fe71be2a9b31cc080df3f5b4bb5c453f2b"
+    },
+    {
+      "index": 534,
+      "path": "shared/asterion-files/native/src/owned_mechanics_impact_contraction.rs",
+      "bytes": 5575,
+      "sha256": "29524626d6fa9c853cd19107c08639d153354ca0ea6c4a37156c9f9e161fca8e"
+    },
+    {
+      "index": 535,
+      "path": "shared/asterion-files/native/src/owned_mechanics_impact_friction.rs",
+      "bytes": 13741,
+      "sha256": "742673dc1bb6ca9a467013279b8da27b7d6a776cd080d8cfc8c53d9c104088c3"
+    },
+    {
+      "index": 536,
+      "path": "shared/asterion-files/native/src/owned_mechanics_impact_lcp.rs",
+      "bytes": 8996,
+      "sha256": "576d3cbe3d3ec842a443aef51ce2439bce7ea9d964e2c9a8f3dc2fcc525d78dc"
+    },
+    {
+      "index": 537,
+      "path": "shared/asterion-files/native/src/owned_mechanics_impact_work_metric.rs",
+      "bytes": 9075,
+      "sha256": "cbd8fac2464bac106c48a9c01cb4adf929ea07eda51e7b7c79f14dca3ca70eec"
+    },
+    {
+      "index": 538,
+      "path": "shared/asterion-files/native/src/owned_mechanics_initial_impact.rs",
+      "bytes": 119160,
+      "sha256": "bf358aca3fec0af082b0a0d348a09858328d35abc2af7d06ab486815e8abadaa"
+    },
+    {
+      "index": 539,
+      "path": "shared/asterion-files/native/src/owned_mechanics_interval.rs",
+      "bytes": 43370,
+      "sha256": "9268b0e746870929683156c80a2d206d2d7f8e1ed0f3d03f1b3c96b8dffdc225"
+    },
+    {
+      "index": 540,
+      "path": "shared/asterion-files/native/src/owned_mechanics_joint_finite_projection.rs",
+      "bytes": 9263,
+      "sha256": "ea001e12fb361f95e9732616506024e36afd71b46bb0dfd320a5c69649c9b149"
+    },
+    {
+      "index": 541,
+      "path": "shared/asterion-files/native/src/owned_mechanics_joints.rs",
+      "bytes": 52280,
+      "sha256": "680f97c97319567cd5b10dc22e0b778c174a63b386cc3576c0dfe4ccb451c8f8"
+    },
+    {
+      "index": 542,
+      "path": "shared/asterion-files/native/src/owned_mechanics_manifold.rs",
+      "bytes": 210852,
+      "sha256": "8f4b93f57b12086f493bd9b14012c7d9c0b736f3c155bd274b4dd3f253bbe46f"
+    },
+    {
+      "index": 543,
+      "path": "shared/asterion-files/native/src/owned_mechanics_matrix_free.rs",
+      "bytes": 10178,
+      "sha256": "79112d1d17a3408bee07f303394c152a1a95d816feec25a116fe62ce98c39f43"
+    },
+    {
+      "index": 544,
+      "path": "shared/asterion-files/native/src/owned_mechanics_metric.rs",
+      "bytes": 20375,
+      "sha256": "acd5542cc110571443737d48edab4b465888464cdd8b9da3e6d3476552c0041f"
+    },
+    {
+      "index": 545,
+      "path": "shared/asterion-files/native/src/owned_mechanics_multiple_shooting.rs",
+      "bytes": 26273,
+      "sha256": "1907b7ef04065b9f58a8883bc5bdfb71afb2e27ec7ade4c423fd7129b04eae18"
+    },
+    {
+      "index": 546,
+      "path": "shared/asterion-files/native/src/owned_mechanics_normal_motion.rs",
+      "bytes": 21397,
+      "sha256": "a591ed13b2e3bf764700c803cef0a52ec8ba6a24b00f3a53533a8d4ae565b24e"
+    },
+    {
+      "index": 547,
+      "path": "shared/asterion-files/native/src/owned_mechanics_observation.rs",
+      "bytes": 41923,
+      "sha256": "478365fa6f0a2eaba4a7302c6d34b36d2becf542ce53ba2bde414b53d2f9fbcc"
+    },
+    {
+      "index": 548,
+      "path": "shared/asterion-files/native/src/owned_mechanics_pose_binding.rs",
+      "bytes": 44641,
+      "sha256": "3e0ae02549ad919c498aec90a6df1af0b09cc9e4b2f25a051a0146f8403b4f9e"
+    },
+    {
+      "index": 549,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rational_flight.rs",
+      "bytes": 8109,
+      "sha256": "6ef66054b3de109027d7f9037aa8b8190aa518821a518a0b1772c780d90c5615"
+    },
+    {
+      "index": 550,
+      "path": "shared/asterion-files/native/src/owned_mechanics_reactions.rs",
+      "bytes": 14093,
+      "sha256": "2875540b45f40e6938b39250c90e2bed5d338d3c2779c826379da19d7ca7a73f"
+    },
+    {
+      "index": 551,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rigid_reference.rs",
+      "bytes": 8206,
+      "sha256": "f9051640ab1e1db53782279b1bce50546b9cf93489bffbf8cb327f082ada3baf"
+    },
+    {
+      "index": 552,
+      "path": "shared/asterion-files/native/src/owned_mechanics_root_translation.rs",
+      "bytes": 9549,
+      "sha256": "34a8dd4b86a8ca53e552d19dea84ab2f80434e777e643dbccaf772d712f758c9"
+    },
+    {
+      "index": 553,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rotating_face.rs",
+      "bytes": 28671,
+      "sha256": "7ccca91ea01c90f9831897d25d711001fcd59c05530c5405780c1be0bde3c228"
+    },
+    {
+      "index": 554,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rotation.rs",
+      "bytes": 2619,
+      "sha256": "7a0de3c23b229d62cd38bd9f47ad8206f3eae1c644402316930ece83703e3062"
+    },
+    {
+      "index": 555,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rotation_seam.rs",
+      "bytes": 13199,
+      "sha256": "3b73207c3358a1985cc32b894a8e9509f77e9845a065c923fadc02b99dfc6c4f"
+    },
+    {
+      "index": 556,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rotor_glb_keys.rs",
+      "bytes": 25252,
+      "sha256": "84419efcf79e6c7045f1ebf84130de62be019cc4bc916ae8f698865069706cf9"
+    },
+    {
+      "index": 557,
+      "path": "shared/asterion-files/native/src/owned_mechanics_rotor_replay.rs",
+      "bytes": 10625,
+      "sha256": "60729eddfc0dec592aa1a539c1c2545d02fef8e3846fab141907c2482743d91a"
+    },
+    {
+      "index": 558,
+      "path": "shared/asterion-files/native/src/owned_mechanics_second_derivative.rs",
+      "bytes": 8748,
+      "sha256": "8880f2bdba39c94845d4b0636fa8c87bb0d5b33e074d8f3a2fe98bbaa4c59dea"
+    },
+    {
+      "index": 559,
+      "path": "shared/asterion-files/native/src/owned_mechanics_shooting_journal.rs",
+      "bytes": 16949,
+      "sha256": "5844a6e8149317d67c5c1f97d72efe0c0ba695e92a939ad129e9237853eb528b"
+    },
+    {
+      "index": 560,
+      "path": "shared/asterion-files/native/src/owned_mechanics_solid.rs",
+      "bytes": 30935,
+      "sha256": "bad24acf69091512c76abf3a27102431875b2207ca9459cba88d7505f8761d53"
+    },
+    {
+      "index": 561,
+      "path": "shared/asterion-files/native/src/owned_mechanics_spatial_rigid_glb_keys.rs",
+      "bytes": 18093,
+      "sha256": "cfb8b276ca5efc23e763acbf4ee3fedb7663956c84a24a252171789ebf3261bd"
+    },
+    {
+      "index": 562,
+      "path": "shared/asterion-files/native/src/owned_mechanics_spatial_rigid_replay.rs",
+      "bytes": 13814,
+      "sha256": "8e0033a0a34dabe87474296a932e04f1ad2f758804b13f49888e18f7658d5081"
+    },
+    {
+      "index": 563,
+      "path": "shared/asterion-files/native/src/owned_mechanics_step.rs",
+      "bytes": 81399,
+      "sha256": "aa47b6ec764f48b1c7c894b40426eba9fded4f90f8cf599c940e565cce9eed69"
+    },
+    {
+      "index": 564,
+      "path": "shared/asterion-files/native/src/owned_mechanics_thickness_support.rs",
+      "bytes": 34523,
+      "sha256": "cdf8f97ecb1b1b67ecd8c978b11ceff5908fb378413642a24e91505730bb59cf"
+    },
+    {
+      "index": 565,
+      "path": "shared/asterion-files/native/src/owned_mechanics_timed_projection.rs",
+      "bytes": 36937,
+      "sha256": "332a8794ec2236ca2805a46d447a246416dbe0e666509b9e966e9c576346cd67"
+    },
+    {
+      "index": 566,
+      "path": "shared/asterion-files/native/src/owned_mechanics_viscous.rs",
+      "bytes": 47503,
+      "sha256": "35040f06b8eb9772b3cb93eeba00e8279ef26637d63989c0bba1d6d93a207e09"
+    },
+    {
+      "index": 567,
+      "path": "shared/asterion-files/native/src/owned_motion_study.rs",
+      "bytes": 7540,
+      "sha256": "709480b12eb3e487ccf85f05b1e044a8b704d801d4ef56f042fd43ab9c9cd04d"
+    },
+    {
+      "index": 568,
+      "path": "shared/asterion-files/native/src/owned_motion_texture_track.rs",
+      "bytes": 9444,
+      "sha256": "6bf661528a27b3953947b78808e5f5ed30512c6b1acf2b7f2962c81d9d465a8a"
+    },
+    {
+      "index": 569,
+      "path": "shared/asterion-files/native/src/owned_music_alignment.rs",
+      "bytes": 22715,
+      "sha256": "554a22b1feaec8a435b63689d6489ebaa53ab5dd86e6450fd65530593cdcaa16"
+    },
+    {
+      "index": 570,
+      "path": "shared/asterion-files/native/src/owned_music_decompose.rs",
+      "bytes": 11679,
+      "sha256": "9b6d49930992ec8d78ccfa9e4c0bdf7648a47b44d9c81badce7cfea1ed310278"
+    },
+    {
+      "index": 571,
+      "path": "shared/asterion-files/native/src/owned_music_fingerprint.rs",
+      "bytes": 34379,
+      "sha256": "1637adb00f3657281cf96577bba624f1801ee0c72d583dbac84ac919ffbab0a0"
+    },
+    {
+      "index": 572,
+      "path": "shared/asterion-files/native/src/owned_music_harmonic_match.rs",
+      "bytes": 8389,
+      "sha256": "7fb4d5291f06ba9078bc4d71bcdda0571596f88d53b5204e5c3cb1280d116805"
+    },
+    {
+      "index": 573,
+      "path": "shared/asterion-files/native/src/owned_music_mix_fit.rs",
+      "bytes": 9719,
+      "sha256": "425b9d25b5207b8910b2dfcc4c028d7f787dc1e04bf720e1d56aad7a4c4d46b0"
+    },
+    {
+      "index": 574,
+      "path": "shared/asterion-files/native/src/owned_music_observation.rs",
+      "bytes": 20509,
+      "sha256": "d67ccc99c825b9a93045add8ea571b72910926d333651184d0df601c95ee48ee"
+    },
+    {
+      "index": 575,
+      "path": "shared/asterion-files/native/src/owned_music_pulse_track.rs",
+      "bytes": 8469,
+      "sha256": "1308e827c5feab4a4c15b7bbba5fb8f67a486489c58c8ca054493240922aa03f"
+    },
+    {
+      "index": 576,
+      "path": "shared/asterion-files/native/src/owned_music_recurrence.rs",
+      "bytes": 9238,
+      "sha256": "3d16b8c88b58db386ef553b745257ba2225bcca7b7074236e273a878e8235c21"
+    },
+    {
+      "index": 577,
+      "path": "shared/asterion-files/native/src/owned_plate_observation.rs",
+      "bytes": 49637,
+      "sha256": "c0d81ea6c408f9ea48d2887d30750226d08ca06f9474aebf6a4d6e032f90fc60"
+    },
+    {
+      "index": 578,
+      "path": "shared/asterion-files/native/src/owned_plate_regions.rs",
+      "bytes": 13798,
+      "sha256": "61f18124906cec4efd98f5e52e7e1535e380206940d08162d15458bff28fe8e6"
+    },
+    {
+      "index": 579,
+      "path": "shared/asterion-files/native/src/owned_png_conditioning.rs",
+      "bytes": 60888,
+      "sha256": "0b29ad08765ce6a9384e6189cb8ac800731eb576e5fcecd65cf388bdd0dffb1d"
+    },
+    {
+      "index": 580,
+      "path": "shared/asterion-files/native/src/owned_poisson.rs",
+      "bytes": 52419,
+      "sha256": "0f77c49a84c6d2dae1043144df3424cbfc478e89864bb74cf766a736a68c1b74"
+    },
+    {
+      "index": 581,
+      "path": "shared/asterion-files/native/src/owned_poisson_bearing.rs",
+      "bytes": 26192,
+      "sha256": "5bfac2eeec7e47c7374150e509905264b3af0b6919c5d7f7ba8a5a424a48c4c6"
+    },
+    {
+      "index": 582,
+      "path": "shared/asterion-files/native/src/owned_poisson_capture_atlas.rs",
+      "bytes": 17112,
+      "sha256": "c6c41d14035215d740ad4609f5a840b67bf84d5d1f4d3f7ffc97e206794f4a1d"
+    },
+    {
+      "index": 583,
+      "path": "shared/asterion-files/native/src/owned_poisson_capture_color.rs",
+      "bytes": 87118,
+      "sha256": "8b383faf891c6c9733a22a36911aba8957b1e507181c653e3fa11f98c205af6b"
+    },
+    {
+      "index": 584,
+      "path": "shared/asterion-files/native/src/owned_poisson_capture_gloss.rs",
+      "bytes": 39187,
+      "sha256": "92f2d6c5909848350442128b655320dcd67ceeff8631baa10dfe4a4a9a69469c"
+    },
+    {
+      "index": 585,
+      "path": "shared/asterion-files/native/src/owned_poisson_character_bank.rs",
+      "bytes": 24513,
+      "sha256": "b920710d1f315e4a4e1176f0bb6e5a8718936c4056c99b128f548a2f363f36f1"
+    },
+    {
+      "index": 586,
+      "path": "shared/asterion-files/native/src/owned_poisson_character_overlap.rs",
+      "bytes": 22360,
+      "sha256": "c0eb038e9e8e6ee770a53b758f0e8f7908eba832b6bc281056023849c049fe8b"
+    },
+    {
+      "index": 587,
+      "path": "shared/asterion-files/native/src/owned_poisson_colored_gloss.rs",
+      "bytes": 9569,
+      "sha256": "37fce23abb780c8dea6e5c381528bfd4043691975b117d6a3c2fbd689c6b6e0d"
+    },
+    {
+      "index": 588,
+      "path": "shared/asterion-files/native/src/owned_poisson_completion.rs",
+      "bytes": 53876,
+      "sha256": "87ae5973f5289f7bf9358f14ae2bb5b897f4de1a9dc81466da33d91140ab6d14"
+    },
+    {
+      "index": 589,
+      "path": "shared/asterion-files/native/src/owned_poisson_completion_channel.rs",
+      "bytes": 9676,
+      "sha256": "d7ad226f57932eea1967f6b84267ce33128ba4dce57b20b73b9c5b968f0e33f0"
+    },
+    {
+      "index": 590,
+      "path": "shared/asterion-files/native/src/owned_poisson_completion_curvature.rs",
+      "bytes": 13705,
+      "sha256": "088f682ff36e0724c83190e400874fc01fdec74154387e87a00eb23666d027ff"
+    },
+    {
+      "index": 591,
+      "path": "shared/asterion-files/native/src/owned_poisson_completion_harmonic.rs",
+      "bytes": 5542,
+      "sha256": "fbd19543dd0e5532282bb9abb4b1647eed753e7d941210fde72e7c245da5a5c9"
+    },
+    {
+      "index": 592,
+      "path": "shared/asterion-files/native/src/owned_poisson_completion_topology.rs",
+      "bytes": 78148,
+      "sha256": "b4e51a71f0f28bf79a9a70319ce01022510d7c037885bb5d6a766654b99a2384"
+    },
+    {
+      "index": 593,
+      "path": "shared/asterion-files/native/src/owned_poisson_depth.rs",
+      "bytes": 5888,
+      "sha256": "cfb4772aad025abfb784dc388d69ea0d4921483c5c8c06256b39c8f291d6eb2c"
+    },
+    {
+      "index": 594,
+      "path": "shared/asterion-files/native/src/owned_poisson_direct_plan.rs",
+      "bytes": 32424,
+      "sha256": "9e89e43fcc1016f7a24baa22f3a0f91607e64694d4b889f09f60694c8aae18ee"
+    },
+    {
+      "index": 595,
+      "path": "shared/asterion-files/native/src/owned_poisson_environment_capture.rs",
+      "bytes": 13078,
+      "sha256": "5ade14e7053318bb5899d531eea69c9df00960678c43135dca3de1d0638decea"
+    },
+    {
+      "index": 596,
+      "path": "shared/asterion-files/native/src/owned_poisson_extract.rs",
+      "bytes": 27791,
+      "sha256": "82f37ed0107730f17d04bdc19513d10a6b0e2c807f5d7f58247a2afa0029ad61"
+    },
+    {
+      "index": 597,
+      "path": "shared/asterion-files/native/src/owned_poisson_frame.rs",
+      "bytes": 16924,
+      "sha256": "2e06261d23a397bb348078c0e5172ddf5808e5179ab876c049784764f4b508d4"
+    },
+    {
+      "index": 598,
+      "path": "shared/asterion-files/native/src/owned_poisson_frame_features.rs",
+      "bytes": 23328,
+      "sha256": "8dc0cef8722ad0dcb1631bdce178cc32f881a073187a86b848660dc79b476350"
+    },
+    {
+      "index": 599,
+      "path": "shared/asterion-files/native/src/owned_poisson_frame_invariant.rs",
+      "bytes": 19798,
+      "sha256": "fd481d60359e775b5f36fe3a86d14327e5170241d400a7c7ef735c8b5329c32e"
+    },
+    {
+      "index": 600,
+      "path": "shared/asterion-files/native/src/owned_poisson_gloss_reopened.rs",
+      "bytes": 34547,
+      "sha256": "752055f321574ef264f54ab41181c42a3976301b4d99c6ca900a6993336f8fcb"
+    },
+    {
+      "index": 601,
+      "path": "shared/asterion-files/native/src/owned_poisson_open_patch.rs",
+      "bytes": 74620,
+      "sha256": "599247c9e553cb2619a020ac6f2c077d8ad01bf7b4b8b30c8bd9e303e9475d7e"
+    },
+    {
+      "index": 602,
+      "path": "shared/asterion-files/native/src/owned_poisson_solve.rs",
+      "bytes": 14183,
+      "sha256": "0cb01126986d9ab049628554367f6ec795915eb3c2201646132cdc619b00f43f"
+    },
+    {
+      "index": 603,
+      "path": "shared/asterion-files/native/src/owned_poisson_task.rs",
+      "bytes": 13316,
+      "sha256": "598105cb738f4a93015a09fc813dc12ccaafef664541397acc6aef0ff5a6e7b7"
+    },
+    {
+      "index": 604,
+      "path": "shared/asterion-files/native/src/owned_poisson_tests.rs",
+      "bytes": 31420,
+      "sha256": "83d0d666710c69b7df9325204354893c03a71e9efd6c0e11ab45b0ec2af1c333"
+    },
+    {
+      "index": 605,
+      "path": "shared/asterion-files/native/src/owned_poisson_tree.rs",
+      "bytes": 14054,
+      "sha256": "01f85d376123639861a11a309ccdeea12a2e466a5cd0114edce38e96fcb18ec5"
+    },
+    {
+      "index": 606,
+      "path": "shared/asterion-files/native/src/owned_rational_profile_loft.rs",
+      "bytes": 18599,
+      "sha256": "86b547bd3d111c675d2c675f208498414018cfa4510c131fab1ee6dd1b2235a1"
+    },
+    {
+      "index": 607,
+      "path": "shared/asterion-files/native/src/owned_rational_surface_patch.rs",
+      "bytes": 17290,
+      "sha256": "7c763a5e15000ea0862b90a60ede8db1f4621a1dcbf4a5a1f36a64a8894841d3"
+    },
+    {
+      "index": 608,
+      "path": "shared/asterion-files/native/src/owned_registered_chart.rs",
+      "bytes": 6598,
+      "sha256": "1d7139749ebe682c3f61a3cdb903b5c967ebe8c270570b1398e57857a709b13b"
+    },
+    {
+      "index": 609,
+      "path": "shared/asterion-files/native/src/owned_room_fdn.rs",
+      "bytes": 18293,
+      "sha256": "ddc7f6c9fdfb8aba1bcb55565bc6c3fc7df6a138eec275ee62cb8dfee8655e3f"
+    },
+    {
+      "index": 610,
+      "path": "shared/asterion-files/native/src/owned_room_mesh.rs",
+      "bytes": 28504,
+      "sha256": "6c4e8f6494d2ddf96e86920c8c0e206e5c91539089685a901965d060086e6818"
+    },
+    {
+      "index": 611,
+      "path": "shared/asterion-files/native/src/owned_room_spectral.rs",
+      "bytes": 8695,
+      "sha256": "21bf7c9044ed93fd974e396d56bfeac43d79b0c5801b243c3f3ccd789485a8dc"
+    },
+    {
+      "index": 612,
+      "path": "shared/asterion-files/native/src/owned_signal.rs",
+      "bytes": 57847,
+      "sha256": "9bec1bdd900e32382946b18411bef463592f6872b2324da2c7fdba9f66aa0ea4"
+    },
+    {
+      "index": 613,
+      "path": "shared/asterion-files/native/src/owned_signal_graph.rs",
+      "bytes": 30758,
+      "sha256": "d4228f8ae6d676219f954db9066983d1932bcad8083094b94e7b7680e2d86f86"
+    },
+    {
+      "index": 614,
+      "path": "shared/asterion-files/native/src/owned_skin.rs",
+      "bytes": 58559,
+      "sha256": "05d480ac8d5d3977905f85038dfe2b08694b873d0b5a85f8993802303fd7b8e3"
+    },
+    {
+      "index": 615,
+      "path": "shared/asterion-files/native/src/owned_skin_cap_arc.rs",
+      "bytes": 10612,
+      "sha256": "fcf871d39a082f118235cd107122189c2c3716fab4c3be7f3b4c2f75049a6633"
+    },
+    {
+      "index": 616,
+      "path": "shared/asterion-files/native/src/owned_skin_cap_direct.rs",
+      "bytes": 35329,
+      "sha256": "317b8c1d1d7b849d51db08a43b6269e5f12df1f2b9851e29ecffd7dee0131867"
+    },
+    {
+      "index": 617,
+      "path": "shared/asterion-files/native/src/owned_skin_cap_measurements.rs",
+      "bytes": 10218,
+      "sha256": "ad1f7f07ac9ac734bfc1203f46229dff5527e557b47951a8f3c3490860cac0e2"
+    },
+    {
+      "index": 618,
+      "path": "shared/asterion-files/native/src/owned_skin_cap_nested.rs",
+      "bytes": 15111,
+      "sha256": "ecb3ae6d506531deca68b98dbb76a545afdf28671885e6b28fb69e5a50daf401"
+    },
+    {
+      "index": 619,
+      "path": "shared/asterion-files/native/src/owned_skin_cap_path.rs",
+      "bytes": 11485,
+      "sha256": "5b1a0fb4dae323df533abcda6909b123c5514296c92688428bbca025215c6c61"
+    },
+    {
+      "index": 620,
+      "path": "shared/asterion-files/native/src/owned_skin_hinge.rs",
+      "bytes": 15325,
+      "sha256": "605ba559ab54bf99c823f24871def550167742990b0687d3761be384cc4ca4db"
+    },
+    {
+      "index": 621,
+      "path": "shared/asterion-files/native/src/owned_skin_math.rs",
+      "bytes": 9444,
+      "sha256": "650aa43c06e62f75cef05bf2b0fae7ff7ed783cc2133f9ccb47ae3b2254a70e0"
+    },
+    {
+      "index": 622,
+      "path": "shared/asterion-files/native/src/owned_sound_splice.rs",
+      "bytes": 3615,
+      "sha256": "8dc3c01b34567bfa16a03c978b030826d61369d21954e7fa30e4318204efe0fc"
+    },
+    {
+      "index": 623,
+      "path": "shared/asterion-files/native/src/owned_spatial_action_program.rs",
+      "bytes": 42446,
+      "sha256": "d2351ff91666f823a90b09236ae8980fca8746a45b793f5fd53771463b779f83"
+    },
+    {
+      "index": 624,
+      "path": "shared/asterion-files/native/src/owned_spatial_corpus_motion_interp.rs",
+      "bytes": 7849,
+      "sha256": "3b24cbba7ba6516d8edc22c7dff8d31061a2a29f4b8cdc23833113b594774b74"
+    },
+    {
+      "index": 625,
+      "path": "shared/asterion-files/native/src/owned_spatial_corpus_patch.rs",
+      "bytes": 26217,
+      "sha256": "36313f02b80e8177db2a949402921de501a971d99d2e8f84cd0beb49c19c284b"
+    },
+    {
+      "index": 626,
+      "path": "shared/asterion-files/native/src/owned_spatial_edit.rs",
+      "bytes": 8663,
+      "sha256": "ac7c3a9aca20980d85d88ba6af8b37ec7e4029ad2a349eefd7b38d3fffc620fc"
+    },
+    {
+      "index": 627,
+      "path": "shared/asterion-files/native/src/owned_spatial_events.rs",
+      "bytes": 39575,
+      "sha256": "9a794bec25627d50f9eb883d6b3af08609b1ce5a0d5fa4276e6116a7af756b66"
+    },
+    {
+      "index": 628,
+      "path": "shared/asterion-files/native/src/owned_spatial_facing.rs",
+      "bytes": 7582,
+      "sha256": "6ea62dc6ad62dda653e11303a8695bb9f33a1294e3f801dea55d105e192c7c98"
+    },
+    {
+      "index": 629,
+      "path": "shared/asterion-files/native/src/owned_spatial_visibility.rs",
+      "bytes": 66767,
+      "sha256": "e95738dee912a755aaa7a378473a0275fb72c99cd9bc18343b75eaaf8fc53c68"
+    },
+    {
+      "index": 630,
+      "path": "shared/asterion-files/native/src/owned_stereo_calibrated_pair.rs",
+      "bytes": 38284,
+      "sha256": "6db3ec1f784f9b2ccc6304915a79bdd4984e0fd04ae8ae554fd166ebda166804"
+    },
+    {
+      "index": 631,
+      "path": "shared/asterion-files/native/src/owned_stereo_motion_hinge.rs",
+      "bytes": 37079,
+      "sha256": "d9e93e2b41092ebe39ee1a93566e71f6d7fc79ac473771fc02d3f61395586f2b"
+    },
+    {
+      "index": 632,
+      "path": "shared/asterion-files/native/src/owned_stereo_motion_orientation.rs",
+      "bytes": 24643,
+      "sha256": "6eddeb6eec65bc77c0ddf55bea2abb080524997188b16446163cf637688e8e2d"
+    },
+    {
+      "index": 633,
+      "path": "shared/asterion-files/native/src/owned_stereo_rectification.rs",
+      "bytes": 10707,
+      "sha256": "467a96380758c7177259dfa75bd2b6285349989c14d75c8fee3c1bf678fcb532"
+    },
+    {
+      "index": 634,
+      "path": "shared/asterion-files/native/src/owned_stereo_regions.rs",
+      "bytes": 7486,
+      "sha256": "5123f17780cb9d4bd1a02535c831ea14ac18613691c8609de20b83a039df04ae"
+    },
+    {
+      "index": 635,
+      "path": "shared/asterion-files/native/src/owned_stereo_surface.rs",
+      "bytes": 101366,
+      "sha256": "a04f6e000f2104a98aaefda621d9aaad6b7a80e49c1bc61fc189eb955514ca7d"
+    },
+    {
+      "index": 636,
+      "path": "shared/asterion-files/native/src/owned_style_mesh_cage.rs",
+      "bytes": 14853,
+      "sha256": "1c638cfa45808fc81c62c0007d6a560eedab99d796b6efd1922ff8a0eed234ce"
+    },
+    {
+      "index": 637,
+      "path": "shared/asterion-files/native/src/owned_surface.rs",
+      "bytes": 41408,
+      "sha256": "9d189acd421587c1c87e52ae9cc10fbcddb4d5453a9527b375030ef5c47b6070"
+    },
+    {
+      "index": 638,
+      "path": "shared/asterion-files/native/src/owned_surface_attribute_refinement.rs",
+      "bytes": 13001,
+      "sha256": "91c3176fc3f2f9dbc60360b6024c3d46788d4095b055ba5d778360beb6f8a218"
+    },
+    {
+      "index": 639,
+      "path": "shared/asterion-files/native/src/owned_surface_boolean_appearance.rs",
+      "bytes": 10351,
+      "sha256": "6702a5e5d2934dddfff0b4eecfa5313495d528dd780ec2fe9774ce5b6437e43f"
+    },
+    {
+      "index": 640,
+      "path": "shared/asterion-files/native/src/owned_surface_boolean_protection.rs",
+      "bytes": 20241,
+      "sha256": "55c0c999d95e6e0f05d13329e93f442bb0c544b077977343a7b7bdd7b0e8aeea"
+    },
+    {
+      "index": 641,
+      "path": "shared/asterion-files/native/src/owned_surface_boundary_weld.rs",
+      "bytes": 24000,
+      "sha256": "2a25b31a67562a606ee185eb5ff912c9e46ca7382253e98492dce0d27d03a878"
+    },
+    {
+      "index": 642,
+      "path": "shared/asterion-files/native/src/owned_surface_cap_arrangement.rs",
+      "bytes": 7034,
+      "sha256": "1cabec69cfa45e5b988d849998619b88f9879a3d8a2326b83dd6c8fdc6dab4fc"
+    },
+    {
+      "index": 643,
+      "path": "shared/asterion-files/native/src/owned_surface_cap_fit.rs",
+      "bytes": 23076,
+      "sha256": "e455c5741629bf8d255848226c67694fc379a76d50c0bba401b60efcab675dfe"
+    },
+    {
+      "index": 644,
+      "path": "shared/asterion-files/native/src/owned_surface_cap_fit_many.rs",
+      "bytes": 8430,
+      "sha256": "96fb588f06d0f41bd98d6cf8d3b50bbe5b4ae5a4139a2a30d7da06956c89bfcc"
+    },
+    {
+      "index": 645,
+      "path": "shared/asterion-files/native/src/owned_surface_contained_void.rs",
+      "bytes": 34758,
+      "sha256": "db633d3ac847705c0a226c94f99532841f5e9e8656dacab8d6c3bc2f9e26a7a0"
+    },
+    {
+      "index": 646,
+      "path": "shared/asterion-files/native/src/owned_surface_convex_trim.rs",
+      "bytes": 13049,
+      "sha256": "8620043888970d08e4bb46f20ba5513cc3300bd862108e390074323f6bd8e405"
+    },
+    {
+      "index": 647,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_fields.rs",
+      "bytes": 32056,
+      "sha256": "47439c6e4e6d4d3cdd753b31bd4d9f2bec3d29c5cae4237a687d9c06fce3aaa3"
+    },
+    {
+      "index": 648,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_morph_path.rs",
+      "bytes": 18703,
+      "sha256": "cd53678a9f8db5b0a7a14faa77fed8f2e8e80f1172e461a1d640124ea70e3e38"
+    },
+    {
+      "index": 649,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_morph_pose.rs",
+      "bytes": 7550,
+      "sha256": "75459faeb01334c0ba5d7bfd0cc2faad64467a3aaf8faa7bcb9ec0bf5dadd199"
+    },
+    {
+      "index": 650,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_points.rs",
+      "bytes": 8795,
+      "sha256": "2ff86fb32831385dc85cf7829dbaca3c1b055b6133ad70a9a3c205838bda422d"
+    },
+    {
+      "index": 651,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_relative_skin.rs",
+      "bytes": 20374,
+      "sha256": "8c2477312665e16bef4fff37bbff80a42b2e51d239992923789f5f9f4a5d5736"
+    },
+    {
+      "index": 652,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_rotation.rs",
+      "bytes": 16532,
+      "sha256": "091d018d9c406ce00b54567eb2cf4ebb8a7e6462d0a1fed164297f952d0e656c"
+    },
+    {
+      "index": 653,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_shading.rs",
+      "bytes": 6588,
+      "sha256": "5cb4e54eaa62609a43e0f0e8d9a6b477a750dd4e0a33c62df7a38ff3e7cd3e0e"
+    },
+    {
+      "index": 654,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_skin.rs",
+      "bytes": 50677,
+      "sha256": "2d2d8cfa7df0ed475ce9cba602981d26ba54b7ae31a9e66eab9f186ff20be999"
+    },
+    {
+      "index": 655,
+      "path": "shared/asterion-files/native/src/owned_surface_diagonal_uniform_skin.rs",
+      "bytes": 9621,
+      "sha256": "dda7cfd4bc61a10a76f9dff61bd543217edab6c0947620f2fca3b055529beee3"
+    },
+    {
+      "index": 656,
+      "path": "shared/asterion-files/native/src/owned_surface_edge_split.rs",
+      "bytes": 46550,
+      "sha256": "345b3e16c5b5febfabd3773d493913137fd12d004d582570edadc57c32cc3cc6"
+    },
+    {
+      "index": 657,
+      "path": "shared/asterion-files/native/src/owned_surface_edit.rs",
+      "bytes": 33694,
+      "sha256": "5e40dafb2e470486da90f506726f76fdc20958fa756d5109eba260e5892abf49"
+    },
+    {
+      "index": 658,
+      "path": "shared/asterion-files/native/src/owned_surface_export.rs",
+      "bytes": 122643,
+      "sha256": "971574d9c7423d2e145314b9e9379921228231890381e12f2573dae3ed3fc1be"
+    },
+    {
+      "index": 659,
+      "path": "shared/asterion-files/native/src/owned_surface_feature_refinement.rs",
+      "bytes": 7511,
+      "sha256": "572e0f704ee1169f6dbd20ad8e8cb1d7b66e231d597edfdb0b0be6f6d5b0f2f9"
+    },
+    {
+      "index": 660,
+      "path": "shared/asterion-files/native/src/owned_surface_halfspace_trim.rs",
+      "bytes": 99424,
+      "sha256": "9fbb0316fe0ade5912c33a07a51b2d46c0a6ab8018f1e61687bebb0b0935e13c"
+    },
+    {
+      "index": 661,
+      "path": "shared/asterion-files/native/src/owned_surface_interior_refinement.rs",
+      "bytes": 92729,
+      "sha256": "6622b7880c850bc58ad7e725780f9b188ef3ac263ec3160fc9fee12870640acf"
+    },
+    {
+      "index": 662,
+      "path": "shared/asterion-files/native/src/owned_surface_interior_rotational_moments.rs",
+      "bytes": 24831,
+      "sha256": "a388a03e99cc00cf842e0f9a02cd5925feb1662744bbecc9c1a99e5a2a12344b"
+    },
+    {
+      "index": 663,
+      "path": "shared/asterion-files/native/src/owned_surface_local_collapse.rs",
+      "bytes": 26606,
+      "sha256": "633183f0e89f03a94f8b29123819ff76b6f7ddd6b20733c8dec1740d59c1dca4"
+    },
+    {
+      "index": 664,
+      "path": "shared/asterion-files/native/src/owned_surface_morph_refinement.rs",
+      "bytes": 10746,
+      "sha256": "cb440f99c17fa836f88f0208c95d6f1297dc48ba51ad18772b9f8c01e83cd97f"
+    },
+    {
+      "index": 665,
+      "path": "shared/asterion-files/native/src/owned_surface_plane_boolean.rs",
+      "bytes": 61972,
+      "sha256": "54d3b471e085fca79ffaf99ec2ad9bb4c4dbd64cefc2dc6fad3758e8be9e6b9a"
+    },
+    {
+      "index": 666,
+      "path": "shared/asterion-files/native/src/owned_surface_plane_cap.rs",
+      "bytes": 21431,
+      "sha256": "e302c73953ffae312e9529b06fb43a8d68528252ac510483e32c67b10b7bcb8f"
+    },
+    {
+      "index": 667,
+      "path": "shared/asterion-files/native/src/owned_surface_port_observation.rs",
+      "bytes": 10597,
+      "sha256": "2f7344aaa7898b1165be109757b69620098fc9911322ca9858dfe36c66e9882c"
+    },
+    {
+      "index": 668,
+      "path": "shared/asterion-files/native/src/owned_surface_radial_interface.rs",
+      "bytes": 24232,
+      "sha256": "b3c9686b1518462b1fc9b4ba7522b33a5855413a8422715d6c030fd130ecbc90"
+    },
+    {
+      "index": 669,
+      "path": "shared/asterion-files/native/src/owned_surface_rational_observation.rs",
+      "bytes": 11634,
+      "sha256": "a7f2f37686c76189cedf2e53579d9cb522467e5d841cdbf9e2331a0a7b78ed64"
+    },
+    {
+      "index": 670,
+      "path": "shared/asterion-files/native/src/owned_surface_rectilinear_boolean.rs",
+      "bytes": 38841,
+      "sha256": "805a2b3d34211f6bd42d4f95b5d7de452d198e232dd6726025309bbb9c7d2fb0"
+    },
+    {
+      "index": 671,
+      "path": "shared/asterion-files/native/src/owned_surface_remesh.rs",
+      "bytes": 11434,
+      "sha256": "f8d505f8221016ddca6d38ccfcb92138afefabd7c9b274643470b9fab7b28d36"
+    },
+    {
+      "index": 672,
+      "path": "shared/asterion-files/native/src/owned_surface_retained.rs",
+      "bytes": 32655,
+      "sha256": "c4aa97c25a4d9c15bada7bac24201d3e8577855367aa64798d0582eaf73eaa7f"
+    },
+    {
+      "index": 673,
+      "path": "shared/asterion-files/native/src/owned_surface_semantic_refinement.rs",
+      "bytes": 21483,
+      "sha256": "c104b11c402fe45e4ade16b91f398eb8190d17a919fe0d8735f44974de81301c"
+    },
+    {
+      "index": 674,
+      "path": "shared/asterion-files/native/src/owned_surface_solid_nesting.rs",
+      "bytes": 10328,
+      "sha256": "10934843473ab8cdf67b61c3f8c72a1093ecb335016a34885edd8d732cb191db"
+    },
+    {
+      "index": 675,
+      "path": "shared/asterion-files/native/src/owned_surface_target_retriangulation.rs",
+      "bytes": 14546,
+      "sha256": "bdc051e6f4ee34c372709b492a0fd5580e17dd5a4681b78d909940be1b15101d"
+    },
+    {
+      "index": 676,
+      "path": "shared/asterion-files/native/src/owned_surface_topology_edit.rs",
+      "bytes": 40466,
+      "sha256": "77104eb66faa1a904abf9219b13c2017ef6e7f0c5aaf5be3eea50a4cfc542e09"
+    },
+    {
+      "index": 677,
+      "path": "shared/asterion-files/native/src/owned_surface_trim_normal.rs",
+      "bytes": 8522,
+      "sha256": "5ca1d797ee923082b113eb3af17099e1bd6584147915060b776c355c7a984fdc"
+    },
+    {
+      "index": 678,
+      "path": "shared/asterion-files/native/src/owned_surface_uv.rs",
+      "bytes": 71681,
+      "sha256": "43505f9aa733f61ae53001efe491ca094883200899b68666c1f0e3d36da3ef22"
+    },
+    {
+      "index": 679,
+      "path": "shared/asterion-files/native/src/owned_surface_uv_intrinsic.rs",
+      "bytes": 9060,
+      "sha256": "f6d37781005420a265621dd23a38f328635771c01dc2b3ab463a6cb758b73536"
+    },
+    {
+      "index": 680,
+      "path": "shared/asterion-files/native/src/owned_surface_uv_seams.rs",
+      "bytes": 15473,
+      "sha256": "52745963d9e5f8dac1a9ac808512e3009894ab86992964f5f472fef41bcd868e"
+    },
+    {
+      "index": 681,
+      "path": "shared/asterion-files/native/src/owned_tiff_conditioning.rs",
+      "bytes": 39083,
+      "sha256": "d71e8bcb1345013a9bc57b2643fb144ebeae5524e6ee031718764d470ace3db2"
+    },
+    {
+      "index": 682,
+      "path": "shared/asterion-files/native/src/owned_training.rs",
+      "bytes": 71614,
+      "sha256": "bcac57f6fc8b28994474f092fb03c845249f656b4f2d103fa7ca8909a8d749aa"
+    },
+    {
+      "index": 683,
+      "path": "shared/asterion-files/native/src/owned_training_operator_tiles.rs",
+      "bytes": 16156,
+      "sha256": "df2e18da31b81d3f29fbbc4a735795a0ce1d922f3755cc78963f2e5096186ac2"
+    },
+    {
+      "index": 684,
+      "path": "shared/asterion-files/native/src/owned_training_paged.rs",
+      "bytes": 49276,
+      "sha256": "ec33399fccec6490ad7cc36956c5e3f24ce839cf5b3bcd86183606e3fc0a516d"
+    },
+    {
+      "index": 685,
+      "path": "shared/asterion-files/native/src/owned_training_paged_objective.rs",
+      "bytes": 8597,
+      "sha256": "6f6005ac163b8682075dbb08ee5c08702910780c688aec6e6b0cc034d73fcdb7"
+    },
+    {
+      "index": 686,
+      "path": "shared/asterion-files/native/src/owned_training_split_tiles.rs",
+      "bytes": 18105,
+      "sha256": "0a5017b875b9f5f468d3743ee737b086a2c2896eb144df2bc39c0341db31d400"
+    },
+    {
+      "index": 687,
+      "path": "shared/asterion-files/native/src/owned_training_streamed.rs",
+      "bytes": 38729,
+      "sha256": "188f0026581105982a4d8425a0779539b8102633e297bc3a784c829b91189301"
+    },
+    {
+      "index": 688,
+      "path": "shared/asterion-files/native/src/owned_transport.rs",
+      "bytes": 39492,
+      "sha256": "bf5505f57e7eff068e4542ec2eab590dd8331434be3dab10fb38ceceb9027e7b"
+    },
+    {
+      "index": 689,
+      "path": "shared/asterion-files/native/src/owned_transport_fields.rs",
+      "bytes": 16704,
+      "sha256": "9c7d89b6f28cc6bcffc15b8a7dbe72f3aeb6ac64ce1c43e4a68fc5aaf4c5db9a"
+    },
+    {
+      "index": 690,
+      "path": "shared/asterion-files/native/src/owned_transport_motion.rs",
+      "bytes": 4230,
+      "sha256": "734458c64b4f743aef42829de222c5f4ccebb6d9055a7e6cec9c3bf38c3c3780"
+    },
+    {
+      "index": 691,
+      "path": "shared/asterion-files/native/src/owned_transport_sampling.rs",
+      "bytes": 19726,
+      "sha256": "394ab96318f03b8dc46c515d33821095aea72c21716d7c0aaeaa96bd889503da"
+    },
+    {
+      "index": 692,
+      "path": "shared/asterion-files/native/src/owned_transport_volume.rs",
+      "bytes": 15618,
+      "sha256": "9bc000988bb3cec8157b2aa74b6dd9840c631d8f7364bee480330aa40fb2d1c3"
+    },
+    {
+      "index": 693,
+      "path": "shared/asterion-files/native/src/owned_ugoira_clock.rs",
+      "bytes": 4328,
+      "sha256": "316190dfd7e15959ddf7a841ee04caec9ff6bf78d5a56b2e178a4a2169215a2b"
+    },
+    {
+      "index": 694,
+      "path": "shared/asterion-files/native/src/owned_video.rs",
+      "bytes": 172462,
+      "sha256": "400b344d83bc9d90e0e545efc640ee631ffad51d31dd51f6182c140c9b53da1f"
+    },
+    {
+      "index": 695,
+      "path": "shared/asterion-files/native/src/owned_video_animation_window.rs",
+      "bytes": 60001,
+      "sha256": "739a2f199e4a2ff6a73615fe24f10b8d2ad937a5493c141acb468686218b485d"
+    },
+    {
+      "index": 696,
+      "path": "shared/asterion-files/native/src/owned_video_motion_observation.rs",
+      "bytes": 22198,
+      "sha256": "ea23e3165793392862edcd5e2018335d609c757be1a7a4d4723f126cc7c102a6"
+    },
+    {
+      "index": 697,
+      "path": "shared/asterion-files/native/src/owned_video_packet_window.rs",
+      "bytes": 63981,
+      "sha256": "788b17328f41086b181671508d8bb305c0676e7cc36a2bfbb22b5aa150130acb"
+    },
+    {
+      "index": 698,
+      "path": "shared/asterion-files/native/src/owned_video_resource.rs",
+      "bytes": 16065,
+      "sha256": "733a70bb4132596f8136de8b26138ccfb30019644b41d9a1fc171958a0004df6"
+    },
+    {
+      "index": 699,
+      "path": "shared/asterion-files/native/src/owned_vocal_correction.rs",
+      "bytes": 8835,
+      "sha256": "b77c365e463db0edd1cf30d383ab4c58d1fd921e40cae7026dbcc8002a2c5c3b"
+    },
+    {
+      "index": 700,
+      "path": "shared/asterion-files/native/src/owned_vocal_pitch.rs",
+      "bytes": 12567,
+      "sha256": "b65fb6e9e75348d4840a26f50ae85df94182f2db80816e9fe8f2c20c8bbfc634"
+    },
+    {
+      "index": 701,
+      "path": "shared/asterion-files/native/src/owned_vocal_splice.rs",
+      "bytes": 22225,
+      "sha256": "9bf7823e7c64cc19ceb2a60a1f79687ddfbbbde38b9ee480644b469ee971aa14"
+    },
+    {
+      "index": 702,
+      "path": "shared/asterion-files/native/src/owned_vp8/loop_filter.rs",
+      "bytes": 9817,
+      "sha256": "ea14d825ee607655cfa2c0dd199f8b5ffd23d38aea04f13feb55a9eaba87c9e2"
+    },
+    {
+      "index": 703,
+      "path": "shared/asterion-files/native/src/owned_vp8/mod.rs",
+      "bytes": 89123,
+      "sha256": "4c6485ff1a46f5274eae6edf00ff2bc2eadce75b017dd83792a425390eea431f"
+    },
+    {
+      "index": 704,
+      "path": "shared/asterion-files/native/src/owned_vp8/range.rs",
+      "bytes": 6710,
+      "sha256": "1d53c21b35e2060856c715c001071bd7f1be0295900b3cb02c53a791ee8e79e9"
+    },
+    {
+      "index": 705,
+      "path": "shared/asterion-files/native/src/owned_vp8/transform.rs",
+      "bytes": 2891,
+      "sha256": "5b87a34965674383a9ae9717afcb444006ebebe502ad8b0a065d99767f212940"
+    },
+    {
+      "index": 706,
+      "path": "shared/asterion-files/native/src/owned_webp_conditioning.rs",
+      "bytes": 39110,
+      "sha256": "ed85916bf9b101259cafa82fbe6f112f6cc33f14160edf26073bb630326124a8"
+    },
+    {
+      "index": 707,
+      "path": "shared/asterion-files/native/src/persistence.rs",
+      "bytes": 33405,
+      "sha256": "f46ce66db795b7a286140cdd8f57fa4ba466c6745d62ed6119709fd95fea8e03"
+    },
+    {
+      "index": 708,
+      "path": "shared/asterion-files/native/src/platform.rs",
+      "bytes": 11886,
+      "sha256": "15b64c2d9dde3510bcce638f7f505c95b654755c7cdf31c765b5cc4f0dccfe42"
+    },
+    {
+      "index": 709,
+      "path": "shared/asterion-files/native/src/playback.rs",
+      "bytes": 2445,
+      "sha256": "da90431281b9e4640cddfa2ee3863169a435d74f49cb501453b2ebfeca3dedbc"
+    },
+    {
+      "index": 710,
+      "path": "shared/asterion-files/native/src/profiles.rs",
+      "bytes": 12567,
+      "sha256": "1f523ad369d77713f88303c97db06b507cbf0c8bc80861237cddd63dec57484b"
+    },
+    {
+      "index": 711,
+      "path": "shared/asterion-files/native/src/receipt_codec.rs",
+      "bytes": 9999,
+      "sha256": "91372f6d8794e1ea62277d01fdfe96a0844dc224edfd5b315e64cd94851fd1c9"
+    },
+    {
+      "index": 712,
+      "path": "shared/asterion-files/native/src/scene.rs",
+      "bytes": 31064,
+      "sha256": "2033c50dc97face5780c464d7d10e7474373a0cc1e9c445cd92f78defa907d96"
+    },
+    {
+      "index": 713,
+      "path": "shared/asterion-files/native/src/scene_anisotropic_acquisition.rs",
+      "bytes": 28666,
+      "sha256": "16d95ea1b8e30d13f13cd9d449886db9641ab33cbefc07d67b9d11b820e77711"
+    },
+    {
+      "index": 714,
+      "path": "shared/asterion-files/native/src/scene_asset.rs",
+      "bytes": 287654,
+      "sha256": "4cc5d6c230593bec93de1bf7b6bc1c853c2c534bd360cd7749084609d7094ac8"
+    },
+    {
+      "index": 715,
+      "path": "shared/asterion-files/native/src/scene_camera_dolly.rs",
+      "bytes": 21034,
+      "sha256": "461db0d6b2c7a6a56219baddaa8fbce3d286f2d3e6fe5888b2228ba8e51d4649"
+    },
+    {
+      "index": 716,
+      "path": "shared/asterion-files/native/src/scene_component_pose.rs",
+      "bytes": 7618,
+      "sha256": "8e4369cf5bc83178e26dd21f5b684e286e4bbaa72f57b072e7da7e00a1c55ee2"
+    },
+    {
+      "index": 717,
+      "path": "shared/asterion-files/native/src/scene_coordinate.rs",
+      "bytes": 36117,
+      "sha256": "87c3a60cecbd1042df1db34e61a34492755cf8867948e709be2f7e23cc10f6c7"
+    },
+    {
+      "index": 718,
+      "path": "shared/asterion-files/native/src/scene_dielectric_acquisition.rs",
+      "bytes": 20443,
+      "sha256": "e3b6a818e5db320e4bfa12a4ae984ed533202b92b6398c5ac66b00f1c378a4fe"
+    },
+    {
+      "index": 719,
+      "path": "shared/asterion-files/native/src/scene_dielectric_slab.rs",
+      "bytes": 6850,
+      "sha256": "ae6306ad947613a751ebfb1da680b5c2254901e39336d3994d07bbc3b2a13718"
+    },
+    {
+      "index": 720,
+      "path": "shared/asterion-files/native/src/scene_directional_shadow.rs",
+      "bytes": 139890,
+      "sha256": "8267900b5f484b1d48fe05ebbe47013b9c5c74206d81ad0806e814841fe3566a"
+    },
+    {
+      "index": 721,
+      "path": "shared/asterion-files/native/src/scene_dynamic.rs",
+      "bytes": 88441,
+      "sha256": "ff952d8558ce59a2e78afdf8dc2d462de4b9f4bb00df559911219e4819784560"
+    },
+    {
+      "index": 722,
+      "path": "shared/asterion-files/native/src/scene_dynamic_world_sweep.rs",
+      "bytes": 18084,
+      "sha256": "1f200c9ae2a1cf72b59e040bfec8a2be89e8f6ed95952e950691ab5dec2d9591"
+    },
+    {
+      "index": 723,
+      "path": "shared/asterion-files/native/src/scene_expression_surface.rs",
+      "bytes": 6638,
+      "sha256": "ad7a3cfce00b42f3b1bd36e79d0b15d55b03cae0ad4752b8638dca924bdbc38e"
+    },
+    {
+      "index": 724,
+      "path": "shared/asterion-files/native/src/scene_gltf_authored_camera.rs",
+      "bytes": 10251,
+      "sha256": "72535bc74f7d263f063a788fce873ce2746c96ff70f6980f920d529cc3f242a1"
+    },
+    {
+      "index": 725,
+      "path": "shared/asterion-files/native/src/scene_gltf_authored_lights.rs",
+      "bytes": 18282,
+      "sha256": "082eb95e70adba49986bcb728cd92150fe244468d1954e81394bb1d088cd740c"
+    },
+    {
+      "index": 726,
+      "path": "shared/asterion-files/native/src/scene_gltf_material_pointer.rs",
+      "bytes": 42749,
+      "sha256": "596878ac31603a3e6a9f1099fe5719e701698685f5cca38dcdbd1b0f9fb3e4a7"
+    },
+    {
+      "index": 727,
+      "path": "shared/asterion-files/native/src/scene_gltf_world_guard.rs",
+      "bytes": 12618,
+      "sha256": "b2f29f7c9e6870cc1299ca9248d3e5bc3d3b9126007218333b173059f209ad0e"
+    },
+    {
+      "index": 728,
+      "path": "shared/asterion-files/native/src/scene_lambertian.rs",
+      "bytes": 5852,
+      "sha256": "e617ca4881cd2f0431a45b01a5f6cdf4bab8aa0d2f1c0626f91c71b5cf7adae4"
+    },
+    {
+      "index": 729,
+      "path": "shared/asterion-files/native/src/scene_light_calibration.rs",
+      "bytes": 12940,
+      "sha256": "178be4809dc84ba2026517796693c21e8bf809a12ec0cc6a19befdcc4d2e6a16"
+    },
+    {
+      "index": 730,
+      "path": "shared/asterion-files/native/src/scene_light_timeline.rs",
+      "bytes": 10101,
+      "sha256": "e723a5312517e209d03a3eb8f956e213bbfc9f90b65e33a577b31e38d0b37fa0"
+    },
+    {
+      "index": 731,
+      "path": "shared/asterion-files/native/src/scene_material_harmonic.rs",
+      "bytes": 8854,
+      "sha256": "eb6706a6c33b729e979a10481682e797d9839a9442132f22e3332d01e5326b57"
+    },
+    {
+      "index": 732,
+      "path": "shared/asterion-files/native/src/scene_material_timeline.rs",
+      "bytes": 44862,
+      "sha256": "b5b6f618e5dcb66f6043e6057c9736b3a1846ffc24392053835dba3b34bff056"
+    },
+    {
+      "index": 733,
+      "path": "shared/asterion-files/native/src/scene_measured_mirror.rs",
+      "bytes": 32390,
+      "sha256": "d0d3f823a2d28ab5b9b6a05cba0484e44c1790236fa516f5bbe203a9f9dba49e"
+    },
+    {
+      "index": 734,
+      "path": "shared/asterion-files/native/src/scene_native.rs",
+      "bytes": 39631,
+      "sha256": "9f7eaf1a14f3d26761854804e990d39b6291595118ff219e7c97623fba26de76"
+    },
+    {
+      "index": 735,
+      "path": "shared/asterion-files/native/src/scene_panels.rs",
+      "bytes": 6905,
+      "sha256": "a6c6ed8b62d580e4d04624af1411b1af101eb3cba9600d0551c24c170fca2c32"
+    },
+    {
+      "index": 736,
+      "path": "shared/asterion-files/native/src/scene_pose_surface_observation.rs",
+      "bytes": 9005,
+      "sha256": "3ee143a0a1135519b30d4805e8364c7728b20ba98376fc59d92189ce8b8c8e5d"
+    },
+    {
+      "index": 737,
+      "path": "shared/asterion-files/native/src/scene_publication.rs",
+      "bytes": 61785,
+      "sha256": "46791a72166f2556d45c48ded30cab1c1f38ac29228823b741f06b4a44a8b851"
+    },
+    {
+      "index": 738,
+      "path": "shared/asterion-files/native/src/scene_scattering_acquisition.rs",
+      "bytes": 28319,
+      "sha256": "6e3dbe41382751af982db1b888621f668546deb0bd344cc459574c203e5062b9"
+    },
+    {
+      "index": 739,
+      "path": "shared/asterion-files/native/src/scene_spatial_style_projection.rs",
+      "bytes": 7698,
+      "sha256": "561dfceaf095527cfb20594679dca731a9d7ebafcfcee27dd6e2a413ea2fcac8"
+    },
+    {
+      "index": 740,
+      "path": "shared/asterion-files/native/src/scene_surface_probe.rs",
+      "bytes": 27021,
+      "sha256": "9d36b9a1d945dcf7db71e87adc119fbe1b393701e1ee40c5bb26da5a1574d3d7"
+    },
+    {
+      "index": 741,
+      "path": "shared/asterion-files/native/src/scene_thin_optical_acquisition.rs",
+      "bytes": 29632,
+      "sha256": "39d6022b61c5a55cb5c6629d9e9d0851f2486a844100f9c46fe6c31c276d1195"
+    },
+    {
+      "index": 742,
+      "path": "shared/asterion-files/native/src/scene_volume_absorption.rs",
+      "bytes": 33082,
+      "sha256": "ac620cc98661fc4562d0ec64482bf38eedac9637b679b3b3d11777850e3b7504"
+    },
+    {
+      "index": 743,
+      "path": "shared/asterion-files/native/src/scene_volume_acquisition.rs",
+      "bytes": 34509,
+      "sha256": "efcc3430bebd00810e02d6221044a30980460249c5d1f40e20d05a377acb63a7"
+    },
+    {
+      "index": 744,
+      "path": "shared/asterion-files/native/src/scene_volume_affine_acquisition.rs",
+      "bytes": 25914,
+      "sha256": "5eff7299d8a0363dd4f4ca759d55fccab05a6285cead38963508ce2d74e1e6a7"
+    },
+    {
+      "index": 745,
+      "path": "shared/asterion-files/native/src/scene_workspace.rs",
+      "bytes": 57854,
+      "sha256": "ce6dfbe7c2e4afc2070134601d47d0492c93e10e9b8ba81d20ad1d1242657747"
+    },
+    {
+      "index": 746,
+      "path": "shared/asterion-files/native/src/schema.rs",
+      "bytes": 2892,
+      "sha256": "55e9e057072546216ecdea9ac97a6a81d3e4ea9456dac9f86a3fc8b03a062841"
+    },
+    {
+      "index": 747,
+      "path": "shared/asterion-files/native/src/search.rs",
+      "bytes": 15223,
+      "sha256": "2de33ccb850f644a67350ec86a305a77d7d41a0b2887398bbc0831ac8dae4987"
+    },
+    {
+      "index": 748,
+      "path": "shared/asterion-files/native/src/semantic.rs",
+      "bytes": 19878,
+      "sha256": "a996898412fa713226c6a3e6bbd82bbb8a51be4ba3136aff4d602a44bcbf6445"
+    },
+    {
+      "index": 749,
+      "path": "shared/asterion-files/native/src/session.rs",
+      "bytes": 37621,
+      "sha256": "ee4a7c2efd74fb8d24140ab3df3441b176b993adc7c691f793cad4a2c1f23674"
+    },
+    {
+      "index": 750,
+      "path": "shared/asterion-files/native/src/simulation.rs",
+      "bytes": 6404,
+      "sha256": "f90da0992d3f6b640f9ad38851b678043b657cd579f4d801925216812f65ff12"
+    },
+    {
+      "index": 751,
+      "path": "shared/asterion-files/native/src/template.rs",
+      "bytes": 11361,
+      "sha256": "2c48d56b618379442d3afc964b49cdde574d66ce986fd9f92ec8e107a6a39fcf"
+    },
+    {
+      "index": 752,
+      "path": "shared/asterion-files/native/src/trust.rs",
+      "bytes": 10164,
+      "sha256": "72bba2a98ef27d745a694d4817038e48c5c1bb8211bfb36ce12f5675f159296b"
+    },
+    {
+      "index": 753,
+      "path": "shared/asterion-files/native/src/typography.rs",
+      "bytes": 7237,
+      "sha256": "4704cd69943476825c92854ed96569a19daa932749b4099f80f377decf27cb99"
+    },
+    {
+      "index": 754,
+      "path": "native/control-intelligence/Cargo.toml",
+      "bytes": 717,
+      "sha256": "62daa42f2fc5aa79902b0f278cc9fe3c5db2072b419670d3b9c8641030476b30"
+    },
+    {
+      "index": 755,
+      "path": "native/control-intelligence/Cargo.lock",
+      "bytes": 52214,
+      "sha256": "8e662e91c5335d91d0f85d0ef8abf6e7e00b8b3b42fffac5114732541f2fe111"
+    },
+    {
+      "index": 756,
+      "path": "native/control-intelligence/build.rs",
+      "bytes": 1734,
+      "sha256": "f2456ab13e56f11e019b0773b12f90722a848b6b3d5dec06f83bf0a9eb6a4349"
+    },
+    {
+      "index": 757,
+      "path": "shared/asterion-files/native/Cargo.toml",
+      "bytes": 2209,
+      "sha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1"
+    }
+  ],
+  "sourceRevisionBoundary": "This fingerprint identifies native source, tests and the listed build inputs. It does not relabel an executable's embedded build revision, or include unrelated host sources and reports.",
+  "commit": "8739ff88c7763cf4545ef5fde1c3c4428c99944d",
+  "tree": "58092ade332929e60dede72ceb2b8a3c14d6a622",
+  "expectedSnapshot": "64c742b17f7ee671b8075cc8685a9d2fb5159b786d884a4569817d558d4e844a",
+  "matchesExpected": true
+}

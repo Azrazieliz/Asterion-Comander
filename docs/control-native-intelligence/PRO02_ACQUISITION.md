@@ -30,11 +30,33 @@ Constructed programs can enter the existing scientific measurement engine throug
 finished programs by the caller. Proposed experimental inputs remain proposals;
 predictions do not become measurements.
 
-The current construction scope is closed pure source-acquired compositions.
-Open lexical-binding productions remain available through the preexisting
-scope-directed engineering search. Source discovery, physical experimental
-execution, broad scientific model invention, independent proof of unrestricted
-behavior, and autonomous acquisition across every modality remain open.
+The connected controller selects between the existing behavioral composition
+engine for closed direct-output terms and the scope-directed construction engine
+for acquired lexical bindings or staged constructor observations. It examines
+the actual grammar requirements and observation inventory. The same choice is
+made when newly supplied observations introduce staged execution, using the
+combined old and new inventory rather than the previous strategy alone.
+
+A transition to scoped construction retains the earlier behavioral checkpoint
+exactly and records why the strategy changed. It does not claim that the second
+engine inherits the first engine's execution cache: the construction history
+explicitly states that existing fit inputs may execute under the new strategy.
+Additional source can extend a scoped grammar without new observations. Existing
+production semantics, function bodies, original source digests and prior source
+roots must remain present. Frozen fitting candidates and their completed output
+rows remain retained; only newly supplied observations require their retesting.
+
+One source-extension limitation remains explicit. The scoped engine rejects a
+term with missing function definitions during closed-program admission, before
+executing it. It does not archive every such inadmissible term for reactivation
+when a later source supplies the missing function. Its report states that prior
+rejected trials are not revisited. The behavioral engine's dependency-specific
+cache invalidation is broader in this respect. Neither admission failure is
+evidence that an executed scientific hypothesis was refuted.
+
+Source discovery, physical experimental execution, broad scientific model
+invention, independent proof of unrestricted behavior, and autonomous acquisition
+across every modality remain open.
 
 ## Actual application integration
 
@@ -69,10 +91,23 @@ The actual application/JNI test independently traverses: missing source -> fresh
 source acquired into the encrypted application store -> construction -> frozen
 candidate -> reconstructed application/store/task objects -> disjoint assessment
 -> source production reuse -> source-dependent deletion. Its 13 behavioral
-checks passed against the binary identified in
+checks first passed against the development binary identified in
 `reports/control-native-intelligence/pro02-intellectual-acquisition-jni.json`.
 Android services and KeyStore are explicit host doubles. The observed relations
 are computational regression evidence, not physical scientific measurements.
+
+The final corrective native source at
+`8739ff88c7763cf4545ef5fde1c3c4428c99944d` passed 344 ordinary tests, including
+seven scoped-acquisition regressions, plus three signed Character JNI cases.
+The final application replay uses native library SHA-256
+`7f8eb1baa7108a9408dd243ec2c5d29bcec4d8c5a108417f43904019221921bd`.
+All five actual-JNI harnesses pass 223 assertions in
+`reports/control-native-intelligence/pro02-corrective-host-jni-gate.json`,
+including the 13-check connected acquisition trace and 17-check automatic
+resource-renewal trace. The other 193 assertions preserve the existing runtime,
+continuation and physical-renewal contracts. These are host observations with
+explicit Android service doubles; no phone deployment or device acceptance is
+implied. The earlier development trace remains retained with its own identity.
 
 Generic algorithms, runtime, host, grammar machinery and verification apparatus
 are externally developed. Native authorship in this lane is the actual typed

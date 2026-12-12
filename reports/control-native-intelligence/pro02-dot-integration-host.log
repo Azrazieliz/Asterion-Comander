@@ -1,0 +1,28 @@
+175 durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed
+513 scheduler continuation assertions passed; synthetic Horn reports, host only
+.169 runtime integration assertions passed with explicit Android/native doubles; real cognition and scheduler executed; no device/intelligence qualification
+CONTROL_PERSISTENCE_PASS mode=transient checks=8 faults=1
+CONTROL_PERSISTENCE_PASS mode=submit checks=8 faults=1
+CONTROL_PERSISTENCE_PASS mode=exhaust checks=10 faults=3
+CONTROL_PERSISTENCE_PASS mode=denied checks=5 faults=1
+CONTROL_PERSISTENCE_PASS mode=unknown checks=5 faults=1
+CONTROL_PERSISTENCE_PASS mode=changed checks=4 faults=1
+CONTROL_PERSISTENCE_PASS mode=pause checks=7 faults=1
+CONTROL_PERSISTENCE_PASS mode=cancel checks=7 faults=1
+CONTROL_PERSISTENCE_PASS mode=pending-stop checks=8 faults=1
+CONTROL_PERSISTENCE_PASS mode=journal checks=4 faults=1
+CONTROL_PERSISTENCE_PASS mode=uncertain checks=3 faults=1
+CONTROL_PERSISTENCE_HALTED checks=5
+CONTROL_PERSISTENCE_PASS mode=recover checks=6 faults=0
+CONTROL_PERSISTENCE_ALL_PASS children=13 real_device=false
+.
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 21.03s
