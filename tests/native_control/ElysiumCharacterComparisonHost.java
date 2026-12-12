@@ -1,0 +1,140 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Real owner controls, picker and JNI with a synthetic signed two-panel skin on stdin. */
+public final class ElysiumCharacterComparisonHost {
+    private final Activity screen=new Activity();
+    private final AtomicReference<String> notice=new AtomicReference<>("");
+    private final ElysiumCharacterPicker picker=new ElysiumCharacterPicker(screen,()->{},notice::set);
+
+    private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
+    private ElysiumCharacterSheetHost panel(){return new ElysiumCharacterSheetHost(picker);}
+    private Runnable queued()throws Exception{
+        Runnable task=screen.ui.poll(10,TimeUnit.SECONDS);
+        check(task!=null,"missing owner projection");
+        return task;
+    }
+    private void finish()throws Exception{
+        queued().run();
+        check(!picker.busy()&&screen.resolver.opens==screen.resolver.closed,"pending work or leaked descriptor");
+    }
+    private void open()throws Exception{
+        picker.choose();
+        picker.receive(Activity.RESULT_OK,new Intent("result").setData(new Uri("content","owner.documents"))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        finish();
+        check(picker.selected()!=null&&picker.selected().mode()==ElysiumCharacter.MODEL,"missing initial model");
+    }
+    private void empty(){
+        check(!picker.busy()&&picker.selected()==null&&picker.image()==null&&!picker.canResumePose(),"retained view");
+        panel().views(null,null,"");
+    }
+    private void exercise()throws Exception{
+        picker.start();open();
+        panel().selectKey(picker.selected());finish();
+        var first=picker.selected();
+        var a=picker.image();
+        panel().views(a,null,"A");
+        panel().compare(0).run();
+        check(!notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
+            "same angle created a duplicate view or provider read");
+        var oldDialog=panel().angle(first,5);
+        var add=panel().compare(3);
+        add.run();add.run();
+        check(picker.busy(),"second view did not start or superseded the first");
+        panel().views(a,null,"A");
+        finish();
+        var second=picker.selected();
+        var b=picker.image();
+        check(screen.resolver.opens==3&&first!=second&&first.identity().equals(second.identity())
+                &&first.revision().equals(second.revision())&&first.representation().equals(second.representation())
+                &&second.turn()==3&&second.timeline().equals(first.timeline())
+                &&second.timeline().sourceTime().equals("3/2")&&!Arrays.equals(a.argb,b.argb),
+            "second projection lost the signed pose or reused the first bitmap");
+        panel().views(a,b,"B");
+        picker.compare(second,4);
+        check(!picker.busy()&&screen.resolver.opens==3,"unexpected third projection");
+        panel().action("Return to base view").run();finish();
+        var baseB=picker.image();
+        check(picker.selected().turn()==3&&picker.selected().timeline().clip()==-1
+                &&!Arrays.equals(b.argb,baseB.argb),"B did not move independently");
+        panel().views(a,baseB,"B");
+        var staleKeep=panel().action("Keep B only");
+        panel().action("Edit A").run();
+        oldDialog.run();staleKeep.run();
+        check(!picker.busy()&&screen.resolver.opens==4&&picker.image()==a&&picker.selected().turn()==0
+                &&picker.selected().timeline().key()==1,"A lost its own state or a stale action launched");
+        panel().views(a,baseB,"A");
+        panel().action("View canonical drawing").run();finish();
+        var drawing=picker.image();
+        check(picker.canResumePose()&&drawing.argb[51]==0xffcf5a2e,"A lost its exact drawing or model cursor");
+        panel().views(drawing,baseB,"A");
+        panel().action("Edit B").run();
+        check(!picker.canResumePose()&&picker.image()==baseB,"B inherited A's private cursor");
+        panel().sample(picker.selected(),500,"1 s");finish();
+        var atOne=picker.image();
+        check(picker.selected().timeline().seconds()==1.&&picker.selected().turn()==3,"wrong B sample");
+        panel().angle(picker.selected(),6).run();finish();
+        check(picker.image()!=atOne&&Arrays.equals(picker.image().argb,atOne.argb)
+                &&picker.selected().turn()==3&&!notice.get().isEmpty(),"invisible angle damaged B");
+        var recoveredB=picker.image();
+        panel().views(drawing,recoveredB,"B");
+        panel().action("Edit A").run();
+        panel().action("Resume model pose").run();finish();
+        var resumed=picker.image();
+        check(resumed!=a&&Arrays.equals(resumed.argb,a.argb)&&picker.selected().timeline().sourceTime().equals("3/2"),
+            "lost A's original pose after independent work on B");
+        panel().views(resumed,recoveredB,"A");
+        panel().action("Keep A only").run();
+        panel().views(resumed,null,"A");
+
+        // A failed second view cannot become an apparent side-by-side success.
+        panel().compare(6).run();finish();
+        check(!notice.get().isEmpty()&&picker.image()!=resumed&&Arrays.equals(resumed.argb,picker.image().argb),
+            "missing second angle was silently substituted");
+        panel().views(picker.image(),null,"A");
+        panel().compare(2).run();finish();
+        var keep=panel().action("Keep B only");
+        var last=picker.image();
+        keep.run();
+        check(picker.image()==last&&picker.selected().turn()==2,"could not retain B alone");
+        panel().views(last,null,"A");
+
+        // The source is shared: a single failed grant retires both views.
+        panel().compare(1).run();finish();
+        var focus=panel().action("Edit A");
+        screen.allowed=false;focus.run();empty();
+        screen.allowed=true;open();
+        panel().compare(2).run();
+        var late=queued();picker.stop();picker.start();late.run();empty();
+        open();panel().compare(2).run();finish();
+        var obsolete=panel().action("Edit A");
+        panel().action("Turn right").run();
+        var cancelled=queued();
+        panel().action("Cancel and clear").run();empty();
+        open();var replacement=picker.image();
+        obsolete.run();cancelled.run();panel().views(replacement,null,"A");
+        check(!picker.busy()&&picker.selected().turn()==0,"prior comparison leaked into a reselected document");
+        panel().action("Clear Character").run();empty();
+        open();panel().compare(3).run();finish();
+        panel().action("Turn right").run();
+        var denied=queued();screen.allowed=false;denied.run();empty();
+        screen.allowed=true;open();panel().compare(3).run();finish();
+        screen.resolver.throwOnOpen=true;
+        panel().action("Turn left").run();queued().run();empty();
+        check(!notice.get().contains("PRIVATE")&&screen.resolver.opens==screen.resolver.closed+1,
+            "provider failure leaked data or a successfully opened descriptor");
+        System.out.println("K01 two foreground views: actual separate projections, exact keys, independent motion, drawing and pose recovery, stale actions, grant loss, stop PASS");
+    }
+    public static void main(String[] args)throws Exception{
+        System.load(args[0]);
+        var test=new ElysiumCharacterComparisonHost();
+        try{test.exercise();}finally{test.picker.destroy();}
+    }
+}

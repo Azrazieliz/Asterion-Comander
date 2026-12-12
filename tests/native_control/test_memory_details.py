@@ -1,0 +1,155 @@
+"""Exercise the actual memory detail binding against an encrypted synthetic store."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
+
+
+def test_original_evidence_keeps_exact_selected_passages(tmp_path):
+    java, javac = shutil.which("java"), shutil.which("javac")
+    jar = os.environ.get("CONTROL_JSON_JAR") or os.environ.get("ASTERION_JSON_JAR")
+    if not java or not javac or not jar or not Path(jar).is_file():
+        pytest.skip("JDK and CONTROL_JSON_JAR required")
+    code = (SRC / "ControlCognitionActivity.java").read_text()
+    details = code[code.index("    private void memoryDetails("):code.index("    private void searchMemory(")]
+    trim = code[code.index("    private static String trim("):code.index("    private static String human(")]
+    disclosed = code[code.index("        private static boolean disclosed("):
+                     code.index("        private static boolean current(JSONObject row)")]
+    host = tmp_path / "DetailsHost.java"
+    host.write_text(r"""package com.asterion.control;
+import java.io.File;
+import java.util.*;
+import javax.crypto.KeyGenerator;
+import org.json.*;
+
+final class DetailsHost {
+    JSONObject state;
+    final ArrayList<String> labels=new ArrayList<>();
+    static class DesignSystem {static final int TEXT=1,MUTED=2;}
+    static class TextView {void setTextIsSelectable(boolean yes){}}
+    static class LinearLayout {void addView(Object view){}}
+    static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
+    static class AlertDialog {
+        void dismiss(){}
+        static class Builder {
+            Builder(Object owner){}
+            Builder setTitle(String s){return this;}
+            Builder setView(Object v){return this;}
+            Builder setMessage(String s){return this;}
+            Builder setNegativeButton(String s,Object action){return this;}
+            Builder setPositiveButton(String s,java.util.function.BiConsumer<Object,Integer> action){return this;}
+            AlertDialog create(){return new AlertDialog();}
+            void show(){throw new AssertionError();}
+        }
+    }
+    LinearLayout form(){return new LinearLayout();}
+    void gap(Object parent,int size){}
+    String human(String s){return s;}
+    String summary(Object o,int n){throw new AssertionError();}
+    TextView text(String s,int size,int style,boolean bold){labels.add(s);return new TextView();}
+    Object button(String s,Runnable action){labels.add(s);return null;}
+    void track(AlertDialog dialog){}
+    void showEvidence(String t,Object row){throw new AssertionError();}
+    final Map<AlertDialog,Object> evidenceDialogs=Map.of();
+    JSONArray memoryMatches;
+    void toast(String message){throw new AssertionError();}
+    void refresh(){throw new AssertionError();}
+    final DetailsHost runtime=this;
+    JSONObject execute(JSONObject request){throw new AssertionError();}
+    void perform(java.util.concurrent.Callable<JSONObject> f,java.util.function.Consumer<JSONObject> g){throw new AssertionError();}
+    static class MemoryLinks {
+""" + disclosed + "    }\n" + trim + details + r"""
+    static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    String render(JSONObject state,JSONObject row)throws Exception{
+        this.state=state;labels.clear();
+        String before=state.toString(),receipt=row.toString();
+        memoryDetails("Fixture",row);
+        check(before.equals(state.toString())&&receipt.equals(row.toString()),"mutated state or export receipt");
+        check(labels.contains("Original evidence")&&labels.contains("Exact provenance evidence"),"missing evidence");
+        return String.join("\n",labels.subList(labels.indexOf("Original evidence")+1,labels.size()));
+    }
+    static final String A="🙂 first cited passage",B="第二の抜粋";
+    static JSONObject span(String id,int start,int length)throws Exception{
+        return new JSONObject().put("id",id).put("project","Synthetic").put("sourceSpan",
+            new JSONObject().put("source_id","doc").put("start",start).put("end",start+length));
+    }
+    static JSONObject recall(ControlCognitiveStore store,String query)throws Exception{
+        return store.recall(query,"Synthetic",1).getJSONObject(0);
+    }
+    public static void main(String[] args)throws Exception{
+        var key=KeyGenerator.getInstance("AES").generateKey();
+        var store=new ControlCognitiveStore(new File(args[0]),key);
+        String scope="project:Synthetic",original="unrelated ".repeat(1638)+"xx"+A+" unsourced middle "+B;
+        store.apply("source.put",new JSONObject().put("id","doc").put("project","Synthetic")
+            .put("kind","project").put("text",original).put("title","Book").put("revision","R2"),scope);
+        store.apply("memory.put",span("a",original.indexOf(A),A.length()),scope);
+        store.apply("memory.put",span("b",original.indexOf(B),B.length()),scope);
+        JSONObject broad=new JSONObject().put("source_ids",new JSONArray().put("doc"));
+        JSONObject narrow=new JSONObject().put("record_ids",new JSONArray().put("a").put("b"));
+        for(String mode:new String[]{"broad","before","after","indirect"}){
+            JSONArray paths=new JSONArray();
+            if(mode.equals("before"))paths.put(narrow);
+            if(!mode.equals("indirect"))paths.put(broad);
+            if(mode.equals("after")||mode.equals("indirect"))paths.put(narrow);
+            store.apply("memory.put",new JSONObject().put("id",mode).put("project","Synthetic")
+                .put("text",mode).put("supports",paths),scope);
+        }
+        store=new ControlCognitiveStore(new File(args[0]),key);
+        DetailsHost host=new DetailsHost();
+        JSONObject snapshot=store.snapshot();
+        for(String mode:new String[]{"before","after","indirect"}){
+            JSONObject row=recall(store,mode);
+            check(row.getJSONObject("evidence").getJSONObject("doc").getJSONArray("passages").length()==2,
+                "store did not return both excerpts");
+            String text=host.render(snapshot,row);
+            check(!text.contains("unrelated")&&!text.contains("unsourced middle"),"expanded the original instead of "+mode+" excerpts");
+            check(text.indexOf(A)>=0&&text.indexOf(B)>text.indexOf(A)&&text.lastIndexOf(A)==text.indexOf(A),
+                "lost or duplicated distinct excerpts: "+mode);
+            check(text.contains("Book")&&text.contains("Revision: R2")
+                &&text.contains("Delete source & dependent knowledge"),"lost existing metadata or controls");
+        }
+        String broadText=host.render(snapshot,recall(store,"broad"));
+        check(broadText.contains("unrelated")&&broadText.length()<8500,"changed uncited whole-source preview");
+        for(JSONObject direct:new JSONObject[]{snapshot.getJSONArray("memory").getJSONObject(0),recall(store,"cited")}){
+            String text=host.render(snapshot,direct);
+            check(text.contains(A)&&!text.contains("unrelated")&&!text.contains(B),"lost a directly cited passage");
+        }
+        for(String field:new String[]{"content_identity","source_sha256","text","start","revoked","absent","marker","parts"}){
+            JSONObject changed=new JSONObject(snapshot.toString()),row=recall(store,"after");
+            JSONObject receipt=row.getJSONObject("evidence").getJSONObject("doc");
+            JSONObject part=receipt.getJSONArray("passages").getJSONObject(1);
+            switch(field){
+                case "content_identity" -> receipt.put(field,"other");
+                case "marker" -> receipt.remove("text_is_passage");
+                case "parts" -> receipt.put("passages",new JSONArray());
+                case "text" -> part.put(field,"unverified");
+                case "start","source_sha256" -> part.getJSONObject("sourceSpan").put(field,"bad");
+                case "revoked" -> changed.getJSONObject("sources").getJSONObject("doc").put(field,true);
+                case "absent" -> changed.getJSONObject("sources").remove("doc");
+            }
+            String text=host.render(changed,row);
+            check(!text.contains("unrelated")&&!text.contains("unverified")&&!text.contains(B)
+                &&text.contains("unavailable"),"expanded or mislabeled unverified excerpt: "+field);
+        }
+        String prefix="clip"+"x".repeat(8000-"Cited passage\n".length()-5);
+        String longText=prefix+"🙂end";
+        store.apply("source.put",new JSONObject().put("id","long-doc").put("project","Synthetic")
+            .put("kind","project").put("text",longText),scope);
+        JSONObject large=span("long",0,longText.length());
+        large.getJSONObject("sourceSpan").put("source_id","long-doc");
+        store.apply("memory.put",large,scope);
+        String clipped=host.render(store.snapshot(),recall(store,prefix));
+        check(clipped.contains(prefix+"\n…")&&!clipped.contains("\ud83d")&&clipped.length()<8500,
+            "split a supplementary character at the preview boundary or omitted the truncation notice");
+    }
+}
+""", encoding="utf-8")
+    subprocess.run([javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
+                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
+                    str(host)], check=True, timeout=60)
+    subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar, "com.asterion.control.DetailsHost",
+                    str(tmp_path / "synthetic")], check=True, timeout=60)

@@ -25,8 +25,19 @@ public final class ElysiumCharacterShrinkHost {
             }
             if(fixed<1000||moving!=fixed||Math.abs(2*posedArea-moving)>=moving/50)
                 throw new AssertionError("Missing or incorrectly weighted surface at 3/2 s");
+            var left=selection.selected();
+            var other=selection.anotherView();
+            var another=other.viewAt(3);
+            var right=ElysiumCharacter.project(0,another);
+            if(!other.accept(another,right)||other.selected().turn()!=3||!right.timeline().equals(posed.timeline())
+                    ||java.util.Arrays.equals(posed.argb(),right.argb()))
+                throw new AssertionError("Second viewpoint lost the authored clock or reused left pixels");
+            var move=other.sample(0,500);
+            if(!other.accept(move,ElysiumCharacter.project(0,move))||other.selected().timeline().seconds()!=1.
+                    ||selection.selected()!=left||left.timeline().key()!=1||left.turn()!=0)
+                throw new AssertionError("Changing the second timeline changed the first");
             System.out.println("K01 actual JNI: signed multipart skin, stationary area "+fixed
-                +", articulated area "+moving+" to "+posedArea+" at 3/2 s PASS");
+                +", articulated area "+moving+" to "+posedArea+" at 3/2 s, independent 45° view at 1 s PASS");
             return;
         }
         if(args.length==2&&args[1].equals("glb-channels")){

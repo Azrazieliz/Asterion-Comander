@@ -16,7 +16,34 @@ from verify_control_wp09 import verify as verify_foundation
 from control_native_delivery import source_inventory, verify_stage, sha
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
-def build(output,abis):
+
+def cargo_stage_environments(env, stage, *, phone=False, offline=False):
+    """Share the caller's registry cache, not intermediate or output trees."""
+    base = dict(env)
+    # WP09's phone profile is already offline. Apply that restriction, or
+    # the caller's explicit request, to the second Cargo root and rustup too.
+    if phone or offline or env.get("CARGO_NET_OFFLINE", "").strip().lower() in ("true", "1"):
+        base.update(CARGO_NET_OFFLINE="true", RUSTUP_AUTO_INSTALL="0")
+        for key in list(base):
+            if key == "CARGO_REGISTRY_TOKEN" or (key.startswith("CARGO_REGISTRIES_") and key.endswith("_TOKEN")):
+                del base[key]
+
+    def child(target):
+        # Cargo can place intermediates outside target-dir via build.build-dir.
+        return dict(base, CARGO_TARGET_DIR=target, CARGO_BUILD_TARGET_DIR=target,
+                    CARGO_BUILD_BUILD_DIR=target)
+
+    shared = child((stage / "wp09-target").as_posix())
+    shared["ASTERION_EXPECTED_SOURCE_REVISION"] = ""
+    control = child(str(stage / "cargo-target"))
+    return shared, control
+
+def control_build_command(triple, env):
+    flags = ["--offline"] if env.get("CARGO_NET_OFFLINE") == "true" else []
+    return ["cargo", "build", "--locked", *flags, "--release", "--lib", "--target", triple,
+            "--manifest-path", ROOT / "native/control-intelligence/Cargo.toml"]
+
+def build(output,abis,*,offline=False):
     if output.exists():raise ValueError("Build output must be a new directory")
     output=output.resolve()
     if output.is_relative_to(ROOT/"shared/asterion-files"):raise ValueError("Build artifacts must remain outside the imported source")
@@ -50,7 +77,7 @@ def build(output,abis):
         # The standalone root-pin check does not describe an embedded subtree
         # with explicit corrections. This wrapper binds the complete exact
         # baseline+patch identity above and below instead of weakening it.
-        shared_env=dict(env,ASTERION_EXPECTED_SOURCE_REVISION="");shared_env.setdefault("CARGO_TARGET_DIR",(stage/"wp09-target").as_posix())
+        shared_env,control_env=cargo_stage_environments(env,stage,phone=phone,offline=offline)
         dependency=stage/"wp09";dependency_builder=ROOT/"shared/asterion-files/native/android/build.sh"
         run(["bash",dependency_builder.as_posix(),dependency.as_posix(),*abis],shared_env)
         delivery=stage/"delivery";delivery.mkdir(mode=0o700)
@@ -65,7 +92,7 @@ def build(output,abis):
                 with archive.open(entry) as source,target.open("xb") as dest:shutil.copyfileobj(source,dest)
         old_receipt=delivery/"assets/asterion/native-build-receipt.json";old_receipt.rename(old_receipt.with_name("wp09-dependency-build-receipt.json"))
         for abi in abis:
-            triple={"arm64-v8a":"aarch64-linux-android","x86_64":"x86_64-linux-android"}[abi];cargo_key=triple.replace("-","_");native_dir=delivery/"jniLibs"/abi;native_env=dict(env)
+            triple={"arm64-v8a":"aarch64-linux-android","x86_64":"x86_64-linux-android"}[abi];cargo_key=triple.replace("-","_");native_dir=delivery/"jniLibs"/abi;native_env=dict(control_env)
             if phone:
                 for compiler in ("clang","clang++"):
                     wrapper=stage/compiler;wrapper.write_text(f'#!/usr/bin/env bash\nexec "{tool_bin/compiler}" --target={triple}{api} "$@"\n');wrapper.chmod(0o700)
@@ -74,8 +101,7 @@ def build(output,abis):
                 compiler_suffix=".cmd" if windows else ""
                 cc,cxx=(tool_bin/(triple+api+compiler+compiler_suffix) for compiler in ("-clang","-clang++"))
             native_env.update({"CC_"+cargo_key:str(cc),"CXX_"+cargo_key:str(cxx),"AR_"+cargo_key:str(tool_bin/("llvm-ar"+executable_suffix)),"CARGO_TARGET_"+cargo_key.upper()+"_LINKER":str(cc),"ASTERION_CONTROL_ACCEL_LIB_DIR":str(native_dir),"RUSTFLAGS":env.get("RUSTFLAGS","")+" -C link-arg=-Wl,-z,max-page-size=16384"})
-            native_env.setdefault("CARGO_TARGET_DIR",str(stage/"cargo-target"))
-            run(["cargo","build","--locked","--release","--lib","--target",triple,"--manifest-path",ROOT/"native/control-intelligence/Cargo.toml"],native_env)
+            run(control_build_command(triple,native_env),native_env)
             library=pathlib.Path(native_env["CARGO_TARGET_DIR"])/triple/"release/libcontrol_intelligence.so";shutil.copyfile(library,native_dir/library.name)
             run([tool_bin/("llvm-strip"+executable_suffix),"--strip-unneeded",native_dir/library.name],native_env)
         # Generated SDK host copies load the one unified runtime registry.
@@ -83,11 +109,16 @@ def build(output,abis):
             target=delivery/"java"/source.relative_to(ROOT/"shared/asterion-files/native/android/src");target.parent.mkdir(parents=True,exist_ok=True)
             target.write_text(source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'))
         if verify_foundation()!=foundation or source_inventory()!=sources:raise ValueError("Source changed during native build; rebuild the exact revision")
-        rustc=subprocess.check_output(["rustc","--version","--verbose"],env=env,text=True)
+        rustc=subprocess.check_output(["rustc","--version","--verbose"],env=control_env,text=True)
         manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
         for path in sorted(p for p in delivery.rglob("*") if p.is_file()):manifest["files"].append({"path":path.relative_to(delivery).as_posix(),"bytes":path.stat().st_size,"sha256":sha(path)})
         (delivery/"native-delivery.json").write_text(json.dumps(manifest,indent=2)+"\n");report=verify_stage(delivery,readelf);delivery.rename(output)
     return report
-if __name__=="__main__":
+
+def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("output",type=pathlib.Path);parser.add_argument("--abis",nargs="+",choices=("arm64-v8a","x86_64"),default=["arm64-v8a"])
-    args=parser.parse_args();print(json.dumps(build(args.output,args.abis),sort_keys=True))
+    parser.add_argument("--offline",action="store_true",help="Require both Cargo roots to use the installed toolchain and local dependency cache")
+    args=parser.parse_args(argv);print(json.dumps(build(args.output,args.abis,offline=args.offline),sort_keys=True))
+
+if __name__=="__main__":
+    main()

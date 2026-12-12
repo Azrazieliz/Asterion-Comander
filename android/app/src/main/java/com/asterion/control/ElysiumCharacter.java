@@ -112,6 +112,9 @@ final class ElysiumCharacter {
     record Selected(String revision,String namespace,String identity,String representation,String form,
                     int mode,int candidates,int turn,Timeline timeline){
         boolean has(int candidate){return (candidate&candidates)!=0;}
+        private Selected fresh(){
+            return new Selected(revision,namespace,identity,representation,form,mode,candidates,turn,timeline);
+        }
         String displayName(){
             // The name is untrusted display text, never an action, label markup or file path.
             StringBuilder title=new StringBuilder();
@@ -200,6 +203,20 @@ final class ElysiumCharacter {
     boolean current(Request request){return request!=null&&request==pending;}
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
+    // Both cursors address one signed Character, never a second cognitive
+    // identity. No pixels, file handle, or pending action are copied.
+    ElysiumCharacter anotherView(){
+        if(pending!=null||selected==null||selected.mode()!=MODEL)
+            throw new IllegalStateException("Select the authored model first.");
+        ElysiumCharacter view=new ElysiumCharacter();
+        view.selected=selected.fresh();
+        return view;
+    }
+    void refocus(){
+        if(pending!=null||selected==null)throw new IllegalStateException("No settled view.");
+        // A dialog issued before A -> B -> A cannot control the new focus.
+        selected=selected.fresh();
+    }
     void clear(){pending=null;selected=null;pose=null;}
     boolean restoreView(Request request,Frame fresh){
         if(!current(request))return false;
@@ -215,9 +232,11 @@ final class ElysiumCharacter {
     }
     boolean accept(Request request,Frame frame){
         if(!current(request))return false;
+        boolean turning=previousView(request)!=null;
         pending=null;
         boolean resuming=selected!=null&&selected.mode()==PLATE&&request.mode()==MODEL&&!request.representation().isEmpty();
         if(frame==null||(resuming&&(pose==null||!pose.matches(frame)))
+                ||turning&&(frame.candidates()!=selected.candidates()||!frame.timeline().equals(selected.timeline()))
                 ||frame.timeline().key()!=request.key()||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
                 ||request.mode()!=AUTO&&(selected==null||request.mode()!=frame.mode()
                 ||!request.revision().equals(frame.revision())||!selected.namespace().equals(frame.namespace())

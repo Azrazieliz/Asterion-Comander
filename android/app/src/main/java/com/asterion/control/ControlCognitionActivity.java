@@ -991,7 +991,9 @@ public final class ControlCognitionActivity extends Activity {
                 String key=keys.next();JSONObject source=evidence.optJSONObject(key);if(source==null)continue;gap(content,12);content.addView(text(source.optString("title",key),14,DesignSystem.TEXT,true));
                 String uri=source.optString("uri"),revision=source.optString("revision",source.optString("sha256"));if(!uri.isBlank())content.addView(text(uri,12,DesignSystem.MUTED,false));if(!revision.isBlank())content.addView(text("Revision: "+revision,12,DesignSystem.MUTED,false));
                 String retention=source.optString("retention_authority",source.optString("kind"));if(!retention.isBlank())content.addView(text("Retention: "+human(retention),12,DesignSystem.MUTED,false));
-                String sourceText=source.optString("text");if(!sourceText.isBlank()){TextView excerpt=text(trim(sourceText,8000),14,DesignSystem.TEXT,false);excerpt.setTextIsSelectable(true);content.addView(excerpt);}
+                String sourceText=memoryEvidenceText(key,memory,source,attached==null?null:attached.optJSONObject(key),
+                    sources==null?null:sources.optJSONObject(key));
+                if(!sourceText.isBlank()){TextView excerpt=text(sourceText,14,DesignSystem.TEXT,false);excerpt.setTextIsSelectable(true);content.addView(excerpt);}
                 if(sources!=null&&sources.has(key)){
                     gap(content,8);content.addView(button("Delete source & dependent knowledge",()->new AlertDialog.Builder(this).setTitle("Delete this source?").setMessage("The original private source and representations supported exclusively by it will be removed. Independently supported knowledge remains.")
                         .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();memoryMatches=null;toast("Source deleted");refresh();})).show()));
@@ -999,6 +1001,49 @@ public final class ControlCognitionActivity extends Activity {
             }
         }
         gap(content,12);content.addView(button("Exact provenance evidence",()->showEvidence(title,memory)));ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
+    }
+    // The full snapshot supplies current metadata and source controls, not a
+    // replacement for the narrower passage(s) selected through a support path.
+    private static String memoryEvidenceText(String key,JSONObject memory,JSONObject source,JSONObject receipt,JSONObject current){
+        JSONObject direct=memory.optJSONObject("sourceSpan");
+        boolean cited=receipt!=null&&(receipt.has("text_is_passage")||
+            (receipt.has("original_length")&&receipt.has("content_identity")&&receipt.has("sourceSpan")));
+        if(!cited&&(direct==null||!key.equals(direct.opt("source_id"))))return trim(source.optString("text"),8000);
+        final String unavailable="Cited passage unavailable in this snapshot.";
+        if(!MemoryLinks.disclosed(current)||!key.equals(current.opt("id"))
+                ||!(current.opt("sha256") instanceof String digest)||digest.isBlank()
+                ||!(current.opt("text") instanceof String original))return unavailable;
+        if(cited&&(!MemoryLinks.disclosed(receipt)||!Boolean.TRUE.equals(receipt.opt("text_is_passage"))
+                ||!key.equals(receipt.opt("id"))||!digest.equals(receipt.opt("sha256"))
+                ||!(current.opt("content_identity") instanceof String identity)||identity.isBlank()
+                ||!identity.equals(receipt.opt("content_identity"))
+                ||evidenceOffset(receipt.opt("original_length"))!=original.length()))return unavailable;
+        JSONArray parts=cited?receipt.optJSONArray("passages"):null;
+        if(cited&&receipt.has("passages")&&(parts==null||parts.length()<2))return unavailable;
+        StringBuilder out=new StringBuilder();
+        int count=parts==null?1:parts.length();
+        for(int i=0;i<count;i++){
+            JSONObject part=parts==null?(cited?receipt:memory):parts.optJSONObject(i);
+            JSONObject span=part==null?null:part.optJSONObject("sourceSpan");
+            if(span==null||!key.equals(span.opt("source_id"))||!"UTF-16".equals(span.opt("offset_unit"))
+                    ||!digest.equals(span.opt("source_sha256"))||!(part.opt("text") instanceof String text))return unavailable;
+            int start=evidenceOffset(span.opt("start")),end=evidenceOffset(span.opt("end"));
+            if(start<0||end<=start||end>original.length()||end-start!=text.length()
+                    ||Character.isLowSurrogate(original.charAt(start))||Character.isHighSurrogate(original.charAt(end-1)))return unavailable;
+            String heading=count==1?"Cited passage\n":(i==0?"":"\n\n")+"Passage "+(i+1)+" of "+count+"\n";
+            int shown=Math.min(text.length(),8000-out.length()-heading.length());
+            if(shown>0&&Character.isHighSurrogate(original.charAt(start+shown-1)))shown--;
+            if(shown>0){
+                if(!original.regionMatches(start,text,0,shown))return unavailable;
+                out.append(heading).append(original,start,start+shown);
+            }
+            if(shown<text.length())return out+"\n… See exact provenance evidence for the remaining passages.";
+        }
+        return out.toString();
+    }
+    private static int evidenceOffset(Object raw){
+        if(raw instanceof Integer n)return n;
+        return raw instanceof Long n&&n>=0&&n<=Integer.MAX_VALUE?n.intValue():-1;
     }
     private void searchMemory(boolean submitDraft){
         if(!alive||runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
@@ -1153,12 +1198,17 @@ public final class ControlCognitionActivity extends Activity {
             }).create());
     }
     private void chooseCharacterAngle(ElysiumCharacter.Selected expected){
+        chooseCharacterAngle(expected,false);
+    }
+    private void chooseCharacterAngle(ElysiumCharacter.Selected expected,boolean compare){
         if(!alive||!started||characters.busy()||expected==null||characters.selected()!=expected||expected.mode()!=ElysiumCharacter.MODEL)return;
+        if(compare&&characters.companion()!=null)return;
         LinearLayout form=form();
         TextView position=text("",16,DesignSystem.TEXT,true);
         SeekBar angle=new SeekBar(this);
         angle.setSaveEnabled(false);angle.setMax(23);angle.setKeyProgressIncrement(1);
-        angle.setProgress(Math.floorMod(expected.turn(),24));
+        int present=Math.floorMod(expected.turn(),24);
+        angle.setProgress(compare?(present==0?3:0):present);
         Runnable describe=()->{
             String label="View angle: "+angle.getProgress()*15+"°";
             position.setText(label);angle.setContentDescription(label);
@@ -1171,11 +1221,14 @@ public final class ControlCognitionActivity extends Activity {
         describe.run();
         form.addView(position);form.addView(angle,lp(-1,48));
         form.addView(button("Reset to 0°",()->angle.setProgress(0)));
-        form.addView(text("Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
+        form.addView(text(compare?"Keep the current pose at "+present*15+"° in A. Choose a second angle for B, then adjust either view independently.":
+                "Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        track(new AlertDialog.Builder(this).setTitle("Choose view angle").setView(scroll)
-                .setNegativeButton("Cancel",null).setPositiveButton("Render view",(d,w)->
-                    characters.viewAt(expected,angle.getProgress())).create());
+        track(new AlertDialog.Builder(this).setTitle(compare?"Compare another angle":"Choose view angle").setView(scroll)
+                .setNegativeButton("Cancel",null).setPositiveButton(compare?"Add view B":"Render view",(d,w)->{
+                    if(compare)characters.compare(expected,angle.getProgress());
+                    else characters.viewAt(expected,angle.getProgress());
+                }).create());
     }
     private void bindCharacterAlternatives(LinearLayout panel,ElysiumCharacter.Selected selected){
         if(characters.busy()||selected==null||characters.selected()!=selected)return;
@@ -1187,6 +1240,49 @@ public final class ControlCognitionActivity extends Activity {
         }
         gap(panel,8);panel.addView(button(model?"View canonical drawing":"View 3D model",()->characters.display(selected,other,0)));
     }
+    private String characterViewLabel(ElysiumCharacter.Selected view){
+        if(view.mode()==ElysiumCharacter.PLATE)return "Canonical 2D drawing";
+        String kind="3D model · "+Math.floorMod(view.turn()*15,360)+"°";
+        return view.timeline().selected()==null?kind:kind+" · "+view.timeline().label();
+    }
+    private void bindCharacterViews(LinearLayout panel,ElysiumCharacter.Selected selected){
+        ElysiumCharacter.Selected other=characters.companion();
+        boolean pair=other!=null;
+        // Separate rows keep both cameras aligned even when a clock label or
+        // an accessibility-sized action needs several lines on one side.
+        LinearLayout headings=DesignSystem.horizontal(this);
+        LinearLayout images=DesignSystem.horizontal(this);
+        LinearLayout labels=DesignSystem.horizontal(this);
+        for(int i=0;i<(pair?2:1);i++){
+            boolean editing=!pair||characters.editingB()==(i==1);
+            ElysiumCharacter.Selected view=editing?selected:other;
+            String name=i==0?"A":"B";
+            String label=characterViewLabel(view);
+            if(pair){
+                TextView heading=editing||characters.busy()?text((editing?"Editing ":"View ")+name,15,DesignSystem.TEXT,true)
+                    :button("Edit "+name,()->characters.changeFocus(selected,false));
+                headings.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            ImageView image=new ImageView(this);
+            image.setImageBitmap(editing?characters.image():characters.companionImage());
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setContentDescription((pair?"View "+name+", ":"")+view.displayName()+", "+label);
+            image.setSaveEnabled(false);
+            images.addView(image,new LinearLayout.LayoutParams(0,dp(pair?186:248),1));
+            labels.addView(text(label,13,DesignSystem.MUTED,false),new LinearLayout.LayoutParams(0,-2,1));
+        }
+        gap(panel,8);
+        if(pair)panel.addView(headings);
+        panel.addView(images);panel.addView(labels);
+        if(!characters.busy()){
+            if(pair){
+                gap(panel,8);
+                panel.addView(button("Keep "+(characters.editingB()?"B":"A")+" only",()->characters.changeFocus(selected,true)));
+            }else if(selected.mode()==ElysiumCharacter.MODEL){
+                gap(panel,8);panel.addView(button("Compare another angle",()->chooseCharacterAngle(selected,true)));
+            }
+        }
+    }
     private void bindCharacterPanel(){
         LinearLayout panel=characterPanel;
         if(panel==null)return;
@@ -1196,15 +1292,9 @@ public final class ControlCognitionActivity extends Activity {
         if(selected!=null){
             boolean model=selected.mode()==ElysiumCharacter.MODEL;
             gap(panel,8);panel.addView(text(selected.displayName(),16,DesignSystem.TEXT,true));
-            String kind=model?"3D model · "+Math.floorMod(selected.turn()*15,360)+"°":"Canonical 2D drawing";
             ElysiumCharacter.Clip sampled=selected.timeline().selected();
-            if(sampled!=null)kind+=" · "+selected.timeline().label();
-            panel.addView(text(kind+" · revision "+selected.revision().substring(0,12),13,DesignSystem.MUTED,false));
-            ImageView image=new ImageView(this);
-            image.setImageBitmap(characters.image());image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            image.setContentDescription(selected.displayName()+", "+kind);
-            image.setSaveEnabled(false);
-            gap(panel,10);panel.addView(image,lp(-1,248));
+            panel.addView(text("Revision "+selected.revision().substring(0,12),13,DesignSystem.MUTED,false));
+            bindCharacterViews(panel,selected);
             if(!characters.busy()&&model){
                 LinearLayout turns=DesignSystem.horizontal(this);
                 turns.addView(button("Turn left",()->characters.display(selected,ElysiumCharacter.MODEL,-1)),new LinearLayout.LayoutParams(0,-2,1));

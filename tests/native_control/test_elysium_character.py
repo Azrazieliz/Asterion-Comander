@@ -96,21 +96,47 @@ public class Bitmap {
 
 
 def motion_dialog_source():
-    # Replay the production dialog method with deterministic widget events;
+    # Replay production panel and dialog methods with deterministic widget events;
     # rendering, source clocks and revision checks remain the actual JNI path.
     activity = (SRC / "ControlCognitionActivity.java").read_text(encoding="utf-8")
     start = activity.index("    private void chooseCharacterSample(")
-    end = activity.index("    private void bindCharacterPanel(", start)
+    end = activity.index("    private void renderPresence(", start)
     return """package com.asterion.control;
 final class ElysiumCharacterSheetHost {
-    private static final class DesignSystem {static final int TEXT=0,MUTED=1;}
+    private static final class DesignSystem {
+        static final int TEXT=0,MUTED=1;
+        static LinearLayout horizontal(Object owner){return new LinearLayout();}
+    }
     private final boolean alive=true,started=true;
     private final ElysiumCharacterPicker characters;
+    private final LinearLayout characterPanel=new LinearLayout();
+    private final java.util.Map<String,Runnable> controls=new java.util.HashMap<>();
     private AlertDialog dialog;
     private SeekBar position;
     private Runnable next,previous,reset,resume,fresh;
     ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
-    private static class LinearLayout {void addView(Object v,Object... layout){}}
+    private static class LinearLayout {
+        final java.util.List<Object> children=new java.util.ArrayList<>();
+        static class LayoutParams {LayoutParams(int w,int h,float weight){}}
+        void addView(Object v,Object... layout){children.add(v);}
+        void removeAllViews(){children.clear();}
+        void images(java.util.List<ImageView> out){
+            for(Object v:children)if(v instanceof LinearLayout child)child.images(out);
+                else if(v instanceof ImageView image)out.add(image);
+        }
+    }
+    private static class ImageView {
+        enum ScaleType{FIT_CENTER}
+        android.graphics.Bitmap image;
+        String label;
+        boolean save=true;
+        ImageView(Object owner){}
+        void setImageBitmap(android.graphics.Bitmap bitmap){image=bitmap;}
+        void setScaleType(ScaleType type){}
+        void setContentDescription(String title){label=title;}
+        void setSaveEnabled(boolean enabled){save=enabled;}
+    }
+    private int dp(int size){return size;}
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
     private static class TextView {void setText(String title){}}
     private LinearLayout form(){return new LinearLayout();}
@@ -118,12 +144,42 @@ final class ElysiumCharacterSheetHost {
     private Object lp(int w,int h){return null;}
     private void gap(LinearLayout panel,int size){}
     private TextView button(String title,Runnable run){
+        controls.put(title,run);
         if(title.equals("Resume model pose"))resume=run;
         if(title.equals("View 3D model"))fresh=run;
         if(title.equals("Next key"))next=run;
         if(title.equals("Reset to 0°"))reset=run;
         if(title.equals("Previous key"))previous=run;
         return new TextView();
+    }
+    Runnable action(String title){
+        controls.clear();bindCharacterPanel();
+        if(!controls.containsKey(title))throw new AssertionError("Missing Character action: "+title);
+        return controls.get(title);
+    }
+    void views(android.graphics.Bitmap a,android.graphics.Bitmap b,String focus){
+        controls.clear();bindCharacterPanel();
+        var images=new java.util.ArrayList<ImageView>();characterPanel.images(images);
+        if(images.size()!=(b!=null?2:a!=null?1:0))throw new AssertionError("unexpected visible panel count");
+        for(int i=0;i<images.size();i++){
+            ImageView image=images.get(i);
+            if(image.save||image.image!=(i==0?a:b)||image.label==null||image.label.isBlank()
+                    ||b!=null&&!image.label.contains(i==0?"View A":"View B"))
+                throw new AssertionError("wrong, retained, or unlabelled viewpoint");
+        }
+        if(b!=null&&!characters.busy()&&(!controls.containsKey("Keep "+focus+" only")
+                ||!controls.containsKey("Edit "+(focus.equals("A")?"B":"A"))
+                ||controls.containsKey("Compare another angle")))
+            throw new AssertionError("wrong comparison actions");
+    }
+    Runnable compare(int turn){
+        action("Compare another angle").run();
+        if(dialog==null||position==null||position.getMax()!=23||characters.busy())
+            throw new AssertionError("second angle not selected by an explicit owner gesture");
+        position.setProgress(turn);
+        if(!position.label.equals("View angle: "+turn*15+"°")||characters.busy())
+            throw new AssertionError("comparison angle changed before confirmation");
+        return ()->dialog.positive.onClick(dialog,0);
     }
     private static class SeekBar {
         interface OnSeekBarChangeListener{
@@ -246,10 +302,13 @@ def run_host(out, library=None, *options):
     subprocess.run(["javac", "--release", "17", "-d", str(out), *files,
                     SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java",
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
-                    HERE / "ElysiumCharacterShrinkHost.java"],
+                    HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
     primary = "ElysiumCharacterShrinkHost" if options else "ElysiumCharacterHost"
-    for cls in [primary, "ElysiumCharacterPickerHost"]:
+    classes = [primary, "ElysiumCharacterPickerHost"]
+    if options == ("multipart",):
+        classes.append("ElysiumCharacterComparisonHost")
+    for cls in classes:
         command = ["java", "-cp", str(out), "com.asterion.control." + cls]
         if library:
             command.extend([library, *options])

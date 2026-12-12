@@ -26,9 +26,39 @@ public final class ElysiumCharacterHost {
         try{action.run();throw new AssertionError("Invalid request admitted");}
         catch(IllegalArgumentException|IllegalStateException expected){}
     }
+    private static void independentCursors(String revision){
+        ElysiumCharacter a=new ElysiumCharacter();
+        expectRejected(a::anotherView);
+        expectRejected(a::refocus);
+        expectRejected(withDrawing(revision)::anotherView);
+        check(a.accept(a.choose(),timed(revision,"mesh","")),"initial model");
+        var key=a.selectKey(0,1);
+        expectRejected(a::anotherView);
+        expectRejected(a::refocus);
+        var frame=timed(revision,"mesh","3/2");
+        check(a.accept(key,frame),"first pose");
+        var before=a.selected();
+        var b=a.anotherView();
+        var cursor=b.selected();
+        check(before!=cursor&&before.equals(cursor)&&!b.busy(),"second cursor inherited action authority or lost pose");
+        b.refocus();
+        check(b.selected()!=cursor&&cursor.equals(b.selected())&&a.selected()==before,"wrong cursor invalidated");
+        var wrongOptions=new ElysiumCharacter.Frame(revision,frame.namespace(),frame.identity(),"mesh",frame.form(),
+            ElysiumCharacter.MODEL,ElysiumCharacter.MODEL,1,1,frame.argb(),frame.timeline());
+        for(var bad:new ElysiumCharacter.Frame[]{timed(revision,"mesh","6/4"),wrongOptions}){
+            var other=a.anotherView();
+            var turn=other.viewAt(4);
+            check(!a.accept(turn,frame)&&!other.accept(turn,bad)&&other.selected()==null&&a.selected()==before,
+                "a camera change replaced the source clock or available representations");
+        }
+        var old=b.viewAt(5);
+        b.clear();
+        check(!b.accept(old,frame)&&a.selected()==before,"obsolete camera changed the active view");
+    }
     public static void main(String[] args) throws Exception {
         ElysiumCharacter owner=new ElysiumCharacter();
         String a="a".repeat(64),b="b".repeat(64);
+        independentCursors(a);
         int plate=ElysiumCharacter.PLATE,model=ElysiumCharacter.MODEL,both=plate|model;
         expectRejected(()->owner.switchTo(model,0));
         expectRejected(owner::resumePose);

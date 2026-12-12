@@ -1,0 +1,185 @@
+{
+  "androidDeviceExecuted": false,
+  "apkBuilt": false,
+  "hostNativeLibrarySha256": "da2c5bac47ed0c0eef6803211a0b4003a3ba2ee1de53cfb4f67fbdef3e6eb7cc",
+  "offlineAndroidCargo": {
+    "allMetadataResolved": false,
+    "apkBuilt": false,
+    "deviceExecuted": false,
+    "inputsUnchanged": true,
+    "nativeCompiled": false,
+    "results": [
+      {
+        "abi": "arm64-v8a",
+        "component": "wp09-aar",
+        "exitCode": 101,
+        "lockSha256": "280b0bb21feed6441b97d1e7eccf16bc96c9e47ca6127313ec7539fa78ac73b7",
+        "manifest": "shared/asterion-files/native/Cargo.toml",
+        "manifestSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+        "package": "minifb",
+        "reason": "unresolved-offline-package",
+        "resolved": false,
+        "target": "aarch64-linux-android"
+      },
+      {
+        "abi": "x86_64",
+        "component": "wp09-aar",
+        "exitCode": 101,
+        "lockSha256": "280b0bb21feed6441b97d1e7eccf16bc96c9e47ca6127313ec7539fa78ac73b7",
+        "manifest": "shared/asterion-files/native/Cargo.toml",
+        "manifestSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+        "package": "minifb",
+        "reason": "unresolved-offline-package",
+        "resolved": false,
+        "target": "x86_64-linux-android"
+      },
+      {
+        "abi": "arm64-v8a",
+        "component": "control",
+        "lockSha256": "8e662e91c5335d91d0f85d0ef8abf6e7e00b8b3b42fffac5114732541f2fe111",
+        "manifest": "native/control-intelligence/Cargo.toml",
+        "manifestSha256": "62daa42f2fc5aa79902b0f278cc9fe3c5db2072b419670d3b9c8641030476b30",
+        "nodeCount": 193,
+        "resolved": true,
+        "target": "aarch64-linux-android"
+      },
+      {
+        "abi": "x86_64",
+        "component": "control",
+        "lockSha256": "8e662e91c5335d91d0f85d0ef8abf6e7e00b8b3b42fffac5114732541f2fe111",
+        "manifest": "native/control-intelligence/Cargo.toml",
+        "manifestSha256": "62daa42f2fc5aa79902b0f278cc9fe3c5db2072b419670d3b9c8641030476b30",
+        "nodeCount": 195,
+        "resolved": true,
+        "target": "x86_64-linux-android"
+      }
+    ],
+    "schema": "asterion.control.android-cargo-metadata/1",
+    "scope": "Frozen Cargo metadata only. Does not verify Rust target libraries, SDK, QAIRT, licenses or packaging."
+  },
+  "ownerAcceptance": false,
+  "precedingCheckpointRuntime": {
+    "reports": {
+      "ControlCognitionContinuationJniTest": {
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "exitCode": 0,
+        "generalIntelligenceQualified": false,
+        "harness": "ControlCognitionContinuationJniTest",
+        "hostDoubleSourceSha256": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af",
+        "jsonDependencySha256": "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79",
+        "nativeLibrarySha256": "da2c5bac47ed0c0eef6803211a0b4003a3ba2ee1de53cfb4f67fbdef3e6eb7cc",
+        "schema": "asterion.control.runtime-jni-evidence/1",
+        "sourceFiles": {
+          "android/app/src/main/java/com/asterion/control/ControlAffect.java": "b8d8cda3a7ffd5c7966e7b1cd04fce9298747fe64b2f70224ebd1b58de78865f",
+          "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+          "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "e19c36a9146c587c2528aff0d0e93e907f5dcf5a89e88664c0fd98a9fe404919",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "177615d66107872cc75587a74833055c68bbab791adce3389315fa7d8d027300",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "ca68ac6a3764b2774bdef7b5d99ec91ff98e8a1fd6c335a0bc172d7f3ae420aa",
+          "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "03a76be66979fcc0726ed677e14dd39a6edc38e5cca49d13dabfde120263ee1c",
+          "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "b89145887691314d313d774765a747d0e11cb6c767abeeec3ecff5839c60e052",
+          "tests/native_control/ControlCognitionContinuationJniTest.java": "e4bfa64961a8b067a4ad733ce60fe9cef6be0fdba7dc2a50ce8a89dc9f04df78",
+          "tests/native_control/ControlRuntimeNativeJniTest.java": "d7edd576f3ef1e9c5b8a597b9afcaddcc68edc367095eade5a32dfe2cf29a588",
+          "tests/native_control/test_ControlRuntimeIntegration.py": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af"
+        },
+        "sourcesUnchangedDuringExecution": true,
+        "stderr": "",
+        "stdout": "{\"androidDeviceExecuted\":false,\"generalIntelligenceQualified\":false,\"checks\":73,\"platformServices\":\"explicit Android service and KeyStore doubles\",\"actualNativeKernel\":true,\"ok\":true,\"encryptedTaskReconstruction\":true}\n"
+      },
+      "ControlCognitiveResourceRenewalTest": {
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "exitCode": 0,
+        "generalIntelligenceQualified": false,
+        "harness": "ControlCognitiveResourceRenewalTest",
+        "hostDoubleSourceSha256": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af",
+        "jsonDependencySha256": "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79",
+        "nativeLibrarySha256": "da2c5bac47ed0c0eef6803211a0b4003a3ba2ee1de53cfb4f67fbdef3e6eb7cc",
+        "schema": "asterion.control.runtime-jni-evidence/1",
+        "sourceFiles": {
+          "android/app/src/main/java/com/asterion/control/ControlAffect.java": "b8d8cda3a7ffd5c7966e7b1cd04fce9298747fe64b2f70224ebd1b58de78865f",
+          "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+          "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "e19c36a9146c587c2528aff0d0e93e907f5dcf5a89e88664c0fd98a9fe404919",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "177615d66107872cc75587a74833055c68bbab791adce3389315fa7d8d027300",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "ca68ac6a3764b2774bdef7b5d99ec91ff98e8a1fd6c335a0bc172d7f3ae420aa",
+          "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "03a76be66979fcc0726ed677e14dd39a6edc38e5cca49d13dabfde120263ee1c",
+          "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "b89145887691314d313d774765a747d0e11cb6c767abeeec3ecff5839c60e052",
+          "tests/native_control/ControlCognitiveResourceRenewalTest.java": "d4d8863bab7fa93b6a7f133113b70385094cf480592a369c0903bdf9b491a6e3",
+          "tests/native_control/ControlRuntimeNativeJniTest.java": "d7edd576f3ef1e9c5b8a597b9afcaddcc68edc367095eade5a32dfe2cf29a588",
+          "tests/native_control/test_ControlRuntimeIntegration.py": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af"
+        },
+        "sourcesUnchangedDuringExecution": true,
+        "stderr": "",
+        "stdout": "{\"resourceRenewalSchema\":\"asterion.control.resource-renewal\\/1\",\"androidDeviceExecuted\":false,\"checks\":27,\"actualNativeKernel\":true,\"ok\":true,\"encryptedTaskReconstruction\":true}\n"
+      },
+      "ControlRuntimeNativeJniTest": {
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "exitCode": 0,
+        "generalIntelligenceQualified": false,
+        "harness": "ControlRuntimeNativeJniTest",
+        "hostDoubleSourceSha256": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af",
+        "jsonDependencySha256": "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79",
+        "nativeLibrarySha256": "da2c5bac47ed0c0eef6803211a0b4003a3ba2ee1de53cfb4f67fbdef3e6eb7cc",
+        "schema": "asterion.control.runtime-jni-evidence/1",
+        "sourceFiles": {
+          "android/app/src/main/java/com/asterion/control/ControlAffect.java": "b8d8cda3a7ffd5c7966e7b1cd04fce9298747fe64b2f70224ebd1b58de78865f",
+          "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+          "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "e19c36a9146c587c2528aff0d0e93e907f5dcf5a89e88664c0fd98a9fe404919",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "177615d66107872cc75587a74833055c68bbab791adce3389315fa7d8d027300",
+          "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "ca68ac6a3764b2774bdef7b5d99ec91ff98e8a1fd6c335a0bc172d7f3ae420aa",
+          "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "03a76be66979fcc0726ed677e14dd39a6edc38e5cca49d13dabfde120263ee1c",
+          "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "b89145887691314d313d774765a747d0e11cb6c767abeeec3ecff5839c60e052",
+          "tests/native_control/ControlRuntimeNativeJniTest.java": "d7edd576f3ef1e9c5b8a597b9afcaddcc68edc367095eade5a32dfe2cf29a588",
+          "tests/native_control/test_ControlRuntimeIntegration.py": "26113ed35e18177415cadcb44d0273f45bdee2fe08e6b99c489787064a8088af"
+        },
+        "sourcesUnchangedDuringExecution": true,
+        "stderr": "",
+        "stdout": "CONTROL_JNI_CRASH_AFTER_SEAL\nCONTROL_JNI_PROCESS_RESTART_PASS attempts=5 derivations=4 host_only=true\nCONTROL_GUARDED_JNI_OBSERVED source=4f7c09c9161f78ab06fc733aaa15dc6a2f2eabf9826d459fc82ee6f39aba0be6 threshold=1048576 acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true\nCONTROL_ACTIVE_JNI_PASS seed=4 rounds=21 remaining=[{\"high\":1048577,\"low\":1048576,\"name\":\"x\",\"alternate\":\"alternate-0\"}] exact_equivalence_at=1048576 boundary=1048577\nCONTROL_BLIND_JNI_PASS generated=12 training=25 covered=2 fresh=4 no_prequalification_activation=true challenge=d98f43a04dafcb33109c002a7779ede7eae45cafe7aa534f6a5a1c83efba5176\nCONTROL_DURABLE_DEDUCTION_PASS attempts=5 derivations=4 reopened=true host_only=true\n{\"androidDeviceExecuted\":false,\"generalIntelligenceQualified\":false,\"checks\":93,\"platformServices\":\"explicit host doubles\",\"actualNativeKernel\":true,\"ok\":true,\"applicationRuntimeExecuted\":true}\n"
+      }
+    },
+    "sourceRevision": "3d3d1df1183c402fa17f529d006a8cbadd3fd950"
+  },
+  "productionJava": {
+    "androidSdkBuild": false,
+    "classes": 477,
+    "javaTarget": 17,
+    "sources": 164
+  },
+  "qualification": "host-only",
+  "schema": "asterion.control.dot-host-checkpoint/1",
+  "selectedRegressions": {
+    "logSha256": "1b6f99d37c87e902bacc83a508e4c69b1c69f0f6634ba4354ba2dea19e5d95a8",
+    "passed": 45,
+    "skipped": 0
+  },
+  "sourceRevision": "3ff0dd1ae945f253c3d0f14e71a9107e51ddb79c",
+  "sourceTree": "2e27956fdda76f97bce82792df44caed25373142",
+  "unverified": [
+    "Physical-device boot and app lifecycle",
+    "Android SDK and native packaging",
+    "Owner-authorized partner access",
+    "Device performance and product acceptance"
+  ],
+  "workContinuation": {
+    "checksPerJsonRuntime": 45,
+    "exactResultValues": 32,
+    "jsonRuntimes": 2,
+    "leaseAttempts": 6,
+    "logSha256": {
+      "android-json": "704bb0707c9adeb8e284b31812d3ea0a7242c8c6599b3abf088862eed04c6324",
+      "json": "704bb0707c9adeb8e284b31812d3ea0a7242c8c6599b3abf088862eed04c6324"
+    },
+    "nativeSteps": 38,
+    "resumedFromSavedCursorAfterRestart": true,
+    "thermalAdmissionPreserved": true
+  },
+  "wp09": {
+    "checkedFiles": 1666,
+    "explicitCorrections": 8,
+    "integrationManifestSha256": "8d4f5c718b15385f9e353150506467c69e3e68d6486fd42e3083d3170e61fafa",
+    "ok": true,
+    "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+  }
+}

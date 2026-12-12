@@ -733,6 +733,49 @@ public final class MainActivity extends Activity {
     Object measured=state.opt(key);
     return measured instanceof Boolean?((Boolean)measured?yes:no):"Status unavailable";
   }
+  private enum HubMicrophone {
+    UNKNOWN(false,"Permission status unavailable"),
+    DENIED(false,"Denied · Voice input blocked"),
+    MUTED(true,"Granted · Microphone muted"),
+    UNMUTED(true,"Granted · Unmuted"),
+    MUTE_UNKNOWN(true,"Granted · Mute status unavailable");
+    final boolean granted;
+    final String label;
+    HubMicrophone(boolean granted,String label){this.granted=granted;this.label=label;}
+  }
+  // Neither a grant nor a running voice service establishes that Control is
+  // listening. Query only Android's permission and mute indicators, not audio.
+  private HubMicrophone hubMicrophone(){
+    try{
+      if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+        return HubMicrophone.DENIED;
+    }catch(RuntimeException unavailable){return HubMicrophone.UNKNOWN;}
+    try{
+      android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
+      if(audio!=null)return audio.isMicrophoneMute()?HubMicrophone.MUTED:HubMicrophone.UNMUTED;
+    }catch(RuntimeException unavailable){/* The grant is independent of the mute indicator. */}
+    return HubMicrophone.MUTE_UNKNOWN;
+  }
+  private OwnerWorkspace permissionHub;
+  private boolean hubMicrophoneCurrent(OwnerWorkspace page,HubMicrophone shown){
+    if(permissionHub!=page||!page.dialog.isShowing())return false;
+    if(destroyed||isDestroyed()||isFinishing()){page.dialog.dismiss();return false;}
+    HubMicrophone current=hubMicrophone();
+    if(current==shown)return true;
+    page.dialog.dismiss();toast("Microphone: "+current.label);return false;
+  }
+  private void watchHubMicrophone(OwnerWorkspace page,HubMicrophone shown){
+    if(!page.dialog.isShowing())return;
+    permissionHub=page;
+    Runnable check=new Runnable(){public void run(){
+      if(hubMicrophoneCurrent(page,shown)&&!handler.postDelayed(this,1000L))page.dialog.dismiss();
+    }};
+    page.dialog.setOnDismissListener(ignored->{
+      handler.removeCallbacks(check);
+      if(permissionHub==page)permissionHub=null;
+    });
+    check.run();
+  }
   private void openHubSettings(Intent intent){
     startActivityForResult(intent,HUB_SETTINGS_REQUEST);
   }
@@ -740,14 +783,16 @@ public final class MainActivity extends Activity {
     openHubSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
   }
   private void showPermissionsHub(){
-    if(isFinishing()||isDestroyed())return;
+    if(destroyed||isFinishing()||isDestroyed())return;
+    if(permissionHub!=null)permissionHub.dialog.dismiss();
     try{
       JSONObject state=ControlPermissionMatrix.status(this);
       boolean accessibility=state.optBoolean("accessibility_running");
       long shareSession=CaptureService.activeSession();
       boolean capture=shareSession>0;
       boolean notifications=state.optBoolean("notifications_enabled")&&state.optBoolean("notifications_granted");
-      boolean usage=state.optBoolean("usage_stats_granted"),mic=state.optBoolean("microphone_granted");
+      boolean usage=state.optBoolean("usage_stats_granted");
+      HubMicrophone mic=hubMicrophone();
       boolean installs=state.optBoolean("package_install_allowed"),battery=state.optBoolean("battery_optimization_exempt");
       OwnerWorkspace page=new OwnerWorkspace(this,"Permissions & access");
       page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();});
@@ -757,7 +802,7 @@ public final class MainActivity extends Activity {
       permissionRow(page,1,"Screen sharing",capture?(state.optBoolean("media_projection_frame_ready")?"Live frames":"Active · waiting for pixels"):"Not sharing",capture&&state.optBoolean("media_projection_frame_ready"),shareSession);
       page.heading("App permissions");
       permissionRow(page,2,"Notifications",notifications?"Allowed":permissionState(state,"notifications_granted","Blocked or unavailable","Not granted"),notifications);
-      permissionRow(page,3,"Microphone",permissionState(state,"microphone_granted","Granted","Denied")+" · "+(state.optBoolean("voice_service_running")?"Voice active":"Voice stopped"),mic);
+      permissionRow(page,3,"Microphone",mic.label,mic.granted,0L,mic);
       permissionRow(page,4,"Usage access",permissionState(state,"usage_stats_granted","Allowed","Not granted"),usage);
       permissionRow(page,5,"Battery restrictions",permissionState(state,"battery_optimization_exempt","Exempt","Standard restrictions"),battery);
       permissionRow(page,6,"Install APK updates",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
@@ -766,23 +811,34 @@ public final class MainActivity extends Activity {
       permissionRow(page,7,"WireGuard VPN",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
       permissionRow(page,8,"Android app settings","Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+permissionState(state,"location_approximate_granted","Granted","Denied"),false);
       page.gap(12);
-      page.add(page.body,page.text("System permissions and running services are shown separately. Tap a row to change the relevant setting or request sharing.",12,DesignSystem.MUTED,false));
-      page.show();
+      page.add(page.body,page.text("Microphone access and mute status do not indicate listening. Check Live voice session for audio activity. Tap a row to review its setting.",12,DesignSystem.MUTED,false));
+      page.show();watchHubMicrophone(page,mic);
     }catch(Exception e){toast("Permission status unavailable: "+e.getClass().getSimpleName());}
   }
   private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted){
-    permissionRow(page,index,title,status,granted,0L);
+    permissionRow(page,index,title,status,granted,0L,null);
   }
   private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted,long shareSession){
+    permissionRow(page,index,title,status,granted,shareSession,null);
+  }
+  private void permissionRow(OwnerWorkspace page,int index,String title,String status,boolean granted,long shareSession,HubMicrophone mic){
     LinearLayout row=h();row.setPadding(dp(9),dp(11),dp(9),dp(11));row.setMinimumHeight(dp(58));
     DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,12);
     row.addView(icon(index==1?"share":index==7?"globe":index==5?"battery":"shield",DesignSystem.MUTED,22));
     LinearLayout words=v();words.setPadding(dp(12),0,dp(8),0);wide(words,t(title,15,DesignSystem.TEXT,true));
-    margin(words,t(status,12,granted?DesignSystem.TEAL:DesignSystem.MUTED,false),5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-    String action=index==1?(shareSession>0?"Stop":"Start"):index==7?"Manage":index==3&&!granted?"Allow":"Settings";
+    boolean available=granted&&(mic==null||mic==HubMicrophone.UNMUTED);
+    margin(words,t(status,12,available?DesignSystem.TEAL:DesignSystem.MUTED,false),5);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+    String action=index==1?(shareSession>0?"Stop":"Start"):index==7?"Manage":
+        mic==HubMicrophone.UNKNOWN?"Refresh":mic==HubMicrophone.DENIED?"Allow":"Settings";
     TextView target=t(action,12,DesignSystem.PURPLE,true);target.setGravity(Gravity.CENTER);target.setMinWidth(dp(48));row.addView(target,new LinearLayout.LayoutParams(-2,-2));
     row.setContentDescription(title+", "+status+", "+action);row.setFocusable(true);
-    row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index,shareSession);});page.add(page.body,row);page.gap(3);
+    row.setOnClickListener(w->{
+      // Recheck at tap time: a stale Settings row must not become an Allow request.
+      if(mic!=null&&!hubMicrophoneCurrent(page,mic))return;
+      page.dialog.dismiss();
+      if(mic==HubMicrophone.UNKNOWN)showPermissionsHub();
+      else openPermissionStep(index,shareSession);
+    });page.add(page.body,row);page.gap(3);
   }
   private void openPermissionStep(int selected){openPermissionStep(selected,0L);}
   private void openPermissionStep(int selected,long expectedShareSession){
@@ -5041,9 +5097,10 @@ public final class MainActivity extends Activity {
   }
   @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);
     if(request==HUB_MICROPHONE_REQUEST||request==HUB_NOTIFICATION_REQUEST){
-      boolean granted=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
-      toast((request==HUB_MICROPHONE_REQUEST?"Microphone":"Notifications")+
-        (granted?" permission granted":" permission not granted"));
+      // The result may already be obsolete when this activity regains focus.
+      if(request==HUB_MICROPHONE_REQUEST)toast("Microphone: "+hubMicrophone().label);
+      else toast(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?
+          "Notifications permission granted":"Notifications permission not granted");
       // A permission granted in this hub must NEVER start voice listening
       // or auto-enable a background service.
       handler.post(this::showPermissionsHub);
@@ -5213,6 +5270,7 @@ public final class MainActivity extends Activity {
     super.onSaveInstanceState(out);
   }
   @Override protected void onPause(){
+    if(permissionHub!=null)permissionHub.dialog.dismiss();
     remoteHostResumed=false;updateEmbeddedScreenVisibility();
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();

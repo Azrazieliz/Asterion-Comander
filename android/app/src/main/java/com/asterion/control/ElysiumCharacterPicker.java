@@ -22,10 +22,16 @@ final class ElysiumCharacterPicker {
     private final Activity screen;
     private final Runnable changed;
     private final Consumer<String> notice;
-    private final ElysiumCharacter state=new ElysiumCharacter();
+    private static final class Viewpoint {
+        final ElysiumCharacter state;
+        Bitmap image;
+        Viewpoint(ElysiumCharacter state){this.state=state;}
+        void clear(){state.clear();image=null;}
+    }
+    private Viewpoint focused=new Viewpoint(new ElysiumCharacter()),other,projecting;
+    private boolean editingB;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private Uri source;
-    private Bitmap image;
     private boolean active,picking;
     private CancellationSignal opening;
 
@@ -40,9 +46,12 @@ final class ElysiumCharacterPicker {
         retire();
     }
     void destroy(){stop();picking=false;worker.shutdownNow();}
-    ElysiumCharacter.Selected selected(){return state.selected();}
-    Bitmap image(){return image;}
-    boolean busy(){return state.busy();}
+    ElysiumCharacter.Selected selected(){return focused.state.selected();}
+    Bitmap image(){return focused.image;}
+    ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
+    Bitmap companionImage(){return other==null?null:other.image;}
+    boolean editingB(){return editingB;}
+    boolean busy(){return projecting!=null;}
 
     void choose(){
         if(!active||picking||busy())return;
@@ -81,35 +90,65 @@ final class ElysiumCharacterPicker {
             return;
         }
         retire();
-        load(uri,state.choose());
+        load(uri,focused,focused.state.choose());
+    }
+
+    private boolean ready(ElysiumCharacter.Selected expected){
+        return active&&!picking&&!busy()&&expected!=null&&expected==selected()&&source!=null;
     }
 
     void display(ElysiumCharacter.Selected expected,int mode,int delta){
-        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null)return;
-        load(source,state.switchTo(mode,delta));
+        if(ready(expected))load(source,focused,focused.state.switchTo(mode,delta));
     }
 
-    boolean canResumePose(){return active&&!picking&&source!=null&&state.canResumePose();}
+    boolean canResumePose(){return ready(selected())&&focused.state.canResumePose();}
     void resumePose(ElysiumCharacter.Selected expected){
-        if(!canResumePose()||expected!=state.selected())return;
-        load(source,state.resumePose());
+        if(!canResumePose()||expected!=selected())return;
+        load(source,focused,focused.state.resumePose());
     }
 
     void viewAt(ElysiumCharacter.Selected expected,int turn){
-        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null
-                ||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24
+        if(!ready(expected)||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24
                 ||Math.floorMod(expected.turn(),24)==turn)return;
-        load(source,state.viewAt(turn));
+        load(source,focused,focused.state.viewAt(turn));
+    }
+
+    void compare(ElysiumCharacter.Selected expected,int turn){
+        if(!ready(expected)||other!=null||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24)return;
+        if(Math.floorMod(expected.turn(),24)==turn){
+            notice.accept("Choose a different angle for the second view.");
+            return;
+        }
+        // Keep A visible. B is published only after a new pinned projection
+        // through the existing grant; no new picker, session or parallel read.
+        Viewpoint next=new Viewpoint(focused.state.anotherView());
+        load(source,next,next.state.viewAt(turn));
+    }
+
+    void changeFocus(ElysiumCharacter.Selected expected,boolean keepOnly){
+        if(!ready(expected)||other==null)return;
+        // Both views are already visible. Switching the controls should not
+        // read the file, but must not expose either after access ends.
+        if(!readable(source)){
+            retire();notice.accept("Document access ended. Select the file again.");
+        }else{
+            if(keepOnly){
+                other.clear();other=null;editingB=false;
+            }else{
+                Viewpoint old=focused;focused=other;other=old;editingB=!editingB;
+            }
+            focused.state.refocus();
+            notice.accept("");
+        }
+        changed.run();
     }
 
     void sample(ElysiumCharacter.Selected expected,int clip,int phase){
-        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null)return;
-        load(source,state.sample(clip,phase));
+        if(ready(expected))load(source,focused,focused.state.sample(clip,phase));
     }
 
     void selectKey(ElysiumCharacter.Selected expected,int clip,int key){
-        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null)return;
-        load(source,state.selectKey(clip,key));
+        if(ready(expected))load(source,focused,focused.state.selectKey(clip,key));
     }
 
     void clear(){
@@ -117,14 +156,17 @@ final class ElysiumCharacterPicker {
         if(active)changed.run();
     }
     private void retire(){
-        state.clear();source=null;image=null;
+        focused.clear();
+        if(other!=null)other.clear();
+        if(projecting!=null&&projecting!=focused)projecting.clear();
+        other=null;projecting=null;editingB=false;source=null;
         if(opening!=null){opening.cancel();opening=null;}
     }
 
-    private void load(Uri uri,ElysiumCharacter.Request request){
-        ElysiumCharacter.Request previous=state.previousView(request);
+    private void load(Uri uri,Viewpoint target,ElysiumCharacter.Request request){
+        ElysiumCharacter.Request previous=target.state.previousView(request);
         CancellationSignal signal=new CancellationSignal();
-        opening=signal;
+        opening=signal;projecting=target;
         signal.setOnCancelListener(()->{
             try{ElysiumCharacter.cancel(request.token());}
             catch(LinkageError unavailable){/* No native work can be signalled in this build. */}
@@ -164,15 +206,23 @@ final class ElysiumCharacterPicker {
             String message=error;
             boolean restored=recovered;
             screen.runOnUiThread(()->{
-                if(!active||!state.current(request)||signal.isCanceled())return;
-                opening=null;
+                if(!active||projecting!=target||opening!=signal||!target.state.current(request)||signal.isCanceled())return;
+                opening=null;projecting=null;
                 if(!readable(uri)){
                     retire();notice.accept("Document access ended. Select the file again.");
-                }else if(restored?state.restoreView(request,result):state.accept(request,result)){
-                    source=uri;image=rendered;
+                }else if(restored?target.state.restoreView(request,result):target.state.accept(request,result)){
+                    if(target!=focused){
+                        // A failed second angle can revalidate A, never mint B
+                        // from the recovery frame or retain stale A pixels.
+                        if(restored)focused.clear();
+                        else{other=focused;editingB=true;}
+                        focused=target;
+                    }
+                    source=uri;focused.image=rendered;
                     if(restored)notice.accept("That angle couldn’t be shown. The previous view was rendered again.");
                 }else{
-                    source=null;image=null;
+                    // A failed revision or source check invalidates both cursors.
+                    retire();
                     notice.accept(result==null?message:"The Character revision changed. Select the file again.");
                 }
                 changed.run();
