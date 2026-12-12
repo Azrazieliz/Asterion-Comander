@@ -1134,6 +1134,31 @@ public final class ControlCognitionActivity extends Activity {
                 else characters.sample(expected,index,phase.getProgress());
             }).create());
     }
+    private void chooseCharacterAngle(ElysiumCharacter.Selected expected){
+        if(!alive||!started||characters.busy()||expected==null||characters.selected()!=expected||expected.mode()!=ElysiumCharacter.MODEL)return;
+        LinearLayout form=form();
+        TextView position=text("",16,DesignSystem.TEXT,true);
+        SeekBar angle=new SeekBar(this);
+        angle.setSaveEnabled(false);angle.setMax(23);angle.setKeyProgressIncrement(1);
+        angle.setProgress(Math.floorMod(expected.turn(),24));
+        Runnable describe=()->{
+            String label="View angle: "+angle.getProgress()*15+"°";
+            position.setText(label);angle.setContentDescription(label);
+        };
+        angle.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){describe.run();}
+            @Override public void onStartTrackingTouch(SeekBar bar){}
+            @Override public void onStopTrackingTouch(SeekBar bar){}
+        });
+        describe.run();
+        form.addView(position);form.addView(angle,lp(-1,48));
+        form.addView(button("Reset to 0°",()->angle.setProgress(0)));
+        form.addView(text("Go directly to another angle without changing the model’s pose.",13,DesignSystem.MUTED,false));
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        track(new AlertDialog.Builder(this).setTitle("Choose view angle").setView(scroll)
+                .setNegativeButton("Cancel",null).setPositiveButton("Render view",(d,w)->
+                    characters.viewAt(expected,angle.getProgress())).create());
+    }
     private void bindCharacterPanel(){
         LinearLayout panel=characterPanel;
         if(panel==null)return;
@@ -1157,6 +1182,7 @@ public final class ControlCognitionActivity extends Activity {
                 turns.addView(button("Turn left",()->characters.display(selected,ElysiumCharacter.MODEL,-1)),new LinearLayout.LayoutParams(0,-2,1));
                 turns.addView(button("Turn right",()->characters.display(selected,ElysiumCharacter.MODEL,1)),new LinearLayout.LayoutParams(0,-2,1));
                 panel.addView(turns);
+                gap(panel,8);panel.addView(button("Choose view angle",()->chooseCharacterAngle(selected)));
                 gap(panel,8);
                 if(selected.timeline().clips().isEmpty()){
                     panel.addView(text("No supported motion timeline in this model.",13,DesignSystem.MUTED,false));

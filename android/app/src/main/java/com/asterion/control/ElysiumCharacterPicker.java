@@ -89,6 +89,13 @@ final class ElysiumCharacterPicker {
         load(source,state.switchTo(mode,delta));
     }
 
+    void viewAt(ElysiumCharacter.Selected expected,int turn){
+        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null
+                ||expected.mode()!=ElysiumCharacter.MODEL||turn<0||turn>=24
+                ||Math.floorMod(expected.turn(),24)==turn)return;
+        load(source,state.viewAt(turn));
+    }
+
     void sample(ElysiumCharacter.Selected expected,int clip,int phase){
         if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null)return;
         load(source,state.sample(clip,phase));
@@ -109,6 +116,7 @@ final class ElysiumCharacterPicker {
     }
 
     private void load(Uri uri,ElysiumCharacter.Request request){
+        ElysiumCharacter.Request previous=state.previousView(request);
         CancellationSignal signal=new CancellationSignal();
         opening=signal;
         signal.setOnCancelListener(()->{
@@ -120,14 +128,24 @@ final class ElysiumCharacterPicker {
             if(signal.isCanceled())return;
             ElysiumCharacter.Frame frame=null;
             Bitmap bitmap=null;
+            boolean recovered=false;
             String error=FAILED;
             try(ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",signal):null){
                 if(file==null||file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
-                try{frame=ElysiumCharacter.project(file.getFd(),request);}
+                int descriptor=file.getFd();
+                if(descriptor<0)throw new IOException();
+                try{frame=ElysiumCharacter.project(descriptor,request);}
                 catch(IllegalStateException failure){
-                    // Only the native adapter's fixed messages may reach the UI, never a provider message.
-                    error=failure.getMessage();throw new IOException();
+                    // An edge-on mesh can have no visible face. Only on a turn,
+                    // make at most one independent projection of the last exact
+                    // view through this same descriptor. No provider retry, old
+                    // pixels, or fallback to another representation.
+                    error=failure.getMessage();
+                    if(previous==null||signal.isCanceled()||!readable(uri))throw new IOException();
+                    if(signal.isCanceled())return;
+                    frame=ElysiumCharacter.project(descriptor,previous);
+                    recovered=true;
                 }
                 if(signal.isCanceled())return;
                 bitmap=Bitmap.createBitmap(frame.argb(),frame.width(),frame.height(),Bitmap.Config.ARGB_8888);
@@ -138,13 +156,15 @@ final class ElysiumCharacterPicker {
             ElysiumCharacter.Frame result=frame;
             Bitmap rendered=bitmap;
             String message=error;
+            boolean restored=recovered;
             screen.runOnUiThread(()->{
                 if(!active||!state.current(request)||signal.isCanceled())return;
                 opening=null;
                 if(!readable(uri)){
                     retire();notice.accept("Document access ended. Select the file again.");
-                }else if(state.accept(request,result)){
+                }else if(restored?state.restoreView(request,result):state.accept(request,result)){
                     source=uri;image=rendered;
+                    if(restored)notice.accept("That angle couldn’t be shown. The previous view was rendered again.");
                 }else{
                     source=null;image=null;
                     notice.accept(result==null?message:"The Character revision changed. Select the file again.");

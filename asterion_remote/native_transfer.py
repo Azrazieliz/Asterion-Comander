@@ -621,12 +621,22 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
                 _require_source_unchanged(file,admitted)
                 if cancel.is_set():raise InterruptedError("Cancelled by user")
                 _update(key,state="verifying")
-                done=finalize_verified_android_transfer(
-                    client=client,base=base,token=paired["token"],
-                    transfer_id=transfer_id,checksum=checksum,size=size,
-                    publish_state=lambda phase: _update(key,state=phase),
-                    cancel=cancel,initial_phase=init.get("phase","receiving"),
-                )
+                # _resume_remote has already read the exact ID, original name,
+                # digest and full extent. An explicitly verified final status
+                # can expire before a redundant second lookup. Validate its
+                # actual Downloads result with the normal publication checks.
+                if (resume is not None and init.get("phase")=="completed"
+                        and init.get("verified") is True and init.get("ok",True) is True
+                        and init.get("cancellation_requested",False) is False
+                        and init.get("error_code") is None and isinstance(init.get("result"),dict)):
+                    done=_android_publication_receipt(init["result"],transfer_id,checksum,size)
+                else:
+                    done=finalize_verified_android_transfer(
+                        client=client,base=base,token=paired["token"],
+                        transfer_id=transfer_id,checksum=checksum,size=size,
+                        publish_state=lambda phase: _update(key,state=phase),
+                        cancel=cancel,initial_phase=init.get("phase","receiving"),
+                    )
                 result={
                     "name":done["name"],"size":done["size"],"sha256":done["sha256"],
                     "location":done["location"],"android_uri":done["uri"],

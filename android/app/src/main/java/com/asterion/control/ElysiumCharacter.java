@@ -137,6 +137,23 @@ final class ElysiumCharacter {
             mode==MODEL?(selected.turn()+delta)%24:0,same?selected.representation():"",
             same?selected.timeline().clip():-1,same?selected.timeline().phase():0,same?selected.timeline().key():-1);
     }
+    Request viewAt(int turn){
+        if(pending!=null||selected==null||selected.mode()!=MODEL)
+            throw new IllegalStateException("Select the authored model first.");
+        if(turn<0||turn>=24)throw new IllegalArgumentException("Invalid model angle.");
+        return pending=modelView(NEXT.incrementAndGet(),turn);
+    }
+    private Request modelView(long token,int turn){
+        return new Request(token,MODEL,selected.revision(),turn,selected.representation(),
+                selected.timeline().clip(),selected.timeline().phase(),selected.timeline().key());
+    }
+    Request previousView(Request request){
+        // Only a camera change, never a new file, drawing, clip or source key.
+        if(!current(request)||selected==null||selected.mode()!=MODEL||request.mode()!=MODEL
+                ||Math.floorMod(request.turn(),24)==Math.floorMod(selected.turn(),24)
+                ||!request.equals(modelView(request.token(),request.turn())))return null;
+        return modelView(request.token(),selected.turn());
+    }
     Request sample(int clip,int phase){
         if(pending!=null||selected==null||selected.mode()!=MODEL)
             throw new IllegalStateException("Select the authored model first.");
@@ -157,6 +174,18 @@ final class ElysiumCharacter {
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
     void clear(){pending=null;selected=null;}
+    boolean restoreView(Request request,Frame fresh){
+        if(!current(request))return false;
+        Request previous=previousView(request);
+        if(previous==null||fresh==null||fresh.candidates()!=selected.candidates()
+                ||!fresh.timeline().equals(selected.timeline())){
+            clear();return false;
+        }
+        // Re-run the normal identity, representation and revision checks. Do
+        // not call a failed angle successful or reuse a previously shown image.
+        pending=previous;
+        return accept(previous,fresh);
+    }
     boolean accept(Request request,Frame frame){
         if(!current(request))return false;
         pending=null;

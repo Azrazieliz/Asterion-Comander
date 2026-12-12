@@ -14,7 +14,21 @@ public final class ElysiumCharacterShrinkHost {
         if(!selection.accept(key,selected)||!selected.timeline().sourceTime().equals("3/2")
                 ||java.util.Arrays.equals(base.argb(),selected.argb()))
             throw new AssertionError("Shrunk JNI host lost the actual authored source key");
-        ElysiumCharacter.cancel(key.token());
-        System.out.println("K01 R8 classfile + actual JNI: signed geometry, exact key, changed pixels, cancellation symbol PASS");
+        var turn=selection.viewAt(6);
+        var previous=selection.previousView(turn);
+        try{
+            ElysiumCharacter.project(0,turn);
+            throw new AssertionError("An edge-on signed triangle should have no visible face");
+        }catch(IllegalStateException noFace){
+            if(previous==null||!selection.restoreView(turn,ElysiumCharacter.project(0,previous))
+                    ||selection.selected().turn()!=0||selection.selected().timeline().key()!=1)
+                throw new AssertionError("Optimized host lost the exact source pose after an edge-on turn");
+        }
+        var oblique=selection.viewAt(23);
+        var changed=ElysiumCharacter.project(0,oblique);
+        if(!selection.accept(oblique,changed)||java.util.Arrays.equals(selected.argb(),changed.argb()))
+            throw new AssertionError("Optimized host failed to change camera angle");
+        ElysiumCharacter.cancel(oblique.token());
+        System.out.println("K01 R8 classfile + actual JNI: signed geometry, exact key, changed pixels, revalidated view, cancellation symbol PASS");
     }
 }

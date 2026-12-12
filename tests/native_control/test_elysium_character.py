@@ -57,11 +57,11 @@ public class DocumentsContract {public static boolean isDocumentUri(android.app.
     "android/content/ContentResolver.java": """package android.content;
 public class ContentResolver {
     public static final String SCHEME_CONTENT="content";
-    public volatile int opens,closed;public volatile String mode;public volatile boolean throwOnOpen;
+    public volatile int opens,closed;public volatile String mode;public volatile boolean throwOnOpen,badDescriptor;
     public android.os.ParcelFileDescriptor openFileDescriptor(android.net.Uri uri,String mode,android.os.CancellationSignal signal){
         this.mode=mode;opens++;
         if(throwOnOpen)throw new IllegalStateException("PRIVATE provider diagnostic");
-        return new android.os.ParcelFileDescriptor(()->closed++);
+        return new android.os.ParcelFileDescriptor(()->closed++,badDescriptor);
     }
 }""",
     "android/net/Uri.java": """package android.net; public record Uri(String getScheme,String getAuthority){}""",
@@ -75,9 +75,10 @@ public class CancellationSignal {
 }""",
     "android/os/ParcelFileDescriptor.java": """package android.os;
 public class ParcelFileDescriptor implements AutoCloseable {
-    private Runnable after;public ParcelFileDescriptor(Runnable after){this.after=after;}
+    final Runnable after;final boolean bad;
+    public ParcelFileDescriptor(Runnable after,boolean bad){this.after=after;this.bad=bad;}
     public long getStatSize(){return 1024;}
-    public int getFd(){return 0;}
+    public int getFd(){if(bad)throw new IllegalStateException("PRIVATE descriptor diagnostic");return 0;}
     public void close(){after.run();}
 }""",
     "android/os/Process.java": """package android.os; public class Process {public static int myPid(){return 1;} public static int myUid(){return 1;}}""",
@@ -107,7 +108,7 @@ final class ElysiumCharacterSheetHost {
     private final ElysiumCharacterPicker characters;
     private AlertDialog dialog;
     private SeekBar position;
-    private Runnable next,previous;
+    private Runnable next,previous,reset;
     ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
     private static class LinearLayout {void addView(Object v,Object... layout){}}
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
@@ -117,6 +118,7 @@ final class ElysiumCharacterSheetHost {
     private Object lp(int w,int h){return null;}
     private TextView button(String title,Runnable run){
         if(title.equals("Next key"))next=run;
+        if(title.equals("Reset to 0°"))reset=run;
         if(title.equals("Previous key"))previous=run;
         return new TextView();
     }
@@ -154,6 +156,18 @@ final class ElysiumCharacterSheetHost {
         }
     }
     private void track(AlertDialog next){dialog=next;}
+    Runnable angle(ElysiumCharacter.Selected expected,int turn){
+        chooseCharacterAngle(expected);
+        if(dialog==null||position==null||position.getMax()!=23||reset==null
+                ||position.getProgress()!=Math.floorMod(expected.turn(),24))
+            throw new AssertionError("angle dialog did not open at the current orientation");
+        reset.run();
+        if(position.getProgress()!=0)throw new AssertionError("reset failed");
+        position.setProgress(turn);
+        if(!position.label.equals("View angle: "+turn*15+"°")||characters.busy())
+            throw new AssertionError("selection opened early or failed to describe angle");
+        return ()->dialog.positive.onClick(dialog,0);
+    }
     void selectKey(ElysiumCharacter.Selected expected){
         chooseCharacterSample(expected,true);
         if(dialog==null||position==null||position.getMax()!=2||next==null||previous==null

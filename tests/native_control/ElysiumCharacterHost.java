@@ -31,6 +31,18 @@ public final class ElysiumCharacterHost {
         var turn=owner.switchTo(model,-1);
         check(turn.turn()==-1&&turn.revision().equals(a),"lost camera step or revision");
         check(owner.accept(turn,sample(a,model,both)),"owner turn failed");
+        expectRejected(()->owner.viewAt(-1));expectRejected(()->owner.viewAt(24));
+        var direct=owner.viewAt(5);
+        var previous=owner.previousView(direct);
+        check(previous!=null&&previous.turn()==-1&&previous.token()==direct.token(),"recovery did not pin the prior request");
+        check(!owner.restoreView(direct,sample(b,model,both))&&owner.selected()==null,
+            "restored a different revision after a failed angle");
+        check(owner.accept(owner.choose(),sample(a,model,both)),"reopened model");
+        var obsolete=owner.viewAt(6);
+        owner.clear();
+        check(owner.previousView(obsolete)==null&&!owner.restoreView(obsolete,sample(a,model,both))
+            &&owner.selected()==null,"stopped session restored a view");
+        check(owner.accept(owner.choose(),sample(a,model,both)),"reopened model again");
         var stale=owner.switchTo(model,1);
         check(!owner.accept(stale,sample(b,model,both)),"revision substitution");
         check(owner.selected()==null,"stale revision must retire the old image");
@@ -67,6 +79,7 @@ public final class ElysiumCharacterHost {
             check(owner.accept(request,pixels),"native model rejected");
             check(owner.selected().timeline().clips().size()==1,"actual timeline missing");
             var phase=owner.sample(0,750);
+            check(owner.previousView(phase)==null,"motion selection offered a camera recovery");
             var posed=ElysiumCharacter.project(0,phase);
             check(posed.timeline().seconds()==1.5,"wrong clock");
             check(!java.util.Arrays.equals(posed.argb(),pixels.argb()),"motion sample returned initial pixels");
@@ -84,6 +97,7 @@ public final class ElysiumCharacterHost {
             check(!java.util.Arrays.equals(next.argb(),posed.argb()),"turn did not project new geometry");
             check(owner.accept(rotated,next),"native turn refused");
             var requestedPlate=owner.switchTo(plate,0);
+            check(owner.previousView(requestedPlate)==null,"drawing switch offered a camera recovery");
             var image=ElysiumCharacter.project(0,requestedPlate);
             check(owner.accept(requestedPlate,image),"native plate rejected");
             check(owner.selected().timeline().clips().isEmpty(),"timeline leaked onto the plate");

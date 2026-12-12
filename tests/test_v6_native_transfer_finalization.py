@@ -565,7 +565,74 @@ def test_resume_rejects_rewound_android_offset(tmp_path,monkeypatch):
     assert calls==["GET","GET"]
     assert j.get_transfer_receipt(ident)["state"]=="outcome_unknown"
 
+def _resume_with_expiring_publication(tmp_path, monkeypatch, *, envelope=None, result=None):
+    import pytest
+    t, j, src, ident, digest = _resume_fixture(tmp_path, monkeypatch)
+    calls = []
+    # TransferStore.status can still return a verified final receipt for a
+    # legacy phone ID immediately before the 24-hour cleanup removes it.
+    name = "test (1).txt"  # MediaStore chose a collision suffix.
+    publication = {"ok": True, "name": name, "location": "Downloads/Asterion Control/" + name,
+                   "uri": "content://media/external/downloads/93", "sha256": digest, "size": 4,
+                   "verified_before_release": True}
+    publication.update(result or {})
+    final = {"id": "phone-identifier", "name": "test.txt", "phase": "completed", "verified": True,
+             "sha256": digest, "size": 4, "received": 4, "chunk_max": t.CHUNK, "result": publication}
+    final.update(envelope or {})
+
+    def handler(req):
+        calls.append((req.method, req.url.path))
+        if req.method != "GET":
+            pytest.fail("A completed resume cannot start, write, or finish again")
+        if req.url.path == "/health":
+            return httpx.Response(200, json={"ok": True})
+        if req.url.path != "/transfer/status/phone-identifier":
+            pytest.fail("Unexpected receipt lookup")
+        if len(calls) == 2:
+            return httpx.Response(200, json=final)
+        return httpx.Response(404, json={"error": "Unknown or expired transfer ID"})
+
+    factory = httpx.Client
+    monkeypatch.setattr(t.httpx, "Client", lambda **kw: factory(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(t.time, "sleep", lambda _: None)
+    t.resume_transfer(ident, t.ResumeTransferRequest(pc_path=str(src)), lambda _: src)
+    t._jobs.clear()
+    saved = j.get_transfer_receipt(ident)
+    assert saved["id"] == ident and saved["phone_transfer_id"] == final["id"]
+    assert saved["bytes_sent"] == saved["size"] == 4 and saved["sha256"] == digest
+    return t, saved, calls, publication
+
+
+def test_resume_preserves_expiring_verified_publication_without_a_second_probe(tmp_path, monkeypatch):
+    t, saved, calls, publication = _resume_with_expiring_publication(tmp_path, monkeypatch)
+    assert saved["state"] == "completed", (saved["state"], calls)
+    result = saved["result"]
+    assert result["verified"] is True and result["verified_before_release"] is True
+    assert result["name"] == publication["name"] and result["android_uri"] == publication["uri"]
+    assert t.transfer_status(saved["id"]) == saved
+    assert calls == [("GET", "/health"), ("GET", "/transfer/status/phone-identifier")]
+
+
+def test_resume_cannot_upgrade_a_conflicting_final_publication(tmp_path, monkeypatch):
+    for label, envelope, result in (
+        ("different-id", {}, {"id": "different-phone-id"}),
+        ("wrong-size", {}, {"size": 4.0}),
+        ("other-row", {}, {"location": "Downloads/Asterion Control/another.txt"}),
+        ("not-verified", {"verified": 1}, {}),
+        ("still-pending", {"cancellation_requested": True}, {}),
+        ("conflicting-code", {"error_code": "outcome_unknown"}, {}),
+        ("not-ok", {"ok": False}, {}),
+        ("missing-result", {"result": None}, {}),
+    ):
+        case = tmp_path / label
+        case.mkdir()
+        with monkeypatch.context() as isolated:
+            _, saved, _, _ = _resume_with_expiring_publication(case, isolated, envelope=envelope, result=result)
+        assert saved["state"] == "outcome_unknown" and not saved.get("result"), label
+
+
 def test_resume_completed_remote_never_writes(tmp_path,monkeypatch):
+    # A legacy envelope omitting the verified marker still needs its status probe.
     t,j,src,ident,digest=_resume_fixture(tmp_path,monkeypatch)
     calls=[]
     def handler(req):

@@ -58,6 +58,28 @@ public final class ElysiumCharacterPickerHost {
             picker.display(first,ElysiumCharacter.PLATE,0);
             check(!picker.busy()&&screen.resolver.opens==4,"stale button acted");
             check(picker.selected().timeline().key()==1&&picker.selected().timeline().label().contains("3/2 s"),"turn reset key");
+            // The signed planar mesh has no visible face at exactly 90 degrees.
+            for(int step=2;step<=5;step++){
+                picker.display(picker.selected(),ElysiumCharacter.MODEL,1);dispatch(screen);
+                check(picker.selected()!=null&&picker.selected().turn()==step,"unexpected missing frame before edge-on view");
+            }
+            var beforeEdge=picker.image();
+            var beforeTurn=picker.selected();
+            Runnable staleDialog=new ElysiumCharacterSheetHost(picker).angle(beforeTurn,23);
+            picker.display(beforeTurn,ElysiumCharacter.MODEL,1);dispatch(screen);
+            check(picker.selected()!=null,"edge-on frame erased the selected signed K01 model and its current source key");
+            check(picker.selected().turn()==5&&picker.selected().timeline().key()==1&&!notice.get().isEmpty(),
+                "unavailable camera position labelled as successful or lost signed key");
+            check(beforeEdge!=picker.image()&&java.util.Arrays.equals(beforeEdge.argb,picker.image().argb),
+                "previous frame was not freshly revalidated and rendered");
+            staleDialog.run();
+            check(!picker.busy()&&screen.resolver.opens==9&&screen.resolver.closed==9,
+                "retry reopened the provider, leaked a descriptor, or accepted a stale dialog");
+            new ElysiumCharacterSheetHost(picker).angle(picker.selected(),23).run();dispatch(screen);
+            check(picker.selected().turn()==23&&picker.selected().timeline().key()==1&&notice.get().isEmpty()
+                    &&!java.util.Arrays.equals(beforeEdge.argb,picker.image().argb),"could not jump to the 345° authored pose");
+            new ElysiumCharacterSheetHost(picker).angle(picker.selected(),23).run();
+            check(!picker.busy()&&screen.resolver.opens==10,"unchanged angle requested a redundant read");
             new ElysiumCharacterSheetHost(picker).selectKey(picker.selected());dispatch(screen);
             check(picker.selected().timeline().key()==1,"reopening source keys lost selection");
             new ElysiumCharacterSheetHost(picker).sample(picker.selected(),750);dispatch(screen);
@@ -70,16 +92,26 @@ public final class ElysiumCharacterPickerHost {
             queued.run();
             check(picker.selected()==null&&picker.image()==null,"grant revoked before publish");
             screen.allowed=true;
+            picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
+            new ElysiumCharacterSheetHost(picker).angle(picker.selected(),6).run();
+            queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing recovery callback");
+            screen.allowed=false;queued.run();
+            check(picker.selected()==null&&picker.image()==null,"restored a view after permission ended");
+            screen.allowed=true;
             picker.choose();picker.receive(Activity.RESULT_OK,readable);
             queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing second callback");
             picker.stop();picker.start();int before=updates.get();queued.run();
             check(picker.selected()==null&&picker.image()==null&&updates.get()==before,"post-stop disclosure");
+            screen.resolver.badDescriptor=true;
+            picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
+            check(!notice.get().contains("PRIVATE")&&picker.image()==null,"provider descriptor error leaked");
+            screen.resolver.badDescriptor=false;
             screen.resolver.throwOnOpen=true;
             picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
             check(!notice.get().contains("PRIVATE")&&!notice.get().isEmpty(),"provider exception disclosed");
             check(!picker.busy()&&picker.image()==null,"failed request retained pixels");
-            check(screen.resolver.closed==9,"not all successful opens closed");
-            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn, stale callbacks, release, private errors PASS");
+            check(screen.resolver.closed==18,"not all successful opens closed");
+            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn recovery, angle jump, stale callbacks, release, private errors PASS");
         }finally{picker.destroy();}
     }
 }
