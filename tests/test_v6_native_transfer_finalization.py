@@ -794,7 +794,16 @@ def test_resume_never_rounds_a_remote_checkpoint_before_writing(tmp_path, monkey
 
 
 def test_bad_publication_ack_remains_recoverable_without_second_finish(tmp_path, monkeypatch):
+    _assert_publication_readback(tmp_path, monkeypatch, missing_status=False)
+
+
+def test_missing_status_after_accepted_finish_does_not_seal_a_failure(tmp_path, monkeypatch):
+    _assert_publication_readback(tmp_path, monkeypatch, missing_status=True)
+
+
+def _assert_publication_readback(tmp_path, monkeypatch, *, missing_status):
     import hashlib
+    visible = not missing_status
     calls = []
     ident = "7" * 32
     digest = hashlib.sha256(b"abcd").hexdigest()
@@ -812,19 +821,36 @@ def test_bad_publication_ack_remains_recoverable_without_second_finish(tmp_path,
         if path == "/transfer/chunk/" + ident:
             return httpx.Response(200, json={"id": ident, "received": 4, "total": 4})
         if path == "/transfer/finish/" + ident:
+            if missing_status:
+                return httpx.Response(200, json=dict(status, received=4, phase="verifying"))
             return httpx.Response(200, json=dict(publication, location="Downloads/Asterion Control/another.bin"))
         if path == "/transfer/status/" + ident:
+            if not visible:
+                assert calls.count(("GET", path)) <= 2  # Bound the fixture even with the clock delay removed.
+                return httpx.Response(404, json={"error": "Transfer not found or expired"})
             return httpx.Response(200, json=dict(status, received=4, phase="completed", result=publication))
         raise AssertionError(path)
 
     t, j, src, _, _ = _forward_fixture(tmp_path, monkeypatch, handler)
+    monkeypatch.setattr(t.time, "sleep", lambda _: None)
     t.start_transfer(t.TransferRequest(pc_path=str(src), request_id=ident), lambda _: src)
     saved = j.get_transfer_receipt(ident)
     assert saved["state"] == "outcome_unknown" and not saved.get("result")
+    assert saved["bytes_sent"] == saved["size"] == 4 and saved["phone_transfer_id"] == ident
+    initial = [("GET", "/health"), ("POST", "/transfer/start"), ("PUT", "/transfer/chunk/" + ident),
+              ("POST", "/transfer/finish/" + ident)]
+    read = ("GET", "/transfer/status/" + ident)
+    if missing_status:
+        assert calls == [*initial, read]
+        # The worker has stopped. A later exact read, even after losing its
+        # memory cache, must still be able to confirm the published item.
+        t._jobs.clear()
+        assert t.transfer_status(ident)["state"] == "outcome_unknown"
+        assert j.get_transfer_receipt(ident) == saved
+        visible = True
     assert t.transfer_status(ident)["state"] == "completed"
     assert j.get_transfer_receipt(ident)["result"]["android_uri"] == publication["uri"]
-    assert calls == [("GET", "/health"), ("POST", "/transfer/start"), ("PUT", "/transfer/chunk/" + ident),
-                     ("POST", "/transfer/finish/" + ident), ("GET", "/transfer/status/" + ident)]
+    assert calls == initial + [read] * (3 if missing_status else 1)
 
 
 def test_invalid_start_counters_never_select_a_chunk_or_erase_the_retained_id(tmp_path, monkeypatch):

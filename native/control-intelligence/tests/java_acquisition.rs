@@ -401,3 +401,28 @@ fn polynomial_grid_is_not_an_unmetered_evaluator() {
     exact["maximumWork"] = json!(work - 1);
     assert!(dispatch(exact).unwrap_err().starts_with("E_RESOURCE"));
 }
+
+#[test]
+fn guarded_cell_in_a_fitted_program_has_native_but_not_invented_source_evidence() {
+    let learned = fit(&seeds(&[0, 124, 125, 126, 500]));
+    let sem = result(query(RESERVE, &learned));
+    let comparison = &sem["comparison"];
+    assert_eq!(comparison["status"], "equivalent");
+    assert_eq!(
+        comparison["reference"]["guardCoverage"],
+        sem["guardCoverage"]
+    );
+    assert_eq!(sem["guardCoverage"]["checkedCells"], 2);
+    let candidate = &comparison["candidate"];
+    assert_eq!(candidate["guardCoverage"]["checkedCells"], 2);
+    assert_eq!(
+        candidate["guardCoverage"]["rowsSha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    assert!(candidate.get("sourceInterpreter").is_none());
+    assert_eq!(comparison["heldoutAssessmentPerformed"], false);
+    assert_eq!(comparison["retained"], false);
+}

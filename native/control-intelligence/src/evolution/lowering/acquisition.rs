@@ -174,6 +174,9 @@ pub(crate) fn compare_acquisition(
         "observationsReplayed":rows.len(),"observationsComparedToSource":rows.len(),
         "observationDisagreements":disagreements, "refitWorkUnits":fit["estimatedWorkUnits"],
         "physicalAuthorityVerified":false,"proposalHistoryVerified":false});
+    if let Some(summary) = learned.document.get("guardCoverage") {
+        comparison["candidate"]["guardCoverage"] = summary.clone();
+    }
     if !comparison["witness"].is_null() {
         comparison["witness"]["newMeasurement"] = json!(false);
     }

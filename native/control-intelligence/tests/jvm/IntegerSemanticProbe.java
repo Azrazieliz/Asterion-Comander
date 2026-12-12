@@ -295,6 +295,54 @@ public final class IntegerSemanticProbe {
         receipt.put("activeMeasurements", rounds).put("initialFitDisagreement", n).put("isolatedFitDifference", 137);
     }
 
+    private void guardCells() throws Exception {
+        JSONObject domain = new JSONObject().put("x", range(0, 1000000)).put("y", range(0, 1000000));
+        JSONObject equal = analyze(same, changed, "crossing", domain, new JSONObject().put("challengeCount", 1));
+        require(equal.getBoolean("equivalenceEstablished") && equal.getJSONArray("regions").length() == 16,
+                "crossed guard alignment");
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        int[][] xs = {{0,136}, {137,137}, {138,138}, {139,1000000}};
+        int[][] ys = {{0,41}, {42,42}, {43,43}, {44,1000000}};
+        for (int[] x : xs) {
+            for (int[] y : ys) {
+                long reference = Equivalent.crossing(x[0], y[0]);
+                require(reference == BoundaryChange.crossing(x[0], y[0]), "commuted JVM cell");
+                digest.update(java.nio.ByteBuffer.allocate(56)
+                        .putLong(x[0]).putLong(x[1]).putLong(x[0])
+                        .putLong(y[0]).putLong(y[1]).putLong(y[0]).putLong(reference).array());
+            }
+        }
+        String rowDigest = HexFormat.of().formatHex(digest.digest());
+        int actual = 0;
+        for (String side : new String[]{"reference", "candidate"}) {
+            boolean left = side.equals("reference");
+            JSONObject result = analyze(left ? same : changed, null, "crossing", domain,
+                    new JSONObject().put("challengeCount", 1));
+            JSONArray checks = result.getJSONArray("checks");
+            int anchors = 0, hits = 0;
+            for (int i = 0; i < checks.length(); ++i) {
+                JSONObject row = checks.getJSONObject(i);
+                JSONObject point = row.getJSONObject("inputs");
+                int x = point.getInt("x"), y = point.getInt("y");
+                long expected = x == 137 && y == 42 ? 1 : 0;
+                require(Equivalent.crossing(x, y) == expected && BoundaryChange.crossing(x, y) == expected
+                        && row.getLong("actual") == expected && row.getLong("sourceInterpreter") == expected
+                        && row.getBoolean("verified"), "crossed anchor did not replay");
+                if (row.has("guardCell")) ++anchors;
+                if (expected == 1) ++hits;
+                ++actual;
+            }
+            require(hits == 1 && anchors == 16, "only nonzero guard cell was skipped");
+            for (JSONObject coverage : new JSONObject[]{result.getJSONObject("guardCoverage"),
+                    equal.getJSONObject(side).getJSONObject("guardCoverage")}) {
+                require(coverage.getString("rowsSha256").equals(rowDigest) && coverage.getInt("checkedCells") == 16
+                        && !coverage.getBoolean("domainExhausted"), "bounded guard replay digest");
+            }
+        }
+        receipt.put("guardCellRowsSha256", rowDigest).put("guardCellsPerMethod", 16)
+                .put("guardJvmReplayRows", actual);
+    }
+
     private void polynomialGrid() throws Exception {
         JSONObject domain = new JSONObject().put("now", range(0, 3000000000000L)).put("enabled", range(0, 1));
         JSONObject equal = analyze(same, changed, "flagged", domain, new JSONObject());
@@ -517,6 +565,7 @@ public final class IntegerSemanticProbe {
         probe.casts();
         probe.acquisition();
         probe.polynomialGrid();
+        probe.guardCells();
         probe.proposals();
         System.out.println(probe.receipt.put("status", "CONTROL_INTEGER_JNI_PASS")
                 .put("controlSourceRevision", revision).put("sourceDirtyAtBuild", dirty)

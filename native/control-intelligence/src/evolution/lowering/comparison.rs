@@ -17,6 +17,8 @@ fn comparison_revision() -> String {
         concat!(
             include_str!("comparison.rs"),
             "\0",
+            include_str!("coverage.rs"),
+            "\0",
             include_str!("comparison/grid.rs"),
             "\0",
             include_str!("comparison/quotient.rs"),
@@ -29,8 +31,12 @@ fn comparison_revision() -> String {
 
 pub(super) fn pin(checked: &Checked) -> Value {
     let source = &checked.document;
-    json!({"sourceFileSha256":source["sourceFileSha256"],"sourceSha256":source["sourceSha256"],
-        "packageRevision":source["packageRevision"],"method":source["method"]})
+    let mut result = json!({"sourceFileSha256":source["sourceFileSha256"],"sourceSha256":source["sourceSha256"],
+        "packageRevision":source["packageRevision"],"method":source["method"]});
+    if let Some(summary) = source.get("guardCoverage") {
+        result["guardCoverage"] = summary.clone();
+    }
+    result
 }
 
 fn route<'a>(mut expr: &'a Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<&'a Expr> {
@@ -56,7 +62,7 @@ fn route<'a>(mut expr: &'a Expr, domain: &Domain, meter: &mut Meter<'_>) -> Resu
 /// A conditional can sit inside a sum, product or quotient (for example
 /// after lowering Math.max). Search only branches live on this input box.
 /// Each returned cut is internal to that axis, so both children shrink.
-fn pending_cut<'a>(
+pub(super) fn pending_cut<'a>(
     expr: &'a Expr,
     domain: &Domain,
     meter: &mut Meter<'_>,

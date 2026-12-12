@@ -24,9 +24,9 @@ BRIDGE = HERE.parents[3] / "android/app/src/main/java/com/asterion/control/Nativ
 PINS = {
     "NativeControlKernel.java": "90427f4fa9b2c9254e4bad4eb6582b8763cb24a6a075401c4cab6eb032ec8b96",
     "ScheduleMath.java": "adffcab212e3bc4af7e6836ef727997a0d93855b3defe8c2b20ce35cf67cdc19",
-    "Equivalent.java": "f0e3fff265dada11632b530c12ed8c4bb787b204ea7038fee87aa61a83900b4b",
-    "BoundaryChange.java": "594eabcd245be6002884cbcdebc31c884026af8365368812559c6364848683cf",
-    "IntegerSemanticProbe.java": "8a28c7eda6d9dffc7ab7708e334e5cbe9cf699fea0a770cdb7d4f3cf0fd4d1c3",
+    "Equivalent.java": "297fb393064e0d2b5ff9052ff4e977e4ff85823aaa4de55d80705e0ced18be96",
+    "BoundaryChange.java": "e0c641b27d87b2060b6d6df9c127086d403598796e1ca8cb0e2bf1d213757f3a",
+    "IntegerSemanticProbe.java": "4036f7ee1cd71100910a5c6c26c2e907e9b5032e2e31f292130b135538505379",
 }
 
 

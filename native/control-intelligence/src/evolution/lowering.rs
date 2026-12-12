@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 mod acquisition;
 pub(crate) mod affine;
 mod comparison;
+mod coverage;
 pub(crate) use acquisition::compare_acquisition;
 pub(crate) use comparison::compare;
 
@@ -88,38 +89,48 @@ pub(crate) fn check(
     // Nested positive constant division has exact runtime and interval
     // semantics, even when no optimization equivalence proof is available.
     verifier::safe_domain(expr, domain, meter)?;
-    admit_source_memory(expr, domain, 1, memory - check_bytes as u64, meter)?;
+    let mut room = memory - check_bytes as u64;
+    let (guard_points, mut coverage) =
+        coverage::plan(expr, domain, &mut room, 4096 + input_bytes, meter)?;
+    admit_source_memory(expr, domain, 1, room, meter)?;
     let code = source(expr, domain);
     let work = tempfile::tempdir().map_err(|e| format!("E_STORAGE: {e}"))?;
     let path = work.path().join("lowered.asterion");
     let revision = compile_candidate(expr, domain, &path)?;
     let package = Package::open(&path).map_err(|e| format!("E_PACKAGE: {e}"))?;
-    let mut cases = independent_inputs(domain, random, meter)?;
-    verifier::boundary_inputs(expr, domain, &mut cases, meter)?;
+    let cases = independent_inputs(domain, random, meter)?;
     let mut seen = BTreeSet::new();
     let mut checks = Vec::new();
-    for inputs in explicit.iter().chain(&cases) {
+    for inputs in explicit.iter().chain(&cases).chain(&guard_points) {
         meter.charge(1 + domain.len() as u64)?;
         verifier::validate_inputs(inputs, domain)?;
-        if !seen.insert(inputs.to_string()) {
+        let coordinates = coverage::key(inputs, domain)?;
+        if !seen.insert(coordinates.clone()) {
             continue;
         }
         let expected = verifier::evaluate(expr, inputs, meter)?
             .to_i64()
             .ok_or("E_VERIFY: bounded host result")?;
+        meter.charge(expr.nodes())?;
         let receipt = run_candidate(&package, inputs, &budget, meter.cancel)?;
         if receipt["result"] != expected {
             return Err(
                 "E_VERIFY: lowered WP09 execution disagrees with host integer interpreter".into(),
             );
         }
-        checks.push(json!({"inputs":inputs,"actual":receipt["result"],"verified":true}));
+        let mut row = json!({"inputs":inputs,"actual":receipt["result"],"verified":true});
+        coverage.label(&coordinates, expected, &mut row)?;
+        checks.push(row);
     }
-    let document = json!({"status":"bounded_executable","expression":expr,"domain":domain,"source":code,
+    let coverage = coverage.receipt(domain, meter)?;
+    let mut document = json!({"status":"bounded_executable","expression":expr,"domain":domain,"source":code,
         "sourceSha256":hash(code.as_bytes()),"packageRevision":revision,"checks":checks,"workUnits":meter.spent,
         "evolutionCompatible":compatible,"activationPerformed":false,"javaExecuted":false,
         "verification":"Bounded WP09 execution against the host interpreter of the lowered expression, not a JVM-equivalence proof.",
         "generalIntelligenceQualified":false});
+    if let Some(summary) = coverage {
+        document["guardCoverage"] = summary;
+    }
     Ok(Checked {
         document,
         expr: expr.clone(),

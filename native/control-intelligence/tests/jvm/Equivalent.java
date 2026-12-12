@@ -23,6 +23,12 @@ final class Equivalent {
 
     static long pulse(long x) { return 0; }
 
+    static long crossing(int x, int y) {
+        long nearX = Math.max(0L, x - 136L) - 2 * Math.max(0L, x - 137L) + Math.max(0L, x - 138L);
+        long nearY = Math.max(0L, y - 41L) - 2 * Math.max(0L, y - 42L) + Math.max(0L, y - 43L);
+        return nearX * nearY;
+    }
+
     static long composed(long x) {
         return 7L + Math.max(1000L, x * 8L) + Math.min(7 * x + 1, 23 - 5 * x);
     }

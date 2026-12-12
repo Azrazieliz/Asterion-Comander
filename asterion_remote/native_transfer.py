@@ -350,6 +350,11 @@ def finalize_verified_android_transfer(
                 if code in (408,429,500,502,503,504):
                     publish_state("outcome_unknown")
                     continue
+                if code==404:
+                    # AgentService also returns 404 when it cannot read the
+                    # status. After finish, that does not prove publication
+                    # failed. Stop here but keep exact-ID readback possible.
+                    raise _AndroidReceiptUnverified("android_transfer_receipt_http_404") from ex
                 raise RuntimeError(f"android_transfer_receipt_http_{code}") from ex
             try:
                 state=probe.json()

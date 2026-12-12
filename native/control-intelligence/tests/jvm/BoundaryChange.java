@@ -26,6 +26,12 @@ final class BoundaryChange {
         return Math.max(x - 136, 0) - 2 * Math.max(x - 137, 0) + Math.max(x - 138, 0);
     }
 
+    static long crossing(int x, int y) {
+        long nearX = Math.max(0L, x - 136L) - 2 * Math.max(0L, x - 137L) + Math.max(0L, x - 138L);
+        long nearY = Math.max(0L, y - 41L) - 2 * Math.max(0L, y - 42L) + Math.max(0L, y - 43L);
+        return nearY * nearX;
+    }
+
     static long composed(long x) {
         return Math.min(23 - 5 * x, 7 * x + 1) + 7L + Math.max(x * 8L, 1000L);
     }

@@ -418,3 +418,139 @@ fn helper_splits_share_one_global_limit_and_cannot_hide_untaken_type_errors() {
         assert!(dispatch(delegated("if(x>0)return x;return helper(x);", def, 1, 10)).is_err());
     }
 }
+
+fn crossed_cell(reverse: bool) -> Value {
+    let source = "class Q {
+ static long pulse(int x,int y) {
+  long nearX=Math.max(0L,x-136L)-2*Math.max(0L,x-137L)+Math.max(0L,x-138L);
+  long nearY=Math.max(0L,y-41L)-2*Math.max(0L,y-42L)+Math.max(0L,y-43L);
+  return nearX*nearY;
+ }
+}";
+    let reversed = source.replace("nearX*nearY", "nearY*nearX");
+    let (a, b) = if reverse {
+        (reversed.as_str(), source)
+    } else {
+        (source, reversed.as_str())
+    };
+    json!({"operation":"reasoning.analyze_source","files":[
+        {"path":"A.java","language":"java","source":a},
+        {"path":"B.java","language":"java","source":b}],
+        "semanticTarget":{"path":"A.java","comparePath":"B.java","method":"pulse","challengeCount":1,
+            "domain":{"x":[0,1_000_000],"y":[0,1_000_000]}}})
+}
+
+#[test]
+fn guarded_cell_at_a_single_integer_pair_is_actually_executed_in_both_source_orders() {
+    let mut previous = Value::Null;
+    for reverse in [false, true] {
+        let reply = dispatch(crossed_cell(reverse)).unwrap();
+        let sem = &reply["semantics"];
+        let pair = &sem["comparison"];
+        assert_eq!(pair["status"], "equivalent");
+        assert_eq!(pair["regions"].as_array().unwrap().len(), 16);
+        let rows = sem["checks"].as_array().unwrap();
+        assert!(
+            rows.iter().any(|r| r["inputs"] == json!({"x":137,"y":42})
+                && r["actual"] == 1
+                && r["sourceInterpreter"] == 1
+                && r["verified"] == true),
+            "correct symbolic identity left the only nonzero cell unexecuted"
+        );
+        let cells = rows
+            .iter()
+            .filter(|r| r.get("guardCell").is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(cells.len(), 16);
+        for region in pair["regions"].as_array().unwrap() {
+            let r = cells
+                .iter()
+                .find(|r| r["guardCell"] == region["domain"])
+                .unwrap();
+            let x = r["inputs"]["x"].as_i64().unwrap();
+            let y = r["inputs"]["y"].as_i64().unwrap();
+            assert_eq!(r["guardCell"]["x"][0], x);
+            assert_eq!(r["guardCell"]["y"][0], y);
+            assert_eq!(r["actual"], i64::from(x == 137 && y == 42));
+            assert_eq!(r["sourceInterpreter"], r["actual"]);
+        }
+        let cov = &sem["guardCoverage"];
+        assert_eq!(cov["checkedCells"], 16);
+        assert_eq!(cov["boundaryRequests"], 30);
+        assert_eq!(cov["inputOrder"], json!(["x", "y"]));
+        // Independent signed i64 digest: per axis (lo,hi,anchor), then output.
+        assert_eq!(
+            cov["rowsSha256"],
+            "e00d54936b32b92627da52b75fa7af8a8d7e8d29b0497ae2d39d22d263de84e1"
+        );
+        assert_eq!(cov["domainExhausted"], false);
+        for side in ["reference", "candidate"] {
+            assert_eq!(pair[side]["guardCoverage"], *cov);
+        }
+        if !previous.is_null() {
+            assert_eq!(previous, *cov);
+        }
+        previous = cov.clone();
+        assert_eq!(sem["activationPerformed"], false);
+        assert_eq!(sem["javaExecuted"], false);
+    }
+}
+
+#[test]
+fn guarded_cell_labels_survive_dedup_without_splitting_an_unreachable_branch() {
+    let source = "class Q {static long amount(int x,int y) {
+        if(x<0)return 7;
+        return (Math.max(0L,y-11L)*6L-Math.max(0L,y-12L)*6L)/3L;}}";
+    let reply = dispatch(json!({"operation":"reasoning.analyze_source",
+        "files":[{"path":"A.java","language":"java","source":source}],
+        "semanticTarget":{"path":"A.java","method":"amount","challengeCount":1,
+        "domain":{"x":[-1000,1000],"y":[0,100]},"points":[{"x":0,"y":12},{"x":0,"y":12}]}}))
+    .unwrap();
+    let sem = &reply["semantics"];
+    let rows = sem["checks"].as_array().unwrap();
+    let repeated = rows
+        .iter()
+        .filter(|r| r["inputs"] == json!({"x":0,"y":12}))
+        .collect::<Vec<_>>();
+    assert_eq!(repeated.len(), 1);
+    assert_eq!(repeated[0]["guardCell"], json!({"x":[0,1000],"y":[12,12]}));
+    assert_eq!(repeated[0]["sourceInterpreter"], 2);
+    assert_eq!(sem["guardCoverage"]["checkedCells"], 4);
+    let negative = rows
+        .iter()
+        .find(|r| r["guardCell"]["x"] == json!([-1000, -1]))
+        .unwrap();
+    assert_eq!(negative["guardCell"]["y"], json!([0, 100]));
+    assert_eq!(negative["inputs"], json!({"x":-1,"y":0}));
+    assert_eq!(negative["actual"], 7);
+    for y in [11, 12, 13] {
+        assert!(rows.iter().any(|r| r["inputs"] == json!({"x":0,"y":y})));
+    }
+}
+
+#[test]
+fn guarded_cell_cartesian_expansion_is_admitted_before_runtime_and_never_partially_certified() {
+    // Eight orthogonal cuts turn a small expression into 256 cells.
+    let mut q = target("return 0;", 0, 2);
+    q["files"][0]["source"]=json!("class Q {static long trim(int a,int b,int c,int d,int e,int f,int g,int h){
+        return Math.max(0,a-1)+Math.max(0,b-1)+Math.max(0,c-1)+Math.max(0,d-1)+Math.max(0,e-1)+Math.max(0,f-1)+Math.max(0,g-1)+Math.max(0,h-1);}}");
+    q["semanticTarget"]["domain"] =
+        json!({"a":[0,2],"b":[0,2],"c":[0,2],"d":[0,2],"e":[0,2],"f":[0,2],"g":[0,2],"h":[0,2]});
+    q["memory_bytes"] = json!(18 << 20);
+    assert!(matches!(dispatch(q),Err(e) if e.starts_with("E_RESOURCE") && e.contains("guard")));
+    let mut q = crossed_cell(false);
+    q["maximumWork"] = json!(700);
+    assert!(dispatch(q).unwrap_err().starts_with("E_RESOURCE"));
+}
+
+#[test]
+fn guarded_cell_free_methods_do_not_claim_branch_exercise() {
+    let reply = dispatch(target("return 3*x;", -500, 500)).unwrap();
+    let sem = &reply["semantics"];
+    assert!(sem.get("guardCoverage").is_none());
+    assert!(sem["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r.get("guardCell").is_none()));
+}
