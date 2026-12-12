@@ -15,9 +15,9 @@ final class ElysiumCharacter {
     private Request pending;
     private Selected selected;
 
-    record Clip(int index,double start,double end){
+    record Clip(int index,double start,double end,int keys){
         Clip {
-            if(index<0||index>=1024||!Double.isFinite(start)||!Double.isFinite(end)||start<0||end<=start||end>1e12)
+            if(index<0||index>=1024||keys<0||!Double.isFinite(start)||!Double.isFinite(end)||start<0||end<=start||end>1e12)
                 throw new IllegalArgumentException("Invalid authored clip clock.");
         }
         double at(int phase){
@@ -27,13 +27,17 @@ final class ElysiumCharacter {
             return start+(end-start)*(phase/1000.);
         }
         String label(int phase){return "Clip "+(index+1)+" · "+stamp(at(phase))+" s";}
+        String keyLabel(int key){
+            if(key<0||key>=keys)throw new IllegalArgumentException("Invalid source key.");
+            return "Clip "+(index+1)+" · key "+(key+1)+" of "+keys;
+        }
         String range(){return stamp(start)+" to "+stamp(end)+" seconds";}
         private static String stamp(double value){
             // Preserve very small or closely spaced source clocks instead of rounding to zero.
             return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
         }
     }
-    record Timeline(List<Clip> clips,int clip,int phase,double seconds){
+    record Timeline(List<Clip> clips,int clip,int phase,double seconds,int key,String sourceTime){
         Timeline {
             clips=List.copyOf(clips);
             int previous=-1;
@@ -43,19 +47,40 @@ final class ElysiumCharacter {
                 previous=candidate.index();
                 if(previous==clip)match=candidate;
             }
-            if(clip== -1?(phase!=0||seconds!= -1):(match==null||seconds!=match.at(phase)))
-                throw new IllegalArgumentException("Native phase does not match the source clock.");
-        }
-        static Timeline read(double[] times,int clip,int phase,double seconds){
-            if(times==null||times.length%3!=0||times.length>3072)
-                throw new IllegalArgumentException("Invalid timeline projection.");
-            ArrayList<Clip> list=new ArrayList<>(times.length/3);
-            for(int i=0;i<times.length;i+=3){
-                int index=(int)times[i];
-                if(times[i]!=index)throw new IllegalArgumentException("Invalid clip index.");
-                list.add(new Clip(index,times[i+1],times[i+2]));
+            boolean ok;
+            if(key>=0){
+                ok=match!=null&&phase==0&&key<match.keys()&&sourceTime!=null
+                        &&sourceTime.matches("[0-9]{1,20}/[1-9][0-9]{0,19}")
+                        &&seconds>=match.start()&&seconds<=match.end();
+                if(ok){
+                    String[] parts=sourceTime.split("/");
+                    java.math.BigInteger n=new java.math.BigInteger(parts[0]),d=new java.math.BigInteger(parts[1]);
+                    ok=n.bitLength()<=64&&d.bitLength()<=64&&seconds==n.doubleValue()/d.doubleValue();
+                }
+            }else{
+                ok=key== -1&&"".equals(sourceTime)&&(clip== -1?phase==0&&seconds== -1:match!=null&&seconds==match.at(phase));
             }
-            return new Timeline(list,clip,phase,seconds);
+            if(!ok)throw new IllegalArgumentException("Native sample does not match the source clock.");
+        }
+        static Timeline read(double[] times,int clip,int phase,double seconds,int key,String sourceTime){
+            if(times==null||times.length%4!=0||times.length>4096)
+                throw new IllegalArgumentException("Invalid timeline projection.");
+            ArrayList<Clip> list=new ArrayList<>(times.length/4);
+            for(int i=0;i<times.length;i+=4){
+                int index=(int)times[i],count=(int)times[i+3];
+                if(times[i]!=index||times[i+3]!=count)throw new IllegalArgumentException("Invalid clip descriptor.");
+                list.add(new Clip(index,times[i+1],times[i+2],count));
+            }
+            return new Timeline(list,clip,phase,seconds,key,sourceTime);
+        }
+        String label(){
+            Clip active=selected();
+            if(active==null)return "";
+            return key<0?active.label(phase):active.keyLabel(key)+" · "+sourceTime+" s";
+        }
+        int nearestPhase(){
+            Clip active=selected();
+            return key<0?phase:(int)Math.round(1000.*(seconds-active.start())/(active.end()-active.start()));
         }
         Clip selected(){
             for(Clip candidate:clips)if(candidate.index()==clip)return candidate;
@@ -68,9 +93,9 @@ final class ElysiumCharacter {
         // Keep the JNI wire local to this constructor. Neither source frames
         // nor mutable native clock arrays become the selection state.
         Frame(String revision,String namespace,String identity,String representation,String form,
-              int mode,int candidates,int width,int height,int[] argb,double[] times,int clip,int phase,double seconds){
+              int mode,int candidates,int width,int height,int[] argb,double[] times,int clip,int phase,double seconds,int key,String sourceTime){
             this(revision,namespace,identity,representation,form,mode,candidates,width,height,argb,
-                Timeline.read(times,clip,phase,seconds));
+                Timeline.read(times,clip,phase,seconds,key,sourceTime));
         }
         Frame {
             if(revision==null||!revision.matches("[0-9a-f]{64}")||namespace==null||namespace.isBlank()
@@ -82,7 +107,7 @@ final class ElysiumCharacter {
                 throw new IllegalArgumentException("Invalid Character projection.");
         }
     }
-    record Request(long token,int mode,String revision,int turn,String representation,int clip,int phase) {}
+    record Request(long token,int mode,String revision,int turn,String representation,int clip,int phase,int key) {}
     record Selected(String revision,String namespace,String identity,String representation,String form,
                     int mode,int candidates,int turn,Timeline timeline){
         boolean has(int candidate){return (candidate&candidates)!=0;}
@@ -100,7 +125,7 @@ final class ElysiumCharacter {
     // Main-thread state. A revision alone is not proof of an outstanding picker gesture.
     Request choose(){
         selected=null;
-        return pending=new Request(NEXT.incrementAndGet(),AUTO,"",0,"",-1,0);
+        return pending=new Request(NEXT.incrementAndGet(),AUTO,"",0,"",-1,0,-1);
     }
     Request switchTo(int mode,int delta){
         if(pending!=null||selected==null)throw new IllegalStateException("Select a Character first.");
@@ -110,7 +135,7 @@ final class ElysiumCharacter {
         boolean same=selected.mode()==mode;
         return pending=new Request(NEXT.incrementAndGet(),mode,selected.revision(),
             mode==MODEL?(selected.turn()+delta)%24:0,same?selected.representation():"",
-            same?selected.timeline().clip():-1,same?selected.timeline().phase():0);
+            same?selected.timeline().clip():-1,same?selected.timeline().phase():0,same?selected.timeline().key():-1);
     }
     Request sample(int clip,int phase){
         if(pending!=null||selected==null||selected.mode()!=MODEL)
@@ -118,7 +143,15 @@ final class ElysiumCharacter {
         if(clip== -1?phase!=0:phase<0||phase>1000||selected.timeline().clips().stream().noneMatch(c->c.index()==clip))
             throw new IllegalArgumentException("Unavailable authored sample.");
         return pending=new Request(NEXT.incrementAndGet(),MODEL,selected.revision(),selected.turn(),
-            selected.representation(),clip,phase);
+            selected.representation(),clip,phase,-1);
+    }
+    Request selectKey(int clip,int key){
+        if(pending!=null||selected==null||selected.mode()!=MODEL)
+            throw new IllegalStateException("Select the authored model first.");
+        if(key<0||selected.timeline().clips().stream().noneMatch(c->c.index()==clip&&key<c.keys()))
+            throw new IllegalArgumentException("Unavailable source key.");
+        return pending=new Request(NEXT.incrementAndGet(),MODEL,selected.revision(),selected.turn(),
+            selected.representation(),clip,0,key);
     }
     boolean current(Request request){return request!=null&&request==pending;}
     boolean busy(){return pending!=null;}
@@ -127,7 +160,7 @@ final class ElysiumCharacter {
     boolean accept(Request request,Frame frame){
         if(!current(request))return false;
         pending=null;
-        if(frame==null||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
+        if(frame==null||frame.timeline().key()!=request.key()||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
                 ||request.mode()!=AUTO&&(selected==null||request.mode()!=frame.mode()
                 ||!request.revision().equals(frame.revision())||!selected.namespace().equals(frame.namespace())
                 ||!selected.identity().equals(frame.identity())||!selected.form().equals(frame.form())
@@ -143,10 +176,10 @@ final class ElysiumCharacter {
 
     static Frame project(int descriptor,Request request){
         float yaw=(float)(request.turn()*Math.PI/12.);
-        return renderAt(descriptor,request.mode(),request.revision(),yaw,request.token(),
-            request.representation(),request.clip(),request.phase());
+        return renderSelected(descriptor,request.mode(),request.revision(),yaw,request.token(),
+            request.representation(),request.clip(),request.phase(),request.key());
     }
-    private static native Frame renderAt(int descriptor,int mode,String revision,float yaw,long token,
-                                         String representation,int clip,int phase);
+    private static native Frame renderSelected(int descriptor,int mode,String revision,float yaw,long token,
+                                         String representation,int clip,int phase,int key);
     static native void cancel(long token);
 }

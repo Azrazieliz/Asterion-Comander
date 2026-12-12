@@ -527,7 +527,7 @@ public final class BrowserActivity extends Activity {
                 }
                 protection.applyCosmetic(web,url);
                 if(tab.privateProfile==null){
-                    CookieManager.getInstance().flush();
+                    flushRegularCookies();
                     if(tab.visitPending&&tab.failure==null&&url.equals(tab.committedUrl)){
                         android.webkit.WebHistoryItem item=currentHistoryItem(web);
                         if(item!=null&&url.equals(item.getUrl()))tab.title.observe(url,item.getTitle(),web.getTitle());
@@ -3251,11 +3251,14 @@ public final class BrowserActivity extends Activity {
         finishSiteRequest(false);
         if(activeBrowser==this)activeBrowser=null;
         persistTabs();
-        // A stopped WebView provider can also be unavailable during teardown.
-        // Do not skip the framework stop callback or repeat navigation.
-        try{CookieManager.getInstance().flush();}
-        catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Cookie flush unavailable during stop");}
+        flushRegularCookies();
         super.onStop();
+    }
+    private static void flushRegularCookies(){
+        // Cookie-store availability is independent of page completion and
+        // Activity shutdown. Neither callback should retry a navigation.
+        try{CookieManager.getInstance().flush();}
+        catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Cookie flush unavailable");}
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);

@@ -1073,41 +1073,64 @@ public final class ControlCognitionActivity extends Activity {
         bindCharacterPanel();
     }
     private void chooseCharacterSample(ElysiumCharacter.Selected expected){
+        chooseCharacterSample(expected,false);
+    }
+    private void chooseCharacterSample(ElysiumCharacter.Selected expected,boolean exact){
         if(!alive||!started||characters.busy()||characters.selected()!=expected)return;
         ElysiumCharacter.Timeline timeline=expected.timeline();
-        if(timeline.clips().isEmpty())return;
+        java.util.ArrayList<ElysiumCharacter.Clip> choices=new java.util.ArrayList<>();
+        for(ElysiumCharacter.Clip source:timeline.clips())if(!exact||source.keys()>0)choices.add(source);
+        if(choices.isEmpty())return;
         LinearLayout form=form();
         TextView position=text("",16,DesignSystem.TEXT,true);
         TextView range=text("",14,DesignSystem.MUTED,false);
         SeekBar clip=new SeekBar(this),phase=new SeekBar(this);
         clip.setSaveEnabled(false);phase.setSaveEnabled(false);
-        clip.setMax(timeline.clips().size()-1);
+        clip.setMax(choices.size()-1);clip.setKeyProgressIncrement(1);
         ElysiumCharacter.Clip current=timeline.selected();
-        clip.setProgress(current==null?0:timeline.clips().indexOf(current));
-        phase.setMax(1000);phase.setProgress(timeline.phase());
-        if(timeline.clips().size()>1){
+        clip.setProgress(current==null?0:Math.max(0,choices.indexOf(current)));
+        phase.setMax(exact?choices.get(clip.getProgress()).keys()-1:1000);
+        if(exact)phase.setKeyProgressIncrement(1);
+        phase.setProgress(exact?Math.max(0,timeline.key()):timeline.nearestPhase());
+        if(choices.size()>1){
             form.addView(text("Source clip",14,DesignSystem.TEXT,true));
             form.addView(clip,lp(-1,48));
         }
         form.addView(position);form.addView(range);form.addView(phase,lp(-1,48));
-        form.addView(text("This renders one frame from the file’s own timeline. It does not start playback.",13,DesignSystem.MUTED,false));
+        if(exact){
+            // A touch slider has fewer physical positions than a dense source clock.
+            form.addView(button("Previous key",()->phase.setProgress(Math.max(0,phase.getProgress()-1))));
+            form.addView(button("Next key",()->phase.setProgress(Math.min(phase.getMax(),phase.getProgress()+1))));
+        }
+        form.addView(text(exact?"Choose a key by number. Its original timestamp is shown after rendering.":
+                "This renders one frame from the file’s own timeline. It does not start playback.",13,DesignSystem.MUTED,false));
         Runnable describe=()->{
-            ElysiumCharacter.Clip source=timeline.clips().get(clip.getProgress());
-            String label=source.label(phase.getProgress());
+            ElysiumCharacter.Clip source=choices.get(clip.getProgress());
+            String label=exact?source.keyLabel(phase.getProgress()):source.label(phase.getProgress());
             position.setText(label);range.setText(source.range());
             clip.setContentDescription("Source clip "+(source.index()+1)+", "+source.range());
-            phase.setContentDescription("Sample position: "+label);
+            phase.setContentDescription((exact?"Source key: ":"Sample position: ")+label);
         };
         SeekBar.OnSeekBarChangeListener changed=new SeekBar.OnSeekBarChangeListener(){
-            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){describe.run();}
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
+                if(exact&&bar==clip){
+                    phase.setProgress(0);
+                    phase.setMax(choices.get(progress).keys()-1);
+                    phase.setKeyProgressIncrement(1);
+                }
+                describe.run();
+            }
             @Override public void onStartTrackingTouch(SeekBar bar){}
             @Override public void onStopTrackingTouch(SeekBar bar){}
         };
         clip.setOnSeekBarChangeListener(changed);phase.setOnSeekBarChangeListener(changed);describe.run();
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        track(new AlertDialog.Builder(this).setTitle("Sample authored motion").setView(scroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Render frame",(d,w)->
-                characters.sample(expected,timeline.clips().get(clip.getProgress()).index(),phase.getProgress())).create());
+        track(new AlertDialog.Builder(this).setTitle(exact?"Select source key":"Sample authored motion").setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Render frame",(d,w)->{
+                int index=choices.get(clip.getProgress()).index();
+                if(exact)characters.selectKey(expected,index,phase.getProgress());
+                else characters.sample(expected,index,phase.getProgress());
+            }).create());
     }
     private void bindCharacterPanel(){
         LinearLayout panel=characterPanel;
@@ -1120,7 +1143,7 @@ public final class ControlCognitionActivity extends Activity {
             gap(panel,8);panel.addView(text(selected.displayName(),16,DesignSystem.TEXT,true));
             String kind=model?"3D model · "+Math.floorMod(selected.turn()*15,360)+"°":"Canonical 2D drawing";
             ElysiumCharacter.Clip sampled=selected.timeline().selected();
-            if(sampled!=null)kind+=" · "+sampled.label(selected.timeline().phase());
+            if(sampled!=null)kind+=" · "+selected.timeline().label();
             panel.addView(text(kind+" · revision "+selected.revision().substring(0,12),13,DesignSystem.MUTED,false));
             ImageView image=new ImageView(this);
             image.setImageBitmap(characters.image());image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -1137,6 +1160,9 @@ public final class ControlCognitionActivity extends Activity {
                     panel.addView(text("No supported motion timeline in this model.",13,DesignSystem.MUTED,false));
                 }else{
                     panel.addView(button("Sample authored motion",()->chooseCharacterSample(selected)));
+                    if(selected.timeline().clips().stream().anyMatch(c->c.keys()>0)){
+                        gap(panel,8);panel.addView(button("Select source key",()->chooseCharacterSample(selected,true)));
+                    }
                     if(sampled!=null){
                         gap(panel,8);panel.addView(button("Return to base view",()->characters.sample(selected,-1,0)));
                     }

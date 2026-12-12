@@ -257,11 +257,11 @@ fn draw_plate(native:&Value,resources:&Resources<'_,'_>)->Result<Pixels>{
 }
 
 // No invented timeline and no package invocation. Offer only actual decoded
-// tracks with usable source times. These small triples cross JNI, never names,
+// tracks with usable source times. These small descriptors cross JNI, never names,
 // programs, frame buffers for other times, or persistent native handles.
-struct Timeline{windows:Vec<f64>,clip:i32,phase:i32,seconds:f64}
+struct Timeline{windows:Vec<f64>,clip:i32,phase:i32,seconds:f64,key:i32,source_time:String}
 impl Timeline{
-    fn absent()->Self{Self{windows:Vec::new(),clip:-1,phase:0,seconds:-1.}}
+    fn absent()->Self{Self{windows:Vec::new(),clip:-1,phase:0,seconds:-1.,key:-1,source_time:String::new()}}
     fn from_asset(description:&Value)->Self{
         let mut out=Self::absent();
         let Some(rows)=description["animation"]["clips"].as_array()else{return out;};
@@ -271,19 +271,41 @@ impl Timeline{
             let tracks=["channels","surfaceTracks","materialChannels"].into_iter()
                 .any(|k|row[k].as_u64().is_some_and(|count|count!=0))||row["mechanicalCoordinatePath"]==true;
             if tracks&&row["index"]==index&&a.is_finite()&&b.is_finite()&&a>=0.&&b>a&&b<=1e12{
-                out.windows.extend([index as f64,a,b]);
+                // The native renderer exposes its retained rational clock for
+                // authored geometry. Do not equate imported float keys or a
+                // material visibility window with that exact key capability.
+                let clock=&row["clock"];
+                let keys=if clock["units"]=="s"&&clock["encoding"]=="rational"&&row["materialChannels"]==0{
+                    clock["times"].as_array().and_then(|v|i32::try_from(v.len()).ok()).unwrap_or(0)
+                }else{0};
+                out.windows.extend([index as f64,a,b,f64::from(keys)]);
             }
         }
         out
     }
-    fn apply(&mut self,view:&mut NativeView,request:Sample<'_>)->Result<()>{
+    fn apply(&mut self,view:&mut NativeView,description:&Value,request:Sample<'_>)->Result<()>{
         if request.clip== -1{return Ok(());}
-        let window=self.windows.chunks_exact(3).find(|row|row[0]==f64::from(request.clip))
+        let window=self.windows.chunks_exact(4).find(|row|row[0]==f64::from(request.clip))
             .ok_or("This model has no matching supported timeline.")?;
         // Never wrap the last phase to the beginning. A clip may start after zero.
         let (a,b)=(window[1],window[2]);
-        let time=match request.phase{
-            0=>a,1000=>b,phase=>a+(b-a)*(f64::from(phase)/1000.),
+        let time=if request.key>=0{
+            // Resolve the key on this newly verified object. Callers cannot
+            // supply a fraction or silently round a short STEP onto the slider.
+            require(f64::from(request.key)<window[3],BAD)?;
+            let clip=&description["animation"]["clips"][request.clip as usize];
+            let instant=&clip["clock"]["times"][request.key as usize];
+            let n=instant["numerator"].as_u64().ok_or(BAD)?;
+            let d=instant["denominator"].as_u64().filter(|d|*d!=0).ok_or(BAD)?;
+            self.source_time=format!("{n}/{d}");
+            self.key=request.key;
+            // Use WP09's display-clock conversion; the receipt keeps the
+            // authored numerator and denominator, not a decimal reconstruction.
+            n as f64/d as f64
+        }else{
+            match request.phase{
+                0=>a,1000=>b,phase=>a+(b-a)*(f64::from(phase)/1000.),
+            }
         };
         require((a..=b).contains(&time),INVALID)?;
         view.animation=Some(request.clip as usize);
@@ -294,12 +316,13 @@ impl Timeline{
     }
 }
 #[derive(Clone,Copy)]
-struct Sample<'a>{representation:&'a str,clip:i32,phase:i32}
+struct Sample<'a>{representation:&'a str,clip:i32,phase:i32,key:i32}
 impl Sample<'_>{
     fn check(&self,mode:i32)->Result<()>{
         require((self.representation.is_empty()||mode!=AUTO)&&
-            ((self.clip== -1&&self.phase==0)||(mode==MODEL&&!self.representation.is_empty()&&
-                self.clip>=0&&(0..=1000).contains(&self.phase))),BAD)
+            ((self.clip== -1&&self.phase==0&&self.key== -1)||(mode==MODEL&&!self.representation.is_empty()&&
+                self.clip>=0&&((self.key== -1&&(0..=1000).contains(&self.phase))||
+                    (self.key>=0&&self.phase==0)))),BAD)
     }
 }
 
@@ -323,7 +346,7 @@ fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,yaw:f32,sample:S
     view.background=Some([0,0,0,0]);
     view.loop_animation=false;
     let mut timeline=Timeline::from_asset(asset.describe());
-    timeline.apply(&mut view,sample)?;
+    timeline.apply(&mut view,asset.describe(),sample)?;
     let frame=asset.render(416,LONG_SIDE,&view,&budget,cancel).map_err(|_|UNAVAILABLE)?;
     require(frame.face_ids().iter().any(|id|*id!=u32::MAX),UNAVAILABLE)?;
     Ok((Pixels::decode(frame.width(),frame.height(),frame.rgba())?,timeline))
@@ -331,7 +354,7 @@ fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,yaw:f32,sample:S
 
 #[cfg(test)]
 fn display(path:&Path,mode:i32,pin:&str,yaw:f32,signal:&Signal)->Result<Display>{
-    project(path,mode,pin,yaw,Sample{representation:"",clip:-1,phase:0},signal)
+    project(path,mode,pin,yaw,Sample{representation:"",clip:-1,phase:0,key:-1},signal)
 }
 fn project(path:&Path,mode:i32,pin:&str,yaw:f32,sample:Sample<'_>,signal:&Signal)->Result<Display>{
     sample.check(mode)?;
@@ -376,25 +399,26 @@ fn java_frame<'a>(env:&mut jni::JNIEnv<'a>,display:Display)->jni::errors::Result
     env.set_int_array_region(&pixels,0,&display.pixels.argb)?;
     let times=env.new_double_array(display.timeline.windows.len() as i32)?;
     env.set_double_array_region(&times,0,&display.timeline.windows)?;
+    let source_time=env.new_string(display.timeline.source_time)?;
     let revision=env.new_string(display.revision)?;
     let namespace=env.new_string(display.namespace)?;
     let identity=env.new_string(display.identity)?;
     let representation=env.new_string(display.representation)?;
     let form=env.new_string(display.form)?;
     env.new_object("com/asterion/control/ElysiumCharacter$Frame",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIII[I[DIID)V",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIII[I[DIIDILjava/lang/String;)V",
         &[JValue::Object(&revision),JValue::Object(&namespace),JValue::Object(&identity),
           JValue::Object(&representation),JValue::Object(&form),JValue::Int(display.mode),JValue::Int(display.candidates),
           JValue::Int(display.pixels.width as i32),JValue::Int(display.pixels.height as i32),JValue::Object(&pixels),
           JValue::Object(&times),JValue::Int(display.timeline.clip),JValue::Int(display.timeline.phase),
-          JValue::Double(display.timeline.seconds)])
+          JValue::Double(display.timeline.seconds),JValue::Int(display.timeline.key),JValue::Object(&source_time)])
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_renderAt(
+pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_renderSelected(
     mut env:jni::JNIEnv,_class:jni::objects::JClass,descriptor:jni::sys::jint,mode:jni::sys::jint,
     revision:jni::objects::JString,yaw:jni::sys::jfloat,token:jni::sys::jlong,
-    representation:jni::objects::JString,clip:jni::sys::jint,phase:jni::sys::jint
+    representation:jni::objects::JString,clip:jni::sys::jint,phase:jni::sys::jint,key:jni::sys::jint
 )->jni::sys::jobject{
     let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<jni::sys::jobject>{
         require(descriptor>=0,BAD)?;
@@ -404,7 +428,7 @@ pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_renderAt(
         // The caller holds this read-only descriptor until the synchronous return.
         // No path, dependency, grant, or executable comes from the chosen document.
         let path=format!("/proc/self/fd/{descriptor}");
-        let image=project(Path::new(&path),mode,&pin,yaw,Sample{representation:&representation,clip,phase},&guard.0)?;
+        let image=project(Path::new(&path),mode,&pin,yaw,Sample{representation:&representation,clip,phase,key},&guard.0)?;
         Ok(java_frame(&mut env,image).map_err(|_|INVALID)?.into_raw())
     })).unwrap_or(Err(INVALID));
     match result{

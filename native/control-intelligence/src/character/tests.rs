@@ -74,7 +74,7 @@ fn signed_geometry_and_plate_are_distinct_exact_surfaces_and_never_edited(){
     assert_eq!(first.representation,object(3));
     assert_eq!(first.candidates,MODEL|PLATE);
     assert!(first.timeline.windows.is_empty());
-    assert!(project(&path,MODEL,&first.revision,0.,Sample{representation:&object(3),clip:0,phase:0},&c).is_err());
+    assert!(project(&path,MODEL,&first.revision,0.,Sample{representation:&object(3),clip:0,phase:0,key:-1},&c).is_err());
     assert!(first.pixels.argb.iter().any(|&p|p!=0));
     let rotated=display(&path,MODEL,&first.revision,0.45,&c).unwrap();
     assert_ne!(rotated.pixels.argb,first.pixels.argb);
@@ -195,9 +195,9 @@ fn owner_sample_uses_original_clock_geometry_and_does_not_wrap(){
     let at_key=explicit(1.5);
     assert!(at_key!=first.pixels.argb);
     drop(doc);
-    assert_eq!(first.timeline.windows,vec![0.,0.,2.]);
+    assert_eq!(first.timeline.windows,vec![0.,0.,2.,3.]);
     let sample=|reference:&str,clip,phase|project(&path,MODEL,&first.revision,0.,
-        Sample{representation:reference,clip,phase},&c);
+        Sample{representation:reference,clip,phase,key:-1},&c);
     assert_eq!(sample(&object(4),0,750).err(),Some(STALE));
     assert!(sample(&object(3),1,750).is_err());
     assert!(sample("",0,750).is_err());
@@ -220,12 +220,85 @@ fn timeline_respects_nonzero_source_start_and_excludes_missing_or_non_temporal_t
         {"index":8,"start":1.,"end":2.,"channels":2}
     ]}});
     let mut timeline=Timeline::from_asset(&description);
-    assert_eq!(timeline.windows,vec![2.,4.5,6.]);
+    assert_eq!(timeline.windows,vec![2.,4.5,6.,0.]);
     let mut view=NativeView::default();
     for (phase,time) in [(0,4.5),(500,5.25),(1000,6.)]{
-        timeline.apply(&mut view,Sample{representation:"verified",clip:2,phase}).unwrap();
+        timeline.apply(&mut view,&description,Sample{representation:"verified",clip:2,phase,key:-1}).unwrap();
         assert_eq!(view.animation,Some(2));
         assert_eq!(view.time,time);
         assert!(!view.loop_animation);
     }
+}
+
+#[test]
+fn material_or_float_clips_do_not_promise_the_geometry_source_clock(){
+    let clock=json!({"units":"s","encoding":"rational","times":[
+        {"numerator":0,"denominator":1},{"numerator":1,"denominator":1}]});
+    let description=json!({"animation":{"clips":[
+        {"index":0,"start":0.,"end":1.,"materialChannels":1,"clock":clock},
+        {"index":1,"start":0.,"end":1.,"materialChannels":0,"channels":1,"clock":null},
+        {"index":2,"start":0.,"end":1.,"materialChannels":0,"channels":1,"clock":clock}
+    ]}});
+    let mut timeline=Timeline::from_asset(&description);
+    assert_eq!(timeline.windows,vec![0.,0.,1.,0.,1.,0.,1.,0.,2.,0.,1.,2.]);
+    let mut view=NativeView::default();
+    let request=Sample{representation:"verified",clip:2,phase:0,key:1};
+    for clip in [0,1]{
+        assert!(timeline.apply(&mut view,&description,Sample{clip,..request}).is_err());
+        assert_eq!(view.animation,None);
+    }
+    timeline.apply(&mut view,&description,request).unwrap();
+    assert_eq!(view.animation,Some(2));
+    assert_eq!(timeline.source_time,"1/1");
+}
+
+fn signed_short_step(path:&Path){
+    fixture(path,|q|{
+        let model=&mut q["records"]["objects"][object(3)]["payload"];
+        model["id"]=json!("short-step");
+        model["timeline"]=json!({
+            "units":{"position":"m","time":"s","rotation":"unit-quaternion-xyzw"},
+            "times":[{"numerator":0,"denominator":1},{"numerator":1,"denominator":3},
+                {"numerator":10001,"denominator":30000},{"numerator":1,"denominator":1}],
+            "duration":{"numerator":1,"denominator":1},"periodic":false,
+            "channels":[{"target":{"kind":"component","id":"short-step"},
+                "path":"scale","interpolation":"STEP","samples":[[1.,1.,1.],[0.35,1.,1.],[0.8,1.,1.],[0.9,1.,1.]]}]});
+    });
+}
+
+#[test]
+fn short_signed_step_can_be_selected_by_its_original_key_not_the_nearest_slider_tick(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("step.asterion");
+    signed_short_step(&path);
+    let unchanged=fs::read(&path).unwrap();
+    // There is no 1/1000 delay in [1/3, 10001/30000).
+    assert!(!(0..=1000).any(|p|p*3>=1000&&p*30<10001));
+    let c=Signal::default();
+    let base=display(&path,AUTO,"",0.,&c).unwrap();
+    let doc=Document::open(&path,&base.revision,&c).unwrap();
+    let raw=doc.read(&object(3),"native:representation").unwrap();
+    let budget=RenderBudget::default();
+    let asset=NativeAsset::from_mesh(&raw,Value::Null,&budget,&c.cancel).unwrap();
+    let native_at=|time:f64|{
+        let mut view=NativeView::default();
+        view.yaw=0.;view.pitch=0.;view.animation=Some(0);view.time=time;view.loop_animation=false;
+        view.background=Some([0,0,0,0]);
+        let frame=asset.render(416,LONG_SIDE,&view,&budget,&c.cancel).unwrap();
+        Pixels::decode(frame.width(),frame.height(),frame.rgba()).unwrap().argb
+    };
+    let expected=native_at(1./3.);
+    assert!(native_at(0.333)!=expected&&native_at(0.334)!=expected);
+    drop(doc);
+    let sample=Sample{representation:&base.representation,clip:0,phase:0,key:1};
+    let rendered=project(&path,MODEL,&base.revision,0.,sample,&c).unwrap();
+    assert!(rendered.pixels.argb==expected,"selected source key did not reach the 1/3 s authored STEP");
+    assert_eq!(rendered.timeline.source_time,"1/3");
+    assert_eq!(rendered.timeline.key,1);
+    let at=|key,phase|project(&path,MODEL,&base.revision,0.,Sample{key,phase,..sample},&c);
+    assert_eq!(at(2,0).unwrap().timeline.source_time,"10001/30000");
+    assert_eq!(at(3,0).unwrap().timeline.source_time,"1/1");
+    assert!(at(4,0).is_err()&&at(-2,0).is_err()&&at(1,333).is_err());
+    assert!(at(-1,333).unwrap().pixels.argb!=expected&&at(-1,334).unwrap().pixels.argb!=expected);
+    assert_eq!(fs::read(&path).unwrap(),unchanged);
 }

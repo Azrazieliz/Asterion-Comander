@@ -399,7 +399,7 @@ def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_fil
     assert "finally{refresh.run();}" in remove
 
 
-def run_json_fixture(tmp_path, name, program):
+def run_json_fixture(tmp_path, name, program, *sources):
     """Compile the selected local Browser code with an Android-compatible JSON jar."""
     import os
     import shutil
@@ -410,9 +410,9 @@ def run_json_fixture(tmp_path, name, program):
     compiler, runtime = shutil.which("javac"), shutil.which("java")
     if not compiler or not runtime or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
-    fixture = tmp_path / (name + ".java")
+    fixture = tmp_path / (name.rpartition(".")[2] + ".java")
     fixture.write_text(program, encoding="utf-8")
-    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, "-cp", jar, fixture],
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, "-cp", jar, fixture, *sources],
                    check=True, timeout=30)
     subprocess.run([runtime, "-cp", os.pathsep.join([str(tmp_path), jar]), name],
                    check=True, timeout=15)
@@ -528,6 +528,114 @@ class PartialSession {
     }
 }
 """)
+
+
+def test_completed_tab_keeps_its_history_and_restore_point_if_cookie_flush_fails(tmp_path):
+    """Run the full finish callback, accepted history and checkpoint logic without loading a page."""
+    source = SRC.read_text(encoding="utf-8")
+    finish = source[source.index("public void onPageFinished("):source.index("        });\n        view.setWebChromeClient(")]
+    tabs = source[source.index("private static final class BrowserTab {"):source.rindex("}")]
+    commit = source[source.index("private boolean commitHistoryNavigation("):
+                    source.index("private static BrowserNavigationPolicy.FailureKind webFailureKind")]
+    failure = source[source.index("private void applyNavigationFailure("):source.index("private void actOnNavigationFailure()")]
+    session = source[source.index("private JSONArray storedPages("):source.index("// Activity recreation only.")]
+    history = source[source.index("private void rememberCommittedPage("):source.index("private void addHomeBookmark()")]
+    flushing = area(source, "super.onStop();\n    }", "@Override protected void onSaveInstanceState(")
+    run_json_fixture(tmp_path, "com.asterion.control.PageFinish", """
+package com.asterion.control;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+class PageFinish {
+    static final String START="about:blank",PAGE="https://reader.example.test/chapter",PRIOR="https://reader.example.test/contents";
+    static class android {
+        static class webkit {record WebHistoryItem(String getUrl,String getTitle){}}
+        static class graphics {static class Bitmap {}}
+        static class util {static class Log {static void w(String tag,String message){}}}
+        static class os {static class SystemClock {static long elapsedRealtime(){return 100;}}}
+    }
+    static class WebView {
+        WebView getSettings(){return this;}
+        String getUserAgentString(){return "fixture";}
+        String getUrl(){return PAGE;}
+        String getTitle(){return "Chapter";}
+    }
+    static class CookieManager {
+        static int attempts;
+        static String mode;
+        static CookieManager getInstance(){
+            attempts++;
+            if(mode.equals("provider"))throw new IllegalStateException("Cookie service unavailable");
+            return new CookieManager();
+        }
+        void flush(){if(mode.equals("flush"))throw new IllegalStateException("Cannot flush yet");}
+    }
+    SiteRequest pendingSiteRequest;
+    static class SiteRequest {BrowserTab tab;}
+    void finishSiteRequest(SiteRequest request,boolean allowed){throw new AssertionError();}
+    String currentHistoryUrl(WebView web){return web.getUrl();}
+    android.webkit.WebHistoryItem currentHistoryItem(WebView web){return new android.webkit.WebHistoryItem(web.getUrl(),web.getTitle());}
+    final Map<String,String> prefs=new HashMap<>();
+    final PageFinish browserPrefs=this,protection=this;
+    PageFinish edit(){return this;}
+    PageFinish putString(String k,String v){prefs.put(k,v);return this;}
+    PageFinish putInt(String k,int v){return putString(k,Integer.toString(v));}
+    String getString(String k,String fallback){return prefs.getOrDefault(k,fallback);}
+    void apply(){}
+    List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
+    BrowserTab tab,current;
+    BrowserTab current(){return current;}
+    boolean interruptedRestore;
+    int strip,toolbar,icons;
+    void applyCosmetic(WebView web,String url){}
+    void refreshTabs(){strip++;}
+    void refreshToolbar(){toolbar++;}
+    void rememberBookmarkIcon(BrowserTab ignored){icons++;}
+""" + tabs + commit + failure + session + history + flushing + finish + """
+    void check(String mode,String scenario)throws Exception{
+        CookieManager.mode=mode;CookieManager.attempts=0;
+        boolean hidden=scenario.equals("private"),failed=scenario.equals("failed"),background=scenario.equals("background");
+        tab=new BrowserTab(new WebView(),hidden?"private":null);
+        tabs.add(tab);current=tab;tab.pageUrl=PAGE;tab.completedRestoreUrl=PRIOR;tab.manualCheckpoint=true;
+        if(!scenario.equals("cached"))commitNewBrowserLocation(tab,PAGE);
+        if(failed)tab.failures.response(PAGE,PAGE,"GET",BrowserNavigationPolicy.FailureKind.NETWORK,0,100);
+        if(background){current=new BrowserTab(new WebView(),null);tabs.add(current);}
+        if(scenario.equals("closed"))tabs.clear();
+        onPageFinished(tab.web,scenario.equals("stale")?PRIOR:PAGE);
+        if(tabs.isEmpty()||scenario.equals("stale")){
+            if(!prefs.isEmpty()||CookieManager.attempts!=0||strip!=0||toolbar!=0)throw new AssertionError("retired callback");
+            return;
+        }
+        if(strip!=1||toolbar!=(background?0:failed?2:1)||icons!=(hidden?0:1)||CookieManager.attempts!=(hidden?0:1))
+            throw new AssertionError("unrefreshed tab or wrong cookie scope");
+        JSONArray saved=storedPages("tabs"),visits=storedPages("history");
+        if(hidden){
+            if(saved.length()!=0||visits.length()!=0)throw new AssertionError("private entry retained");
+            return;
+        }
+        if(failed){
+            if(!PRIOR.equals(saved.getString(0))||!tab.manualCheckpoint||visits.length()!=0)
+                throw new AssertionError("failed page overwrote recovery");
+            return;
+        }
+        if(!PAGE.equals(saved.getString(0))||tab.manualCheckpoint||tab.visitPending||visits.length()!=1||
+           !PAGE.equals(visits.getJSONObject(0).getString("url"))||!"Chapter".equals(visits.getJSONObject(0).getString("title")))
+            throw new AssertionError("finish lost the page, title or restore point");
+        String visit=tab.historyVisitKey;
+        onPageFinished(tab.web,PAGE);
+        if(visit==null||!visit.equals(tab.historyVisitKey)||!visits.toString().equals(getString("history","")))
+            throw new AssertionError("new visit for a repeated finish");
+    }
+    public static void main(String[] args)throws Exception{
+        List<String> failures=new ArrayList<>();
+        for(String mode:List.of("normal","provider","flush"))
+            for(String scenario:List.of("active","cached","background","private","failed","closed","stale"))
+                try{new PageFinish().check(mode,scenario);}
+                catch(IllegalStateException|AssertionError problem){failures.add(mode+" "+scenario+": "+problem.getMessage());}
+        if(!failures.isEmpty())throw new AssertionError(failures.toString());
+    }
+}
+""", *(SRC.with_name(name+".java") for name in ("BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy")))
 
 
 def test_browser_shutdown_retires_each_view_even_when_the_provider_stops(tmp_path):

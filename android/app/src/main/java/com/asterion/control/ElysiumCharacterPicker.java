@@ -94,6 +94,11 @@ final class ElysiumCharacterPicker {
         load(source,state.sample(clip,phase));
     }
 
+    void selectKey(ElysiumCharacter.Selected expected,int clip,int key){
+        if(!active||picking||busy()||expected==null||expected!=state.selected()||source==null)return;
+        load(source,state.selectKey(clip,key));
+    }
+
     void clear(){
         retire();
         if(active)changed.run();

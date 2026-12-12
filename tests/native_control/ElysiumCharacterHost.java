@@ -5,7 +5,7 @@ public final class ElysiumCharacterHost {
     private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private static ElysiumCharacter.Frame sample(String revision,int mode,int candidates){
         return new ElysiumCharacter.Frame(revision,"synthetic namespace","identity","surface-"+mode,"Synthetic geometry",
-            mode,candidates,1,1,new int[]{0xfffed023},new double[0],-1,0,-1.);
+            mode,candidates,1,1,new int[]{0xfffed023},new double[0],-1,0,-1.,-1,"");
     }
     private static void expectRejected(Runnable action){
         try{action.run();throw new AssertionError("Invalid request admitted");}
@@ -43,13 +43,20 @@ public final class ElysiumCharacterHost {
         expectRejected(()->owner.switchTo(model,0));
         var interrupted=owner.choose();owner.clear();
         check(!owner.current(interrupted)&&owner.selected()==null,"stop persisted source");
-        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,both,2,2,new int[]{42},new double[0],-1,0,-1.));
-        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,plate,1,1,new int[]{42},new double[0],-1,0,-1.));
-        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,2},-1,0,-1.));
-        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,4,0,9,10},-1,0,-1.));
-        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},2,500,0.75));
-        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},1,500,5.25));
-        var shifted=ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},2,500,5.25);
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,both,2,2,new int[]{42},new double[0],-1,0,-1.,-1,""));
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,plate,1,1,new int[]{42},new double[0],-1,0,-1.,-1,""));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,2,0},-1,0,-1.,-1,""));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,4,0,0,9,10,0},-1,0,-1.,-1,""));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.,0},2,500,0.75,-1,""));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.,0},1,500,5.25,-1,""));
+        var shifted=ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.,0},2,500,5.25,-1,"");
+        double[] clock={0,0.,1.,4};
+        expectRejected(()->ElysiumCharacter.Timeline.read(clock,0,0,1./3.,4,"1/3"));
+        expectRejected(()->ElysiumCharacter.Timeline.read(clock,0,333,1./3.,1,"1/3"));
+        expectRejected(()->ElysiumCharacter.Timeline.read(clock,0,0,1./3.,1,"1/0"));
+        expectRejected(()->ElysiumCharacter.Timeline.read(clock,0,0,0.333,1,"1/3"));
+        var exact=ElysiumCharacter.Timeline.read(clock,0,0,1./3.,1,"1/3");
+        check(exact.nearestPhase()==333&&exact.label().contains("1/3 s"),"exact source label rounded away");
         check(shifted.selected().at(1000)==6.&&shifted.selected().label(500).contains("5.25"),"source time offset lost");
         if(args.length!=0){
             // The test process receives only a signed synthetic K01 file on stdin.
@@ -64,8 +71,15 @@ public final class ElysiumCharacterHost {
             check(posed.timeline().seconds()==1.5,"wrong clock");
             check(!java.util.Arrays.equals(posed.argb(),pixels.argb()),"motion sample returned initial pixels");
             check(owner.accept(phase,posed),"sample not applied");
+            expectRejected(()->owner.selectKey(0,3));
+            var selectedKey=owner.selectKey(0,1);
+            var original=ElysiumCharacter.project(0,selectedKey);
+            check(original.timeline().sourceTime().equals("3/2")&&original.timeline().key()==1,
+                "JNI did not preserve the source rational");
+            check(java.util.Arrays.equals(original.argb(),posed.argb())&&owner.accept(selectedKey,original),
+                "source key diverged from the authored 3/2 s pose");
             var rotated=owner.switchTo(model,1);
-            check(rotated.clip()==0&&rotated.phase()==750,"turn lost authored phase");
+            check(rotated.clip()==0&&rotated.key()==1&&rotated.phase()==0,"turn lost authored key");
             var next=ElysiumCharacter.project(0,rotated);
             check(!java.util.Arrays.equals(next.argb(),posed.argb()),"turn did not project new geometry");
             check(owner.accept(rotated,next),"native turn refused");
@@ -79,7 +93,7 @@ public final class ElysiumCharacterHost {
             check(!image.representation().equals(pixels.representation()),"plate used model ID");
             check(image.revision().equals(next.revision())&&image.identity().equals(next.identity()),"changed identity");
             check(image.form().equals("Signed geometry"),"wrong signed canonical form");
-            System.out.println("K01 JNI model, 3/2 s authored pose, owner turn, canonical plate, pinned identity and exact ARGB PASS");
+            System.out.println("K01 JNI model, selected rational 3/2 s key, owner turn, canonical plate, pinned identity and exact ARGB PASS");
         }
         System.out.println("K01 selection, lifecycle, stale pin and explicit-mode checks PASS");
     }

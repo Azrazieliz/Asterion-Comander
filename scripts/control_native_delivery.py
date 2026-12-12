@@ -34,8 +34,22 @@ def inspect_elf(path,abi,tool):
     machine={"arm64-v8a":"AArch64","x86_64":"Advanced Micro Devices X86-64"}.get(abi)
     if machine is None or not re.search(r"Machine:\s*"+re.escape(machine),header,re.I):raise ValueError("Native ELF ABI mismatch: "+str(path))
     if path.name=="libcontrol_intelligence.so":
-        for symbol in ("Java_com_asterion_control_NativeControlKernel_invoke","ast_abi_version","Java_org_asterion_runtime_NativePackage_open0","Java_org_asterion_runtime_NativePackage_request0","Java_org_asterion_runtime_NativeAcceleration_initialize0"):
-            if not any(symbol in line and " UND " not in line for line in symbols.splitlines()):raise ValueError("Missing actual native runtime export: "+symbol)
+        exported=set()
+        for line in symbols.splitlines():
+            fields=line.split()
+            if (len(fields)>=8 and fields[0].endswith(":") and fields[4] in ("GLOBAL","WEAK")
+                    and fields[5] in ("DEFAULT","PROTECTED") and fields[6]!="UND"):
+                exported.add(fields[7].split("@",1)[0])
+        for symbol in (
+            "Java_com_asterion_control_NativeControlKernel_invoke",
+            "ast_abi_version",
+            "Java_org_asterion_runtime_NativePackage_open0",
+            "Java_org_asterion_runtime_NativePackage_request0",
+            "Java_org_asterion_runtime_NativeAcceleration_initialize0",
+            "Java_com_asterion_control_ElysiumCharacter_renderSelected",
+            "Java_com_asterion_control_ElysiumCharacter_cancel",
+        ):
+            if symbol not in exported:raise ValueError("Missing actual native runtime export: "+symbol)
     for runpath in re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^]]+)\]",dynamic):
         if runpath!="$ORIGIN":raise ValueError("Nonportable native library search path: "+str(path))
     return re.findall(r"\(NEEDED\).*?\[([^]]+)\]",dynamic)

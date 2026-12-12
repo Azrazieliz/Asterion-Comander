@@ -49,13 +49,19 @@ public final class ElysiumCharacterPickerHost {
             new ElysiumCharacterSheetHost(picker).sample(first,750);dispatch(screen);
             check(picker.selected().timeline().seconds()==1.5&&!java.util.Arrays.equals(initial,picker.image().argb),
                 "signed phase not materialized in picker");
+            int[] atPhase=picker.image().argb;
+            new ElysiumCharacterSheetHost(picker).selectKey(picker.selected());dispatch(screen);
+            check(picker.selected().timeline().key()==1&&picker.selected().timeline().sourceTime().equals("3/2")
+                &&java.util.Arrays.equals(atPhase,picker.image().argb),"signed key time or pixels lost in picker");
             picker.display(picker.selected(),ElysiumCharacter.MODEL,1);dispatch(screen);
             check(picker.selected()!=null&&picker.selected().turn()==1,"model turn");
             picker.display(first,ElysiumCharacter.PLATE,0);
-            check(!picker.busy()&&screen.resolver.opens==3,"stale button acted");
-            check(picker.selected().timeline().seconds()==1.5,"turn reset sample");
+            check(!picker.busy()&&screen.resolver.opens==4,"stale button acted");
+            check(picker.selected().timeline().key()==1&&picker.selected().timeline().label().contains("3/2 s"),"turn reset key");
+            new ElysiumCharacterSheetHost(picker).selectKey(picker.selected());dispatch(screen);
+            check(picker.selected().timeline().key()==1,"reopening source keys lost selection");
             new ElysiumCharacterSheetHost(picker).sample(picker.selected(),750);dispatch(screen);
-            check(picker.selected().timeline().seconds()==1.5,"reopened dialog lost its authored phase");
+            check(picker.selected().timeline().seconds()==1.5&&picker.selected().timeline().key()==-1,"switch to phase lost time");
             picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
             check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,"plate pixels lost");
             picker.display(picker.selected(),ElysiumCharacter.MODEL,0);
@@ -72,8 +78,8 @@ public final class ElysiumCharacterPickerHost {
             picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
             check(!notice.get().contains("PRIVATE")&&!notice.get().isEmpty(),"provider exception disclosed");
             check(!picker.busy()&&picker.image()==null,"failed request retained pixels");
-            check(screen.resolver.closed==7,"not all successful opens closed");
-            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, turn, stale callbacks, release, private errors PASS");
+            check(screen.resolver.closed==9,"not all successful opens closed");
+            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, exact key controls, turn, stale callbacks, release, private errors PASS");
         }finally{picker.destroy();}
     }
 }

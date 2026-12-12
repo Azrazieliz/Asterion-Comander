@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 import build_control_native as native
+import control_native_delivery as delivery
 
 
 class FirstBuildStep(Exception):
@@ -15,6 +16,34 @@ class FirstBuildStep(Exception):
 
 
 class NativeBuildHostTest(unittest.TestCase):
+    def test_android_delivery_requires_both_elysium_jni_exports(self):
+        language_runtime = [
+            "Java_com_asterion_control_NativeControlKernel_invoke",
+            "ast_abi_version",
+            "Java_org_asterion_runtime_NativePackage_open0",
+            "Java_org_asterion_runtime_NativePackage_request0",
+            "Java_org_asterion_runtime_NativeAcceleration_initialize0",
+        ]
+        render = "Java_com_asterion_control_ElysiumCharacter_renderSelected"
+        cancel = "Java_com_asterion_control_ElysiumCharacter_cancel"
+        library = pathlib.Path("libcontrol_intelligence.so")
+
+        def verify(rows):
+            names = [
+                f" {i}: 0000000000000100 100 FUNC GLOBAL DEFAULT {section} {name}"
+                for i, (name, section) in enumerate(rows)
+            ]
+            with patch.object(delivery.subprocess, "check_output",
+                              side_effect=["  Machine: AArch64", "", "\n".join(names)]):
+                return delivery.inspect_elf(library, "arm64-v8a", "fixture-readelf")
+
+        previous = [(symbol, 12) for symbol in language_runtime]
+        with self.assertRaisesRegex(ValueError, render):
+            verify(previous + [(cancel, 12)])
+        with self.assertRaisesRegex(ValueError, cancel):
+            verify(previous + [(render, 12), (cancel, "UND")])
+        self.assertEqual(verify(previous + [(render, 12), (cancel, 12)]), [])
+
     def test_windows_uses_installed_ndk_tag_and_preserves_license_gate(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = pathlib.Path(scratch)

@@ -102,6 +102,7 @@ final class ElysiumCharacterSheetHost {
     private final ElysiumCharacterPicker characters;
     private AlertDialog dialog;
     private SeekBar position;
+    private Runnable next,previous;
     ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
     private static class LinearLayout {void addView(Object v,Object... layout){}}
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
@@ -109,17 +110,27 @@ final class ElysiumCharacterSheetHost {
     private LinearLayout form(){return new LinearLayout();}
     private TextView text(String s,int size,int color,boolean bold){return new TextView();}
     private Object lp(int w,int h){return null;}
+    private TextView button(String title,Runnable run){
+        if(title.equals("Next key"))next=run;
+        if(title.equals("Previous key"))previous=run;
+        return new TextView();
+    }
     private static class SeekBar {
         interface OnSeekBarChangeListener{
             void onProgressChanged(SeekBar s,int value,boolean user);
             void onStartTrackingTouch(SeekBar s); void onStopTrackingTouch(SeekBar s);
         }
         final ElysiumCharacterSheetHost host;
-        int progress; String label; OnSeekBarChangeListener change;
+        int progress,max; String label; OnSeekBarChangeListener change;
         SeekBar(ElysiumCharacterSheetHost host){this.host=host;}
-        void setMax(int max){if(max==1000)host.position=this;}
+        void setMax(int max){this.max=max;host.position=this;}
+        int getMax(){return max;}
+        void setKeyProgressIncrement(int step){if(step!=1)throw new AssertionError("not a single-key increment");}
         void setSaveEnabled(boolean enabled){if(enabled)throw new AssertionError();}
-        void setProgress(int n){progress=n;if(change!=null)change.onProgressChanged(this,n,true);}
+        void setProgress(int n){
+            if(n<0||n>max)throw new AssertionError("position out of range");
+            progress=n;if(change!=null)change.onProgressChanged(this,n,true);
+        }
         int getProgress(){return progress;}
         void setContentDescription(String title){label=title;}
         void setOnSeekBarChangeListener(OnSeekBarChangeListener change){this.change=change;}
@@ -138,9 +149,22 @@ final class ElysiumCharacterSheetHost {
         }
     }
     private void track(AlertDialog next){dialog=next;}
+    void selectKey(ElysiumCharacter.Selected expected){
+        chooseCharacterSample(expected,true);
+        if(dialog==null||position==null||position.getMax()!=2||next==null||previous==null
+                ||position.getProgress()!=Math.max(0,expected.timeline().key()))
+            throw new AssertionError("source-key dialog did not open at the current key");
+        previous.run();previous.run();
+        if(position.getProgress()!=0)throw new AssertionError("first key not reachable");
+        next.run();next.run();next.run();
+        if(position.getProgress()!=2)throw new AssertionError("last key not reachable");
+        previous.run();
+        if(!position.label.contains("key 2 of 3")||characters.busy())throw new AssertionError("wrong key or premature open");
+        dialog.positive.onClick(dialog,0);
+    }
     void sample(ElysiumCharacter.Selected expected,int phase){
         chooseCharacterSample(expected);
-        if(dialog==null||position==null||position.getProgress()!=expected.timeline().phase())
+        if(dialog==null||position==null||position.getProgress()!=expected.timeline().nearestPhase())
             throw new AssertionError("motion dialog did not open at the current phase");
         position.setProgress(phase);
         if(!position.label.contains("1.5 s")||characters.busy())throw new AssertionError("phase not labelled or loaded too early");
