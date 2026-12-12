@@ -267,6 +267,43 @@ public final class ElysiumPresenceViewTest {
             &&ElysiumPresenceView.project(state).headline().equals("Work status unavailable"),"unknown is not available");
     }
 
+    private static void parallelSummary()throws Exception{
+        ElysiumPresenceView workspace=new ElysiumPresenceView(new Context(),ElysiumPresenceView.Surface.WORKSPACE);
+        ElysiumPresenceView overlay=new ElysiumPresenceView(new Context());
+        JSONArray tasks=new JSONArray();
+        JSONObject state=new JSONObject().put("tasks",tasks);
+        tasks.put(new JSONObject().put("status","running").put("objective","synthetic private label"));
+        workspace.bindSnapshot(state,false);overlay.bindSnapshot(state,false);
+        String coarse=overlay.getContentDescription().toString();
+        int calls=workspace.invalidations,delayed=workspace.delayed;
+        tasks.put(new JSONObject().put("status","running")).put(new JSONObject().put("status","blocked"))
+            .put(new JSONObject().put("status","paused")).put(new JSONObject().put("status","queued"));
+        workspace.bindSnapshot(state,false);overlay.bindSnapshot(state,false);
+        String mixed=workspace.getContentDescription().toString();
+        check(mixed.contains("2 active lanes, 1 queued, 1 blocked, 1 paused"),"parallel work summary missing counts");
+        check(!mixed.contains("synthetic")&&mixed.contains("open presence controls"),"workspace action or privacy");
+        check(overlay.getContentDescription().toString().equals(coarse),"overlay exposed extra work data");
+        tasks.getJSONObject(2).put("status","unknown");
+        workspace.bindSnapshot(state,false);
+        String changed=workspace.getContentDescription().toString();
+        check(!changed.contains("blocked")&&changed.contains("Other status unknown"),"dominant status hid uncertainty");
+        check(workspace.invalidations==calls&&workspace.delayed==delayed,"status counts restarted motion");
+        workspace.setQuiet(true);
+        check(workspace.getContentDescription().toString().contains("2 active lanes")
+            &&workspace.getContentDescription().toString().contains("quiet"),"quiet masked the actual counts");
+        JSONArray sparse=new JSONArray().put(JSONObject.NULL).put(JSONObject.NULL);
+        state.put("tasks",sparse);
+        workspace.bindSnapshot(state,true);overlay.bindSnapshot(state,true);
+        check(workspace.getContentDescription().toString().contains("work status unknown")
+            &&overlay.getContentDescription().toString().contains("work status unknown")
+            &&ElysiumPresenceView.project(state).headline().equals("Work status unavailable"),"null rows reported available");
+        sparse.put(new JSONObject().put("status","completed"));
+        workspace.bindSnapshot(state,true);
+        check(workspace.getContentDescription().toString().contains("available"),"real sparse rows dropped");
+        state.put("tasks",new JSONArray());workspace.bindSnapshot(state,true);
+        check(workspace.getContentDescription().toString().contains("available"),"legitimate empty workload is unknown");
+    }
+
     private static void quietSwitch(JSONObject affect) throws Exception {
         ElysiumPresenceView view=new ElysiumPresenceView(new Context());
         JSONObject state=new JSONObject().put("affect",affect).put("tasks",new JSONArray()
@@ -361,7 +398,7 @@ public final class ElysiumPresenceViewTest {
         temperament(store,directory,key);
         simultaneousFeedback();
         projection(affect);
-        workStatus();
+        workStatus();parallelSummary();
         quietSwitch(affect);
         context(affect);
         balance(affect);

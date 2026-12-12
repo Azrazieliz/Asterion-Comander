@@ -35,7 +35,7 @@ public final class ElysiumPresenceView extends View {
         WorkStatus(String label){this.label=label;}
     }
     private final Surface surface;
-    private WorkStatus workStatus=WorkStatus.UNKNOWN;
+    private Work workSummary=new Work(0,0,0,0,true);
     private boolean bound,quiet;
     private long lastFrame,settleBy;
     private int frames;
@@ -52,7 +52,10 @@ public final class ElysiumPresenceView extends View {
 
     private void describe(){
         String action=surface==Surface.WORKSPACE?"open presence controls":"open Control";
-        setContentDescription("Elysium, "+(quiet?"quiet, ":"")+workStatus.label+". Tap to "+action+".");
+        // The workspace can describe its visible counts. Keep the system overlay
+        // at its existing coarse status; never put task details into this label.
+        String status=surface==Surface.WORKSPACE?workSummary.accessible():workSummary.status().label;
+        setContentDescription("Elysium, "+(quiet?"quiet, ":"")+status+". Tap to "+action+".");
     }
 
     /** Project on the reader without touching a View. No source, task or
@@ -68,10 +71,11 @@ public final class ElysiumPresenceView extends View {
     record Work(int running,int queued,int blocked,int paused,boolean unknown) {
         static Work read(JSONArray rows,TaskVisitor visitor){
             int running=0,queued=0,blocked=0,paused=0;
-            boolean unknown=rows==null;
+            boolean unknown=rows==null,observed=false;
             for(int i=0;rows!=null&&i<rows.length();i++){
                 JSONObject task=rows.optJSONObject(i);
                 if(task==null&&rows.isNull(i))continue; // Retain support for sparse task arrays.
+                observed=true;
                 String status=task==null?"":task.optString("status");
                 if(task!=null&&visitor!=null)visitor.visit(i,status);
                 switch(status){
@@ -83,6 +87,8 @@ public final class ElysiumPresenceView extends View {
                     default -> unknown=true;
                 }
             }
+            // A nonempty array with no usable rows is not proof of availability.
+            if(rows!=null&&rows.length()!=0&&!observed)unknown=true;
             return new Work(running,queued,blocked,paused,unknown);
         }
         WorkStatus status(){
@@ -91,6 +97,11 @@ public final class ElysiumPresenceView extends View {
             if(blocked>0)return WorkStatus.BLOCKED;
             if(paused>0)return WorkStatus.PAUSED;
             return unknown?WorkStatus.UNKNOWN:WorkStatus.AVAILABLE;
+        }
+        String accessible(){
+            String primary=status().label;
+            if((long)running+queued+blocked+paused+(unknown?1:0)<=1)return primary;
+            return primary+". "+headline().replace(" · ",", ");
         }
         String headline(){
             java.util.StringJoiner summary=new java.util.StringJoiner(" · ");
@@ -127,12 +138,14 @@ public final class ElysiumPresenceView extends View {
     void bindFrame(Frame frame,boolean quiet) {
         ControlAffect.Presence next=frame.target();
         ControlAffect.Motion nextMotion=frame.motion();
-        WorkStatus status=frame.work().status();
+        Work nextWork=frame.work();
         boolean redraw=!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
-            ||(workStatus==WorkStatus.RUNNING)!=(status==WorkStatus.RUNNING);
-        if(!redraw&&workStatus==status)return;
-        bound=true;target=next;motion=nextMotion;workStatus=status;this.quiet=quiet;
-        describe();
+            ||(workSummary.running()>0)!=(nextWork.running()>0);
+        boolean relabel=!bound||this.quiet!=quiet||(surface==Surface.WORKSPACE
+            ?!workSummary.equals(nextWork):workSummary.status()!=nextWork.status());
+        if(!redraw&&!relabel)return;
+        bound=true;target=next;motion=nextMotion;workSummary=nextWork;this.quiet=quiet;
+        if(relabel)describe();
         if(redraw)transition();
     }
 
@@ -183,7 +196,7 @@ public final class ElysiumPresenceView extends View {
         openness=remain*openness+blend*target.openness();
         attention=remain*attention+blend*target.attention();
         // A running task raises the hand; it does not overwrite cognitive attention.
-        boolean active=workStatus==WorkStatus.RUNNING;
+        boolean active=workSummary.running()>0;
         work=remain*work+blend*(active?1:0);
         accent=remain*accent+blend*(active||quiet?0:motion.playfulAccent());
         lean=quiet?0:remain*lean+blend*targetLean;

@@ -74,18 +74,23 @@ final class VoicePackReadiness {
                     .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
                 recognizer.checkRecognitionSupport(request,owner.getMainExecutor(),new RecognitionSupportCallback(){
                     @Override public void onSupportResult(RecognitionSupport support){
-                        if(closed)return;
-                        if(contains(support.getInstalledOnDeviceLanguages(),locale))
-                            recognition="Exact locale reported installed for on-device recognition";
-                        else if(contains(support.getPendingOnDeviceLanguages(),locale))
-                            recognition="Exact locale pack pending; not ready";
-                        else if(contains(support.getSupportedOnDeviceLanguages(),locale))
-                            recognition="Exact locale supported, not reported installed";
-                        else recognition="Exact locale not reported as installed or supported offline";
-                        releaseRecognizer();refresh();
+                        // The dialog can stay open after the query times out or is retired.
+                        if(closed||recognizer==null)return;
+                        try{
+                            if(support==null)recognition="Locale-pack query unavailable; readiness unknown";
+                            else if(contains(support.getInstalledOnDeviceLanguages(),locale))
+                                recognition="Exact locale reported installed for on-device recognition";
+                            else if(contains(support.getPendingOnDeviceLanguages(),locale))
+                                recognition="Exact locale pack pending; not ready";
+                            else if(contains(support.getSupportedOnDeviceLanguages(),locale))
+                                recognition="Exact locale supported, not reported installed";
+                            else recognition="Exact locale not reported as installed or supported offline";
+                        }catch(RuntimeException unavailable){
+                            recognition="Locale-pack query unavailable; readiness unknown";
+                        }finally{releaseRecognizer();refresh();}
                     }
                     @Override public void onError(int code){
-                        if(closed)return;
+                        if(closed||recognizer==null)return;
                         recognition="Locale-pack query unavailable (Android error "+code+"). No readiness assumed.";
                         releaseRecognizer();refresh();
                     }
