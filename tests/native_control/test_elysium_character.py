@@ -82,6 +82,8 @@ public class ParcelFileDescriptor implements AutoCloseable {
     public void close(){after.run();}
 }""",
     "android/os/Process.java": """package android.os; public class Process {public static int myPid(){return 1;} public static int myUid(){return 1;}}""",
+    "android/view/accessibility/AccessibilityNodeInfo.java": """package android.view.accessibility;
+public class AccessibilityNodeInfo {public static final int ACTION_ACCESSIBILITY_FOCUS=64;}""",
     "android/graphics/Bitmap.java": """package android.graphics;
 public class Bitmap {
     public enum Config { ARGB_8888 }
@@ -117,6 +119,7 @@ final class ElysiumCharacterSheetHost {
     private final java.util.Map<String,Runnable> controls=new java.util.HashMap<>();
     private AlertDialog dialog;
     private AlertDialog characterComparison;
+    private TextView keeper;
     private String tab="Presence";
     private static class WorkEvidence {}
     private final java.util.Map<AlertDialog,WorkEvidence> evidenceDialogs=new java.util.LinkedHashMap<>();
@@ -129,14 +132,31 @@ final class ElysiumCharacterSheetHost {
         final java.util.List<Object> children=new java.util.ArrayList<>();
         static class LayoutParams {LayoutParams(int w,int h,float weight){}}
         void addView(Object v,Object... layout){children.add(v);}
-        void removeAllViews(){children.clear();}
+        void removeAllViews(){
+            // Android drops input and accessibility focus from a removed Keep button.
+            for(Object child:children)if(child instanceof View gone){
+                gone.attached=false;gone.key=false;gone.reader=false;
+            }
+            children.clear();
+        }
         void images(java.util.List<ImageView> out){
             for(Object v:children)if(v instanceof LinearLayout child)child.images(out);
                 else if(v instanceof ImageView image)out.add(image);
         }
     }
     private static class View {
+        interface OnClickListener {void onClick(View view);}
         static final int VISIBLE=0,GONE=8;
+        boolean attached=true,key,reader,touch;
+        boolean isShown(){return attached&&visibility==VISIBLE;}
+        boolean hasFocus(){return key;}
+        boolean isInTouchMode(){return touch;}
+        boolean isAccessibilityFocused(){return reader;}
+        boolean requestFocus(){if(!isShown())throw new AssertionError();return key=true;}
+        boolean performAccessibilityAction(int action,Object args){
+            if(!isShown()||action!=64)throw new AssertionError();
+            return reader=true;
+        }
         int visibility;
         void setVisibility(int value){visibility=value;}
         String getContentDescription(){return "Elysium, quiet, working. Tap to open Presence.";}
@@ -154,19 +174,23 @@ final class ElysiumCharacterSheetHost {
     }
     private int dp(int size){return size;}
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
-    private static class TextView {void setText(String title){}}
+    private static class TextView extends View {void setText(String title){}}
     private LinearLayout form(){return new LinearLayout();}
     private TextView text(String s,int size,int color,boolean bold){return new TextView();}
     private Object lp(int w,int h){return null;}
     private void gap(LinearLayout panel,int size){}
-    private TextView button(String title,Runnable run){
+    private TextView button(String title,Runnable run){return actionButton(title,v->run.run());}
+    private TextView actionButton(String title,View.OnClickListener action){
+        TextView target=new TextView();
+        if(title.startsWith("Keep "))keeper=target;
+        Runnable run=()->action.onClick(target);
         controls.put(title,run);
         if(title.equals("Resume model pose"))resume=run;
         if(title.equals("View 3D model"))fresh=run;
         if(title.equals("Next key"))next=run;
         if(title.equals("Reset to 0°"))reset=run;
         if(title.equals("Previous key"))previous=run;
-        return new TextView();
+        return target;
     }
     Runnable action(String title){
         controls.clear();bindCharacterPanel();
@@ -244,6 +268,21 @@ final class ElysiumCharacterSheetHost {
         if(!dialog.isShowing()||characters.busy()||characters.selected()!=original)
             throw new AssertionError("retired comparison displaced the new one or changed current focus");
         return current;
+    }
+    void keep(String side,boolean keyboard,boolean reader,boolean touch){
+        Runnable click=action("Keep "+side+" only");
+        TextView old=keeper;
+        characterHero.key=characterHero.reader=false;
+        old.key=keyboard;old.reader=reader;old.touch=touch;
+        dialog.dismiss();
+        click.run();
+        dialog.deliverDismiss();
+        if(old.isShown()||!evidenceDialogs.isEmpty()||characterComparison!=null
+                ||hero().contains("View ")||characterHero.key!=(keyboard&&!touch)||characterHero.reader!=reader)
+            throw new AssertionError("wrong focus or stale comparison after keeping "+side);
+        characterHero.key=characterHero.reader=false;
+        click.run();
+        if(characterHero.key||characterHero.reader)throw new AssertionError("retired button stole focus");
     }
     private static class SeekBar {
         interface OnSeekBarChangeListener{

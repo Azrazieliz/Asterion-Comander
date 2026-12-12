@@ -157,9 +157,10 @@ public final class ControlCognitionActivity extends Activity {
     private int dp(float value){return DesignSystem.dp(this,value);}
     private LinearLayout.LayoutParams lp(int width,int height){return new LinearLayout.LayoutParams(width<0?width:dp(width),height<0?height:dp(height));}
     private TextView text(String value,int sp,int color,boolean bold){return DesignSystem.text(this,value,sp,color,bold);}
-    private TextView button(String title,Runnable run){
+    private TextView button(String title,Runnable run){return actionButton(title,view->run.run());}
+    private TextView actionButton(String title,View.OnClickListener action){
         TextView v=text(title,14,DesignSystem.PURPLE,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));v.setMinWidth(dp(48));v.setPadding(dp(12),dp(9),dp(12),dp(9));
-        v.setFocusable(true);v.setContentDescription(title);DesignSystem.clickable(v,this,DesignSystem.SURFACE2,0,14);v.setOnClickListener(view->run.run());return v;
+        v.setFocusable(true);v.setContentDescription(title);DesignSystem.clickable(v,this,DesignSystem.SURFACE2,0,14);v.setOnClickListener(action);return v;
     }
     private void gap(LinearLayout target,int height){target.addView(new View(this),lp(1,height));}
     private void card(LinearLayout item){card(body,item);}
@@ -1391,6 +1392,20 @@ public final class ControlCognitionActivity extends Activity {
         String kind="3D model · "+Math.floorMod(view.turn()*15,360)+"°";
         return view.timeline().selected()==null?kind:kind+" · "+view.timeline().label();
     }
+    private void keepCharacterView(View action,ElysiumCharacter.Selected expected){
+        if(!alive||!started||!"Presence".equals(tab)||!action.isShown()||characters.selected()!=expected
+                ||characters.companion()==null||characters.busy())return;
+        // The synchronous panel rebuild removes Keep. Hand off only the focus
+        // that button held to the stable header showing the retained pose.
+        boolean keyboard=action.hasFocus()&&!action.isInTouchMode();
+        boolean reader=action.isAccessibilityFocused();
+        characters.changeFocus(expected,true);
+        if((!keyboard&&!reader)||characterHero==null||!characterHero.isShown()
+                ||characters.companion()!=null||!expected.equals(characters.selected()))return;
+        if(keyboard)characterHero.requestFocus();
+        if(reader)characterHero.performAccessibilityAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null);
+    }
     private void bindCharacterViews(LinearLayout panel,ElysiumCharacter.Selected selected){
         ElysiumCharacter.Selected other=characters.companion();
         boolean pair=other!=null;
@@ -1423,7 +1438,7 @@ public final class ControlCognitionActivity extends Activity {
         if(!characters.busy()){
             if(pair){
                 gap(panel,8);
-                panel.addView(button("Keep "+(characters.editingB()?"B":"A")+" only",()->characters.changeFocus(selected,true)));
+                panel.addView(actionButton("Keep "+(characters.editingB()?"B":"A")+" only",view->keepCharacterView(view,selected)));
             }else if(selected.mode()==ElysiumCharacter.MODEL){
                 gap(panel,8);panel.addView(button("Compare another angle",()->chooseCharacterAngle(selected,true)));
             }

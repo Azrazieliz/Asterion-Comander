@@ -340,6 +340,13 @@ public final class ControlRuntimeIntegrationTest {
         check("cancelled".equals(cancelled.opt("taskState"))&&"cancelled".equals(task(runtime,"wait-cancelled").opt("status")),
             "An accepted owner stop returned a stale dependency state");
     }
+    // The test Handler delivers synchronously. Count actual waits rather than
+    // comparing times under different host workloads or clock resolutions.
+    @SuppressWarnings("deprecation") // Thread.getId is also available on JDK 17.
+    private static long observerWaits(){
+        return java.lang.management.ManagementFactory.getThreadMXBean()
+            .getThreadInfo(Thread.currentThread().getId()).getWaitedCount();
+    }
     private static void stillWaiting(ControlCognitionRuntime runtime,ControlCognitiveTasks queue)throws Exception{
         JSONObject healthy=runtime.snapshot().getJSONObject("health");
         Slices probe=new Slices();NativeControlKernel.reasoning=probe;
@@ -355,8 +362,11 @@ public final class ControlRuntimeIntegrationTest {
             check("device_admission".equals(hot.opt("blockKind"))&&Boolean.TRUE.equals(hot.opt("continuationPending"))
                 &&Boolean.FALSE.equals(hot.opt("objectiveComplete"))&&!hot.has("result"),"No suspended checkpoint");
             java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong waits=new java.util.concurrent.atomic.AtomicLong();
             JSONObject paused=runtime.awaitConversation(id,"wait-scope",()->{
-                try{if(reads.incrementAndGet()==1)runtime.taskAction(id,"pause");}catch(Exception failure){throw new AssertionError(failure);}
+                try{if(reads.incrementAndGet()==1){runtime.taskAction(id,"pause");waits.set(observerWaits());}}
+                catch(Exception failure){throw new AssertionError(failure);}
+                if(reads.get()==2)check(waits.get()==observerWaits(),"Lost an owner pause notification between snapshot and wait");
                 if(reads.get()>2)throw new AssertionError("Owner pause did not release the observer");
                 return false;
             });
@@ -375,9 +385,12 @@ public final class ControlRuntimeIntegrationTest {
         queue.setReceiptVerifier((r,x)->"checked".equals(x.opt("synthetic")));
         try{
             java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong waits=new java.util.concurrent.atomic.AtomicLong();
             JSONObject settled=runtime.awaitConversation(review,"wait-scope",()->{
-                try{if(reads.incrementAndGet()==1)queue.reconcile(review,new JSONObject().put("completed",true)
-                    .put("objectiveComplete",false).put("synthetic","checked"),false);}catch(Exception failure){throw new AssertionError(failure);}
+                try{if(reads.incrementAndGet()==1){queue.reconcile(review,new JSONObject().put("completed",true)
+                    .put("objectiveComplete",false).put("synthetic","checked"),false);waits.set(observerWaits());}}
+                catch(Exception failure){throw new AssertionError(failure);}
+                if(reads.get()==2)check(waits.get()==observerWaits(),"Lost an independently settled receipt before waiting");
                 if(reads.get()>2)throw new AssertionError("Independent receipt was not observed");
                 return false;
             });

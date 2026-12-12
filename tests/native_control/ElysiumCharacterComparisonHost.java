@@ -49,7 +49,7 @@ public final class ElysiumCharacterComparisonHost {
         check(notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
             "same angle created stale workspace feedback, a duplicate view or provider read");
         var oldDialog=panel().angle(first,5);
-        var add=panel().compareAfterNavigation(3);
+        var add=header.compareAfterNavigation(3);
         add.run();add.run();
         check(picker.busy(),"second view did not start or superseded the first");
         check(header.hero().equals(single),"announced unverified second view");
@@ -110,7 +110,7 @@ public final class ElysiumCharacterComparisonHost {
         check(resumed!=a&&Arrays.equals(resumed.argb,a.argb)&&picker.selected().timeline().sourceTime().equals("3/2"),
             "lost A's original pose after independent work on B");
         panel().views(resumed,recoveredB,"A");
-        panel().action("Keep A only").run();
+        header.keep("A",true,false,false);
         panel().views(resumed,null,"A");
         check(header.hero().equals(single)&&!single.contains("View A")&&single.contains("3/2 s"),
             "single view retained a comparison label or lost its source key");
@@ -120,12 +120,13 @@ public final class ElysiumCharacterComparisonHost {
         check(!notice.get().isEmpty()&&picker.image()!=resumed&&Arrays.equals(resumed.argb,picker.image().argb),
             "missing second angle was silently substituted");
         panel().views(picker.image(),null,"A");
-        panel().compare(2).run();finish();
-        var keep=panel().action("Keep B only");
+        header.compare(2).run();finish();
         var last=picker.image();
-        keep.run();
+        header.keep("B",false,true,true);
         check(picker.image()==last&&picker.selected().turn()==2,"could not retain B alone");
         panel().views(last,null,"A");
+        header.compare(3).run();finish();
+        header.keep("B",true,false,true);
 
         // The source is shared: a single failed grant retires both views.
         panel().compare(1).run();finish();

@@ -473,7 +473,14 @@ public final class ControlCognitionRuntime {
         return false;
     }
     public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
-        final Object wake=new Object();Runnable changed=()->{synchronized(wake){wake.notifyAll();}};
+        // A state change can arrive after the snapshot but before we park.
+        // Keep one signal until consumed; the timeout still checks cancellation.
+        class Change implements Runnable{
+            private boolean pending;
+            @Override public synchronized void run(){pending=true;notifyAll();}
+            synchronized void await()throws InterruptedException{if(!pending)wait(500);pending=false;}
+        }
+        Change changed=new Change();
         addObserver(changed);
         try{
             boolean stopSent=false;
@@ -490,7 +497,7 @@ public final class ControlCognitionRuntime {
                     return result.put("taskId",id).put("taskState",state);
                 }
                 if("failed".equals(state))throw new IllegalStateException("native_cognitive_task_failed:"+task.optString("error"));
-                synchronized(wake){wake.wait(500);}
+                changed.await();
             }
         }finally{removeObserver(changed);}
     }
