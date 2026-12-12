@@ -19,6 +19,8 @@ final class AssistantSession {
     AssistantConversation conversation=new AssistantConversation();
     String status="",persistenceIssue="";
     private InferenceGate.Request activeRequest;
+    private final InferenceGate nativeRequests=new InferenceGate(()->{},()->{});
+    private volatile String activeNativeInvocation="";
     private boolean actionBusy;
     private InferenceGate.Request modelImportRequest;
     final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
@@ -56,7 +58,7 @@ final class AssistantSession {
             try{
                 // false means the transaction found no saved row, e.g. history off.
                 // Absence is success; SQL/storage exceptions are not.
-                ControlAssistantMemory.deleteConversation(app,owner.id);
+                ControlCognitionRuntime.deleteConversation(app,owner.id);
                 main.post(()->completeConversationDeletion(app,owner,true));
             }catch(Exception failure){main.post(()->completeConversationDeletion(app,owner,false));}
         });
@@ -114,60 +116,43 @@ final class AssistantSession {
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
         String project=target.project;
-        AssistantResearchSelection research=target.researchSelection;
-        java.util.List<AssistantConversation.Message> messages=target.modelMessages();
-        status=image==null?"Preparing local model":"Preparing local visual model";save(app);changed();
+        String invocation="chat:"+UUID.randomUUID();activeNativeInvocation=invocation;
+        status="Running native computation";save(app);changed();
         work.execute(()->{
-            String[] finalText={""};
             try{
-                OnDeviceLlm.Stream listener=new OnDeviceLlm.Stream(){
-                    public void context(int tokens,int omitted,int dropped){main.post(()->{
-                        if(activeRequest!=request || !target.running() || target.revision!=generation)return;
-                        target.messages.get(target.messages.size()-1).omittedContextMessages=omitted;
-                        target.messages.get(target.messages.size()-1).omittedReferenceBlocks=dropped;
-                        status="Generating on this phone"+(omitted==0?"":" · "+omitted+" earlier messages outside active context")+(dropped==0?"":" · "+dropped+" reference blocks omitted");changed();});}
-                    public void tool(String name){main.post(()->{
-                        if(activeRequest==request&&target.running()){status=name;changed();}
-                    });}
-                    public void text(String text){
-                        finalText[0]=text;
-                        long now=android.os.SystemClock.elapsedRealtime();
-                        if(now-lastNotification<70)return;lastNotification=now;
-                        main.post(()->{if(target.update(generation,text,"running"))changed();});
-                    }
-                };
-                OnDeviceLlm.VisualAnswer visual=image==null?null:OnDeviceLlm.generateImage(app,image,admittedPrompt,listener,request);
-                String answer=image==null?OnDeviceLlm.generate(app,project,messages,listener,request,research,responseLocale):visual.text;
+                nativeRequests.begin(request);
+                if(image!=null)throw new IllegalStateException("native_visual_understanding_not_acquired");
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
+                String exact=admittedPrompt.strip();
+                JSONObject computation=exact.startsWith("{")?new JSONObject(exact):new JSONObject()
+                    .put("operation","foundation.evaluate").put("source",exact).put("inputs",new JSONObject());
+                computation.put("project",project).put("conversation_id",target.id).put("requestId",invocation);
+                String operation=computation.optString("operation",computation.optString("op",""));
+                if(!(operation.startsWith("reasoning.")||operation.equals("foundation.evaluate")||operation.equals("foundation.inspect")||
+                     operation.equals("foundation.program.execute")||operation.equals("memory.recall")))
+                    throw new SecurityException("Use the native workspace to review this operation");
+                if(!target.pendingSourceId.isEmpty()||target.researchSelection!=null)
+                    throw new IllegalStateException("Native source binding requires an explicit acquired source operation");
+                JSONObject result=runtime.executeCancellable(computation,request::isCancelled);
+                String answer=ControlCognitiveResult.render(operation,result);request.recordFinishReason("end_of_generation");
                 main.post(()->{
-                    if(activeRequest!=request)return;
-                    activeRequest=null;
-                    String reason=request.finishReason();
-                    String terminal=request.isCancelled()?"cancelled":
-                        "end_of_generation".equals(reason)?"completed":"truncated";
-                    if(visual!=null)response.visualEvidence=visual.evidence;
-                    target.update(generation,answer,terminal);
-                    status=request.isCancelled()?"Stopped":image!=null&&!"completed".equals(terminal)?
-                        "Visual answer incomplete. Reattach the image to analyze it again.":"length_limit".equals(reason)?
-                        "Output limit reached. Continue to extend the retained answer.":
-                        "unknown".equals(reason)?"Answer end was not confirmed. Continue or retry.":"";
+                    if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                    target.update(generation,answer,request.isCancelled()?"cancelled":"completed");
+                    status=request.isCancelled()?"Stopped":"Native computation completed; competence qualification is separate";
                     save(app);changed();
                 });
             }catch(Exception|LinkageError failure){
                 main.post(()->{
-                    if(activeRequest!=request)return;
-                    activeRequest=null;
-                    target.update(generation,finalText[0],request.isCancelled()?"cancelled":"failed");
+                    if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                    target.update(generation,"",request.isCancelled()?"cancelled":"failed");
                     String reason=failure.getMessage();
-                    status=request.isCancelled()?"Stopped":
-                        "android_memory_pressure".equals(reason)?"Stopped because Android reported memory pressure. Partial response retained.":
-                        "android_thermal_pressure".equals(reason)?"Stopped because Android reported severe thermal pressure. Partial response retained.":
-                        image!=null?"Image analysis did not complete. Check signed visual files, image size and available memory; reattach the image to retry.":
-                        reason!=null&&reason.startsWith("selected_document")?"The selected passages could not be used. Reopen Project sources to check the file or select a smaller page range.":
-                        reason!=null&&reason.startsWith("selected_research_source")?"A selected research capture is missing or changed. Reopen the research board to review the selection.":
-                        "The local model could not finish. Your message is retained; you can retry.";
+                    status=request.isCancelled()?"Stopped":"native_runtime_unavailable".equals(reason)?
+                        "The native runtime is not packaged in this build. Your message is retained.":image!=null?
+                        "Native visual understanding has not been acquired. Your message is retained.":
+                        "This input could not be executed by the current native competencies. Open Native work for supported problem forms and exact evidence.";
                     save(app);changed();
                 });
-            }
+            }finally{nativeRequests.end(request);}
         });
         return true;
     }
@@ -329,8 +314,10 @@ final class AssistantSession {
             OnDeviceLlm.cancel(modelImportRequest);status="Cancelling model import";changed();return;
         }
         if(activeRequest!=null&&conversation.running()){
-            OnDeviceLlm.cancel(activeRequest);
-            status="Stopping";changed();
+            nativeRequests.cancel(activeRequest);
+            ControlCognitionRuntime runtime=ControlCognitionRuntime.existing();
+            if(runtime!=null&&!activeNativeInvocation.isEmpty())runtime.cancelInvocation(activeNativeInvocation);
+            status="Stop requested; waiting for native acknowledgement";changed();
         }
     }
 }

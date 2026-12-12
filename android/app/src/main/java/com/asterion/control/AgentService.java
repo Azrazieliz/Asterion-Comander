@@ -88,6 +88,8 @@ public final class AgentService extends Service {
   private void initializeAuthorizedService(){
     ControlEventJournal.write(this,"service_started","lifecycle","running","user_enabled",0);
     transfers=new TransferStore(this);
+    try{ControlCognitionRuntime.serviceAvailability(this,true);}
+    catch(RuntimeException failure){android.util.Log.w("AsterionCognition","Private native work remains unavailable");}
     continuation=ContinuationLedger.get(this);
     try{continuation.recover();}catch(Exception ignored){}
     cycles=ContinuationCycle.get(this);
@@ -102,6 +104,7 @@ public final class AgentService extends Service {
     observer.scheduleWithFixedDelay(()->{
       try{if(displayRelay!=null)displayRelay.watchdog();}catch(Exception ignored){}
       try{PerformanceManager.tick(this);AppObservation.sample(this);}catch(Exception ignored){}
+      ControlCognitionRuntime cognitive=ControlCognitionRuntime.existing();if(cognitive!=null)cognitive.updateDeviceHealth();
     },3,3,java.util.concurrent.TimeUnit.SECONDS);
     // Optional direct phone-to-GitHub transport. No Windows worker, MCP or
     // tunnel required. All commands run inside AndroidMcp with local consent.
@@ -770,6 +773,7 @@ public final class AgentService extends Service {
       .put("remote_transport",TransportConnectivity.report(this));
   }
   @Override public void onDestroy(){
+    ControlCognitionRuntime.serviceAvailability(this,false);
     if(getSharedPreferences("agent",MODE_PRIVATE).getBoolean(PREF_REMOTE_ENABLED,false))
       ConnectionDiagnostics.failure(this,"agent_stopped","Android stopped the phone control service");
     closeRemoteSockets();

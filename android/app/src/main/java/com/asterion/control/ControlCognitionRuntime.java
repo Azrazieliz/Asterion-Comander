@@ -34,6 +34,7 @@ public final class ControlCognitionRuntime {
     private final AtomicInteger visibleOwners=new AtomicInteger();
     private final java.util.concurrent.ConcurrentHashMap<String,String> nativeCalls=new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<ControlCognitiveTasks.Execution> currentExecution=new ThreadLocal<>();
+    private final ThreadLocal<java.util.function.BooleanSupplier> conversationalCancellation=new ThreadLocal<>();
     private final java.util.concurrent.ExecutorService maintenance=java.util.concurrent.Executors.newSingleThreadExecutor(work->{
         Thread thread=new Thread(work,"control-cognition-recovery");thread.setDaemon(true);return thread;
     });
@@ -234,10 +235,16 @@ public final class ControlCognitionRuntime {
         if(!operation.startsWith("foundation.")&&!operation.startsWith("reasoning.")&&!operation.startsWith("evolution."))throw new IllegalArgumentException("No acquired native executor for this operation");
         return nativeCall(request.put("operation",operation));
     }
+    public JSONObject executeCancellable(JSONObject request,java.util.function.BooleanSupplier cancelled)throws Exception{
+        conversationalCancellation.set(cancelled);try{return execute(request);}finally{conversationalCancellation.remove();}
+    }
+    void cancelInvocation(String id){signalNative(id);}
     private JSONObject nativeCall(JSONObject request)throws Exception{
         String id=request.optString("requestId","");if(id.isEmpty())return NativeControlKernel.call(request);
         NativeControlKernel.call(new JSONObject().put("operation","foundation.prepare").put("requestId",id));
-        try{ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();return NativeControlKernel.call(request);}
+        try{ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
+            java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
+            return NativeControlKernel.call(request);}
         finally{try{NativeControlKernel.call(new JSONObject().put("operation","foundation.release").put("requestId",id));}catch(Exception activeOwnsItsSignal){}}
     }
     private JSONObject executePartnerTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{

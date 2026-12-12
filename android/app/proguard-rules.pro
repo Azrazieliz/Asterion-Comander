@@ -8,6 +8,7 @@
 # JNI symbol names are bound to this exact class and native method names.
 # R8 must not rename these entry points in owner-signed release APKs.
 -keep class com.asterion.control.OnDeviceLlm { *; }
+-keep class com.asterion.control.NativeControlKernel { *; }
 
 # JNI invokes these callbacks by exact name; preserve them in owner release.
 -keep class com.asterion.control.OnDeviceLlm$NativeStream { public void onStart(boolean,int,int,int); public void onToken(byte[]); public void onFinish(boolean,int); public void onPrefill(long); }

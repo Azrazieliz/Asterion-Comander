@@ -1447,7 +1447,8 @@ impl NativeSession{
     }
 
     fn advance_corpus(&mut self,work:&Work,configuration:&Value,state:&mut Value,b:&mut Budget<'_>,cancel:Arc<AtomicBool>)->Result<()>{
-        let profile=self.corpus_profile(b)?;let request=&state["request"];let derivative=operative::field(request,"derivative")?;
+        let profile=self.corpus_profile(b)?;let request=&state["request"];
+        let derivative_owned=operative::field(request,"derivative")?.to_owned();let derivative=derivative_owned.as_str();
         let mut nexus_index=nexus::IndexRead::default();
         match operative::field(state,"phase")?{
             "proposal"=>{

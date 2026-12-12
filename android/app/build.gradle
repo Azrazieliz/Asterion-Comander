@@ -4,10 +4,19 @@ plugins { id 'com.android.application' }
 // Debug/source-only CI retains its existing test fixture assets.
 def aiDeliveryPath = System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')
 def aiDelivery = aiDeliveryPath ? file(aiDeliveryPath) : null
+// Native candidates embed WP09 and Control once, without a model fallback.
+def nativeDeliveryPath = System.getenv('ASTERION_CONTROL_NATIVE_DELIVERY_ROOT')
+def nativeDelivery = nativeDeliveryPath ? file(nativeDeliveryPath) : null
 def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
 def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
 def ownerAapt = System.getenv('ASTERION_CONTROL_AAPT')
 def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
+def nativePackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_native_delivery.py')
+def controlSelfSourceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_self_source.py')
+def controlSelfSourceAssets = layout.buildDirectory.dir('generated/controlSelfSource/assets')
+if (aiDelivery != null && nativeDelivery != null) {
+  throw new GradleException('Legacy AI and native reconstruction deliveries are mutually exclusive')
+}
 // Deliberately separate private owner-only maintenance artifact. Production
 // still requires its production delivery and independent qualification.
 def maintenancePath = System.getenv('ASTERION_CONTROL_MAINTENANCE_ROOT')
@@ -16,7 +25,7 @@ def maintenanceDonor = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR')
 def maintenanceReceipt = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR_RECEIPT')
 def maintenanceRevision = System.getenv('ASTERION_CONTROL_MAINTENANCE_REVISION')
 def maintenanceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_maintenance.py')
-if (maintenance != null && aiDelivery != null) {
+if (maintenance != null && (aiDelivery != null || nativeDelivery != null)) {
   throw new GradleException('Private maintenance and production stage must be built separately')
 }
 def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
@@ -54,15 +63,19 @@ android {
     main {
       // Owner staging replaces the ordinary asset tree; it never overlays
       // donor weights. Reviewed browser data is independent of that delivery.
-      assets.setSrcDirs([aiDelivery != null ? new File(aiDelivery, 'assets') : file('src/main/assets'),
-                        file('src/browserData/assets')])
-      if (aiDelivery != null) {
+      assets.setSrcDirs([nativeDelivery != null ? new File(nativeDelivery, 'assets') :
+                        aiDelivery != null ? new File(aiDelivery, 'assets') : file('src/main/assets'),
+                        file('src/browserData/assets'), controlSelfSourceAssets])
+      if (nativeDelivery != null) {
+        jniLibs.setSrcDirs([new File(nativeDelivery, 'jniLibs')])
+        java.srcDir(new File(nativeDelivery, 'java'))
+      } else if (aiDelivery != null) {
         jniLibs.setSrcDirs([new File(aiDelivery, 'jniLibs')])
       }
     }
   }
   androidResources { noCompress += ['gguf'] }
-  packaging { jniLibs { keepDebugSymbols += ['**/libasterion_llm.so'] } }
+  packaging { jniLibs { keepDebugSymbols += ['**/libasterion_llm.so', '**/libcontrol_intelligence.so', '**/libasterion_accel.so', '**/libQnn*.so'] } }
   // CI must explicitly use the original installed application's signing key.
   // Never silently substitute a runner-generated debug identity.
   signingConfigs {
@@ -106,14 +119,33 @@ android {
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17; coreLibraryDesugaringEnabled true }
 }
 
+def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec) {
+  def repo = rootProject.projectDir.parentFile
+  inputs.files(fileTree(new File(repo, 'native/control-intelligence/src')) { include '**/*.rs' },
+    fileTree(new File(repo, 'shared/asterion-files/native/src')) { include '**/*.rs' },
+    fileTree(file('src/main/java')) { include '**/*.java' }, controlSelfSourceTool,
+    new File(repo, 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md'),
+    new File(repo, 'docs/control-native-intelligence/REQUIREMENTS.json'),
+    new File(repo, 'native/control-intelligence/wp09-integration.json'))
+  outputs.dir(controlSelfSourceAssets)
+  commandLine aiPackPython, controlSelfSourceTool.absolutePath, controlSelfSourceAssets.get().asFile.absolutePath
+}
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
+  dependsOn generateControlSelfSource
+}
+
 // Owner release packaging must never silently select the legacy baseline.
 def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
-  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
-    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'
+  if (nativeDelivery != null) {
+    commandLine aiPackPython, nativePackTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath
+  } else {
+    commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
+      aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'
+  }
   doFirst {
-    if (aiDelivery == null || ownerVersionCode == null || !ownerApkSigner || !ownerAapt ||
+    if ((aiDelivery == null && nativeDelivery == null) || ownerVersionCode == null || !ownerApkSigner || !ownerAapt ||
         !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
-      throw new GradleException('Owner packaging requires verified AI delivery, original signer, apksigner and explicit upgrade version')
+      throw new GradleException('Owner packaging requires verified native or legacy delivery, original signer, apksigner and explicit upgrade version')
     }
   }
 }
@@ -125,15 +157,29 @@ tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'packageRelease' 
 }
 def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
   dependsOn 'packageRelease'
-  commandLine aiPackPython, aiPackTool.absolutePath, 'verify-apk',
-    layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath,
-    aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath,
-    '--purpose', 'production', '--apksigner', ownerApkSigner ?: 'missing-apksigner',
+  def apkPath = layout.buildDirectory.file('outputs/apk/release/app-release.apk').get().asFile.absolutePath
+  def common = ['--apksigner', ownerApkSigner ?: 'missing-apksigner',
     '--aapt', ownerAapt ?: 'missing-aapt', '--version-code', ownerVersionCode ?: '0',
-    '--version-name', ownerVersionName ?: 'missing-version'
+    '--version-name', ownerVersionName ?: 'missing-version']
+  if (nativeDelivery != null) {
+    commandLine([aiPackPython, nativePackTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common)
+  } else {
+    commandLine([aiPackPython, aiPackTool.absolutePath, 'verify-apk', apkPath,
+      aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'] + common)
+  }
 }
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
   dependsOn verifyOwnerApk
+}
+
+if (nativeDelivery != null) {
+  def verifyNativeSourceDelivery = tasks.register('verifyNativeSourceDelivery', Exec) {
+    commandLine aiPackPython, nativePackTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath
+  }
+  tasks.matching { it.name.startsWith('merge') && (it.name.endsWith('Assets') ||
+    it.name.endsWith('JniLibFolders')) || it.name == 'compileDebugJavaWithJavac' }.configureEach {
+    dependsOn verifyNativeSourceDelivery
+  }
 }
 
 if (maintenance != null) {

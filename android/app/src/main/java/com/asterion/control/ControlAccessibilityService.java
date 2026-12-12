@@ -812,8 +812,8 @@ public final class ControlAccessibilityService extends AccessibilityService {
   }
   private JSONObject node(AccessibilityNodeInfo n,int depth,int[] count) throws Exception {
     JSONObject o=new JSONObject(); count[0]++;
-    o.put("class",String.valueOf(n.getClassName()));o.put("text",String.valueOf(n.getText()==null?"":n.getText()));
-    o.put("description",String.valueOf(n.getContentDescription()==null?"":n.getContentDescription()));
+    o.put("class",String.valueOf(n.getClassName()));o.put("password",n.isPassword());o.put("text",n.isPassword()?"":String.valueOf(n.getText()==null?"":n.getText()));
+    o.put("description",n.isPassword()?"":String.valueOf(n.getContentDescription()==null?"":n.getContentDescription()));
     o.put("id",n.getViewIdResourceName());o.put("clickable",n.isClickable());
     Rect b=new Rect();n.getBoundsInScreen(b);o.put("bounds",new JSONArray().put(b.left).put(b.top).put(b.right).put(b.bottom));
     if(depth<12&&count[0]<250){JSONArray children=new JSONArray();for(int i=0;i<n.getChildCount()&&count[0]<250;i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)children.put(node(child,depth+1,count));}o.put("children",children);}

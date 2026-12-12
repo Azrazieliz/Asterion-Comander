@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Package exact locally built Control sources for native self-observation, without device data."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def build(output: Path):
+    files = sorted(set(list((ROOT / 'native/control-intelligence/src').rglob('*.rs')) +
+                       list((ROOT / 'android/app/src/main/java').rglob('*.java')) +
+                       list((ROOT / 'shared/asterion-files/native/src').rglob('*.rs')) +
+                       [ROOT / 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md',
+                        ROOT / 'docs/control-native-intelligence/REQUIREMENTS.json',
+                        ROOT / 'native/control-intelligence/wp09-integration.json']))
+    destination = output.resolve() / 'control'
+    destination.mkdir(parents=True, exist_ok=True)
+    records = []
+    with zipfile.ZipFile(destination / 'self-source.zip', 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in files:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f'Exact source is unavailable: {path}')
+            relative = path.relative_to(ROOT).as_posix()
+            content = path.read_bytes()
+            info = zipfile.ZipInfo(relative, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, content)
+            records.append({'path': relative, 'sha256': hashlib.sha256(content).hexdigest(),
+                            'bytes': len(content), 'language': {'.java': 'java', '.rs': 'rust', '.json': 'json'}.get(path.suffix, 'text')})
+    identity = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    manifest = {'schema': 'asterion.control.self-source/1', 'identity': identity, 'sources': records,
+                'sourceAuthority': 'Exact sources selected by the local build; inspection does not establish comprehension or competence.',
+                'upstreamReference': '0fdb60ae13975f1c1f4b2d9d5e711a82123082fe'}
+    (destination / 'self-source-index.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    return {'identity': identity, 'files': len(records), 'sourceBytes': sum(row['bytes'] for row in records)}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    print(json.dumps(build(parser.parse_args().output), sort_keys=True))

@@ -313,7 +313,11 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
                 reports.push(report);
             }
             Err(error) => {
-                if cancel.load(Ordering::Acquire) { return Err(error); }
+                // Resource interruption is a resumable execution state, not
+                // negative evidence about a source candidate. Do not mark the
+                // unfinished candidate complete or retire it from the search.
+                if cancel.load(Ordering::Acquire) || error.starts_with("E_RESOURCE:") || error.contains("E_CANCELLED")
+                    || error.contains("E_RESOURCE_EXHAUSTED") || error.contains("E_LIMIT: execution budget") { return Err(error); }
                 reports.push(json!({"hypothesis":hypothesis,"expression":candidate,
                     "source":source(&candidate,&domain),"rejected":true,"error":error}));
             }

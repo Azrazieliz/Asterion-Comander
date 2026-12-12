@@ -1,0 +1,215 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Executes actual encryption, evidence transitions and restart/concurrency. */
+public final class ControlCognitiveStoreTest {
+    private static int assertions;
+    private static void check(boolean value,String why){assertions++;if(!value)throw new AssertionError(why);}
+    private interface Checked {void run() throws Exception;}
+    private static void rejects(Checked operation,String why) throws Exception {
+        assertions++;try{operation.run();}catch(Exception expected){return;}throw new AssertionError(why);
+    }
+    private static JSONObject obj(String json) throws Exception{return new JSONObject(json);}
+    private static JSONObject source(String id,String text) throws Exception {
+        return new JSONObject().put("id",id).put("kind","project").put("project","Engineering").put("text",text).put("revision","source-r1");
+    }
+    private static JSONObject row(String id,String subject,String predicate,Object value,String source) throws Exception {
+        return new JSONObject().put("id",id).put("project","Engineering").put("subject",subject)
+            .put("predicate",predicate).put("value",value).put("epistemic","observation")
+            .put("source_ids",new JSONArray().put(source));
+    }
+    public static void main(String[] args) throws Exception {
+        KeyGenerator generator=KeyGenerator.getInstance("AES");generator.init(256);SecretKey key=generator.generateKey();
+        Path directory=Files.createTempDirectory("control-cognition-test-");
+        ControlCognitiveStore store=new ControlCognitiveStore(directory.toFile(),key);
+        check(store.snapshot().getLong("revision")==0,"empty revision");
+        check(store.snapshot().getJSONObject("affect").getInt("evidence_count")==0,"no invented experience");
+        store.apply("source.put",source("spec-r1","Exact original numerical and architectural requirements"),"project:Engineering");
+        store.apply("world.observe",row("cpu","phone","cpu","ARM64","spec-r1"),"project:Engineering");
+        JSONObject detached=store.snapshot();detached.getJSONObject("records").getJSONObject("cpu").put("value","invented");
+        check("ARM64".equals(store.snapshot().getJSONObject("records").getJSONObject("cpu").getString("value")),"snapshot copy");
+        check(store.recall("ARM64","Engineering",5).length()==1,"exact retrieval");
+        check(store.recall("ARM64","Other",5).length()==0,"project separation");
+        store.apply("source.put",source("control-source","Control-specific native architecture evidence").put("project","Control"),"project:Control");
+        store.apply("memory.put",row("control-architecture","Control","architecture","native architecture","control-source").put("project","Control"),"project:Control");
+        store.apply("memory.put",row("engineering-architecture","Engineering","architecture","native architecture","spec-r1"),"project:Engineering");
+        store.apply("source.put",source("general-source","General cross-project architectural principle").put("project","General"),"project:General");
+        store.apply("memory.put",row("general-architecture","General","architecture","native architecture","general-source").put("project","General"),"project:General");
+        JSONArray across=store.recall("native architecture","*",10);
+        check(across.length()==3,"explicit all-project search spans independent owner projects and General");
+        check(store.recall("native architecture","Engineering",10).length()==2,"named project remains isolated and includes General after all-project search");
+        check(store.recall("native architecture","General",10).length()==1,"General scope never implicitly searches all projects");
+        check(store.recall("native architecture","Control",10).getJSONObject(0).getString("id").equals("control-architecture"),"Control project scope explicit");
+        check(store.recall("native architecture","*",10).toString().equals(across.toString()),"all-project ordering deterministic");
+        check(store.recall("ARM64","Engineering",5).getJSONObject(0).getJSONObject("evidence").getJSONObject("spec-r1").getString("text").contains("Exact original"),"original evidence recovered");
+        long revision=store.snapshot().getLong("revision");
+        rejects(()->store.apply("source.put",source("spec-r1","changed original"),"project:Engineering"),"immutable sources");
+        check(store.snapshot().getLong("revision")==revision,"rejection atomic");
+        rejects(()->store.apply("source.put",source("wrong-sha","actual text").put("sha256","00"),"project:Engineering"),"digest checked");
+        check(!store.snapshot().getJSONObject("sources").has("wrong-sha"),"no rejected source");
+        rejects(()->store.apply("memory.put",obj("{\"text\":\"ungrounded\"}"),"project:Engineering"),"provenance required");
+        rejects(()->store.apply("memory.put",row("bad-kind","x","y","z","spec-r1").put("epistemic","certain"),"project:Engineering"),"epistemic status checked");
+        rejects(()->store.apply("source.put",source("fake-independent","erased material").put("independently_retained",true).put("retention_authority","self"),"project:Engineering"),"no silent retention bypass");
+        store.apply("memory.put",obj("{\"id\":\"conversation-note\",\"project\":\"Engineering\",\"text\":\"Unique private conversation secret zeta319\"}"),"conversation:chat-one");
+        store.apply("memory.put",obj("{\"id\":\"derived-note\",\"project\":\"Engineering\",\"text\":\"Dependent conclusion zeta319\",\"record_ids\":[\"conversation-note\"]}"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"joint-note\",\"project\":\"Engineering\",\"text\":\"Conjunction requires both sources\",\"source_ids\":[\"conversation:chat-one\",\"spec-r1\"]}"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"independent-note\",\"project\":\"Engineering\",\"text\":\"Independently supported value\",\"supports\":[{\"source_ids\":[\"conversation:chat-one\"]},{\"source_ids\":[\"spec-r1\"]}]}"),"conversation:chat-one");
+        JSONObject experience=obj("{\"id\":\"experience-one\",\"project\":\"Engineering\",\"topic\":\"native mathematics\",\"appraisal\":{\"progress\":0.9,\"novelty\":0.8,\"uncertainty\":0.4,\"effort\":0.7,\"feedback\":0.6,\"agency\":0.8,\"dimensions\":{\"discovery\":0.7}}}");
+        store.apply("experience",experience,"conversation:chat-one");
+        JSONObject affect=store.snapshot().getJSONObject("affect");
+        check(affect.getInt("evidence_count")==1,"experience appraised");
+        check(affect.getJSONObject("dimensions").getDouble("valence")>0,"progress connected to affect");
+        check(affect.getJSONObject("dimensions").has("extension.discovery"),"extensible dimensions");
+        check(affect.getJSONObject("personality").getDouble("curiosity")>0.5,"experience develops temperament");
+        check(!affect.getBoolean("subjective_consciousness_claimed"),"no sentience assertion");
+        JSONObject persisted=new ControlCognitiveStore(directory.toFile(),key).snapshot();
+        check(persisted.getJSONObject("records").length()==store.snapshot().getJSONObject("records").length(),"restart continuity");
+        check(persisted.getJSONObject("personality").getDouble("curiosity")==affect.getJSONObject("personality").getDouble("curiosity"),"personality continuity");
+        byte[] ciphertext=Files.readAllBytes(directory.resolve("cognition.v1.sealed"));
+        check(!new String(ciphertext,StandardCharsets.ISO_8859_1).contains("Unique private conversation secret"),"encrypted source and index");
+        rejects(()->new ControlCognitiveStore(directory.toFile(),generator.generateKey()),"wrong key fails closed");
+        JSONObject deletion=store.deleteConversation("chat-one");
+        check(deletion.getBoolean("committed"),"deletion committed");
+        JSONObject after=store.snapshot(),records=after.getJSONObject("records");
+        check(!records.has("conversation-note")&&!records.has("derived-note")&&!records.has("joint-note"),"transitive and conjunctive deletion");
+        check(records.has("independent-note")&&records.has("cpu"),"independent sources survive");
+        check(!after.getJSONObject("sources").has("conversation:chat-one"),"source erased");
+        check(!after.toString().contains("zeta319"),"deleted content absent from events and state");
+        check(store.recall("zeta319","Engineering",20).length()==0,"retrieval index rebuilt after deletion");
+        check(after.getJSONObject("affect").getInt("evidence_count")==0,"dependent affect erased");
+        check(after.getJSONObject("personality").getDouble("curiosity")==0.5,"dependent personality recomputed");
+        check(records.getJSONObject("independent-note").getJSONArray("supports").length()==1,"invalid alternate path removed");
+        rejects(()->store.apply("memory.put",obj("{\"text\":\"resurrection\"}"),"conversation:chat-one"),"stale writer blocked");
+        check(new ControlCognitiveStore(directory.toFile(),key).recall("zeta319","Engineering",20).length()==0,"deletion survives restart");
+
+        // Deduplication preserves independent support instead of duplicating facts.
+        JSONObject duplicate=row("dedup-a","runtime","architecture","native computational","spec-r1");
+        store.apply("memory.put",duplicate,"project:Engineering");
+        store.apply("source.put",source("spec-r2","Independent original confirms native computational architecture"),"project:Engineering");
+        JSONObject dedupResult=store.apply("memory.put",row("dedup-b","runtime","architecture","native computational","spec-r2"),"project:Engineering");
+        check("dedup-a".equals(dedupResult.getJSONArray("affected").getString(0)),"same fact deduplicated");
+        check(store.snapshot().getJSONObject("records").getJSONObject("dedup-a").getJSONArray("supports").length()==2,"independent supports merged");
+        store.apply("world.observe",row("new-cpu","phone","cpu","different processor","spec-r2"),"project:Engineering");
+        check(store.snapshot().getJSONObject("records").getJSONObject("cpu").getJSONArray("conflicts").length()==1,"contradiction explicit");
+        store.apply("world.observe",row("correct-cpu","phone","cpu","corrected ARM64","spec-r2").put("supersedes",new JSONArray().put("cpu").put("new-cpu")),"project:Engineering");
+        check(!store.snapshot().getJSONObject("records").getJSONObject("cpu").getBoolean("active"),"explicit supersession");
+        check(store.recall("corrected ARM64","Engineering",30).getJSONObject(0).getString("id").equals("correct-cpu"),"active correction retrieved");
+
+        store.apply("world.observe",row("decision-old","runtime","strategy","exact first","spec-r1"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"decision-derived\",\"project\":\"Engineering\",\"text\":\"old strategy derived implementation\",\"record_ids\":[\"decision-old\"]}"),"project:Engineering");
+        store.apply("world.observe",obj("{\"id\":\"decision-new\",\"project\":\"Engineering\",\"subject\":\"runtime\",\"predicate\":\"strategy\",\"value\":\"temporary revision\",\"supersedes\":[\"decision-old\"]}"),"conversation:correction-chat");
+        check(!store.snapshot().getJSONObject("records").getJSONObject("decision-old").getBoolean("active"),"new decision supersedes old");
+        check(!store.snapshot().getJSONObject("records").getJSONObject("decision-derived").getBoolean("active"),"superseded evidence invalidates dependent current authority");
+        store.deleteConversation("correction-chat");
+        check(store.snapshot().getJSONObject("records").getJSONObject("decision-old").getBoolean("active"),"erasing exclusive correction restores independent decision");
+        check(store.snapshot().getJSONObject("records").getJSONObject("decision-derived").getBoolean("active"),"dependent authority restored with independent premise");
+        store.apply("world.observe",row("authority-old","runtime","authority-test","prior choice","spec-r1"),"project:Engineering");
+        store.apply("world.observe",obj("{\"id\":\"authority-new\",\"project\":\"Engineering\",\"subject\":\"runtime\",\"predicate\":\"authority-test\",\"value\":\"new choice\",\"epistemic\":\"observation\",\"supersedes\":[\"authority-old\"]}"),"conversation:authority-chat");
+        JSONObject corroboration=store.apply("world.observe",row("authority-corroboration","runtime","authority-test","new choice","spec-r2"),"project:Engineering");
+        check("authority-corroboration".equals(corroboration.getJSONArray("affected").getString(0)),"corroborating value does not inherit exclusive supersession authority");
+        store.deleteConversation("authority-chat");
+        check(store.snapshot().getJSONObject("records").getJSONObject("authority-old").getBoolean("active"),"erased correction authority removed despite corroborating value");
+        check(store.snapshot().getJSONObject("records").getJSONObject("authority-corroboration").getJSONArray("conflicts").length()==1,"remaining independent disagreement explicit");
+        store.apply("source.put",new JSONObject().put("id","knowledge-r1").put("kind","knowledge").put("text","Explicitly retained operational theorem")
+            .put("conversation_id","retained-chat").put("independently_retained",true).put("retention_authority","owner:explicit-knowledge-grant-1"),"conversation:retained-chat");
+        store.apply("memory.put",row("retained-theorem","theorem","proof","retained under separate authority","knowledge-r1"),"project:Engineering");
+        store.deleteConversation("retained-chat");
+        check(store.snapshot().getJSONObject("records").has("retained-theorem"),"separately governed Knowledge remains transparent");
+        check(store.snapshot().getJSONObject("sources").getJSONObject("knowledge-r1").getString("retention_authority").startsWith("owner:"),"retention authority visible");
+
+        // Cyclic references never substitute for independent grounding.
+        store.apply("memory.put",obj("{\"id\":\"cycle-a\",\"project\":\"Engineering\",\"text\":\"cycle proof alpha\"}"),"conversation:cycle-chat");
+        store.apply("memory.put",obj("{\"id\":\"cycle-b\",\"project\":\"Engineering\",\"text\":\"cycle proof beta\",\"record_ids\":[\"cycle-a\"]}"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"cycle-a-again\",\"project\":\"Engineering\",\"text\":\"cycle proof alpha\",\"record_ids\":[\"cycle-b\"]}"),"project:Engineering");
+        store.deleteConversation("cycle-chat");
+        check(!store.snapshot().getJSONObject("records").has("cycle-a")&&!store.snapshot().getJSONObject("records").has("cycle-b"),"unsupported provenance cycle erased");
+
+        store.apply("memory.put",row("unicode","owner","language","français français déjà","spec-r1"),"project:Engineering");
+        check(store.recall("FRANÇAIS","Engineering",5).length()==1,"Unicode lexical retrieval");
+        store.apply("memory.put",row("expired","device","reading","ephemeral", "spec-r1").put("expires_at_ms",System.currentTimeMillis()-1),"project:Engineering");
+        check(!store.snapshot().getJSONObject("records").has("expired"),"expired observations removed");
+        long beforeRejected=store.snapshot().getLong("revision");
+        rejects(()->store.apply("experience",obj("{\"appraisal\":{\"progress\":4}}"),"conversation:invalid-appraisal"),"invalid appraisal rejected");
+        check(store.snapshot().getLong("revision")==beforeRejected&&!store.snapshot().getJSONObject("sources").has("conversation:invalid-appraisal"),"whole event atomic on validation failure");
+
+        store.apply("source.put",source("ephemeral-source","Delete this exact independent source"),"project:Engineering");
+        store.apply("memory.put",row("source-dependent","artifact","dependency","exclusive artifact","ephemeral-source"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"source-dependent-child\",\"project\":\"Engineering\",\"text\":\"exclusive child artifact\",\"record_ids\":[\"source-dependent\"]}"),"project:Engineering");
+        JSONObject sourceDeletion=store.deleteSource("ephemeral-source");
+        check(sourceDeletion.getInt("removed_sources")==1&&sourceDeletion.getInt("removed_records")==2,"explicit source deletion cascades");
+        check(!store.snapshot().getJSONObject("sources").has("ephemeral-source"),"deleted original erased");
+        rejects(()->store.apply("source.put",source("ephemeral-source","Delete this exact independent source"),"project:Engineering"),"deleted source tombstone blocks stale writer");
+        store.apply("memory.put",row("forget-me","owner","temporary-note","erase derived note","spec-r1"),"project:Engineering");
+        store.apply("memory.put",obj("{\"id\":\"forget-child\",\"project\":\"Engineering\",\"text\":\"dependent derived note\",\"record_ids\":[\"forget-me\"]}"),"project:Engineering");
+        JSONObject forgotten=store.forgetMemory("forget-me");
+        check(forgotten.getInt("removed_records")==2&&forgotten.getBoolean("original_sources_retained"),"forget receipt distinguishes original retention");
+        check(store.snapshot().getJSONObject("sources").has("spec-r1"),"memory forgetting preserves independent original");
+        rejects(()->store.apply("memory.put",row("forget-me","owner","temporary-note","erase derived note","spec-r1"),"project:Engineering"),"forgotten record exact id cannot resurrect");
+
+        String original="prefix α🙂 exact bound passage café suffix",passage="exact bound passage café";
+        store.apply("source.put",source("span-source",original),"project:Engineering");
+        int from=original.indexOf(passage),until=from+passage.length();
+        store.apply("memory.put",new JSONObject().put("id","span-note").put("project","Engineering")
+            .put("sourceSpan",new JSONObject().put("source_id","span-source").put("start",from).put("end",until)),"project:Engineering");
+        JSONObject rawSpan=store.snapshot().getJSONObject("records").getJSONObject("span-note");
+        check(rawSpan.getString("text").isEmpty()&&rawSpan.getJSONObject("value").has("source_id"),"source passage not duplicated in persisted record");
+        JSONObject foundSpan=store.recall("café","Engineering",5).getJSONObject(0);
+        check(passage.equals(foundSpan.getString("text"))&&passage.equals(foundSpan.getString("value")),"exact passage lazily materialized");
+        JSONObject citedSpan=foundSpan.getJSONObject("evidence").getJSONObject("span-source");
+        check(citedSpan.getBoolean("text_is_passage")&&citedSpan.getInt("original_length")==original.length(),"citation distinguishes passage from complete source");
+        check(passage.equals(citedSpan.getString("text"))&&citedSpan.getJSONObject("sourceSpan").getInt("start")==from,"exact original span provenance");
+        check(store.recall("prefix","Engineering",30).length()==0,"unreferenced original text excluded from passage retrieval");
+        rejects(()->store.apply("memory.put",new JSONObject().put("sourceSpan",new JSONObject().put("source_id","span-source").put("start",from).put("end",until).put("source_sha256","00")),"project:Engineering"),"source span hash bound");
+        int lowSurrogate=original.indexOf("🙂")+1;
+        rejects(()->store.apply("memory.put",new JSONObject().put("sourceSpan",new JSONObject().put("source_id","span-source").put("start",lowSurrogate).put("end",until)),"project:Engineering"),"source span cannot split Unicode surrogate");
+        store.deleteSource("span-source");
+        check(!store.snapshot().getJSONObject("records").has("span-note"),"source span is a real deletion dependency");
+        store.apply("source.put",source("expiring-source","Temporarily observed frame content").put("expires_at_ms",System.currentTimeMillis()+250),"device:screen");
+        store.apply("memory.put",row("expiring-observation","screen","frame","temporary frame","expiring-source"),"device:screen");
+        long preExpiry=store.snapshot().getLong("revision");Thread.sleep(300);
+        JSONObject expiredState=store.snapshot();
+        check(!expiredState.getJSONObject("sources").has("expiring-source")&&!expiredState.getJSONObject("records").has("expiring-observation"),"temporary source and exclusive representations expire automatically");
+        check(expiredState.getLong("revision")==preExpiry+1,"time expiry is an actual committed cognitive transition");
+
+        // Two independent surfaces contend on the same durable state.
+        ControlCognitiveStore surfaceTwo=new ControlCognitiveStore(directory.toFile(),key);
+        int n=24;CountDownLatch start=new CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();List<Thread> threads=new ArrayList<>();
+        for(int i=0;i<n;i++){
+            final int ordinal=i;Thread worker=new Thread(()->{
+                try{start.await();(ordinal%2==0?store:surfaceTwo).apply("memory.put",row("concurrent-"+ordinal,"worker-"+ordinal,"result","verified "+ordinal,"spec-r1"),"project:Engineering");}
+                catch(Throwable error){failed.compareAndSet(null,error);}
+            });threads.add(worker);worker.start();
+        }
+        start.countDown();for(Thread worker:threads)worker.join();
+        check(failed.get()==null,"concurrent writes successful: "+failed.get());
+        JSONObject shared=store.snapshot().getJSONObject("records");for(int i=0;i<n;i++)check(shared.has("concurrent-"+i),"no lost surface update "+i);
+
+        Files.write(directory.resolve("cognition-commit-abandoned.stage"),new byte[]{1,2,3});
+        new ControlCognitiveStore(directory.toFile(),key);
+        check(!Files.exists(directory.resolve("cognition-commit-abandoned.stage")),"abandoned encrypted stage removed");
+        Path corrupt=Files.createTempDirectory("control-cognition-corrupt-");
+        byte[] valid=Files.readAllBytes(directory.resolve("cognition.v1.sealed"));
+        Files.write(corrupt.resolve("cognition.v1.sealed"),java.util.Arrays.copyOf(valid,valid.length-11));
+        rejects(()->new ControlCognitiveStore(corrupt.toFile(),key),"truncation fails closed");
+        check(Files.size(corrupt.resolve("cognition.v1.sealed"))==valid.length-11,"corruption never replaced with empty store");
+        JSONObject decay=ControlAffect.derive(new JSONArray().put(new JSONObject().put("id","event").put("category","experience")
+            .put("created_ms",1000).put("appraisal",new JSONObject().put("progress",1))),1000);
+        JSONObject later=ControlAffect.derive(new JSONArray().put(new JSONObject().put("id","event").put("category","experience")
+            .put("created_ms",1000).put("appraisal",new JSONObject().put("progress",1))),1000+18000000);
+        check(later.getJSONObject("dimensions").getDouble("valence")<decay.getJSONObject("dimensions").getDouble("valence")/100,"time-linked affect decay");
+        check(later.getJSONObject("personality").getDouble("curiosity")==decay.getJSONObject("personality").getDouble("curiosity"),"temperament outlives transient affect");
+        System.out.println(assertions+" cognitive memory/world/affect behavior assertions passed; no intelligence or device qualification claimed");
+    }
+}

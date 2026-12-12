@@ -190,7 +190,7 @@ public final class AssistantActivity extends Activity {
         bar.addView(iconControl("edit","New conversation",this::newConversation));root.addView(bar);
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
-        model=control("",this::modelSettings);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
+        model=control("",()->startActivity(new Intent(this,ControlCognitionActivity.class)));model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
         body=DesignSystem.vertical(this);transcript=new ScrollView(this);transcript.setFillViewport(true);
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
         root.addView(transcript,new LinearLayout.LayoutParams(-1,0,1));
@@ -203,7 +203,7 @@ public final class AssistantActivity extends Activity {
             session.conversation.selectSource("","");session.save(this);render();
         });
         box.addView(selectedDocument);
-        composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Message Asterion");
+        composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Native computation or typed request");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         composer.setBackgroundColor(Color.TRANSPARENT);composer.setMinHeight(dp(48));
@@ -222,7 +222,7 @@ public final class AssistantActivity extends Activity {
         actions.setBackground(DesignSystem.shape(this,panel,edge,24));actions.setPadding(dp(3),dp(3),dp(3),dp(3));
         actions.addView(iconControl("plus","Attach or manage sources",this::attach));
         actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(iconControl("mic","Voice input",this::voice));
+        actions.addView(iconControl("activity","Native work and Elysium",()->startActivity(new Intent(this,ControlCognitionActivity.class))));
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
         DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -232,7 +232,7 @@ public final class AssistantActivity extends Activity {
         dictationControls.addView(finishDictationAction);
         dictationControls.addView(control("Cancel dictation",()->{stopDictation();notice("Dictation cancelled. Draft unchanged.");}));
         dictationControls.setVisibility(View.GONE);box.addView(dictationControls);root.addView(box);
-        speech=new TextToSpeech(this,result->{speechReady=result==TextToSpeech.SUCCESS;});
+        // Elysium owns the new vocal surface; no hidden system speech fallback.
         session.listeners.add(observer);render();
         Intent incoming=getIntent();
         String researchTerm=incoming.getStringExtra("research_term");
@@ -324,15 +324,6 @@ public final class AssistantActivity extends Activity {
         String exactDraft=composer.getText().toString();String prompt=exactDraft.trim();if(prompt.isEmpty())return;
         AssistantConversation owner=session.conversation;
         if(composerOwner!=owner)return;
-        try{
-            boolean symbolic=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&AssistantCompute.explicit(prompt);
-            boolean arithmetic=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&AssistantCalculator.looksDirect(prompt);
-            boolean inventory=session.conversation.pendingSourceId.isEmpty()&&session.conversation.researchSelection==null&&DocumentEvidence.asksForInventory(prompt);
-            if(!inventory&&prompt.length()>(symbolic?AssistantCompute.LIMIT+64:arithmetic?640:OnDeviceModelProfile.read(this).inputChars)){
-                notice("This message exceeds the current input budget. Attach a shorter excerpt.");return;
-            }
-        }
-        catch(Exception e){notice("The installed model configuration could not be read.");return;}
         if(session.sendDraft(this,owner,exactDraft)&&composerOwner==owner&&composer.getText().toString().equals(exactDraft))composer.setText("");
     }
     private void render(){
@@ -350,7 +341,7 @@ public final class AssistantActivity extends Activity {
         selectedDocument.setText(c.pendingSourceName+"   ×");
         selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
         selectedDocument.setVisibility(c.pendingSourceId.isEmpty()?View.GONE:View.VISIBLE);
-        model.setText("On device · "+ControlAssistantPreferences.effort(this));
+        model.setText("Native work · Elysium");
         refreshSendAction();
         updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
         session.artifactExport.abandonPickerIfMoved(c);
@@ -361,7 +352,8 @@ public final class AssistantActivity extends Activity {
             body.removeAllViews();liveAnswer=null;liveText="";
             if(c.messages.isEmpty()){
                 TextView empty=label("Asterion Control",26,text,true);empty.setPadding(0,dp(60),0,dp(8));body.addView(empty);
-                TextView local=label(ControlAssistantPreferences.saveHistory(this)?"On-device model · Encrypted history":"On-device model · History off",14,muted,false);body.addView(local);
+                TextView local=label("Native computation · "+(ControlAssistantPreferences.saveHistory(this)?"Encrypted history":"History off"),14,muted,false);body.addView(local);
+                body.addView(label("Open Native work for problem forms, source acquisition, persistent tasks and evidence. General conversational language and native voice still require acquisition.",14,muted,false));
             }
             if(c.researchSelection!=null){
                 TextView selectedSources=control("Review "+c.researchSelection.ids.size()+" selected captures",()->reviewSelectedResearch(c));

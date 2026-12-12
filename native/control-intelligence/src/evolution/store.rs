@@ -1,0 +1,196 @@
+//! Host-owned versioned source journal. Candidate Executables cannot address
+//! this directory. Hashes detect corruption; this is not protection against a
+//! malicious operating system or another actor with the same app UID.
+use super::{source, Domain, Expr};
+use asterion_store::{operative::{canonical,durable}, Package};
+use fs2::FileExt;
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
+use std::{fs::{self,File,OpenOptions},io::{Read,Write},path::{Path,PathBuf}};
+
+const MAX_RECORD_BYTES: u64 = 16 << 20;
+
+pub(super) fn hash(bytes: &[u8]) -> String { format!("{:x}",Sha256::digest(bytes)) }
+fn encoded(value: &Value) -> Result<Vec<u8>,String> { canonical(value).map_err(|e|e.to_string()) }
+fn valid_pin(pin: &str) -> bool { pin.len()==64 && pin.bytes().all(|c|c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) }
+
+#[derive(Default,Serialize,Deserialize,Clone)]
+#[serde(deny_unknown_fields)]
+struct State { current:String,previous:String,epoch:u64,history:Vec<Value> }
+
+pub(super) struct Store { root:PathBuf,_lock:File,state:State,recovered:bool }
+impl Store {
+    pub fn open(root: &Path) -> Result<Self,String> {
+        if !root.is_absolute() { return Err("E_AUTHORITY: absolute app-private workspace required".into()); }
+        if fs::symlink_metadata(root).is_ok_and(|m|m.file_type().is_symlink()) { return Err("E_PATH: evolution root cannot be a symbolic link".into()); }
+        fs::create_dir_all(root).map_err(|e|format!("E_STORAGE: create evolution workspace: {e}"))?;
+        let root=root.canonicalize().map_err(|e|e.to_string())?;
+        for directory in ["records","packages","trials","experiments"] {
+            let path=root.join(directory);
+            if fs::symlink_metadata(&path).is_ok_and(|m|m.file_type().is_symlink()) { return Err("E_PATH: candidate store directory is a symbolic link".into()); }
+            fs::create_dir_all(path).map_err(|e|e.to_string())?;
+        }
+        let lock_path=root.join("LOCK");
+        if fs::symlink_metadata(&lock_path).is_ok_and(|m|m.file_type().is_symlink()) { return Err("E_PATH: evolution lock is a symbolic link".into()); }
+        let lock=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path).map_err(|e|e.to_string())?;
+        lock.try_lock_exclusive().map_err(|e|format!("E_BUSY: another source experiment owns the workspace: {e}"))?;
+        let mut store=Self{root,_lock:lock,state:State::default(),recovered:false};
+        if store.root.join("CURRENT").exists() {
+            match store.load_state("CURRENT") {
+                Ok(state)=>store.state=state,
+                Err(current_error)=>{
+                    let state=store.load_state("RECOVERY").map_err(|recovery_error|format!("E_RECOVERY: current revision invalid ({current_error}); last working pointer invalid ({recovery_error}); no candidate guessed"))?;
+                    store.state=state;
+                    store.recovered=true;
+                    store.write_state("CURRENT",&store.state)?;
+                }
+            }
+        } else if store.root.join("RECOVERY").exists() {
+            store.state=store.load_state("RECOVERY")?;
+            store.recovered=true;
+            store.write_state("CURRENT",&store.state)?;
+        }
+        Ok(store)
+    }
+    fn read(path:&Path,maximum:u64)->Result<Vec<u8>,String>{
+        let metadata=fs::symlink_metadata(path).map_err(|e|format!("E_STORAGE: retained file missing: {e}"))?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len()>maximum {return Err("E_INTEGRITY: retained regular file extent".into());}
+        let mut bytes=Vec::new();
+        File::open(path).map_err(|e|e.to_string())?.take(maximum+1).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
+        if bytes.len() as u64>maximum {return Err("E_RESOURCE: retained file exceeded read allowance".into());}
+        Ok(bytes)
+    }
+    fn load_state(&self,name:&str)->Result<State,String>{
+        let envelope:Value=serde_json::from_slice(&Self::read(&self.root.join(name),MAX_RECORD_BYTES)?).map_err(|e|e.to_string())?;
+        if envelope["schema"]!="asterion.control.source-succession/1" || envelope["sha256"]!=hash(&encoded(&envelope["state"])?) {return Err("E_INTEGRITY: succession pointer checksum".into());}
+        let state:State=serde_json::from_value(envelope["state"].clone()).map_err(|e|e.to_string())?;
+        if !state.current.is_empty(){self.record(&state.current)?;}
+        if !state.previous.is_empty(){self.record(&state.previous)?;}
+        Ok(state)
+    }
+    fn write_state(&self,name:&str,state:&State)->Result<(),String>{
+        let value=serde_json::to_value(state).map_err(|e|e.to_string())?;
+        let envelope=json!({"schema":"asterion.control.source-succession/1","sha256":hash(&encoded(&value)?),"state":value});
+        self.atomic(name,&encoded(&envelope)?)
+    }
+    fn atomic(&self,name:&str,bytes:&[u8])->Result<(),String>{
+        let mut temporary=tempfile::NamedTempFile::new_in(&self.root).map_err(|e|e.to_string())?;
+        temporary.write_all(bytes).map_err(|e|e.to_string())?;
+        temporary.as_file().sync_all().map_err(|e|e.to_string())?;
+        durable::replace(temporary.path(),&self.root.join(name)).map_err(|e|e.to_string())
+    }
+    pub fn current(&self)->Result<String,String>{Ok(self.state.current.clone())}
+    pub fn current_record(&self)->Result<Value,String>{
+        if self.state.current.is_empty(){return Err("E_UNAVAILABLE: no verified executable source retained".into());}
+        self.record(&self.state.current)
+    }
+    pub fn retained_record(&self,revision:&str)->Result<Value,String>{self.record(revision)}
+    pub fn package_path(&self,record:&Value)->Result<PathBuf,String>{
+        self.open_package(record)?;
+        let digest=record["packageSha256"].as_str().ok_or("E_INTEGRITY: retained package identity")?;
+        Ok(self.root.join("packages").join(format!("{digest}.asterion")))
+    }
+    pub fn read_checkpoint(&self)->Result<Option<Value>,String>{
+        if !self.root.join("CHECKPOINT").exists(){return Ok(None);}
+        let bytes=Self::read(&self.root.join("CHECKPOINT"),MAX_RECORD_BYTES)?;
+        let envelope:Value=serde_json::from_slice(&bytes).map_err(|e|format!("E_INTEGRITY: checkpoint syntax: {e}"))?;
+        if envelope["schema"]!="asterion.control.source-experiment-checkpoint/1" || envelope["sha256"]!=hash(&encoded(&envelope["body"])?) {
+            return Err("E_INTEGRITY: checkpoint checksum".into());
+        }
+        Ok(Some(envelope["body"].clone()))
+    }
+    fn record(&self,pin:&str)->Result<Value,String>{
+        if !valid_pin(pin){return Err("E_TYPE: exact source revision digest required".into());}
+        let bytes=Self::read(&self.root.join("records").join(format!("{pin}.json")),MAX_RECORD_BYTES)?;
+        if hash(&bytes)!=pin{return Err("E_INTEGRITY: executable revision changed bytes".into());}
+        let record:Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
+        if record["schema"]!="asterion.control.executable-revision/1" {return Err("E_TYPE: retained executable schema".into());}
+        if record["verifierRevision"]!=super::verifier::revision(){return Err("E_REQUALIFY: verifier source changed; previous evidence cannot silently qualify a successor".into());}
+        let expression:Expr=serde_json::from_value(record["expression"].clone()).map_err(|e|e.to_string())?;
+        let domain:Domain=serde_json::from_value(record["domain"].clone()).map_err(|e|e.to_string())?;
+        let generated=source(&expression,&domain);
+        if record["source"]!=generated || record["sourceSha256"]!=hash(generated.as_bytes()){return Err("E_INTEGRITY: retained source and executable syntax disagree".into());}
+        self.open_package(&record)?;
+        Ok(record)
+    }
+    pub fn open_package(&self,record:&Value)->Result<Package,String>{
+        let digest=record["packageSha256"].as_str().filter(|pin|valid_pin(pin)).ok_or("E_INTEGRITY: native package digest missing")?;
+        let path=self.root.join("packages").join(format!("{digest}.asterion"));
+        let bytes=Self::read(&path,MAX_RECORD_BYTES)?;
+        if hash(&bytes)!=digest{return Err("E_INTEGRITY: compiled package changed bytes".into());}
+        let package=Package::open(path).map_err(|e|e.to_string())?;
+        if record["packageRevision"].as_str()!=Some(package.head("main").map_err(|e|e.to_string())?.as_str()) {return Err("E_INTEGRITY: executable package revision mismatch".into());}
+        Ok(package)
+    }
+    pub fn retain(&self,body:&Value,package_path:&Path)->Result<String,String>{
+        let bytes=Self::read(package_path,MAX_RECORD_BYTES)?;
+        let package_hash=hash(&bytes);
+        let package_path=self.root.join("packages").join(format!("{package_hash}.asterion"));
+        durable::create_immutable(&package_path,&bytes).map_err(|e|e.to_string())?;
+        let mut record=body.clone();
+        record["sourceSha256"]=json!(hash(record["source"].as_str().ok_or("E_TYPE: source text")?.as_bytes()));
+        record["packageSha256"]=json!(package_hash);
+        let encoded=encoded(&record)?;
+        let revision=hash(&encoded);
+        durable::create_immutable(&self.root.join("records").join(format!("{revision}.json")),&encoded).map_err(|e|e.to_string())?;
+        self.record(&revision)?;
+        Ok(revision)
+    }
+    pub fn activate(&mut self,expected:&str,revision:&str,reason:&str)->Result<(),String>{
+        if self.state.current!=expected{return Err("E_CONFLICT: evolution source pointer changed".into());}
+        self.record(revision)?;
+        let mut next=self.state.clone();
+        next.previous=next.current.clone();
+        next.current=revision.to_owned();
+        next.epoch=next.epoch.checked_add(1).ok_or("E_RESOURCE: succession epoch exhausted")?;
+        next.history.push(json!({"from":expected,"to":revision,"reason":reason,"epoch":next.epoch}));
+        self.write_state("RECOVERY",&self.state)?;
+        self.write_state("CURRENT",&next)?;
+        self.state=next;
+        Ok(())
+    }
+    pub fn rollback(&mut self,expected:&str)->Result<Value,String>{
+        if self.state.current!=expected{return Err("E_CONFLICT: rollback requires exact current revision".into());}
+        if self.state.previous.is_empty(){return Err("E_UNAVAILABLE: no previous functional source revision".into());}
+        let previous=self.state.previous.clone();
+        self.activate(expected,&previous,"owner-requested-rollback")?;
+        Ok(json!({"rolledBack":true,"previous":expected,"current":previous,"epoch":self.state.epoch,"installedApplicationModified":false}))
+    }
+    pub fn checkpoint(&self,body:&Value)->Result<(),String>{
+        self.atomic("CHECKPOINT",&encoded(&json!({"schema":"asterion.control.source-experiment-checkpoint/1","body":body,
+            "sha256":hash(&encoded(body)?)}))?)
+    }
+    pub fn experiment(&self,body:&Value)->Result<String,String>{
+        let bytes=encoded(body)?;
+        let digest=hash(&bytes);
+        durable::create_immutable(&self.root.join("experiments").join(format!("{digest}.json")),&bytes).map_err(|e|e.to_string())?;
+        Ok(digest)
+    }
+    pub fn trial_directory(&self)->Result<tempfile::TempDir,String>{
+        tempfile::Builder::new().prefix("candidate-").tempdir_in(self.root.join("trials")).map_err(|e|e.to_string())
+    }
+    pub fn artifact(&self)->Result<Value,String>{
+        let record=self.current_record()?;
+        let digest=record["packageSha256"].as_str().ok_or("E_INTEGRITY: package artifact identity")?;
+        Ok(json!({"kind":"asterion-native-executable","filename":"ControlCandidate.asterion",
+            "file":self.root.join("packages").join(format!("{digest}.asterion")),"sha256":digest,
+            "revision":self.state.current,"packageRevision":record["packageRevision"],"sourceSha256":record["sourceSha256"],
+            "source":record["source"],"entrypoint":"ControlCandidate/apply","domain":record["domain"]}))
+    }
+    pub fn inspect(&self)->Result<Value,String>{
+        let record=if self.state.current.is_empty(){Value::Null}else{self.current_record()?};
+        let checkpoint=(||->Result<Value,String>{
+            if !self.root.join("CHECKPOINT").exists(){return Ok(Value::Null);}
+            let bytes=Self::read(&self.root.join("CHECKPOINT"),MAX_RECORD_BYTES)?;
+            let envelope:Value=serde_json::from_slice(&bytes).map_err(|e|format!("E_INTEGRITY: experiment checkpoint syntax: {e}"))?;
+            if envelope["sha256"]!=hash(&encoded(&envelope["body"])?) {return Err("E_INTEGRITY: experiment checkpoint checksum".into());}
+            Ok(envelope["body"].clone())
+        })().unwrap_or_else(|error|json!({"state":"checkpoint-unavailable","error":error,"activeRevisionStillVerified":true}));
+        let artifact=if self.state.current.is_empty(){Value::Null}else{self.artifact()?};
+        Ok(json!({"current":self.state.current,"previous":self.state.previous,"epoch":self.state.epoch,"history":self.state.history,
+            "artifact":artifact,"recoveredPreviousPointer":self.recovered,"record":record,"checkpoint":checkpoint,
+            "scope":"native bounded arithmetic executable source; host journal protected by capability separation from the candidate",
+            "generalIntelligenceQualified":false,"hostUidTamperResistance":false,"installedApplicationModified":false}))
+    }
+}

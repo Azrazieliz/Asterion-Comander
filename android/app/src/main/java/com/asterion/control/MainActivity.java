@@ -2246,7 +2246,7 @@ public final class MainActivity extends Activity {
 
   /** Phone is the AI head. No PC or cloud model endpoint is consulted. */
   private void showPhoneAiStatus(){ModelStatusWorkspace.show(this,io);}
-  private void showPhoneAiChat(){startActivity(new Intent(this,AssistantActivity.class));}
+  private void showPhoneAiChat(){startActivity(new Intent(this,ControlCognitionActivity.class));}
 
   private void showWindowsIntelligence(){
     String host=prefs.getString("url","").replaceAll("/+$","");

@@ -1,0 +1,144 @@
+//! Host-only verifier, deliberately not an import of candidate Executables.
+//! Proof generation here is separate from the producer's polynomial builder.
+use super::{Domain, Expr, Meter, SAFE};
+use num_bigint::BigInt;
+use num_traits::{One, ToPrimitive, Zero};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+pub(super) fn revision() -> String { super::store::hash(include_str!("verifier.rs").as_bytes()) }
+
+/// Conservative interval propagation proves that each intermediate is defined
+/// under WP09 safe-int semantics, not merely equal over unbounded integers.
+pub(super) fn safe_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<(BigInt, BigInt), String> {
+    meter.charge(1)?;
+    let bounds = match expr {
+        Expr::Const { value } => (BigInt::from(*value), BigInt::from(*value)),
+        Expr::Input { name } => {
+            let [lo, hi] = domain.get(name).ok_or("E_SCOPE: verifier input outside domain")?;
+            (BigInt::from(*lo), BigInt::from(*hi))
+        }
+        Expr::Add { args } => {
+            let (a,b) = safe_domain(&args[0], domain, meter)?;
+            let (c,d) = safe_domain(&args[1], domain, meter)?;
+            (a+c,b+d)
+        }
+        Expr::Sub { args } => {
+            let (a,b) = safe_domain(&args[0], domain, meter)?;
+            let (c,d) = safe_domain(&args[1], domain, meter)?;
+            if args[0]==args[1] {(BigInt::zero(),BigInt::zero())}else{(a-d,b-c)}
+        }
+        Expr::Mul { args } => {
+            let (a,b) = safe_domain(&args[0], domain, meter)?;
+            let (c,d) = safe_domain(&args[1], domain, meter)?;
+            let mut products = [&a*&c,&a*&d,&b*&c,&b*&d]; products.sort();
+            (products[0].clone(),products[3].clone())
+        }
+    };
+    if bounds.0 < BigInt::from(-SAFE) || bounds.1 > BigInt::from(SAFE) {
+        return Err("E_DOMAIN: cannot prove every source intermediate safe on the declared input domain; no candidate promoted".into());
+    }
+    Ok(bounds)
+}
+
+pub(super) fn validate_inputs(input: &Value, domain: &Domain) -> Result<(), String> {
+    let input = input.as_object().ok_or("E_TYPE: exact typed input object required")?;
+    if input.len() != domain.len() { return Err("E_SCOPE: invocation input signature changed".into()); }
+    for (name, [lo, hi]) in domain {
+        let value = input.get(name).and_then(Value::as_i64).ok_or("E_TYPE: integer input missing")?;
+        if value < *lo || value > *hi { return Err("E_DOMAIN: invocation outside qualified input interval".into()); }
+    }
+    Ok(())
+}
+
+/// Direct arbitrary precision interpretation is independent of WP09's runtime.
+pub(super) fn evaluate(expr: &Expr, inputs: &Value, meter: &mut Meter<'_>) -> Result<BigInt, String> {
+    meter.charge(1)?;
+    let value = match expr {
+        Expr::Const { value } => BigInt::from(*value),
+        Expr::Input { name } => BigInt::from(inputs[name].as_i64().ok_or("E_TYPE: exact verifier input")?),
+        Expr::Add { args } => evaluate(&args[0], inputs, meter)? + evaluate(&args[1], inputs, meter)?,
+        Expr::Sub { args } => evaluate(&args[0], inputs, meter)? - evaluate(&args[1], inputs, meter)?,
+        Expr::Mul { args } => evaluate(&args[0], inputs, meter)? * evaluate(&args[1], inputs, meter)?,
+    };
+    if value.to_i64().is_none_or(|n| n.unsigned_abs() > SAFE as u64) { return Err("E_DOMAIN: verifier observed unsafe intermediate".into()); }
+    Ok(value)
+}
+
+type Powers = BTreeMap<String, u32>;
+type Terms = BTreeMap<Powers, BigInt>;
+
+fn normalize(expr: &Expr, meter: &mut Meter<'_>) -> Result<Terms, String> {
+    meter.charge(1)?;
+    // The verifier indexes monomials by variable names; the producer uses
+    // position vectors and a separately implemented normalizer.
+    let result = match expr {
+        Expr::Const { value } => [(BTreeMap::new(), BigInt::from(*value))].into(),
+        Expr::Input { name } => [([(name.clone(),1)].into(), BigInt::one())].into(),
+        Expr::Add { args } | Expr::Sub { args } => {
+            let mut terms = normalize(&args[0], meter)?;
+            for (powers, coefficient) in normalize(&args[1], meter)? {
+                meter.charge(1 + coefficient.bits()/64)?;
+                let coefficient = if matches!(expr, Expr::Sub { .. }) { -coefficient } else { coefficient };
+                *terms.entry(powers).or_default() += coefficient;
+            }
+            terms
+        }
+        Expr::Mul { args } => {
+            let left = normalize(&args[0], meter)?;
+            let right = normalize(&args[1], meter)?;
+            let mut terms: Terms = BTreeMap::new();
+            for (powers, coefficient) in &left {
+                for (other_powers, other_coefficient) in &right {
+                    meter.charge(1 + (coefficient.bits() + other_coefficient.bits()) / 64)?;
+                    let mut joined = powers.clone();
+                    for (name, degree) in other_powers {
+                        let total = joined.entry(name.clone()).or_default();
+                        *total = total.checked_add(*degree).ok_or("E_RESOURCE: proof polynomial degree extent")?;
+                    }
+                    *terms.entry(joined).or_default() += coefficient * other_coefficient;
+                }
+            }
+            terms
+        }
+    };
+    Ok(result.into_iter().filter(|(_,coefficient)| !coefficient.is_zero()).collect())
+}
+
+pub(super) fn equivalent(before: &Expr, after: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Value, String> {
+    let original = normalize(before, meter)?;
+    let candidate = normalize(after, meter)?;
+    if original != candidate { return Err("E_PROOF: source rewrite changes exact polynomial semantics".into()); }
+    safe_domain(before, domain, meter)?;
+    safe_domain(after, domain, meter)?;
+    let terms = original.iter().map(|(powers, coefficient)| json!({"powers":powers,"coefficient":coefficient.to_string()})).collect::<Vec<_>>();
+    Ok(json!({"kind":"exact-multivariate-integer-polynomial-identity","verifierRevision":revision(),
+        "normalFormSha256":super::store::hash(&asterion_store::operative::canonical(&json!(terms)).map_err(|e|e.to_string())?),
+        "equal":true,"allIntermediatesSafeOnDomain":true,"qualifiedDomain":domain}))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    fn x()->Expr{Expr::Input{name:"x".into()}}
+    fn n(value:i64)->Expr{Expr::Const{value}}
+    #[test]
+    fn checker_rejects_semantic_drift_even_if_development_examples_could_match(){
+        let cancel=AtomicBool::new(false);
+        let mut meter=Meter::new(10000,&cancel).unwrap();
+        let domain:Domain=[("x".into(),[-10,10])].into();
+        let square=Expr::Mul{args:[Box::new(x()),Box::new(x())]};
+        assert!(equivalent(&square,&x(),&domain,&mut meter).is_err());
+    }
+    #[test]
+    fn unbounded_polynomial_identity_cannot_hide_unsafe_intermediates(){
+        let cancel=AtomicBool::new(false);
+        let mut meter=Meter::new(10000,&cancel).unwrap();
+        let domain:Domain=[("x".into(),[0,SAFE])].into();
+        let shifted=Expr::Sub{args:[Box::new(Expr::Add{args:[Box::new(x()),Box::new(n(1))]}),Box::new(n(1))]};
+        assert!(equivalent(&x(),&shifted,&domain,&mut meter).is_err());
+        let zero=Expr::Sub{args:[Box::new(x()),Box::new(x())]};
+        assert!(equivalent(&zero,&n(0),&domain,&mut meter).is_ok());
+    }
+}
