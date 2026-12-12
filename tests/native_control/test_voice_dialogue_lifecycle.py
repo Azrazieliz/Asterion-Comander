@@ -292,7 +292,8 @@ def dialogue_runner(tmp_path_factory):
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
                     "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
                     "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java",
-                    "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java"))
+                    "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java",
+                    "VoiceWakeFollowupTest.java", "VoiceTalkDispatchTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -445,5 +446,31 @@ def test_terminal_audio_timing(dialogue_runner, case):
 ])
 def test_recognizer_progress(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceRecognizerProgressTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "speaker_gap", "speaker_active", "speaker_endpoint", "speaker_error", "speaker_interrupt",
+    "speaker_retry", "question_answer", "question_error", "test_answer", "test_error",
+    "talk_error", "direct_error", "ordinary", "retry", "expired",
+    "boundary", "new_wake", "new_followup", "rejected_speaker", "pause_resume",
+    "permission_resume", "repeated_wake",
+])
+def test_wake_followup(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceWakeFollowupTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "queued_invitation", "queued_direct", "invitation_active", "provider_pending", "ready",
+    "ready_while_revoked", "endpoint", "no_match", "direct_no_match", "wake_after_error",
+    "empty_final", "mic_timeout", "prompt_error", "prompt_timeout", "provider_error",
+    "permission", "interrupted", "stopped", "worker_stop", "save_denied",
+    "another_talk", "question_answer", "test_answer", "rejected_talk",
+])
+def test_talk_dispatch(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceTalkDispatchTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

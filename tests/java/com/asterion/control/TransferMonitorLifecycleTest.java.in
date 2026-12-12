@@ -85,12 +85,13 @@ public final class TransferMonitorLifecycleTest {
         return out;
     }
 
-    private static TransferMonitorLifecycleTest begin(String id,JSONObject row,boolean automatic){
-        Preferences prefs=new Preferences();
-        prefs.putString("active_transfer_id",id).putString("last_transfer_id",id)
-            .putString("last_transfer_direction","pc_to_phone").putBoolean("transfer_submission_uncertain",true)
+    private static Preferences retained(String id,String direction){
+        return new Preferences().putString("active_transfer_id",id).putString("last_transfer_id",id)
+            .putString("last_transfer_direction",direction).putBoolean("transfer_submission_uncertain",true)
             .putBoolean("enabled",true).putString("url","fixture").putString("token","fixture");
-        var m=new TransferMonitorLifecycleTest(id,prefs,row);
+    }
+    private static TransferMonitorLifecycleTest begin(String id,JSONObject row,boolean automatic){
+        var m=new TransferMonitorLifecycleTest(id,retained(id,"pc_to_phone"),row);
         m.activeTransferId=id;
         m.beginTransferPolling(id,automatic);
         require(m.reads==1&&m.timer!=null&&m.transferWindow!=null&&m.transferWindow.readOnly()
@@ -101,6 +102,16 @@ public final class TransferMonitorLifecycleTest {
     public static void main(String[] args)throws Exception{
         String id=args[0];
         JSONObject input=TransferReceiptCodec.read(System.in);
+        if(input.has("interruptedBatch")){
+            var prefs=retained(id,"phone_to_pc").putString("last_batch_id",id);
+            var monitor=new TransferMonitorLifecycleTest(id,prefs,input.getJSONObject("interruptedBatch"));
+            monitor.restore(null);
+            String summary="1 / 3 files verified · "+input.getLong("checkpoint")+" / "+input.getLong("total")+" bytes";
+            require(monitor.reads==1&&monitor.timer==null&&monitor.activeTransferId==null&&
+                    monitor.message.startsWith(summary+" · outcome_unknown"),
+                "Interrupted child progress lost or reported as verified: "+monitor.message);
+            return;
+        }
         JSONArray rows=input.getJSONArray("rows");
         JSONObject verifying=rows.getJSONObject(0),publishing=rows.getJSONObject(1),done=rows.getJSONObject(2);
         for(boolean automatic:new boolean[]{false,true}){

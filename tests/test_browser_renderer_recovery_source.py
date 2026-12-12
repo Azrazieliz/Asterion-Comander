@@ -33,7 +33,9 @@ def test_durable_recovery_flag_prevents_implicit_reload_after_recreation():
     assert "current()!=tab||!tab.rendererRecovery" in recovery
     assert "navigateResolved(tab.completedRestoreUrl)" in recovery
     persist = section("private void persistTabs()", "private int normalActiveIndex()")
-    assert "tab.privateProfile==null" in persist and "recovery.put(tab.rendererRecovery)" in persist
+    assert "tab.manualCheckpoint=rendererRecovery;" in restore
+    assert "tab.privateProfile==null" in persist and "recovery.put(tab.manualCheckpoint)" in persist
+    assert "recovery.add(tab.manualCheckpoint?1:0)" in SOURCE
     assert '.putString("renderer_recovery",recovery.toString())' in persist
     assert 'getIntegerArrayList("renderer_recovery")' in SOURCE
     assert 'putIntegerArrayList("renderer_recovery",recovery)' in SOURCE
@@ -123,6 +125,120 @@ def test_both_regular_session_sources_use_the_typed_recovery_gate_before_restore
     assert "BrowserNavigationPolicy.diskRecovery(hasRecovery,stored.length()," in disk
     assert "recovery.length()" in disk and "recovery.opt(i)" in disk
     assert "recovery.optBoolean" not in disk
+
+
+def test_recovery_stays_with_its_checkpoint_until_the_next_page_completes(tmp_path):
+    """Run actual navigation and both saved-state projections without a WebView or device."""
+    import shutil
+    import subprocess
+    import pytest
+
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+
+    def method(start, end):
+        pos = SOURCE.index(start)
+        return SOURCE[pos:SOURCE.index(end, pos)]
+
+    disk = section("private void persistTabs(){", "browserPrefs.edit()")
+    rotation = section("super.onSaveInstanceState(out);", "out.putStringArrayList(")
+    program = """
+package com.asterion.control;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+class RecoveryCheckpoint {
+    static final String START="about:blank",A="https://reader.example.test/book?page=1",
+        B="https://reader.example.test/book?page=2";
+    static class JSONArray extends ArrayList<Object> {void put(Object x){add(x);}}
+    static class android {
+        static class graphics {static class Bitmap {}}
+        static class view {static class ViewGroup {
+            void removeView(WebView web){}
+            void removeAllViews(){}
+            void addView(WebView web,Object p){web.parent=this;}
+        }}
+    }
+    static class FrameLayout {record LayoutParams(int width,int height){}}
+    static class WebView {
+        Object parent;
+        String url;
+        WebView getSettings(){return this;}
+        String getUserAgentString(){return "";}
+        Object getParent(){return parent;}
+        String getUrl(){return url;}
+        void loadUrl(String value){url=value;}
+        void stopLoading(){}
+        void onResume(){}
+    }
+""" + method("private static final class BrowserTab {", "\n}") + """
+    List<BrowserTab> tabs=new ArrayList<>();
+    android.view.ViewGroup viewport=new android.view.ViewGroup();
+    int active;
+    static class SiteRequest {BrowserTab tab;}
+    SiteRequest pendingSiteRequest;
+    void finishSiteRequest(boolean grant){throw new AssertionError();}
+    void finishSiteRequest(SiteRequest q,boolean grant){throw new AssertionError();}
+    void applyViewportMode(BrowserTab tab){}
+    void attachAddressToPage(){}
+    void leaveAddressEdit(){}
+    void refreshToolbar(){}
+    void showTab(int i){}
+    void persistTabs(){}
+    void notice(String x){throw new AssertionError(x);}
+    String rememberPage(String url,String label){return "fixture";}
+    BrowserTab current(){return tabs.get(0);}
+    void addTab(String url,boolean load,String profile){
+        if(load||profile!=null)throw new AssertionError("Unexpected restore action");
+        BrowserTab item=new BrowserTab(new WebView(),null);item.pageUrl=url;tabs.add(item);
+    }
+""" + method("private BrowserTab restoreTab(", "private void addTab(String url,boolean") + method(
+        "private void navigateResolved(", "private static final class SiteRequest") + method(
+        "private void commitNewBrowserLocation(", "private static BrowserNavigationPolicy.FailureKind") + method(
+        "private void applyNavigationFailure(", "private void actOnNavigationFailure()") + method(
+        "private void rememberCommittedPage(", "private void updateExistingVisitTitle(") + method(
+        "private static String safeSessionUrl(", "private void persistTabs(") + """
+    void expect(String url,boolean manual){
+        {
+""" + disk + """
+            if(!saved.equals(List.of(url))||!recovery.equals(List.of(manual)))
+                throw new AssertionError("Durable restore point diverged: "+saved+" "+recovery);
+        }
+        {
+""" + rotation + """
+            if(!urls.equals(List.of(url))||!recovery.equals(List.of(manual?1:0)))
+                throw new AssertionError("Rotation restore point diverged: "+urls+" "+recovery);
+        }
+    }
+    void run(boolean manual){
+        BrowserTab t=restoreTab(A,manual);expect(A,manual);
+        navigateResolved(B);
+        if(t.rendererRecovery||!B.equals(t.web.url))throw new AssertionError("New page not shown");
+        expect(A,manual);
+        commitNewBrowserLocation(t,B);expect(A,manual);
+        applyNavigationFailure(t,BrowserNavigationPolicy.mainFrameFailure(B,B,"GET",
+            BrowserNavigationPolicy.FailureKind.TIMEOUT,0));
+        expect(A,manual);
+        navigateResolved(B);commitNewBrowserLocation(t,B);rememberCommittedPage(t);expect(B,false);
+        applyNavigationFailure(t,BrowserNavigationPolicy.mainFrameFailure(B,B,"GET",
+            BrowserNavigationPolicy.FailureKind.NETWORK,0));
+        expect(A,manual);
+        navigateResolved(START);expect(START,false);
+    }
+    public static void main(String[] args){
+        new RecoveryCheckpoint().run(false);
+        new RecoveryCheckpoint().run(true);
+    }
+}
+"""
+    fixture = tmp_path / "RecoveryCheckpoint.java"
+    fixture.write_text(program, encoding="utf-8")
+    src = Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/asterion/control"
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, fixture,
+                    src / "BrowserNavigationPolicy.java", src / "TorRoutePolicy.java",
+                    src / "TorAddressPolicy.java"], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "com.asterion.control.RecoveryCheckpoint"],
+                   check=True, timeout=15)
 
 
 def test_recovery_checkpoint_is_not_the_provisional_or_failed_location():

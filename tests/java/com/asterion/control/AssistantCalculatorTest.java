@@ -23,13 +23,19 @@ public final class AssistantCalculatorTest {
                 "2026-12-04 = 2026-11-05","2010 = 2026-12-04","04/12/2026 < 05/12/2026",
                 "Is 04 / 12 / 2026 equal to 01 / 03 / 2026?","Is 0 less than 2026\u202f/\u202f12\u202f/\u202f04?",
                 "What is 2026-12-04 and is it equal to 2010?","What's 04-12-2026?",
+                "What is 2026-12-05.","What is 01-23-45-67-89.","2026/02/04.",
+                "Is 2020 greater than 2026-12-05.","What is 0 and is it < 123-456-7890.",
                 "Is 123-456-7890 equal to 123-455-7891?","0 > 01-23-45-67-89",
-                "Is 01/02/25 equal to 02/04/25?","04-12-26 = 05-12-27"})
+                "Is 01/02/25 equal to 02/04/25?","04-12-26 = 05-12-27",
+                "Is 1/2/25 greater than 1/1/25?","What is 1-2-25 and is it > 1-1-25.",
+                "13 / 4 / 26 < 14 / 4 / 26","4/13/26 ≤ 4/14/26"})
             if(AssistantCalculator.looksDirect(request)||AssistantCalculator.directQuestion(request)!=null)
                 throw new AssertionError("Identifier mistaken for arithmetic: "+request);
         for(String request:new String[]{"Calculate 2026-12-04 = 2010","Compute 123-456-7890 = -8223",
                 "Evaluate 04/12/2024 > 0","Is (2026-12-04) greater than (2026-12-05)?",
                 "12/3/2 = 2","Is 7200 / 60 / 60 equal to 2?","Is 42-11 greater than 30?",
+                "Is 1/2/25 = 0.02?","Calculate 1/2/25 < 1/1/25","Is (1-2-25) < (1-1-25)?",
+                "Is 2/8/25 < 16/16/25?","1-2-25 < 32-1-25",
                 "2026-12/4 = 2023","Is -3 greater than -4?","64/16/02 = 2"}){
             AssistantCalculator.DirectReceipt receipt=AssistantCalculator.directQuestion(request);
             if(receipt==null)throw new AssertionError("Arithmetic comparison excluded: "+request);
@@ -39,6 +45,20 @@ public final class AssistantCalculatorTest {
             }else if(!receipt.verified||!receipt.answer.contains("Yes. "))
                 throw new AssertionError("Arithmetic comparison changed: "+request);
         }
+    }
+    private static void sentencePeriods(){
+        for(String question:new String[]{"What is 1.5 + 2.5","What is sqrt(25)","Is -3 < -2.5",
+                "What is √64 ÷ 0.125 + 1.11 and is it > 65.9","Calculate sqrt(2)","Calculate 2026-12-05"}){
+            AssistantCalculator.DirectReceipt plain=AssistantCalculator.directQuestion(question+"?");
+            AssistantCalculator.DirectReceipt dotted=AssistantCalculator.directQuestion(question+".");
+            if(plain==null||dotted==null||plain.verified!=dotted.verified)
+                throw new AssertionError("Sentence period changed the arithmetic route: "+question);
+            equal(plain.answer,dotted.answer);
+        }
+        AssistantCalculator.DirectReceipt malformed=AssistantCalculator.directQuestion("What is 2..");
+        if(malformed!=null&&malformed.verified)throw new AssertionError("Repeated periods admitted");
+        receiptAccuracy("2.","2",true); // A literal trailing decimal point is still part of the tool expression.
+        rejects("1.5+2.5.");rejects("sqrt(25).");
     }
     private static void symbolicQuestions(){
         for(String[] pair:new String[][]{
@@ -201,6 +221,7 @@ public final class AssistantCalculatorTest {
         AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
         if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
         comparisonBoundaries();
+        sentencePeriods();
         symbolicQuestions();
         copiedSpacing('\u202f');
         copiedSpacing('\u00a0');

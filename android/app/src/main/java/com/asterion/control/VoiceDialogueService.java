@@ -273,6 +273,10 @@ public final class VoiceDialogueService extends Service {
     return listener==source&&allowRecognitionSlot(id,generation);
   }
   private synchronized void cancelAmbient(){
+    // A bare wake belongs to uninterrupted wake listening only. A foreground
+    // turn can take over between recognizers, when ambientCapture is false.
+    // Ordinary wake retries use scheduleAmbient and keep the original window.
+    ambientAwaitingCommand=false;lastWakePhraseAtMs=0L;
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
     ambientRetry=null;
     if(ambientCapture){
@@ -1205,7 +1209,10 @@ public final class VoiceDialogueService extends Service {
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested")
           .put("speaker_invitation",false);
       }else started=ask(invitation,language,"owner-command-"+UUID.randomUUID());
-      lastVoiceDispatch="listening_for_owner";
+      // Admission alone confirms neither microphone readiness nor submission.
+      // Keep a truthful terminal disposition until retention or interruption
+      // supplies its own result. Live progress belongs only to this Talk.
+      lastVoiceDispatch="owner_speech_not_submitted";
       return started.put("voice_control",true);
     }catch(Exception e){ownerCommandMode=false;throw e;}
   }
@@ -1636,6 +1643,12 @@ public final class VoiceDialogueService extends Service {
     if(wakeMayStart())scheduleAmbient(800L);
     return report();
   }
+  private String voiceDispatchStatus(boolean granted){
+    if(!ownerCommandMode||ownerStopping||active!=this)return lastVoiceDispatch;
+    if(!granted)return "owner_speech_permission_required";
+    if(microphoneActive)return "listening_for_owner";
+    return "processing".equals(phase)?"recognizing_owner_speech":"owner_speech_requested";
+  }
   synchronized JSONObject report()throws Exception {
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
     KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
@@ -1672,7 +1685,7 @@ public final class VoiceDialogueService extends Service {
       .put("recognized_wake_count",recognizedWakeCount)
       .put("ambient_recognizer_failures",ambientErrors)
       .put("background_cpu_wake_held",ambientWakeLock!=null&&ambientWakeLock.isHeld())
-      .put("last_voice_dispatch",lastVoiceDispatch)
+      .put("last_voice_dispatch",voiceDispatchStatus(granted))
       .put("chat_foreground_retries",ownerDispatchRetryCount)
       .put("voice_request_awaiting_send",!pendingOwnerSpeech.isEmpty())
       .put("pending_voice_recovered",pendingRestored)

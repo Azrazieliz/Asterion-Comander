@@ -147,14 +147,21 @@ final class AssistantCalculator {
     // A comparison alone does not make a date or phone number arithmetic.
     // Match whole operands with consistent separators; keep 12/3/2 and
     // 7200/60/60 available, and don't try to interpret the calendar order.
+    private static String shortDate(String sep,boolean padded){
+        String zero=padded?"0":"0?";
+        String day="(?:"+zero+"[1-9]|[12]\\d|3[01])",month="(?:"+zero+"[1-9]|1[0-2])";
+        return "(?:"+day+sep+month+"|"+month+sep+day+")"+sep+"\\d{2}";
+    }
     private static String dateShapes(String sep){
-        String day="(?:0[1-9]|[12]\\d|3[01])",month="(?:0[1-9]|1[0-2])";
         return "\\d{4}"+sep+"(?:0?[1-9]|1[0-2])"+sep+"\\d{1,2}"+
             "|\\d{1,2}"+sep+"\\d{1,2}"+sep+"\\d{4}"+
-            "|(?:"+day+sep+month+"|"+month+sep+day+")"+sep+"\\d{2}";
+            "|"+shortDate(sep,true);
     }
     private static final Pattern DATE_OR_PHONE=Pattern.compile(dateShapes("-")+"|"+dateShapes("\\s*/\\s*")+
         "|(?:\\+?1-)?\\d{3}-\\d{3}-\\d{4}|(?:\\d{2}-){4}\\d{2}");
+    // Two unpadded short dates can reverse chronological order when divided.
+    // Require both shapes so a single chain like 1/2/25 = 0.02 still works.
+    private static final Pattern SHORT_DATE=Pattern.compile(shortDate("-",false)+"|"+shortDate("\\s*/\\s*",false));
     private static final String SYMBOL=">=|<=|==|!=|≥|≤|≠|>|<|=";
     // Both question forms accept the same symbols as a bare comparison.
     // Worded relations still need whitespace on both sides.
@@ -211,6 +218,12 @@ final class AssistantCalculator {
         if(raw==null||raw.length()>640||raw.indexOf('\n')>=0||raw.indexOf('\r')>=0)return null;
         String text=normalized(raw);
         if(text.endsWith("?"))text=text.substring(0,text.length()-1).strip();
+        else if(text.endsWith(".")&&text.length()>1){
+            // Handle a single sentence stop before checking for dates and
+            // phone numbers. Don't turn malformed "2.." into a valid "2.".
+            char previous=text.charAt(text.length()-2);
+            if((previous>='0'&&previous<='9')||previous==')')text=text.substring(0,text.length()-1);
+        }
         Matcher ask=ASK.matcher(text);
         boolean explicitlyAsked=ask.matches();
         boolean arithmeticVerb=explicitlyAsked&&ask.group(1)!=null;
@@ -220,7 +233,8 @@ final class AssistantCalculator {
         if(!cmp.matches())cmp=SYMBOL_COMPARE.matcher(body);
         if(cmp.matches()){
             String left=cmp.group(1).strip(),right=cmp.group(3).strip();
-            if(!arithmeticVerb&&(DATE_OR_PHONE.matcher(left).matches()||DATE_OR_PHONE.matcher(right).matches()))return null;
+            if(!arithmeticVerb&&(DATE_OR_PHONE.matcher(left).matches()||DATE_OR_PHONE.matcher(right).matches()||
+                (SHORT_DATE.matcher(left).matches()&&SHORT_DATE.matcher(right).matches())))return null;
             if(expressionShape(left)&&expressionShape(right))return new DirectInput(left,right,relation(cmp.group(2)));
             return null;
         }

@@ -262,6 +262,18 @@ def _retained_publication_verified(row,direction):
         return False
     name=result.get("name")
     if direction=="phone_to_pc":
+        # A recorded intent is not a released file. At a full checkpoint
+        # the prefix covers the whole export. Older receipts may omit these
+        # bindings; compare supplied source names only to one another, not
+        # to a separately chosen Windows destination.
+        pending=row.get("publication_pending")
+        admitted_size=row.get("expected_export_size")
+        if ((pending is not None and pending is not False)
+                or row.get("prefix_sha256") not in (None,digest)
+                or (admitted_size is not None and (not _byte_count(admitted_size) or admitted_size!=size))
+                or (row.get("expected_export_name") is not None and row.get("android_name") is not None
+                    and row["expected_export_name"]!=row["android_name"])):
+            return False
         return (result.get("direction")==direction and isinstance(name,str)
                 and name==row.get("pc_name",row.get("name")) and name not in ("",".","..")
                 and "/" not in name and "\\" not in name)

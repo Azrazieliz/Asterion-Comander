@@ -12,6 +12,9 @@ import subprocess
 import httpx
 import pytest
 
+from asterion_remote import native_transfer_batch as batches
+from test_native_transfer_batch import BATCH, env
+from test_transfer_ledger_readback import interrupted_receive
 from test_v6_native_transfer_finalization import _resume_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,14 +169,26 @@ def host_classes(tmp_path_factory):
     return java, str(out) + os.pathsep + jar
 
 
+def _run_host(host_classes, harness, ident, payload):
+    java, classpath = host_classes
+    subprocess.run([java, "-cp", classpath, "com.asterion.control." + harness, ident],
+                   input=json.dumps(payload), text=True, check=True, timeout=30)
+
+
 @pytest.mark.parametrize("harness", ["TransferPublicationContinuityTest", "TransferMonitorLifecycleTest"])
 def test_normalized_worker_receipts_reach_android_finality_in_order(status_rows, host_classes, harness):
-    java, classpath = host_classes
     read, _, _, ident = status_rows
     rows = [read("verifying")]
     absent = read("absent")
     rows.extend([read("publishing"), read("completed")])
     for row in [*rows, absent]:
         row.pop("pairing_key", None)
-    subprocess.run([java, "-cp", classpath, "com.asterion.control." + harness, ident],
-                   input=json.dumps({"rows": rows, "absent": absent}), text=True, check=True, timeout=30)
+    _run_host(host_classes, harness, ident, {"rows": rows, "absent": absent})
+
+
+def test_interrupted_receive_batch_reaches_android_as_unverified_progress(interrupted_receive, host_classes):
+    peer, _, _, _, _, prefix = interrupted_receive
+    expected = peer.exports["1" * 32]["size"] + len(prefix)
+    total = sum(row["size"] for row in peer.exports.values())
+    _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH,
+              {"interruptedBatch": batches.status(BATCH), "checkpoint": expected, "total": total})

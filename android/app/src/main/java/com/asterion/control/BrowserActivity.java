@@ -362,6 +362,7 @@ public final class BrowserActivity extends Activity {
         BrowserTab tab=tabs.get(tabs.size()-1);
         tab.savedUrl=url;tab.completedRestoreUrl=url;
         tab.rendererRecovery=rendererRecovery;
+        tab.manualCheckpoint=rendererRecovery;
         tab.restorePending=!rendererRecovery&&!START.equals(url);
         return tab;
     }
@@ -442,7 +443,7 @@ public final class BrowserActivity extends Activity {
                 tab.failure=null;
                 tab.preview=null;tab.previewUrl=null;
                 tab.pageUrl=url;
-                if(START.equals(url)){tab.savedUrl=START;tab.completedRestoreUrl=START;}
+                if(START.equals(url)){tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;}
                 applyNavigationFailure(tab,tab.failures.start(url,android.os.SystemClock.elapsedRealtime()));
                 tab.blocked.set(0);
                 if(current()==tab){
@@ -603,6 +604,7 @@ public final class BrowserActivity extends Activity {
         tab.committedUrl=url;tab.pageUrl=url;
         tab.priorSavedUrl=tab.savedUrl;
         tab.priorCompletedRestoreUrl=tab.completedRestoreUrl;
+        tab.priorManualCheckpoint=tab.manualCheckpoint;
         tab.savedUrl=BrowserNavigationPolicy.committedSessionUrl(url,tab.committedUrl,tab.failedUrl());
         tab.historyVisitKey=null;
         tab.visitPending=tab.privateProfile==null;
@@ -632,8 +634,10 @@ public final class BrowserActivity extends Activity {
         // If a terminal error arrived after the provisional visual commit,
         // roll back that route while leaving the failure visible in this tab.
         if(evidence.url.equals(tab.committedUrl))tab.savedUrl=tab.priorSavedUrl;
-        if(evidence.url.equals(tab.committedUrl)&&evidence.url.equals(tab.completedRestoreUrl))
+        if(evidence.url.equals(tab.committedUrl)&&evidence.url.equals(tab.completedRestoreUrl)){
             tab.completedRestoreUrl=tab.priorCompletedRestoreUrl;
+            tab.manualCheckpoint=tab.priorManualCheckpoint;
+        }
         tab.committedUrl=null;
         tab.title.clear();
         tab.historyVisitKey=null;
@@ -1114,7 +1118,7 @@ public final class BrowserActivity extends Activity {
         tab.pageUrl=url;
         applyViewportMode(tab);
         if(START.equals(url)){
-            tab.savedUrl=START;tab.completedRestoreUrl=START;
+            tab.savedUrl=START;tab.completedRestoreUrl=START;tab.manualCheckpoint=false;
             tab.web.stopLoading();tab.web.loadUrl(START);showTab(active);
         }else{
             attachAddressToPage();
@@ -2347,7 +2351,7 @@ public final class BrowserActivity extends Activity {
     private void persistTabs(){
         JSONArray saved=new JSONArray(),recovery=new JSONArray();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
-            saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.rendererRecovery);
+            saved.put(safeSessionUrl(tab.completedRestoreUrl));recovery.put(tab.manualCheckpoint);
         }
         browserPrefs.edit().putString("tabs",saved.toString()).putString("renderer_recovery",recovery.toString())
             .putInt("active",normalActiveIndex()).apply();
@@ -2397,6 +2401,7 @@ public final class BrowserActivity extends Activity {
             !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
         tab.visitPending=false;
         tab.completedRestoreUrl=safeSessionUrl(tab.committedUrl);
+        tab.manualCheckpoint=false;
         tab.historyVisitKey=rememberPage(tab.committedUrl,tab.title.forPage(tab.committedUrl,tab.committedUrl));
     }
     /** A repeated callback can refine the metadata of an existing visit,
@@ -3092,7 +3097,7 @@ public final class BrowserActivity extends Activity {
         ArrayList<String> urls=new ArrayList<>();
         ArrayList<Integer> recovery=new ArrayList<>();
         for(BrowserTab tab:tabs)if(tab.privateProfile==null){
-            urls.add(safeSessionUrl(tab.completedRestoreUrl));recovery.add(tab.rendererRecovery?1:0);
+            urls.add(safeSessionUrl(tab.completedRestoreUrl));recovery.add(tab.manualCheckpoint?1:0);
         }
         out.putStringArrayList("urls",urls);
         out.putIntegerArrayList("renderer_recovery",recovery);
@@ -3140,6 +3145,10 @@ public final class BrowserActivity extends Activity {
         android.graphics.Bitmap preview;
         String savedUrl=START,priorSavedUrl=START;
         String completedRestoreUrl=START,priorCompletedRestoreUrl=START;
+        // The visible recovery UI goes away on navigation, but its saved
+        // URL must still require manual reopen until a page completes or
+        // the owner returns Home. Roll the flag back with that URL.
+        boolean manualCheckpoint,priorManualCheckpoint;
         boolean restorePending,visitPending,rendererRecovery;
         BrowserTab(WebView view,String profile){web=view;privateProfile=profile;mobileUserAgent=view.getSettings().getUserAgentString();}
     }
