@@ -1099,5 +1099,31 @@
         "Q26"
       ]
     }
+  },
+  "combinedIntegration": {
+    "schema": "asterion.control.pro01-dot79.integration/1",
+    "sourceCommit": "4bc8b1897d083db13902fe9e99870b0b0244e702",
+    "sourceTree": "3b5c5280ebbf5612f8a3ed07ae3a31ac9fb1616d",
+    "mergeCommit": "7152b30a909819d717460e669a35297e46bfc853",
+    "dotInput": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+    "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+    "commonAncestor": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+    "branch": "dot/control-integration-20261212",
+    "status": "development-checkpoint-not-fully-runtime-qualified",
+    "sourceIntegrityChecked": true,
+    "productionJavaCompiled": true,
+    "productionJavaSources": 164,
+    "independentHostSuitesPassed": 5,
+    "nativeHostExecuted": "pending combined CI; historical top-level values apply to earlier campaign only",
+    "actualJniVerified": false,
+    "fullRegressionVerified": false,
+    "ownerAuthorityUnchanged": true,
+    "wp09Files": 1666,
+    "wp09Corrections": 8,
+    "wp09IntegrityChecked": true,
+    "requirementsNewlyCompleted": 0,
+    "evidence": "docs/control-native-intelligence/PRO01_DOT79_INTEGRATION_EVIDENCE.json",
+    "handoff": "docs/control-native-intelligence/PRO01_DOT79_INTEGRATION.md",
+    "qualification": "No overall completion, device or release qualification; prior status entries remain historical."
   }
 }

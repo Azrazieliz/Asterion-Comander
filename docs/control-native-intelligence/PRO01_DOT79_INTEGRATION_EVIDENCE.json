@@ -1,0 +1,167 @@
+{
+  "schema": "asterion.control.pro01-dot79.integration/1",
+  "date": "2026-12-12",
+  "classification": "development-checkpoint; combined host Java and selected host regressions passed; full native/application verification not yet established",
+  "input": {
+    "dot": {
+      "commit": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+      "tree": "0850d5002603fd96e62b88530f1e8857607cdf9f"
+    },
+    "pro": {
+      "commit": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+      "tree": "b26fb4ab1f3df012ce1091b2289ed38b403ae887",
+      "historicalTestedCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff"
+    },
+    "commonAncestor": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3"
+  },
+  "merge": {
+    "commit": "7152b30a909819d717460e669a35297e46bfc853",
+    "tree": "ef143954a9df6a46f0960dcd9e2c5794ed247de4",
+    "parents": [
+      "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+      "ae002b20c8f695bf26f4b24371c0217c8e0ecd61"
+    ]
+  },
+  "combinedSource": {
+    "commit": "4bc8b1897d083db13902fe9e99870b0b0244e702",
+    "tree": "3b5c5280ebbf5612f8a3ed07ae3a31ac9fb1616d",
+    "identityNote": "The later evidence/register commit is documentation-only; its own commit and tree identity are obtained from Git, avoiding a self-referential hash."
+  },
+  "sourceIntegrity": {
+    "dotChangedPaths": 78,
+    "proChangedPaths": 112,
+    "unionChangedPaths": 183,
+    "overlap": [
+      "android/app/src/main/java/com/asterion/control/AssistantActivity.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveResult.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "native/control-intelligence/src/lib.rs",
+      "tests/native_control/test_ControlRuntimeIntegration.py"
+    ],
+    "additionalDeliberateReconciliation": [
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java",
+      "native/control-intelligence/wp09-integration.json"
+    ],
+    "trackedLeafPaths": 2736,
+    "unexpectedPathBlobModeDifferences": 0,
+    "proHistoricalEvidenceFilesCompared": 43,
+    "proHistoricalEvidenceDifferences": 0,
+    "ownerAuthorityUnchanged": true,
+    "authorityRevision": "12a39f23599886aac90057ddeb67ca71d9558f3d",
+    "wp09": {
+      "reference": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "files": 1666,
+      "unchanged": 1658,
+      "corrected": 8,
+      "missing": 0,
+      "extra": 0,
+      "correctedSubtree": "40631092f9c4e773e91b75d5c6307e0aa8b30c6e",
+      "allEightIntegratedSha256IndependentlyMatched": true,
+      "resolverSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2"
+    }
+  },
+  "verification": {
+    "productionJava": {
+      "status": "passed",
+      "runId": 49009417896,
+      "jobId": 150744939377,
+      "attempt": 2,
+      "workflowCommit": "4cc201ae3f17e95a701994963a34752723f87455",
+      "sourceCount": 164,
+      "exitCode": 0,
+      "compiler": "javac 25.0.5.1",
+      "languageRelease": 17,
+      "androidPlatform": 36,
+      "dependencySha256": {
+        "android.jar": "d9eb9da824d9e247a352f570f01e1169e725b2954bca9e283a71786c59b59f9a",
+        "annotation-jvm-1.9.1.jar": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0",
+        "jtorctl-0.4.5.7.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+        "tor-android.jar": "bdb13acb6ce7fbba041b6f008dbcf355fd2a9cb10ca00bd83380d19f1ec09981",
+        "tunnel.jar": "d30c00a912a41c70f4fba2a38c43818f46d4d597215b7e7e1838105ef039d606",
+        "webkit.jar": "ea0593af13e18e9678c9017b1af3977011708676b8234ba28c5d3fc82c536fbf"
+      },
+      "firstAttempt": {
+        "jobId": 150744679468,
+        "outcome": "dependency download HTTP 429; compilation skipped; resolved on one retry"
+      },
+      "actualLogLine": "{\"sourceCompiled\": true, \"sourceCount\": 164, \"exitCode\": 0, \"compiler\": \"javac 25.0.5.1\"}"
+    },
+    "independentHost": {
+      "status": "passed",
+      "runId": 49009537037,
+      "jobId": 150745071412,
+      "workflowCommit": "fe07189a2a61cdaaeaef9877a6c11431473ca126",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "jsonJarSha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+      "suites": [
+        "test_ControlRuntimeIntegration.py",
+        "test_cognitive_store.py",
+        "test_cognitive_store_paging.py",
+        "test_cognitive_tasks.py",
+        "test_elysium_character.py"
+      ],
+      "additionalSchedulerHarness": {
+        "status": "passed",
+        "order": [
+          "cognitive",
+          "cognitive",
+          "cognitive",
+          "ordinary",
+          "cognitive"
+        ],
+        "actualNativeKernel": false,
+        "scope": "Host cursor/scheduler fixture, real encrypted task store, one worker; not native correctness."
+      },
+      "sourceUnchanged": true
+    },
+    "native": {
+      "status": "in_progress_at_observation",
+      "runId": 49009338702,
+      "jobId": 150744418349,
+      "workflowCommit": "0036d8ab0e9059239666498375fca43df2995c8a",
+      "sourceIdentityAndToolchainSetup": "passed",
+      "cargoRegressionAndBuild": "in_progress",
+      "nativeBinarySha256": null,
+      "actualJni": "not_yet_observed",
+      "characterActualJni": "not_yet_observed"
+    },
+    "retainedApp": {
+      "status": "in_progress_at_observation",
+      "runId": 49009625542,
+      "jobId": 150745360468,
+      "workflowCommit": "9a35edb5ec50ba8ce45f48fa31eef9cd32c376c2",
+      "setup": "passed",
+      "results": null
+    }
+  },
+  "historicalEvidenceBoundary": {
+    "proNativeTests": 277,
+    "proRuntimeJniChecks": 59,
+    "proCognitionDeletionJniChecks": 73,
+    "proRenewalJniChecks": 27,
+    "proHostSuites": 4,
+    "proOriginalHeldOutCorrect": 0,
+    "proOriginalHeldOutSearches": 12,
+    "proContinuationGrants": 104,
+    "proRenewedSeconds": 15.565233719000389,
+    "proReferenceSeconds": 0.15853296499972203,
+    "scope": "Historical Pro checkpoint only; no combined-source result inferred."
+  },
+  "limitations": [
+    "Local workspace has no Rust/Cargo, Android SDK or runnable org.json JAR; direct Git transport unavailable (github.com DNS resolution failure). Isolated GitHub runners used instead.",
+    "No combined native binary digest until successful exact-source build observed.",
+    "Actual JNI and broader retained application regressions not yet observed; no general-intelligence, phone, Elysium, performance or product qualification."
+  ],
+  "release": {
+    "apkBuilt": false,
+    "deviceExecuted": false,
+    "installed": false,
+    "signingChanged": false,
+    "productionDataChanged": false,
+    "permissionChanged": false
+  }
+}
