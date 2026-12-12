@@ -11,7 +11,7 @@ use std::{
 };
 
 enum Tree {
-    Leaf(Value),
+    Leaf(Value, Vec<usize>),
     Guard {
         name: String,
         first_high: i64,
@@ -26,7 +26,7 @@ impl Tree {
     // cases identically. Change one interval endpoint at a time for new tests.
     fn expression(&self, alternate: Option<usize>, gap: &mut usize) -> Value {
         match self {
-            Self::Leaf(expr) => expr.clone(),
+            Self::Leaf(expr, _) => expr.clone(),
             Self::Guard {
                 name,
                 first_high,
@@ -48,6 +48,21 @@ impl Tree {
         }
     }
 
+    // The nearest pair of boundary samples can have the same values
+    // on every non-split axis. Reuse an independent affine basis from
+    // each descendant leaf so such a coincidence cannot hide a simple
+    // affine disagreement. No new outcomes are inferred from the rows.
+    fn anchors(&self, out: &mut Vec<usize>) {
+        match self {
+            Self::Leaf(_, pivots) => out.extend_from_slice(pivots),
+            Self::Guard { children, .. } => {
+                for child in children {
+                    child.anchors(out);
+                }
+            }
+        }
+    }
+
     /// Generate test proposals from the acquired input hull only. These
     /// integer assignments are not claims of feasible physical experiments.
     fn probes(
@@ -55,6 +70,8 @@ impl Tree {
         variables: &[String],
         samples: &[(&Vec<i64>, &Value)],
         out: &mut BTreeSet<Vec<i64>>,
+        balanced: bool,
+        windows: &mut Vec<Value>,
     ) {
         if let Self::Guard {
             name,
@@ -69,14 +86,41 @@ impl Tree {
                     .iter()
                     .position(|v| v == name)
                     .expect("guard comes from input signature");
-                for value in [last_low + 1, first_high - 1] {
-                    let mut probe = samples[*first_high_sample].0.clone();
-                    probe[col] = value;
-                    out.insert(probe);
+                let low = last_low + 1;
+                let high = *first_high;
+                let mut propose = |anchor: usize, value: i64| {
+                    if value >= low && value < high {
+                        let mut probe = samples[anchor].0.clone();
+                        probe[col] = value;
+                        out.insert(probe);
+                    }
+                };
+                if balanced {
+                    // Same pre-order as expression(): each alternate moves
+                    // exactly one threshold, keeping all other guards fixed.
+                    windows.push(json!({"name":name, "low":low, "high":high,
+                        "alternate":format!("alternate-{}",windows.len())}));
+                    // Adjacent integers catch a crossing where the two
+                    // programs give the same answer at the midpoint. Try
+                    // projections from both sides of a multivariate gap.
+                    let mid = low + (high - low - 1) / 2;
+                    let mut anchors = Vec::new();
+                    if variables.len() > 1 {
+                        self.anchors(&mut anchors);
+                    }
+                    anchors.push(*first_high_sample);
+                    for anchor in anchors {
+                        for value in [mid, mid - 1, mid + 1, low, high - 1] {
+                            propose(anchor, value);
+                        }
+                    }
+                } else {
+                    propose(*first_high_sample, low);
+                    propose(*first_high_sample, high - 1);
                 }
             }
             for child in children {
-                child.probes(variables, samples, out);
+                child.probes(variables, samples, out, balanced, windows);
             }
         }
     }
@@ -145,16 +189,16 @@ impl Search<'_> {
         }
         if splits == 0 {
             self.charge(ids.len() as u128 * (width as u128).pow(2), 0)?;
-            let Some(coefficients) = algebra::unique_affine(ids, &self.samples, self.cancel)?
-            else {
+            let Some(fit) = algebra::unique_affine(ids, &self.samples, self.cancel)? else {
                 return Ok(None);
             };
             self.charge(
                 1,
                 4096 * width as u128 + self.variables.iter().map(|n| n.len() as u128).sum::<u128>(),
             )?;
-            let (expr, _) = synthesis::fit_expression(self.variables, &self.powers, &coefficients)?;
-            return Ok(Some(Rc::new(Tree::Leaf(expr))));
+            let (expr, _) =
+                synthesis::fit_expression(self.variables, &self.powers, &fit.coefficients)?;
+            return Ok(Some(Rc::new(Tree::Leaf(expr, fit.pivots))));
         }
         for col in 0..self.variables.len() {
             self.charge(ids.len() as u128 * (ids.len().ilog2() as u128 + 1), 0)?;
@@ -281,8 +325,22 @@ pub(super) fn synthesize(
         let expression = tree.expression(None, &mut gaps);
         let provided = request.get("experiment_points");
         let mut proposed = BTreeSet::new();
+        let balanced = request["probe_strategy"] == "balanced_thresholds";
+        let mut windows = Vec::new();
         if gaps > 0 && provided.is_none() {
-            tree.probes(variables, &search.samples, &mut proposed);
+            if balanced && width > 2 {
+                let max_probes = (gaps as u128) * 5 * ((splits as u128 + 1) * width as u128 + 1);
+                if max_probes * (96 + 8 * width as u128) > search.remaining_bytes {
+                    return Ok(blocked("guarded projection admission", splits));
+                }
+            }
+            tree.probes(
+                variables,
+                &search.samples,
+                &mut proposed,
+                balanced,
+                &mut windows,
+            );
         }
         drop(search);
         let mut result =
@@ -293,6 +351,9 @@ pub(super) fn synthesize(
             "ambiguous_thresholds":gaps,"distinct_observations":n,"subproblems":states,
             "automatic_selection":automatic,"minimum_distinct_inputs_per_leaf":support,
             "estimated_work_units":spent,"minimum_supported_splits":true,"unique_model_claimed":false});
+        if balanced {
+            result["search"]["threshold_windows"] = Value::Array(windows);
+        }
         let mut covered = BTreeSet::new();
         for case in array(&result, "validation")? {
             if case["passed"] == true {
@@ -320,6 +381,17 @@ pub(super) fn synthesize(
                     .len(),
                 None => proposed.len(),
             };
+            if balanced {
+                // In addition to search, charge one unit per proposed
+                // execution. Each shared execution has its own budget.
+                let executions = (gaps as u64 + 1).saturating_mul(count as u64);
+                if executions > work - spent {
+                    result["experiments"] = json!({"status":"resource_blocked","work_grant":work,
+                        "reason":"guarded probe work grant exceeded","empirical_observations_performed":false});
+                    return Ok(result);
+                }
+                result["search"]["estimated_work_units"] = json!(spent + executions);
+            }
             let estimate =
                 (gaps as u128 + 1) * (count as u128 * 4096 + width as u128 * 4096 * leaves as u128);
             if estimate > memory as u128 {
@@ -354,6 +426,8 @@ pub(super) fn synthesize(
             let mut report = experiments::discriminate(&design, cancel)?;
             report["point_origin"] = json!(if provided.is_some() {
                 "caller"
+            } else if balanced {
+                "acquisition_gap_bisection"
             } else {
                 "acquisition_gap_endpoints"
             });

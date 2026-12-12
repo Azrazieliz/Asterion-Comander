@@ -104,6 +104,7 @@ DOUBLES = {
             public final LinkedBlockingQueue<AlertDialog> dialogs=new LinkedBlockingQueue<>();
             public final LinkedBlockingQueue<String> notices=new LinkedBlockingQueue<>();
             public final java.util.List<String> labels=new java.util.ArrayList<>();
+            public final java.util.Map<String,android.widget.TextView> buttons=new java.util.HashMap<>();
             public void runOnUiThread(Runnable action){action.run();}
             public boolean isFinishing(){return false;}
             public boolean isDestroyed(){return false;}
@@ -114,7 +115,7 @@ DOUBLES = {
             public Activity owner;
             public String message="",title="";
             public String[] items=new String[0];
-            public Select select;
+            public Select select,positive;
             public void show(){owner.dialogs.add(this);}
             public void dismiss(){}
             public boolean isShowing(){return true;}
@@ -124,7 +125,7 @@ DOUBLES = {
                 public Builder setTitle(String s){dialog.title=s;return this;}
                 public Builder setMessage(String s){dialog.message=s;return this;}
                 public Builder setItems(String[] items,Select handler){dialog.items=items;dialog.select=handler;return this;}
-                public Builder setPositiveButton(String label,Select handler){return this;}
+                public Builder setPositiveButton(String label,Select handler){dialog.positive=handler;return this;}
                 public Builder setNegativeButton(String label,Select handler){return this;}
                 public Builder setView(android.view.View view){return this;}
                 public AlertDialog create(){return dialog;}
@@ -134,7 +135,9 @@ DOUBLES = {
     "android.view.View": """
         public class View {
             public void setPadding(int l,int t,int r,int b){}
-            public void setOnClickListener(java.util.function.Consumer<View> action){}
+            private java.util.function.Consumer<View> click;
+            public void setOnClickListener(java.util.function.Consumer<View> action){click=action;}
+            public void performClick(){click.accept(this);}
         }""",
     "android.view.Gravity": "public class Gravity {public static final int CENTER=17;}",
     "android.widget.TextView": """
@@ -167,7 +170,9 @@ DOUBLES = {
         class DesignSystem {
             static final int TEXT=1,MUTED=2,SURFACE2=3,EDGE=4;
             static android.widget.TextView text(android.app.Activity a,String label,int size,int color,boolean bold){
-                a.labels.add(label);return new android.widget.TextView();
+                a.labels.add(label);
+                android.widget.TextView control=new android.widget.TextView();
+                a.buttons.put(label,control);return control;
             }
             static void clickable(android.view.View v,Context c,int a,int b,int r){}
             static int dp(Context c,int v){return v;}

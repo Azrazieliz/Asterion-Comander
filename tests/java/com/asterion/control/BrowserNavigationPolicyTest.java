@@ -124,6 +124,20 @@ public final class BrowserNavigationPolicyTest {
         equal(home,BrowserNavigationPolicy.committedSessionUrl("https://example.com/?token=secret","https://example.com/?token=secret",null));
         equal(home,BrowserNavigationPolicy.sessionUrl("not a stored address"));
         equal(home,BrowserNavigationPolicy.sessionUrl("example.com"));
+        BrowserNavigationPolicy.DocumentTitle titles=new BrowserNavigationPolicy.DocumentTitle();
+        equal(true,titles.observe(images,"Olive oil","Olive oil"));
+        equal("Olive oil",titles.forPage(images,"fallback"));
+        equal("fallback",titles.forPage(other,"fallback"));
+        equal("fallback",titles.forPage(null,"fallback"));
+        equal(true,titles.observe(other,"Black olives","Black olives"));
+        equal(false,titles.observe(other,"Olive oil","Black olives"));
+        equal("Black olives",titles.forPage(other,"fallback"));
+        equal(false,titles.observe(home,"Home","Home"));
+        equal(true,titles.observe(other,"",""));
+        equal("fallback",titles.forPage(other,"fallback"));
+        equal(true,titles.observe(images,"Olive oil","Olive oil"));
+        titles.clear();
+        equal("fallback",titles.forPage(images,"fallback"));
         String accented="https://reader.example.test/?q=caf%C3%A9+%26+C%2B%2B";
         String inRoute="https://reader.example.test/C++/caf%C3%A9#/%E6%9C%AC?word=olive+oil";
         for(String term:new String[]{"café"," CAFÉ ","cafe\u0301","café & C++","C++","caf%C3%A9","saved","reader.example"," "}){

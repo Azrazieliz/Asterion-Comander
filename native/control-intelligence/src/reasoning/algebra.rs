@@ -222,6 +222,12 @@ pub(super) fn fit_coefficients(
     }
 }
 
+pub(super) struct AffineFit {
+    pub coefficients: Vec<Value>,
+    // IDs of the original independent observations (not the reduced rows).
+    pub pivots: Vec<usize>,
+}
+
 /// A split search asks about many overlapping subsets of the observations.
 /// Keep just a basis of feature rows, not a row-by-row certificate for every
 /// subset. A leaf must determine *all* coefficients, including the intercept.
@@ -230,9 +236,10 @@ pub(super) fn unique_affine(
     rows: &[usize],
     samples: &[(&Vec<i64>, &Value)],
     cancel: &AtomicBool,
-) -> Result<Option<Vec<Value>>, String> {
+) -> Result<Option<AffineFit>, String> {
     let width = samples[rows[0]].0.len() + 1;
     let mut basis = vec![None::<Vec<Q>>; width];
+    let mut pivots = Vec::with_capacity(width);
     for &id in rows {
         cancelled(cancel)?;
         let (x, y) = samples[id];
@@ -267,10 +274,15 @@ pub(super) fn unique_affine(
                 *cell -= source * &scale;
             }
         }
+        pivots.push(id);
         basis[col] = Some(row);
     }
     Ok(basis
         .into_iter()
         .map(|row| row.map(|r| encoded(&r[width])))
-        .collect())
+        .collect::<Option<Vec<Value>>>()
+        .map(|coefficients| AffineFit {
+            coefficients,
+            pivots,
+        }))
 }

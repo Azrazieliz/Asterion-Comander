@@ -15,17 +15,52 @@ import android.widget.LinearLayout;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Native Markdown rendering. No HTML/WebView script execution or remote image fetches. */
 final class AssistantMarkdown {
+    private static final String INLINE_CODE="`[^`]+`";
+    // A single multiplication star belongs to the text; only a pair closes
+    // bold. Consume the runs without backtracking across adjacent spans.
+    private static final String BOLD="\\*\\*[^*]++(?:\\*[^*]++)*+\\*\\*";
+    private static final Pattern INLINE=Pattern.compile("("+INLINE_CODE+"|"+BOLD+"|\\[[^]\\n]+\\]\\(https?://[^\\s)]+\\))");
+    private static final Pattern CODE_OR_PIPE=Pattern.compile(INLINE_CODE+"|\\|");
     private AssistantMarkdown(){}
     // Splitting on LF leaves CR on a Windows line. Ignore it for Markdown
     // boundaries, but keep the original line endings inside copied code.
     private static String lineText(String[] lines,int at){
         String line=lines[at];
         return at+1<lines.length&&line.endsWith("\r")?line.substring(0,line.length()-1):line;
+    }
+    // A row needs a structural pipe. Skip complete inline-code spans intact;
+    // outside code, an odd run of backslashes escapes only the next pipe.
+    private static List<String> tableCells(String source){
+        if(source.indexOf('|')<0)return List.of();
+        String row=source.trim();
+        Matcher token=CODE_OR_PIPE.matcher(row);
+        List<String> cells=new ArrayList<>();
+        StringBuilder cell=new StringBuilder();
+        int start=0;boolean separator=false;
+        while(token.find()){
+            int pipe=token.start();
+            if(row.charAt(pipe)!='|')continue;
+            int slash=pipe;
+            while(slash>start&&row.charAt(slash-1)=='\\')slash--;
+            if((pipe-slash)%2==1)cell.append(row,start,pipe-1).append('|');
+            else{
+                separator=true;
+                if(pipe>0)cells.add(cell.append(row,start,pipe).toString());
+                cell.setLength(0);
+            }
+            start=token.end();
+        }
+        if(!separator)return List.of();
+        if(start<row.length()||cell.length()>0||cells.isEmpty())
+            cells.add(cell.append(row,start,row.length()).toString());
+        return cells;
     }
     static void render(Context c,LinearLayout parent,String source,int text,int muted,int panel){
         render(c,parent,source,text,muted,panel,null,null);
@@ -86,20 +121,20 @@ final class AssistantMarkdown {
                 TextView body=DesignSystem.text(c,value,14,text,false);body.setTypeface(Typeface.MONOSPACE);body.setTextIsSelectable(true);
                 scroll.addView(body);box.addView(scroll);add(parent,box,8);continue;
             }
-            if(at+1<lines.length&&line.contains("|")&&lines[at+1].trim().matches("\\|?\\s*:?-{3,}.*\\|.*")){
+            List<String> cells=at+1<lines.length&&line.contains("|")&&lines[at+1].trim().matches("\\|?\\s*:?-{3,}.*\\|.*")
+                ?tableCells(line):List.of();
+            if(!cells.isEmpty()){
                 TableLayout table=new TableLayout(c);int row=0,divider=at+1;
-                while(at<lines.length&&lines[at].contains("|")){
-                    // Only the line after the header is markup. A later row of
-                    // dashes can be meaningful placeholders for missing values.
-                    if(at==divider&&lines[at].trim().matches("[| \\t:\\-]+")){at++;continue;}
-                    String entry=lines[at++].trim();
-                    if(entry.startsWith("|"))entry=entry.substring(1);if(entry.endsWith("|"))entry=entry.substring(0,entry.length()-1);
+                while(!cells.isEmpty()){
                     TableRow tr=new TableRow(c);
-                    for(String cell:entry.split("\\|",-1)){
+                    for(String cell:cells){
                         TextView v=DesignSystem.text(c,"",14,text,row==0);v.setText(inline(cell.trim()));
                         v.setTextIsSelectable(true);v.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
                         v.setBackground(DesignSystem.shape(c,panel,muted,0));tr.addView(v);
-                    }table.addView(tr);row++;
+                    }table.addView(tr);row++;at++;
+                    // Skip only the header divider, not placeholder rows.
+                    if(at<lines.length&&at==divider&&lines[at].trim().matches("[| \\t:\\-]+"))at++;
+                    cells=at<lines.length?tableCells(lines[at]):List.of();
                 }
                 HorizontalScrollView scroll=new HorizontalScrollView(c);scroll.addView(table);add(parent,scroll,8);continue;
             }
@@ -116,7 +151,7 @@ final class AssistantMarkdown {
     }
     private static SpannableStringBuilder inline(String source){
         SpannableStringBuilder out=new SpannableStringBuilder();
-        Matcher m=Pattern.compile("(`[^`]+`|\\*\\*[^*]+\\*\\*|\\[[^]\\n]+\\]\\(https?://[^\\s)]+\\))").matcher(source);
+        Matcher m=INLINE.matcher(source);
         int last=0;
         while(m.find()){
             out.append(source.substring(last,m.start()));String token=m.group();int start=out.length();

@@ -32,6 +32,7 @@ public class Handler{
     public boolean post(Runnable r){tasks.add(r);return true;}
     public boolean postDelayed(Runnable r,long ms){delays.put(r,ms);return true;}
     public void removeCallbacks(Runnable r){tasks.remove(r);delays.remove(r);}
+    public static boolean waiting(long ms){return delays.containsValue(ms);}
     public static void flush(){while(!tasks.isEmpty())tasks.remove().run();}
     public static void advance(long ms){
         Runnable r=delays.keySet().stream().filter(k->delays.get(k)==ms).findFirst().orElseThrow();
@@ -62,7 +63,7 @@ public class Context{
     public static final int MODE_PRIVATE=0,RECEIVER_NOT_EXPORTED=4;
     public static final String POWER_SERVICE="power",KEYGUARD_SERVICE="lock";
     public final SharedPreferences prefs=new SharedPreferences();
-    public int checkSelfPermission(String permission){return 0;}
+    public int syntheticPermission;public int checkSelfPermission(String permission){return syntheticPermission;}
     public SharedPreferences getSharedPreferences(String name,int mode){return prefs;}
     public void startForegroundService(Intent i){throw new AssertionError("Unexpected service launch");}
     public boolean stopService(Intent i){return true;}
@@ -179,13 +180,13 @@ public class SpeechRecognizer{
         ERROR_LANGUAGE_UNAVAILABLE=13,ERROR_RECOGNIZER_BUSY=8,ERROR_NO_MATCH=7,ERROR_SPEECH_TIMEOUT=6,ERROR_AUDIO=3,ERROR_CLIENT=5;
     public static final String RESULTS_RECOGNITION="result";
     public static int starts,cancels,destroys;public static boolean available=true;
-    public static RecognitionListener events;public static Runnable onInstall=()->{};
+    public static RecognitionListener events;public static Runnable onFactory=()->{},onInstall=()->{},onStart=()->{},onDestroy=()->{};
     public static boolean isOnDeviceRecognitionAvailable(Context c){return available;}
     public static boolean isRecognitionAvailable(Context c){return false;}
-    public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){return new SpeechRecognizer();}
+    public static SpeechRecognizer createOnDeviceSpeechRecognizer(Context c){onFactory.run();return new SpeechRecognizer();}
     public static SpeechRecognizer createSpeechRecognizer(Context c){throw new AssertionError("No external engine allowed");}
     public void setRecognitionListener(RecognitionListener l){events=l;onInstall.run();}
-    public void startListening(Intent request){starts++;}public void cancel(){cancels++;}public void destroy(){destroys++;}
+    public void startListening(Intent request){starts++;onStart.run();}public void cancel(){cancels++;}public void destroy(){destroys++;onDestroy.run();}
     public static void result(String text){Bundle b=new Bundle();b.phrase=text;events.onResults(b);}
 }""",
     "com.asterion.control.InertBorders": """
@@ -255,6 +256,13 @@ def dialogue_runner(tmp_path_factory):
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
     "stop_from_api", "stop_during_test", "blank_ambient", "format_only_answer", "completed_test_stop",
     "queued_worker_stop", "stop_on_speaker_setup", "stop_on_recognizer_setup", "wake_release_race",
+    "ambient_setup_throws", "ambient_start_throws", "ambient_setup_late_result",
+    "ambient_setup_retry", "ambient_setup_early_result", "ambient_factory_stop",
+    "ambient_setup_pause", "ambient_setup_replaced", "ambient_start_error",
+    "foreground_start_terminal", "foreground_setup_throws", "foreground_setup_stop",
+    "ambient_setup_permission", "foreground_setup_permission",
+    "foreground_setup_cleanup_stop", "foreground_start_cleanup_stop",
+    "ambient_setup_cleanup_throw",
 ])
 def test_voice_lifecycle(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner, case], text=True, capture_output=True, timeout=10)

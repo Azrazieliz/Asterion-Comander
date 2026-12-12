@@ -141,37 +141,62 @@ final class BrowserDownloadPanel {
             }
             LinearLayout actions=DesignSystem.horizontal(owner);
             actions.addView(button("Check status",()->refresh(id,false,dialog)),new LinearLayout.LayoutParams(0,-2,1));
-            if(!BrowserDownloadContract.terminal(status))actions.addView(button("Cancel",()->
+            if(canCancel(status))actions.addView(button("Cancel",()->
                 new AlertDialog.Builder(owner).setTitle("Request cancellation?").setMessage("Only the owning transfer engine can confirm cancellation.")
                     .setPositiveButton("Request",(d,w)->refresh(id,true,dialog)).setNegativeButton("Keep transfer",null).show()),new LinearLayout.LayoutParams(0,-2,1));
             rows.addView(actions);
         }
         dialog.show();
     }
+    private static boolean canCancel(String state){
+        return !BrowserDownloadContract.terminal(state)&&!"cancel_requested".equals(state)&&
+            !"partner_not_dispatched".equals(state);
+    }
+    private String checkReceipt(JSONObject row,boolean cancel)throws Exception{
+        String prior=row.optString("status","outcome_unknown");
+        String last="\nLast recorded: "+prior.replace('_',' ');
+        if("not_dispatched".equals(prior)&&row.has("not_sent_detail"))return "Not sent. "+row.optString("not_sent_detail");
+        if(cancel&&!canCancel(prior))return "No new cancellation was sent."+last;
+        JSONObject response=call(cancel?"cancel":"status",args(row));
+        String state=response.optString("status","outcome_unknown");
+        JSONObject receipt=response.optJSONObject("result");
+        String id=row.getString("request_id"),pkg=row.getString("package");
+        // A failed check is not a new job state. Match the durable bridge's
+        // monotonic rule, including an explicit terminal failure receipt.
+        if(receipt==null||!id.equals(response.opt("request_id"))||!pkg.equals(response.opt("package"))||
+            !id.equals(receipt.opt("request_id"))||!state.equals(receipt.opt("status"))||
+            !(response.opt("ok") instanceof Boolean ok)||!ok.equals(receipt.opt("ok"))||
+            !PartnerDispatchPolicy.validReceipt(ok,state)||(!ok&&!PartnerDispatchPolicy.terminal(state))||
+            (BrowserDownloadContract.terminal(prior)&&!prior.equals(state))||
+            !PartnerDispatchPolicy.canObserve(prior,state)){
+            if("receipt_authority_changed".equals(state))return "The approved app changed. The transfer could not be checked."+last;
+            return (cancel?"Cancellation not confirmed.":"No new status confirmed.")+last;
+        }
+        row.put("status",state);
+        boolean saved=store(row);
+        StringBuilder info=new StringBuilder(state.replace('_',' '));
+        JSONObject progress=receipt.optJSONObject("progress");
+        if(progress==null)progress=receipt.optJSONObject("result");
+        if(progress==null)progress=receipt;
+        long received=progress.optLong("bytes_received",-1);
+        long total=progress.optLong("total_bytes",progress.optLong("bytes_total",-1));
+        if(received>=0&&total>0&&received<=total)info.append("\n").append(received).append(" / ").append(total).append(" bytes");
+        else if(received>=0&&total<=0)info.append("\n").append(received).append(" bytes received");
+        String reason=receipt.optString("reason","");
+        if(!reason.isBlank())info.append("\n").append(reason.replace('_',' '));
+        if(!saved)info.append("\nThis update could not be saved locally. Check status again.");
+        return info.toString();
+    }
     private void refresh(String id,boolean cancel,AlertDialog dialog){
         IO.execute(()->{
-            JSONObject row=find(id);if(row==null)return;
+            JSONObject row=find(id);
             String feedback;
-            try{
-                JSONObject response=call(cancel?"cancel":"status",args(row));
-                String state=response.optString("status","outcome_unknown");
-                // Do not turn a refused cancellation into a completed cancellation.
-                row.put("status",state);store(row);
-                JSONObject receipt=response.optJSONObject("result");
-                StringBuilder info=new StringBuilder(state.replace('_',' '));
-                if(receipt!=null){
-                    JSONObject progress=receipt.optJSONObject("progress");
-                    if(progress==null)progress=receipt.optJSONObject("result");
-                    if(progress==null)progress=receipt;
-                    long received=progress.optLong("bytes_received",-1);
-                    long total=progress.optLong("total_bytes",progress.optLong("bytes_total",-1));
-                    if(received>=0&&total>0&&received<=total)info.append("\n").append(received).append(" / ").append(total).append(" bytes");
-                    else if(received>=0&&total<=0)info.append("\n").append(received).append(" bytes received");
-                    String reason=receipt.optString("reason","");
-                    if(!reason.isBlank())info.append("\n").append(reason.replace('_',' '));
-                }
-                feedback=info.toString();
-            }catch(Exception e){feedback="Outcome unavailable; no replay was attempted.";}
+            if(row==null)feedback="This local transfer receipt is no longer available.";
+            else try{feedback=checkReceipt(row,cancel);}
+            catch(Exception e){
+                feedback="No new status confirmed. No replay was attempted.\nLast recorded: "+
+                    row.optString("status","outcome_unknown").replace('_',' ');
+            }
             final String result=feedback;
             owner.runOnUiThread(()->{if(!alive()||!dialog.isShowing())return;
                 new AlertDialog.Builder(owner).setTitle("Signed transfer receipt").setMessage(result)

@@ -30,6 +30,18 @@ def test_history_metadata_never_recreates_an_erased_or_other_tabs_visit():
     assert "!tab.visitPending||tab.failure!=null" in visit and "tab.visitPending=false;" in visit
 
 
+def test_tab_and_bookmark_titles_are_bound_to_the_exact_query_not_the_last_title_callback():
+    source = SRC.read_text(encoding="utf-8")
+    callback = area(source, "public void onReceivedTitle(", "view.setDownloadListener")
+    assert callback.index("web!=tab.web") < callback.index("tab.title.observe(web.getUrl(),title,web.getTitle())")
+    assert callback.index("tab.title.observe(") < callback.index("updateExistingVisitTitle(tab,title)")
+    assert "tab.title.clear();" in area(source, "public void onPageStarted(", "public boolean onRenderProcessGone(")
+    assert "tab.title.forPage(url,entryHost(url))" in area(source, "private void bookmarkCurrent()", "private boolean saveBookmark(")
+    visit = area(source, "private void rememberCommittedPage(", "private void updateExistingVisitTitle(")
+    assert "tab.title.forPage(tab.committedUrl,tab.committedUrl)" in visit and "getTitle()" not in visit
+    assert "item.title.forPage(item.committedUrl,entryHost(item.pageUrl))" in source
+
+
 def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_order():
     source = SRC.read_text(encoding="utf-8")
     selection = area(source, "private void showTab(", "private void closeTab(")
@@ -54,6 +66,16 @@ def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions
     assert "openSavedPage(url)" in rows and "editBookmark(url,name)" in rows
     assert "confirmRemoveSavedPage(key,url,name)" in rows
     assert "searchPrefix()" not in rows and "navigate(" not in rows
+
+
+def test_save_page_in_bookmarks_is_bound_to_the_reviewed_page_and_can_only_save_public_pages():
+    source = SRC.read_text(encoding="utf-8")
+    actions = area(source, 'setTitle("Browsing library")', "AlertDialog dialog=builder.create();")
+    assert "BrowserTab reviewed=current();" in actions and "String page=currentCommittedPageLink();" in actions
+    assert "reviewed.privateProfile==null&&!START.equals(safeSessionUrl(page))" in actions
+    assert actions.index("long epoch=reviewed.navigationEpoch;") < actions.index('setNeutralButton("Save page"')
+    guard = "current()!=reviewed||reviewed.navigationEpoch!=epoch||!page.equals(currentCommittedPageLink())"
+    assert actions.index(guard) < actions.index("return;") < actions.index("bookmarkCurrent();")
 
 
 def test_failed_navigation_preserves_the_previous_safe_checkpoint():

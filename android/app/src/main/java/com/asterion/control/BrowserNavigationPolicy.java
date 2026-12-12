@@ -8,6 +8,7 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -288,6 +289,21 @@ final class BrowserNavigationPolicy {
         String path=uri.getRawPath(),query=uri.getRawQuery(),fragment=uri.getRawFragment();
         return authority+(path==null||"/".equals(path)&&query==null&&fragment==null?"":path)+
             (query==null?"":"?"+query)+(fragment==null?"":"#"+fragment);
+    }
+    /** A title callback has no destination of its own. Retain it only
+     * against the exact WebView URL at which its live text was confirmed. */
+    static final class DocumentTitle {
+        private String url,text;
+        void clear(){url=null;text=null;}
+        boolean observe(String current,String announced,String live){
+            if(!isWeb(current)||!Objects.equals(announced,live))return false;
+            url=current;
+            text=live==null||live.isBlank()?null:live;
+            return true;
+        }
+        String forPage(String committed,String fallback){
+            return text!=null&&url.equals(committed)?text:fallback;
+        }
     }
     /** Local Bookmarks/History filter. Decoding is for comparison only:
      * navigation, editing and removal always receive the exact saved URL. */

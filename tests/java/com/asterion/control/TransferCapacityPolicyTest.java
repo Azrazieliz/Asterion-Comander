@@ -20,7 +20,24 @@ public final class TransferCapacityPolicyTest {
         check("unknown","outcome_unknown",true,10,10,10,false,false);
         check("retain","failed",false,0,0,10,false,false);
         check("invalid","unrecognized",true,10,10,10,true,true);
-        System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed");
+        int monitorChecks=0;
+        for(String phase:new String[]{"completed","failed","cancelled","outcome_unknown"}){
+            for(Object active:new Object[]{Boolean.TRUE,null,"false",0}){
+                if(!TransferCapacityPolicy.awaitingFinalReceipt(phase,active))
+                    throw new AssertionError("Premature transfer outcome: "+phase+" / "+active);
+                monitorChecks++;
+            }
+            if(TransferCapacityPolicy.awaitingFinalReceipt(phase,Boolean.FALSE))
+                throw new AssertionError("Stopped worker never released: "+phase);
+            monitorChecks++;
+        }
+        for(String phase:new String[]{"queued","transferring","verifying","publishing","cancelling"}){
+            if(TransferCapacityPolicy.awaitingFinalReceipt(phase,Boolean.TRUE))
+                throw new AssertionError("Active progress was hidden: "+phase);
+            monitorChecks++;
+        }
+        System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
+            monitorChecks+" retained monitor checks passed");
     }
     private static void check(String expected,String phase,boolean staged,long actual,long recorded,long size,boolean uri,boolean receipt){
         String result=TransferCapacityPolicy.recoveryAction(phase,staged,actual,recorded,size,uri,receipt);

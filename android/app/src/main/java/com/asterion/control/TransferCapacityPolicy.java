@@ -9,6 +9,11 @@ final class TransferCapacityPolicy {
         // Fail closed on unknown states; only known terminal receipts free slots.
         return !"completed".equals(phase)&&!"failed".equals(phase)&&!"cancelled".equals(phase)&&!"outcome_unknown".equals(phase);
     }
+    /** A terminal phase can be persisted before the owning worker has stopped.
+     * Only an explicit false from the status receipt confirms finality. */
+    static boolean awaitingFinalReceipt(String phase,Object workerActive){
+        return !isActive(phase)&&!Boolean.FALSE.equals(workerActive);
+    }
     static String recoveryAction(String phase,boolean staged,long actual,long recorded,long size,
                                  boolean knownUri,boolean receipt){
         if("receiving".equals(phase))return staged&&actual>=recorded&&actual<=size?"receive":"failed";

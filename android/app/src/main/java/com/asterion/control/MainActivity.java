@@ -3161,6 +3161,17 @@ public final class MainActivity extends Activity {
             return;
           }
           String state=job.optString("state","unknown");
+          Object workerActive=job.opt("worker_active");
+          if(TransferCapacityPolicy.awaitingFinalReceipt(state,workerActive)){
+            // Keep the original monitor until the worker has released the job.
+            // A provisional result must not trigger the verified-update prompt.
+            boolean running=Boolean.TRUE.equals(workerActive);
+            transferStatus(running?"Waiting for the transfer worker to finish.":
+              "Final status unconfirmed. Checking the original transfer receipt.");
+            handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),
+              running?750L:Math.min(10000L,1500L+attempts*250L));
+            return;
+          }
           if(batchSummary!=null){
             prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
             if(!job.optBoolean("worker_active",false)){

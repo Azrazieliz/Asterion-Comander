@@ -210,9 +210,12 @@ public final class VoiceDialogueService extends Service {
     }
     return generation;
   }
-  private boolean currentRecognizer(String id,long generation,SpeechRecognizer source){
-    return !ownerStopping&&listener==source&&VoiceReplyPolicy.currentExchange(active==this,id,questionId,
+  private boolean ownsRecognitionSlot(String id,long generation){
+    return !ownerStopping&&VoiceReplyPolicy.currentExchange(active==this,id,questionId,
         generation,recognitionGeneration);
+  }
+  private boolean currentRecognizer(String id,long generation,SpeechRecognizer source){
+    return listener==source&&ownsRecognitionSlot(id,generation);
   }
   private synchronized void cancelAmbient(){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
@@ -848,6 +851,12 @@ public final class VoiceDialogueService extends Service {
       if(ambientEnabled)scheduleAmbient(30000L);
     }
   }
+  private void requireRecognitionAccess(boolean offline){
+    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+      throw new SecurityException("Android microphone permission is required");
+    if(!offline&&!systemRecognitionAllowed())
+      throw new SecurityException("Android system speech has not been explicitly authorized");
+  }
   /** The Android system recognizer is a one-time fallback when the offline
    * language model is missing (error 13). It may use Android's network speech
    * service; the app never uploads audio to Asterion servers or embeds AI.
@@ -856,23 +865,28 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping||!id.equals(questionId))return;
     if(Looper.myLooper()!=Looper.getMainLooper())
       throw new IllegalStateException("Recognition must start on Android main thread");
-    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-      throw new SecurityException("Android microphone permission is required");
-    if(!offline&&!systemRecognitionAllowed())
-      throw new SecurityException("Android system speech has not been explicitly authorized");
-    closeRecognizer(true);
+    requireRecognitionAccess(offline);
+    final long generation=closeRecognizer(true);
+    if(!ownsRecognitionSlot(id,generation))return;
     listeningLocale=VoiceReplyPolicy.canonicalLocale(locale);
     localeRecognitionObserved=false;
-    audioTrace.admit(id,android.os.SystemClock.elapsedRealtime());
-    audioEvent(id,"recognition_requested");
-    recognizerBackend=offline?"on_device":"android_system";
-    final SpeechRecognizer source=offline?SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-      :SpeechRecognizer.createSpeechRecognizer(this);
-    listener=source;
-    final long generation=++recognitionGeneration;
     final String commandRoute=nativeOwnerRoute(this)?"native":"chatgpt";
-    scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
-    source.setRecognitionListener(new RecognitionListener(){
+    Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+    request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+    request.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
+    request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+    request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+    if(offline)request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+    final SpeechRecognizer source;
+    try{
+      source=offline?SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        :SpeechRecognizer.createSpeechRecognizer(this);
+    }catch(RuntimeException failure){
+      if(!ownsRecognitionSlot(id,generation))return;
+      throw failure;
+    }
+    RecognitionListener callbacks=new RecognitionListener(){
       @Override public void onReadyForSpeech(Bundle extras){
         synchronized(VoiceDialogueService.this){
           if(currentRecognizer(id,generation,source)){
@@ -963,20 +977,35 @@ public final class VoiceDialogueService extends Service {
         }
       }
       @Override public void onEvent(int type,Bundle params){}
-    });
-    Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-    request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-    request.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
-    request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
-    request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-    if(offline)request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-    if(!currentRecognizer(id,generation,source))return;
-    state("listening","");
-    if(!currentRecognizer(id,generation,source))return;
-    try{source.startListening(request);}
-    catch(RuntimeException failure){
-      if(currentRecognizer(id,generation,source))closeRecognizer(true);
+    };
+    // Setup can throw or re-enter Stop, Pause or a replacement turn. Do not
+    // publish a recognizer (or trust its callbacks) until registration succeeds.
+    try{
+      try{
+        if(!ownsRecognitionSlot(id,generation))return;
+        source.setRecognitionListener(callbacks);
+        if(!ownsRecognitionSlot(id,generation))return;
+        requireRecognitionAccess(offline);
+        if(!ownsRecognitionSlot(id,generation))return;
+        listener=source;
+      }finally{
+        if(listener!=source)try{source.destroy();}catch(RuntimeException ignored){}
+      }
+      audioTrace.admit(id,android.os.SystemClock.elapsedRealtime());
+      audioEvent(id,"recognition_requested");
+      recognizerBackend=offline?"on_device":"android_system";
+      scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
+      state("listening","");
+      if(currentRecognizer(id,generation,source))source.startListening(request);
+    }catch(RuntimeException failure){
+      // A synchronous terminal callback already retired this exact session.
+      // Never undo its answer, its retry or a newer owner's request.
+      if(!ownsRecognitionSlot(id,generation))return;
+      clearDeadline();
+      if(listener==source){
+        long retired=closeRecognizer(true);
+        if(!ownsRecognitionSlot(id,retired))return;
+      }
       throw failure;
     }
   }

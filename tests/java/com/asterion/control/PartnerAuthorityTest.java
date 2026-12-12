@@ -26,8 +26,8 @@ public final class PartnerAuthorityTest {
         if(!valid)failures.add(label);
     }
     private static final class Host extends Activity {
-        int discoveries,invocations;
-        String pack=PACK,second;
+        int discoveries,invocations,statusChecks,cancellations;
+        String pack=PACK,second,operationState;
         boolean omitEcho;
         Host() throws Exception {
             BrowserDownloadProvider provider=new BrowserDownloadProvider();provider.context=this;
@@ -43,6 +43,12 @@ public final class PartnerAuthorityTest {
                     if(!ACTION.equals(extras.getString("action","")))throw new AssertionError("Unexpected action");
                     if(omitEcho)response.putString("result_json","{\"ok\":true,\"status\":\"accepted\"}");
                     else response.putString("result_json","{\"ok\":true,\"status\":\"accepted\",\"request_id\":\""+
+                        extras.getString("request_id","")+"\"}");
+                }else if(method.equals("asterion.v1.status")||method.equals("asterion.v1.cancel")){
+                    if(method.equals("asterion.v1.status"))statusChecks++;else cancellations++;
+                    if(operationState==null)return null;
+                    boolean success=!List.of("unavailable","failed","busy").contains(operationState);
+                    response.putString("result_json","{\"ok\":"+success+",\"status\":\""+operationState+"\",\"request_id\":\""+
                         extras.getString("request_id","")+"\"}");
                 }else throw new AssertionError(method);
                 return response;
@@ -228,6 +234,79 @@ public final class PartnerAuthorityTest {
             }
         }
     }
+    private static AlertDialog transferDialog(Host host)throws Exception{
+        AlertDialog result=host.dialogs.poll(4,TimeUnit.SECONDS);
+        if(result==null)throw new AssertionError("Missing transfer dialog");
+        return result;
+    }
+    private static void renderTransfers(Host host,BrowserDownloadPanel panel)throws Exception{
+        host.labels.clear();host.buttons.clear();panel.show();
+        check("Specialist transfers".equals(transferDialog(host).title),"missing transfer list");
+    }
+    private static String checkTransfer(Host host,boolean cancel)throws Exception{
+        host.buttons.get(cancel?"Cancel":"Check status").performClick();
+        if(cancel){
+            AlertDialog question=transferDialog(host);
+            check("Request cancellation?".equals(question.title),"no cancellation confirmation");
+            question.positive.select(question,0);
+        }
+        AlertDialog reply=transferDialog(host);
+        check("Signed transfer receipt".equals(reply.title),"missing status feedback");
+        return reply.message;
+    }
+    private static void receiptContinuity()throws Exception{
+        for(String confirmed:List.of("completed","failed","running","cancel_requested","cancelled")){
+            Host host=new Host();
+            BrowserDownloadPanel panel=new BrowserDownloadPanel(host);
+            AlertDialog offered=choose(host,panel);offered.select.select(offered,0);
+            if(host.notices.poll(4,TimeUnit.SECONDS)==null)throw new AssertionError("Missing accepted transfer");
+            renderTransfers(host,panel);
+            android.widget.TextView oldCancel=host.buttons.get("Cancel");
+            host.operationState=confirmed;
+            boolean cancel=confirmed.startsWith("cancel");
+            checkTransfer(host,cancel);
+            renderTransfers(host,panel);
+            String expected=confirmed.replace('_',' ');
+            boolean cancellable="running".equals(confirmed);
+            check(String.join(" ",host.labels).contains(expected),"missing initial receipt: "+confirmed);
+            check(host.buttons.containsKey("Cancel")==cancellable,"unexpected cancellation button: "+confirmed);
+            for(String transientState:new String[]{"unavailable",null}){
+                host.operationState=transientState;
+                String message=checkTransfer(host,false);
+                check(message.contains("Last recorded: "+expected),"refresh discarded last state: "+confirmed);
+                renderTransfers(host,panel);
+                check(String.join(" ",host.labels).contains(expected),"transient check replaced state: "+confirmed);
+                check(host.buttons.containsKey("Cancel")==cancellable,"refresh changed actions: "+confirmed);
+            }
+            if(!cancellable){
+                oldCancel.performClick();
+                AlertDialog question=transferDialog(host);question.positive.select(question,0);
+                check(transferDialog(host).message.contains("No new cancellation was sent."),
+                    "old confirmation attempted cancellation again: "+confirmed);
+            }
+            check(host.invocations==1&&host.statusChecks==(cancel?2:3)&&host.cancellations==(cancel?1:0),
+                "operation replayed or switched: "+confirmed);
+        }
+    }
+    private static void pendingCancellation()throws Exception{
+        Host host=new Host();
+        BrowserDownloadPanel panel=new BrowserDownloadPanel(host);
+        AlertDialog offered=choose(host,panel);offered.select.select(offered,0);
+        if(host.notices.poll(4,TimeUnit.SECONDS)==null)throw new AssertionError("Missing accepted transfer");
+        renderTransfers(host,panel);
+        host.operationState="busy";
+        check(checkTransfer(host,true).contains("Cancellation not confirmed."),"busy treated as cancellation");
+        renderTransfers(host,panel);
+        check(host.buttons.containsKey("Cancel")&&String.join(" ",host.labels).contains("accepted"),
+            "lost recovery after a busy cancellation check");
+        host.operationState="cancel_requested";checkTransfer(host,true);renderTransfers(host,panel);
+        check(!host.buttons.containsKey("Cancel")&&host.buttons.containsKey("Check status"),
+            "requested cancellation must be checked, not repeated");
+        host.operationState="cancelled";checkTransfer(host,false);renderTransfers(host,panel);
+        check(!host.buttons.containsKey("Cancel")&&String.join(" ",host.labels).contains("cancelled"),
+            "final cancellation was not observed");
+        check(host.invocations==1&&host.statusChecks==1&&host.cancellations==2,"extra transfer or cancellation call");
+    }
     private static void evidence()throws Exception{
         String id="assistant-"+UUID.randomUUID();
         AssistantActionRecord r=new AssistantActionRecord(id,PKG,"status","accepted","completed");
@@ -249,7 +328,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();browserPresentation();evidence();
+            discovery();assistant();intent();browser();browserPresentation();receiptContinuity();pendingCancellation();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

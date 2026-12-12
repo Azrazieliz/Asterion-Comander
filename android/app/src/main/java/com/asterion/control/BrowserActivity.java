@@ -362,7 +362,6 @@ public final class BrowserActivity extends Activity {
         tab.savedUrl=url;tab.completedRestoreUrl=url;
         tab.rendererRecovery=rendererRecovery;
         tab.restorePending=!rendererRecovery&&!START.equals(url);
-        if(!START.equals(url))tab.title=Uri.parse(url).getHost();
         return tab;
     }
     private void addTab(String url,boolean load,String privateProfile) {
@@ -436,6 +435,7 @@ public final class BrowserActivity extends Activity {
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
                 tab.siteGrants.clear();
                 tab.committedUrl=null;
+                tab.title.clear();
                 tab.historyVisitKey=null;
                 tab.visitPending=false;
                 tab.failure=null;
@@ -503,8 +503,12 @@ public final class BrowserActivity extends Activity {
                 protection.applyCosmetic(web,url);
                 if(tab.privateProfile==null){
                     CookieManager.getInstance().flush();
+                    if(tab.visitPending&&tab.failure==null&&url.equals(tab.committedUrl)){
+                        android.webkit.WebHistoryItem item=currentHistoryItem(web);
+                        if(item!=null&&url.equals(item.getUrl()))tab.title.observe(url,item.getTitle(),web.getTitle());
+                    }
                     rememberCommittedPage(tab);
-                    updateExistingVisitTitle(tab,web.getTitle());
+                    updateExistingVisitTitle(tab,tab.title.forPage(url,null));
                     rememberBookmarkIcon(tab);
                 }
                 if(current()==tab) refreshToolbar();
@@ -557,8 +561,9 @@ public final class BrowserActivity extends Activity {
                 if(tabs.contains(tab)&&tab.privateProfile==null&&icon!=null&&BrowserNavigationPolicy.sameDocument(tab.committedUrl,web.getUrl()))rememberBookmarkIcon(tab);
             }
             @Override public void onReceivedTitle(WebView web, String title) {
-                tab.title=title==null||title.isBlank()?"New tab":title;
-                if(tabs.contains(tab)&&title!=null&&title.equals(web.getTitle()))updateExistingVisitTitle(tab,title);
+                if(!tabs.contains(tab)||web!=tab.web||tab.failure!=null||
+                    !tab.title.observe(web.getUrl(),title,web.getTitle()))return;
+                updateExistingVisitTitle(tab,title);
                 refreshTabs();
             }
         });
@@ -569,9 +574,12 @@ public final class BrowserActivity extends Activity {
         workerShield.attach(view,privateProfile,()->tab.committedUrl,tab.blocked::incrementAndGet);
         if(load)view.loadUrl(url);
     }
-    private static String currentHistoryUrl(WebView web){
+    private static android.webkit.WebHistoryItem currentHistoryItem(WebView web){
         android.webkit.WebBackForwardList list=web.copyBackForwardList();
-        android.webkit.WebHistoryItem item=list==null?null:list.getCurrentItem();
+        return list==null?null:list.getCurrentItem();
+    }
+    private static String currentHistoryUrl(WebView web){
+        android.webkit.WebHistoryItem item=currentHistoryItem(web);
         return item==null?null:item.getUrl();
     }
     private boolean commitHistoryNavigation(BrowserTab tab,WebView web,String url){
@@ -627,6 +635,7 @@ public final class BrowserActivity extends Activity {
         if(evidence.url.equals(tab.committedUrl)&&evidence.url.equals(tab.completedRestoreUrl))
             tab.completedRestoreUrl=tab.priorCompletedRestoreUrl;
         tab.committedUrl=null;
+        tab.title.clear();
         tab.historyVisitKey=null;
         tab.visitPending=false;
         persistTabs();
@@ -866,7 +875,7 @@ public final class BrowserActivity extends Activity {
             tile.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,item==current()?DesignSystem.TEAL:DesignSystem.EDGE,16));
             tile.setPadding(dp(7),dp(5),dp(7),dp(7));
             LinearLayout titleRow=DesignSystem.horizontal(this);
-            String name=START.equals(item.pageUrl)?"Start page":item.title;
+            String name=START.equals(item.pageUrl)?"Start page":item.title.forPage(item.committedUrl,entryHost(item.pageUrl));
             TextView title=label(name,14,DesignSystem.TEXT,true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             TextView close=control("×",()->{
@@ -1049,6 +1058,7 @@ public final class BrowserActivity extends Activity {
             tab.web.loadUrl(url);leaveAddressEdit();return;
         }
         tab.committedUrl=null;
+        tab.title.clear();
         tab.failure=null;
         tab.preview=null;tab.previewUrl=null;
         tab.restorePending=false;
@@ -1057,7 +1067,7 @@ public final class BrowserActivity extends Activity {
         applyViewportMode(tab);
         if(START.equals(url)){
             tab.savedUrl=START;tab.completedRestoreUrl=START;
-            tab.web.stopLoading();tab.web.loadUrl(START);tab.title="New tab";showTab(active);
+            tab.web.stopLoading();tab.web.loadUrl(START);showTab(active);
         }else{
             attachAddressToPage();
             if(tab.web.getParent()!=viewport){
@@ -2320,8 +2330,7 @@ public final class BrowserActivity extends Activity {
             !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
         tab.visitPending=false;
         tab.completedRestoreUrl=safeSessionUrl(tab.committedUrl);
-        String title=tab.web.getTitle();
-        tab.historyVisitKey=rememberPage(tab.committedUrl,title==null||title.isBlank()?tab.committedUrl:title);
+        tab.historyVisitKey=rememberPage(tab.committedUrl,tab.title.forPage(tab.committedUrl,tab.committedUrl));
     }
     /** A repeated callback can refine the metadata of an existing visit,
      * but must never recreate a removed visit, reorder it or make it newer. */
@@ -2381,7 +2390,7 @@ public final class BrowserActivity extends Activity {
         if(tab.privateProfile!=null){notice("Private pages are not saved to the library");return;}
         String url=currentCommittedPageLink();
         if(url==null){notice("Wait for the current page to load before saving it");return;}
-        saveBookmark(url,tab.title);
+        saveBookmark(url,tab.title.forPage(url,entryHost(url)));
     }
     private boolean saveBookmark(String raw,String title){
         String url=safeSessionUrl(raw);
@@ -2427,8 +2436,20 @@ public final class BrowserActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout rows=DesignSystem.vertical(this);scroll.addView(rows);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Browsing library").setView(panel).setNegativeButton("Close",null);
-        if(bookmarks)builder.setPositiveButton("Add link",(d,w)->addHomeBookmark()).setNeutralButton("Save page",(d,w)->bookmarkCurrent());
-        else builder.setPositiveButton("Clear history",(d,w)->confirmClearBrowserHistory());
+        if(bookmarks){
+            builder.setPositiveButton("Add link",(d,w)->addHomeBookmark());
+            BrowserTab reviewed=current();
+            String page=currentCommittedPageLink();
+            if(reviewed!=null&&reviewed.privateProfile==null&&!START.equals(safeSessionUrl(page))){
+                long epoch=reviewed.navigationEpoch;
+                builder.setNeutralButton("Save page",(d,w)->{
+                    if(current()!=reviewed||reviewed.navigationEpoch!=epoch||!page.equals(currentCommittedPageLink())){
+                        notice("The page changed. Open Bookmarks again.");return;
+                    }
+                    bookmarkCurrent();
+                });
+            }
+        }else builder.setPositiveButton("Clear history",(d,w)->confirmClearBrowserHistory());
         AlertDialog dialog=builder.create();
         saved.setOnClickListener(v->{if(!bookmarks){dialog.dismiss();showEntryList("bookmarks","Saved bookmarks");}});
         history.setOnClickListener(v->{if(bookmarks){dialog.dismiss();showEntryList("history","Recent history");}});
@@ -2935,7 +2956,7 @@ public final class BrowserActivity extends Activity {
         volatile String pageUrl="";
         final AtomicInteger blocked=new AtomicInteger(0);
         final AtomicInteger popups=new AtomicInteger(0);
-        String title="New tab";
+        final BrowserNavigationPolicy.DocumentTitle title=new BrowserNavigationPolicy.DocumentTitle();
         final String mobileUserAgent,privateProfile;
         boolean desktop,popup;
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
