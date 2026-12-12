@@ -52,6 +52,8 @@ DOUBLES = {
             public static final int GET_SIGNING_CERTIFICATES=1,GET_SIGNATURES=2;
             public final PackageInfo installed=new PackageInfo();
             public boolean visible=true;
+            public Object getApplicationIcon(String pkg){return null;}
+            public Object getDefaultActivityIcon(){return null;}
             public PackageInfo getPackageInfo(String p,int flags){return installed;}
             public ProviderInfo resolveContentProvider(String name,int flags){
                 if(!"com.asterion.nexus.asterion.bridge".equals(name))throw new AssertionError(name);
@@ -127,6 +129,7 @@ DOUBLES = {
                 public Builder setItems(String[] items,Select handler){dialog.items=items;dialog.select=handler;return this;}
                 public Builder setPositiveButton(String label,Select handler){dialog.positive=handler;return this;}
                 public Builder setNegativeButton(String label,Select handler){return this;}
+                public Builder setNeutralButton(String label,Select handler){return this;}
                 public Builder setView(android.view.View view){return this;}
                 public AlertDialog create(){return dialog;}
                 public AlertDialog show(){dialog.show();return dialog;}
@@ -145,9 +148,16 @@ DOUBLES = {
             public void setGravity(int v){}
             public void setMinHeight(int v){}
         }""",
+    "android.widget.ImageView": """
+        public class ImageView extends android.view.View {
+            public ImageView(android.app.Activity owner){}
+            public void setImageDrawable(Object icon){}
+        }""",
     "android.widget.LinearLayout": """
         public class LinearLayout extends android.view.View {
-            public record LayoutParams(int width,int height,int weight) {}
+            public record LayoutParams(int width,int height,int weight) {
+                public LayoutParams(int width,int height){this(width,height,0);}
+            }
             public void addView(android.view.View view){}
             public void addView(android.view.View view,LayoutParams params){}
         }""",
@@ -162,13 +172,16 @@ DOUBLES = {
     "com.asterion.control.Host": """
         import android.content.Context;
         class AppCatalog {
-            static java.util.Map<String,String> launchable(Context c){return java.util.Map.of("com.asterion.nexus","Nexus");}
+            static java.util.Map<String,String> launchable(Context c){
+                return c instanceof OwnerPanel panel?panel.installed:java.util.Map.of("com.asterion.nexus","Nexus");
+            }
+            static org.json.JSONObject requestLaunch(Context c,String pkg){throw new AssertionError(pkg);}
         }
         class AgentService extends Context {boolean authenticatedSessionActive(String s){return false;}}
         class ControlSecurityPolicy {static boolean canTool(Context c,String name){return false;}}
         class MainActivity {static MainActivity foregroundActivity(){return null;}}
         class DesignSystem {
-            static final int TEXT=1,MUTED=2,SURFACE2=3,EDGE=4;
+            static final int TEXT=1,MUTED=2,SURFACE2=3,EDGE=4,TEAL=5,WARNING=6;
             static android.widget.TextView text(android.app.Activity a,String label,int size,int color,boolean bold){
                 a.labels.add(label);
                 android.widget.TextView control=new android.widget.TextView();
@@ -183,13 +196,64 @@ DOUBLES = {
 }
 
 
+def owner_panel():
+    # Run the actual installed-app choices, confirmation and signed registry.
+    # Only unrelated Android rendering, launch, threading and navigation are inert.
+    source = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
+    panel = source[source.index("private void showAppIntegrationActions("):
+                   source.index("private void showPartnerEvidence(")]
+    assert "showPhoneAiChat(){startActivity(new Intent(this,ControlCognitionActivity.class));}" in source
+    workspace = (JAVA / "ControlCognitionActivity.java").read_text(encoding="utf-8")
+    for item in ("+ New work", "Import a text source", "Export result", "Intent.ACTION_OPEN_DOCUMENT",
+                 "Intent.ACTION_CREATE_DOCUMENT", "8*1024*1024", "application/json"):
+        assert item in workspace
+    return """
+        import android.app.AlertDialog;
+        import android.widget.*;
+        import android.net.Uri;
+        import org.json.*;
+        class OwnerPanel extends PartnerAuthorityTest.Host {
+            final java.util.Map<String,String> installed=java.util.Map.of("com.asterion.nexus","Nexus","com.example.other","Other");
+            final java.util.Map<String,Runnable> rows=new java.util.HashMap<>();
+            final java.util.concurrent.Executor io=Runnable::run;
+            boolean destroyed;
+            int localOpens;
+            OwnerPanel(String pkg,boolean bridge,boolean approved) throws Exception {
+                if(!approved)getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+pkg,"").commit();
+                showAppIntegrationActions(pkg,installed.get(pkg),bridge,approved);
+            }
+            void settingRow(LinearLayout p,String kind,String title,String detail,Runnable click){
+                labels.add(title);labels.add(detail);rows.put(title,click);
+            }
+            TextView t(String label,int size,int color,boolean bold){labels.add(label);return new TextView();}
+            LinearLayout h(){return new LinearLayout();}
+            LinearLayout v(){return new LinearLayout();}
+            int dp(int size){return size;}
+            void pad(LinearLayout p,int x,int y){}
+            void gap(LinearLayout p,int y){}
+            void wide(LinearLayout p,android.view.View item){}
+            void margin(LinearLayout p,android.view.View item,int y){}
+            void fitWorkspace(AlertDialog dialog,int height){}
+            String observedNotice(JSONObject report){return nexusLibraryNotice(BrowserDownloadContract.NEXUS,report);}
+            void showPhoneAiChat(){localOpens++;}
+            java.util.Set<String> trackedApps(){return java.util.Set.of();}
+            boolean markTrackedApp(String pkg,boolean flag){throw new AssertionError(pkg);}
+            void toast(String text){throw new AssertionError(text);}
+            void showAppBridgeApprovals(){throw new AssertionError();}
+            void showPartnerEvidence(String pkg,String label,String action){throw new AssertionError(action);}
+            static class Settings {static final String ACTION_APPLICATION_DETAILS_SETTINGS="settings";}
+            record Intent(String action,Uri uri){}
+            void startActivity(Intent intent){throw new AssertionError(intent);}
+    """ + panel + "}"
+
+
 def test_control_partner_scope(tmp_path):
     jar = os.environ.get("CONTROL_JSON_JAR")
     compiler, runtime = shutil.which("javac"), shutil.which("java")
     if not compiler or not runtime or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     sources = []
-    for path, body in DOUBLES.items():
+    for path, body in {**DOUBLES, "com.asterion.control.OwnerPanel": owner_panel()}.items():
         package, _, name = path.rpartition(".")
         stub = tmp_path / (name + ".java")
         stub.write_text(f"package {package};\n{body}\n", encoding="utf-8")

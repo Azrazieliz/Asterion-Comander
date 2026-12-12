@@ -141,10 +141,11 @@ final class AppBridge {
   // A v1 partner inventory is not a WP09 corpus lease, a same-APK
   // Library context or an asset-action grant. This describes this channel
   // only; do not query or guess the authority of Nexus's private provider.
+  static final String NEXUS_LIBRARY_CONTRACT="asterion.nexus-corpus/1";
   private static JSONObject scopedDiscovery(String pkg,JSONObject observation)throws Exception{
     if(BrowserDownloadContract.NEXUS.equals(pkg)){
       observation.put("nexus_library_access",new JSONObject()
-          .put("contract","asterion.nexus-corpus/1")
+          .put("contract",NEXUS_LIBRARY_CONTRACT)
           .put("read_granted_by_bridge",false).put("write_granted_by_bridge",false)
           .put("reason","separate_nexus_library_grant_required"));
     }

@@ -512,6 +512,26 @@ public final class ControlCognitionActivity extends Activity {
             String action=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
             return new TaskControls(action,"",true);
         }
+        static String savedProofSteps(JSONObject task){
+            String status=task.optString("status");
+            if(!("queued".equals(status)||"running".equals(status)||"paused".equals(status)||"blocked".equals(status))
+                    ||!"reasoning.deduce".equals(task.opt("operation"))
+                    ||!Boolean.FALSE.equals(task.opt("objectiveComplete")))return "";
+            JSONObject checkpoint=task.optJSONObject("checkpoint");
+            JSONObject saved=checkpoint==null?null:checkpoint.optJSONObject("continuation");
+            if(saved==null||!(task.opt("id") instanceof String id)||id.isBlank()||!id.equals(saved.opt("taskId"))
+                    ||!"asterion.control.reasoning-continuation/1".equals(saved.opt("schema"))
+                    ||!"reasoning.deduce".equals(saved.opt("operation")))return "";
+            Object count=saved.opt("completedWork");
+            if(!(count instanceof Integer||count instanceof Long))return "";
+            long steps=((Number)count).longValue();
+            JSONObject proof=saved.optJSONObject("kernelCheckpoint");
+            JSONArray derivations=proof==null?null:proof.optJSONArray("derivations");
+            // This sealed receipt is written only after native verification.
+            // Count its saved derivations, not time worked or percent complete.
+            if(steps<=0||derivations==null||steps!=derivations.length())return "";
+            return steps+(steps==1?" verified proof step saved.":" verified proof steps saved.");
+        }
         String note(JSONObject task){
             String status=task.optString("status"),reason=task.optString("reason");
             if("reconciliation_required".equals(reason))
@@ -563,6 +583,8 @@ public final class ControlCognitionActivity extends Activity {
         TaskControls controls=TaskControls.from(task);
         String problem=controls.note(task);
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
+        String steps=TaskControls.savedProofSteps(task);
+        if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
         Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(summary(result,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);

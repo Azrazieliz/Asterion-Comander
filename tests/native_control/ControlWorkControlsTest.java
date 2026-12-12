@@ -66,6 +66,25 @@ public final class ControlWorkControlsTest {
             throw new AssertionError("failed snapshot asserted availability");
         System.out.println("11 native availability receipt checks passed");
     }
+    private static void savedProgress()throws Exception{
+        JSONObject task=row("blocked").put("objectiveComplete",false).put("operation","reasoning.deduce");
+        JSONObject saved=new JSONObject().put("schema","asterion.control.reasoning-continuation/1")
+            .put("operation","reasoning.deduce").put("taskId","synthetic").put("completedWork",5)
+            .put("kernelCheckpoint",new JSONObject().put("derivations",new org.json.JSONArray()
+                .put(1).put(2).put(3).put(4).put(5)));
+        task.put("checkpoint",new JSONObject().put("continuation",saved));
+        if(!TaskControls.savedProofSteps(task).equals("5 verified proof steps saved."))
+            throw new AssertionError("A blocked objective lost its earlier verified progress");
+        for(Object count:new Object[]{"5",5.0,0,-1L,6,Long.MAX_VALUE,JSONObject.NULL}){
+            saved.put("completedWork",count);
+            if(!TaskControls.savedProofSteps(task).isEmpty())throw new AssertionError("Invented progress for "+count);
+        }
+        saved.put("completedWork",5).put("taskId","another-task");
+        if(!TaskControls.savedProofSteps(task).isEmpty())throw new AssertionError("Borrowed another task's progress");
+        saved.put("taskId","synthetic");
+        if(!TaskControls.savedProofSteps(task.put("status","completed")).isEmpty())
+            throw new AssertionError("Completed objective advertised a resumable partial proof");
+    }
     private static void pages(){
         java.util.Random random=new java.util.Random(0x41317);
         String[] statuses={"running","queued","paused","blocked","completed","cancelled","failed","succeeded","canceled"};
@@ -99,6 +118,7 @@ public final class ControlWorkControlsTest {
         pages();
         receipts();
         nativeReceipts();
+        savedProgress();
         expect(row("queued"),"pause","",true);
         expect(row("running"),"pause","",true);
         expect(row("paused"),"resume","",true);

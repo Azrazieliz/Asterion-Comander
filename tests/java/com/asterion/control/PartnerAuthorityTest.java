@@ -25,7 +25,7 @@ public final class PartnerAuthorityTest {
         assertions++;
         if(!valid)failures.add(label);
     }
-    private static final class Host extends Activity {
+    static class Host extends Activity {
         int discoveries,invocations,statusChecks,cancellations;
         String pack=PACK,second,operationState;
         boolean omitEcho;
@@ -182,6 +182,55 @@ public final class PartnerAuthorityTest {
         if(dialog==null)throw new AssertionError("Missing browser result: "+host.notices);
         host.notices.clear();
         return dialog;
+    }
+    private static boolean libraryNotice(String text){
+        return text.contains("Nexus Library")&&text.contains("through this bridge")
+            &&text.contains("read originals")&&text.contains("write to project collections");
+    }
+    private static void ownerPresentation()throws Exception{
+        String local="Open Assistant for local files",registry="Live capabilities & knowledge";
+        for(int state=0;state<3;state++){
+            boolean approved=state==2;
+            OwnerPanel panel=new OwnerPanel(PKG,state!=0,approved);
+            String text=String.join(" ",panel.labels);
+            check(libraryNotice(text),"outbound approval mistaken for Library access: "+state);
+            check(text.contains("+ New work")&&text.contains("Import a text source")&&text.contains("UTF-8")
+                &&text.contains("Export result")&&text.contains("JSON"),"manual document routes: "+state);
+            check(panel.rows.containsKey(registry)==approved,"registry action approval: "+state);
+            check(panel.discoveries==0&&panel.invocations==0&&panel.localOpens==0,"opening partner panel dispatched");
+            Runnable open=panel.rows.get(local);if(open!=null)open.run();
+            check(panel.localOpens==1&&panel.discoveries==0&&panel.invocations==0,"manual route missing or attempted a partner call");
+        }
+        OwnerPanel pending=new OwnerPanel(PKG,true,false);pending.dialogs.clear();
+        pending.rows.get("Authorize native bridge").run();
+        String review=pending.dialogs.remove().message;
+        check(libraryNotice(review)&&review.contains("download request")&&!review.contains("read-only actions")
+            &&pending.discoveries==0&&pending.invocations==0,"approval review omits Library boundary");
+        for(boolean available:new boolean[]{true,false}){
+            OwnerPanel panel=new OwnerPanel(PKG,true,true);panel.labels.clear();panel.dialogs.clear();
+            panel.pack=available?new JSONObject(PACK).put("nexus_library_access",new JSONObject()
+                .put("read_granted_by_bridge",true).put("write_granted_by_bridge",true)).toString():"{}";
+            panel.rows.get(registry).run();
+            AlertDialog dialog=panel.dialogs.remove();
+            String shown=String.join(" ",panel.labels)+dialog.message;
+            check(libraryNotice(shown)&&shown.contains(ACTION)==available,"signed registry scope: "+available);
+            check(panel.discoveries==1&&panel.invocations==0&&panel.localOpens==0,"registry made an extra request");
+        }
+        // An old or incomplete observation cannot establish an affordance.
+        JSONObject scope=new JSONObject().put("contract",AppBridge.NEXUS_LIBRARY_CONTRACT)
+            .put("read_granted_by_bridge",false).put("write_granted_by_bridge",false);
+        JSONObject report=new JSONObject().put("package",PKG).put("nexus_library_access",scope);
+        check(libraryNotice(pending.observedNotice(report)),"explicit negative scope discarded");
+        for(String field:new String[]{"contract","read_granted_by_bridge","write_granted_by_bridge"}){
+            JSONObject partial=new JSONObject(scope.toString());partial.remove(field);
+            check(pending.observedNotice(report.put("nexus_library_access",partial)).contains("no read or write access verified"),
+                "unverified report shown as current scope: "+field);
+        }
+        check(pending.observedNotice(report.put("nexus_library_access",scope).put("package","com.example.other"))
+            .contains("no read or write access verified"),"unrelated scope accepted");
+        OwnerPanel other=new OwnerPanel("com.example.other",true,true);
+        check(!String.join(" ",other.labels).contains("Nexus Library")&&!other.rows.containsKey(local),
+            "unrelated app shown Nexus controls");
     }
     private static void browserPresentation()throws Exception{
         Host inventory=new Host();
@@ -356,7 +405,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();browserPresentation();receiptContinuity();pendingCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

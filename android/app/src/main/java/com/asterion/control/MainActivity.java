@@ -4548,6 +4548,7 @@ public final class MainActivity extends Activity {
       toast("App is no longer installed");return;
     }
     boolean tracked=trackedApps().contains(pkg);
+    String library=nexusLibraryNotice(pkg,null);
     String state=bridge?(approved?"Native bridge authorized":
       "Native bridge available — owner approval needed"):
       "No Asterion native bridge provided by this installed version";
@@ -4599,11 +4600,10 @@ public final class MainActivity extends Activity {
           }else{
             new AlertDialog.Builder(this)
               .setTitle(approved?"Revoke this app's bridge?":"Authorize this app?")
-              .setMessage("Application: "+label+"\n"+
-                (approved?"Revoking Control's local approval will disable "+
-                  "future native calls.":"Control pins the exact installed "+
-                  "application certificate. Only explicitly supported "+
-                  "read-only actions can run on the new v1 bridge."))
+              .setMessage(partnerMessage(pkg,null,"Application: "+label+"\n"+
+                (approved?"Revoking Control's local approval will disable future native calls.":
+                  !library.isEmpty()?"Control pins the installed signing certificate for supported actions. These can include sending a download request to Nexus.":
+                  "Control pins the exact installed application certificate. Only explicitly supported read-only actions can run on the new v1 bridge.")))
               .setPositiveButton(approved?"Revoke":"Authorize",(d,w)->{
                 try{
                   AppBridge.approveLocally(this,pkg,!approved);
@@ -4651,9 +4651,13 @@ public final class MainActivity extends Activity {
     top.addView(logo,new LinearLayout.LayoutParams(dp(54),dp(54)));
     LinearLayout words=v();words.setPadding(dp(13),0,0,0);wide(words,t(label,18,DesignSystem.TEXT,true));margin(words,t(pkg,11,DesignSystem.MUTED,false),5);top.addView(words,new LinearLayout.LayoutParams(0,-2,1));wide(content,top);
     margin(content,t(state,13,bridge&&approved?DesignSystem.TEAL:DesignSystem.WARNING,true),12);
+    if(!library.isEmpty())margin(content,t(library,13,DesignSystem.WARNING,false),6);
     margin(content,t(tracked?"Saved in Control apps":"Not saved in Control apps",12,DesignSystem.MUTED,false),6);gap(content,12);
     ScrollView scroll=new ScrollView(this);scroll.addView(content);
     AlertDialog dialog=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null).create();
+    if(!library.isEmpty())settingRow(content,"storage","Open Assistant for local files",
+      "Work → + New work → Import a text source (UTF-8, up to 8 MiB). To save JSON, open a result and choose Export result. You choose each file.",
+      ()->{dialog.dismiss();showPhoneAiChat();});
     for(int index=0;index<actions.length;index++){
       final int selected=index;
       boolean requiresBridge=index==2||(writer&&index==3)||index==(writer?7:6);
@@ -4669,7 +4673,7 @@ public final class MainActivity extends Activity {
   private void showPartnerKnowledge(String pkg,String label,boolean bridge,boolean approved){
     if(!bridge||!approved){
       new AlertDialog.Builder(this).setTitle(label+" · Knowledge pack unavailable")
-        .setMessage("The installed partner must publish a signed capability pack and receive local approval. A shortcut or authorization alone does not establish a working integration.")
+        .setMessage(partnerMessage(pkg,null,"The installed partner must publish a signed capability pack and receive local approval. A shortcut or authorization alone does not establish a working integration."))
         .setPositiveButton("Configure",(d,w)->showAppIntegrationActions(pkg,label,bridge,approved))
         .setNegativeButton("Close",null).show();return;
     }
@@ -4681,12 +4685,14 @@ public final class MainActivity extends Activity {
         if(destroyed)return;
         if(data==null||!data.optBoolean("ok")){
           new AlertDialog.Builder(this).setTitle(label+" · Live pack unavailable")
-            .setMessage(data==null?"No signed capability response.":data.optString("reason","No supported pack."))
+            .setMessage(partnerMessage(pkg,data,data==null?"No signed capability response.":data.optString("reason","No supported pack.")))
             .setPositiveButton("Close",null).show();return;
         }
         LinearLayout panel=v();pad(panel,16,10);
         wide(panel,t("Installed "+data.optString("installed_version","unknown")+" · Pack v"+data.optInt("pack_version"),17,DesignSystem.TEXT,true));
         wide(panel,t("Observed from the locally authorized signed provider. Published metadata is not proof of executed workflows.",12,DesignSystem.MUTED,false));gap(panel,12);
+        String library=nexusLibraryNotice(pkg,data);
+        if(!library.isEmpty()){wide(panel,t(library,13,DesignSystem.WARNING,true));gap(panel,12);}
         JSONArray actions=data.optJSONArray("actions");
         wide(panel,t("Advertised actions · "+(actions==null?0:actions.length()),15,DesignSystem.TEXT,true));
         if(actions!=null)for(int i=0;i<actions.length();i++){
@@ -4710,6 +4716,25 @@ public final class MainActivity extends Activity {
           .setPositiveButton("Close",null).setNeutralButton("Refresh",(d,w)->showPartnerKnowledge(pkg,label,bridge,approved)).show();
       });
     });
+  }
+
+  // The outbound v1 approval never confers a Library grant. This is a local
+  // channel limit, not a claim about Nexus availability on another route.
+  private static String nexusLibraryNotice(String pkg,JSONObject report){
+    if(!BrowserDownloadContract.NEXUS.equals(pkg))return "";
+    if(report!=null){
+      JSONObject scope=report.optJSONObject("nexus_library_access");
+      if(!pkg.equals(report.opt("package"))||scope==null||
+          !AppBridge.NEXUS_LIBRARY_CONTRACT.equals(scope.opt("contract"))||
+          !Boolean.FALSE.equals(scope.opt("read_granted_by_bridge"))||
+          !Boolean.FALSE.equals(scope.opt("write_granted_by_bridge")))
+        return "Nexus Library: no read or write access verified. Bridge approval alone is not a Library grant.";
+    }
+    return "Nexus Library is unavailable through this bridge. Approval does not let Control read originals or write to project collections.";
+  }
+  private static String partnerMessage(String pkg,JSONObject report,String message){
+    String notice=nexusLibraryNotice(pkg,report);
+    return notice.isEmpty()?message:message+"\n\n"+notice;
   }
 
   private void showPartnerEvidence(String pkg,String label,String action){
