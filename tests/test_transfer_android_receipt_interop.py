@@ -11,8 +11,11 @@ import subprocess
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient as ASGIClient
 
-from asterion_remote import native_transfer_batch as batches
+from asterion_remote import native_routes, native_transfer, native_transfer_batch as batches
+from test_bidirectional_native_transfer import DATA as EXPORT_BYTES, SHA as EXPORT_SHA, receiver
 from test_native_transfer_batch import BATCH, DATA, Deferred, env
 from test_transfer_ledger_readback import _interrupt_send, interrupted_receive
 from test_v6_native_transfer_finalization import _resume_fixture
@@ -238,3 +241,58 @@ def test_batch_finality_across_android_recreation(env, monkeypatch, host_classes
     else:
         assert {f.name: f.read_bytes() for f in dest.iterdir()} == DATA
     _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH, {"batchRows": rows})
+
+
+@pytest.mark.parametrize("lost_commit", [False, True])
+def test_windows_publication_through_status_route_and_android(
+        receiver, tmp_path, monkeypatch, host_classes, lost_commit):
+    """Same published bytes; only a committed receipt may settle Android's monitor."""
+    peer, receive = receiver
+    worker = Deferred()
+    monkeypatch.setattr(native_transfer, "_workers", worker)
+    dest = tmp_path / "Réception 1.bin"
+    ident = receive(dest)["id"]
+    app = FastAPI()
+    app.include_router(native_routes.router)
+    token = "offline-status-fixture-" + "0" * 32
+    monkeypatch.setenv("ASTERION_API_TOKEN", token)
+    with ASGIClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        def status():
+            response = client.get("/api/v1/phone/transfers/" + ident)
+            assert response.status_code == 200
+            row = response.json()
+            assert row["id"] == ident and row["direction"] == "phone_to_pc"
+            row.pop("pairing_key", None)
+            return row
+
+        rows = [status()]
+        update = native_transfer._update
+
+        def observe(key, **changes):
+            if lost_commit and changes.get("state") == "completed":
+                raise SystemExit("after local publication")
+            update(key, **changes)
+            if changes.get("bytes_sent") == native_transfer.CHUNK or changes.get("publication_pending") is True:
+                rows.append(status())
+
+        monkeypatch.setattr(native_transfer, "_update", observe)
+        if lost_commit:
+            with pytest.raises(SystemExit, match="after local publication"):
+                worker.run()
+        else:
+            worker.run()
+        native_transfer._jobs.clear()
+        rows.append(status())
+
+    assert dest.read_bytes() == EXPORT_BYTES
+    assert peer.offsets == [0, native_transfer.CHUNK, 2 * native_transfer.CHUNK]
+    assert [path for _, path in peer.routes] == ["/transfer/export/list"] + ["/transfer/export/chunk"] * 3
+    assert [r["state"] for r in rows] == ["queued", "transferring", "verifying",
+                                         "outcome_unknown" if lost_commit else "completed"]
+    assert rows[0]["size"] == 0 and rows[2]["publication_pending"] is True
+    assert rows[3]["source"] == "durable_transfer_receipt"
+    assert rows[3]["bytes_sent"] == len(EXPORT_BYTES) and rows[3]["prefix_sha256"] == EXPORT_SHA
+    assert rows[3]["worker_active"] is False and rows[3]["publication_pending"] is lost_commit
+    assert rows[3]["android_name"] != dest.name == rows[3]["pc_name"]
+    _run_host(host_classes, "TransferMonitorLifecycleTest", ident,
+              {"receiveRows": rows, "lostCommit": lost_commit, "name": dest.name, "digest": EXPORT_SHA})

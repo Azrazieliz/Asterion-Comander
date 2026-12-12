@@ -128,9 +128,33 @@ public final class TransferMonitorLifecycleTest {
                 !prefs.getBoolean("transfer_submission_uncertain",true)&&current.message.startsWith("3"+bytes+"completed"),
             "Final batch was not settled exactly once: "+current.message);
     }
+    private static void windowsPublication(String id,JSONObject input)throws Exception{
+        JSONArray rows=input.getJSONArray("receiveRows");
+        var prefs=retained(id,"phone_to_pc");
+        var m=new TransferMonitorLifecycleTest(id,prefs,rows.getJSONObject(0));
+        m.restore(null);
+        require(m.message.startsWith("queued · "),m.message);
+        m.row=rows.getJSONObject(1);m.tick();
+        require(m.message.startsWith("transferring · "+m.row.getLong("bytes_sent")+" / "),m.message);
+        m.row=rows.getJSONObject(2);m.tick();
+        require(m.message.startsWith("verifying · ")&&id.equals(prefs.get("active_transfer_id")),
+            "Publication intent is not a verified Windows file: "+m.message);
+        m.visible=false;m.tick();
+        m.row=rows.getJSONObject(3);m.foreground();
+        boolean lost=input.getBoolean("lostCommit");
+        String expected=lost?"Transfer outcome unknown. Check the original destination before retrying.":
+            "Windows file verified · "+input.getString("name")+"\nSHA-256: "+input.getString("digest");
+        require(m.reads==4&&m.timer==null&&expected.equals(m.message)&&!prefs.containsKey("active_transfer_id")
+                &&prefs.getBoolean("transfer_submission_uncertain",!lost)==lost,"Wrong Windows outcome: "+m.message);
+        var reopened=new TransferMonitorLifecycleTest(id,prefs,m.row);
+        reopened.restore(null);reopened.foreground();
+        require(reopened.reads==0&&(lost?reopened.message.contains("original Windows destination"):reopened.message.isEmpty()),
+            "Reopening changed the last Windows outcome: "+reopened.message);
+    }
     public static void main(String[] args)throws Exception{
         String id=args[0];
         JSONObject input=TransferReceiptCodec.read(System.in);
+        if(input.has("receiveRows")){windowsPublication(id,input);return;}
         if(input.has("batchRows")){completedBatch(id,input.getJSONArray("batchRows"));return;}
         if(input.has("interruptedBatch")){
             var prefs=retained(id,input.getString("expectedDirection")).putString("last_batch_id",id);

@@ -239,7 +239,16 @@ class RecoveryCheckpoint {
             expect(A,manual);
             if(!visits.isEmpty()||!t.visitPending)throw new AssertionError("Page not finished yet");
         }
+        // The user can leave a partly painted page and capture a preview
+        // before onPageFinished arrives in the background.
+        t.preview=new android.graphics.Bitmap();t.previewUrl=t.pageUrl;
         rememberCommittedPage(t);expect(B+"#chapter",false);
+        if(t.preview!=null||t.previewUrl!=null)throw new AssertionError("Loading preview outlived completion");
+        android.graphics.Bitmap finished=new android.graphics.Bitmap();
+        t.preview=finished;t.previewUrl=t.pageUrl;
+        rememberCommittedPage(t);
+        if(t.preview!=finished||!t.pageUrl.equals(t.previewUrl))
+            throw new AssertionError("A duplicate finish discarded a completed preview");
         if(!visits.equals(List.of(B+"#chapter")))throw new AssertionError("Exact completion missing");
         t.web.url=B+"#notes";
         if(!commitHistoryNavigation(t,t.web,t.web.url))throw new AssertionError("Route rejected");

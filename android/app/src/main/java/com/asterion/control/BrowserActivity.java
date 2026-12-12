@@ -2440,6 +2440,10 @@ public final class BrowserActivity extends Activity {
         if(tab.privateProfile!=null||!tab.visitPending||tab.failure!=null||
             !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
         tab.visitPending=false;
+        // A preview captured between first paint and completion can still
+        // show a loading screen at this exact URL. Recapture only when this
+        // tab is visible again, never from a sibling's active viewport.
+        tab.preview=null;tab.previewUrl=null;
         tab.completedRestoreUrl=safeSessionUrl(tab.committedUrl);
         tab.manualCheckpoint=false;
         tab.historyVisitKey=rememberPage(tab.committedUrl,tab.title.forPage(tab.committedUrl,tab.committedUrl));

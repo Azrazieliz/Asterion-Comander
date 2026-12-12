@@ -1609,6 +1609,16 @@ public final class VoiceDialogueService extends Service {
     return VoiceTransportPolicy.explicitAudioInterruptible(phase,ambientCapture,
         startup.pending()!=null,blocked);
   }
+  private static final String STOP_UNCONFIRMED="Speaker stop was not confirmed by Android";
+  private boolean stopOwnerPlayback(){
+    // Only an outstanding utterance handed to Android needs its stop accepted.
+    // A prior completed prompt is not still playing during its answer window.
+    boolean submitted="speaking".equals(phase)&&speakerPlaybackSubmitted&&!speakerPlaybackCompleted;
+    boolean automatic=!nativeReadbackId.isEmpty()&&nativeReadbackId.equals(questionId);
+    boolean stopped=stopPlayback()||!submitted;
+    if(!stopped&&automatic)nativeReadbackStatus="stop_unconfirmed";
+    return stopped;
+  }
   /** Explicit owner interruption of audio only. No cancellation or replay
    * of an already admitted assistant/remote submission is inferred. */
   synchronized JSONObject interruptAudioFromOwner()throws Exception{
@@ -1620,11 +1630,9 @@ public final class VoiceDialogueService extends Service {
     if(speakerOnlyControl()){
       // Stop only this explicit utterance. Do not touch the recognizer, a
       // protected submission, its dispatch status, or a retained owner request.
-      // Cancellation is local until Android has accepted the utterance.
-      // After handoff, retire callbacks either way but surface stop refusal.
       clearDeadline();
-      boolean stopped=stopPlayback()||!speakerPlaybackSubmitted;
-      String detail=stopped?"Playback interrupted by owner":"Speaker stop was not confirmed by Android";
+      boolean stopped=stopOwnerPlayback();
+      String detail=stopped?"Playback interrupted by owner":STOP_UNCONFIRMED;
       finishExplicitPlayback(stopped?"interrupted":"stop_unconfirmed",detail);
       questionId="interrupted-"+UUID.randomUUID();question="";speakOnly=false;
       resetAudioEvidence();releaseAudioFocus();releaseCpuForExchange();
@@ -1641,16 +1649,19 @@ public final class VoiceDialogueService extends Service {
     VoiceTransportPolicy.Startup.Attempt cancelled=cancelVoiceStartup();
     if(cancelled!=null&&cancelled.kind()==VoiceTransportPolicy.Startup.Kind.TEST)
       testReceipt(cancelled.testId(),"interrupted","Audio stopped by owner before speaker startup");
-    if(questionId.equals(testRequestId))testReceipt(questionId,"interrupted","Audio stopped by owner");
+    boolean stopped=stopOwnerPlayback();
+    String detail=stopped?"Audio interrupted by owner":STOP_UNCONFIRMED;
+    if(questionId.equals(testRequestId))testReceipt(questionId,"interrupted",detail);
     questionId="interrupted-"+UUID.randomUUID();
-    stopPlayback();
+    // Interrupting a readback, test or question cannot undo a prior submission.
+    if(ownerCommandMode)lastVoiceDispatch="audio_interrupted_by_owner";
     question="";transcript="";consumed=true;ownerCommandMode=false;speakOnly=false;
     microphoneActive=false;
     resetAudioEvidence();
-    lastVoiceDispatch="audio_interrupted_by_owner";
     releaseAudioFocus();releaseCpuForExchange();
-    state("interrupted","Audio stopped; wake preference and dispatched requests were not changed");
+    state("interrupted",detail+"; wake preference and dispatched requests were not changed");
     if(wakeMayStart())scheduleAmbient(800L);
+    if(!stopped)throw new IllegalStateException(detail);
     return report();
   }
   private String voiceDispatchStatus(boolean granted){

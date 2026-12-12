@@ -348,6 +348,8 @@ def test_voice_lifecycle(dialogue_runner, case):
     "quiet_while_queued", "quiet_during_provider_setup", "quiet_after_queue",
     "quiet_while_active", "quiet_then_explicit", "quiet_overlap",
     "native_ordinary", "native_interrupted", "native_stop",
+    "native_interrupt_refused", "native_test_interrupt_refused",
+    "explicit_talk_interrupt_refused", "explicit_question_interrupt_refused",
     "native_cleanup_failure", "explicit_playback", "explicit_talk",
     "explicit_test",
     "native_timeout", "native_unavailable", "native_unrelated_pref",

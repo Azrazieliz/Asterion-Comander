@@ -97,7 +97,37 @@ public final class VoiceQuietModeTest {
                     respond();Handler.flush();start();service.interruptAudioFromOwner();quiet(true);quiet(false);done();
                     require(TextToSpeech.queued==1&&!service.report().getBoolean("speaker_finished")
                         &&"interrupted".equals(service.report().getString("native_readback_status")),
-                        "Stale quiet preference overwrote owner interruption");break;
+                        "Stale quiet preference overwrote owner interruption");saved();break;
+                case "native_interrupt_refused":case "native_test_interrupt_refused":
+                case "explicit_talk_interrupt_refused":case "explicit_question_interrupt_refused":{
+                    boolean test=mode.contains("_test_"),talk=mode.contains("_talk_");
+                    if(mode.startsWith("native_")){
+                        respond();Handler.flush();start();
+                        if(test){done();send("TEST");Handler.flush();start();}
+                    }else{
+                        if(talk)send("TALK");else service.ask("synthetic question","en-US");
+                        Handler.flush();if(!talk)start();
+                    }
+                    TextToSpeech.stopStatus=-1;TextToSpeech.throwOnStop=test;
+                    try{service.interruptAudioFromOwner();throw new AssertionError("Rejected speaker stop reported success");}
+                    catch(IllegalStateException warning){require(warning.getMessage().contains("not confirmed"),"Missing stop warning");}
+                    done();
+                    JSONObject r=service.report();
+                    require(r.getString("error").contains("not confirmed")&&"interrupted".equals(r.getString("phase"))
+                        &&!r.getBoolean("audio_interruptible")&&!r.getBoolean("bounded_cpu_wake_held")
+                        &&r.getJSONObject("playback_receipt").length()==0&&!Handler.waiting(90000)
+                        &&SpeechRecognizer.starts==0&&TextToSpeech.stops==1,"Unconfirmed stop leaked work or fabricated a manual receipt");
+                    if(mode.startsWith("native_")){
+                        saved();
+                        require((test?"completed":"stop_unconfirmed").equals(r.getString("native_readback_status")),
+                            "The wrong readback received the stop result");
+                    }else require((talk?"audio_interrupted_by_owner":"not_started").equals(r.getString("last_voice_dispatch")),
+                        "Question interruption invented an owner command");
+                    if(test)require("interrupted".equals(r.getJSONObject("local_test_receipt").getString("phase"))
+                        &&r.getJSONObject("local_test_receipt").getString("error").contains("not confirmed"),
+                        "Phone test lost its stop warning");
+                    break;
+                }
                 case "native_stop":
                     respond();send("STOP");quiet(true);quiet(false);Handler.flush();
                     require(TextToSpeech.queued==0&&!service.report().getBoolean("enabled")
