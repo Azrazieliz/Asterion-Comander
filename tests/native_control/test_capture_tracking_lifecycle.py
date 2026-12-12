@@ -18,12 +18,36 @@ ADAPTERS = {
     "android.content.Context": """
 public class Context {
     public static final String MEDIA_PROJECTION_SERVICE="projection",WINDOW_SERVICE="window";
+    public static final int MODE_PRIVATE=0;
+    public final SharedPreferences diagnostics=new SharedPreferences();
+    public SharedPreferences getSharedPreferences(String name,int mode){
+        if(!"control_connection_diagnostics".equals(name)||mode!=MODE_PRIVATE)throw new AssertionError("Unexpected storage");
+        diagnostics.opens++;diagnostics.onOpen.run();
+        if(diagnostics.rejectOpen)throw new IllegalStateException("private diagnostic open error");
+        return diagnostics;
+    }
     public final android.app.NotificationManager notices=new android.app.NotificationManager();
     public final android.app.KeyguardManager keyguard=new android.app.KeyguardManager();
     public final android.media.projection.MediaProjectionManager grants=new android.media.projection.MediaProjectionManager();
     public <T>T getSystemService(Class<T> k){return k.cast(k==android.app.NotificationManager.class?notices:keyguard);}
     public Object getSystemService(String key){return MEDIA_PROJECTION_SERVICE.equals(key)?grants:new android.view.WindowManager();}
     public android.os.Looper getMainLooper(){return new android.os.Looper();}
+}""",
+    "android.content.SharedPreferences": """
+public class SharedPreferences{
+    public Runnable onOpen=()->{};
+    public boolean rejectOpen,rejectApply;
+    public int opens,saves;
+    private final java.util.Map<String,Object> entries=new java.util.HashMap<>(),pending=new java.util.HashMap<>();
+    public SharedPreferences edit(){pending.clear();return this;}
+    public SharedPreferences putString(String k,String v){pending.put(k,v);return this;}
+    public SharedPreferences putLong(String k,long v){pending.put(k,v);return this;}
+    public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
+    public long getLong(String k,long v){return (long)entries.getOrDefault(k,v);}
+    public void apply(){
+        if(rejectApply)throw new IllegalStateException("private diagnostic write error");
+        entries.putAll(pending);saves++;
+    }
 }""",
     "android.content.Intent": """
 public class Intent {
@@ -43,7 +67,7 @@ public class Intent {
 public class Service extends android.content.Context{
     public static final int START_NOT_STICKY=2;
     public void startForeground(int id,Notification n,int flags){notices.notify(id,n);}
-    public void stopSelf(){}
+    public int selfStops;public void stopSelf(){selfStops++;}
     public int onStartCommand(android.content.Intent i,int flags,int id){return START_NOT_STICKY;}
     public android.os.IBinder onBind(android.content.Intent i){return null;}
     public void onDestroy(){}
@@ -147,19 +171,23 @@ public class MediaProjectionManager{
     "android.media.projection.MediaProjection": """
 import android.hardware.display.VirtualDisplay;
 public class MediaProjection{
-    public Callback events;
+    public Callback events;public static boolean rejectDisplay;public int stops;
     public static class Callback{
         public void onStop(){}public void onCapturedContentResize(int w,int h){}
         public void onCapturedContentVisibilityChanged(boolean visible){}
     }
     public void registerCallback(Callback c,android.os.Handler h){events=c;}
     public VirtualDisplay createVirtualDisplay(String n,int w,int h,int d,int f,Object s,Object c,android.os.Handler t){
+        if(rejectDisplay)throw new IllegalStateException("synthetic display rejection");
         return new VirtualDisplay();
     }
-    public void stop(){}
+    public void stop(){stops++;}
 }""",
     "android.hardware.display.VirtualDisplay": """
-public class VirtualDisplay{public void setSurface(Object s){}public void resize(int w,int h,int d){}public void release(){}}""",
+public class VirtualDisplay{
+    public static int releases;
+    public void setSurface(Object s){}public void resize(int w,int h,int d){}public void release(){releases++;}
+}""",
     "android.media.ImageReader": """
 public class ImageReader{
     public static ImageReader newInstance(int w,int h,int format,int count){return new ImageReader();}
@@ -175,9 +203,8 @@ public class Icon{public static Icon createWithResource(android.content.Context 
     "android.util.Log": """
 public class Log{public static void w(String tag,String s){}public static void e(String tag,String s,Exception e){}}""",
     "com.asterion.control.LocalBorders": """
-class ConnectionDiagnostics{static void failure(CaptureService c,String code,String text){}}
 class PerformanceManager{static int captureIntervalMs(){return 65;}static int jpegQuality(){return 62;}}
-class AgentService{static void retirePhoneDisplayCapture(){}}
+class AgentService{static int retirements;static void retirePhoneDisplayCapture(){retirements++;}}
 class ControlAccessibilityService{
     static ControlAccessibilityService active;
     org.json.JSONObject visibleScreen(CaptureService.Frame frame){throw new AssertionError("No accessibility read authorized");}
@@ -358,7 +385,7 @@ def _compile_capture(temp, *, frames):
         file.write_text("package " + package + ";\n" + code, encoding="utf-8")
         sources.append(str(file))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
-    sources.extend(str(base / (name + ".java")) for name in ("CaptureService", "ControlScreenContext", "PhoneDisplayPolicy"))
+    sources.extend(str(base / (name + ".java")) for name in ("CaptureService", "ControlScreenContext", "PhoneDisplayPolicy", "ConnectionDiagnostics"))
     fixture = "CaptureFrameBoundaryTest" if frames else "CaptureTrackingLifecycleTest"
     sources.append(str(Path(__file__).with_name(fixture + ".java")))
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
@@ -381,6 +408,9 @@ def capture_frames(tmp_path_factory):
     "gap_changed", "gap_equal", "gap_resume",
     "detail_expiry", "detail_last_fresh", "detail_concurrent_expiry", "detail_concurrent_fresh",
     "detail_revoke", "detail_resize",
+    "diagnostic_revoke_open", "diagnostic_revoke_apply", "diagnostic_revoke_ok",
+    "diagnostic_resize_open", "diagnostic_resize_apply", "diagnostic_resize_ok",
+    "diagnostic_start_open", "diagnostic_start_apply", "diagnostic_start_ok", "diagnostic_stale",
 ])
 def test_synthetic_frame_pipeline(capture_frames, case):
     result = subprocess.run([*capture_frames, case], text=True, capture_output=True, timeout=15)

@@ -304,17 +304,17 @@ public final class CaptureService extends Service {
         if(projection!=session||display==null)return;
         try{resizeCapture(session,newWidth,newHeight);}
         catch(Exception failure){
-          ConnectionDiagnostics.failure(CaptureService.this,"capture_resize_failed",
+          stopFailedCapture("capture_resize_failed",
             "Android changed capture geometry: "+failure.getClass().getSimpleName());
-          stopCapture();stopSelf();
         }
       }
       @Override public void onStop(){
         // A callback queued by a previous session must never stop its successor.
         if(projection!=session)return;
-        if(active)ConnectionDiagnostics.failure(CaptureService.this,"capture_revoked",
+        if(!active){stopCapture();stopSelf();return;}
+        stopFailedCapture("capture_revoked",
           "Android ended screen sharing; new MediaProjection approval is required");
-        stopCapture();stopSelf();}},new Handler(getMainLooper()));
+      }},new Handler(getMainLooper()));
       DisplayMetrics metrics=new DisplayMetrics();((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
       densityDpi=metrics.densityDpi;
       thread=new HandlerThread("asterion-capture");thread.start();
@@ -329,9 +329,19 @@ public final class CaptureService extends Service {
       display=projection.createVirtualDisplay("AsterionScreen",rasterW,rasterH,densityDpi,
         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,initial.getSurface(),null,new Handler(thread.getLooper()));
     }catch(Exception e){
-      ConnectionDiagnostics.failure(this,"capture_failed","Screen capture failed: "+e.getClass().getSimpleName());
-      android.util.Log.e("AsterionCapture","Capture failed",e);stopCapture();stopSelf();}
+      stopFailedCapture("capture_failed","Screen capture failed: "+e.getClass().getSimpleName());
+      android.util.Log.e("AsterionCapture","Capture failed",e);
+    }
     return START_NOT_STICKY;
+  }
+  private void stopFailedCapture(String code,String detail){
+    // Retire authorization and frame access before any fallible preference
+    // work. A lost diagnostic must never keep the failed session alive.
+    try{stopCapture();}finally{stopSelf();}
+    try{ConnectionDiagnostics.failure(this,code,detail);}
+    catch(RuntimeException unavailable){
+      android.util.Log.w("AsterionCapture","Capture failure diagnostic unavailable");
+    }
   }
   private static void validateRaster(int w,int h){
     if(w<1||h<1||w>8192||h>8192||(long)w*h>16000000L)

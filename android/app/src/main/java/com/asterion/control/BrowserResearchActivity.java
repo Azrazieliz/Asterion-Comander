@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 public final class BrowserResearchActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private LinearLayout body;
-    private TextView status;
+    private TextView status,compareButton;
     private volatile boolean alive=true;
     private JSONArray sources=new JSONArray();
     private int dp(int x){return DesignSystem.dp(this,x);}
@@ -46,7 +46,8 @@ public final class BrowserResearchActivity extends Activity {
         root.addView(label("Research board",24,DesignSystem.TEXT,true));
         root.addView(label("Saved browser sources · exact captures and local comparisons",13,DesignSystem.MUTED,false));
         LinearLayout bar=DesignSystem.horizontal(this);
-        bar.addView(action("Compare sources",this::compare),new LinearLayout.LayoutParams(0,-2,1));
+        compareButton=action("Compare sources",this::compare);compareButton.setEnabled(false);
+        bar.addView(compareButton,new LinearLayout.LayoutParams(0,-2,1));
         bar.addView(action("Back",this::finish),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);
         status=label("",13,DesignSystem.MUTED,false);root.addView(status);
         ScrollView scroll=new ScrollView(this);body=DesignSystem.vertical(this);scroll.addView(body);
@@ -70,7 +71,8 @@ public final class BrowserResearchActivity extends Activity {
             try{
                 JSONArray rows=ControlAssistantMemory.projectSources(this,BrowserResearchText.PROJECT);
                 runOnUiThread(()->{
-                    if(!alive)return;sources=rows;body.removeAllViews();
+                    if(!alive||isFinishing())return;
+                    sources=rows;body.removeAllViews();compareButton.setEnabled(true);
                     status.setText(message.isEmpty()?rows.length()+" saved sources":message+" "+rows.length()+" saved sources.");
                     if(rows.length()==0)body.addView(label("Pin a committed non-private page from Browser → Pin page to research board.",15,DesignSystem.MUTED,false));
                     for(int i=0;i<rows.length();i++){
@@ -83,7 +85,18 @@ public final class BrowserResearchActivity extends Activity {
                         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);body.addView(card,lp);
                     }
                 });
-            }catch(Exception failure){runOnUiThread(()->{if(alive)status.setText("Encrypted research sources unavailable.");});}
+            }catch(Exception failure){runOnUiThread(()->{
+                if(!alive||isFinishing())return;
+                // The preceding pin or deletion may already have completed.
+                // Discard the old list and retry only the listing on request.
+                sources=new JSONArray();body.removeAllViews();compareButton.setEnabled(false);
+                status.setText((message.isEmpty()?"":message+" ")+"Encrypted research sources unavailable.");
+                body.addView(action("Reload sources",()->{
+                    if(!alive||isFinishing())return;
+                    body.removeAllViews();status.setText("Reloading saved sources…");
+                    refresh(message);
+                }));
+            });}
         });
     }
     private void show(JSONObject row,String citation){

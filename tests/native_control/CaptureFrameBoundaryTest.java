@@ -59,11 +59,57 @@ public final class CaptureFrameBoundaryTest {
         catch(IllegalStateException unavailable){return;}
         throw new AssertionError("Detail returned pixels from an expired or revoked source");
     }
-    public static void main(String[] args)throws Exception{
-        String mode=args[0];
+    private static void grant(){
         send(new Intent(service,CaptureService.class).putExtra("data",new Intent(service,CaptureService.class))
             .putExtra("result",1));
+    }
+    private static boolean retired(boolean startup){
+        return !CaptureService.active&&CaptureService.activeSession()==0&&CaptureService.latest==null
+            &&CaptureService.lastFrameMetadata()==null&&Bitmap.live==0&&ImageReader.current.closed
+            &&service.grants.current.stops==1&&service.selfStops==1&&AgentService.retirements==1
+            &&android.hardware.display.VirtualDisplay.releases==(startup?0:1);
+    }
+    private static void diagnosticFailure(String mode)throws Exception{
+        boolean startup=mode.startsWith("diagnostic_start_"),resize=mode.startsWith("diagnostic_resize_");
+        if(!startup){
+            grant();optIn();frame(RED,80);require(tracking().getBoolean("enabled"),"No tracked fixture");
+            if(mode.equals("diagnostic_stale")){
+                var old=service.grants.current;
+                grant();frame(GREEN,80);service.diagnostics.rejectOpen=true;
+                old.events.onStop();old.events.onCapturedContentResize(0,0);Handler.tick(1000);
+                require(service.diagnostics.opens==0&&service.selfStops==0&&CaptureService.active,
+                    "Old callback stopped its successor or wrote a diagnostic");
+                freshDetail(GREEN);return;
+            }
+        }
+        boolean[] retiredAtOpen={false};
+        service.diagnostics.onOpen=()->retiredAtOpen[0]=retired(startup);
+        service.diagnostics.rejectOpen=mode.endsWith("_open");
+        service.diagnostics.rejectApply=mode.endsWith("_apply");
+        boolean escaped=false;
         try{
+            if(startup){
+                android.media.projection.MediaProjection.rejectDisplay=true;
+                grant(); // Fake display creation fails after the simulated session was published.
+            }else if(resize)service.grants.current.events.onCapturedContentResize(0,0);
+            else service.grants.current.events.onStop();
+        }catch(RuntimeException unavailable){escaped=true;}
+        require(retired(startup),"Failed diagnostic prevented frame, projection, reader, display or service retirement");
+        require(!escaped&&retiredAtOpen[0],"Diagnostic escaped or started while capture was still accessible");
+        boolean saved=mode.endsWith("_ok");
+        String expected=startup?"capture_failed":resize?"capture_resize_failed":"capture_revoked";
+        require(service.diagnostics.opens==1&&service.diagnostics.saves==(saved?1:0)
+            &&(saved?expected:"").equals(service.diagnostics.getString("last_code","")),"Wrong diagnostic receipt");
+        service.grants.current.events.onStop();
+        if(!startup)Handler.tick(1000); // Pending heartbeat cannot revive retired tracking.
+        ImageReader.current.emit(BLUE,0,0);denied();refusedDetail();
+        require(retired(startup)&&service.diagnostics.opens==1,"Late callback revived or retired the session twice");
+    }
+    public static void main(String[] args)throws Exception{
+        String mode=args[0];
+        try{
+            if(mode.startsWith("diagnostic_")){diagnosticFailure(mode);return;}
+            grant();
             denied(); // An active simulated grant is not a frame.
             switch(mode){
                 case "opt_in":
