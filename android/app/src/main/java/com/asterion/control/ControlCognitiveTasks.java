@@ -41,6 +41,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public interface MemoryEstimator{/** Upper reservation, or -1 when unknown. */long estimate(JSONObject request)throws Exception;}
     private interface Change{void apply()throws Exception;}
     private static final String SCHEMA="asterion.control.cognitive-tasks/1";
+    private static final String DELETED_INPUT="dependency_input_deleted";
     private final File directory,stateFile;
     private final Handler handler;
     private final Codec codec;
@@ -79,8 +80,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             for(java.util.Iterator<JSONObject> iterator=tasks.values().iterator();iterator.hasNext();){
                 JSONObject task=iterator.next();
                 if(task.optBoolean("deletionPending",false)){iterator.remove();recovered=true;continue;}
+                if(demoteLegacyCheckpoint(task))recovered=true;
+                if(task.has("retainedInputs")){
+                    // A legacy child grant was not an independent grant for
+                    // copies of removed source records, even if they had data.
+                    JSONArray old=task.optJSONArray("retainedInputs");task.remove("retainedInputs");
+                    if(old==null||old.length()>0)revokeInput(task,false,uncertainInput(task));
+                    recovered=true;
+                }
                 if("running".equals(task.optString("status"))){recoverInterrupted(task,"process_interrupted");recovered=true;}
-                else if(demoteLegacyCheckpoint(task))recovered=true;
             }
             if(recovered)persistLocked();
         }catch(Exception failure){workers.shutdownNow();lease.release();leaseChannel.close();throw failure;}
@@ -171,6 +179,23 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             scheduleLocked();result=publicTask(tasks.get(id));
         }changed();return result;
     }
+    private static boolean uncertainInput(JSONObject task){
+        return "reconciliation_required".equals(task.opt("reason"))
+            ||("running".equals(task.opt("status"))&&!task.optBoolean("replaySafe",false));
+    }
+    /** An independently retained objective is not an independent grant for
+     * its inputs. Keep its identity, not a detached copy of removed work.
+     * A new legitimate input must be submitted separately; pause/resume,
+     * receipt verification and reuse of the old source ID cannot supply it. */
+    private static void revokeInput(JSONObject task,boolean running,boolean uncertain)throws Exception{
+        task.remove("blockedBy");task.remove("readySinceTurn");task.remove("continuationPending");
+        task.put("checkpoint",new JSONObject()).put("updatedAt",System.currentTimeMillis());
+        if(!"completed".equals(task.opt("status")))task.remove("result");
+        if(terminal(task))return;
+        task.put("objectiveComplete",false).put("blockKind",DELETED_INPUT);
+        if(running)task.put("requestedControl","cancel").put("reason","dependency_deletion_waiting_worker");
+        else task.put("requestedControl","").put("status","blocked").put("reason",uncertain?"reconciliation_required":DELETED_INPUT);
+    }
     /** A candidate's retention string alone cannot defeat conversation deletion.
      * The injected verifier must establish separate authority for every exception.
      * Active private data is scrubbed now; acknowledgement remains explicit. */
@@ -189,21 +214,23 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 JSONArray dependencies=task.getJSONArray("dependencies");
                 for(int i=0;i<dependencies.length();i++)if(removed.contains(dependencies.getString(i))){removed.add(id);associated.add(id);expanded=true;break;}
             }}while(expanded);
-            JSONArray deleted=new JSONArray(),awaiting=new JSONArray(),exceptions=new JSONArray();
+            JSONArray deleted=new JSONArray(),exceptions=new JSONArray();
+            Set<String> waiting=new HashSet<>();
             mutateLocked(()->{
                 revokedConversations.add(conversationId);
                 for(String id:retained){
                     JSONObject task=tasks.get(id);if(task==null)continue;JSONArray dependencies=task.getJSONArray("dependencies"),kept=new JSONArray();
-                    JSONArray inputs=task.optJSONArray("retainedInputs");if(inputs==null)inputs=new JSONArray();boolean touched=associated.contains(id);
                     for(int i=0;i<dependencies.length();i++){
                         String dependency=dependencies.getString(i);
-                        if(removed.contains(dependency)){
-                            touched=true;JSONObject source=tasks.get(dependency);
-                            JSONObject input=new JSONObject().put("id",dependency).put("retentionAuthority",task.getString("retentionAuthority"));
-                            if(source!=null&&source.optJSONObject("result")!=null)input.put("result",copy(source.getJSONObject("result")));inputs.put(input);
-                        }else kept.put(dependency);
+                        if(!removed.contains(dependency))kept.put(dependency);
                     }
-                    if(touched){task.put("dependencies",kept).put("retainedInputs",inputs).put("retainedAfterConversationDeletion",true);
+                    boolean detached=dependencies.length()!=kept.length();
+                    if(detached){
+                        boolean running=active.containsKey(id);
+                        revokeInput(task,running,uncertainInput(task));
+                        if(running)waiting.add(id);
+                    }
+                    if(detached||associated.contains(id)){task.put("dependencies",kept).put("retainedAfterConversationDeletion",true);
                         exceptions.put(new JSONObject().put("id",id).put("authority",task.getString("retentionAuthority")));}
                 }
                 for(String id:removed){JSONObject task=tasks.get(id);if(task==null)continue;
@@ -211,12 +238,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         task.put("deletionPending",true).put("requestedControl","cancel").put("reason","conversation_deletion_waiting_worker")
                             .put("objective","Deleted conversation task").put("request",new JSONObject()).put("checkpoint",new JSONObject())
                             .put("operation","revoked").put("dependencies",new JSONArray());
-                        task.remove("result");task.remove("error");task.remove("retainedInputs");awaiting.put(id);
+                        task.remove("result");task.remove("error");task.remove("blockedBy");waiting.add(id);
                     }else{tasks.remove(id);deleted.put(id);}
                 }
             });
+            // Rechecking a committed deletion must still wait for the exact
+            // workers holding old inputs, even after their edges were detached.
+            for(String id:waiting)active.get(id).deletions.add(conversationId);
+            for(Execution worker:active.values())if(worker.deletions.contains(conversationId))waiting.add(worker.id);
             receipt=new JSONObject().put("ok",true).put("conversationId",conversationId).put("deletedTasks",deleted)
-                .put("awaitingWorkers",awaiting).put("retained",exceptions).put("complete",awaiting.length()==0).put("tombstoneCommitted",true);
+                .put("awaitingWorkers",new JSONArray(waiting)).put("retained",exceptions).put("complete",waiting.isEmpty()).put("tombstoneCommitted",true);
             scheduleLocked();
         }changed();return receipt;
     }
@@ -232,7 +263,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(active.containsKey(id)||!"reconciliation_required".equals(task.optString("reason")))throw new IllegalStateException("reconciliation_state_changed");
             mutateLocked(()->{
                 task.put("reconciliation",copy(receipt)).put("updatedAt",System.currentTimeMillis());
-                if(receipt.optBoolean("completed",false))task.put("status","completed").put("reason","independently_reconciled").put("result",copy(receipt)).put("completedAt",System.currentTimeMillis());
+                if(DELETED_INPUT.equals(task.opt("blockKind"))){
+                    // Settling uncertainty supplies no replacement for a deleted input.
+                    if(Boolean.TRUE.equals(receipt.opt("completed"))||Boolean.TRUE.equals(receipt.opt("safeToRetry")))
+                        task.put("reason",DELETED_INPUT);
+                }else if(receipt.optBoolean("completed",false))task.put("status","completed").put("reason","independently_reconciled").put("result",copy(receipt)).put("completedAt",System.currentTimeMillis());
                 else if(rerunAuthorized&&receipt.optBoolean("safeToRetry",false))task.put("status","queued").put("reason","verified_retry_authorized");
                 else task.put("reason","reconciliation_required");
             });scheduleLocked();result=publicTask(task);
@@ -423,6 +458,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     public final class Execution{
         private final String id;private final long attempt;private boolean invoked,advanced;
+        private final Set<String> deletions=new HashSet<>();
         private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
         public String taskId(){return id;}public long attempt(){return attempt;}
         public String requestSha256()throws Exception{
@@ -442,7 +478,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 checkCancelled();JSONObject task=requireTask(id);
                 JSONArray result=new JSONArray();JSONArray ids=task.getJSONArray("dependencies");
                 for(int i=0;i<ids.length();i++){JSONObject dependency=requireTask(ids.getString(i));result.put(new JSONObject().put("id",dependency.getString("id")).put("result",copy(dependency.getJSONObject("result"))));}
-                JSONArray retained=task.optJSONArray("retainedInputs");if(retained!=null)for(int i=0;i<retained.length();i++)result.put(copy(retained.getJSONObject(i)));return result;
+                return result;
             }
         }
         public void checkpoint(JSONObject value)throws Exception{
@@ -659,13 +695,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         final JSONObject outcome=result;
         synchronized(this){JSONObject task=tasks.get(execution.id);if(task==null||active.get(execution.id)!=execution)return;
             boolean again=false;
-            if(failure==null&&!task.optBoolean("deletionPending",false))try{again=yielded(task,execution,outcome);}
+            boolean missingInput=DELETED_INPUT.equals(task.opt("blockKind"));
+            if(failure==null&&!missingInput&&!task.optBoolean("deletionPending",false))try{again=yielded(task,execution,outcome);}
             catch(InvalidContinuation invalid){failure=invalid;}
             catch(Exception malformed){failure=new InvalidContinuation("reasoning_checkpoint_invalid");}
             final boolean continueWork=again;final Throwable error=failure;
             try{mutateLocked(()->{
                 long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
                 if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);return;}
+                if(missingInput){revokeInput(task,false,execution.invoked&&!task.optBoolean("replaySafe",false));return;}
                 if(continueWork)settleSlice(task,requested,now);
                 else if(error instanceof InvalidContinuation&&task.optBoolean("replaySafe",false)){
                     blockInvalid(task,((InvalidContinuation)error).kind,now);
@@ -702,7 +740,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 }else if(execution.invoked&&!task.optBoolean("replaySafe",false))task.put("status","blocked").put("reason","reconciliation_required").put("error",error.getClass().getSimpleName());
                 else{task.put("status","failed").put("reason","computation_failed").put("error",error.getClass().getSimpleName());if(error instanceof ComputationFailed)task.put("result",((ComputationFailed)error).result);}
                 task.put("requestedControl","").put("updatedAt",now);
-            });}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}finally{active.remove(execution.id);}
+            });}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}finally{execution.deletions.clear();active.remove(execution.id);}
             try{scheduleLocked();}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}if(closed&&active.isEmpty())releaseLease();
         }changed();
     }
@@ -754,7 +792,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private static void recoverInterrupted(JSONObject task,String reason)throws Exception{
         String requested=task.optString("requestedControl","");task.put("recoveredFrom",reason).put("requestedControl","").put("updatedAt",System.currentTimeMillis());
-        if(task.optBoolean("replaySafe",false))task.put("status","cancel".equals(requested)?"cancelled":"pause".equals(requested)?"paused":"queued").put("reason","checkpoint_recovered");
+        if(DELETED_INPUT.equals(task.opt("blockKind")))revokeInput(task,false,!task.optBoolean("replaySafe",false));
+        else if(task.optBoolean("replaySafe",false))task.put("status","cancel".equals(requested)?"cancelled":"pause".equals(requested)?"paused":"queued").put("reason","checkpoint_recovered");
         else task.put("status","blocked").put("reason","reconciliation_required");
     }
     private void mutateLocked(Change change)throws Exception{

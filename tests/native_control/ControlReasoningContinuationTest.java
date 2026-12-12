@@ -277,6 +277,109 @@ public final class ControlReasoningContinuationTest {
             check(calls.get()==2,"Control replayed an uncertain effect");
         }
     }
+    private static void interruptedDeletion(File directory,boolean replaySafe)throws Exception{
+        JSONObject row=specification("holder").put("status","running").put("operation",OP).put("attempts",1)
+            .put("replaySafe",replaySafe).put("dependencies",new JSONArray()).put("checkpoint",new JSONObject())
+            .put("requestedControl","cancel").put("objectiveComplete",false)
+            .put("blockKind","dependency_input_deleted").put("reason","dependency_deletion_waiting_worker");
+        writeFixture(directory,new JSONArray().put(row));
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            calls.incrementAndGet();return fixture(1,true);
+        },codec())){
+            start(tasks);awaitNoWorkers(tasks);
+            JSONObject stopped=tasks.task("holder");
+            check("blocked".equals(stopped.opt("status"))&&calls.get()==0&&stopped.getLong("attempts")==1,
+                "Interrupted holder was retried after losing its input");
+            if(!replaySafe){
+                check("reconciliation_required".equals(stopped.opt("reason")),"Uncertain interrupted work lost reconciliation");
+                tasks.setReceiptVerifier((r,x)->"checked".equals(x.opt("synthetic")));
+                tasks.reconcile("holder",new JSONObject().put("synthetic","checked").put("completed",true),false);
+            }
+            check("dependency_input_deleted".equals(tasks.task("holder").opt("reason"))&&!tasks.task("holder").has("result"),
+                "Acknowledging an interrupted outcome replaced a missing input");
+        }
+    }
+    private static void deletedDependency(File directory,String mode)throws Exception{
+        String marker="synthetic-erased-clock-648",id="independent-task",conversation="fixture-delete";
+        boolean active=mode.equals("active")||mode.equals("uncertain");
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger children=new AtomicInteger(),cancelled=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            if(e.taskId().equals(marker)){
+                if(mode.equals("resource"))return new JSONObject().put("ok",true).put("objectiveComplete",false)
+                    .put("blockKind","reasoning_resource").put("private",marker);
+                return fixture(1,true).put("private",marker);
+            }
+            children.incrementAndGet();
+            if(e.dependencies().length()!=1)throw new AssertionError("Detached child granted work with no input");
+            if(active){
+                e.checkpoint(new JSONObject().put("private",marker));entered.countDown();
+                if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Worker release timeout");
+                try{e.dependencies();}catch(InterruptedException stopped){cancelled.incrementAndGet();}
+            }
+            return fixture(1,true).put("private",marker);
+        };
+        if(mode.equals("legacy")){
+            JSONObject copy=new JSONObject().put("id",marker).put("result",new JSONObject().put("private",marker));
+            JSONObject old=specification(id).put("operation",OP).put("status","queued").put("attempts",0)
+                .put("dependencies",new JSONArray()).put("retainedInputs",new JSONArray().put(copy))
+                .put("checkpoint",new JSONObject().put("private",marker)).put("retentionAuthority","fixture-independent");
+            writeFixture(directory,new JSONArray().put(old));
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            if(!mode.equals("legacy")){
+                tasks.setRetentionVerifier((row,c)->"fixture-independent".equals(row.opt("retentionAuthority")));
+                JSONObject source=specification(marker).put("conversationId",conversation);
+                if(mode.equals("approved"))source.put("retentionAuthority","fixture-independent");
+                tasks.submit(source);
+                tasks.submit(specification(id).put("dependencies",new JSONArray().put(marker))
+                    .put("replaySafe",!mode.equals("uncertain")).put("retentionAuthority","fixture-independent"));
+                if(mode.equals("paused"))tasks.pause(id);
+                if(mode.equals("paused")||mode.equals("resource")||active)start(tasks);
+                if(active)check(entered.await(10,TimeUnit.SECONDS),"No active child");else awaitNoWorkers(tasks);
+                JSONObject receipt=tasks.discardConversation(conversation);
+                if(mode.equals("approved")){
+                    start(tasks);awaitState(tasks,id,"completed");
+                    check(children.get()==1&&tasks.task(id).getJSONArray("dependencies").getString(0).equals(marker),
+                        "Two independently authorized tasks lost their live edge");
+                    return;
+                }
+                check(receipt.getJSONArray("deletedTasks").length()==1,"Independent task was removed");
+                if(active){
+                    check(!receipt.getBoolean("complete")&&id.equals(receipt.getJSONArray("awaitingWorkers").getString(0)),
+                        "Active holder of the deleted input was not stopped");
+                    check(!tasks.discardConversation(conversation).getBoolean("complete"),"Rechecking deletion acknowledged an active holder");
+                    check(!tasks.snapshot().toString().contains(marker),"Active checkpoint still exposed a removed input");
+                    release.countDown();awaitNoWorkers(tasks);
+                    check(cancelled.get()==1&&tasks.discardConversation(conversation).getBoolean("complete"),
+                        "Deleted dependency remained visible to its former worker");
+                    if(mode.equals("uncertain")){
+                        check("reconciliation_required".equals(tasks.task(id).opt("reason")),"Unknown effect reported settled");
+                        tasks.setReceiptVerifier((r,x)->"checked".equals(x.opt("synthetic")));
+                        tasks.reconcile(id,new JSONObject().put("synthetic","checked").put("safeToRetry",true),true);
+                    }
+                }
+            }
+            check(!tasks.snapshot().toString().contains(marker),"Deleted input or identity retained by child: "+mode);
+            check("blocked".equals(tasks.task(id).opt("status"))&&"dependency_input_deleted".equals(tasks.task(id).opt("reason")),
+                "Detached objective not explicitly blocked: "+mode);
+            tasks.pause(id);tasks.resume(id);start(tasks);awaitNoWorkers(tasks);
+            check(children.get()==(active?1:0)&&!tasks.task(id).has("result"),"Missing parent granted work or published a late result");
+        }finally{release.countDown();}
+        String sealed=new String(codec().open(Files.readAllBytes(new File(directory,"cognitive-tasks.sealed").toPath())),StandardCharsets.UTF_8);
+        check(!sealed.contains(marker),"A deleted parent survived inside the materialized task store");
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.start();awaitNoWorkers(tasks);
+            check(children.get()==(active?1:0)&&"blocked".equals(tasks.task(id).opt("status"))&&!tasks.task(id).has("retainedInputs"),
+                "Restart replayed detached work or restored a deleted input");
+            if(mode.equals("waiting")){
+                tasks.submit(specification(marker));awaitState(tasks,marker,"completed");awaitNoWorkers(tasks);
+                check(children.get()==0&&"blocked".equals(tasks.task(id).opt("status")),
+                    "Reusing a removed ID silently supplied a different parent");
+            }
+        }
+    }
     private static void dependencyOutcome(File directory,String mode)throws Exception{
         String root=mode.equals("namespace")?"failed:still-waiting":"clock";
         AtomicInteger dependents=new AtomicInteger();
@@ -756,6 +859,10 @@ public final class ControlReasoningContinuationTest {
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        interruptedDeletion(new File(base,"lost-safe"),true);
+        interruptedDeletion(new File(base,"lost-uncertain"),false);
+        for(String mode:new String[]{"waiting","paused","resource","active","uncertain","legacy","approved"})
+            deletedDependency(new File(base,"deleted-"+mode),mode);
         for(String mode:new String[]{"namespace","failed","cancelled","resource","uncertain"})
             dependencyOutcome(new File(base,"dependency-"+mode),mode);
         for(String mode:new String[]{"exact","missing","changed","rebound","duplicate","foreign","malformed"})

@@ -1072,8 +1072,14 @@ public final class BrowserActivity extends Activity {
         else address.setSelection(draft.start(),draft.end());
     }
     private void endAddressFocus(){
-        if(addressEditingTab!=null)
-            addressEditingTab.addressDraft.selection(address.getSelectionStart(),address.getSelectionEnd());
+        BrowserTab edited=addressEditingTab;
+        if(edited!=null){
+            edited.addressDraft.selection(address.getSelectionStart(),address.getSelectionEnd());
+            // Losing focus may itself be part of a tab switch or navigation.
+            // Recheck the same Home after the current transition finishes.
+            if(homePreviewNeedsRebuild&&edited.privateProfile==null&&START.equals(edited.pageUrl))
+                root.post(()->{if(current()==edited)refreshHomeAppearance();});
+        }
         addressEditingTab=null;
     }
     private void setAddressText(String value){
@@ -2365,6 +2371,14 @@ public final class BrowserActivity extends Activity {
         if(homeWallpaper==image)return;
         homeWallpaper=image;
         invalidateHomePreviews();
+        refreshHomeAppearance();
+    }
+    private void refreshHomeAppearance(){
+        // Rebuilding Home moves the shared address field. Leave it mounted
+        // during input; createNativeHome clears the dirty flag on redraw.
+        BrowserTab tab=current();
+        if(homePreviewNeedsRebuild&&tab!=null&&tab.privateProfile==null&&!tab.rendererRecovery&&
+            START.equals(tab.pageUrl)&&!isFinishing()&&!isDestroyed()&&!address.hasFocus())showTab(active);
     }
     private void loadHomeWallpaper(){
         appearanceIo.execute(()->{
@@ -2375,7 +2389,6 @@ public final class BrowserActivity extends Activity {
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 setHomeWallpaper(selected);
-                BrowserTab tab=current();if(selected!=null&&tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl)&&!address.hasFocus())showTab(active);
             });
         });
     }
@@ -2388,8 +2401,8 @@ public final class BrowserActivity extends Activity {
         });
         if(homeWallpaper!=null)menuAction(panel,dialog,"settings","Restore default background",null,()->appearanceIo.execute(()->{
             wallpaperFile().delete();runOnUiThread(()->{
-                if(isDestroyed()||isFinishing())return;setHomeWallpaper(null);
-                if(current()!=null&&START.equals(current().pageUrl))showTab(active);
+                if(isDestroyed()||isFinishing())return;
+                setHomeWallpaper(null);
             });
         }));
         dialog.show();
@@ -2418,8 +2431,7 @@ public final class BrowserActivity extends Activity {
                 android.graphics.Bitmap selected=chosen;
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
-                    setHomeWallpaper(selected);BrowserTab tab=current();
-                    if(tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl))showTab(active);
+                    setHomeWallpaper(selected);
                     notice("Start page background saved");
                 });
             }catch(Exception failure){runOnUiThread(()->{if(!isDestroyed())notice("Background could not be saved: "+failure.getMessage());});}

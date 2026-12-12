@@ -538,6 +538,8 @@ public final class ControlCognitionActivity extends Activity {
                 return "The outcome needs independent verification. Review the evidence before taking another action.";
             if("durability_uncertain".equals(reason))
                 return "The final state could not be saved. Review the evidence before taking another action.";
+            if("blocked".equals(status)&&"dependency_input_deleted".equals(reason))
+                return "A required input was deleted. Start new work if you have a replacement you can use.";
             if(Boolean.TRUE.equals(task.opt("continuationPending"))){
                 if("paused".equals(status)&&"checkpoint_paused".equals(reason))
                     return "Verified progress is saved. Resume to continue from it.";
@@ -1421,18 +1423,35 @@ public final class ControlCognitionActivity extends Activity {
         showResult(title,value,work,summary(value,50000));
     }
     private void showResult(String title,Object value,WorkEvidence work,String preview){
-        LinearLayout content=form();TextView result=text(preview,15,DesignSystem.TEXT,false);
-        result.setTextIsSelectable(true);content.addView(result);gap(content,12);
+        LinearLayout content=form();
         HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);
         addAction(row,"Exact evidence",()->{
             if(work==null||evidenceDialogs.containsValue(work))showEvidence(title,value,work);
         });
         addAction(row,"Export result (JSON)",()->export(title,value));actions.addView(row);content.addView(actions);
+        gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
+        result.setTextIsSelectable(true);content.addView(result);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),work);
+    }
+    record EvidencePreview(String text,boolean partial){
+        static EvidencePreview from(Object value){
+            String json=pretty(value);int end=120000;
+            if(json.length()<=end)return new EvidencePreview(json,false);
+            // The selectable prefix must not contain half a Unicode character or a UI notice.
+            if(Character.isSurrogatePair(json.charAt(end-1),json.charAt(end)))end--;
+            return new EvidencePreview(json.substring(0,end),true);
+        }
     }
     private void showEvidence(String title,Object value){showEvidence(title,value,null);}
     private void showEvidence(String title,Object value,WorkEvidence work){
-        LinearLayout content=form();TextView exact=text(trim(pretty(value),120000),12,DesignSystem.TEXT,false);exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);gap(content,12);content.addView(button("Export complete evidence (JSON)",()->export(title,value)));
+        LinearLayout content=form();EvidencePreview preview=EvidencePreview.from(value);
+        if(preview.partial()){
+            content.addView(text("Partial JSON preview. Export to get the complete report.",13,DesignSystem.WARNING,false));
+            gap(content,8);
+        }
+        content.addView(button("Export complete evidence (JSON)",()->export(title,value)));gap(content,12);
+        TextView exact=text(preview.text(),12,DesignSystem.TEXT,false);
+        exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create(),work);
     }
     private void track(AlertDialog dialog){track(dialog,null);}

@@ -29,7 +29,26 @@ public final class ControlWorkDocumentsTest {
         return new JSONObject().put("source_id",id).put("sha256",digest).put("retention","project").put("receipt",receipt)
             .put("understanding","exact source retained; inferred semantics require separate evidence").put("analysis",analysis);
     }
+    private static void evidenceBoundaries()throws Exception{
+        JSONObject report=new JSONObject().put("text","");
+        int overhead=report.toString(2).length();
+        report.put("text","é".repeat(120000-overhead));
+        var exact=ControlCognitionActivity.EvidencePreview.from(report);
+        check(!exact.partial()&&exact.text().equals(report.toString(2)),"Exact fit incorrectly marked partial");
+        int prefix=report.put("text","📖").toString(2).indexOf("📖");
+        for(int position:new int[]{119998,119999,120000}){
+            report.put("text","a".repeat(position-prefix)+"📖 fin");
+            String complete=report.toString(2);
+            var preview=ControlCognitionActivity.EvidencePreview.from(report);
+            int end=position==119999?119999:120000;
+            check(complete.indexOf("📖")==position&&preview.partial(),"Preview boundary not exercised");
+            check(complete.substring(0,end).equals(preview.text())&&StandardCharsets.UTF_8.newEncoder().canEncode(preview.text()),
+                "Selectable JSON contains an incomplete character or a UI notice");
+            check(complete.equals(report.toString(2)),"Preview altered the export");
+        }
+    }
     public static void main(String[] args)throws Exception{
+        evidenceBoundaries();
         JSONObject report=imported(2000);String full=report.toString(2);
         check(full.length()>120000,"Fixture must exceed both Work previews");
         String shown=ControlCognitionActivity.importPreview(report);

@@ -47,7 +47,9 @@ public final class ControlWorkControlsTest {
             "The outcome needs independent verification. Review the evidence before taking another action.");
         note(row("blocked").put("reason","durability_uncertain").put("error","stale"),
             "The final state could not be saved. Review the evidence before taking another action.");
-        System.out.println("31 task evidence and late-control fixtures passed");
+        note(row("blocked").put("reason","dependency_input_deleted").put("objectiveComplete",false),
+            "A required input was deleted. Start new work if you have a replacement you can use.");
+        System.out.println("32 task evidence and late-control fixtures passed");
     }
     private static void nativeReceipts()throws Exception{
         JSONObject state=new JSONObject(),nativeState=new JSONObject();

@@ -952,6 +952,104 @@ class HistorySelection {
 """)
 
 
+def test_home_appearance_completions_preserve_editing_then_refresh_only_the_same_home(tmp_path):
+    """Only UI callbacks run: opaque tokens stand for finished work, no files or images."""
+    source = SRC.read_text(encoding="utf-8")
+    def callback(start, end):
+        return area(area(source, start, end), "runOnUiThread(()->{", "});")
+
+    load = callback("private void loadHomeWallpaper()", "private void showHomeAppearance()")
+    reset = callback("private void showHomeAppearance()", "private void importHomeWallpaper(")
+    imported = callback("private void importHomeWallpaper(", "private String entryHost(")
+    focus = area(source, "address.setOnFocusChangeListener((view,focused)->{", "});")
+    end = source[source.index("private void endAddressFocus()"):source.index("private void setAddressText(")]
+    invalidate = source[source.index("private void invalidateHomePreviews()"):source.index("private void showTabSwitcher()")]
+    apply = source[source.index("private void setHomeWallpaper("):source.index("private void loadHomeWallpaper()")]
+    run_json_fixture(tmp_path, "HomeAppearance", """
+import java.util.*;
+class HomeAppearance {
+    static final String START="about:blank";
+    static class android {static class graphics {static class Bitmap {}}}
+    static class View {static final int VISIBLE=0,GONE=8;}
+    static class BrowserTab {
+        String pageUrl=START,privateProfile,previewUrl=START;
+        Object preview=new Object();
+        boolean rendererRecovery;
+        BrowserTab addressDraft=this;
+        int anchor,extent;
+        void selection(int a,int b){anchor=a;extent=b;}
+    }
+    HomeAppearance address=this,root=this,go=this,reload=this,status=this;
+    BrowserTab home=new BrowserTab(),sibling=new BrowserTab(),addressEditingTab;
+    BrowserTab[] tabs={home,sibling};
+    int active,rebuilds;
+    boolean editing,homePreviewNeedsRebuild,finishing,destroyed;
+    android.graphics.Bitmap homeWallpaper=new android.graphics.Bitmap(),mounted=homeWallpaper;
+    ArrayList<Runnable> posted=new ArrayList<>();
+    void post(Runnable action){posted.add(action);}
+    void drain(){for(Runnable action:List.copyOf(posted))action.run();posted.clear();}
+    boolean isFinishing(){return finishing;}
+    boolean isDestroyed(){return destroyed;}
+    boolean hasFocus(){return editing;}
+    BrowserTab current(){return tabs[active];}
+    int getSelectionStart(){return 2;}
+    int getSelectionEnd(){return 6;}
+    void setVisibility(int v){}
+    void refreshToolbar(){}
+    void notice(String text){}
+    void beginAddressEdit(BrowserTab tab){addressEditingTab=tab;}
+    void showTab(int index){
+        if(editing||current()!=home||index!=0||home.privateProfile!=null||home.rendererRecovery||
+           !START.equals(home.pageUrl)||finishing||destroyed)throw new AssertionError("interrupted or unrelated surface");
+        mounted=homeWallpaper;homePreviewNeedsRebuild=false;rebuilds++;
+    }
+""" + end + invalidate + apply + """
+    void focus(boolean focused){editing=focused;
+""" + focus + """
+    }
+    void complete(String action,android.graphics.Bitmap selected){
+        if(action.equals("load")){
+""" + load + """
+        }else if(action.equals("reset")){
+""" + reset + """
+        }else{
+""" + imported + """
+        }
+    }
+    void check(String action,String scenario){
+        if(scenario.equals("private"))home.privateProfile="synthetic";
+        if(scenario.equals("stopped"))home.rendererRecovery=true;
+        boolean edit=!List.of("idle","private","stopped").contains(scenario);
+        if(edit)focus(true);
+        android.graphics.Bitmap selected=action.equals("reset")?null:new android.graphics.Bitmap();
+        complete(action,selected);
+        if(homeWallpaper!=selected||home.preview!=null||sibling.preview!=null)throw new AssertionError("stale appearance");
+        if(edit){
+            if(rebuilds!=0||addressEditingTab!=home)throw new AssertionError("editor lost");
+            focus(false);
+            if(home.anchor!=2||home.extent!=6||addressEditingTab!=null)throw new AssertionError("selection lost");
+            if(scenario.equals("switch"))active=1;
+            if(scenario.equals("navigate"))home.pageUrl="https://reader.example.test/";
+            if(scenario.equals("finish"))finishing=true;
+            if(scenario.equals("destroy"))destroyed=true;
+            if(scenario.equals("refocus")){focus(true);drain();focus(false);}
+        }
+        drain();
+        boolean expected=List.of("idle","blur","refocus").contains(scenario);
+        if(rebuilds!=(expected?1:0)||expected&&mounted!=selected)throw new AssertionError("wrong deferred refresh");
+    }
+    public static void main(String[] args){
+        List<String> failures=new ArrayList<>();
+        for(String action:List.of("load","reset","import"))
+            for(String scenario:List.of("idle","blur","refocus","switch","navigate","finish","destroy","private","stopped"))
+                try{new HomeAppearance().check(action,scenario);}
+                catch(AssertionError e){failures.add(action+" "+scenario+": "+e.getMessage());}
+        if(!failures.isEmpty())throw new AssertionError(failures.toString());
+    }
+}
+""")
+
+
 def test_home_thumbnails_expire_on_visible_content_changes_not_on_a_failed_save(tmp_path):
     source = SRC.read_text(encoding="utf-8")
     capture = area(source, "private void captureTabPreview(", "private void invalidateHomePreviews()")
