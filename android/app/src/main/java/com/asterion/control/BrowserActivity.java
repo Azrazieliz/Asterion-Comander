@@ -325,8 +325,11 @@ public final class BrowserActivity extends Activity {
         // A reviewed search on cold launch owns the initial surface. Do not
         // first display and load a previous page or create a spare Home tab.
         if(saved==null)consumeAssistantSearch(getIntent());
-        if(tabs.isEmpty()) newTab();
-        else if(current()==null)showTab(normalActiveIndex());
+        if(interruptedRestore)return;
+        if(tabs.isEmpty()){
+            if(!addInitialTab(START))return;
+            showTab(0);
+        }else if(current()==null)showTab(normalActiveIndex());
         loadHomeWallpaper();
     }
     @Override protected void onNewIntent(Intent incoming){
@@ -344,7 +347,12 @@ public final class BrowserActivity extends Activity {
             // Search terms are encoded as query data even if they look like a URL.
             String url=searchPrefix()+java.net.URLEncoder.encode(query,java.nio.charset.StandardCharsets.UTF_8);
             if(!BrowserNavigationPolicy.isWeb(url))throw new IllegalArgumentException("invalid_search_provider");
-            addTab(url);showTab(tabs.size()-1);
+            if(current()==null){
+                // Restored pages are still deferred. An unavailable search
+                // surface must not fall through to loading a previous page.
+                if(!addInitialTab(url))return;
+            }else addTab(url);
+            showTab(tabs.size()-1);
         }catch(IllegalArgumentException invalid){notice("Reviewed search terms were invalid");}
     }
 
@@ -2501,11 +2509,20 @@ public final class BrowserActivity extends Activity {
     private boolean restoreInitialTab(String url,boolean manual){
         try{restoreTab(url,manual);return true;}
         catch(RuntimeException unavailable){
-            interruptedRestore=true;
-            notice("Could not reopen all tabs. Saved session kept. Reopen Browser to retry.");
-            finish();
-            return false;
+            return stopInterruptedStart("Could not reopen all tabs. Saved session kept. Reopen Browser to retry.");
         }
+    }
+    private boolean addInitialTab(String url){
+        try{addTab(url);return true;}
+        catch(RuntimeException unavailable){
+            return stopInterruptedStart("The first tab could not open. Reopen Browser to retry.");
+        }
+    }
+    private boolean stopInterruptedStart(String message){
+        interruptedRestore=true;
+        notice(message);
+        finish();
+        return false;
     }
     private String currentCommittedPageLink(){
         BrowserTab tab=current();

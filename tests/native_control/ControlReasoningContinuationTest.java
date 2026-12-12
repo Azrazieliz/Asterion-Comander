@@ -567,9 +567,78 @@ public final class ControlReasoningContinuationTest {
             check(awaitState(tasks,"race","completed").getLong("attempts")==2&&calls.get()==2,"Stale stop duplicated or lost the continuation");
         }finally{notice.countDown();ack.countDown();}
     }
+    /** An estimate is a pure host calculation; a foreground worker holding
+     * the same resource cannot prevent the waiter from ever becoming ready. */
+    private static void estimateAndOwnership(File directory,String mode)throws Exception{
+        java.util.List<String> order=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.concurrent.atomic.AtomicBoolean known=new java.util.concurrent.atomic.AtomicBoolean("known".equals(mode));
+        CountDownLatch first=new CountDownLatch(1),release=new CountDownLatch(1);
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            order.add(e.taskId());
+            if("ordinary".equals(e.taskId()))return new JSONObject().put("ok",true);
+            if(e.attempt()==1){
+                first.countDown();
+                if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Estimate barrier");
+            }
+            int done=(int)e.attempt()-1;
+            return done<7?next(e,done+1):fixture(done,true);
+        },codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health().put("available_memory_bytes",256));
+            tasks.setMemoryEstimator(r->{
+                if(OP.equals(r.getString("operation")))return 256;
+                r.put("operation","detached-estimate-copy");
+                return known.get()?256:-1;
+            });
+            JSONObject pending=specification("ordinary");
+            pending.remove("memoryBytes");pending.getJSONObject("request").put("operation","reasoning.compose");
+            tasks.submit(pending);tasks.submit(specification("interactive").put("foreground",true));
+            tasks.setExecutionAvailable(true);check(first.await(10,TimeUnit.SECONDS),"No foreground worker");
+            if(mode.equals("delayed")){known.set(true);tasks.start();}
+            JSONObject waiting=tasks.task("ordinary");
+            check(!waiting.getBoolean("workerActive"),"Estimate granted conflicting ownership");
+            check("reasoning.compose".equals(waiting.getJSONObject("request").getString("operation")),"Estimator could mutate original work");
+            if(known.get())check(waiting.getBoolean("memoryKnown"),"Owner of busy resource prevented the "+mode+" estimate");
+            else check("memory_estimate_required".equals(waiting.optString("reason")),"Unknown estimate hidden behind ownership");
+            release.countDown();awaitState(tasks,"interactive","completed");
+            if("missing".equals(mode)){
+                check(!order.contains("ordinary")&&"blocked".equals(tasks.task("ordinary").optString("status")),"Unknown task ran under a guessed reservation");
+                known.set(true);tasks.start();
+            }
+            awaitState(tasks,"ordinary","completed");awaitNoWorkers(tasks);
+            int expected=mode.equals("known")?3:mode.equals("delayed")?4:8;
+            check(order.indexOf("ordinary")==expected&&order.size()==9,"Unfair or duplicated estimated worker: "+order);
+        }finally{release.countDown();}
+    }
+    /** Losing a trusted estimate invalidates the earlier, smaller reservation.
+     * Pause/resume changes the displayed reason but cannot restore that grant. */
+    private static void unknownAfterRestart(File directory)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            int call=calls.incrementAndGet();
+            if(call==1)return next(e,1);
+            if(call!=2||e.checkpoint().getJSONObject("continuation").getInt("completedWork")!=1)
+                throw new AssertionError("Invalidated estimate lost the exact checkpoint");
+            return fixture(1,true);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.setMemoryEstimator(augmented->-1);
+            start(tasks);tasks.submit(specification("unknown"));
+            check("memory_estimate_required".equals(awaitState(tasks,"unknown","blocked").getString("reason")),"Invalidated estimate not visible");
+            tasks.pause("unknown");check("paused".equals(tasks.task("unknown").getString("status")),"Pause did not persist");
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.resume("unknown");JSONObject row=waitStopped(tasks,"unknown");
+            check("blocked".equals(row.getString("status"))&&calls.get()==1&&!row.optBoolean("memoryKnown",true),
+                "Restart reused the invalidated smaller estimate");
+            tasks.setMemoryEstimator(augmented->512);tasks.start();
+            check(awaitState(tasks,"unknown","completed").getLong("memoryBytes")==512&&calls.get()==2,"Fresh estimate did not release a single resumed attempt");
+        }
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        unknownAfterRestart(new File(base,"unknown-after-restart"));
+        for(String mode:new String[]{"known","delayed","missing"})estimateAndOwnership(new File(base,"estimate-"+mode),mode);
         for(String mode:new String[]{"toCancel","toOwner","toResume","toThermal","toHost"})supersededStop(new File(base,"override-"+mode),mode);
         for(String mode:new String[]{"memory","thermal","saver","limit","unsafe"})pressure(new File(base,"pressure-"+mode),mode);
         fairness(new File(base,"fair"),false,false);

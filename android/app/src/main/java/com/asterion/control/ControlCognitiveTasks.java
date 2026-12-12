@@ -479,62 +479,82 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             // Owning a worker or its entire memory slot must not prevent a
             // competitor from aging. Assess whether it could run by itself;
             // an unsatisfied dependency or a real device blocker cannot age.
-            boolean ready=!waiter.optBoolean("deletionPending",false)&&!terminal(waiter)
-                &&("queued".equals(waiter.optString("status"))||"device_admission".equals(waiter.optString("blockKind")))
-                &&dependencyBlock(waiter).isEmpty()&&waiter.optBoolean("memoryKnown",waiter.optLong("memoryBytes",-1)>=0)
-                &&!"memory_estimate_required".equals(waiter.optString("reason"))
-                &&ControlAttentionPolicy.assess(health,waiter,0,0,workerLimit,now).admitted;
+            boolean ready=ControlAttentionPolicy.assess(health,waiter,0,0,workerLimit,now).admitted;
             if(!ready)waiter.remove("readySinceTurn");
             else if(!waiter.has("readySinceTurn"))waiter.put("readySinceTurn",dispatchTurn);
         }
         selected.remove("readySinceTurn");
         selected.put("lastServedTurn",++dispatchTurn);
     }
+    /** Resolve immutable input and memory readiness before selecting the
+     * holder of a shared resource. Estimation is not an execution grant:
+     * the worker still has to acquire ownership and pass live admission. */
+    private boolean prepareAdmissionLocked(JSONObject task,long now)throws Exception{
+        JSONObject resume=continuation(task);
+        if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
+            try{valid(pending(task));validateStored(task,resume);}
+            catch(Exception invalid){
+                mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));return false;
+            }
+        }
+        MemoryEstimator estimator=memoryEstimator;
+        boolean known=task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0);
+        boolean missing="memory_estimate_required".equals(task.optString("reason"));
+        if(known&&!missing&&(resume==null||estimator==null))return true;
+        long estimate=-1;
+        if(estimator!=null)try{
+            JSONObject toEstimate=copy(task.getJSONObject("request"));
+            if(resume!=null)toEstimate.put("checkpoint",copy(resume.getJSONObject("kernelCheckpoint")));
+            estimate=estimator.estimate(toEstimate);
+        }catch(Exception unavailable){}
+        if(estimate<0){
+            if(!missing||known)mutateLocked(()->{
+                task.remove("readySinceTurn");
+                // A pause may replace the reason; the invalid estimate must
+                // remain unknown across control changes and process restart.
+                task.put("memoryKnown",false).put("status","blocked").put("blockKind","device_admission").put("reason","memory_estimate_required");
+            });
+            return false;
+        }
+        // Charge the larger working set only for admission; never change
+        // the immutable request's memory_bytes or maximumWork.
+        long allocation=Math.max(estimate,task.optLong("memoryBytes",-1));
+        if(!known||missing||allocation!=task.optLong("memoryBytes",-1))mutateLocked(()->{
+            task.put("memoryBytes",allocation).put("memoryKnown",true);
+            if(missing){
+                task.put("status","queued").put("reason","ready");
+                task.remove("blockKind");
+            }
+        });
+        return true;
+    }
     private void scheduleLocked()throws Exception{
         if(closed||!executionAvailable||!persistenceProblem.isEmpty())return;
+        long now=System.currentTimeMillis();
         List<JSONObject> eligible=new ArrayList<>();
         for(JSONObject task:tasks.values()){
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
             boolean objectiveIncomplete=!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
-            if(!objectiveIncomplete&&("queued".equals(state)||("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind")))))eligible.add(task);
+            if(objectiveIncomplete||task.optBoolean("deletionPending",false))continue;
+            if(!"queued".equals(state)&&!("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))continue;
+            String dependency=dependencyBlock(task);
+            if(!dependency.isEmpty()){
+                if(dependency.startsWith("failed:"))mutateLocked(()->{
+                    task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",dependency.substring(7));
+                    task.remove("blockKind");task.remove("readySinceTurn");
+                });
+                else task.put("reason","waiting_dependencies");
+                continue;
+            }
+            if(prepareAdmissionLocked(task,now))eligible.add(task);
         }
-        long now=System.currentTimeMillis();
         eligible.sort(Comparator.comparingLong(this::readyTurn).thenComparing(
             Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed()));
         for(JSONObject task:eligible){
-            if(task.optBoolean("deletionPending",false))continue;
-            String dependency=dependencyBlock(task);
-            if(!dependency.isEmpty()){
-                if(dependency.startsWith("failed:"))mutateLocked(()->task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",dependency.substring(7)));
-                else task.put("reason","waiting_dependencies");continue;
-            }
             if(conflicts(task)){task.put("reason","waiting_ownership");continue;}
             long reserved=0;
             for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
-            JSONObject resume=continuation(task);
-            if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
-                try{valid(pending(task));validateStored(task,resume);}
-                catch(Exception invalid){
-                    mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));continue;
-                }
-            }
-            MemoryEstimator estimator=memoryEstimator;
-            if(!task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0)||(resume!=null&&estimator!=null)){
-                long estimate=-1;
-                if(estimator!=null)try{
-                    JSONObject toEstimate=copy(task.getJSONObject("request"));
-                    if(resume!=null)toEstimate.put("checkpoint",copy(resume.getJSONObject("kernelCheckpoint")));
-                    estimate=estimator.estimate(toEstimate);
-                }catch(Exception unavailable){}
-                if(estimate>=0){
-                    // Reserve the larger working set for admission only. Do not
-                    // change the original request's memory_bytes or maximumWork.
-                    final long allocation=Math.max(estimate,task.optLong("memoryBytes",-1));
-                    if(!task.optBoolean("memoryKnown",false)||allocation!=task.optLong("memoryBytes",-1))
-                        mutateLocked(()->task.put("memoryBytes",allocation).put("memoryKnown",true));
-                }else{if(!"memory_estimate_required".equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason","memory_estimate_required"));continue;}
-            }
             ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
             if(!admission.admitted){
                 if(!"worker_capacity".equals(admission.reason)&&!admission.reason.equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason",admission.reason));

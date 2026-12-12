@@ -424,6 +424,8 @@ def test_interrupted_tab_restore_never_replaces_the_prior_session_with_a_prefix(
     gates = policy[policy.index("static boolean bundleRecovery("):policy.index("static boolean allowPopup(")]
     restore = source[source.index("ArrayList<String> restoredUrls="):source.index("loadHomeWallpaper();")]
     methods = source[source.index("private void persistTabs()"):source.index("private String currentCommittedPageLink()")]
+    search = source[source.index("private void consumeAssistantSearch("):source.index("private String safeAddress(")]
+    new_tab = source[source.index("private BrowserTab current()"):source.index("private void newPrivateTab()")]
     start = area(source, "super.onStart();", "@Override protected void onStop()")
     save = area(source, "super.onSaveInstanceState(out);", "ArrayList<String> urls=")
     run_json_fixture(tmp_path, "PartialSession", """
@@ -433,7 +435,14 @@ class PartialSession {
     static final int MAX_TABS=8;
     static final String START="about:blank";
     static class BrowserNavigationPolicy {
+        static boolean isWeb(String url){return url.startsWith("https://search.example.test/find?q=");}
 """ + gates + """
+    }
+    static class AssistantResearchPlan {static String query(String value){return value;}}
+    static class Intent {
+        String raw;
+        String getStringExtra(String key){return raw;}
+        void removeExtra(String key){raw=null;}
     }
     class BrowserTab {String privateProfile,completedRestoreUrl;boolean manualCheckpoint,desktop;}
     List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
@@ -453,12 +462,24 @@ class PartialSession {
     PartialSession putInt(String key,int value){return this;}
     void apply(){}
     void finish(){finished=true;}
-    void notice(String x){reported=true;}
-    Object getIntent(){return null;}
-    void consumeAssistantSearch(Object intent){actions++;}
-    BrowserTab current(){return null;}
-    void showTab(int i){actions++;}
-    void newTab(){actions++;}
+    String expected;
+    Intent incoming=new Intent();
+    int active=-1,attempts;
+    String availability;
+    void notice(String x){
+        if(x.contains("terms were invalid"))throw new AssertionError("WebView failure reported as bad search");
+        reported=true;
+    }
+    Intent getIntent(){return incoming;}
+    String searchPrefix(){return "https://search.example.test/find?q=";}
+    void showTab(int i){active=i;actions++;}
+    void addTab(String url){
+        if(++attempts!=1||!url.equals(expected))throw new AssertionError("Unexpected fallback: "+url);
+        if(availability.equals("argument"))throw new IllegalArgumentException("WebView not ready");
+        if(availability.equals("unavailable"))throw new IllegalStateException("View unavailable");
+        BrowserTab item=new BrowserTab();item.completedRestoreUrl=START;tabs.add(item);
+    }
+""" + search + new_tab + """
     void restoreTab(String address,boolean manual){
         if(tabs.size()==failAt)throw new IllegalStateException("View unavailable");
         BrowserTab item=new BrowserTab();item.completedRestoreUrl=address;item.manualCheckpoint=manual;tabs.add(item);
@@ -480,7 +501,29 @@ class PartialSession {
         if(!finished||!reported||activeBrowser!=null||actions!=0||tabs.size()!=slot)
             throw new AssertionError("Partial session exposed or resumed");
     }
+    void cold(boolean search,boolean deferred,String mode){
+        failAt=-1;availability=mode;
+        if(!deferred)routes.clear();
+        incoming.raw=search?"iced tea":null;
+        expected=search?searchPrefix()+"iced+tea":START;
+        open(null);start();
+        if(mode.equals("ready")){
+            if(finished||reported||activeBrowser!=this||actions!=1||attempts!=1||
+               tabs.size()!=routes.size()+1||active!=routes.size()||incoming.raw!=null)
+                throw new AssertionError("Healthy first surface lost its initial selection");
+            return;
+        }
+        persistTabs();save();
+        if(!finished||!reported||activeBrowser!=null||actions!=0||attempts!=1||
+           tabs.size()!=routes.size()||incoming.raw!=null)
+            throw new AssertionError("Failed initial surface selected another page or retried");
+    }
     public static void main(String[] args){
+        for(String mode:List.of("ready","unavailable","argument")){
+            new PartialSession().cold(false,false,mode);
+            new PartialSession().cold(true,false,mode);
+            new PartialSession().cold(true,true,mode);
+        }
         for(int i=0;i<3;i++)for(boolean rotation:new boolean[]{false,true})new PartialSession().check(i,rotation);
     }
 }

@@ -266,6 +266,43 @@ def test_real_durable_prepare_and_restore_jobs(job_env):
     assert ops.start(restore,safe)["result"]==result["result"]
 
 
+@pytest.mark.parametrize("failure", ["write-error", "interrupted", "lost-ack"])
+def test_restore_receipt_loss_does_not_report_existing_output_as_failed_or_cancelled(job_env, monkeypatch, failure):
+    source, staging, destination, safe, request = job_env
+    archive = staging / ("restore" + b.SUFFIX)
+    prepared = b.prepare(source, archive, safe)
+    restored = destination / source.name
+    original = snapshot(source)
+    update = ops._update
+    attempts = []
+
+    def final_write(row, revision):
+        if row["state"] != "completed":
+            return update(row, revision)
+        attempts.append((row["result"]["verified"], snapshot(restored) == original))
+        if failure == "lost-ack":
+            update(row, revision)  # SQLite committed, but the caller never saw the return.
+        if failure == "interrupted":
+            raise InterruptedError("Interrupted receipt write")
+        raise OSError("Completion write unconfirmed")
+
+    monkeypatch.setattr(ops, "_update", final_write)
+    receipt = ops.start(request(action="restore", path=archive, folder=destination), safe)
+    retained = ops._get(ID)
+    monkeypatch.setattr(ops.journal, "_EPOCH", "replacement-folder-worker")
+    monkeypatch.setattr(b, "restore", lambda *a, **kw: pytest.fail("No restore replay"))
+    assert ops.status(ID, safe) == receipt and ops._get(ID) == retained
+    assert attempts == [(True, True)] and not receipt["worker_active"] and not receipt["replay_allowed"]
+    assert snapshot(restored) == snapshot(source) == original
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == prepared["bundle_sha256"]
+    if failure == "lost-ack":
+        assert receipt["state"] == "completed" and receipt["result"]["verified"] is True
+    else:
+        assert receipt["state"] == "outcome_unknown" and receipt["result"] is None
+        assert "inspect" in receipt["error"].lower() and "destination" in receipt["error"].lower()
+    assert receipt["phase_bytes"] == prepared["bytes"]
+
+
 def test_folder_cancel_before_worker_writes_nothing(job_env,monkeypatch):
     source,staging,destination,safe,request=job_env
     queued=Deferred();monkeypatch.setattr(ops,"_worker",queued)

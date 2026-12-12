@@ -308,6 +308,7 @@ def _run(row, revision, source, parent, target, source_signature, parent_identit
         if phase != row["state"] or now-last >= 0.5:
             persist(state=phase, phase_bytes=amount)
             last = now
+    result = None
     try:
         bundle._checkpoint(event)
         if (safe_path(str(source)) != source or safe_path(str(parent)) != parent or
@@ -322,15 +323,18 @@ def _run(row, revision, source, parent, target, source_signature, parent_identit
             persist(state="verifying")
             result = bundle.restore(source, parent, safe_path, event, progress)
         persist(state="completed", phase_bytes=result["bytes"],result=result,error=None,publication_intent=None)
-    except InterruptedError:
+    except Exception as exc:
         try:
-            persist(state="cancelled",publication_intent=None,
-                    error="Cancelled. Inspect any newly created destination; no automatic deletion or replay.")
-        except Exception:
-            pass
-    except Exception:
-        try:
-            if row.get("publication_intent") is not None:
+            if result is not None:
+                # The output already passed readback. A lost journal write is
+                # not an operation failure or cancellation. The revision guard
+                # preserves a completion that actually committed before loss.
+                persist(state="outcome_unknown", phase_bytes=result["bytes"],
+                        error="Final folder receipt unconfirmed. Inspect the selected destination. No operation was replayed.")
+            elif isinstance(exc, InterruptedError):
+                persist(state="cancelled",publication_intent=None,
+                        error="Cancelled. Inspect any newly created destination; no automatic deletion or replay.")
+            elif row.get("publication_intent") is not None:
                 persist(state="outcome_unknown",error="Folder publication not confirmed; check its original receipt. No operation was replayed.")
             else:
                 persist(state="failed",error="Folder operation refused or incomplete. Inspect the selected destination; original data is retained.")
