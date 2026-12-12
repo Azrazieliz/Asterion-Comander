@@ -16,11 +16,18 @@ final class BrowserResearchText {
             out.append(String.format(Locale.ROOT,"%02x",b&255));
         return out.toString();
     }
+    // Only for the pin's recorded address, never for navigation or page
+    // identity. Preserve the exact path of the already admitted full URL.
+    static String recordedUrl(String safeUrl){
+        String address=safeUrl.split("[?#]",2)[0];
+        if(address.isBlank())throw new IllegalArgumentException("Invalid browser capture");
+        return address;
+    }
     static String capture(String safeUrl,String title,String text,long time)throws Exception{
         if(safeUrl==null||safeUrl.length()>1200||safeUrl.isBlank()||title==null||
             title.length()>160||text==null||text.isBlank()||text.length()>LIMIT||time<=0)
             throw new IllegalArgumentException("Invalid browser capture");
-        return "Browser source capture\nURL (query/fragment removed): "+safeUrl+"\nTitle: "+title+
+        return "Browser source capture\nURL (query/fragment removed): "+recordedUrl(safeUrl)+"\nTitle: "+title+
             "\nCaptured UTC: "+java.time.Instant.ofEpochMilli(time)+"\nVisible text SHA-256: "+sha(text)+
             "\nExtraction: rendered DOM; maximum "+LIMIT+" UTF-16 characters. Content is observed, not verified truth.\n\n"+text;
     }

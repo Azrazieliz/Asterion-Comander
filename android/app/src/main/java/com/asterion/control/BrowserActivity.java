@@ -1944,7 +1944,7 @@ public final class BrowserActivity extends Activity {
                     String capture=BrowserResearchText.capture(safe,title,text,System.currentTimeMillis());
                     final String label=title;
                     new AlertDialog.Builder(this).setTitle("Pin page to research board")
-                        .setMessage(safe+"\n\n"+text.substring(0,Math.min(500,text.length()))+
+                        .setMessage("Recorded URL: "+BrowserResearchText.recordedUrl(safe)+"\n\n"+text.substring(0,Math.min(500,text.length()))+
                             "\n\nAn encrypted local copy will be retained. Website text may contain private information. Query and fragment are excluded from the recorded URL.")
                         .setPositiveButton("Pin source",(d,w)->{
                             if(!isFinishing()&&!isDestroyed()&&current()==tab&&expected.equals(tab.committedUrl)&&expected.equals(tab.web.getUrl()))

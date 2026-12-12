@@ -223,3 +223,81 @@ class BoardLabels {
                     java / "BrowserResearchText.java", java / "AssistantResearchSelection.java",
                     java / "InferenceGate.java"], check=True, timeout=30)
     subprocess.run([runtime, "-cp", tmp_path, "com.asterion.control.BoardLabels"], check=True, timeout=15)
+
+
+def test_recorded_pin_address_omits_page_and_anchor_but_still_checks_exact_page(tmp_path):
+    """Run only the pin review callback with an ordinary generated page. There is no WebView."""
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+    java = Path(__file__).resolve().parents[1] / "android/app/src/main/java/com/asterion/control"
+    source = (java / "BrowserActivity.java").read_text(encoding="utf-8")
+    start = source.index("if(pin){", source.index("private void captureVisiblePage("))
+    pin = source[start:source.index("byte[] digest=MessageDigest", start)]
+    program = r"""
+package com.asterion.control;
+import java.util.*;
+class ReviewPin {
+    static final String BASE="https://reader.example.test/chapters",BODY="Generated example.";
+    static final List<String> failed=new ArrayList<>();
+    static class BrowserResearchActivity {}
+    static class Intent extends HashMap<String,String> {
+        Intent(ReviewPin app,Class<?> target){if(target!=BrowserResearchActivity.class)throw new AssertionError();}
+        Intent putExtra(String key,String text){put(key,text);return this;}
+    }
+    interface Click {void run(Object dialog,int which);}
+    static class AlertDialog {static class Builder {
+        ReviewPin app;
+        Builder(ReviewPin app){this.app=app;}
+        Builder setTitle(String title){return this;}
+        Builder setMessage(String message){app.review=message;return this;}
+        Builder setPositiveButton(String label,Click fn){app.accept=fn;return this;}
+        Builder setNegativeButton(String label,Click fn){return this;}
+        void show(){}
+    }}
+    ReviewPin web=this,tab=this,record=this;
+    ReviewPin current(){return this;}
+    String optString(String key,String fallback){return "Example";}
+    boolean isFinishing(){return false;}
+    boolean isDestroyed(){return false;}
+    void notice(String message){notices++;}
+    int notices;
+    Click accept;
+    Intent sent;
+    void startActivity(Intent intent){sent=intent;}
+    String committedUrl,review;
+    String getUrl(){return committedUrl;}
+    void offer(String expected,boolean pin,String text)throws Exception{
+""" + pin + r"""
+    }
+    void check(String suffix,boolean moved)throws Exception{
+        String full=committedUrl=BASE+suffix;
+        if(!BrowserNavigationPolicy.sessionUrl(full).equals(full))throw new AssertionError("Session changed");
+        offer(full,true,BODY);
+        if(accept==null||sent!=null)throw new AssertionError("Missing confirmation");
+        if(moved)committedUrl=BASE+"?page=8";
+        accept.run(null,0);
+        if(moved){
+            if(sent!=null||notices!=1)throw new AssertionError("Another page matched the recorded address");
+            return;
+        }
+        String capture=sent.get("capture");
+        if(!capture.endsWith("\n\n"+BODY)||!capture.contains(BrowserResearchText.sha(BODY))||
+            !"Example".equals(sent.get("source_name")))throw new AssertionError("Source evidence changed");
+        String recorded="URL (query/fragment removed): "+BASE+"\n";
+        if(!review.contains(BASE+"\n\n"+BODY)||!capture.contains(recorded)||
+            !BrowserResearchText.capture(full,"Example",BODY,1).contains(recorded))failed.add(suffix);
+    }
+    public static void main(String[] args)throws Exception{
+        for(String suffix:List.of("","?page=2","#notes","?page=2#notes"))
+            for(boolean moved:new boolean[]{false,true})new ReviewPin().check(suffix,moved);
+        if(!failed.isEmpty())throw new AssertionError("Review or pin kept page or section: "+failed);
+    }
+}
+"""
+    fixture = tmp_path / "ReviewPin.java"
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, fixture,
+                    java / "BrowserResearchText.java", java / "BrowserNavigationPolicy.java",
+                    java / "TorAddressPolicy.java", java / "TorRoutePolicy.java"], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "com.asterion.control.ReviewPin"], check=True, timeout=15)
