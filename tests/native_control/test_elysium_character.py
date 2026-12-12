@@ -89,9 +89,71 @@ public class Bitmap {
 }
 
 
+def motion_dialog_source():
+    # Replay the production dialog method with deterministic widget events;
+    # rendering, source clocks and revision checks remain the actual JNI path.
+    activity = (SRC / "ControlCognitionActivity.java").read_text(encoding="utf-8")
+    start = activity.index("    private void chooseCharacterSample(")
+    end = activity.index("    private void bindCharacterPanel(", start)
+    return """package com.asterion.control;
+final class ElysiumCharacterSheetHost {
+    private static final class DesignSystem {static final int TEXT=0,MUTED=1;}
+    private final boolean alive=true,started=true;
+    private final ElysiumCharacterPicker characters;
+    private AlertDialog dialog;
+    private SeekBar position;
+    ElysiumCharacterSheetHost(ElysiumCharacterPicker picker){characters=picker;}
+    private static class LinearLayout {void addView(Object v,Object... layout){}}
+    private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
+    private static class TextView {void setText(String title){}}
+    private LinearLayout form(){return new LinearLayout();}
+    private TextView text(String s,int size,int color,boolean bold){return new TextView();}
+    private Object lp(int w,int h){return null;}
+    private static class SeekBar {
+        interface OnSeekBarChangeListener{
+            void onProgressChanged(SeekBar s,int value,boolean user);
+            void onStartTrackingTouch(SeekBar s); void onStopTrackingTouch(SeekBar s);
+        }
+        final ElysiumCharacterSheetHost host;
+        int progress; String label; OnSeekBarChangeListener change;
+        SeekBar(ElysiumCharacterSheetHost host){this.host=host;}
+        void setMax(int max){if(max==1000)host.position=this;}
+        void setSaveEnabled(boolean enabled){if(enabled)throw new AssertionError();}
+        void setProgress(int n){progress=n;if(change!=null)change.onProgressChanged(this,n,true);}
+        int getProgress(){return progress;}
+        void setContentDescription(String title){label=title;}
+        void setOnSeekBarChangeListener(OnSeekBarChangeListener change){this.change=change;}
+    }
+    private static class AlertDialog {
+        interface Click {void onClick(Object dialog,int which);}
+        Click positive;
+        static class Builder {
+            final AlertDialog result=new AlertDialog();
+            Builder(Object context){}
+            Builder setTitle(String text){return this;}
+            Builder setView(ScrollView scroll){return this;}
+            Builder setNegativeButton(String text,Click action){return this;}
+            Builder setPositiveButton(String text,Click action){result.positive=action;return this;}
+            AlertDialog create(){return result;}
+        }
+    }
+    private void track(AlertDialog next){dialog=next;}
+    void sample(ElysiumCharacter.Selected expected,int phase){
+        chooseCharacterSample(expected);
+        if(dialog==null||position==null||position.getProgress()!=expected.timeline().phase())
+            throw new AssertionError("motion dialog did not open at the current phase");
+        position.setProgress(phase);
+        if(!position.label.contains("1.5 s")||characters.busy())throw new AssertionError("phase not labelled or loaded too early");
+        dialog.positive.onClick(dialog,0);
+    }
+""" + activity[start:end] + "}"
+
+
 def run_host(out, library=None):
     files = []
-    for name, contents in DOUBLES.items():
+    doubles = dict(DOUBLES)
+    doubles["com/asterion/control/ElysiumCharacterSheetHost.java"] = motion_dialog_source()
+    for name, contents in doubles.items():
         path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(contents, encoding="utf-8")

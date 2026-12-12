@@ -45,10 +45,17 @@ public final class ElysiumCharacterPickerHost {
                 "selected model not bound: "+notice.get());
             check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
             var first=picker.selected();
-            picker.display(first,ElysiumCharacter.MODEL,1);dispatch(screen);
+            int[] initial=picker.image().argb;
+            new ElysiumCharacterSheetHost(picker).sample(first,750);dispatch(screen);
+            check(picker.selected().timeline().seconds()==1.5&&!java.util.Arrays.equals(initial,picker.image().argb),
+                "signed phase not materialized in picker");
+            picker.display(picker.selected(),ElysiumCharacter.MODEL,1);dispatch(screen);
             check(picker.selected()!=null&&picker.selected().turn()==1,"model turn");
             picker.display(first,ElysiumCharacter.PLATE,0);
-            check(!picker.busy()&&screen.resolver.opens==2,"stale button acted");
+            check(!picker.busy()&&screen.resolver.opens==3,"stale button acted");
+            check(picker.selected().timeline().seconds()==1.5,"turn reset sample");
+            new ElysiumCharacterSheetHost(picker).sample(picker.selected(),750);dispatch(screen);
+            check(picker.selected().timeline().seconds()==1.5,"reopened dialog lost its authored phase");
             picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
             check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,"plate pixels lost");
             picker.display(picker.selected(),ElysiumCharacter.MODEL,0);
@@ -65,7 +72,7 @@ public final class ElysiumCharacterPickerHost {
             picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
             check(!notice.get().contains("PRIVATE")&&!notice.get().isEmpty(),"provider exception disclosed");
             check(!picker.busy()&&picker.image()==null,"failed request retained pixels");
-            check(screen.resolver.closed==5,"not all successful opens closed");
+            check(screen.resolver.closed==7,"not all successful opens closed");
             System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, turn, stale callbacks, release, private errors PASS");
         }finally{picker.destroy();}
     }

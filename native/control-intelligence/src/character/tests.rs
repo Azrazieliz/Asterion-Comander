@@ -73,6 +73,8 @@ fn signed_geometry_and_plate_are_distinct_exact_surfaces_and_never_edited(){
     assert_eq!(first.identity,object(2));
     assert_eq!(first.representation,object(3));
     assert_eq!(first.candidates,MODEL|PLATE);
+    assert!(first.timeline.windows.is_empty());
+    assert!(project(&path,MODEL,&first.revision,0.,Sample{representation:&object(3),clip:0,phase:0},&c).is_err());
     assert!(first.pixels.argb.iter().any(|&p|p!=0));
     let rotated=display(&path,MODEL,&first.revision,0.45,&c).unwrap();
     assert_ne!(rotated.pixels.argb,first.pixels.argb);
@@ -130,7 +132,7 @@ fn jni_projects_the_selected_document_without_a_source_path_in_java(){
     let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir=tempfile::tempdir().unwrap();
     let path=dir.path().join("stdin.asterion");
-    fixture(&path,|_|{});
+    signed_timeline(&path);
     let run=Command::new("python3").arg(root.join("tests/native_control/test_elysium_character.py"))
         .arg(library).stdin(Stdio::from(fs::File::open(&path).unwrap())).status().unwrap();
     assert!(run.success());
@@ -154,4 +156,76 @@ fn metadata_only_material_and_unfilled_bitmap_slot_are_not_visual_evidence(){
     drawing["layers"][0]["registeredBitmapSource"]=Value::Null;
     drawing["independent"]=Value::Bool(false);
     assert!(plate_extent(&drawing).is_err());
+}
+
+fn signed_timeline(path:&Path){
+    fixture(path,|q|{
+        let model=&mut q["records"]["objects"][object(3)]["payload"];
+        model["id"]=json!("geometric-surface");
+        model["timeline"]=json!({
+            "units":{"position":"m","time":"s","rotation":"unit-quaternion-xyzw"},
+            "times":[{"numerator":0,"denominator":1},{"numerator":3,"denominator":2},{"numerator":2,"denominator":1}],
+            "duration":{"numerator":2,"denominator":1},"periodic":false,
+            "channels":[{"target":{"kind":"component","id":"geometric-surface"},
+                "path":"scale","interpolation":"LINEAR","samples":[[1.,1.,1.],[0.35,1.,1.],[0.75,1.,1.]]}]});
+    });
+}
+
+#[test]
+fn owner_sample_uses_original_clock_geometry_and_does_not_wrap(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("timeline.asterion");
+    signed_timeline(&path);
+    let unchanged=fs::read(&path).unwrap();
+    let c=Signal::default();
+    let first=display(&path,AUTO,"",0.,&c).unwrap();
+    assert_eq!(first.mode,MODEL);
+    // Compare to an independent invocation of the actual retained model at its own key.
+    let doc=Document::open(&path,&first.revision,&c).unwrap();
+    let raw=doc.read(&object(3),"native:representation").unwrap();
+    let budget=RenderBudget::default();
+    let asset=NativeAsset::from_mesh(&raw,Value::Null,&budget,&c.cancel).unwrap();
+    let explicit=|time:f64|{
+        let mut view=NativeView::default();
+        view.yaw=0.;view.pitch=0.;view.animation=Some(0);view.time=time;view.loop_animation=false;
+        view.background=Some([0,0,0,0]);
+        let frame=asset.render(416,LONG_SIDE,&view,&budget,&c.cancel).unwrap();
+        Pixels::decode(frame.width(),frame.height(),frame.rgba()).unwrap().argb
+    };
+    let at_key=explicit(1.5);
+    assert!(at_key!=first.pixels.argb);
+    drop(doc);
+    assert_eq!(first.timeline.windows,vec![0.,0.,2.]);
+    let sample=|reference:&str,clip,phase|project(&path,MODEL,&first.revision,0.,
+        Sample{representation:reference,clip,phase},&c);
+    assert_eq!(sample(&object(4),0,750).err(),Some(STALE));
+    assert!(sample(&object(3),1,750).is_err());
+    assert!(sample("",0,750).is_err());
+    assert!(sample(&object(3),0,1001).is_err());
+    let chosen=sample(&object(3),0,750).unwrap();
+    assert_eq!(chosen.timeline.seconds,1.5);
+    assert!(sample(&object(3),0,375).unwrap().pixels.argb==explicit(0.75));
+    assert!(sample(&object(3),0,1000).unwrap().pixels.argb==explicit(2.));
+    assert!(chosen.pixels.argb==at_key,"display still returned the unsampled model instead of the selected 3/2 s key");
+    assert_eq!(fs::read(&path).unwrap(),unchanged);
+}
+
+#[test]
+fn timeline_respects_nonzero_source_start_and_excludes_missing_or_non_temporal_tracks(){
+    let description=json!({"animation":{"clips":[
+        {"index":0,"start":1.5,"end":2.5,"channels":0},
+        {"index":1,"start":4.,"end":4.,"surfaceTracks":1},
+        {"index":2,"start":4.5,"end":6.,"channels":1},
+        {"index":3,"start":9.,"end":8.,"channels":1},
+        {"index":8,"start":1.,"end":2.,"channels":2}
+    ]}});
+    let mut timeline=Timeline::from_asset(&description);
+    assert_eq!(timeline.windows,vec![2.,4.5,6.]);
+    let mut view=NativeView::default();
+    for (phase,time) in [(0,4.5),(500,5.25),(1000,6.)]{
+        timeline.apply(&mut view,Sample{representation:"verified",clip:2,phase}).unwrap();
+        assert_eq!(view.animation,Some(2));
+        assert_eq!(view.time,time);
+        assert!(!view.loop_animation);
+    }
 }

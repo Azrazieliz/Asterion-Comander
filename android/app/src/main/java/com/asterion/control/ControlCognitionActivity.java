@@ -1050,6 +1050,43 @@ public final class ControlCognitionActivity extends Activity {
         syncCharacterHero();
         bindCharacterPanel();
     }
+    private void chooseCharacterSample(ElysiumCharacter.Selected expected){
+        if(!alive||!started||characters.busy()||characters.selected()!=expected)return;
+        ElysiumCharacter.Timeline timeline=expected.timeline();
+        if(timeline.clips().isEmpty())return;
+        LinearLayout form=form();
+        TextView position=text("",16,DesignSystem.TEXT,true);
+        TextView range=text("",14,DesignSystem.MUTED,false);
+        SeekBar clip=new SeekBar(this),phase=new SeekBar(this);
+        clip.setSaveEnabled(false);phase.setSaveEnabled(false);
+        clip.setMax(timeline.clips().size()-1);
+        ElysiumCharacter.Clip current=timeline.selected();
+        clip.setProgress(current==null?0:timeline.clips().indexOf(current));
+        phase.setMax(1000);phase.setProgress(timeline.phase());
+        if(timeline.clips().size()>1){
+            form.addView(text("Source clip",14,DesignSystem.TEXT,true));
+            form.addView(clip,lp(-1,48));
+        }
+        form.addView(position);form.addView(range);form.addView(phase,lp(-1,48));
+        form.addView(text("This renders one frame from the file’s own timeline. It does not start playback.",13,DesignSystem.MUTED,false));
+        Runnable describe=()->{
+            ElysiumCharacter.Clip source=timeline.clips().get(clip.getProgress());
+            String label=source.label(phase.getProgress());
+            position.setText(label);range.setText(source.range());
+            clip.setContentDescription("Source clip "+(source.index()+1)+", "+source.range());
+            phase.setContentDescription("Sample position: "+label);
+        };
+        SeekBar.OnSeekBarChangeListener changed=new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){describe.run();}
+            @Override public void onStartTrackingTouch(SeekBar bar){}
+            @Override public void onStopTrackingTouch(SeekBar bar){}
+        };
+        clip.setOnSeekBarChangeListener(changed);phase.setOnSeekBarChangeListener(changed);describe.run();
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        track(new AlertDialog.Builder(this).setTitle("Sample authored motion").setView(scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Render frame",(d,w)->
+                characters.sample(expected,timeline.clips().get(clip.getProgress()).index(),phase.getProgress())).create());
+    }
     private void bindCharacterPanel(){
         LinearLayout panel=characterPanel;
         if(panel==null)return;
@@ -1060,6 +1097,8 @@ public final class ControlCognitionActivity extends Activity {
             boolean model=selected.mode()==ElysiumCharacter.MODEL;
             gap(panel,8);panel.addView(text(selected.displayName(),16,DesignSystem.TEXT,true));
             String kind=model?"3D model · "+Math.floorMod(selected.turn()*15,360)+"°":"Canonical 2D drawing";
+            ElysiumCharacter.Clip sampled=selected.timeline().selected();
+            if(sampled!=null)kind+=" · "+sampled.label(selected.timeline().phase());
             panel.addView(text(kind+" · revision "+selected.revision().substring(0,12),13,DesignSystem.MUTED,false));
             ImageView image=new ImageView(this);
             image.setImageBitmap(characters.image());image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -1071,6 +1110,15 @@ public final class ControlCognitionActivity extends Activity {
                 turns.addView(button("Turn left",()->characters.display(selected,ElysiumCharacter.MODEL,-1)),new LinearLayout.LayoutParams(0,-2,1));
                 turns.addView(button("Turn right",()->characters.display(selected,ElysiumCharacter.MODEL,1)),new LinearLayout.LayoutParams(0,-2,1));
                 panel.addView(turns);
+                gap(panel,8);
+                if(selected.timeline().clips().isEmpty()){
+                    panel.addView(text("No supported motion timeline in this model.",13,DesignSystem.MUTED,false));
+                }else{
+                    panel.addView(button("Sample authored motion",()->chooseCharacterSample(selected)));
+                    if(sampled!=null){
+                        gap(panel,8);panel.addView(button("Return to base view",()->characters.sample(selected,-1,0)));
+                    }
+                }
             }
             int other=model?ElysiumCharacter.PLATE:ElysiumCharacter.MODEL;
             if(!characters.busy()&&selected.has(other)){
@@ -1084,7 +1132,7 @@ public final class ControlCognitionActivity extends Activity {
         }else{
             panel.addView(text(selected==null?
                 "Choose one local K01 .asterion document to display here. It clears when this workspace closes or moves into the background. The overlay stays separate.":
-                "Display only. This does not activate a rig, voice or file code, certify the publisher, or change Elysium’s memory or overlay.",
+                "Workspace view only. It does not activate voice or run file code, certify the publisher, or change Elysium’s memory or overlay.",
                 14,DesignSystem.MUTED,false));
             gap(panel,10);panel.addView(button(selected==null?"Choose Character file":"Choose another Character",characters::choose));
             if(selected!=null){gap(panel,8);panel.addView(button("Clear Character",characters::clear));}

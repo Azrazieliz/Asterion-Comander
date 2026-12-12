@@ -5,7 +5,7 @@ public final class ElysiumCharacterHost {
     private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private static ElysiumCharacter.Frame sample(String revision,int mode,int candidates){
         return new ElysiumCharacter.Frame(revision,"synthetic namespace","identity","surface-"+mode,"Synthetic geometry",
-            mode,candidates,1,1,new int[]{0xfffed023});
+            mode,candidates,1,1,new int[]{0xfffed023},new double[0],-1,0,-1.);
     }
     private static void expectRejected(Runnable action){
         try{action.run();throw new AssertionError("Invalid request admitted");}
@@ -27,6 +27,7 @@ public final class ElysiumCharacterHost {
         var switchToModel=owner.switchTo(model,0);
         check(switchToModel.revision().equals(a),"explicit mode did not pin the chosen file");
         check(owner.accept(switchToModel,sample(a,model,both)),"mode switch did not bind model");
+        expectRejected(()->owner.sample(0,0));
         var turn=owner.switchTo(model,-1);
         check(turn.turn()==-1&&turn.revision().equals(a),"lost camera step or revision");
         check(owner.accept(turn,sample(a,model,both)),"owner turn failed");
@@ -42,8 +43,14 @@ public final class ElysiumCharacterHost {
         expectRejected(()->owner.switchTo(model,0));
         var interrupted=owner.choose();owner.clear();
         check(!owner.current(interrupted)&&owner.selected()==null,"stop persisted source");
-        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,both,2,2,new int[]{42}));
-        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,plate,1,1,new int[]{42}));
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,both,2,2,new int[]{42},new double[0],-1,0,-1.));
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,plate,1,1,new int[]{42},new double[0],-1,0,-1.));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,2},-1,0,-1.));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{0,2,4,0,9,10},-1,0,-1.));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},2,500,0.75));
+        expectRejected(()->ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},1,500,5.25));
+        var shifted=ElysiumCharacter.Timeline.read(new double[]{2,4.5,6.},2,500,5.25);
+        check(shifted.selected().at(1000)==6.&&shifted.selected().label(500).contains("5.25"),"source time offset lost");
         if(args.length!=0){
             // The test process receives only a signed synthetic K01 file on stdin.
             System.load(args[0]);
@@ -51,19 +58,28 @@ public final class ElysiumCharacterHost {
             var pixels=ElysiumCharacter.project(0,request);
             check(pixels.mode()==model&&pixels.candidates()==both,"wrong native selection");
             check(owner.accept(request,pixels),"native model rejected");
+            check(owner.selected().timeline().clips().size()==1,"actual timeline missing");
+            var phase=owner.sample(0,750);
+            var posed=ElysiumCharacter.project(0,phase);
+            check(posed.timeline().seconds()==1.5,"wrong clock");
+            check(!java.util.Arrays.equals(posed.argb(),pixels.argb()),"motion sample returned initial pixels");
+            check(owner.accept(phase,posed),"sample not applied");
             var rotated=owner.switchTo(model,1);
+            check(rotated.clip()==0&&rotated.phase()==750,"turn lost authored phase");
             var next=ElysiumCharacter.project(0,rotated);
-            check(!java.util.Arrays.equals(next.argb(),pixels.argb()),"turn did not project new geometry");
+            check(!java.util.Arrays.equals(next.argb(),posed.argb()),"turn did not project new geometry");
             check(owner.accept(rotated,next),"native turn refused");
             var requestedPlate=owner.switchTo(plate,0);
             var image=ElysiumCharacter.project(0,requestedPlate);
             check(owner.accept(requestedPlate,image),"native plate rejected");
+            check(owner.selected().timeline().clips().isEmpty(),"timeline leaked onto the plate");
+            expectRejected(()->owner.sample(0,500));
             check(image.width()==16&&image.height()==24,"authored aspect lost");
             check(image.argb()[3*16+3]==0xffcf5a2e&&image.argb()[23*16+15]==0,"authored pixels/alpha changed");
             check(!image.representation().equals(pixels.representation()),"plate used model ID");
             check(image.revision().equals(next.revision())&&image.identity().equals(next.identity()),"changed identity");
             check(image.form().equals("Signed geometry"),"wrong signed canonical form");
-            System.out.println("K01 JNI model, owner turn, canonical plate, pinned identity and exact ARGB PASS");
+            System.out.println("K01 JNI model, 3/2 s authored pose, owner turn, canonical plate, pinned identity and exact ARGB PASS");
         }
         System.out.println("K01 selection, lifecycle, stale pin and explicit-mode checks PASS");
     }
