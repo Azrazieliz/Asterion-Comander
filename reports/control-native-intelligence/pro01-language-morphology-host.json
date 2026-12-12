@@ -1,0 +1,158 @@
+{
+  "schema": "asterion.control.linguistic-morphology-qualification/1",
+  "state": "unresolved",
+  "modelRevision": "249caa47b7c3b666dc051029162418c1bc0099388ebd7c2811ef44702c13512c",
+  "rules": 57,
+  "observations": 1693,
+  "selectionCount": 266,
+  "exactSelection": 123,
+  "exactFraction": 0.462406015037594,
+  "novelLemmaCases": 120,
+  "novelLemmaExact": 73,
+  "novelLemmaDefinition": "language/lemma absent from every aligned fit observation, including patterns not retained by induction",
+  "nativeRetainedRuleNovelLemmaCases": 197,
+  "sourceDocuments": [
+    {
+      "acceptedSentences": 40,
+      "id": "en-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 0,
+      "sourceSha256": "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 8,
+      "id": "en-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 0,
+      "sourceSha256": "cfae6c23d68241191b224a40d41c0928e1c216b572f418d31f43e5b582c97fc5",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-test.conllu"
+    },
+    {
+      "acceptedSentences": 24,
+      "id": "fr-dev.conllu",
+      "partition": "fit",
+      "rejectedSentences": 16,
+      "sourceSha256": "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+    },
+    {
+      "acceptedSentences": 4,
+      "id": "fr-test.conllu",
+      "partition": "selection",
+      "rejectedSentences": 4,
+      "sourceSha256": "188eb6741ab3256512c1672bce4898d01d7eb615596f70227d8a1747ff31ffc6",
+      "sourceWork": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+    }
+  ],
+  "unresolvedSourceAlignments": 20,
+  "nonIdentitySelection": 67,
+  "exactNonIdentity": 11,
+  "novelNonIdentity": 30,
+  "exactNovelNonIdentity": 10,
+  "exactNonIdentityExamples": [
+    {
+      "lemma": "argue",
+      "surface": "argues",
+      "language": "en",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "fou",
+      "surface": "fous",
+      "language": "fr",
+      "category": "ADJ",
+      "novelLemma": true
+    },
+    {
+      "lemma": "scientifique",
+      "surface": "scientifiques",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "médecin",
+      "surface": "médecins",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "film",
+      "surface": "films",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": false
+    },
+    {
+      "lemma": "dent",
+      "surface": "dents",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "prononcer",
+      "surface": "prononcé",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "montrer",
+      "surface": "montre",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "institution",
+      "surface": "institutions",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    },
+    {
+      "lemma": "attaquer",
+      "surface": "attaque",
+      "language": "fr",
+      "category": "VERB",
+      "novelLemma": true
+    },
+    {
+      "lemma": "montre",
+      "surface": "montres",
+      "language": "fr",
+      "category": "NOUN",
+      "novelLemma": true
+    }
+  ],
+  "selectionUsedToFit": false,
+  "generalLanguageQualified": false,
+  "worldFactsAsserted": false,
+  "execution": "Native kernel process; exact executable identity recorded below",
+  "kernelSha256": "83a4faa10475eb17476e679ec67d5cd2d78c6e75015af34e6cfdbe63cc502c18",
+  "evaluationPolicy": {
+    "maximumObservations": 100000,
+    "minimumFitWorks": 2,
+    "minimumSelectionWorks": 1,
+    "maximumRules": 8192,
+    "minimumStemCharacters": 2,
+    "minimumDistinctLemmas": 2,
+    "minimumSelectionExactFraction": 1.0
+  },
+  "sourceAnnotationsAuthoredBy": "Universal Dependencies source contributors",
+  "nativeAuthored": [
+    "productive affix transformation induction",
+    "source-disjoint morphology evaluation"
+  ],
+  "externalDevelopmentAuthored": [
+    "importer",
+    "induction algorithms",
+    "evaluation harness"
+  ],
+  "elapsedSeconds": 1.4346670200002336,
+  "interpretation": "Identity transformations and orthographic case changes are separated from nonidentity morphological transfer; the aggregate remains unresolved."
+}

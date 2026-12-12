@@ -1,0 +1,117 @@
+//! Python lowering of admitted ordinary WP09 functions and control flow.
+//! Generic compiler support, not a target-specific corrected source template.
+use super::{analysis,nonempty,required,python_source::literal};
+use serde_json::{json,Value};
+use std::collections::BTreeMap;
+const RUNTIME:&str=r#"def @P@fold(values, initial, step):
+    if type(values) is not list:
+        raise TypeError("native collection")
+    for ordinal, element in enumerate(values):
+        initial = step(element, ordinal, initial)
+    return initial
+
+def @P@kind(value, kind):
+    return (kind == "any" or (kind == "null" and value is None) or
+            (kind == "object" and type(value) is dict) or
+            (kind == "array" and type(value) is list) or
+            (kind == "string" and type(value) is str) or
+            (kind == "boolean" and type(value) is bool) or
+            (kind == "integer" and type(value) is int) or
+            (kind == "number" and type(value) in (int, float)))
+
+def @P@match(value, name, kind):
+    matched = @P@kind(value, kind)
+    return {"matched": matched, "bindings": {name: value} if matched else {}}
+
+def @P@get(value, path, default):
+    if type(path) is not str or (path and not path.startswith("/")):
+        raise TypeError("native JSON pointer")
+    if not path:
+        return value
+    current = value
+    for encoded in path.split("/")[1:]:
+        key = encoded.replace("~1", "/").replace("~0", "~")
+        if type(current) is dict and key in current:
+            current = current[key]
+        elif type(current) is list and (key == "0" or (key and key[0] in "123456789" and all(c in "0123456789" for c in key))) and int(key) < len(current):
+            current = current[int(key)]
+        else:
+            if default is not None:
+                return default()
+            raise KeyError(path)
+    return current
+
+def @P@at(value, key):
+    if (type(value) is dict and type(key) is str and key in value) or (type(value) is list and type(key) is int and 0 <= key < len(value)):
+        return value[key]
+    raise KeyError("native index")
+
+def @P@keys(value):
+    if type(value) is not dict:
+        raise TypeError("native record")
+    return sorted(value)
+
+def @P@concat(values):
+    if all(type(value) is str for value in values):
+        return "".join(values)
+    if not all(type(value) is list for value in values):
+        raise TypeError("native concatenation")
+    return [item for value in values for item in value]
+
+def @P@range(start, end):
+    if type(start) is not int or type(end) is not int or start < -(2 ** 63) or end > 2 ** 63 - 1 or start > end:
+        raise ValueError("native range")
+    return list(range(start, end))
+
+def @P@add(left, right):
+    if type(left) is not int or type(right) is not int:
+        raise TypeError("native exact integer")
+    result = left + right
+    if result < -(2 ** 63) or result > 2 ** 64 - 1:
+        raise ValueError("native exact integer extent")
+    return result
+
+"#;
+struct Backend{prefix:String,next:u64,functions:BTreeMap<String,String>,inputs:BTreeMap<String,String>}
+fn identifier(node:&Value,key:&str)->Result<String,String>{required(node,key)?.as_str().map(str::to_owned).ok_or_else(||format!("E_TYPE: native {key} identifier"))}
+impl Backend{
+    fn fresh(&mut self)->String{let name=format!("{}v{}",self.prefix,self.next);self.next+=1;name}
+    fn expr(&mut self,node:&Value,scope:&BTreeMap<String,String>,depth:usize)->Result<String,String>{
+        if depth>256{return Err("E_RESOURCE: Python backend source stack admission".into());}
+        let op=nonempty(node,"op")?;
+        Ok(match op.as_str(){
+            "const"=>literal(&node["value"])?,
+            "input"=>{let path=node["path"].as_str().unwrap_or("");let key=path.strip_prefix('/').filter(|v|!v.contains('/')).ok_or("E_SCOPE: constructor input parameter")?.replace("~1","/").replace("~0","~");self.inputs.get(&key).cloned().ok_or("E_SCOPE: original constructor signature does not provide an input")?},
+            "var"=>scope.get(&identifier(node,"name")?).cloned().ok_or("E_SCOPE: Python backend lexical binding")?,
+            "array"=>format!("[{}]",node["items"].as_array().ok_or("E_TYPE: native array")?.iter().map(|n|self.expr(n,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ")),
+            "record"=>format!("{{{}}}",node["fields"].as_object().ok_or("E_TYPE: native record")?.iter().map(|(k,n)|Ok(format!("{}: {}",literal(&json!(k))?,self.expr(n,scope,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
+            "merge"=>{if node["replace"]!=true{return Err("E_UNSUPPORTED: Python backend admits explicit replacement merge".into());}format!("{{{}}}",node["args"].as_array().ok_or("E_TYPE: native merge")?.iter().map(|n|Ok(format!("**({})",self.expr(n,scope,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", "))},
+            "if"=>format!("({} if {} else {})",self.expr(&node["then"],scope,depth+1)?,self.expr(&node["condition"],scope,depth+1)?,self.expr(&node["else"],scope,depth+1)?),
+            "let"=>{let mut local=scope.clone();let mut bindings=Vec::new();for binding in node["bindings"].as_array().ok_or("E_TYPE: native let")?{let value=self.expr(&binding["value"],&local,depth+1)?;let alias=self.fresh();local.insert(identifier(binding,"name")?,alias.clone());bindings.push((alias,value));}let mut body=self.expr(&node["body"],&local,depth+1)?;for(alias,value)in bindings.into_iter().rev(){body=format!("(lambda {alias}: {body})({value})");}body},
+            "call"=>{let target=self.functions.get(&identifier(node,"name")?).cloned().ok_or("E_DEPENDENCY: emitted owned function")?;let args=node["args"].as_array().ok_or("E_TYPE: native call")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;format!("{target}({})",args.join(", "))},
+            "fold"=>{let value=self.expr(&node["value"],scope,depth+1)?;let initial=self.expr(&node["initial"],scope,depth+1)?;let item=self.fresh();let index=self.fresh();let acc=self.fresh();let mut local=scope.clone();local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),index.clone());local.insert(node["accumulatorName"].as_str().unwrap_or("acc").into(),acc.clone());let body=self.expr(&node["body"],&local,depth+1)?;format!("{}fold({value}, {initial}, lambda {item}, {index}, {acc}: {body})",self.prefix)},
+            "get"=>{let value=self.expr(&node["value"],scope,depth+1)?;let path=if node["path"].is_string(){literal(&node["path"])?}else{self.expr(&node["path"],scope,depth+1)?};let fallback=match node.get("default"){None=>"None".into(),Some(v)=>format!("lambda: {}",self.expr(v,scope,depth+1)?)};format!("{}get({value}, {path}, {fallback})",self.prefix)},
+            "at"=>{let a=self.expr(&node["value"],scope,depth+1)?;let b=self.expr(&node["key"],scope,depth+1)?;format!("{}at({a}, {b})",self.prefix)},
+            "length"=>format!("len({})",self.expr(&node["value"],scope,depth+1)?),
+            "keys"=>{let value=self.expr(&node["value"],scope,depth+1)?;format!("{}keys({value})",self.prefix)},
+            "concat"=>{let args=node["args"].as_array().ok_or("E_TYPE: native concatenation")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ");format!("{}concat([{args}])",self.prefix)},
+            "range"=>{let a=self.expr(&node["start"],scope,depth+1)?;let b=self.expr(&node["end"],scope,depth+1)?;format!("{}range({a}, {b})",self.prefix)},
+            "integer" if node["operator"]=="add"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: integer addition")?;let a=self.expr(&args[0],scope,depth+1)?;let b=self.expr(&args[1],scope,depth+1)?;format!("{}add({a}, {b})",self.prefix)},
+            "match"=>{let p=node["pattern"].as_object().filter(|v|v.len()==2&&v.contains_key("$var")&&v.contains_key("$type")).ok_or("E_UNSUPPORTED: Python backend admits typed binding patterns")?;let value=self.expr(&node["value"],scope,depth+1)?;format!("{}match({value}, {}, {})",self.prefix,literal(&p["$var"])?,literal(&p["$type"])?)},
+            "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: comparison operands")?;let op=match node["operator"].as_str().unwrap_or(""){"eq"=>"==","ne"=>"!=","lt"=>"<","le"=>"<=","gt"=>">","ge"=>">=","in"=>"in",_=>return Err("E_UNSUPPORTED: Python backend comparator".into())};format!("({} {op} {})",self.expr(&args[0],scope,depth+1)?,self.expr(&args[1],scope,depth+1)?)},
+            "and"|"or"=>{let args=node["items"].as_array().ok_or("E_TYPE: boolean terms")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;if args.is_empty(){if op=="and"{"True".into()}else{"False".into()}}else{format!("({})",args.join(&format!(" {op} ")))}},
+            "not"=>format!("(not {})",self.expr(&node["value"],scope,depth+1)?),
+            _=>return Err(format!("E_UNSUPPORTED: Python control-flow backend has no qualified lowering for {op}")),
+        })
+    }
+}
+pub(crate) fn compile(source:&str,binding:&Value,program:&Value)->Result<(String,String),String>{
+    analysis::pure_closed(program)?;let mut counter=0u64;let prefix=loop{let text=format!("_asterion_native_{counter}_");if !source.contains(&text){break text;}counter=counter.checked_add(1).ok_or("E_RESOURCE: source helper namespace")?;};
+    let parameters=binding["parameters"].as_array().ok_or("E_TYPE: original Python signature")?;let functions=program["functions"].as_object().ok_or("E_TYPE: native owned functions")?;
+    let names=functions.keys().enumerate().map(|(i,name)|(name.clone(),format!("{prefix}f{i}"))).collect::<BTreeMap<_,_>>();
+    let mut backend=Backend{prefix:prefix.clone(),next:0,functions:names.clone(),inputs:BTreeMap::new()};let mut prelude=RUNTIME.replace("@P@",&prefix);
+    for(name,function)in functions{let mut scope=BTreeMap::new();let mut args=Vec::new();for param in function["parameters"].as_array().ok_or("E_TYPE: owned function signature")?{let alias=backend.fresh();scope.insert(param.as_str().ok_or("E_TYPE: owned function parameter")?.into(),alias.clone());args.push(alias);}let body=backend.expr(&function["body"],&scope,0)?;prelude.push_str(&format!("def {}({}):\n    return {body}\n\n",names[name],args.join(", ")));}
+    let mut aliases=Vec::new();let mut actual=Vec::new();for p in parameters{let name=p.as_str().ok_or("E_TYPE: original source parameter")?;let alias=backend.fresh();backend.inputs.insert(name.into(),alias.clone());aliases.push(alias);actual.push(name.to_owned());}
+    let body=backend.expr(&program["body"],&BTreeMap::new(),0)?;prelude.push_str(&format!("def {prefix}entry({}):\n    return {body}\n\n",aliases.join(", ")));
+    Ok((format!("{prefix}entry({})",actual.join(", ")),prelude))
+}

@@ -23,8 +23,8 @@ public class Context {
  public SharedPreferences getSharedPreferences(String name,int mode){return preferences.computeIfAbsent(name,k->new SharedPreferences());}
 }''',
     "android/content/SharedPreferences.java": r'''package android.content;import java.util.*;
-public class SharedPreferences{private final Map<String,Object> values=new HashMap<>();public synchronized Map<String,?> getAll(){return new HashMap<>(values);}public Editor edit(){return new Editor();}
-public final class Editor{private final Map<String,Object> put=new HashMap<>();private final Set<String> remove=new HashSet<>();public Editor putBoolean(String key,boolean value){put.put(key,value);return this;}public Editor remove(String key){remove.add(key);return this;}public boolean commit(){synchronized(SharedPreferences.this){for(String key:remove)values.remove(key);values.putAll(put);}return true;}}}''',
+public class SharedPreferences{private final Map<String,Object> values=new HashMap<>();public synchronized Map<String,?> getAll(){return new HashMap<>(values);}public synchronized String getString(String key,String fallback){Object value=values.get(key);return value==null?fallback:(String)value;}public Editor edit(){return new Editor();}
+public final class Editor{private final Map<String,Object> put=new HashMap<>();private final Set<String> remove=new HashSet<>();public Editor putBoolean(String key,boolean value){put.put(key,value);return this;}public Editor putString(String key,String value){if(value==null){put.remove(key);remove.add(key);}else{remove.remove(key);put.put(key,value);}return this;}public Editor remove(String key){remove.add(key);return this;}public boolean commit(){synchronized(SharedPreferences.this){for(String key:remove)values.remove(key);values.putAll(put);}return true;}}}''',
     "android/app/ActivityManager.java": r'''package android.app;public class ActivityManager{public static final class MemoryInfo{public long availMem,totalMem,threshold;public boolean lowMemory;}public void getMemoryInfo(MemoryInfo info){info.availMem=1L<<30;info.totalMem=2L<<30;info.threshold=1L<<26;}}''',
     "android/os/Looper.java": r'''package android.os;public class Looper{public static Looper getMainLooper(){return new Looper();}}''',
     "android/os/Handler.java": r'''package android.os;public class Handler{public Handler(Looper looper){}public boolean post(Runnable work){work.run();return true;}}''',
@@ -41,6 +41,7 @@ public class NativeControlKernel{
  public static CountDownLatch prepared=new CountDownLatch(0),releasePrepare=new CountDownLatch(0),blockingStarted=new CountDownLatch(1);public static boolean block;
  public static Set<String> cancelledIds=ConcurrentHashMap.newKeySet();public static AtomicInteger longExecutions=new AtomicInteger(),deletionProbeExecutions=new AtomicInteger(),cancellationProbeExecutions=new AtomicInteger();
  public static boolean available(){return true;}public static JSONObject availability()throws org.json.JSONException{return new JSONObject().put("available",true).put("fixture",true);}
+  static JSONObject callAuthenticatedContinuation(JSONObject request)throws Exception{return call(request);}
  public static void blockPrepare(){block=true;prepared=new CountDownLatch(1);releasePrepare=new CountDownLatch(1);}
  public static JSONObject call(JSONObject request)throws Exception{
  String op=request.optString("operation"),id=request.optString("requestId");
@@ -77,7 +78,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         sources.append(str(target))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
-        "ControlCognitionRuntime", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
+        "ControlCognitionRuntime", "ControlNativeCognition", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
     classes = tmp_path / "classes"

@@ -15,6 +15,8 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +32,7 @@ public final class ControlCognitionRuntime {
     private final Context app;
     private final ControlCognitiveStore cognition;
     private final ControlCognitiveTasks tasks;
+    private final ControlNativeCognition nativeCognition;
     private final File evolutionRoot;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<Runnable> observers=new CopyOnWriteArrayList<>();
@@ -63,6 +66,7 @@ public final class ControlCognitionRuntime {
         evolutionRoot=new File(directory,"evolution");
         if(!evolutionRoot.isDirectory()&&!evolutionRoot.mkdirs())throw new java.io.IOException("evolution_directory_unavailable");
         cognition=new ControlCognitiveStore(new File(directory,"cognition"),key("asterion_control_native_memory_v1"));
+        nativeCognition=new ControlNativeCognition(cognition);
         final SecretKey taskKey=key("asterion_control_native_work_v1");
         tasks=new ControlCognitiveTasks(new File(directory,"work"),(request,execution)->runTask(request,execution),new ControlCognitiveTasks.Codec(){
             public byte[] seal(byte[] bytes)throws Exception{return encrypt(taskKey,bytes);}
@@ -85,6 +89,8 @@ public final class ControlCognitionRuntime {
         try{
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
+                operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,this::cognitiveQuantum):
+                operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
@@ -121,11 +127,11 @@ public final class ControlCognitionRuntime {
     public void addObserver(Runnable listener){observers.addIfAbsent(listener);}
     public void removeObserver(Runnable listener){observers.remove(listener);}
     private void changed(){main.post(()->{for(Runnable listener:observers)listener.run();});}
-    public void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
-    public void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
+    public synchronized void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
+    public synchronized void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
     static void serviceAvailability(Context context,boolean available){
         ControlCognitionRuntime current=available?get(context):instance;
-        if(current!=null){current.serviceAvailable=available;current.availabilityChanged();}
+        if(current!=null)synchronized(current){current.serviceAvailable=available;current.availabilityChanged();}
     }
     private void availabilityChanged(){
         try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);signalSuspendedWork();updateDeviceHealth();}
@@ -178,7 +184,7 @@ public final class ControlCognitionRuntime {
         if(SCREEN_SAMPLE.equals(operation))throw new SecurityException("screen_sample_requires_transient_owner_interaction");
     }
     private static boolean pure(String operation){
-        return operation.startsWith("reasoning.")||operation.equals("foundation.inspect")||operation.equals("foundation.program.execute")||operation.equals("foundation.evaluate")||
+        return operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.inspect")||operation.equals("foundation.program.execute")||operation.equals("foundation.evaluate")||
             operation.equals("memory.recall")||operation.equals("ecosystem.discover")||operation.equals("ecosystem.capabilities")||operation.equals("architecture.sources")||operation.equals("architecture.source")||
             operation.equals("evolution.invoke")||operation.equals("evolution.inspect")||operation.equals("evolution.verify_current")||operation.equals("evolution.optimize")||operation.equals("competence.construct");
     }
@@ -197,9 +203,37 @@ public final class ControlCognitionRuntime {
             throw new IllegalArgumentException("E_RESOURCE: positive integer "+field+" required");
         return value;
     }
+    private static long physicalInteger(Object value){
+        return integralGrant(value);
+    }
+    private static void validateCognitiveGrants(JSONObject supplied,JSONObject admitted)throws Exception{
+        if(!operation(admitted).startsWith("cognition."))return;
+        if(supplied.has("memory_bytes")){long value=physicalInteger(supplied.get("memory_bytes"));
+            if(value<=0||value!=physicalInteger(admitted.opt("memory_bytes")))throw new IllegalArgumentException("positive_exact_physical_grant_required:memory_bytes");}
+        if(supplied.has("grant")){JSONObject original=supplied.getJSONObject("grant"),copy=admitted.getJSONObject("grant");
+            for(java.util.Iterator<String> it=original.keys();it.hasNext();){String field=it.next();long value=physicalInteger(original.get(field));
+                if(value<=0||value!=physicalInteger(copy.opt(field)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+field);}}
+    }
     public String submit(JSONObject specification)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
-        String operation=operation(request);requireDurableOperation(operation);long reservation=resourceReservation(request);
+        validateCognitiveGrants(specification.getJSONObject("request"),request);
+        String operation=operation(request);requireDurableOperation(operation);
+        if(operation.startsWith("cognition."))request.put("operation",operation);
+        // This closure is host-authored, including for generic computations
+        // whose input already contains copied values from retained records.
+        request.remove("hostEvidenceDependencies");
+        if(operation.startsWith("cognition.")&&!operation.equals(ControlNativeCognition.OPERATION))
+            request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request));
+        spec.put("replaySafe",pure(operation));
+        if(operation.equals(ControlNativeCognition.OPERATION)){
+            if(!request.has("objectiveId"))request.put("objectiveId",spec.optString("id",UUID.randomUUID().toString()));
+            request.put("sourceDependencies",new JSONArray().put(ControlNativeCognition.sourceIdentity(request)));
+            JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
+            resources.put("control:conversation:"+sha256(request.getString("conversation_id")));spec.put("resources",resources);}
+        if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
+            JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
+            resources.put("control:evolution:"+skillWorkspace(request).getCanonicalPath());spec.put("resources",resources);}
+        long reservation=resourceReservation(request);
         long memoryLimit=reservation;
         if(grounded(operation)){
             JSONObject supplied=specification.getJSONObject("request");
@@ -212,16 +246,28 @@ public final class ControlCognitionRuntime {
             spec.put("memoryBytes",reservation);
             request.put("memory_bytes",memoryLimit);
         }else spec.remove("memoryBytes");
-        spec.put("replaySafe",pure(operation));
-        if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
-            JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
-            resources.put("control:evolution:"+skillWorkspace(request).getCanonicalPath());spec.put("resources",resources);}
         JSONObject task=tasks.submit(spec);changed();return task.getString("id");
     }
     public void taskAction(String id,String action)throws Exception{
         if("pause".equals(action))tasks.pause(id);else if("resume".equals(action))tasks.resume(id);else if("cancel".equals(action))tasks.cancel(id);
         else throw new IllegalArgumentException("unsupported_work_action");
         String invocation=nativeCalls.get(id);if(invocation!=null&&(action.equals("pause")||action.equals("cancel")))signalNative(invocation);changed();
+    }
+    public JSONObject renewTaskResources(String id,JSONObject renewal)throws Exception{
+        if(renewal==null)throw new IllegalArgumentException("resource_renewal_required");
+        JSONObject admitted=new JSONObject(renewal.toString());
+        if(renewal.has("memoryBytes")){
+            long value=physicalInteger(renewal.get("memoryBytes"));
+            if(value<=0||value!=physicalInteger(admitted.opt("memoryBytes")))throw new IllegalArgumentException("positive_exact_physical_grant_required:memoryBytes");
+        }
+        if(renewal.has("grant")){
+            JSONObject original=renewal.getJSONObject("grant"),copied=admitted.getJSONObject("grant");
+            for(java.util.Iterator<String> it=original.keys();it.hasNext();){
+                String key=it.next();long value=physicalInteger(original.get(key));
+                if(value<=0||value!=physicalInteger(copied.opt(key)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+key);
+            }
+        }
+        updateDeviceHealth();JSONObject result=tasks.renewResourceGrant(id,admitted);changed();return result;
     }
     private void signalNative(String invocation){
         if(!NativeControlKernel.available())return;
@@ -237,8 +283,13 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
         if(operation.startsWith("memory.")||operation.startsWith("world.")||operation.startsWith("presence.")||operation.equals("preferences")||
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
-        if(!(operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
+        if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
+        if(operation.startsWith("cognition.")){
+            long requested=request.optLong("memory_bytes",0);if(requested>0)working=Math.max(working,requested);
+            JSONObject grant=request.optJSONObject("grant");long nativeMemory=grant==null?0:grant.optLong("memoryBytes",0);
+            if(nativeMemory>Long.MAX_VALUE/4)return -1;if(nativeMemory>0)working=Math.max(working,nativeMemory*4);
+        }
         if(matrix!=null){long rows=matrix.length(),columns=rows==0||matrix.optJSONArray(0)==null?0:matrix.optJSONArray(0).length();
             double projected=32d*(1L<<20)+(rows*rows+2d*rows*columns+rows*columns*columns)*4096d;
             if(projected>=Long.MAX_VALUE)return -1;working=Math.max(working,(long)projected);}
@@ -254,9 +305,10 @@ public final class ControlCognitionRuntime {
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
-            case "conversation.delete":return forgetConversation(request.getString("conversation_id"));
-            case "source.delete":{JSONObject result=cognition.deleteSource(request.getString("id"));changed();return result;}
-            case "memory.forget":{JSONObject result=cognition.forgetMemory(request.getString("id"));changed();return result;}
+            case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
+            case "conversation.delete":return deleteConversation(app,request.getString("conversation_id"));
+            case "source.delete":return forgetSource(request.getString("id"));
+            case "memory.forget":return forgetMemory(request.getString("id"));
             case "source.acquire":return acquireSource(request);
             case SCREEN_SAMPLE:return observeScreen();
             case "presence.interaction":return observePresence(request);
@@ -266,7 +318,8 @@ public final class ControlCognitionRuntime {
                 JSONObject source=ControlSelfSource.source(app,request.getString("path"));source.put("project","Control").put("title",source.getString("path")).put("retention","project").put("analyze_source",true);
                 if(request.has("requestId"))source.put("requestId",request.getString("requestId"));return acquireSource(source);}
             case "memory.put":case "world.observe":case "experience":case "preferences":{
-                JSONObject result=cognition.apply(operation,request.optJSONObject("payload")==null?request:request.getJSONObject("payload"),request.optString("scope","conversation:"+request.optString("conversation_id","workspace")));changed();return result;}
+                JSONObject payload=request.optJSONObject("payload")==null?request:request.getJSONObject("payload");ControlNativeCognition.requirePublicRecord(payload);
+                JSONObject result=cognition.apply(operation,payload,request.optString("scope","conversation:"+request.optString("conversation_id","workspace")));changed();return result;}
             case "ecosystem.discover":return AppBridge.list(app);
             case "ecosystem.capabilities":return AppBridge.capabilities(app,request.getString("package"));
             case "ecosystem.invoke":{JSONObject proposal=request.getJSONObject("proposal");AssistantCapabilities.validate(app,proposal);return AppBridge.invoke(app,proposal);}
@@ -274,7 +327,8 @@ public final class ControlCognitionRuntime {
         }
         if(operation.startsWith("evolution."))request.put("workspace",skillWorkspace(request).getCanonicalPath());
         if(operation.startsWith("foundation.package."))throw new SecurityException("Package openings require a separately granted native document session");
-        if(!operation.startsWith("foundation.")&&!operation.startsWith("reasoning.")&&!operation.startsWith("evolution."))throw new IllegalArgumentException("No acquired native executor for this operation");
+        if(operation.equals(ControlNativeCognition.OPERATION))throw new IllegalStateException("Use the durable conversation entry point");
+        if(!operation.startsWith("cognition.")&&!operation.startsWith("foundation.")&&!operation.startsWith("reasoning.")&&!operation.startsWith("evolution."))throw new IllegalArgumentException("No acquired native executor for this operation");
         request.put("operation",operation);
         return grounded(operation)?groundedSlice(request,execution):nativeCall(request);
     }
@@ -354,7 +408,7 @@ public final class ControlCognitionRuntime {
                 ||!Boolean.FALSE.equals(slice.opt("round_incomplete"))||result.has("blockKind")
                 ||(result.has("blocked")&&!Boolean.FALSE.equals(result.opt("blocked")))
                 ||(result.has("objectiveComplete")&&!Boolean.TRUE.equals(result.opt("objectiveComplete"))))return invalidProof(result);
-            return result;
+            return result.put("objectiveComplete",true);
         }
         JSONObject checkpoint=result.optJSONObject("checkpoint");
         boolean bounded="round_limit".equals(slice.opt("stop"))&&Boolean.FALSE.equals(slice.opt("round_incomplete"));
@@ -377,18 +431,57 @@ public final class ControlCognitionRuntime {
         execution.checkpoint(progress.put("continuation",next));
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
+    private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
+        updateDeviceHealth();return nativeCall(request,true);
+    }
+    JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
+        conversationalCancellation.set(cancelled);
+        try{return ControlNativeCognition.runTransient(original,context,this::cognitiveQuantum,cancelled);}
+        finally{conversationalCancellation.remove();}
+    }
+    /** Natural text owns a durable task. UI detachment does not discard its cursor. */
+    public JSONObject converse(JSONObject original,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONObject request=new JSONObject(original.toString()).put("operation",ControlNativeCognition.OPERATION);
+        String id=request.optString("objectiveId","conversation-work:"+UUID.randomUUID());request.put("objectiveId",id);
+        submit(new JSONObject().put("id",id).put("objective",request.getString("text")).put("foreground",true).put("request",request));
+        return awaitConversation(id,request.getString("conversation_id"),cancelled);
+    }
+    public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
+        final Object wake=new Object();Runnable changed=()->{synchronized(wake){wake.notifyAll();}};
+        addObserver(changed);
+        try{
+            boolean stopSent=false;
+            while(true){
+                JSONObject task=tasks.task(id);JSONArray provenance=task.optJSONArray("conversationSources");boolean associated=false;
+                if(provenance!=null)for(int i=0;i<provenance.length();i++)if(conversation.equals(provenance.getString(i)))associated=true;
+                if(!associated)throw new SecurityException("conversation_task_scope_changed");
+                if(cancelled.getAsBoolean()&&!stopSent){taskAction(id,"cancel");stopSent=true;}
+                String state=task.optString("status");
+                if("completed".equals(state)||("blocked".equals(state)&&task.has("result"))||"paused".equals(state)||"cancelled".equals(state)){
+                    JSONObject result=task.optJSONObject("result");if(result==null)result=new JSONObject().put("state",state)
+                        .put("objectiveComplete",false).put("blocked",true).put("blockKind",task.optString("blockKind",task.optString("reason")));
+                    return result.put("taskId",id).put("taskState",state);
+                }
+                if("failed".equals(state))throw new IllegalStateException("native_cognitive_task_failed:"+task.optString("error"));
+                synchronized(wake){wake.wait(500);}
+            }
+        }finally{removeObserver(changed);}
+    }
     public JSONObject executeCancellable(JSONObject request,java.util.function.BooleanSupplier cancelled)throws Exception{
         conversationalCancellation.set(cancelled);try{return execute(request);}finally{conversationalCancellation.remove();}
     }
     void cancelInvocation(String id){signalNative(id);}
     private JSONObject nativeCall(JSONObject request)throws Exception{
+        return nativeCall(request,false);
+    }
+    private JSONObject nativeCall(JSONObject request,boolean authenticatedContinuation)throws Exception{
         java.util.function.BooleanSupplier stopped=conversationalCancellation.get();
         if(stopped!=null&&stopped.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-        String id=request.optString("requestId","");if(id.isEmpty())return NativeControlKernel.call(request);
+        String id=request.optString("requestId","");if(id.isEmpty())return authenticatedContinuation?NativeControlKernel.callAuthenticatedContinuation(request):NativeControlKernel.call(request);
         NativeControlKernel.call(new JSONObject().put("operation","foundation.prepare").put("requestId",id));
         try{ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
             java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
-            return NativeControlKernel.call(request);}
+            return authenticatedContinuation?NativeControlKernel.callAuthenticatedContinuation(request):NativeControlKernel.call(request);}
         finally{try{NativeControlKernel.call(new JSONObject().put("operation","foundation.release").put("requestId",id));}catch(Exception activeOwnsItsSignal){}}
     }
     private JSONObject executePartnerTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
@@ -516,43 +609,136 @@ public final class ControlCognitionRuntime {
             String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
             if(cognition.metadataSnapshot().getJSONObject("records").has(event))return;
             String scope=conversation.isEmpty()?"task:"+id:"conversation:"+conversation;
-            JSONObject source=new JSONObject().put("id",id).put("kind",conversation.isEmpty()?"task":"conversation").put("project",project)
-                .put("text","Executed "+operation+"; output SHA-256 "+digest+"; returned successfully: "+completed);
-            if(!conversation.isEmpty())source.put("conversation_id",conversation);cognition.apply("source.put",source,scope);
+            JSONArray evidence=new JSONArray(),recordEvidence=new JSONArray();String nativeContext="";
+            if(operation.equals(ControlNativeCognition.OPERATION)){
+                JSONObject context=result.optJSONObject("context");
+                if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");}
+                else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
+            }else if(operation.startsWith("cognition.")){
+                ControlCognitiveTasks.Execution running=currentExecution.get();
+                JSONObject provenance=ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request,result,running==null?null:running.checkpoint());
+                evidence=provenance.getJSONArray("source_ids");recordEvidence=provenance.getJSONArray("record_ids");
+            }
+            if(evidence.length()==0){
+                JSONObject source=new JSONObject().put("id",id).put("kind",conversation.isEmpty()?"task":"conversation").put("project",project)
+                    .put("text","Executed "+operation+"; output SHA-256 "+digest+"; returned successfully: "+completed);
+                if(!conversation.isEmpty())source.put("conversation_id",conversation);cognition.apply("source.put",source,scope);evidence.put(id);
+            }
             boolean verified=result.optBoolean("verified",false)||result.optBoolean("proof_verified",false);
-            boolean objectiveComplete=completed&&result.optBoolean("objectiveComplete",true);
+            // Cognitive operations must explicitly establish objective completion.
+            // Retain legacy execution appraisal for non-cognitive operations;
+            // grounded reasoning has already established a replayed fixed point.
+            boolean objectiveComplete=completed&&result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
             cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control").put("predicate","computation_executed").put("value",operation)
-                .put("source_ids",new JSONArray().put(id)).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
+                .put("source_ids",evidence).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
+                .put("native_origin",ControlNativeCognition.SCHEMA).put("native_context_record",nativeContext).put("native_evidence_records",recordEvidence)
                 .put("appraisal",new JSONObject().put("progress",objectiveComplete?1:completed?0:-1).put("uncertainty",verified?0:1)
                     .put("effort",Math.min(1,Math.log1p(Math.max(0,elapsed))/Math.log1p(3600000))).put("agency",1)),scope);
         }catch(Exception unavailable){persistenceIssue="A computational result could not be linked to durable experience";}
     }
-    public JSONObject forgetConversation(String id)throws Exception{
-        JSONObject workReceipt=tasks.discardConversation(id);JSONArray awaiting=workReceipt.optJSONArray("awaitingWorkers");
-        if(awaiting!=null)for(int i=0;i<awaiting.length();i++){String invocation=nativeCalls.get(awaiting.getString(i));if(invocation!=null)signalNative(invocation);}
-        if(workReceipt.optBoolean("complete",false))erasePrivateTree(new File(evolutionRoot,"conversation-"+sha256(id)));
-        JSONObject receipt=cognition.deleteConversation(id).put("task_deletion",workReceipt);changed();return receipt;
+    synchronized JSONObject forgetConversation(String id)throws Exception{
+        if(id==null||id.isBlank())throw new IllegalArgumentException("conversation_id_required");
+        android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
+        String intent="delete:"+id,key="delete-conversation-evidence:"+id,recoveryRoot="conversation:"+sha256(id);
+        Set<String> ids=new LinkedHashSet<>(),deleted=new LinkedHashSet<>(),awaiting=new LinkedHashSet<>();
+        addEvidenceIdentities(ids,new JSONArray(journal.getString(key,"[]")));retainDeletionEvidence(journal,intent,key,ids);
+        JSONObject workReceipt=tasks.discardConversation(id);addEvidenceIdentities(deleted,workReceipt.getJSONArray("deletedTasks"));
+        addEvidenceIdentities(awaiting,workReceipt.getJSONArray("awaitingWorkers"));
+        for(String task:awaiting){String invocation=nativeCalls.get(task);if(invocation!=null)signalNative(invocation);}
+        final JSONObject[] evidenceWork={discardTaskEvidence(ids,recoveryRoot,deleted)};
+        JSONObject receipt=cognition.deleteConversation(id,(removedSources,removedRecords)->{
+            addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);
+            retainDeletionEvidence(journal,intent,key,ids);evidenceWork[0]=discardTaskEvidence(ids,recoveryRoot,deleted);
+        });
+        addEvidenceIdentities(awaiting,evidenceWork[0].getJSONArray("awaitingWorkers"));
+        workReceipt.put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting))
+            .put("complete",awaiting.isEmpty()).put("evidence_deletion",evidenceWork[0]);
+        if(awaiting.isEmpty())erasePrivateTree(new File(evolutionRoot,"conversation-"+sha256(id)));
+        changed();return receipt.put("task_deletion",workReceipt);
+    }
+    private static void addEvidenceIdentities(Set<String> identities,JSONArray values)throws Exception{
+        for(int i=0;i<values.length();i++){String id=values.getString(i);
+            if(id.isBlank())throw new IllegalArgumentException("deletion_requires_exact_id");identities.add(id);}
+    }
+    private static Set<String> deletionEvidence(android.content.SharedPreferences journal,String key,String root)throws Exception{
+        if(root==null||root.isBlank())throw new IllegalArgumentException("deletion_requires_exact_id");
+        Set<String> ids=new LinkedHashSet<>();ids.add(root);
+        addEvidenceIdentities(ids,new JSONArray(journal.getString(key,"[]")));return ids;
+    }
+    private static void retainDeletionEvidence(android.content.SharedPreferences journal,String intent,String key,Set<String> ids)throws Exception{
+        if(!journal.edit().putBoolean(intent,true).putString(key,new JSONArray(ids).toString()).commit())
+            throw new java.io.IOException("evidence_deletion_intent_not_durable");
+    }
+    private JSONObject discardTaskEvidence(Set<String> ids,String root,Set<String> deleted)throws Exception{
+        Set<String> awaiting=new LinkedHashSet<>();
+        for(String id:ids){JSONObject receipt=tasks.discardSource(id,root);
+            addEvidenceIdentities(deleted,receipt.getJSONArray("deletedTasks"));addEvidenceIdentities(awaiting,receipt.getJSONArray("awaitingWorkers"));}
+        for(String id:awaiting){String invocation=nativeCalls.get(id);if(invocation!=null)signalNative(invocation);}
+        return new JSONObject().put("ok",true).put("sourceId",root).put("evidenceIds",new JSONArray(ids))
+            .put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting)).put("complete",awaiting.isEmpty());
+    }
+    private synchronized JSONObject forgetSource(String id)throws Exception{
+        android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
+        String intent="delete-source:"+id,key="delete-source-evidence:"+id;
+        Set<String> ids=deletionEvidence(journal,key,id),deleted=new LinkedHashSet<>();retainDeletionEvidence(journal,intent,key,ids);
+        final JSONObject[] work={discardTaskEvidence(ids,id,deleted)};
+        JSONObject result=cognition.deleteSource(id,(removedSources,removedRecords)->{
+            // The Store supplies its actual least-grounded removal set while
+            // ancestry still exists. Independent support paths are preserved.
+            addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
+            work[0]=discardTaskEvidence(ids,id,deleted);
+        }).put("task_deletion",work[0]);changed();
+        if(!work[0].optBoolean("complete",false))throw new java.io.IOException("source_deletion_waiting_for_active_workers");
+        if(!journal.edit().remove(intent).remove(key).commit())throw new java.io.IOException("source_deletion_receipt_not_durable");
+        return result;
+    }
+    private synchronized JSONObject forgetMemory(String id)throws Exception{
+        android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
+        String intent="delete-memory:"+id,key="delete-memory-evidence:"+id,targetsKey="delete-memory-records:"+id;
+        Set<String> ids=deletionEvidence(journal,key,id),targets=deletionEvidence(journal,targetsKey,id),deleted=new LinkedHashSet<>();
+        addEvidenceIdentities(targets,ControlNativeCognition.dependentRecords(cognition.metadataSnapshot(),id));ids.addAll(targets);
+        if(!journal.edit().putBoolean(intent,true).putString(key,new JSONArray(ids).toString()).putString(targetsKey,new JSONArray(targets).toString()).commit())
+            throw new java.io.IOException("evidence_deletion_intent_not_durable");
+        final JSONObject[] work={discardTaskEvidence(ids,id,deleted)};
+        JSONArray affected=new JSONArray(targets),receipts=new JSONArray();
+        // Saved identities survive loss of store ancestry across process restart.
+        for(int i=affected.length()-1;i>=0;i--){String target=affected.getString(i);
+            JSONObject receipt=cognition.forgetMemory(target,(removedSources,removedRecords)->{
+                addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
+                work[0]=discardTaskEvidence(ids,id,deleted);
+            });receipts.put(receipt.put("recordId",target).put("task_deletion",work[0]));}
+        changed();if(!work[0].optBoolean("complete",false))throw new java.io.IOException("memory_deletion_waiting_for_active_workers");
+        if(!journal.edit().remove(intent).remove(key).remove(targetsKey).commit())throw new java.io.IOException("memory_deletion_receipt_not_durable");
+        return new JSONObject().put("ok",true).put("recordId",id).put("affected",receipts).put("task_deletion",work[0]);
     }
     private static void erasePrivateTree(File file)throws Exception{
         if(!file.exists())return;if(java.nio.file.Files.isSymbolicLink(file.toPath()))throw new SecurityException("unexpected_private_evolution_link");
         File[] children=file.isDirectory()?file.listFiles():null;if(file.isDirectory()&&children==null)throw new java.io.IOException("private_revision_cleanup_unavailable");
         if(children!=null)for(File child:children)erasePrivateTree(child);if(!file.delete())throw new java.io.IOException("private_revision_cleanup_failed");
     }
-    static void deleteConversation(Context context,String id)throws Exception{
+    static JSONObject deleteConversation(Context context,String id)throws Exception{
         android.content.SharedPreferences journal=context.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
         if(!journal.edit().putBoolean("delete:"+id,true).commit())throw new java.io.IOException("deletion_intent_not_durable");
         JSONObject receipt=get(context).forgetConversation(id);ControlAssistantMemory.deleteConversation(context,id);JSONObject work=receipt.optJSONObject("task_deletion");
         if(work!=null&&!work.optBoolean("complete",false))throw new java.io.IOException("conversation_deletion_waiting_for_active_workers");
-        if(!journal.edit().remove("delete:"+id).commit())throw new java.io.IOException("deletion_receipt_not_durable");
+        if(!journal.edit().remove("delete:"+id).remove("delete-conversation-evidence:"+id).commit())throw new java.io.IOException("deletion_receipt_not_durable");
+        return receipt;
     }
     public void recoverPendingDeletions()throws Exception{
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
-        for(String name:journal.getAll().keySet())if(name.startsWith("delete:"))deleteConversation(app,name.substring(7));
+        for(String name:journal.getAll().keySet()){
+            if(name.startsWith("delete:"))deleteConversation(app,name.substring(7));
+            if(name.startsWith("delete-source:"))forgetSource(name.substring(14));}
+        for(String name:journal.getAll().keySet())if(name.startsWith("delete-memory:"))forgetMemory(name.substring(14));
     }
     private void scheduleDeletionRecovery(){
         if(instance!=this||!recoveringDeletions.compareAndSet(false,true))return;
-        maintenance.execute(()->{try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
-                if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";}
+        maintenance.execute(()->{try{synchronized(ControlCognitionRuntime.this){
+                // Availability publication and recovery admission share one
+                // monitor: an older recovery cannot observe a future attach
+                // before that attach has reconciled its committed intents.
+                recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
+                if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";}}
             catch(Exception pending){persistenceIssue="Deletion is checkpointed and waiting for active work or storage recovery";}
             finally{recoveringDeletions.set(false);}});
     }
@@ -565,6 +751,11 @@ public final class ControlCognitionRuntime {
     }
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},
+            {"cognition.interact","Acquired language and semantic interaction"},{"cognition.program.run","Resumable native programs"},
+            {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
+            {"cognition.plan.search","Planning with acquired transitions"},{"cognition.engineering.construct","Source-guided program construction"},
+            {"cognition.plan.regress","Prerequisites for unresolved goals"},
+            {"cognition.science.start","Hypotheses and experimental discrimination"},
             {"reasoning.counterfactual","Counterfactual investigation"},{"reasoning.synthesize","Example-guided program construction"},{"reasoning.discriminate","Hypothesis experiments"},
             {"reasoning.analyze_source","Source structure analysis"},{"evolution.optimize","Verified component evolution"},{"foundation.program.execute","Asterion native computation"}})
             out.put(new JSONObject().put("id",row[0]).put("title",row[1]).put("status",NativeControlKernel.available()?"available":"source").put("qualified",false));

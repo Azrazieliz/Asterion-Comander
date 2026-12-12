@@ -1,0 +1,14 @@
+{
+  "schema": "asterion.control.pro01.host-regression-verification/1",
+  "sourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+  "sourceTree": "bbbca72657a3a381607839a660e3b35a6c694118",
+  "trackedTreeClean": true,
+  "passed": 4,
+  "failed": 0,
+  "skipped": 0,
+  "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+  "log": "reports/control-native-intelligence/pro01-host-regressions.log",
+  "scope": "Runtime orchestration with explicit native/platform doubles; actual encrypted Store tests; resource-renewal wrapper uses actual JNI. Separate JNI reports pin actual execution sources.",
+  "androidDeviceExecuted": false,
+  "logSha256": "9f4a868007960f3c6121f99acc6a3264b222154a047a43a68028107fb07d6a33"
+}

@@ -1,0 +1,122 @@
+//! Renewable original-source ingestion and independent semantic selection.
+//! WP09 grammar/semantic fitting remains one checked atomic stage. A resource
+//! failure preserves all earlier source work, but does not claim that the
+//! internal induction frontier was retained.
+use super::*;
+
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct State {
+    schema:String,input_digest:String,phase:String,
+    source_cursor:usize,byte_offset:usize,sentence_ordinal:usize,document_open:bool,
+    observations:Vec<Value>,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
+    acquisition:Option<Value>,selection_cursor:usize,selection_checkpoint:Option<Value>,selection:Vec<Value>,
+    source_observations:usize,induction_attempts:u64,total_work:u64,state_digest:String,
+}
+fn bytes<T:Serialize>(value:&T)->Result<u64,String>{Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))}
+fn seal(state:&mut State)->Result<(),String>{state.state_digest.clear();state.state_digest=digest("control-language-learning-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
+fn charge(state:&mut State,consumed:&mut u64,work:u64)->Result<(),String>{state.total_work=state.total_work.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning progress overflow")?;*consumed=consumed.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning grant overflow")?;Ok(())}
+fn physical(error:&str)->bool{["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))}
+
+pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let documents=request.get("documents");let observations=request.get("observations");
+    if documents.is_some()==observations.is_some(){return Err("E_LANGUAGE_INPUT: exactly one original documents or aligned observations sequence".into());}
+    let sources=documents.or(observations).and_then(Value::as_array).ok_or("E_LANGUAGE_INPUT: source sequence")?;
+    // Admission maxima may be enlarged while an atomic fit is pending. Source
+    // identities, partition requirements, fit choices and acceptance criteria
+    // remain pinned; physical maxima are not a lifetime capability ceiling.
+    let mut criteria=request["policy"].clone();let fields=criteria.as_object_mut().ok_or("E_LANGUAGE_INPUT: acquisition policy")?;
+    fields.retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
+    let identity=digest("control-language-learning-input",&json!({"documents":documents,"observations":observations,"criteria":criteria}))?;
+    let mut state=if let Some(value)=request.get("checkpoint"){
+        let mut state:State=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
+        if state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
+        let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
+    }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
+        observations:Vec::new(),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
+        source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new()}};
+    let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);let mut consumed=0u64;let mut suspension=None;let mut diagnostic=None;
+    if resident>memory{suspension=Some("memory");}
+    while suspension.is_none()&&state.phase!="done"{
+        if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+        if consumed>=work{suspension=Some("work");break;}
+        match state.phase.as_str(){
+            "sources"=>{
+                if state.source_cursor>=sources.len(){state.phase="induction".into();continue;}
+                let source=&sources[state.source_cursor];
+                if documents.is_none(){
+                    let extra=bytes(source)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
+                    state.observations.push(source.clone());state.source_observations+=1;state.source_cursor+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;continue;
+                }
+                let original=text(source,"text")?;
+                if !state.document_open{
+                    let actual=asterion_store::persistence::hash(original.as_bytes());
+                    if text(source,"sourceSha256")?!=actual{return Err("E_LANGUAGE_EVIDENCE: original corpus bytes differ from pinned source digest".into());}
+                    if !matches!(text(source,"partition")?,"fit"|"selection"){return Err("E_LANGUAGE_EVIDENCE: original corpus partition".into());}
+                    let record=json!({"id":source["id"],"sourceSha256":actual,"sourceWork":source["sourceWork"],"partition":source["partition"],"acceptedSentences":0,"rejectedSentences":0});
+                    let extra=bytes(&record)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
+                    state.source_documents.push(record);state.document_open=true;resident+=extra;charge(&mut state,&mut consumed,1)?;continue;
+                }
+                if state.byte_offset>=original.len(){state.source_cursor+=1;state.byte_offset=0;state.sentence_ordinal=0;state.document_open=false;charge(&mut state,&mut consumed,1)?;continue;}
+                let remaining=original.get(state.byte_offset..).ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: source character boundary")?;
+                let delimiter=remaining.find("\n\n");let length=delimiter.unwrap_or(remaining.len());let block=&remaining[..length];
+                let next=state.byte_offset+length+if delimiter.is_some(){2}else{0};
+                if block.trim().is_empty(){state.byte_offset=next;charge(&mut state,&mut consumed,1)?;continue;}
+                let imported=corpus::sentence(block,source,state.sentence_ordinal);
+                let entry=match imported{Ok(row)=>Ok(row),Err(reason)=>Err(json!({"document":source["id"],"sentenceOrdinal":state.sentence_ordinal,"reason":reason,
+                    "originalBlockSha256":asterion_store::persistence::hash(block.as_bytes()),"retainedSourceSha256":source["sourceSha256"]}))};
+                let extra=bytes(match &entry{Ok(row)|Err(row)=>row})?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
+                let record=state.source_documents.last_mut().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: source receipt")?;
+                match entry{Ok(row)=>{record["acceptedSentences"]=json!(record["acceptedSentences"].as_u64().unwrap_or(0)+1);state.observations.push(row);state.source_observations+=1;},
+                    Err(row)=>{record["rejectedSentences"]=json!(record["rejectedSentences"].as_u64().unwrap_or(0)+1);state.unresolved_alignments.push(row);}}
+                state.byte_offset=next;state.sentence_ordinal+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;
+            },
+            "induction"=>{
+                let mut fit=request.clone();fit.as_object_mut().unwrap().remove("checkpoint");fit["observations"]=json!(state.observations);fit["evaluateSemanticSelection"]=json!(false);
+                state.induction_attempts=state.induction_attempts.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: induction attempt receipt")?;charge(&mut state,&mut consumed,1)?;
+                let acquired=match acquisition::acquire_reserved(&fit,cancel,resident,Some(memory)){Ok(result)=>result,Err(error)if physical(&error)=>{diagnostic=Some(error);suspension=Some("atomic-induction-resource");break;},Err(error)=>return Err(error)};
+                let selection=state.observations.iter().filter(|row|row["partition"]=="selection").cloned().collect::<Vec<_>>();
+                let next=resident.saturating_sub(bytes(&state.observations)?).saturating_add(bytes(&selection)?).saturating_add(bytes(&acquired)?);
+                if next>memory{suspension=Some("atomic-induction-result-admission");break;}
+                state.observations=selection;state.acquisition=Some(acquired);state.phase="selection".into();resident=next;
+            },
+            "selection"=>{
+                if state.selection_cursor>=state.observations.len(){state.phase="done".into();continue;}
+                let row=&state.observations[state.selection_cursor];let root=array(&row["tree"],"nodes")?.iter().find(|node|node["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
+                let expected=root.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: independent selection meaning")?;
+                let acquired=state.acquisition.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: fitted model")?;
+                let mut parse_request=json!({"model":acquired["model"],"text":row["text"],"language":row["language"],"grant":{"work":work-consumed,"memoryBytes":memory.saturating_sub(resident)}});
+                if let Some(primitive_work)=request["grant"].get("primitiveWork"){parse_request["grant"]["primitiveWork"]=primitive_work.clone();}
+                if let Some(limits)=request.get("limits"){parse_request["limits"]=limits.clone();}
+                if let Some(checkpoint)=&state.selection_checkpoint{parse_request["checkpoint"]=checkpoint.clone();}
+                let parsed=super::parse(&parse_request,cancel)?;let used=parsed["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_LEARNING: selection progress receipt")?;
+                let previous=state.selection_checkpoint.as_ref().map(bytes).transpose()?.unwrap_or(0);
+                if parsed["state"]=="suspended"{
+                    let checkpoint=parsed.get("checkpoint").filter(|v|!v.is_null()).cloned().ok_or("E_LANGUAGE_LEARNING: selection suspension lost continuation")?;
+                    resident=resident.saturating_sub(previous).saturating_add(bytes(&checkpoint)?);state.selection_checkpoint=Some(checkpoint);
+                    diagnostic=parsed.get("verificationDiagnostic").and_then(Value::as_str).map(str::to_owned);suspension=Some(if parsed["suspension"]=="work"{"work"}else{"selection-resource"});charge(&mut state,&mut consumed,used)?;break;
+                }
+                let result=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exact":parsed["state"]=="understood"&&parsed["interpretations"][0]["meaning"]==expected,"result":parsed});
+                resident=resident.saturating_sub(previous).saturating_add(bytes(&result)?);state.selection_checkpoint=None;state.selection.push(result);state.selection_cursor+=1;charge(&mut state,&mut consumed,used)?;
+            },
+            _=>return Err("E_LANGUAGE_LEARNING_CHECKPOINT: unsupported acquisition stage".into()),
+        }
+    }
+    let complete=state.phase=="done";let acquired=state.acquisition.as_ref();let surface_state=acquired.map(|v|v["surfaceSelectionState"].clone()).unwrap_or(Value::Null);
+    let semantic_exact=complete&&!state.selection.is_empty()&&state.selection.iter().all(|row|row["exact"]==true);
+    let status=if !complete{"suspended"}else if surface_state=="fitted"&&semantic_exact{"fitted"}else{"unresolved"};
+    let progress=json!({"grantWork":consumed,"totalWork":state.total_work,"sourceCursor":state.source_cursor,"sourceByteOffset":state.byte_offset,
+        "importedObservations":state.source_observations,"selectionCursor":state.selection_cursor,"inductionAttempts":state.induction_attempts,"residentEstimateBytes":resident});
+    let model=if complete{acquired.map(|v|v["model"].clone()).unwrap_or(Value::Null)}else{Value::Null};
+    let surface=if complete{acquired.map(|v|v["surfaceSelection"].clone()).unwrap_or(Value::Null)}else{Value::Null};
+    let checkpoint=if complete{Value::Null}else{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?};
+    let admission_reason=match suspension{Some("atomic-induction-resource"|"selection-resource")=>Some("primitive-grant"),Some("atomic-induction-result-admission")=>Some("memory"),_=>suspension};
+    Ok(json!({"state":status,"phase":state.phase,"model":model,"checkpoint":checkpoint,"progress":progress,"suspension":suspension,"reason":admission_reason,"diagnostic":diagnostic,"policyBoundary":policy_boundary(diagnostic.as_deref()),
+        "surfaceSelectionState":surface_state,"surfaceSelection":surface,"semanticSelection":state.selection,"semanticSelectionExact":semantic_exact,
+        "sourceDocuments":state.source_documents,"unresolvedAlignments":state.unresolved_alignments,
+        "selectionParametersUpdated":false,"generalLanguageQualified":false,"worldFactsAsserted":false,"rawTextUnderstood":false,
+        "inductionBoundary":{"atomic":true,"internalInductionCheckpoint":false,"resourceFailureRetainsPriorSourceWork":true,"nativeAdmission":state.acquisition.as_ref().map(|value|value["nativeAdmission"].clone()),
+            "workAccounting":"source and selection transitions; induction is one indivisible stage separately admitted by native limits"},
+        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+}

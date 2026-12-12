@@ -131,7 +131,31 @@ pub fn acquire(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Resu
     grammar["revision"]=json!(crate::operative::digest("acquired-synchronous-grammar",&grammar)?);
     measure(&grammar,budget)?;let mut comparisons=Vec::new();let mut matched=0usize;
     for index in selection{
-        let row=&rows[index];let result=super::grammar::realize(&grammar,&row["tree"],&row["events"],budget,c)?;
+        let row=&rows[index];
+        // Independent selection is expected to contain unfamiliar vocabulary
+        // and feature values. Such a capability miss is an unsuccessful held-
+        // out observation, not a reason to discard the fitted grammar and its
+        // entire evaluation. It remains in the exact-fraction denominator.
+        // Malformed structure and real cancellation/resource failures still
+        // propagate; no selection annotation is admitted as fit evidence.
+        // A completed comparison owns its returned receipt, not the previous
+        // observation's dead chart. Preserve peak/work accounting while
+        // releasing that invocation's scratch on both success and failure.
+        let result=match budget.with_live_scope(|b|super::grammar::realize(&grammar,&row["tree"],&row["events"],b,c)){
+            Ok(result)=>result,
+            Err(error)=>{
+                let diagnostic=error.to_string();
+                let unknown_category=diagnostic=="E_SCOPE: unique semantic tree identity/category"&&
+                    array(&row["tree"]["nodes"])?.iter().any(|node|!categories.contains(node["category"].as_str().unwrap_or("")));
+                if unknown_category||matches!(diagnostic.as_str(),
+                    "E_SCOPE: unknown acquired lexical paradigm"|
+                    "E_SCOPE: undeclared grammatical feature"|
+                    "E_SCOPE: value outside owned grammatical feature domain"){
+                    json!({"state":"unresolved","reason":"unacquired-linguistic-evidence","diagnostic":diagnostic,
+                        "selectionEvidenceFitted":false,"canonicalWrite":false})
+                }else{return Err(error);}
+            }
+        };
         let exact=result["state"]=="realized"&&result["text"]==row["text"];if exact{matched+=1;}
         let comparison=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exactSurface":exact,"result":result});measure(&comparison,budget)?;comparisons.push(comparison);
     }

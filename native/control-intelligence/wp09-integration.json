@@ -47,6 +47,25 @@
       "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
       "compilerError": "E0502",
       "correction": "Own the derivative identifier across mutation of the acquisition state."
+    },
+    {
+      "path": "native/src/native_linguistic_acquisition.rs",
+      "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9",
+      "integratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+      "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
+      "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship."
+    },
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "originalSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "integratedSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "defect": "Collection constructors could bind both actual item and enumeration ordinal as index; the first repaired candidate then captured a caller's free ordinal-name variable.",
+      "correction": "Native source transfer and retained refinement produced constructors that preserve item selection and derive a fresh ordinal name against actual variable reads and sibling bindings, with literals and match patterns opaque.",
+      "correctionProducer": "Exact artifact emitted by native Control after retained search refinement. Generic hygiene/compiler mechanisms and runtime boilerplate were externally developed; corpus selection, counterexamples and independent acceptance were external. No autonomous discovery of the hygiene algorithm is claimed.",
+      "nativeArtifact": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+      "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified.",
+      "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine."
     }
   ],
   "initialCheck": {
@@ -54,5 +73,81 @@
     "errors": 8,
     "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence."
   },
-  "qualification": "No phone execution or learned intelligence qualification is implied."
+  "qualification": "No phone execution or learned intelligence qualification is implied.",
+  "pro01BaseRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+  "upstreamAuthority": "The immutable upstream reference and original .asterion repository are unchanged; corrections apply only to this Control integration copy.",
+  "candidateCorrectionsUnderRefinement": [
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "candidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+      "applied": false,
+      "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
+      "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
+      "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application.",
+      "successorSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "successorEvidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "successorApplied": true,
+      "withdrawnCandidateRemainsApplied": false
+    }
+  ],
+  "combinedIntegrationReconciliation": {
+    "dotInput": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+    "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+    "upstreamFileCount": 1666,
+    "unchangedUpstreamFileCount": 1658,
+    "correctedFileCount": 8,
+    "additionalOrMissingFiles": 0,
+    "method": "Recursive Git tree path/blob comparison; independently computed SHA-256 over all eight corrected source texts at Pro input. Combined tree must retain the identical shared/asterion-files subtree.",
+    "correctedFileDigests": [
+      {
+        "path": "native/src/native_program.rs",
+        "expected": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+        "actual": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+        "match": true
+      },
+      {
+        "path": "native/src/owned_character_reconstructed_semantics.rs",
+        "expected": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+        "actual": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+        "match": true
+      },
+      {
+        "path": "native/src/native_projection_cache.rs",
+        "expected": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+        "actual": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+        "match": true
+      },
+      {
+        "path": "native/src/native_learning_candidate.rs",
+        "expected": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+        "actual": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+        "match": true
+      },
+      {
+        "path": "native/src/neutral_view/music_detail.rs",
+        "expected": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+        "actual": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+        "match": true
+      },
+      {
+        "path": "native/src/native_corpus_acquisition.rs",
+        "expected": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+        "actual": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+        "match": true
+      },
+      {
+        "path": "native/src/native_linguistic_acquisition.rs",
+        "expected": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+        "actual": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+        "match": true
+      },
+      {
+        "path": "asterion/owned/resolver_native.py",
+        "expected": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+        "actual": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+        "match": true
+      }
+    ],
+    "qualification": "Static source integrity only; no new native execution or device qualification."
+  }
 }

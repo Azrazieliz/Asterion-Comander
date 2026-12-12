@@ -1,0 +1,15 @@
+{
+  "schema": "asterion.control.observed-reference-executor-limitation/1",
+  "state": "failed-attempt-retained",
+  "test": "cognition::engineering::tests::generic_hygiene_avoids_caller_capture_without_renaming_existing_ordinals",
+  "observedFailure": "default Rust test-thread stack overflow and process SIGABRT during direct recursive original-WP09 constructor execution",
+  "rawLog": "native/control-intelligence/evidence/engineering/hygiene-legacy-executor-failure.log",
+  "rawLogSha256": "010070c27abbcd68a8785024607bcc5cf29ec2622544328ba7bc79942e990eae",
+  "failedBinaryDigestRecorded": false,
+  "exactPreCorrectionSourceSnapshotRecorded": false,
+  "stackAllowanceEnlarged": false,
+  "originalWP09ConstructorParityQualified": false,
+  "replacementVerification": "constructor uses the production explicit-stack continuation engine; generated collection programs still execute in original WP09, and exact emitted Python independently reproduces constructor output",
+  "algorithmChange": "fresh-name construction now doubles until its character length exceeds the finite excluded-read set; no source-level iteration ceiling",
+  "scope": "observed limitation of this legacy recursive reference execution; no Android or universal recursion-stack claim"
+}

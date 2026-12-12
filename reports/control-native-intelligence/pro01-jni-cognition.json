@@ -1,0 +1,26 @@
+{
+  "schema": "asterion.control.runtime-jni-evidence/1",
+  "harness": "ControlCognitionContinuationJniTest",
+  "exitCode": 0,
+  "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+  "jsonDependencySha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+  "sourceFiles": {
+    "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "dbf91591cee6e671a0772a13bee790420297df6e18eea0b32c3db467e24c65b8",
+    "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "4f7d31fe9ebb51de4572551e7d6f32ec3a8a5658b69dcfdbd928ac080659624d",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java": "48cf5920000949f27273e4502712d15fc9a8d87808a45d27bb28d490c4211d58",
+    "android/app/src/main/java/com/asterion/control/ControlAffect.java": "b8d8cda3a7ffd5c7966e7b1cd04fce9298747fe64b2f70224ebd1b58de78865f",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "ebd3204cb1494af96ff889979bde2b228ea02de5c47106c02415b422f8d72d3f",
+    "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6",
+    "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "b89145887691314d313d774765a747d0e11cb6c767abeeec3ecff5839c60e052",
+    "tests/native_control/ControlRuntimeNativeJniTest.java": "7407d0ac3840e7d16887c2b0f23c64bc35fdd43b4e92451800d0cbd9a1ceee33",
+    "tests/native_control/ControlCognitionContinuationJniTest.java": "e4bfa64961a8b067a4ad733ce60fe9cef6be0fdba7dc2a50ce8a89dc9f04df78",
+    "tests/native_control/test_ControlRuntimeIntegration.py": "c4d96d79d77febfffbd52391c8aef4d4dddb0bd001cb15f64090ddb003a5a2ff"
+  },
+  "hostDoubleSourceSha256": "c4d96d79d77febfffbd52391c8aef4d4dddb0bd001cb15f64090ddb003a5a2ff",
+  "sourcesUnchangedDuringExecution": true,
+  "stdout": "{\"androidDeviceExecuted\":false,\"generalIntelligenceQualified\":false,\"checks\":73,\"platformServices\":\"explicit Android service and KeyStore doubles\",\"actualNativeKernel\":true,\"ok\":true,\"encryptedTaskReconstruction\":true}\n",
+  "stderr": "",
+  "actualNativeKernel": true,
+  "androidDeviceExecuted": false,
+  "generalIntelligenceQualified": false
+}

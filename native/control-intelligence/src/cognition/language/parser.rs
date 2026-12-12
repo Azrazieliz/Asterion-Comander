@@ -1,0 +1,520 @@
+//! Incremental inverse chart over acquired WP09 synchronous productions.
+//! Every agenda cursor and ambiguity survives a physical resource suspension.
+//! Ordered discontinuous yields retain every segment and shared child identity.
+//! Gap choices are renewable agenda work, never an arbitrary distance cutoff.
+use super::*;
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Item {
+    rule: usize,
+    origin: usize,
+    position: usize,
+    dot: usize,
+    bindings: Features,
+    children: BTreeMap<String, usize>,
+    lexeme: Option<String>,
+    form: Option<String>,
+    lexical_meaning: Option<Value>,
+    evidence: Vec<String>,
+    cost: u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    segments: Vec<(usize,usize)>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    segment_origin: Option<usize>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Node {
+    category: String,
+    start: usize,
+    end: usize,
+    features: Features,
+    meaning: Value,
+    rule: usize,
+    recipe: usize,
+    children: BTreeMap<String, usize>,
+    lexeme: Option<String>,
+    form: Option<String>,
+    lexical_meaning: Option<Value>,
+    evidence: Vec<String>,
+    cost: u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    segments: Vec<(usize,usize)>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum Task {
+    Seed { category: String, position: usize, cursor: usize },
+    SeedSpecific { category: String, position: usize, rule: usize },
+    Upgrade { after: Option<String>, current: Option<String>, rule: usize },
+    Item(Item),
+    Gap { item: Item, cursor: usize },
+    Lexical { item: Item, cursor: usize },
+    Children { item: Item, cursor: usize, extent: usize },
+    Wake { node: usize, cursor: usize, extent: usize },
+    Bind { item: Item, variable: String, values: Vec<String>, cursor: usize },
+    Finish { item: Item, cursor: usize },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase")]
+struct Checkpoint {
+    schema: String,
+    input_digest: String,
+    model_revision: String,
+    agenda: VecDeque<Task>,
+    seen_items: BTreeSet<String>,
+    seeded: BTreeSet<String>,
+    nodes: Vec<Node>,
+    node_keys: BTreeSet<String>,
+    waiters: Vec<Item>,
+    total_work: u64,
+    verification_cursor: usize,
+    verified: BTreeMap<String,Value>,
+    state_digest: String,
+}
+
+struct LexicalChoice {
+    category: String, language: String, lexeme: String, form: String,
+    text: String, features: Features, meaning: Value, evidence: Vec<String>, cost: u64,
+}
+
+struct Chart<'a> {
+    model: &'a LanguageModel,
+    rules: &'a [Value],
+    input: &'a str,
+    language: Option<&'a str>,
+    requested_features: Features,
+    roots: Vec<String>,
+    lexicon: Vec<LexicalChoice>,
+    unsupported: Vec<String>,
+}
+
+#[derive(Default)]
+struct Effects {
+    tasks: Vec<Task>,
+    seen: Vec<String>,
+    seeds: Vec<String>,
+    node: Option<(String,Node)>,
+    waiter: Option<Item>,
+}
+
+fn item_key(item:&Item)->Result<String,String>{
+    digest("control-language-chart-item",&serde_json::to_value(item).map_err(|e|e.to_string())?)
+}
+
+fn seed_key(category:&str,position:usize)->String { format!("{}:{position}:{category}",category.len()) }
+
+fn enqueue(effects:&mut Effects,state:&Checkpoint,item:Item)->Result<(),String>{
+    let key=item_key(&item)?;
+    if !state.seen_items.contains(&key)&&!effects.seen.contains(&key){effects.seen.push(key);effects.tasks.push(Task::Item(item));}
+    Ok(())
+}
+
+fn atoms<'a>(rule:&'a Value,item:&Item)->Result<&'a Vec<Value>,String>{
+    array(rule,"segments")?.get(item.segments.len()).and_then(Value::as_array).ok_or("E_LANGUAGE_MODEL: current yield segment".into())
+}
+
+fn inverse_supported(rule:&Value)->Result<bool,String>{
+    let segments=array(rule,"segments")?;if segments.is_empty(){return Ok(false);}
+    let mut next=BTreeMap::<String,u64>::new();
+    for segment in segments{
+        let atoms=segment.as_array().ok_or("E_LANGUAGE_MODEL: yield segment")?;if atoms.is_empty(){return Ok(false);}
+        for atom in atoms{if let Some(role)=atom["child"].as_str(){
+            let expected=next.entry(role.into()).or_default();
+            if atom["segment"].as_u64()!=Some(*expected){return Ok(false);}*expected+=1;
+        }}
+    }
+    Ok(true)
+}
+
+fn predecessor_unsupported(rule:&Value)->Result<bool,String>{
+    let segments=array(rule,"segments")?;
+    Ok(segments.len()!=1||segments.iter().filter_map(Value::as_array).flatten().any(|a|a.get("child").is_some()&&a["segment"]!=0))
+}
+
+fn decode_seed(key:&str)->Result<(usize,&str),String>{
+    let mut fields=key.splitn(3,':');let length=fields.next().and_then(|v|v.parse::<usize>().ok()).ok_or("E_LANGUAGE_CHECKPOINT: seed category extent")?;
+    let position=fields.next().and_then(|v|v.parse::<usize>().ok()).ok_or("E_LANGUAGE_CHECKPOINT: seed source position")?;
+    let category=fields.next().filter(|v|v.len()==length).ok_or("E_LANGUAGE_CHECKPOINT: seed category identity")?;Ok((position,category))
+}
+
+fn node_segment(node:&Node,index:usize)->Option<(usize,usize)>{
+    if node.segments.is_empty(){(index==0).then_some((node.start,node.end))}else{node.segments.get(index).copied()}
+}
+
+fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<LexicalChoice>,String>{
+    let mut result=Vec::new();
+    for lexical in array(&model.grammar,"lexemes")? {
+        cancelled(cancel)?;
+        let id=text(lexical,"id")?;
+        let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
+        let mut forms=array(lexical,"forms")?.clone();
+        if model.grammar["morphology"]["schema"]=="asterion.morphology/1" {
+            let mut used=BTreeSet::new();
+            for rule in array(&model.grammar["morphology"],"rules")? {
+                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
+                let key=digest("language-morphological-features",&rule["features"])?;
+                if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
+                let derivation=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
+                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
+                for alternative in array(&derivation,"alternatives")? {
+                    forms.push(json!({"id":digest("control-productive-parse-form",alternative)?,"features":rule["features"],"text":alternative["text"],"cost":0}));
+                }
+            }
+        }
+        for form in forms {
+            let surface=text(&form,"text")?;
+            for meaning in meanings {
+                result.push(LexicalChoice{category:text(lexical,"category")?.into(),language:text(lexical,"language")?.into(),
+                    lexeme:id.into(),form:text(&form,"id")?.into(),text:surface.into(),features:feature_values(&form["features"])?,
+                    meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?});
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn validate_inverse(rules:&[Value])->Result<Vec<String>,String>{
+    // A nonconsuming unary cycle has infinitely many semantic derivations at
+    // the same input span. Report it as an actual grammar blocker rather than
+    // dropping interpretations at an arbitrary depth.
+    let mut unary=BTreeMap::<String,Vec<String>>::new();let mut unsupported=Vec::new();
+    for rule in rules {
+        if !inverse_supported(rule)?{unsupported.push(text(rule,"id")?.into());continue;}
+        let consuming=array(rule,"segments")?.iter().filter_map(Value::as_array).flatten().any(|a|a["lexical"]==true||a["text"].as_str().is_some_and(|s|!s.is_empty()));
+        let children=array(rule,"children")?;
+        if !consuming && children.is_empty(){return Err("E_LANGUAGE_GRAMMAR: empty ungrounded production has no finite inverse evidence".into());}
+        if !consuming&&children.len()==1 {
+            unary.entry(text(rule,"category")?.into()).or_default().push(text(&children[0],"category")?.into());
+        }
+    }
+    for start in unary.keys(){
+        let mut pending=unary[start].clone();let mut seen=BTreeSet::new();
+        while let Some(node)=pending.pop(){
+            if &node==start{return Err("E_LANGUAGE_GRAMMAR: nonconsuming recursive semantic cycle; revise acquired grammar or provide disambiguating evidence".into());}
+            if seen.insert(node.clone()){if let Some(next)=unary.get(&node){pending.extend(next.iter().cloned());}}
+        }
+    }
+    Ok(unsupported)
+}
+
+fn advance_child(chart:&Chart<'_>,state:&Checkpoint,item:&Item,node:&Node,index:usize)->Result<Option<Item>,String>{
+    let rule=&chart.rules[item.rule];let Some(atom)=atoms(rule,item)?.get(item.dot)else{return Ok(None);};
+    let Some(role)=atom["child"].as_str()else{return Ok(None);};
+    let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role).ok_or("E_LANGUAGE_MODEL: undeclared semantic role")?;
+    let segment=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: exact child segment")? as usize;
+    let Some((start,end))=node_segment(node,segment)else{return Ok(None);};
+    if start!=item.position||end<=start||requirement["category"]!=node.category{return Ok(None);}
+    if end>chart.input.len(){return Err("E_LANGUAGE_CHECKPOINT: child span outside original input".into());}
+    if item.children.get(role).is_some_and(|previous|*previous!=index){return Ok(None);}
+    let mut next=item.clone();
+    if !item.children.contains_key(role){
+        if segment!=0||!unify_features(&requirement["features"],&node.features,&mut next.bindings)?{return Ok(None);}
+        next.children.insert(role.into(),index);
+        next.cost=next.cost.checked_add(node.cost).ok_or("E_LANGUAGE_RESOURCE: exact derivation cost overflow")?;
+        next.evidence.extend(node.evidence.iter().cloned());next.evidence.sort();next.evidence.dedup();
+    }
+    next.position=end;next.dot+=1;
+    let _=state;
+    Ok(Some(next))
+}
+
+fn missing_variable(rule:&Value,bindings:&Features,grammar:&Value)->Result<Option<(String,Vec<String>)>,String>{
+    let mut allowed=BTreeMap::<String,BTreeSet<String>>::new();
+    for pattern in [&rule["requires"],&rule["exports"]] {
+        for (feature,value) in pattern.as_object().ok_or("E_LANGUAGE_MODEL: feature map")? {
+            let Some(var)=value.as_str().and_then(|s|s.strip_prefix('$'))else{continue;};
+            if bindings.contains_key(var){continue;}
+            let domain=array(&grammar["featureDomains"],feature)?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_MODEL: feature domain".into())).collect::<Result<BTreeSet<String>,String>>()?;
+            allowed.entry(var.into()).and_modify(|values|*values=values.intersection(&domain).cloned().collect()).or_insert(domain);
+        }
+    }
+    Ok(allowed.into_iter().next().map(|(var,values)|(var,values.into_iter().collect())))
+}
+
+fn seed_rule(chart:&Chart<'_>,state:&Checkpoint,out:&mut Effects,category:&str,position:usize,index:usize)->Result<(),String>{
+            let rule=chart.rules.get(index).ok_or("E_LANGUAGE_CHECKPOINT: seed rule")?;
+            if rule["category"]!=category||!inverse_supported(rule)?||!chart.model.rule_meanings.contains_key(text(rule,"id")?){return Ok(());}
+            let mut bindings=Features::new();
+            for pattern in [&rule["requires"],&rule["exports"]] {
+                for(key,wanted)in &chart.requested_features{
+                    if let Some(value)=pattern.get(key).and_then(Value::as_str){
+                        if let Some(variable)=value.strip_prefix('$'){
+                            if bindings.get(variable).is_some_and(|old|old!=wanted){return Ok(());}bindings.insert(variable.into(),wanted.clone());
+                        }else if value!=wanted{return Ok(());}
+                    }
+                }
+            }
+            enqueue(out,state,Item{rule:index,origin:position,position,dot:0,bindings,children:BTreeMap::new(),segments:Vec::new(),segment_origin:None,
+                lexeme:None,form:None,lexical_meaning:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
+}
+
+fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
+    let mut out=Effects::default();
+    match task {
+        Task::Upgrade{after,current,rule}=>{
+            if let Some(key)=current{
+                if *rule>=chart.rules.len(){out.tasks.push(Task::Upgrade{after:Some(key.clone()),current:None,rule:0});}
+                else{
+                    out.tasks.push(Task::Upgrade{after:after.clone(),current:current.clone(),rule:rule+1});
+                    let production=&chart.rules[*rule];let(position,category)=decode_seed(key)?;
+                    if production["category"]==category&&predecessor_unsupported(production)?&&inverse_supported(production)?{
+                        out.tasks.push(Task::SeedSpecific{category:category.into(),position,rule:*rule});
+                    }
+                }
+            }else{
+                let next=if let Some(after)=after{state.seeded.range::<String,_>((std::ops::Bound::Excluded(after),std::ops::Bound::Unbounded)).next()}
+                    else{state.seeded.iter().next()};
+                if let Some(key)=next{out.tasks.push(Task::Upgrade{after:after.clone(),current:Some(key.clone()),rule:0});}
+            }
+        },
+        Task::Seed{category,position,cursor}=>{
+            if *cursor>=chart.rules.len(){return Ok(out);}
+            out.tasks.push(Task::Seed{category:category.clone(),position:*position,cursor:cursor+1});
+            seed_rule(chart,state,&mut out,category,*position,*cursor)?;
+        },
+        Task::SeedSpecific{category,position,rule}=>seed_rule(chart,state,&mut out,category,*position,*rule)?,
+        Task::Item(item)=>{
+            let rule=chart.rules.get(item.rule).ok_or("E_LANGUAGE_CHECKPOINT: grammar rule index")?;
+            let atoms=atoms(rule,item)?;
+            if item.dot==atoms.len(){
+                if item.position<=item.segment_origin.unwrap_or(item.origin){return Ok(out);}
+                if item.segments.len()+1<array(rule,"segments")?.len(){
+                    out.tasks.push(Task::Gap{item:item.clone(),cursor:item.position});
+                }else if let Some((variable,values))=missing_variable(rule,&item.bindings,&chart.model.grammar)?{
+                    out.tasks.push(Task::Bind{item:item.clone(),variable,values,cursor:0});
+                }else{out.tasks.push(Task::Finish{item:item.clone(),cursor:0});}
+            }else{
+                let atom=atoms.get(item.dot).ok_or("E_LANGUAGE_CHECKPOINT: production cursor")?;
+                if let Some(literal)=atom["text"].as_str(){
+                    if chart.input.get(item.position..).is_some_and(|s|s.starts_with(literal)){
+                        let mut next=item.clone();next.position+=literal.len();next.dot+=1;enqueue(&mut out,state,next)?;
+                    }
+                }else if atom["lexical"]==true{
+                    if item.lexeme.is_some(){return Err("E_LANGUAGE_MODEL: repeated lexical anchor".into());}
+                    out.tasks.push(Task::Lexical{item:item.clone(),cursor:0});
+                }else if let Some(role)=atom["child"].as_str(){
+                    if let Some(index)=item.children.get(role){
+                        let node=state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: selected segmented child")?;
+                        if let Some(next)=advance_child(chart,state,item,node,*index)?{enqueue(&mut out,state,next)?;}
+                        return Ok(out);
+                    }
+                    let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role).ok_or("E_LANGUAGE_MODEL: child role")?;
+                    let category=text(requirement,"category")?;let key=seed_key(category,item.position);
+                    if !state.seeded.contains(&key){out.seeds.push(key);out.tasks.push(Task::Seed{category:category.into(),position:item.position,cursor:0});}
+                    out.waiter=Some(item.clone());out.tasks.push(Task::Children{item:item.clone(),cursor:0,extent:state.nodes.len()});
+                }else{return Err("E_LANGUAGE_MODEL: unknown yield atom".into());}
+            }
+        },
+        Task::Gap{item,cursor}=>{
+            if *cursor>=chart.input.len(){return Ok(out);}
+            let following=chart.input.get(*cursor..).and_then(|tail|tail.chars().next()).ok_or("E_LANGUAGE_CHECKPOINT: segmented source character boundary")?;
+            out.tasks.push(Task::Gap{item:item.clone(),cursor:*cursor+following.len_utf8()});
+            let mut next=item.clone();next.segments.push((item.segment_origin.unwrap_or(item.origin),item.position));
+            next.position=*cursor;next.segment_origin=Some(*cursor);next.dot=0;enqueue(&mut out,state,next)?;
+        },
+        Task::Lexical{item,cursor}=>{
+            let Some(choice)=chart.lexicon.get(*cursor)else{return Ok(out);};
+            out.tasks.push(Task::Lexical{item:item.clone(),cursor:cursor+1});
+            let rule=&chart.rules[item.rule];
+            if rule["category"]!=choice.category || chart.language.is_some_and(|l|l!=choice.language)||
+                !chart.input.get(item.position..).is_some_and(|s|s.starts_with(&choice.text)){return Ok(out);}
+            let mut next=item.clone();
+            if !unify_features(&rule["lexicalFeatures"],&choice.features,&mut next.bindings)?{return Ok(out);}
+            next.position+=choice.text.len();next.dot+=1;next.lexeme=Some(choice.lexeme.clone());next.form=Some(choice.form.clone());
+            next.lexical_meaning=Some(choice.meaning.clone());next.evidence.extend(choice.evidence.iter().cloned());
+            next.cost=next.cost.checked_add(choice.cost).ok_or("E_LANGUAGE_RESOURCE: lexical derivation cost overflow")?;
+            enqueue(&mut out,state,next)?;
+        },
+        Task::Children{item,cursor,extent}=>{
+            if *cursor>=*extent{return Ok(out);}
+            let node=state.nodes.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
+            out.tasks.push(Task::Children{item:item.clone(),cursor:cursor+1,extent:*extent});
+            if let Some(next)=advance_child(chart,state,item,node,*cursor)?{enqueue(&mut out,state,next)?;}
+        },
+        Task::Wake{node,cursor,extent}=>{
+            if *cursor>=*extent{return Ok(out);}
+            let item=state.waiters.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
+            let value=state.nodes.get(*node).ok_or("E_LANGUAGE_CHECKPOINT: completion identity")?;
+            out.tasks.push(Task::Wake{node:*node,cursor:cursor+1,extent:*extent});
+            if let Some(next)=advance_child(chart,state,item,value,*node)?{enqueue(&mut out,state,next)?;}
+        },
+        Task::Bind{item,variable,values,cursor}=>{
+            if let Some(value)=values.get(*cursor){
+                out.tasks.push(Task::Bind{item:item.clone(),variable:variable.clone(),values:values.clone(),cursor:cursor+1});
+                let mut next=item.clone();next.bindings.insert(variable.clone(),value.clone());enqueue(&mut out,state,next)?;
+            }
+        },
+        Task::Finish{item,cursor}=>{
+            let rule=&chart.rules[item.rule];let id=text(rule,"id")?;
+            let correspondences=chart.model.rule_meanings.get(id).ok_or("E_LANGUAGE_MODEL: acquired semantic rule")?;
+            let Some(correspondence)=correspondences.get(*cursor)else{return Ok(out);};
+            out.tasks.push(Task::Finish{item:item.clone(),cursor:cursor+1});
+            let features=resolve_features(&rule["exports"],&item.bindings)?.ok_or("E_LANGUAGE_CHECKPOINT: unbound completed features")?;
+            if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(out);}
+            let Some(required)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
+            if required.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            if chart.requested_features.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            if array(rule,"children")?.len()!=item.children.len(){return Ok(out);}
+            for(role,index)in &item.children{
+                let child=state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: segmented meaning dependency")?;
+                let referenced=array(rule,"segments")?.iter().filter_map(Value::as_array).flatten().filter(|atom|atom["child"]==*role).count();
+                if referenced!=child.segments.len().max(1){return Ok(out);}
+            }
+            let child_meanings=item.children.iter().map(|(role,index)|{
+                Ok((role.clone(),state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: meaning dependency")?.meaning.clone()))
+            }).collect::<Result<BTreeMap<_,_>,String>>()?;
+            let meaning=instantiate(&correspondence.value,&child_meanings,item.lexical_meaning.as_ref())?;
+            let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
+            let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
+            if !segments.is_empty(){identity["segments"]=json!(segments);}
+            let key=digest("control-language-chart-node",&identity)?;
+            if state.node_keys.contains(&key){return Ok(out);}
+            let mut evidence=item.evidence.clone();evidence.extend(correspondence.sources.iter().cloned());evidence.sort();evidence.dedup();
+            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,meaning,rule:item.rule,recipe:*cursor,
+                children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
+            out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});out.node=Some((key,node));
+        },
+    }
+    Ok(out)
+}
+
+fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
+    Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4).saturating_add(256))
+}
+
+fn seal(state:&mut Checkpoint)->Result<(),String>{
+    state.state_digest.clear();state.state_digest=digest("control-language-parse-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())
+}
+
+fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[String])->Result<Checkpoint,String>{
+    if let Some(value)=request.get("checkpoint"){
+        let mut state:Checkpoint=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_CHECKPOINT: {e}"))?;
+        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
+        let expected=state.state_digest.clone();seal(&mut state)?;
+        if expected!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted serialized computation".into());}
+        if state.schema=="asterion.control.language.parse/1"{
+            // Old continuous work remains valid. Schedule only the previously
+            // unsupported productions at already-discovered category/positions.
+            // Default fields serialize identically, preserving old seen keys.
+            let mut needs_upgrade=false;for rule in array(&model.grammar,"rules")?{if predecessor_unsupported(rule)?{needs_upgrade=true;break;}}
+            if needs_upgrade{
+                state.agenda.push_back(Task::Upgrade{after:None,current:None,rule:0});
+            }
+            state.schema="asterion.control.language.parse/2".into();
+        }
+        return Ok(state);
+    }
+    let mut agenda=VecDeque::new();let mut seeded=BTreeSet::new();
+    for category in roots{seeded.insert(seed_key(category,0));agenda.push_back(Task::Seed{category:category.clone(),position:0,cursor:0});}
+    Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
+        seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
+        verification_cursor:0,verified:BTreeMap::new(),state_digest:String::new()})
+}
+
+fn reconstruct(model:&LanguageModel,nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
+    if !visiting.insert(index){return Err("E_LANGUAGE_CHECKPOINT: cyclic parse derivation".into());}
+    let node=nodes.get(index).ok_or("E_LANGUAGE_CHECKPOINT: parse identity")?;
+    let rule=array(&model.grammar,"rules")?.get(node.rule).ok_or("E_LANGUAGE_CHECKPOINT: parse rule")?;
+    let correspondence=model.rule_meanings.get(text(rule,"id")?).and_then(|c|c.get(node.recipe)).ok_or("E_LANGUAGE_CHECKPOINT: semantic correspondence")?;
+    let mut edges=Vec::new();let mut meanings=BTreeMap::new();
+    for(role,child)in &node.children{
+        if *child>=index{return Err("E_LANGUAGE_CHECKPOINT: parse dependency must precede its parent".into());}
+        let(id,meaning)=reconstruct(model,nodes,*child,out,visiting)?;edges.push(json!({"role":role,"id":id}));meanings.insert(role.clone(),meaning);
+    }
+    if let Some(lexeme)=&node.lexeme{
+        if !model.lexical_meanings.get(lexeme).is_some_and(|rows|rows.iter().any(|r|Some(&r.value)==node.lexical_meaning.as_ref())){
+            return Err("E_LANGUAGE_CHECKPOINT: invented lexical meaning".into());
+        }
+    }
+    let meaning=instantiate(&correspondence.value,&meanings,node.lexical_meaning.as_ref())?;
+    if meaning!=node.meaning{return Err("E_LANGUAGE_CHECKPOINT: semantic replay mismatch".into());}
+    let id=format!("node-{}",out.len());
+    let mut features=node.features.clone();features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
+    out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
+        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning}));
+    visiting.remove(&index);Ok((id,meaning))
+}
+
+pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let input=text(request,"text")?;
+    let language=request.get("language").and_then(Value::as_str);
+    let rules=array(&model.grammar,"rules")?;
+    let roots=if let Some(values)=request.get("rootCategories"){
+        values.as_array().ok_or("E_LANGUAGE_INPUT: rootCategories")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_INPUT: root category".into())).collect::<Result<Vec<_>,String>>()?
+    }else{model.root_categories.clone()};
+    if roots.is_empty(){return Err("E_LANGUAGE_MODEL: no acquired root categories".into());}
+    let mut requested_features=request.get("features").map(feature_values).transpose()?.unwrap_or_default();
+    if let Some(language)=language{
+        if model.grammar["featureDomains"].get("language").is_some(){requested_features.insert("language".into(),language.into());}
+    }
+    let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
+    let unsupported=validate_inverse(rules)?;
+    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon:lexical_choices(&model,request,cancel)?,unsupported};
+    let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
+    let work=request["grant"]["work"].as_u64().unwrap_or(100000);
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    let mut consumed=0u64;let mut suspension=None;
+    if resident>memory{suspension=Some("memory");}
+    while suspension.is_none()&&!state.agenda.is_empty(){
+        if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+        if consumed>=work{suspension=Some("work");break;}
+        let task=state.agenda.front().unwrap();
+        let effects=step(&chart,&state,task)?;
+        let mut added=0u64;
+        for task in &effects.tasks{added=added.saturating_add(bytes(task)?);}
+        for key in effects.seen.iter().chain(&effects.seeds){added=added.saturating_add(bytes(key)?);}
+        if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);}
+        if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
+        let next=resident.saturating_sub(bytes(task)?).saturating_add(added);
+        if next>memory{suspension=Some("memory");break;}
+        state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
+        if let Some((key,node))=effects.node{state.node_keys.insert(key);state.nodes.push(node);}
+        if let Some(waiter)=effects.waiter{state.waiters.push(waiter);}
+        state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;consumed+=1;resident=next;
+    }
+    let mut verification_error=None;
+    if state.agenda.is_empty() && suspension.is_none(){
+        while state.verification_cursor<state.nodes.len(){
+            if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+            if consumed>=work{suspension=Some("work");break;}
+            let index=state.verification_cursor;let node=&state.nodes[index];
+            if node.start!=0||node.end!=input.len()||!node.segments.is_empty()||!chart.roots.contains(&node.category){
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
+            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            let tree=json!({"root":root,"nodes":tree_nodes});
+            let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
+                Ok(replay)=>replay,
+                Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    suspension=Some("native-verification-resource");verification_error=Some(error);break;
+                },Err(error)=>return Err(error),
+            };
+            if replay["state"]!="realized"||replay["text"]!=input||replay["meaning"]!=meaning{
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
+            let key=digest("control-language-meaning",&meaning)?;
+            let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
+                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+            if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
+                let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
+                if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
+                resident=resident.saturating_sub(previous).saturating_add(replacement);state.verified.insert(key,result);
+            }
+            state.verification_cursor+=1;consumed+=1;state.total_work+=1;
+        }
+    }
+    let complete=state.agenda.is_empty()&&state.verification_cursor>=state.nodes.len();
+    let count=state.verified.len();
+    let status=if !complete{"suspended"}else if !chart.unsupported.is_empty(){"incomplete-profile"}else{match count{0=>"unresolved",1=>"understood",_=>"ambiguous"}};
+    let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
+    Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
+        "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained",
+        "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
+        "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+}

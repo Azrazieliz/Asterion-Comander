@@ -1,0 +1,50 @@
+F...                                                                     [100%]
+=================================== FAILURES ===================================
+_________ test_real_runtime_task_memory_and_cancellation_orchestration _________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-6/test_real_runtime_task_memory_0')
+
+    def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
+        java_home = os.environ.get("ASTERION_JAVA_HOME", os.environ.get("JAVA_HOME", ""))
+        javac = str(Path(java_home) / "bin" / "javac") if java_home else shutil.which("javac")
+        java = str(Path(java_home) / "bin" / "java") if java_home else shutil.which("java")
+        jar = os.environ.get("ASTERION_JSON_JAR", "")
+        if not javac or not Path(javac).is_file() or not java or not jar or not Path(jar).is_file():
+            pytest.skip("Host runtime regression requires JDK + runnable org.json via ASTERION_JAVA_HOME/ASTERION_JSON_JAR")
+        sources = []
+        for name, text in STUBS.items():
+            target = tmp_path / "stubs" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+            sources.append(str(target))
+        base = ROOT / "android/app/src/main/java/com/asterion/control"
+        sources += [str(base / (name + ".java")) for name in (
+            "ControlCognitionRuntime", "ControlNativeCognition", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
+        )]
+        sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
+        classes = tmp_path / "classes"
+        compile_result = subprocess.run([javac, "-cp", jar, "-d", str(classes), *sources], text=True, capture_output=True, timeout=60)
+        assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
+        result = subprocess.run([java, "-cp", str(classes) + os.pathsep + jar, "com.asterion.control.ControlRuntimeIntegrationTest"],
+                                text=True, capture_output=True, timeout=45)
+>       assert result.returncode == 0, result.stdout + result.stderr
+E       AssertionError: Exception in thread "main" java.lang.AssertionError: Recovered execution began before committed conversation deletion intent reconciled
+E         	at com.asterion.control.ControlRuntimeIntegrationTest.check(ControlRuntimeIntegrationTest.java:33)
+E         	at com.asterion.control.ControlRuntimeIntegrationTest.main(ControlRuntimeIntegrationTest.java:107)
+E         
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/workspace/scratch/3e5ce9a24001/toolchain/jdk-21.0.2/bin/java', '-cp', '/tmp/pytest-of-agent/p...Test.java:33)\n\tat com.asterion.control.ControlRuntimeIntegrationTest.main(ControlRuntimeIntegrationTest.java:107)\n').returncode
+
+tests/native_control/test_ControlRuntimeIntegration.py:86: AssertionError
+=============================== warnings summary ===============================
+../../../../opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14
+  /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/anyio/pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/native_control/test_ControlRuntimeIntegration.py::test_real_runtime_task_memory_and_cancellation_orchestration
+1 failed, 3 passed, 1 warning in 9.11s

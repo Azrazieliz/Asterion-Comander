@@ -1,0 +1,1410 @@
+warning: unused import: `canonical`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/transactions.rs:4:13
+  |
+4 | use super::{canonical,digest,Budget,Limits};
+  |             ^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `OpenOptions`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/durable.rs:4:21
+  |
+4 | use std::{fs::{File,OpenOptions},io::{Read,Write},path::Path};
+  |                     ^^^^^^^^^^^
+
+warning: unused import: `CollectionLock`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks.rs:21:29
+   |
+21 | pub(crate) use collection::{CollectionLock,HOST_COLLECTION_PROTOCOL};
+   |                             ^^^^^^^^^^^^^^
+
+warning: unused import: `Chunk`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/canonical_series.rs:6:28
+  |
+6 | use crate::{neutral::{cbor,Chunk,ChunkKind,ChunkRead,ChunkWrite,container::{Writer,Reader,AuthorityState},
+  |                            ^^^^^
+
+warning: unused imports: `AtomicBool` and `Ordering`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/canonical_series.rs:12:33
+   |
+12 |     str::FromStr,sync::atomic::{AtomicBool,Ordering}};
+   |                                 ^^^^^^^^^^ ^^^^^^^^
+
+warning: unused import: `Genesis`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_input.rs:7:25
+  |
+7 | use neutral::identity::{Genesis,RevisionManifest};
+  |                         ^^^^^^^
+
+warning: unused import: `Genesis`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_corpus_assets.rs:7:32
+  |
+7 | use crate::neutral::identity::{Genesis,RevisionManifest};
+  |                                ^^^^^^^
+
+warning: unused import: `Write`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_creator_source.rs:7:20
+  |
+7 | use std::io::{Read,Write};
+  |                    ^^^^^
+
+warning: unused import: `fs2::FileExt`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_collection.rs:8:5
+  |
+8 | use fs2::FileExt;
+  |     ^^^^^^^^^^^^
+
+warning: unused imports: `Codec`, `Genesis`, and `SignedManifest`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_construct.rs:5:42
+  |
+5 |     container::{Writer,Reader,ReadLimits,Codec},identity::{NamespaceId,SemanticId,Digest,Genesis,RevisionManifest,
+  |                                          ^^^^^                                           ^^^^^^^
+6 |     Profile,Export,DependencyPin,DependencyClass,AuthorityScope,SignedManifest,TrustedKeys},merkle::MerkleMap,
+  |                                                                 ^^^^^^^^^^^^^^
+
+warning: unused import: `PathBuf`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_construct.rs:9:81
+  |
+9 | use std::{collections::{BTreeMap,BTreeSet},io::{Read,Seek,SeekFrom},path::{Path,PathBuf},str::FromStr,
+  |                                                                                 ^^^^^^^
+
+warning: unused import: `self`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_d29_preflight.rs:4:52
+  |
+4 | use crate::{native_session::decode_hex,operative::{self,Budget},Result};
+  |                                                    ^^^^
+
+warning: unnecessary parentheses around `if` condition
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_inference.rs:389:16
+    |
+389 |             if (arity>2&&shape_at(2)!=[w[0]].as_slice()){return Err("E_MODEL: linear bias dimensions".into());}
+    |                ^                                       ^
+    |
+    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+    |
+389 -             if (arity>2&&shape_at(2)!=[w[0]].as_slice()){return Err("E_MODEL: linear bias dimensions".into());}
+389 +             if arity>2&&shape_at(2)!=[w[0]].as_slice() {return Err("E_MODEL: linear bias dimensions".into());}
+    |
+
+warning: unused imports: `decode_png_conditioning_source`, `decode_png_conditioning`, and `decode_png_projection`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_video.rs:566:66
+    |
+566 | ...ByteSource,ProjectionGrid,decode_png_conditioning,decode_png_conditioning_source,decode_png_projection,decode_png_managed_projec...
+    |                              ^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `decode_jpeg_conditioning_source`, `decode_jpeg_conditioning`, and `decode_jpeg_projection`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_video.rs:569:36
+    |
+569 | pub(crate) use jpeg_conditioning::{decode_jpeg_conditioning,decode_jpeg_conditioning_source,decode_jpeg_projection,decode_jpeg_mana...
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused imports: `decode_webp_conditioning_source`, `decode_webp_conditioning`, and `decode_webp_projection`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_video.rs:572:36
+    |
+572 | pub(crate) use webp_conditioning::{decode_webp_conditioning,decode_webp_conditioning_source,decode_webp_projection,decode_webp_mana...
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `rows`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_surface_diagonal_uniform_skin.rs:4:43
+  |
+4 | use super::{admit_partition,control,cubic,rows,Joint,Palette,Rig,Track};
+  |                                           ^^^^
+
+warning: unused import: `Triangle`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_surface_plane_boolean.rs:5:112
+  |
+5 | use super::{count,domain,edit_receipt,find,id,nonempty,rows,vec,vertex,Budget,Bvh,Domain,Ordering,Point,Result,Triangle,Value};
+  |                                                                                                                ^^^^^^^^
+
+warning: unused import: `Range`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_spatial_action_program.rs:5:51
+  |
+5 |     shape,threshold,visibility,facing,Gate,Budget,Range,Result,Value,ZERO};
+  |                                                   ^^^^^
+
+warning: unused import: `canonical`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/persistence.rs:2:13
+  |
+2 | use super::{canonical, Package, Result, META, TABLES};
+  |             ^^^^^^^^^
+
+warning: unused import: `self`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/legacy_metadata.rs:3:40
+  |
+3 | use crate::{native_program,operative::{self,Budget,Limits},Result};
+  |                                        ^^^^
+
+warning: unused imports: `executor::Environment` and `hash`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/trust.rs:4:23
+  |
+4 | use crate::{canonical,executor::Environment,persistence::{hash,ident},session::{string,Session},Result};
+  |                       ^^^^^^^^^^^^^^^^^^^^^               ^^^^
+
+warning: unused attribute
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/lib.rs:3:1
+  |
+3 | #![recursion_limit = "512"]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: remove this attribute
+  |
+note: attribute also specified here
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/lib.rs:1:1
+  |
+1 | #![recursion_limit = "512"]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: `#[warn(unused_attributes)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks_vfs.rs:25:33
+   |
+25 | fn sequence()->Result<u64>{NEXT.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE_EXHAUSTE...
+   |                                 ^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+   |
+25 - fn sequence()->Result<u64>{NEXT.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE_EXHAUSTED: task VFS identity space".into())}
+25 + fn sequence()->Result<u64>{NEXT.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE_EXHAUSTED: task VFS identity space".into())}
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks_stream.rs:51:57
+   |
+51 |     fn charge(&self,bytes:u64)->Result<()>{self.written.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes...
+   |                                                         ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+51 -     fn charge(&self,bytes:u64)->Result<()>{self.written.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|sum|*sum<=self.maximum))
+51 +     fn charge(&self,bytes:u64)->Result<()>{self.written.try_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|sum|*sum<=self.maximum))
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/mod.rs:201:19
+    |
+201 |         self.used.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|next|*next<=self.maximum))
+    |                   ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+201 -         self.used.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|next|*next<=self.maximum))
+201 +         self.used.try_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|next|*next<=self.maximum))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_memory.rs:91:30
+   |
+91 | ...   self.external_memory.fetch_update(Ordering::AcqRel,Ordering::Acquire,|current|current.checked_add(bytes).filter(|sum|*sum<=max...
+   |                            ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+91 -         self.external_memory.fetch_update(Ordering::AcqRel,Ordering::Acquire,|current|current.checked_add(bytes).filter(|sum|*sum<=maximum))
+91 +         self.external_memory.try_update(Ordering::AcqRel,Ordering::Acquire,|current|current.checked_add(bytes).filter(|sum|*sum<=maximum))
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acquisition_storage.rs:141:17
+    |
+141 |         counter.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(bytes).filter(|sum|*sum<=limit))
+    |                 ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+141 -         counter.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(bytes).filter(|sum|*sum<=limit))
+141 +         counter.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(bytes).filter(|sum|*sum<=limit))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acquisition_storage.rs:365:22
+    |
+365 | ...   self.written.fetch_update(Ordering::AcqRel,Ordering::Acquire,|v|v.checked_add(n).filter(|z|*z<=maximum)).map_err(|_|"E_RESOUR...
+    |                    ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+365 -         self.written.fetch_update(Ordering::AcqRel,Ordering::Acquire,|v|v.checked_add(n).filter(|z|*z<=maximum)).map_err(|_|"E_RESOURCE_EXHAUSTED: bounded acquisition scratch writes")?;
+365 +         self.written.try_update(Ordering::AcqRel,Ordering::Acquire,|v|v.checked_add(n).filter(|z|*z<=maximum)).map_err(|_|"E_RESOURCE_EXHAUSTED: bounded acquisition scratch writes")?;
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acquisition_storage.rs:519:22
+    |
+519 |         storage.used.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|n|*n<=storage.maximum))
+    |                      ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+519 -         storage.used.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|n|*n<=storage.maximum))
+519 +         storage.used.try_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(bytes).filter(|n|*n<=storage.maximum))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/host.rs:60:39
+   |
+60 |         if let Ok(previous)=self.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|
+   |                                       ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+60 -         if let Ok(previous)=self.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|
+60 +         if let Ok(previous)=self.held.try_update(Ordering::AcqRel,Ordering::Acquire,|held|
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/host.rs:69:25
+   |
+69 |         let _=self.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|held.checked_sub(bytes));
+   |                         ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+69 -         let _=self.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|held.checked_sub(bytes));
+69 +         let _=self.held.try_update(Ordering::AcqRel,Ordering::Acquire,|held|held.checked_sub(bytes));
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/host.rs:83:33
+   |
+83 |         let prior=capacity.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|{
+   |                                 ^^^^^^^^^^^^
+   |
+help: replace the use of the deprecated method
+   |
+83 -         let prior=capacity.held.fetch_update(Ordering::AcqRel,Ordering::Acquire,|held|{
+83 +         let prior=capacity.held.try_update(Ordering::AcqRel,Ordering::Acquire,|held|{
+   |
+
+warning: unused import: `std::io::Read`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/persistence.rs:395:13
+    |
+395 |         use std::io::Read;
+    |             ^^^^^^^^^^^^^
+
+warning: unused import: `ChunkRead`
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_tasks.rs:5:30
+  |
+5 |     neutral::{self,ChunkKind,ChunkRead,container::{Reader,ReadLimits},identity::{Digest,TrustedKeys}},
+  |                              ^^^^^^^^^
+
+warning: unreachable pattern
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/conversation.rs:200:9
+    |
+200 |         _=>{},
+    |         ^ no value can reach this
+    |
+note: multiple earlier patterns match some of the same values
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/conversation.rs:200:9
+    |
+157 |         Interpretation::Query{query,referents,..}=>{
+    |         ----------------------------------------- matches some of the same values
+...
+170 |         Interpretation::Edit{patch}=>{
+    |         --------------------------- matches some of the same values
+...
+176 |         Interpretation::Creative{..}=>{
+    |         ---------------------------- matches some of the same values
+...
+179 |         Interpretation::Canonical{expected_revision,action,..}=>{
+    |         ------------------------------------------------------ matches some of the same values
+...
+200 |         _=>{},
+    |         ^ ...and 1 other patterns collectively make this unreachable
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `object`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/derivatives_bounded.rs:187:18
+    |
+187 |         for (id, object) in objects(view.snapshot)? {
+    |                  ^^^^^^ help: if this is intentional, prefix it with an underscore: `_object`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/canonical_series.rs:343:9
+    |
+343 |     let(mut index,receipt)=if operation=="import"{
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `count` is never read
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/canonical_catalog.rs:1277:108
+     |
+1277 | ...et mut next=Value::Null;let mut count=0;let mut state="available";
+     |                                          ^ this value is reassigned later and never used
+...
+1294 | ...log.namespace(code,true)?;count=n.count;
+     |                              ------------- `count` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `cancel`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_task_cache.rs:162:111
+    |
+162 |         let memory=b.limits.memory_bytes/4;let available=b.limits.read_bytes.saturating_sub(b.read_bytes);let cancel=b.cancellation();
+    |                                                                                                               ^^^^^^ help: if this is intentional, prefix it with an underscore: `_cancel`
+
+warning: unused variable: `cancel`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_experience_publish.rs:18:13
+   |
+18 | ...   let cancel=b.cancellation();let profile=self.source.reader.manifest().manifest.exports.get("asterion.profile").ok_or("E_INCOMP...
+   |           ^^^^^^ help: if this is intentional, prefix it with an underscore: `_cancel`
+
+warning: unused variable: `cancel`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_learning_observation.rs:365:105
+    |
+365 |     let memory=b.limits.memory_bytes/4;let maximum=b.limits.read_bytes.saturating_sub(b.read_bytes);let cancel=b.cancellation();
+    |                                                                                                         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_cancel`
+
+warning: unused variable: `configuration`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_learning_observation.rs:918:46
+    |
+918 |     pub(super) fn learning_development(&self,configuration:&Value,plan:&Value,state:&Value,b:&mut Budget<'_>)->Result<Value>{
+    |                                              ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_configuration`
+
+warning: value assigned to `wrote` is never read
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_research_admission.rs:667:27
+    |
+667 |             let mut wrote=false;
+    |                           ^^^^^ this value is reassigned later and never used
+...
+677 |                 wrote=true;actual
+    |                 ---------- `wrote` is overwritten here before the previous value is read
+
+warning: unused variable: `cancel`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_session.rs:926:39
+    |
+926 |     fn contextual_clips_metered(&self,cancel:&AtomicBool,mut budget:&mut Budget<'_>)->Result<Vec<Value>>{
+    |                                       ^^^^^^ help: if this is intentional, prefix it with an underscore: `_cancel`
+
+warning: variable does not need to be mutable
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_construct.rs:440:13
+    |
+440 |         let mut lookup=|id:&str|->Result<(String,Value,Digest)>{
+    |             ----^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: unused variable: `cancel`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_tasks.rs:61:89
+   |
+61 |                     include_replay:true,include_optional:false,memory_bytes:memory};let cancel=b.cancellation();
+   |                                                                                         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_cancel`
+
+warning: unused variable: `args`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration.rs:67:27
+   |
+67 |     fn pair(&self,op:&str,args:&[&Tensor],routes:&[Vec<Route>],works:&[u64])->Option<[Route;2]>{
+   |                           ^^^^ help: if this is intentional, prefix it with an underscore: `_args`
+
+warning: variable does not need to be mutable
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration.rs:386:38
+    |
+386 |         let start=Instant::now();let mut timing=timing;
+    |                                      ----^^^^^^
+    |                                      |
+    |                                      help: remove this `mut`
+
+warning: unused variable: `timing`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration.rs:386:38
+    |
+386 |         let start=Instant::now();let mut timing=timing;
+    |                                      ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_timing`
+
+warning: unused variable: `c`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_training_streamed.rs:53:55
+   |
+53 |     store.write_f32_blocks(&shape,&mut |start,count,b,c|{
+   |                                                       ^ help: if this is intentional, prefix it with an underscore: `_c`
+
+warning: unused variable: `ordinal`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_training_streamed.rs:279:83
+    |
+279 | ...e,sample:&Value,step:u64,ordinal:u64,trainable:&BTreeSet<String>,catalog:&Rows,source:&dyn ParameterSource,parse:&Parse<'_>,cont...
+    |                             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_ordinal`
+
+warning: unreachable pattern
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_codec_mechanical_glb.rs:2222:92
+     |
+2222 | ...   Property::Rotation=>"rotation",Property::MorphTargetWeights=>"weights",_=>return Err("E_EXPORT: ordinary core animation prop...
+     |                                                                              ^ no value can reach this
+     |
+note: multiple earlier patterns match some of the same values
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_codec_mechanical_glb.rs:2222:92
+     |
+2221 | ...   let path=match target.property(){Property::Translation=>"translation",Property::Scale=>"scale",
+     |                                        ---------------------                --------------- matches some of the same values
+     |                                        |
+     |                                        matches some of the same values
+2222 | ...       Property::Rotation=>"rotation",Property::MorphTargetWeights=>"weights",_=>return Err("E_EXPORT: ordinary core animation ...
+     |           ------------------             ----------------------------            ^ collectively making this unreachable
+     |           |                              |
+     |           |                              matches some of the same values
+     |           matches some of the same values
+
+warning: unused variable: `x`
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_artwork_raster.rs:1027:10
+     |
+1027 |     let [x,y]=xy;
+     |          ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+warning: unused variable: `y`
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_artwork_raster.rs:1027:12
+     |
+1027 |     let [x,y]=xy;
+     |            ^ help: if this is intentional, prefix it with an underscore: `_y`
+
+warning: variable does not need to be mutable
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid.rs:512:14
+    |
+512 |         let (mut frames,error,residual,energy,momentum,scope)=loop{
+    |              ----^^^^^^
+    |              |
+    |              help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_bounded_event.rs:610:17
+    |
+610 |             let mut row=|axis:usize,b:&mut Budget|->Result<Vec<f64>>{
+    |                 ----^^^
+    |                 |
+    |                 help: remove this `mut`
+
+warning: unused variable: `linear`
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_affine_impact.rs:607:12
+    |
+607 |     let [_,linear,quadratic,cubic,quartic,..]=p;
+    |            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_linear`
+
+warning: type `FileCursor` is more private than the item `storage::Backing::Physical::0`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral/container_storage.rs:34:14
+   |
+34 |     Physical(FileCursor),
+   |              ^^^^^^^^^^ field `storage::Backing::Physical::0` is reachable at visibility `pub(in crate::neutral::container)`
+   |
+note: but type `FileCursor` is only usable at visibility `pub(self)`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral/container_storage.rs:10:1
+   |
+10 | struct FileCursor{file:Arc<Mutex<File>>,at:u64}
+   | ^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `FileCursor` is more private than the item `storage::Backing::Private::tail`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral/container_storage.rs:35:40
+   |
+35 |     Private{prefix:Arc<Reader>,end:u64,tail:FileCursor,at:u64},
+   |                                        ^^^^^^^^^^^^^^^ field `storage::Backing::Private::tail` is reachable at visibility `pub(in crate::neutral::container)`
+   |
+note: but type `FileCursor` is only usable at visibility `pub(self)`
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral/container_storage.rs:10:1
+   |
+10 | struct FileCursor{file:Arc<Mutex<File>>,at:u64}
+   | ^^^^^^^^^^^^^^^^^
+
+warning: function `dependencies` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral/closure.rs:142:15
+    |
+142 | pub(crate) fn dependencies(chunk:&Chunk,policy:Limits)->Result<Vec<Dependency>>{
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `sub` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/knowledge_native.rs:46:4
+   |
+46 | fn sub(a:[f64;3],b:[f64;3])->[f64;3]{std::array::from_fn(|i|a[i]-b[i])}
+   |    ^^^
+
+warning: function `character_graph_match_authenticated` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/knowledge_native.rs:1395:15
+     |
+1395 | pub(crate) fn character_graph_match_authenticated(snapshot:&Value,q:&Value)->Result<Value>{
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `visit_population` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/canonical_legacy_evidence.rs:198:4
+    |
+198 | fn visit_population(document:&Value,member:&Value,mut accept:impl FnMut(&str,&Value,&str)->Result<()>)->Result<u64>{
+    |    ^^^^^^^^^^^^^^^^
+
+warning: method `foreign_snapshot` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_session.rs:1031:8
+     |
+ 560 | impl NativeSession {
+     | ------------------ method in this implementation
+...
+1031 |     fn foreign_snapshot(&self,q:&Value,cancel:Arc<AtomicBool>)->Result<Value>{
+     |        ^^^^^^^^^^^^^^^^
+
+warning: method `bind_embedded_library` is never used
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_library_port.rs:9:19
+  |
+8 | impl NativeSession {
+  | ------------------ method in this implementation
+9 |     pub(crate) fn bind_embedded_library(&mut self, port:EmbeddedLibrary)->Result<()> {
+  |                   ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `manifest_chunk` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_storage.rs:135:15
+    |
+135 | pub(crate) fn manifest_chunk(manifest:&SignedManifest,budget:&mut Budget<'_>)->Result<Digest>{
+    |               ^^^^^^^^^^^^^^
+
+warning: function `tensor` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_kernels.rs:14:4
+   |
+14 | fn tensor(value:&Value)->Result<Tensor>{tensor_for(value,&Value::Null)}
+   |    ^^^^^^
+
+warning: fields `request`, `started`, `last_probe`, and `next_thermal_ns` are never read
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration.rs:763:23
+    |
+763 | struct CpuControl<'a>{request:&'a Request,started:Instant,completed:u64,last_probe:u64,next_thermal_ns:u64,peak_thermal:Option<u32>}
+    |        ----------     ^^^^^^^             ^^^^^^^                       ^^^^^^^^^^     ^^^^^^^^^^^^^^^
+    |        |
+    |        fields in this struct
+
+warning: method `check` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration.rs:766:8
+    |
+764 | impl<'a> CpuControl<'a>{
+    | ----------------------- method in this implementation
+765 |     fn new(request:&'a Request,thermal:u32)->Self{Self{request,started...
+766 |     fn check(&mut self,work:u64,force:bool)->std::result::Result<(),u32>{
+    |        ^^^^^
+
+warning: fields `op`, `args`, and `attrs` are never read
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration_wave.rs:6:38
+  |
+6 | pub(crate) struct ForwardJob<'a>{pub op:&'a str,pub args:Vec<&'a Tensor>,pub attrs:&'a Value}
+  |                   ----------         ^^             ^^^^                     ^^^^^
+  |                   |
+  |                   fields in this struct
+
+warning: fields `op`, `args`, `out`, `upstream`, `attrs`, and `prior` are never read
+ --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_acceleration_reverse_wave.rs:6:9
+  |
+5 | pub(crate) struct ReverseJob<'a>{
+  |                   ---------- fields in this struct
+6 |     pub op:&'a str,pub args:Vec<&'a Tensor>,pub out:&'a Tensor,pub upstream:&'a [f64],
+  |         ^^             ^^^^                     ^^^                ^^^^^^^^
+7 |     pub attrs:&'a Value,pub prior:Vec<&'a [f64]>,
+  |         ^^^^^               ^^^^^
+
+warning: field `id` is never read
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_gesture.rs:17:17
+   |
+17 | struct Rule<'a>{id:&'a str,selector:&'a Value,targets:&'a serde_json::Map<String,Value>,priority:f64,before:f64,after:f64}
+   |        ----     ^^
+   |        |
+   |        field in this struct
+
+warning: function `as_object` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_intervention_learning.rs:299:4
+    |
+299 | fn as_object<'a>(value:&'a Value,path:&str)->Result<&'a serde_json::Map<String,Value>>{
+    |    ^^^^^^^^^
+
+warning: function `backward` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_backward.rs:13:15
+   |
+13 | pub(crate) fn backward(op:&str,args:&[&Tensor],out:&Tensor,g:&[f64],attrs:&Value,b:&mut Budget,c:&AtomicBool,
+   |               ^^^^^^^^
+
+warning: function `record32` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_training_streamed.rs:30:4
+   |
+30 | fn record32(store:&dyn CheckpointStorage,t:&Tensor,b:&mut Budget,c:&AtomicBool)->Result<Value>{
+   |    ^^^^^^^^
+
+warning: function `dot` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_codec_view_camera_glb.rs:17:4
+   |
+17 | fn dot(a:Vec3,b:Vec3)->f64{(0..3).map(|i|a[i]*b[i]).sum()}
+   |    ^^^
+
+warning: function `gif_clock` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_video.rs:2125:15
+     |
+2125 | pub(crate) fn gif_clock(bytes:&[u8],b:&mut Budget,c:&AtomicBool)->Result<GifClock>{
+     |               ^^^^^^^^^
+
+warning: function `gif_preview` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_video.rs:2170:15
+     |
+2170 | pub(crate) fn gif_preview(bytes:&[u8],milliseconds:u64,b:&mut Budget,c:&AtomicBool)->Result<RgbaImage>{
+     |               ^^^^^^^^^^^
+
+warning: function `exif_presentation` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:105:15
+    |
+105 | pub(super) fn exif_presentation(source:&mut impl ImageByteSource,start:usize,length:usize,b:&mut Budget,c:&AtomicBool)->Result<(u16...
+    |               ^^^^^^^^^^^^^^^^^
+
+warning: function `exif_orientation` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:110:15
+    |
+110 | pub(super) fn exif_orientation(source:&mut impl ImageByteSource,start:usize,length:usize,b:&mut Budget,c:&AtomicBool)->Result<u16>{
+    |               ^^^^^^^^^^^^^^^^
+
+warning: method `rgba` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:281:8
+    |
+119 | impl Header{
+    | ----------- method in this implementation
+...
+281 |     fn rgba(&self,row:&[u8],pixel:usize)->Result<[u8;4]>{
+    |        ^^^^
+
+warning: function `decode_png_conditioning` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:753:15
+    |
+753 | pub(crate) fn decode_png_conditioning(raw:&[u8],maximum:usize,window:Option<[u32;4]>,output:[u32;2],b:&mut Budget,c:&AtomicBool)->R...
+    |               ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_png_conditioning_source` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:760:15
+    |
+760 | pub(crate) fn decode_png_conditioning_source(source:&mut impl ImageByteSource,maximum:usize,window:Option<[u32;4]>,output:[u32;2],b...
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_png_projection` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_png_conditioning.rs:763:15
+    |
+763 | pub(crate) fn decode_png_projection(source:&mut impl ImageByteSource,maximum:usize,window:Option<[u32;4]>,output:[u32;2],grid:Optio...
+    |               ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_jpeg_conditioning` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_jpeg_conditioning.rs:507:15
+    |
+507 | pub(crate) fn decode_jpeg_conditioning(raw:&[u8],maximum:usize,window:Option<[u32;4]>,output:[u32;2],
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_webp_conditioning_source` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_webp_conditioning.rs:546:15
+    |
+546 | pub(crate) fn decode_webp_conditioning_source(source:&mut impl ImageByteSource,maximum:usize,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_webp_projection` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_webp_conditioning.rs:550:15
+    |
+550 | pub(crate) fn decode_webp_projection(source:&mut impl ImageByteSource,maximum:usize,
+    |               ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `decode_webp_conditioning` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_webp_conditioning.rs:615:15
+    |
+615 | pub(crate) fn decode_webp_conditioning(raw:&[u8],maximum:usize,window:Option<[u32;4]>,output:[u32;2],
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `cross` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_surface_plane_boolean.rs:17:4
+   |
+17 | fn cross(a:Point,z:Point)->Point{std::array::from_fn(|i|a[(i+1)%3]*z[(i+2)%3]-a[(i+2)%3]*z[(i+1)%3])}
+   |    ^^^^^
+
+warning: function `sub` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_surface_plane_boolean.rs:18:4
+   |
+18 | fn sub(a:Point,z:Point)->Point{std::array::from_fn(|i|a[i]-z[i])}
+   |    ^^^
+
+warning: field `samples` is never read
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_audio_stream.rs:11:47
+   |
+11 | struct Part{id:String,bytes:usize,start:usize,samples:usize}
+   |        ---- field in this struct              ^^^^^^^
+
+warning: function `pair` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_collision.rs:1686:4
+     |
+1686 | fn pair(first:usize,second:usize,triangles:&[Triangle],sources:&[Value],path:&Path<'_>,time:f64,program:&Value,policy:&Value,
+     |    ^^^^
+
+warning: function `cell` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_spatial_visibility.rs:551:4
+    |
+551 | fn cell(scope:&Scope<'_>,vertices:&[Value],path:&Path<'_>,time:f64,u:Range,program:&Value,b:&mut Budget,c:&AtomicBool)->Result<Resu...
+    |    ^^^^
+
+warning: methods `exchange_pair`, `exchange`, and `exchange_with_clearance` are never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_particle.rs:487:19
+    |
+187 | impl<'a> Plan<'a>{
+    | ----------------- methods in this implementation
+...
+487 |     pub(super) fn exchange_pair(&self,before:State,water:&mut [[f64;4]],old:&[[f64;4]],bed:&[f64],
+    |                   ^^^^^^^^^^^^^
+...
+499 |     pub(super) fn exchange(&self,before:State,cell:&mut [f64;4],old_depth:f64,bed:f64,vertical:usize,area:f64,dt:f64,
+    |                   ^^^^^^^^
+...
+503 |     pub(super) fn exchange_with_clearance(&self,before:State,cell:&mut [f64;4],old_depth:f64,bed:f64,
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `exchange` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_particle_pair.rs:131:19
+    |
+ 10 | impl Support{
+    | ------------ method in this implementation
+...
+131 |     pub(super) fn exchange(&self,plan:&Plan<'_>,before:State,water:&mut [[f64;4]],old:&[[f64;4]],bed:&[f64],
+    |                   ^^^^^^^^
+
+warning: fields `represented_before`, `total_body_volume_before`, `total_body_volume_after`, and `net_body_volume_change` are never read
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_particle_occupancy.rs:927:9
+    |
+926 | pub(in super::super::super) struct Exchange {
+    |                                    -------- fields in this struct
+927 |     pub represented_before:Vec<f64>,
+    |         ^^^^^^^^^^^^^^^^^^
+928 |     pub represented_after:Vec<f64>,
+929 |     pub total_body_volume_before:Range,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+930 |     pub total_body_volume_after:Range,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^
+931 |     pub net_body_volume_change:Range,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `beds` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_bottom.rs:326:19
+    |
+ 49 | impl Plan{
+    | --------- method in this implementation
+...
+326 |     pub(super) fn beds(&self,states:&[State])->Result<Vec<f64>>{
+    |                   ^^^^
+
+warning: function `produce` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_wet.rs:164:15
+    |
+164 | pub(super) fn produce(input:&Value,initial:&Value,frames:&[Value],clock:&[Value],b:&mut Budget,c:&AtomicBool)->Result<(Value,Value)>{
+    |               ^^^^^^^
+
+warning: function `produce` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_mechanics_fluid_footprints.rs:235:15
+    |
+235 | pub(super) fn produce(input:&Value,initial:&Value,frames:&[Value],clock:&[Value],b:&mut Budget,c:&AtomicBool)->Result<(Value,Value)>{
+    |               ^^^^^^^
+
+warning: method `range` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/owned_cap_corrective.rs:159:19
+    |
+141 | impl Term{
+    | --------- method in this implementation
+...
+159 |     pub(crate) fn range(&self,endpoints:impl FnMut(usize,bool)->Result<(Point,Point)>,u:Range,b:&mut Budget,c:&AtomicBool)->Result<...
+    |                   ^^^^^
+
+warning: function `all` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:81:15
+   |
+81 | pub(super) fn all(s:&NativeSession,id:&str,limit:usize,c:&AtomicBool)->Result<Vec<u8>>{
+   |               ^^^
+
+warning: associated function `new` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:89:12
+   |
+88 | impl<'a> Resource<'a>{
+   | --------------------- associated function in this implementation
+89 |     pub fn new(session:&'a NativeSession,id:&str,cancel:&'a AtomicBool)->Result<Self>{Self::with_grant(&Grant::new(session,session.a...
+   |            ^^^
+
+warning: function `image` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:229:15
+    |
+229 | pub(super) fn image(s:&NativeSession,value:&Value,time_ms:u64,c:&AtomicBool)->Result<image::RgbaImage>{
+    |               ^^^^^
+
+warning: function `image_bounded` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:232:15
+    |
+232 | pub(super) fn image_bounded(s:&NativeSession,value:&Value,time_ms:u64,c:&AtomicBool,maximum_memory:u64,maximum_work:u64)->Result<im...
+    |               ^^^^^^^^^^^^^
+
+warning: function `decode_still` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:841:4
+    |
+841 | fn decode_still(raw:&[u8],c:&AtomicBool)->Result<image::RgbaImage>{
+    |    ^^^^^^^^^^^^
+
+warning: function `decode_still_bounded` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:844:4
+    |
+844 | fn decode_still_bounded(raw:&[u8],c:&AtomicBool,maximum_memory:u64,maximum_work:u64)->Result<(image::RgbaImage,u64)>{
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `archive` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:1436:4
+     |
+1436 | fn archive<'a>(s:&'a NativeSession,id:&str,c:&'a AtomicBool)->Result<Archive<'a>>{
+     |    ^^^^^^^
+
+warning: function `audio` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:1632:15
+     |
+1632 | pub(super) fn audio(s:&NativeSession,snapshot:&Value,q:&Value,c:&AtomicBool)->Result<Value>{
+     |               ^^^^^
+
+warning: function `waveform` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:1703:15
+     |
+1703 | pub(super) fn waveform(s:&NativeSession,snapshot:&Value,q:&Value,c:&AtomicBool)->Result<Value>{
+     |               ^^^^^^^^
+
+warning: function `info` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:1750:15
+     |
+1750 | pub(super) fn info(s:&NativeSession,snapshot:&Value,id:&str,c:&AtomicBool)->Result<Value>{
+     |               ^^^^
+
+warning: function `info_bounded` is never used
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/neutral_view/media.rs:1754:15
+     |
+1754 | pub(super) fn info_bounded(s:&NativeSession,snapshot:&Value,id:&str,c:&AtomicBool,maximum_memory:u64)->Result<Value>{
+     |               ^^^^^^^^^^^^
+
+warning: function `parse_control` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/host.rs:527:15
+    |
+527 | pub(crate) fn parse_control(bytes:&[u8])->Result<Value>{parse_json(bytes,crate::operative::Limits::default(),&AtomicBool::new(false))}
+    |               ^^^^^^^^^^^^^
+
+warning: function `request_json` is never used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/host.rs:536:15
+    |
+536 | pub(crate) fn request_json(id:u64,bytes:&[u8])->Result<Value>{
+    |               ^^^^^^^^^^^^
+
+warning: function `native_lines` is never used
+  --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/typography.rs:77:15
+   |
+77 | pub(crate) fn native_lines(text:&str,size:f32,width:f32,face:Face,cancel:&std::sync::atomic::AtomicBool)->crate::Result<Vec<String>>{
+   |               ^^^^^^^^^^^^
+
+warning: unused `std::result::Result` that must be used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks.rs:390:9
+    |
+390 | ...   db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH,i32::try_from(policy.max_record_bytes.max(BLOB_BYTES as u64)+65536)?);
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+390 |         let _ = db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH,i32::try_from(policy.max_record_bytes.max(BLOB_BYTES as u64)+65536)?);
+    |         +++++++
+
+warning: unused `std::result::Result` that must be used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks.rs:391:9
+    |
+391 | ...   db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_SQL_LENGTH,65536);db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_EXPR_...
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+391 |         let _ = db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_SQL_LENGTH,65536);db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_EXPR_DEPTH,64);
+    |         +++++++
+
+warning: unused `std::result::Result` that must be used
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/operative/tasks.rs:391:78
+    |
+391 | ...SQLITE_LIMIT_SQL_LENGTH,65536);db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_EXPR_DEPTH,64);
+    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+help: use `let _ = ...` to ignore the resulting value
+    |
+391 |         db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_SQL_LENGTH,65536);let _ = db.set_limit(rusqlite::limits::Limit::SQLITE_LIMIT_EXPR_DEPTH,64);
+    |                                                                              +++++++
+
+warning: calls to `std::mem::drop` with a value that implements `Copy` does nothing
+    --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_session.rs:1881:24
+     |
+1881 |         drop(language);drop(callback);drop(actual);
+     |                        ^^^^^--------^
+     |                             |
+     |                             argument has type `{closure@native_session.rs:1875:26}`
+     |
+     = note: `#[warn(dropping_copy_types)]` on by default
+     = note: the full name for the type has been written to '/workspace/scratch/3e5ce9a24001/control/native/control-intelligence/target/debug/build/asterion-store/fd25917222b69d06/out/asterion_store.long-type-250797079571114080.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+help: use `let _ = ...` to ignore the expression or result
+     |
+1881 -         drop(language);drop(callback);drop(actual);
+1881 +         drop(language);let _ = callback;drop(actual);
+     |
+
+warning: for loop over an `Option`. This is more readably written as an `if let` statement
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_corpus_acquisition.rs:267:21
+    |
+267 |         for list in row.get("evidenceRoots"){
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(for_loops_over_fallibles)]` on by default
+help: to check pattern in a loop use `while let`
+    |
+267 -         for list in row.get("evidenceRoots"){
+267 +         while let Some(list) = row.get("evidenceRoots"){
+    |
+help: consider using `if let` to clear intent
+    |
+267 -         for list in row.get("evidenceRoots"){
+267 +         if let Some(list) = row.get("evidenceRoots"){
+    |
+
+warning: calls to `std::mem::drop` with a value that implements `Copy` does nothing
+   --> /workspace/scratch/3e5ce9a24001/control/shared/asterion-files/native/src/native_construct.rs:487:9
+    |
+487 |         drop(lookup);
+    |         ^^^^^------^
+    |              |
+    |              argument has type `{closure@native_construct.rs:440:24}`
+    |
+    = note: the full name for the type has been written to '/workspace/scratch/3e5ce9a24001/control/native/control-intelligence/target/debug/build/asterion-store/fd25917222b69d06/out/asterion_store.long-type-6318937355315170671.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+help: use `let _ = ...` to ignore the expression or result
+    |
+487 -         drop(lookup);
+487 +         let _ = lookup;
+    |
+
+warning: `asterion-store` (lib) generated 121 warnings (run `cargo fix --lib -p asterion-store` to apply 52 suggestions)
+   Compiling control-intelligence v0.1.0 (/workspace/scratch/3e5ce9a24001/control/native/control-intelligence)
+warning: function `verify` is never used
+   --> src/cognition/semantic/reason.rs:254:8
+    |
+254 | pub fn verify(facts:&[Fact],rules:&[Rule],beliefs:&[Option<Belief>],cancel:&AtomicBool)->Result<Value,String>{
+    |        ^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `control-intelligence` (lib) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 23.62s
+     Running unittests src/lib.rs (native/control-intelligence/target/debug/build/control-intelligence/1f4b442826fe082d/out/control_intelligence-1f4b442826fe082d)
+
+running 63 tests
+test cognition::engineering::tests::active_experiments_choose_predicted_disagreement_without_inventing_observations ... ok
+test cognition::engineering::tests::generated_caller_scope_preserves_empty_names_and_opaque_match_patterns ... ok
+test cognition::continuation::tests::corruption_cancellation_and_dynamic_grants_preserve_state ... ok
+test cognition::engineering::tests::generated_procedure_can_execute_on_an_actual_null_input ... ok
+test cognition::engineering::tests::exact_source_repair_discovers_a_mismatch_and_proposes_a_native_replacement ... ok
+test cognition::engineering::tests::acquires_operator_grammar_from_original_sources_without_task_outputs ... ok
+test cognition::engineering::tests::protected_labels_cannot_enter_fit_and_cannot_be_read_by_candidate ... ok
+test cognition::engineering::tests::interruption_memory_and_corruption_preserve_unresolved_work ... ok
+test cognition::engineering::tests::source_abstraction_distinguishes_same_spelling_under_distinct_binders ... ok
+test cognition::engineering::tests::variable_scopes_control_flow_and_literal_data_are_not_conflated ... ok
+test cognition::engineering::tests::source_acquisition_preserves_pattern_data_and_inherited_origin_isolation ... ok
+test cognition::planning::continuation_tests::acquired_transition_validation_resumes_without_replaying_examples ... ok
+test cognition::continuation::tests::nested_collections_resume_without_repeating_completed_bodies ... ok
+test cognition::planning::continuation_tests::wide_integer_constraint_uses_actual_wp09_numeric_order ... ok
+test cognition::planning::tests::explicit_negative_preconditions_do_not_use_absence_as_evidence ... ok
+test cognition::planning::tests::learns_transferable_transition_from_source_disjoint_observations ... ok
+test cognition::science::tests::construction_evidence_cannot_masquerade_as_independent_measurements ... ok
+test cognition::planning::tests::relational_plan_survives_each_cursor_and_replays ... ok
+test cognition::science::tests::execution_and_scalar_contract_gaps_do_not_eliminate_scientific_hypotheses ... ok
+test cognition::planning::parallel::tests::independent_branches_form_verified_parallel_layer_and_join ... ok
+test cognition::science::tests::numerical_overflow_blocks_assessment_without_a_fabricated_posterior ... ok
+test cognition::engineering::tests::acquires_a_new_collection_composition_and_executes_unseen_records ... ok
+test cognition::science::tests::v1_states_migrate_only_when_no_program_failure_was_used_as_counterevidence ... ok
+test cognition::semantic::causal::tests::intervention_and_observation_are_computationally_distinct ... ok
+test cognition::semantic::causal::tests::same_background_counterfactual_resumes_between_every_native_step ... ok
+test cognition::semantic::learning::tests::analogy_preserves_correlated_roles_and_refuses_unbound_invention ... ok
+test cognition::semantic::learning::tests::concept_generalization_is_refuted_by_independent_negative ... ok
+test cognition::semantic::reason::tests::contradiction_is_local_and_hypotheses_do_not_become_observations ... ok
+test cognition::semantic::reason::tests::deletion_retracts_dependent_proof_and_preserves_independent_evidence ... ok
+test cognition::science::tests::experiment_discriminates_and_new_evidence_updates_without_replaying_old_measurements ... ok
+test cognition::semantic::regression_tests::an_invalid_revision_is_transactional_and_empty_sources_are_rejected ... ok
+test cognition::science::tests::investigation_grants_are_shared_and_result_rows_are_lazy ... ok
+test cognition::semantic::learning::tests::abduction_recovers_missing_shared_dependency_without_asserting_it ... ok
+test cognition::semantic::regression_tests::independent_certificate_replay_resumes_and_rejects_forged_bindings ... ok
+test cognition::semantic::regression_tests::nonoverlapping_observations_cannot_support_a_simultaneous_conclusion ... ok
+test cognition::semantic::regression_tests::independent_support_survives_retraction_and_rule_source_removal_is_transitive ... ok
+test cognition::semantic::regression_tests::removal_at_seed_cursor_cannot_skip_a_surviving_rule ... ok
+test cognition::semantic::regression_tests::variable_recursive_abduction_is_alpha_equivalent_and_terminates ... ok
+test cognition::semantic::regression_tests::independent_boolean_matrix_oracle_checks_unfamiliar_structural_graph ... ok
+test cognition::semantic::terms::tests::occurs_check_and_failed_match_leave_no_bindings ... ok
+test cognition::semantic::terms::tests::structural_generalization_preserves_identity_and_unfamiliar_nesting ... ok
+test evolution::verifier::tests::checker_rejects_semantic_drift_even_if_development_examples_could_match ... ok
+test cognition::semantic::regression_tests::source_removal_rebases_a_partially_consumed_join_without_skipping_survivors ... ok
+test cognition::semantic::reason::tests::one_step_restart_matches_full_and_replays_independently ... ok
+test evolution::verifier::tests::quotient_proof_binds_exact_divisor_and_runtime_rounding ... ok
+test foundation::tests::duplicate_live_ids_and_releasing_running_signals_are_rejected ... ok
+test foundation::tests::prepared_request_preserves_cancellation_before_execution_and_releases_on_failure ... ok
+test evolution::verifier::tests::unbounded_polynomial_identity_cannot_hide_unsafe_intermediates ... ok
+test cognition::semantic::regression_tests::work_and_memory_suspension_return_live_state_and_never_false ... ok
+test foundation::tests::strict_portable_program_respects_resource_admission_and_no_native_capability ... ok
+test reasoning::logic::join_tests::duplicated_query_evidence_is_charged_before_materializing_the_response ... ok
+test reasoning::logic::join_tests::work_and_memory_grants_cover_inputs_not_only_whole_rounds ... ok
+test reasoning::logic::join_tests::preserve_join_order_and_distinguish_hypothesis_links_on_repeated_variables ... ok
+test reasoning::source::java::interpret::tests::inconsistent_lowered_receipt_is_not_reported_as_verified ... ok
+test foundation::tests::real_wp09_source_executes_inputs_and_refuses_undeclared_imports ... ok
+test tests::malformed_and_unknown_calls_fail_explicitly ... ok
+test reasoning::logic::join_tests::bounded_join_preserves_a_replayable_slice_without_trusting_a_cursor ... ok
+test cognition::engineering::tests::new_evidence_retests_retained_candidates_without_resetting_prior_search ... ok
+test cognition::continuation::tests::iterate_source_maximum_is_not_a_lifetime_reasoning_limit ... ok
+test cognition::engineering::tests::generic_hygiene_avoids_caller_capture_without_renaming_existing_ordinals ... ok
+test reasoning::logic::join_tests::working_set_is_not_a_product_of_the_join_cardinalities ... ok
+test cognition::continuation::tests::recursion_lexical_scope_and_short_circuit_survive_each_step ... ok
+test cognition::engineering::tests::construction_can_resume_with_one_scheduling_step_without_replaying_cases ... ok
+
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+
+     Running unittests src/bin/control-kernel.rs (native/control-intelligence/target/debug/build/control-intelligence/445391b631e3a3af/out/control_kernel-445391b631e3a3af)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/active_refinement.rs (native/control-intelligence/target/debug/build/control-intelligence/a5620c0540a4c04d/out/active_refinement-a5620c0540a4c04d)
+
+running 7 tests
+test a_failed_prediction_does_not_count_as_agreement ... ok
+test a_point_where_both_hypotheses_agree_is_not_a_measurement_request ... ok
+test active_projection_escapes_a_boundary_where_all_neighboring_anchor_outputs_agree ... ok
+test contradictory_measurement_can_refute_both_prior_hypotheses ... ok
+test refitting_must_share_one_grant_and_preserve_the_measurement_when_work_runs_out ... ok
+test probe_identity_purpose_point_and_evidence_cannot_be_substituted ... ok
+test active_experiments_narrow_an_unfamiliar_branch_then_blindly_verify_fresh_data ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+
+     Running tests/blind_challenge.rs (native/control-intelligence/target/debug/build/control-intelligence/d9bb6c2cd4c27d47/out/blind_challenge-d9bb6c2cd4c27d47)
+
+running 7 tests
+test generated_points_fill_small_unsampled_branches_without_reusing_acquisition ... ok
+test contradictory_independent_measurements_can_neither_be_rewritten_nor_bypassed ... ok
+test generated_challenges_are_distinct_exclude_training_and_survive_reopen ... ok
+test rejects_training_overlap_answer_leaks_incomplete_coverage_and_unknown_evidence ... ok
+test a_new_challenge_cannot_address_an_active_generation_or_use_prior_labels ... ok
+test candidate_identity_and_durable_evidence_are_required_even_after_a_pass ... ok
+test freezes_then_observes_and_replays_heldout_points_during_real_evolution ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/checkpoint_authority.rs (native/control-intelligence/target/debug/build/control-intelligence/b738871be0157500/out/checkpoint_authority-b738871be0157500)
+
+running 4 tests
+test payload_authority_flags_never_unlock_generation_or_context_revision ... ok
+test a_forged_completed_proof_prefix_cannot_enter_through_public_requests ... ok
+test authenticated_host_composition_resumes_the_exact_verifier_cursor ... ok
+test recomputing_an_interaction_seal_cannot_manufacture_a_completed_answer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/cognitive_workspace.rs (native/control-intelligence/target/debug/build/control-intelligence/5b4ba3a344fd821c/out/cognitive_workspace-5b4ba3a344fd821c)
+
+running 14 tests
+test a_variable_question_reports_conflicting_grounded_candidates ... ok
+test learned_transition_plan_waits_for_actual_execution_observation ... ok
+test a_goal_gap_produces_a_structural_acquisition_plan_and_source_scoped_self_observation ... ok
+test an_atomic_formal_resource_block_retains_source_without_retrying_or_completing ... ok
+test original_full_formal_parser_remains_available_without_language_claims ... ok
+test negative_evidence_and_unknown_answers_have_distinct_authority ... ok
+test current_language_profile_boundaries_survive_without_reusing_historical_gaps ... ok
+test rebasing_an_attributed_assertion_merges_only_its_current_source_into_latest_roots ... ok
+test attributed_statement_supports_a_later_grounded_variable_answer ... ok
+test a_changed_context_reuses_the_parsed_query_but_recomputes_its_answer ... ok
+test automatic_language_uses_the_witnessed_tree_and_honors_explicit_choice ... ok
+test source_deletion_purges_pending_values_and_preserves_independent_evidence ... ok
+test resumed_input_identity_and_original_time_cannot_drift ... ok
+test one_step_cognitive_grants_preserve_total_search_and_answer_work ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests/continuation_fidelity.rs (native/control-intelligence/target/debug/build/control-intelligence/172d573b7c2c937b/out/continuation_fidelity-172d573b7c2c937b)
+
+running 11 tests
+test invalid_empty_group_and_missing_fold_child_preserve_source_errors_without_leaks ... ok
+test malformed_selected_branch_is_a_program_failure_and_remains_resumable ... ok
+test pure_program_return_trace_keeps_existing_result_contract ... ok
+test identity_and_linear_solve_have_exact_operand_field_semantics ... ok
+test growing_memory_and_interruption_keep_exact_partial_collection_and_primitive ... ok
+test actual_json_null_is_preserved_in_pending_and_completed_checkpoint_slots ... ok
+test rational_affine_and_wrapped_phase_use_real_native_operands ... ok
+test byte_primitives_preserve_all_operand_spellings_and_kind ... ok
+test lazy_paths_do_not_run_unchosen_failures_and_computed_defaults_keep_scope ... ok
+test sort_and_unique_preserve_outer_index_and_fixed_item_binding ... ok
+test wide_record_pipeline_preserves_work_across_many_durable_grants ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+
+     Running tests/evolution_source.rs (native/control-intelligence/target/debug/build/control-intelligence/fa2310d27f6f7d0f/out/evolution_source-fa2310d27f6f7d0f)
+
+running 10 tests
+test unchanged_source_does_not_manufacture_improvement_and_cancellation_does_not_promote ... ok
+test package_corruption_is_detected_and_never_reported_as_candidate_success ... ok
+test interrupted_or_corrupt_activation_recovers_previous_functional_revision ... ok
+test failed_or_unqualified_candidates_cannot_replace_working_source ... ok
+test dense_source_construction_respects_host_memory_admission_before_candidate_allocation ... ok
+test source_rewrite_is_compiled_proved_executed_retained_and_rollbackable ... ok
+test same_request_replays_only_verified_receipt_and_resumes_after_resource_interruption ... ok
+test constant_divisor_source_evolves_with_exact_wp09_signed_quotient_semantics ... ok
+test equivalent_original_source_reuses_exact_successor_without_mutating_lineage ... ok
+test unfamiliar_coefficients_and_multivariate_structure_generalize ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+     Running tests/foundation_cancellation.rs (native/control-intelligence/target/debug/build/control-intelligence/0107b2d368a9c19a/out/foundation_cancellation-0107b2d368a9c19a)
+
+running 2 tests
+test a_registered_host_stop_reaches_the_nested_formal_evaluator ... ok
+test the_original_exact_evaluator_rejects_insufficient_work_and_value_memory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/goal_regression.rs (native/control-intelligence/target/debug/build/control-intelligence/d5d3c1f1312581d6/out/goal_regression-d5d3c1f1312581d6)
+
+running 5 tests
+test delete_threats_do_not_produce_a_falsely_verified_joint_goal ... ok
+test a_missing_prerequisite_yields_an_exact_source_backed_acquisition_plan ... ok
+test alpha_conversion_preserves_distinct_roles_with_prefix_like_source_names ... ok
+test a_fully_grounded_regressed_chain_must_pass_original_forward_replay ... ok
+test regression_renews_each_cursor_without_repeating_completed_candidates ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/grounded_proof.rs (native/control-intelligence/target/debug/build/control-intelligence/f88831ebccb94179/out/grounded_proof-f88831ebccb94179)
+
+running 9 tests
+test closure_respects_negative_literals_repeated_variables_join_order_and_constants ... ok
+test closure_requires_each_grounded_epistemic_status_not_just_each_atom ... ok
+test older_reports_replay_and_new_digest_claims_must_match ... ok
+test counterfactual_claims_are_checked_as_hypotheses_not_certified_observations ... ok
+test bare_derivations_remain_step_replay_not_completion_or_answer_validation ... ok
+test external_input_and_query_pins_distinguish_a_different_but_self_consistent_report ... ok
+test a_consistent_one_round_slice_cannot_be_relabelled_a_complete_fixed_point ... ok
+test report_answers_conflicts_and_epistemic_provenance_are_part_of_verification ... ok
+test fixed_point_join_uses_one_bounded_grant_without_materializing_the_product ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/guarded_competence.rs (native/control-intelligence/target/debug/build/control-intelligence/28401f6fece0d1d7/out/guarded_competence-28401f6fece0d1d7)
+
+running 8 tests
+test split_and_resource_limits_do_not_silently_change_the_search_or_authority ... ok
+test incomplete_or_invalid_programs_cannot_gain_guarded_qualification ... ok
+test an_execution_error_is_not_an_informative_empirical_outcome ... ok
+test branch_gaps_generate_real_counter_hypotheses_not_invented_observations ... ok
+test existing_construct_request_discovers_a_resource_reservation_rule_without_model_hints ... ok
+test guarded_optimization_checks_real_boundaries_narrowed_domain_and_rollback ... ok
+test validation_is_never_used_for_split_selection_and_must_cover_every_branch ... ok
+test learns_nested_branches_then_reopens_and_rechecks_retained_executable ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+
+     Running tests/integrated_competence.rs (native/control-intelligence/target/debug/build/control-intelligence/08b71ba9dd84b5cc/out/integrated_competence-08b71ba9dd84b5cc)
+
+running 3 tests
+test incomplete_observations_do_not_claim_unknown_target_correctness ... ok
+test unfamiliar_integer_valued_rational_source_is_constructed_evolved_and_retained ... ok
+test unknown_multivariate_program_is_constructed_validated_evolved_and_reused ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+     Running tests/java_acquisition.rs (native/control-intelligence/target/debug/build/control-intelligence/d5a0f1a30e22b314/out/java_acquisition-d5a0f1a30e22b314)
+
+running 12 tests
+test an_observed_interior_conflict_cannot_be_lost_when_both_domain_edges_match ... ok
+test guarded_cell_in_a_fitted_program_has_native_but_not_invented_source_evidence ... ok
+test one_unsampled_discrepancy_keeps_its_original_source_guard_and_exact_input ... ok
+test polynomial_grid_exposes_an_unseen_disagreement_when_all_acquisition_inputs_and_corners_agree ... ok
+test matching_hashes_never_override_measurement_scope_or_allow_unlabeled_replay ... ok
+test successful_samples_alone_do_not_prove_a_nested_quotient ... ok
+test pinned_acquisition_is_not_a_caller_supplied_expression_or_evaluator_label_channel ... ok
+test polynomial_grid_certifies_a_measured_flag_over_a_wide_clock_without_claiming_unbounded_identity ... ok
+test specialized_parameters_are_not_free_acquisition_axes ... ok
+test acquisition_comparison_shares_one_work_memory_and_execution_grant ... ok
+test polynomial_grid_is_not_an_unmetered_evaluator ... ok
+test ambiguous_fitted_rule_is_refuted_then_independent_measurements_recover_the_source_relation ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/java_comparison.rs (native/control-intelligence/target/debug/build/control-intelligence/0a991fae400518dc/out/java_comparison-0a991fae400518dc)
+
+running 19 tests
+test checked_source_execution_tracks_the_changed_helper_without_replaying_dead_calls ... ok
+test a_changed_private_helper_yields_a_witness_without_touching_the_retained_contract ... ok
+test differential_witness_replays_original_java_syntax_and_exact_live_branch_sites ... ok
+test different_guard_tie_conventions_are_equivalent_on_their_exact_common_refinement ... ok
+test an_unproved_first_region_cannot_mask_a_later_reproducible_difference ... ok
+test a_single_wrong_integer_inside_a_large_interval_yields_an_executable_regression_case ... ok
+test no_sample_disagreement_is_not_a_proof_for_unsupported_nested_quotient_algebra ... ok
+test different_guard_axes_and_order_are_partitioned_in_the_same_input_box ... ok
+test polynomial_grid_never_interpolates_a_truncated_quotient ... ok
+test arithmetic_inside_a_method_can_compose_guards_without_losing_their_tie_regions ... ok
+test polynomial_grid_never_crosses_a_guard_or_reuses_the_exhaustion_grant ... ok
+test pure_schedule_arithmetic_refactor_and_off_by_one_are_separated_without_activation ... ok
+test transition_probes_are_challenges_not_a_domain_equivalence_criterion ... ok
+test polynomial_grid_uses_distinct_signed_integers_and_cartesian_not_diagonal_points ... ok
+test comparison_grant_covers_new_probes_and_proofs_not_just_compilation ... ok
+test identical_integer_quotients_can_be_reordered_but_not_silently_substituted ... ok
+test transition_probes_use_integer_indices_even_near_wp09_safe_limit_and_try_other_axes ... ok
+test positive_and_negative_toward_zero_quotient_edges_expose_single_tick_regressions ... ok
+test source_pins_distinct_files_signature_and_one_work_grant_are_required ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/java_guards.rs (native/control-intelligence/target/debug/build/control-intelligence/c1c60de6b7840498/out/java_guards-c1c60de6b7840498)
+
+running 16 tests
+test conditional_expansion_is_bounded_and_unproved_axes_stay_unsupported ... ok
+test guarded_cell_cartesian_expansion_is_admitted_before_runtime_and_never_partially_certified ... ok
+test guarded_cell_free_methods_do_not_claim_branch_exercise ... ok
+test guarded_cell_labels_survive_dedup_without_splitting_an_unreachable_branch ... ok
+test exact_domain_endpoint_predicates_never_increment_a_java_maximum ... ok
+test a_singleton_counterexample_replays_only_the_evaluated_guard_atoms ... ok
+test helper_splits_share_one_global_limit_and_cannot_hide_untaken_type_errors ... ok
+test conjoined_guards_narrow_each_live_path_before_integer_operations ... ok
+test helper_in_an_outer_predicate_keeps_java_argument_order_and_short_circuit ... ok
+test private_guard_regression_is_replayed_through_the_exact_helper_call ... ok
+test each_continuation_rebinds_its_locals_and_handles_two_independent_axes ... ok
+test and_binds_tighter_than_or_and_grouped_predicates_preserve_lazy_order ... ok
+test earlier_eager_locals_are_checked_once_then_restricted_to_their_live_continuations ... ok
+test guarded_cell_at_a_single_integer_pair_is_actually_executed_in_both_source_orders ... ok
+test guarded_helpers_lift_control_flow_through_aliases_and_nested_arithmetic ... ok
+test integer_crossings_cover_both_slopes_equalities_and_nonintegral_roots ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running tests/java_lowering.rs (native/control-intelligence/target/debug/build/control-intelligence/5780c0e18927dacb/out/java_lowering-5780c0e18927dacb)
+
+running 27 tests
+test admission_bounds_repeated_local_expansion_and_preserves_cancellation ... ok
+test branch_specific_bounds_do_not_evaluate_dead_overflows ... ok
+test explicit_long_cast_participates_in_guards_and_typed_helper_calls ... ok
+test failure_replay_respects_guard_regions_helper_scope_and_exact_utf8_sites ... ok
+test an_interval_rejection_alone_is_not_a_witness_and_opt_in_cannot_bypass_other_errors ... ok
+test isolate_a_single_live_axis_without_changing_the_other_scheduling_parameters ... ok
+test helper_arguments_are_eager_but_call_sites_on_dead_paths_are_not ... ok
+test eager_arguments_and_java_shift_width_cannot_be_optimized_away ... ok
+test no_edit_for_unobserved_unsupported_unrelated_or_still_unsafe_conditions ... ok
+test overflow_observation_never_treats_the_intermediate_as_a_returned_method_value ... ok
+test explicit_long_cast_source_replay_distinguishes_cast_before_and_after_shift ... ok
+test java_integer_promotion_and_bounds_are_checked_before_widening ... ok
+test read_only_candidate_cannot_relax_existing_source_pins_or_execution_grants ... ok
+test rejected_integer_schedule_products_have_concrete_adjacent_boundary_evidence ... ok
+test literal_widening_is_reparsed_reexecuted_and_bound_to_the_exact_original_bytes ... ok
+test same_class_static_pure_calls_compose_with_lexical_scope_and_argument_order ... ok
+test report_exact_utf8_operator_site_of_a_range_failure_inside_a_called_method ... ok
+test unresolved_dynamic_recursive_and_ill_typed_helpers_fail_closed ... ok
+test explicit_long_cast_respects_unary_order_and_integer_shift_width ... ok
+test unsupported_ambiguous_or_unbound_code_never_falls_back_to_lexical_success ... ok
+test source_side_effect_boundaries_and_host_execution_grants_are_not_ignored ... ok
+test explicit_long_cast_promotes_only_the_selected_operand ... ok
+test exact_calls_and_both_literal_positions_require_real_witness_replay ... ok
+test specialization_preserves_guard_order_short_circuit_and_integer_division ... ok
+test actual_control_arithmetic_lowers_to_an_independently_rechecked_executable ... ok
+test semantics_and_independently_acquired_guard_have_a_machine_checked_common_contract ... ok
+test derive_exact_integer_crossings_for_both_slope_directions_and_nonintegral_roots ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/language_acquisition.rs (native/control-intelligence/target/debug/build/control-intelligence/c4e189791b184e58/out/language_acquisition-c4e189791b184e58)
+
+running 18 tests
+test original_corpus_acquisition_persists_exact_document_and_sentence_cursor ... ok
+test morphology_source_deletion_invalidates_every_dependent_derived_form ... ok
+test final_native_verification_is_resumable_and_finished_semantics_are_replayed ... ok
+test new_structural_concept_generalizes_recursively_without_a_new_parser_rule ... ok
+test acquired_discontinuous_yields_preserve_semantics_child_identity_and_renewable_gaps ... ok
+test acquisition_profile_limits_remain_distinct_from_renewable_physical_work ... ok
+test physical_parse_grants_resume_real_agenda_and_reject_changed_evidence ... ok
+test polysemy_is_preserved_and_source_deletion_removes_derived_linguistic_state ... ok
+test predecessor_continuous_checkpoint_migrates_without_replaying_committed_work ... ok
+test surface_replay_cannot_qualify_an_incorrect_or_unevaluated_meaning ... ok
+test unfamiliar_heldout_words_are_counted_as_misses_and_never_added_to_the_fit ... ok
+test semantic_generation_and_translation_use_actual_acquired_grammar ... ok
+test generation_continues_across_small_grants_and_preserves_meaning ... ok
+test unknown_words_become_usable_only_after_new_grounded_lexical_evidence ... ok
+test production_bootstrap_learns_speech_acts_with_source_pins ... ok
+test translation_owns_one_resumable_source_to_target_computation_without_parse_replay ... ok
+test renewable_learning_preserves_source_cursor_and_keeps_atomic_induction_boundary_honest ... ok
+test grounded_acquisition_generalizes_roles_negation_and_bilingual_meaning ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests/language_corpus.rs (native/control-intelligence/target/debug/build/control-intelligence/0818d235e45c19d1/out/language_corpus-0818d235e45c19d1)
+
+running 1 test
+test original_bilingual_corpus_is_byte_pinned_and_every_sentence_accounted_for ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/reasoning_integration.rs (native/control-intelligence/target/debug/build/control-intelligence/c697082341911e97/out/reasoning_integration-c697082341911e97)
+
+running 9 tests
+test hypothetical_support_stays_distinct_and_unsafe_rules_fail ... ok
+test source_graph_ignores_literals_comments_and_preserves_exact_spans ... ok
+test native_solver_work_cancels_through_shared_request_registry_and_releases ... ok
+test independent_validation_is_excluded_from_construction_and_cannot_rewrite_failure ... ok
+test experimental_imagination_selects_disagreement_without_inventing_observations ... ok
+test constructs_unfamiliar_programs_then_executes_real_shared_packages ... ok
+test grounded_recursion_conflicts_replay_and_counterfactual_are_connected ... ok
+test synthesis_admission_includes_exact_certificate_working_set ... ok
+test exact_linear_systems_have_recomputed_certificates ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/retention_requalification.rs (native/control-intelligence/target/debug/build/control-intelligence/d07be4b78cb2f76a/out/retention_requalification-d07be4b78cb2f76a)
+
+running 2 tests
+test prior_source_cannot_be_rolled_back_until_its_own_exact_evidence_is_fresh ... ok
+test unchanged_old_source_survives_inspection_fails_closed_and_can_be_requalified ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/semantic_alpha_freshness.rs (native/control-intelligence/target/debug/build/control-intelligence/05c16d46595b54d6/out/semantic_alpha_freshness-05c16d46595b54d6)
+
+running 3 tests
+test analogical_pattern_scope_cannot_invent_a_missing_input_role ... ok
+test standardized_rule_keys_never_collapse_distinct_source_roles ... ok
+test fresh_rule_variables_do_not_capture_query_bindings_or_prior_assumptions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wp09_regression.rs (native/control-intelligence/target/debug/build/control-intelligence/0b2ec9d5bf5e04fc/out/wp09_regression-0b2ec9d5bf5e04fc)
+
+running 27 tests
+test packages::host_discriminator_preserves_accepted_legacy_and_reports_unknown_neutral_versions ... ok
+test budget::denied_optional_read_preserves_the_parent_grant ... ok
+test budget::aggregate_exhaustion_and_cancellation_do_not_mutate_local_receipts ... ok
+test packages::deterministic_cbor_preferred_encoding_and_rejection_vectors ... ok
+test packages::bounded_decode_and_opening_charge_actual_metadata_before_allocating ... ok
+test packages::namespace_authority_key_rotation_and_scope_cannot_be_forged ... ok
+test computation::virtual_tool_inverse_and_selective_cache ... ok
+test packages::missing_operative_content_prevents_promotion_but_optional_reference_does_not ... ok
+test tasks::a_bound_action_advances_only_its_selected_task_and_recovery_does_not_touch_other_work ... ok
+test packages::exact_physical_widths_and_no_implicit_authority_from_origin ... ok
+test tasks::authenticated_context_and_actual_task_buffers_expire_with_the_claim_fence ... ok
+test tasks::changed_idempotent_request_and_changed_checkpoint_counter_are_rejected ... ok
+test packages::compressed_frames_are_independent_and_dead_roles_are_not_read ... ok
+test packages::portable_export_preserves_signatures_and_reachable_bytes_only ... ok
+test tasks::checkpoint_keeps_actual_bytes_state_counters_and_historical_selection_after_restart ... ok
+test tasks::resource_grant_resize_cannot_race_a_live_registered_task_connection ... ok
+test tasks::one_explicit_source_withdrawal_revokes_collection_work_and_future_submissions ... ok
+test tasks::dependency_cancellation_revokes_live_outputs_and_keeps_reservation_until_stopped ... ok
+test tasks::actual_sqlite_wal_and_database_growth_stay_inside_one_store_grant ... ok
+test tasks::restart_reclaims_only_lost_leases_and_repeats_the_exact_stage_seed ... ok
+test tasks::task_persistence_cannot_borrow_its_live_stage_outcome_or_database_bytes ... ok
+test tasks::submission_captures_original_source_bytes_before_temporary_provider_paths_disappear ... ok
+test packages::materialization_checks_every_source_read_and_never_promotes_a_denied_copy ... ok
+test packages::torn_append_and_corrupt_new_manifest_recover_exact_prior_commit ... ok
+test packages::staged_branch_extends_the_published_parent_and_retains_physical_candidate_history ... ok
+test packages::standalone_replay_uses_retained_signed_manifest_pins_without_source_footers ... ok
+test packages::persistent_balanced_map_keeps_history_and_revision_bound_range_cursors ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+   Doc-tests control_intelligence
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

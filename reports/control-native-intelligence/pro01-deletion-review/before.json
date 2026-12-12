@@ -1,0 +1,59 @@
+{
+  "schema": "asterion.control.independent-host-deletion-counterexamples/1",
+  "hostSourceRevisionUnderReview": "f120f7de440d4ae6487417f1c056d79955b2c80f",
+  "actualNativeKernel": true,
+  "nativeDigestRecordedInOriginalReceipts": false,
+  "androidDeviceExecuted": false,
+  "status": "counterexamples-retained; correction acceptance is recorded by the final JNI regression report",
+  "cases": [
+    {
+      "case": "conversation-rebase",
+      "outcomeBeforeCorrection": {
+        "deletionReceipt": {
+          "sourceId": "utterance:35a272f7c4c0e9f5561cbee3006386e9fa897bd64d96baa4592c437009d11d42",
+          "awaitingWorkers": [],
+          "ok": true,
+          "complete": true,
+          "deletedTasks": [
+            "b"
+          ]
+        },
+        "injectedAtRebase": true,
+        "sourceAbsent": true,
+        "actualNativeKernel": true,
+        "taskError": "SecurityException",
+        "retainedDeletedSourceInCheckpoint": true,
+        "taskStatus": "failed"
+      },
+      "reproductionSource": "reports/control-native-intelligence/pro01-deletion-review/ControlNativeDeletionRaceReview.java",
+      "reproductionSha256": "a8003e6d47826c06fee7d31f623e3f9c7d4c3b3fd0066aab9560d356b1f50efb"
+    },
+    {
+      "case": "transitive-record-support",
+      "outcomeBeforeCorrection": {
+        "sourceRemoved": true,
+        "privateValueRetained": true,
+        "taskDeletionReceipt": {
+          "sourceId": "source:transitive-original",
+          "awaitingWorkers": [],
+          "ok": true,
+          "complete": true,
+          "deletedTasks": []
+        },
+        "knownTransitiveEvidence": {
+          "source_ids": [
+            "source:transitive-original"
+          ],
+          "record_ids": [
+            "record:transitive-extract"
+          ]
+        },
+        "actualNativeKernel": true,
+        "recordRemoved": true,
+        "taskStatus": "completed"
+      },
+      "reproductionSource": "reports/control-native-intelligence/pro01-deletion-review/ControlNativeTransitiveDeletionReview.java",
+      "reproductionSha256": "6d2d2d4a62b6c314317cbbb5b93beb7b5b6942c8ff046f1f519db575699e5e8a"
+    }
+  ]
+}

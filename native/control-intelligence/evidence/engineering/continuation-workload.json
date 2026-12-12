@@ -1,0 +1,320 @@
+{
+  "schema": "asterion.control.independent-continuation-workload/1",
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "kernelSha256": "20818fce5ce2c49979fdbfc3e7e8da52bd4048cb59e3003818a6601f75cc825f",
+  "runtime": {
+    "acceleration": {
+      "actualDeviceQualified": false,
+      "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
+      "sharedMachineryIncluded": true
+    },
+    "controlSourceRevision": "3c36e49a24abcc230b6b2e8dc22db189958f53e6",
+    "foundationCapabilities": [
+      "strict-portable-programs",
+      "typed-source-compiler",
+      "contract-checked-execution",
+      "immutable-neutral-package-inspection",
+      "exact-package-revision-open",
+      "native-library-composition",
+      "native-cancellation",
+      "host-resource-receipts"
+    ],
+    "generalIntelligenceQualified": false,
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    },
+    "integration": {
+      "initialCheck": {
+        "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence.",
+        "errors": 8,
+        "outcome": "failed"
+      },
+      "integrationPath": "shared/asterion-files",
+      "qualification": "No phone execution or learned intelligence qualification is implied.",
+      "referenceBranch": "upstream/asterion-files-wp09-20261212",
+      "schema": "asterion.control.wp09-integration/1",
+      "sourceCorrections": [
+        {
+          "compilerError": "E0106",
+          "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+          "integratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+          "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6",
+          "path": "native/src/native_program.rs"
+        },
+        {
+          "compilerError": "E0373",
+          "correction": "Capture the source reference by value in a returned iterator closure.",
+          "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+          "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f",
+          "path": "native/src/owned_character_reconstructed_semantics.rs"
+        },
+        {
+          "compilerError": "E0308",
+          "correction": "Retain the actual Arc task binding and its shared admission meters.",
+          "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+          "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657",
+          "path": "native/src/native_projection_cache.rs"
+        },
+        {
+          "compilerError": "E0061",
+          "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload.",
+          "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+          "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d",
+          "path": "native/src/native_learning_candidate.rs"
+        },
+        {
+          "compilerError": "E0061",
+          "correction": "Mark generated spectrogram pixels as lacking a reusable source identity.",
+          "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+          "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4",
+          "path": "native/src/neutral_view/music_detail.rs"
+        },
+        {
+          "compilerError": "E0502",
+          "correction": "Own the derivative identifier across mutation of the acquisition state.",
+          "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+          "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a",
+          "path": "native/src/native_corpus_acquisition.rs"
+        }
+      ],
+      "upstreamModified": false,
+      "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+    },
+    "languageAcquired": false,
+    "nativeAbi": 1,
+    "processMemory": {
+      "configured": false,
+      "status": 2
+    },
+    "schema": "asterion.control.kernel/1",
+    "sourceDirtyAtBuild": "true",
+    "voiceAcquired": false,
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "wp09Tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+  },
+  "program": {
+    "schema": "asterion.program/1",
+    "numericPolicy": "strict-reference-v1",
+    "functions": {},
+    "body": {
+      "op": "fold",
+      "accumulatorName": "total",
+      "itemName": "row",
+      "indexName": "ordinal",
+      "initial": {
+        "op": "const",
+        "value": 0
+      },
+      "value": {
+        "op": "filter",
+        "itemName": "row",
+        "indexName": "ordinal",
+        "value": {
+          "op": "map",
+          "itemName": "x",
+          "indexName": "ordinal",
+          "value": {
+            "op": "input"
+          },
+          "body": {
+            "op": "record",
+            "fields": {
+              "score": {
+                "op": "integer",
+                "operator": "mul",
+                "args": [
+                  {
+                    "op": "var",
+                    "name": "x"
+                  },
+                  {
+                    "op": "const",
+                    "value": 3
+                  }
+                ]
+              },
+              "selected": {
+                "op": "compare",
+                "operator": "eq",
+                "args": [
+                  {
+                    "op": "integer",
+                    "operator": "rem",
+                    "args": [
+                      {
+                        "op": "var",
+                        "name": "x"
+                      },
+                      {
+                        "op": "const",
+                        "value": 5
+                      }
+                    ]
+                  },
+                  {
+                    "op": "const",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "body": {
+          "op": "get",
+          "value": {
+            "op": "var",
+            "name": "row"
+          },
+          "path": "/selected"
+        }
+      },
+      "body": {
+        "op": "integer",
+        "operator": "add",
+        "args": [
+          {
+            "op": "var",
+            "name": "total"
+          },
+          {
+            "op": "get",
+            "value": {
+              "op": "var",
+              "name": "row"
+            },
+            "path": "/score"
+          }
+        ]
+      }
+    }
+  },
+  "externalAttribution": [
+    "test program",
+    "independent Python numeric/list oracle",
+    "input sequence",
+    "measurement harness"
+  ],
+  "inputRule": "values[i] = ((i * 7919) % 10007) - 5000",
+  "results": [
+    {
+      "inputValues": 1024,
+      "expected": -2940,
+      "result": -2940,
+      "originalWP09Result": -2940,
+      "originalSeconds": 0.02111101700029394,
+      "singleGrantSeconds": 0.31282703499982745,
+      "renewedGrantSeconds": 0.5212441670000771,
+      "renewedGrants": 13,
+      "stepsPerGrant": 2048,
+      "committedSteps": 26433,
+      "committedNativeWork": 513860,
+      "originalNativeWork": 400351,
+      "identicalResultAndCommittedWorkAcrossGrantSizes": true,
+      "processRestartAfterCommittedSteps": 6144,
+      "processRestartContinuedExactState": true,
+      "temporaryCollectionsReleased": true,
+      "maximumCheckpointEncodedBytes": 47215,
+      "totalCheckpointEncodedBytes": 410089,
+      "observedProcessPeakRssBytes": 53219328,
+      "finalProcessRssBytes": 51912704,
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "5b11a587e5c23094e95feb523464a8f12981d6f354e3143966285de2df6fd919",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 17298,
+        "remainingFrames": 0,
+        "revision": 13,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "9505fd3ebaa85da515aeed66eef814904799a9e862642b1ae2ab05dcc54b607f",
+        "stepsThisGrant": 1857,
+        "totalNativeWork": 513860,
+        "totalSteps": 26433,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      }
+    },
+    {
+      "inputValues": 4096,
+      "expected": 3615,
+      "result": 3615,
+      "originalWP09Result": 3615,
+      "originalSeconds": 0.07643761699910101,
+      "singleGrantSeconds": 1.3829441120005868,
+      "renewedGrantSeconds": 4.5645018969999,
+      "renewedGrants": 52,
+      "stepsPerGrant": 2048,
+      "committedSteps": 105705,
+      "committedNativeWork": 2055524,
+      "originalNativeWork": 1601433,
+      "identicalResultAndCommittedWorkAcrossGrantSizes": true,
+      "processRestartAfterCommittedSteps": 6144,
+      "processRestartContinuedExactState": true,
+      "temporaryCollectionsReleased": true,
+      "maximumCheckpointEncodedBytes": 182980,
+      "totalCheckpointEncodedBytes": 6191367,
+      "observedProcessPeakRssBytes": 62902272,
+      "finalProcessRssBytes": 61042688,
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "ff76194de2dfcb06a07a5205be91baaf2de059bb063e2387d6288c5642b15359",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 11760,
+        "remainingFrames": 0,
+        "revision": 52,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "9505fd3ebaa85da515aeed66eef814904799a9e862642b1ae2ab05dcc54b607f",
+        "stepsThisGrant": 1257,
+        "totalNativeWork": 2055524,
+        "totalSteps": 105705,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      }
+    },
+    {
+      "inputValues": 8192,
+      "expected": 25305,
+      "result": 25305,
+      "originalWP09Result": 25305,
+      "originalSeconds": 0.15706591599973763,
+      "singleGrantSeconds": 2.681949148000058,
+      "renewedGrantSeconds": 16.30523130599977,
+      "renewedGrants": 104,
+      "stepsPerGrant": 2048,
+      "committedSteps": 211362,
+      "committedNativeWork": 4110712,
+      "originalNativeWork": 3202129,
+      "identicalResultAndCommittedWorkAcrossGrantSizes": true,
+      "processRestartAfterCommittedSteps": 6144,
+      "processRestartContinuedExactState": true,
+      "temporaryCollectionsReleased": true,
+      "maximumCheckpointEncodedBytes": 363955,
+      "totalCheckpointEncodedBytes": 24480107,
+      "observedProcessPeakRssBytes": 78606336,
+      "finalProcessRssBytes": 68395008,
+      "receipt": {
+        "independentProof": false,
+        "inputDigest": "6e549f151f5876aee68c1b5ff4566dc1ca2b3d8a5f94a7aa72eb4155c0cc7624",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 3948,
+        "remainingFrames": 0,
+        "revision": 104,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "9505fd3ebaa85da515aeed66eef814904799a9e862642b1ae2ab05dcc54b607f",
+        "stepsThisGrant": 418,
+        "totalNativeWork": 4110712,
+        "totalSteps": 211362,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      }
+    }
+  ],
+  "androidExecuted": false,
+  "acquiredCompetenceClaim": false,
+  "frontierQualification": false,
+  "timingScope": "wall time includes JSON encoding, process transport, durable checkpoint restoration and result serialization",
+  "memoryScope": "actual Linux process RSS/high-water observations; includes linked runtime and allocator retention",
+  "completed": true
+}

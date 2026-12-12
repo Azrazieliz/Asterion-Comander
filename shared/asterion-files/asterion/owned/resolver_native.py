@@ -61,12 +61,172 @@ def branch(condition, yes, no):
     return {"op": "if", "condition": condition, "then": yes, "else": no}
 
 
-def map_(value, name, body):
-    return {"op": "map", "value": value, "itemName": name, "body": body}
+def _asterion_native_0_fold(values, initial, step):
+    if type(values) is not list:
+        raise TypeError("native collection")
+    for ordinal, element in enumerate(values):
+        initial = step(element, ordinal, initial)
+    return initial
 
+def _asterion_native_0_kind(value, kind):
+    return (kind == "any" or (kind == "null" and value is None) or
+            (kind == "object" and type(value) is dict) or
+            (kind == "array" and type(value) is list) or
+            (kind == "string" and type(value) is str) or
+            (kind == "boolean" and type(value) is bool) or
+            (kind == "integer" and type(value) is int) or
+            (kind == "number" and type(value) in (int, float)))
+
+def _asterion_native_0_match(value, name, kind):
+    matched = _asterion_native_0_kind(value, kind)
+    return {"matched": matched, "bindings": {name: value} if matched else {}}
+
+def _asterion_native_0_get(value, path, default):
+    if type(path) is not str or (path and not path.startswith("/")):
+        raise TypeError("native JSON pointer")
+    if not path:
+        return value
+    current = value
+    for encoded in path.split("/")[1:]:
+        key = encoded.replace("~1", "/").replace("~0", "~")
+        if type(current) is dict and key in current:
+            current = current[key]
+        elif type(current) is list and (key == "0" or (key and key[0] in "123456789" and all(c in "0123456789" for c in key))) and int(key) < len(current):
+            current = current[int(key)]
+        else:
+            if default is not None:
+                return default()
+            raise KeyError(path)
+    return current
+
+def _asterion_native_0_at(value, key):
+    if (type(value) is dict and type(key) is str and key in value) or (type(value) is list and type(key) is int and 0 <= key < len(value)):
+        return value[key]
+    raise KeyError("native index")
+
+def _asterion_native_0_keys(value):
+    if type(value) is not dict:
+        raise TypeError("native record")
+    return sorted(value)
+
+def _asterion_native_0_concat(values):
+    if all(type(value) is str for value in values):
+        return "".join(values)
+    if not all(type(value) is list for value in values):
+        raise TypeError("native concatenation")
+    return [item for value in values for item in value]
+
+def _asterion_native_0_range(start, end):
+    if type(start) is not int or type(end) is not int or start < -(2 ** 63) or end > 2 ** 63 - 1 or start > end:
+        raise ValueError("native range")
+    return list(range(start, end))
+
+def _asterion_native_0_add(left, right):
+    if type(left) is not int or type(right) is not int:
+        raise TypeError("native exact integer")
+    result = left + right
+    if result < -(2 ** 63) or result > 2 ** 64 - 1:
+        raise ValueError("native exact integer extent")
+    return result
+
+def _asterion_native_0_f0(_asterion_native_0_v0):
+    return {**({"itemName": _asterion_native_0_v0}), **(({"indexName": "$asterion-ordinal"} if (_asterion_native_0_v0 == "index") else {}))}
+
+def _asterion_native_0_f1(_asterion_native_0_v1, _asterion_native_0_v2):
+    return (_asterion_native_0_v1 if (len(_asterion_native_0_v1) > _asterion_native_0_fold(_asterion_native_0_v2, 0, lambda _asterion_native_0_v3, _asterion_native_0_v4, _asterion_native_0_v5: (len(_asterion_native_0_v3) if (len(_asterion_native_0_v3) > _asterion_native_0_v5) else _asterion_native_0_v5))) else _asterion_native_0_f1(_asterion_native_0_concat([_asterion_native_0_v1, _asterion_native_0_v1, "_"]), _asterion_native_0_v2))
+
+def _asterion_native_0_f2(_asterion_native_0_v6):
+    return (([] if (_asterion_native_0_get(_asterion_native_0_v6, "/op", lambda: None) == "const") else (([_asterion_native_0_get(_asterion_native_0_v6, "/name", lambda: None)] if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_get(_asterion_native_0_v6, "/name", lambda: None), "subject", "string"), "/matched", None) else []) if (_asterion_native_0_get(_asterion_native_0_v6, "/op", lambda: None) == "var") else _asterion_native_0_fold(_asterion_native_0_keys(_asterion_native_0_v6), [], lambda _asterion_native_0_v7, _asterion_native_0_v8, _asterion_native_0_v9: (_asterion_native_0_v9 if ((_asterion_native_0_get(_asterion_native_0_v6, "/op", lambda: None) == "match") and (_asterion_native_0_v7 == "pattern")) else _asterion_native_0_concat([_asterion_native_0_v9, _asterion_native_0_f2(_asterion_native_0_at(_asterion_native_0_v6, _asterion_native_0_v7))]))))) if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_v6, "subject", "object"), "/matched", None) else (_asterion_native_0_fold(_asterion_native_0_v6, [], lambda _asterion_native_0_v10, _asterion_native_0_v11, _asterion_native_0_v12: _asterion_native_0_concat([_asterion_native_0_v12, _asterion_native_0_f2(_asterion_native_0_v10)])) if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_v6, "subject", "array"), "/matched", None) else []))
+
+def _asterion_native_0_entry(_asterion_native_0_v13, _asterion_native_0_v14, _asterion_native_0_v15):
+    return (lambda _asterion_native_0_v16: (lambda _asterion_native_0_v17: (lambda _asterion_native_0_v18: ((lambda _asterion_native_0_v19: ({**(_asterion_native_0_v17), **({"indexName": _asterion_native_0_f1(_asterion_native_0_v18, _asterion_native_0_v19)})} if (_asterion_native_0_v18 in _asterion_native_0_v19) else _asterion_native_0_v17))(_asterion_native_0_concat([_asterion_native_0_f2((_asterion_native_0_get(_asterion_native_0_v16, "/key", lambda: None) if (_asterion_native_0_get(_asterion_native_0_v16, "/op", lambda: None) == "group") else _asterion_native_0_get(_asterion_native_0_v16, "/body", lambda: None))), [(_asterion_native_0_get(_asterion_native_0_v17, "/itemName", lambda: None) if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_get(_asterion_native_0_v17, "/itemName", lambda: None), "subject", "string"), "/matched", None) else "item"), (_asterion_native_0_get(_asterion_native_0_v17, "/accumulatorName", lambda: None) if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_get(_asterion_native_0_v17, "/accumulatorName", lambda: None), "subject", "string"), "/matched", None) else "acc")]])) if (_asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_v18, "subject", "string"), "/matched", None) and ((_asterion_native_0_get(_asterion_native_0_v17, "/op", lambda: None) in ["map", "filter", "fold", "group"]) and (_asterion_native_0_get(_asterion_native_0_v16, "/op", lambda: None) == _asterion_native_0_get(_asterion_native_0_v17, "/op", lambda: None)) and ((_asterion_native_0_get(_asterion_native_0_v16, "/key", lambda: None) if (_asterion_native_0_get(_asterion_native_0_v16, "/op", lambda: None) == "group") else _asterion_native_0_get(_asterion_native_0_v16, "/body", lambda: None)) == (_asterion_native_0_get(_asterion_native_0_v17, "/key", lambda: None) if (_asterion_native_0_get(_asterion_native_0_v17, "/op", lambda: None) == "group") else _asterion_native_0_get(_asterion_native_0_v17, "/body", lambda: None))) and ((_asterion_native_0_get(_asterion_native_0_v16, "/indexName", lambda: None) if _asterion_native_0_get(_asterion_native_0_match(_asterion_native_0_get(_asterion_native_0_v16, "/indexName", lambda: None), "subject", "string"), "/matched", None) else "index") != _asterion_native_0_v18))) else _asterion_native_0_v17))(_asterion_native_0_get(_asterion_native_0_v17, "/indexName", lambda: None)))({**({"body": _asterion_native_0_v15, "op": "map", "value": _asterion_native_0_v13}), **(_asterion_native_0_f0(_asterion_native_0_v14))}))({"body": _asterion_native_0_v15, "itemName": _asterion_native_0_v14, "op": "map", "value": _asterion_native_0_v13})
+
+def map_(value, name, body):
+    return _asterion_native_0_entry(value, name, body)
+
+
+def _asterion_native_1_fold(values, initial, step):
+    if type(values) is not list:
+        raise TypeError("native collection")
+    for ordinal, element in enumerate(values):
+        initial = step(element, ordinal, initial)
+    return initial
+
+def _asterion_native_1_kind(value, kind):
+    return (kind == "any" or (kind == "null" and value is None) or
+            (kind == "object" and type(value) is dict) or
+            (kind == "array" and type(value) is list) or
+            (kind == "string" and type(value) is str) or
+            (kind == "boolean" and type(value) is bool) or
+            (kind == "integer" and type(value) is int) or
+            (kind == "number" and type(value) in (int, float)))
+
+def _asterion_native_1_match(value, name, kind):
+    matched = _asterion_native_1_kind(value, kind)
+    return {"matched": matched, "bindings": {name: value} if matched else {}}
+
+def _asterion_native_1_get(value, path, default):
+    if type(path) is not str or (path and not path.startswith("/")):
+        raise TypeError("native JSON pointer")
+    if not path:
+        return value
+    current = value
+    for encoded in path.split("/")[1:]:
+        key = encoded.replace("~1", "/").replace("~0", "~")
+        if type(current) is dict and key in current:
+            current = current[key]
+        elif type(current) is list and (key == "0" or (key and key[0] in "123456789" and all(c in "0123456789" for c in key))) and int(key) < len(current):
+            current = current[int(key)]
+        else:
+            if default is not None:
+                return default()
+            raise KeyError(path)
+    return current
+
+def _asterion_native_1_at(value, key):
+    if (type(value) is dict and type(key) is str and key in value) or (type(value) is list and type(key) is int and 0 <= key < len(value)):
+        return value[key]
+    raise KeyError("native index")
+
+def _asterion_native_1_keys(value):
+    if type(value) is not dict:
+        raise TypeError("native record")
+    return sorted(value)
+
+def _asterion_native_1_concat(values):
+    if all(type(value) is str for value in values):
+        return "".join(values)
+    if not all(type(value) is list for value in values):
+        raise TypeError("native concatenation")
+    return [item for value in values for item in value]
+
+def _asterion_native_1_range(start, end):
+    if type(start) is not int or type(end) is not int or start < -(2 ** 63) or end > 2 ** 63 - 1 or start > end:
+        raise ValueError("native range")
+    return list(range(start, end))
+
+def _asterion_native_1_add(left, right):
+    if type(left) is not int or type(right) is not int:
+        raise TypeError("native exact integer")
+    result = left + right
+    if result < -(2 ** 63) or result > 2 ** 64 - 1:
+        raise ValueError("native exact integer extent")
+    return result
+
+def _asterion_native_1_f0(_asterion_native_1_v0):
+    return {**({"itemName": _asterion_native_1_v0}), **(({"indexName": "$asterion-ordinal"} if (_asterion_native_1_v0 == "index") else {}))}
+
+def _asterion_native_1_f1(_asterion_native_1_v1, _asterion_native_1_v2):
+    return (_asterion_native_1_v1 if (len(_asterion_native_1_v1) > _asterion_native_1_fold(_asterion_native_1_v2, 0, lambda _asterion_native_1_v3, _asterion_native_1_v4, _asterion_native_1_v5: (len(_asterion_native_1_v3) if (len(_asterion_native_1_v3) > _asterion_native_1_v5) else _asterion_native_1_v5))) else _asterion_native_1_f1(_asterion_native_1_concat([_asterion_native_1_v1, _asterion_native_1_v1, "_"]), _asterion_native_1_v2))
+
+def _asterion_native_1_f2(_asterion_native_1_v6):
+    return (([] if (_asterion_native_1_get(_asterion_native_1_v6, "/op", lambda: None) == "const") else (([_asterion_native_1_get(_asterion_native_1_v6, "/name", lambda: None)] if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_get(_asterion_native_1_v6, "/name", lambda: None), "subject", "string"), "/matched", None) else []) if (_asterion_native_1_get(_asterion_native_1_v6, "/op", lambda: None) == "var") else _asterion_native_1_fold(_asterion_native_1_keys(_asterion_native_1_v6), [], lambda _asterion_native_1_v7, _asterion_native_1_v8, _asterion_native_1_v9: (_asterion_native_1_v9 if ((_asterion_native_1_get(_asterion_native_1_v6, "/op", lambda: None) == "match") and (_asterion_native_1_v7 == "pattern")) else _asterion_native_1_concat([_asterion_native_1_v9, _asterion_native_1_f2(_asterion_native_1_at(_asterion_native_1_v6, _asterion_native_1_v7))]))))) if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_v6, "subject", "object"), "/matched", None) else (_asterion_native_1_fold(_asterion_native_1_v6, [], lambda _asterion_native_1_v10, _asterion_native_1_v11, _asterion_native_1_v12: _asterion_native_1_concat([_asterion_native_1_v12, _asterion_native_1_f2(_asterion_native_1_v10)])) if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_v6, "subject", "array"), "/matched", None) else []))
+
+def _asterion_native_1_entry(_asterion_native_1_v13, _asterion_native_1_v14, _asterion_native_1_v15):
+    return (lambda _asterion_native_1_v16: (lambda _asterion_native_1_v17: (lambda _asterion_native_1_v18: ((lambda _asterion_native_1_v19: ({**(_asterion_native_1_v17), **({"indexName": _asterion_native_1_f1(_asterion_native_1_v18, _asterion_native_1_v19)})} if (_asterion_native_1_v18 in _asterion_native_1_v19) else _asterion_native_1_v17))(_asterion_native_1_concat([_asterion_native_1_f2((_asterion_native_1_get(_asterion_native_1_v16, "/key", lambda: None) if (_asterion_native_1_get(_asterion_native_1_v16, "/op", lambda: None) == "group") else _asterion_native_1_get(_asterion_native_1_v16, "/body", lambda: None))), [(_asterion_native_1_get(_asterion_native_1_v17, "/itemName", lambda: None) if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_get(_asterion_native_1_v17, "/itemName", lambda: None), "subject", "string"), "/matched", None) else "item"), (_asterion_native_1_get(_asterion_native_1_v17, "/accumulatorName", lambda: None) if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_get(_asterion_native_1_v17, "/accumulatorName", lambda: None), "subject", "string"), "/matched", None) else "acc")]])) if (_asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_v18, "subject", "string"), "/matched", None) and ((_asterion_native_1_get(_asterion_native_1_v17, "/op", lambda: None) in ["map", "filter", "fold", "group"]) and (_asterion_native_1_get(_asterion_native_1_v16, "/op", lambda: None) == _asterion_native_1_get(_asterion_native_1_v17, "/op", lambda: None)) and ((_asterion_native_1_get(_asterion_native_1_v16, "/key", lambda: None) if (_asterion_native_1_get(_asterion_native_1_v16, "/op", lambda: None) == "group") else _asterion_native_1_get(_asterion_native_1_v16, "/body", lambda: None)) == (_asterion_native_1_get(_asterion_native_1_v17, "/key", lambda: None) if (_asterion_native_1_get(_asterion_native_1_v17, "/op", lambda: None) == "group") else _asterion_native_1_get(_asterion_native_1_v17, "/body", lambda: None))) and ((_asterion_native_1_get(_asterion_native_1_v16, "/indexName", lambda: None) if _asterion_native_1_get(_asterion_native_1_match(_asterion_native_1_get(_asterion_native_1_v16, "/indexName", lambda: None), "subject", "string"), "/matched", None) else "index") != _asterion_native_1_v18))) else _asterion_native_1_v17))(_asterion_native_1_get(_asterion_native_1_v17, "/indexName", lambda: None)))({**({"body": _asterion_native_1_v15, "op": "filter", "value": _asterion_native_1_v13}), **(_asterion_native_1_f0(_asterion_native_1_v14))}))({"body": _asterion_native_1_v15, "itemName": _asterion_native_1_v14, "op": "filter", "value": _asterion_native_1_v13})
 
 def filter_(value, name, predicate):
-    return {"op": "filter", "value": value, "itemName": name, "body": predicate}
+    return _asterion_native_1_entry(value, name, predicate)
 
 
 def get_or(value, path, fallback):

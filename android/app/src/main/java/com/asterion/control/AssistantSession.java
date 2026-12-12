@@ -22,6 +22,8 @@ final class AssistantSession {
     private final InferenceGate nativeRequests=new InferenceGate(()->{},()->{});
     private volatile String activeNativeInvocation="";
     private boolean actionBusy;
+    private JSONObject transientCognition;
+    private String transientConversation="";
     private InferenceGate.Request modelImportRequest;
     final AssistantArtifactExport artifactExport=new AssistantArtifactExport();
     final ExecutorService artifactExportWork=Executors.newSingleThreadExecutor();
@@ -69,6 +71,7 @@ final class AssistantSession {
         deletingConversation=null;
         if(conversation==owner){
             if(confirmed){
+                if(transientConversation.equals(owner.id)){transientCognition=null;transientConversation="";}
                 conversation=new AssistantConversation();
                 android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
                 if(owner.id.equals(prefs.getString("assistant_last_conversation","")))
@@ -113,6 +116,9 @@ final class AssistantSession {
         String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
+        boolean natural=image==null&&!admittedPrompt.strip().startsWith("{");
+        boolean retain=ControlAssistantPreferences.saveHistory(app);
+        if(natural&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
         String project=target.project;
@@ -125,20 +131,30 @@ final class AssistantSession {
                 ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
                 String exact=admittedPrompt.strip();
                 JSONObject computation=exact.startsWith("{")?new JSONObject(exact):new JSONObject()
-                    .put("operation","foundation.evaluate").put("source",exact).put("inputs",new JSONObject());
+                    .put("operation",ControlNativeCognition.OPERATION).put("text",exact)
+                    .put("objectiveId",retain?response.nativeTaskId:invocation).put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0]);
                 computation.put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                 String operation=computation.optString("operation",computation.optString("op",""));
-                if(!(operation.startsWith("reasoning.")||operation.equals("foundation.evaluate")||operation.equals("foundation.inspect")||
+                if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.evaluate")||operation.equals("foundation.inspect")||
                      operation.equals("foundation.program.execute")||operation.equals("memory.recall")))
                     throw new SecurityException("Use the native workspace to review this operation");
-                if(!target.pendingSourceId.isEmpty()||target.researchSelection!=null)
+                if(!target.messages.get(target.messages.size()-2).sourceId.isEmpty()||target.researchSelection!=null)
                     throw new IllegalStateException("Native source binding requires an explicit acquired source operation");
-                JSONObject result=runtime.executeCancellable(computation,request::isCancelled);
+                JSONObject result;
+                if(operation.equals(ControlNativeCognition.OPERATION)){
+                    if(!computation.has("objectiveId"))computation.put("objectiveId",invocation);
+                    if(retain)result=runtime.converse(computation,request::isCancelled);
+                    else{if(!target.id.equals(transientConversation)){transientCognition=null;transientConversation=target.id;}
+                        result=runtime.converseTransient(computation,transientCognition,request::isCancelled);transientCognition=result.optJSONObject("context");}
+                }else result=runtime.executeCancellable(computation,request::isCancelled);
                 String answer=ControlCognitiveResult.render(operation,result);request.recordFinishReason("end_of_generation");
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
-                    target.update(generation,answer,request.isCancelled()?"cancelled":"completed");
-                    status=request.isCancelled()?"Stopped":"Native computation completed; competence qualification is separate";
+                    boolean complete=result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
+                    boolean suspended=java.util.Set.of("suspended","paused").contains(result.optString("state"));
+                    target.update(generation,answer,request.isCancelled()?"cancelled":complete?"completed":suspended?"suspended":"unresolved");
+                    status=request.isCancelled()?"Stopped":complete?"Native response completed":
+                        retain?"Work retained with its evidence or capability gap":"Native response incomplete; history is disabled";
                     save(app);changed();
                 });
             }catch(Exception|LinkageError failure){
@@ -155,6 +171,22 @@ final class AssistantSession {
             }finally{nativeRequests.end(request);}
         });
         return true;
+    }
+    void recoverNativeWork(Context context){
+        if(busy()||activeRequest!=null||conversation.messages.isEmpty())return;
+        AssistantConversation owner=conversation;AssistantConversation.Message response=owner.messages.get(owner.messages.size()-1);
+        if(response.nativeTaskId.isEmpty()||!java.util.Set.of("interrupted","suspended").contains(response.state))return;
+        Context app=context.getApplicationContext();InferenceGate.Request request=new InferenceGate.Request();activeRequest=request;
+        response.state="running";long generation=++owner.revision;status="Resuming retained native work";changed();
+        work.execute(()->{try{
+            JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(response.nativeTaskId,owner.id,request::isCancelled);
+            String answer=ControlCognitiveResult.render(ControlNativeCognition.OPERATION,result);
+            main.post(()->{if(activeRequest!=request)return;activeRequest=null;
+                boolean complete=result.optBoolean("objectiveComplete",false),paused=java.util.Set.of("suspended","paused").contains(result.optString("state"));
+                owner.update(generation,answer,request.isCancelled()?"cancelled":complete?"completed":paused?"suspended":"unresolved");
+                status=complete?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
+        }catch(Exception failure){main.post(()->{if(activeRequest!=request)return;activeRequest=null;
+                owner.update(generation,"",request.isCancelled()?"cancelled":"interrupted");status="The retained work is unavailable or was revoked. No completed answer was established.";save(app);changed();});}});
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
         int index=owner.messages.indexOf(message);

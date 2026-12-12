@@ -13,6 +13,7 @@ def build(output: Path):
     files = sorted(set(list((ROOT / 'native/control-intelligence/src').rglob('*.rs')) +
                        list((ROOT / 'android/app/src/main/java').rglob('*.java')) +
                        list((ROOT / 'shared/asterion-files/native/src').rglob('*.rs')) +
+                       list((ROOT / 'shared/asterion-files/asterion').rglob('*.py')) +
                        [ROOT / 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md',
                         ROOT / 'docs/control-native-intelligence/REQUIREMENTS.json',
                         ROOT / 'native/control-intelligence/wp09-integration.json']))
@@ -29,7 +30,7 @@ def build(output: Path):
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, content)
             records.append({'path': relative, 'sha256': hashlib.sha256(content).hexdigest(),
-                            'bytes': len(content), 'language': {'.java': 'java', '.rs': 'rust', '.json': 'json'}.get(path.suffix, 'text')})
+                            'bytes': len(content), 'language': {'.java': 'java', '.rs': 'rust', '.py': 'python', '.json': 'json'}.get(path.suffix, 'text')})
     identity = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     manifest = {'schema': 'asterion.control.self-source/1', 'identity': identity, 'sources': records,
                 'sourceAuthority': 'Exact sources selected by the local build; inspection does not establish comprehension or competence.',
