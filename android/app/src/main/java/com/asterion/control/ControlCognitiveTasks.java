@@ -851,6 +851,21 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         });
         return true;
     }
+    private record FairDrain(JSONObject waiter,long spare){}
+    private FairDrain fairDrain(JSONObject waiter,long now)throws Exception{
+        if(readyTurn(waiter)==Long.MAX_VALUE)return null;
+        ControlAttentionPolicy.Decision alone=ControlAttentionPolicy.assess(health,waiter,0,0,workerLimit,now);
+        if(!alone.admitted)return null;
+        long spare=alone.availableBytes-waiter.optLong("memoryBytes",0),compatible=0;
+        // Only holders that could coexist with the waiter can still be active
+        // at its turn. All holders remain charged to real admission above.
+        for(String id:active.keySet()){
+            JSONObject held=requireTask(id);
+            if(held.optLong("memoryBytes",0)>spare||sharesResource(waiter,held))continue;
+            compatible=reserve(compatible,held);
+        }
+        return new FairDrain(waiter,Math.max(0,spare-compatible));
+    }
     private void scheduleLocked()throws Exception{
         if(closed||!executionAvailable||!persistenceProblem.isEmpty())return;
         long now=System.currentTimeMillis();
@@ -876,14 +891,28 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         });
         eligible.sort(Comparator.comparingLong(this::readyTurn).thenComparing(
             Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed()));
+        // Alternating owners can keep a multi-resource waiter one release
+        // short forever. Protect only the first aged, independently runnable
+        // waiter in this pass. No slot is acquired and no worker interrupted.
+        FairDrain drain=null;
         for(JSONObject task:eligible){
-            if(conflicts(task)){task.put("reason","waiting_ownership");continue;}
+            if(conflicts(task)){
+                if(drain==null)drain=fairDrain(task,now);
+                task.put("reason","waiting_ownership");continue;
+            }
             long reserved=0;
             for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
             ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
             if(!admission.admitted){
+                if(drain==null&&"memory_pressure".equals(admission.reason))drain=fairDrain(task,now);
                 if(!"worker_capacity".equals(admission.reason)&&!admission.reason.equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason",admission.reason));
                 else if("worker_capacity".equals(admission.reason))task.put("reason","waiting_worker");continue;
+            }
+            if(drain!=null){
+                if(sharesResource(drain.waiter(),task)){task.put("reason","waiting_ownership");continue;}
+                long need=task.optLong("memoryBytes",0);
+                if(need>drain.spare()){task.put("reason","waiting_worker");continue;}
+                drain=new FairDrain(drain.waiter(),drain.spare()-need);
             }
             String id=task.getString("id");long attempt=task.optLong("attempts",0)+1;Execution execution=new Execution(id,attempt);
             mutateLocked(()->{
@@ -1034,10 +1063,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }changed();
     }
     private boolean conflicts(JSONObject candidate)throws Exception{
-        JSONArray wanted=candidate.getJSONArray("resources");for(String id:active.keySet()){
-            JSONArray held=tasks.get(id).getJSONArray("resources");
-            for(int a=0;a<wanted.length();a++)for(int b=0;b<held.length();b++)if(overlap(wanted.getString(a),held.getString(b)))return true;
-        }return false;
+        for(String id:active.keySet())if(sharesResource(candidate,requireTask(id)))return true;
+        return false;
+    }
+    private static boolean sharesResource(JSONObject left,JSONObject right)throws Exception{
+        JSONArray wanted=left.getJSONArray("resources"),held=right.getJSONArray("resources");
+        for(int a=0;a<wanted.length();a++)for(int b=0;b<held.length();b++)if(overlap(wanted.getString(a),held.getString(b)))return true;
+        return false;
     }
     private static boolean overlap(String a,String b){return a.equals(b)||a.startsWith(b.endsWith("/")?b:b+"/")||b.startsWith(a.endsWith("/")?a:a+"/");}
     private static boolean renewableCognitive(JSONObject task){

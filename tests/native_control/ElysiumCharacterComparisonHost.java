@@ -11,8 +11,10 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class ElysiumCharacterComparisonHost {
     private final Activity screen=new Activity();
     private final AtomicReference<String> notice=new AtomicReference<>("");
-    private final ElysiumCharacterPicker picker=new ElysiumCharacterPicker(screen,()->{},notice::set);
+    private final ElysiumCharacterPicker picker=new ElysiumCharacterPicker(screen,this::changed,notice::set);
+    private final ElysiumCharacterSheetHost header=new ElysiumCharacterSheetHost(picker);
 
+    private void changed(){header.changed();}
     private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private ElysiumCharacterSheetHost panel(){return new ElysiumCharacterSheetHost(picker);}
     private Runnable queued()throws Exception{
@@ -33,6 +35,7 @@ public final class ElysiumCharacterComparisonHost {
     }
     private void empty(){
         check(!picker.busy()&&picker.selected()==null&&picker.image()==null&&!picker.canResumePose(),"retained view");
+        check(header.hero().isEmpty(),"stale Character description");
         panel().views(null,null,"");
     }
     private void exercise()throws Exception{
@@ -40,6 +43,7 @@ public final class ElysiumCharacterComparisonHost {
         panel().selectKey(picker.selected());finish();
         var first=picker.selected();
         var a=picker.image();
+        String single=header.hero();
         panel().views(a,null,"A");
         panel().compare(0).run();
         check(!notice.get().isEmpty()&&!picker.busy()&&screen.resolver.opens==2,
@@ -48,6 +52,7 @@ public final class ElysiumCharacterComparisonHost {
         var add=panel().compare(3);
         add.run();add.run();
         check(picker.busy(),"second view did not start or superseded the first");
+        check(header.hero().equals(single),"announced unverified second view");
         panel().views(a,null,"A");
         finish();
         var second=picker.selected();
@@ -60,11 +65,21 @@ public final class ElysiumCharacterComparisonHost {
         panel().views(a,b,"B");
         picker.compare(second,4);
         check(!picker.busy()&&screen.resolver.opens==3,"unexpected third projection");
+        String right=header.hero();
+        panel().action("Edit A").run();
+        String left=header.hero();
+        check(!left.equals(right),"different signed viewpoints had identical accessible labels: "+left);
+        check(left.contains("View A")&&left.contains("0°")&&left.contains("3/2 s")
+                &&right.contains("View B")&&right.contains("45°")&&right.contains("3/2 s"),
+            "header announced the wrong focus, angle or authored clock");
+        panel().action("Edit B").run();
+        check(header.hero().equals(right),"B focus description did not return");
         panel().action("Return to base view").run();finish();
         var baseB=picker.image();
         check(picker.selected().turn()==3&&picker.selected().timeline().clip()==-1
                 &&!Arrays.equals(b.argb,baseB.argb),"B did not move independently");
         panel().views(a,baseB,"B");
+        check(!header.hero().contains("3/2 s"),"base pose retained an old clock");
         var staleKeep=panel().action("Keep B only");
         panel().action("Edit A").run();
         oldDialog.run();staleKeep.run();
@@ -75,10 +90,14 @@ public final class ElysiumCharacterComparisonHost {
         var drawing=picker.image();
         check(picker.canResumePose()&&drawing.argb[51]==0xffcf5a2e,"A lost its exact drawing or model cursor");
         panel().views(drawing,baseB,"A");
+        check(header.hero().contains("View A")&&header.hero().contains("2D drawing")
+                &&!header.hero().contains("°")&&!header.hero().contains("3/2 s"),
+            "drawing advertised a hidden pose");
         panel().action("Edit B").run();
         check(!picker.canResumePose()&&picker.image()==baseB,"B inherited A's private cursor");
         panel().sample(picker.selected(),500,"1 s");finish();
         var atOne=picker.image();
+        check(header.hero().contains("View B")&&header.hero().contains("1 s"),"wrong sampled clock");
         check(picker.selected().timeline().seconds()==1.&&picker.selected().turn()==3,"wrong B sample");
         panel().angle(picker.selected(),6).run();finish();
         check(picker.image()!=atOne&&Arrays.equals(picker.image().argb,atOne.argb)
@@ -93,6 +112,8 @@ public final class ElysiumCharacterComparisonHost {
         panel().views(resumed,recoveredB,"A");
         panel().action("Keep A only").run();
         panel().views(resumed,null,"A");
+        check(header.hero().equals(single)&&!single.contains("View A")&&single.contains("3/2 s"),
+            "single view retained a comparison label or lost its source key");
 
         // A failed second view cannot become an apparent side-by-side success.
         panel().compare(6).run();finish();
@@ -112,7 +133,7 @@ public final class ElysiumCharacterComparisonHost {
         screen.allowed=false;focus.run();empty();
         screen.allowed=true;open();
         panel().compare(2).run();
-        var late=queued();picker.stop();picker.start();late.run();empty();
+        var late=queued();picker.stop();header.stopped();picker.start();late.run();empty();
         open();panel().compare(2).run();finish();
         var obsolete=panel().action("Edit A");
         panel().action("Turn right").run();
@@ -130,7 +151,7 @@ public final class ElysiumCharacterComparisonHost {
         panel().action("Turn left").run();queued().run();empty();
         check(!notice.get().contains("PRIVATE")&&screen.resolver.opens==screen.resolver.closed+1,
             "provider failure leaked data or a successfully opened descriptor");
-        System.out.println("K01 two foreground views: actual separate projections, exact keys, independent motion, drawing and pose recovery, stale actions, grant loss, stop PASS");
+        System.out.println("K01 two foreground views: actual separate projections, exact keys, accessible focus and pose, independent motion, drawing and pose recovery, stale actions, grant loss, stop PASS");
     }
     public static void main(String[] args)throws Exception{
         System.load(args[0]);

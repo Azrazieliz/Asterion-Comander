@@ -295,6 +295,96 @@ public final class ControlCognitiveTasksTest {
                 "Restart replayed a settled suboperation or released its child");
         }
     }
+    // Two urgent streams alternately finish. Ordering alone cannot help a
+    // worker that needs both devices, or more memory than either leaves free.
+    private static void fairDrain(File directory,String mode)throws Exception{
+        boolean memory=mode.equals("memory")||mode.equals("memory-drop");
+        CountDownLatch a=new CountDownLatch(1),b=new CountDownLatch(1),replacement=new CountDownLatch(1);
+        CountDownLatch joint=new CountDownLatch(1),free=new CountDownLatch(1);
+        ControlCognitiveTasks.Handler handler=(request,execution)->{
+            CountDownLatch barrier=switch(execution.taskId()){
+                case "A0"->a;case "B0"->b;case "A1"->replacement;case "joint"->joint;case "free"->free;default->null;
+            };
+            if(barrier!=null&&!barrier.await(10,TimeUnit.SECONDS))throw new AssertionError("Drain barrier "+execution.taskId());
+            return success(1);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            try{
+                tasks.setWorkerLimit(2);tasks.updateHealth(health().put("available_memory_bytes",100));
+                for(String id:new String[]{"A0","B0"})tasks.submit(stream(id));
+                JSONObject objective=specification("joint","fixture.aggregate",true,
+                    memory?new String[0]:new String[]{"fixture:/A","fixture:/B"}).put("memoryBytes",memory?90:60);
+                if(mode.equals("dependency")){
+                    tasks.submit(specification("input","fixture.input",true));tasks.pause("input");
+                    objective.put("dependencies",new JSONArray().put("input"));
+                }
+                tasks.submit(objective);tasks.setExecutionAvailable(true);
+                tasks.submit(stream("A1"));a.countDown();awaitState(tasks,"A0","completed");
+                check(tasks.task("A1").optLong("lastServedTurn")==3,"Initial foreground priority changed: "+mode);
+                tasks.submit(stream("B1"));b.countDown();awaitState(tasks,"B0","completed");
+                if(mode.equals("dependency")){
+                    check(tasks.task("B1").getInt("attempts")==1&&!tasks.task("joint").has("readySinceTurn"),
+                        "Unready dependency held a free slot");return;
+                }
+                check(tasks.task("joint").getLong("readySinceTurn")==0&&tasks.task("B1").getInt("attempts")==0,
+                    "Refill stole the aged joint turn: "+mode);
+                check(tasks.task("A1").getBoolean("workerActive")&&tasks.task("A1").optString("requestedControl").isEmpty(),
+                    "Fairness requested interruption of a live worker");
+                check(tasks.snapshot().getInt("running")==1,"Waiting work claimed a live slot: "+mode);
+                switch(mode){
+                    case "pause"->tasks.pause("joint");
+                    case "cancel"->tasks.cancel("joint");
+                    case "memory-drop"->tasks.updateHealth(health().put("available_memory_bytes",70));
+                    case "reopen"->tasks.setExecutionAvailable(false);
+                    case "idle","thermal"->{
+                        if(mode.equals("idle"))tasks.setExecutionAvailable(false);
+                        else tasks.updateHealth(health().put("thermal_status",4));
+                        tasks.cancel("joint");
+                        check(tasks.task("B1").getInt("attempts")==0&&tasks.snapshot().getInt("running")==1,
+                            "Owner cancellation bypassed host/thermal gate: "+mode);
+                        tasks.updateHealth(health().put("available_memory_bytes",100));tasks.setExecutionAvailable(true);
+                    }
+                    default->{
+                        boolean batch=mode.equals("aggregate");
+                        if(batch){tasks.setExecutionAvailable(false);tasks.setWorkerLimit(3);}
+                        tasks.submit(specification("free","fixture.unrelated",true,"fixture:/C")
+                            .put("memoryBytes",memory?10:batch?30:40).put("priority",10));
+                        if(batch){
+                            tasks.submit(specification("extra","fixture.other",true,"fixture:/D").put("memoryBytes",20));
+                            tasks.setExecutionAvailable(true);
+                            check(tasks.task("extra").getInt("attempts")==0,"Two small grants together consumed the protected headroom");
+                            tasks.start();
+                            check(tasks.task("extra").getInt("attempts")==0,"Rescheduling ignored active compatible memory");
+                        }
+                        check(tasks.task("free").getBoolean("workerActive")&&tasks.task("B1").getInt("attempts")==0,
+                            "Joint turn held unrelated compatible work: "+mode);
+                        replacement.countDown();awaitState(tasks,"A1","completed");
+                        check(tasks.task("joint").getBoolean("workerActive")&&tasks.task("free").getBoolean("workerActive")
+                            &&tasks.task("B1").getInt("attempts")==0,"Joint worker did not acquire its turn: "+mode);
+                        joint.countDown();awaitState(tasks,"joint","completed");
+                        if(batch)check(tasks.task("extra").getInt("attempts")==1,"Headroom was not released after the joint task");
+                    }
+                }
+                check(tasks.task("B1").getInt("attempts")==("reopen".equals(mode)?0:1),"Incorrect refill after joint reservation: "+mode);
+                if(!mode.equals("pair")&&!mode.equals("memory")&&!mode.equals("aggregate"))
+                    check(tasks.task("joint").getInt("attempts")==0,"Ineligible waiter ran: "+mode);
+            }finally{
+                a.countDown();b.countDown();replacement.countDown();joint.countDown();free.countDown();awaitNoWorkers(tasks);
+            }
+        }
+        if(mode.equals("reopen"))try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.setWorkerLimit(2);tasks.updateHealth(health().put("available_memory_bytes",100));
+            check(tasks.snapshot().getInt("running")==0&&tasks.task("joint").getLong("readySinceTurn")==0,
+                "Reopen lost the dispatch age or started ungranted work");
+            tasks.setExecutionAvailable(true);awaitNoWorkers(tasks);
+            check(tasks.task("joint").getLong("lastServedTurn")==4&&tasks.task("B1").getLong("lastServedTurn")==5,
+                "Restored joint task lost its earned turn");
+        }
+    }
+    private static JSONObject stream(String id)throws Exception{
+        return specification(id,"fixture.stream",false,"fixture:/"+id.substring(0,1)+"/source")
+            .put("memoryBytes",20).put("foreground",true);
+    }
     private static void crashDuringDeletion(File directory)throws Exception{
         String java=new File(System.getProperty("java.home"),"bin/java").toString();Process child=new ProcessBuilder(java,"-cp",System.getProperty("java.class.path"),ControlCognitiveTasksTest.class.getName(),"delete-crash",directory.toString()).redirectErrorStream(true).start();
         String report=new String(child.getInputStream().readAllBytes(),StandardCharsets.UTF_8);check(child.waitFor(10,TimeUnit.SECONDS)&&child.exitValue()==74,"Pending deletion crash fixture failed: "+report);AtomicInteger calls=new AtomicInteger();
@@ -326,6 +416,8 @@ public final class ControlCognitiveTasksTest {
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
+        for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})
+            fairDrain(new File(base,"fair-drain-"+mode),mode);
         ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
         crashRecovery(new File(base,"crash-safe"),"safe");crashRecovery(new File(base,"crash-effect"),"unsafe");
         System.out.println(checks+" durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed");

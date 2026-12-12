@@ -70,7 +70,28 @@ public final class ControlWorkDocumentsTest {
             &&StandardCharsets.UTF_8.newEncoder().canEncode(longName),"Suggestion clipped a character or exceeded the byte budget");
         check(java.util.Arrays.equals(staged,full.getBytes(StandardCharsets.UTF_8)),"Naming changed the staged bytes");
     }
+    private static void languageWork()throws Exception{
+        String secret="synthetic-source-and-partial-wording";
+        String op="cognition.language.translate";
+        JSONObject result=new JSONObject().put("hostSchema",ControlNativeCognition.SCHEMA)
+            .put("state","suspended").put("stage","generate").put("ok",true).put("objectiveComplete",false)
+            .put("blocked",true).put("blockKind","resource-admission").put("semanticTransfer",true)
+            .put("source",new JSONObject().put("meaning",secret))
+            .put("translation",new JSONObject().put("state","suspended").put("text",secret));
+        JSONObject task=new JSONObject().put("operation",op).put("status","blocked").put("objectiveComplete",false)
+            .put("result",result);
+        String exact=result.toString(2);
+        for(int limit:new int[]{1200,50000}){
+            String preview=ControlCognitionActivity.workResultPreview(op,task,limit);
+            check(preview.contains("Translation")&&!preview.contains(secret),"Language preview disclosed a source or unfinished wording");
+            JSONObject ordinary=new JSONObject().put("result",new JSONObject().put("total",42));
+            check(ControlCognitionActivity.workResultPreview("other",ordinary,limit).contains("42"),"Unrelated work result intercepted");
+        }
+        check(exact.equals(ControlCognitionActivity.EvidencePreview.from(result).text())&&exact.contains(secret),
+            "A language preview mutated the exact evidence");
+    }
     public static void main(String[] args)throws Exception{
+        languageWork();
         evidenceBoundaries();
         JSONObject report=imported(2000);String full=report.toString(2);
         suggestedNames(full);

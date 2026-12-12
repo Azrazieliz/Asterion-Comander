@@ -599,14 +599,15 @@ public final class ControlCognitionActivity extends Activity {
         String id=task.optString("id"),status=task.optString("status","unknown"),objective=task.optString("objective",task.optString("title","Native task"));LinearLayout c=card(objective,"");LinearLayout row=DesignSystem.horizontal(this);
         int color=terminal(status)?("completed".equals(status)||"succeeded".equals(status)?DesignSystem.TEAL:DesignSystem.WARNING):"running".equals(status)?DesignSystem.PURPLE:DesignSystem.MUTED;row.addView(DesignSystem.pill(this,human(status),color));
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
-        TextView type=text(operationLabel(operation),12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
+        String language=ControlLanguageWorkPreview.label(operation);
+        TextView type=text(language==null?operationLabel(operation):language,12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
         TaskControls controls=TaskControls.from(task);
         String problem=controls.note(task);
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
         String steps=TaskControls.savedProofSteps(task);
         if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
-        Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(summary(result,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
+        Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(workResultPreview(operation,task,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
         if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));
         if(!controls.requested().isBlank()){
@@ -618,7 +619,7 @@ public final class ControlCognitionActivity extends Activity {
         dependencyAction(actions,task);
         WorkRows snapshot=workRows;
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
-            if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index));
+            if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
@@ -1127,8 +1128,9 @@ public final class ControlCognitionActivity extends Activity {
         ElysiumCharacter.Selected selected=characters.selected();
         boolean visible=selected!=null&&characters.image()!=null;
         characterHero.setImageBitmap(visible?characters.image():null);
-        characterHero.setContentDescription(visible?presence.getContentDescription()+" Character: "
-            +selected.displayName()+", "+(selected.mode()==ElysiumCharacter.MODEL?"3D model":"2D drawing")+".":null);
+        String focus=characters.companion()==null?"":characters.editingB()?"View B, ":"View A, ";
+        characterHero.setContentDescription(visible?presence.getContentDescription()+" Character: "+focus
+            +selected.displayName()+", "+characterViewLabel(selected)+".":null);
         characterHero.setVisibility(visible?View.VISIBLE:View.GONE);
         presence.setVisibility(visible?View.GONE:View.VISIBLE);
     }
@@ -1627,6 +1629,10 @@ public final class ControlCognitionActivity extends Activity {
     private static String pretty(Object value){try{return value instanceof JSONObject?((JSONObject)value).toString(2):value instanceof JSONArray?((JSONArray)value).toString(2):String.valueOf(value);}catch(org.json.JSONException impossible){return String.valueOf(value);}}
     private static String trim(String value,int limit){if(value==null)return "";return value.length()<=limit?value:value.substring(0,limit)+"\n… Open or export complete evidence for the remaining content.";}
     private static String human(String value){if(value==null||value.isBlank())return "Unknown";String result=value.replace('_',' ').replace('-',' ').replaceAll("([a-z])([A-Z])","$1 $2");return Character.toUpperCase(result.charAt(0))+result.substring(1);}
+    static String workResultPreview(String operation,JSONObject task,int limit){
+        String language=ControlLanguageWorkPreview.render(operation,task,limit);
+        return language==null?summary(task.opt("result"),limit):language;
+    }
     private static String operationLabel(String operation){
         switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";default:return human(operation);}
     }

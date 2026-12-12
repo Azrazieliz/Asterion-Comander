@@ -73,6 +73,20 @@ def verify_stage(directory,readelf=None):
         path=directory/relative
         if path.stat().st_size!=item["bytes"] or sha(path)!=item["sha256"]:raise ValueError("Changed compiled delivery: "+relative)
         if path.suffix.lower() in (".gguf",".tflite",".onnx") or re.search(r"lib(asterion_llm|llama|ggml)",path.name):raise ValueError("Legacy neural payload is not a native reconstruction delivery")
+    # The AAR was built as its own Cargo root, before Control linked WP09
+    # as a path dependency. Its file hash alone does not bind that build
+    # to the standalone lock, and the Control lock cannot substitute for it.
+    build = manifest.get("build")
+    if (not isinstance(build, dict) or build.get("locked") is not True
+            or build.get("controlCargoLockSha256") != sha(ROOT / "native/control-intelligence/Cargo.lock")):
+        raise ValueError("Control Cargo.lock receipt is missing, unlocked or stale")
+    receipt = "assets/asterion/wp09-dependency-build-receipt.json"
+    if receipt not in expected:
+        raise ValueError("WP09 Cargo.lock receipt is absent from the delivery")
+    wp09 = load_json(directory / receipt)
+    if (not isinstance(wp09, dict) or wp09.get("schema") != "asterion.phone-native-build/1"
+            or wp09.get("cargoLockSha256") != sha(ROOT / "shared/asterion-files/native/Cargo.lock")):
+        raise ValueError("WP09 Cargo.lock receipt is invalid or stale")
     tool=readelf or shutil.which("llvm-readelf") or shutil.which("readelf")
     if not tool:raise ValueError("ELF dependency verification needs installed readelf")
     abis=manifest.get("abis")

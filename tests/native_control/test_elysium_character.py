@@ -99,7 +99,7 @@ def motion_dialog_source():
     # Replay production panel and dialog methods with deterministic widget events;
     # rendering, source clocks and revision checks remain the actual JNI path.
     activity = (SRC / "ControlCognitionActivity.java").read_text(encoding="utf-8")
-    start = activity.index("    private void chooseCharacterSample(")
+    start = activity.index("    private void syncCharacterHero(")
     end = activity.index("    private void renderPresence(", start)
     return """package com.asterion.control;
 final class ElysiumCharacterSheetHost {
@@ -110,6 +110,8 @@ final class ElysiumCharacterSheetHost {
     private final boolean alive=true,started=true;
     private final ElysiumCharacterPicker characters;
     private final LinearLayout characterPanel=new LinearLayout();
+    private final ImageView characterHero=new ImageView(this);
+    private final View presence=new View();
     private final java.util.Map<String,Runnable> controls=new java.util.HashMap<>();
     private AlertDialog dialog;
     private SeekBar position;
@@ -125,7 +127,13 @@ final class ElysiumCharacterSheetHost {
                 else if(v instanceof ImageView image)out.add(image);
         }
     }
-    private static class ImageView {
+    private static class View {
+        static final int VISIBLE=0,GONE=8;
+        int visibility;
+        void setVisibility(int value){visibility=value;}
+        String getContentDescription(){return "Elysium, quiet, working. Tap to open Presence.";}
+    }
+    private static class ImageView extends View {
         enum ScaleType{FIT_CENTER}
         android.graphics.Bitmap image;
         String label;
@@ -156,6 +164,23 @@ final class ElysiumCharacterSheetHost {
         controls.clear();bindCharacterPanel();
         if(!controls.containsKey(title))throw new AssertionError("Missing Character action: "+title);
         return controls.get(title);
+    }
+    void changed(){characterChanged();}
+    void stopped(){syncCharacterHero();}
+    String hero(){
+        if(characters.selected()==null){
+            if(characterHero.visibility!=View.GONE||presence.visibility!=View.VISIBLE
+                    ||characterHero.image!=null||characterHero.label!=null)
+                throw new AssertionError("retired Character still accessible in header");
+            return "";
+        }
+        if(characterHero.visibility!=View.VISIBLE||presence.visibility!=View.GONE
+                ||characterHero.image!=characters.image()||characterHero.label==null
+                ||!characterHero.label.startsWith(presence.getContentDescription())
+                ||!characterHero.label.contains(characters.selected().displayName())
+                ||characterHero.label.contains(characters.selected().revision()))
+            throw new AssertionError("Character header displaced presence status, image or display name");
+        return characterHero.label;
     }
     void views(android.graphics.Bitmap a,android.graphics.Bitmap b,String focus){
         controls.clear();bindCharacterPanel();
