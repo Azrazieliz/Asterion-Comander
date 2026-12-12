@@ -50,7 +50,8 @@ jobs:
           for harness in ControlRuntimeNativeJniTest ControlCognitionContinuationJniTest ControlCognitiveResourceRenewalTest; do
             python scripts/run_control_runtime_jni.py --library "$CONTROL_NATIVE_LIBRARY" --java "$(command -v java)" --javac "$(command -v javac)" --json-jar "$CONTROL_JSON_JAR" --harness "$harness" --report "$RUNNER_TEMP/control-evidence/$harness.json"
           done
-          python tests/native_control/test_elysium_character.py "$CONTROL_NATIVE_LIBRARY"
+          # Real K01 tests generate signed Character Knowledge and pass it as the source descriptor.
+          CONTROL_CHARACTER_TEST_LIBRARY="$CONTROL_NATIVE_LIBRARY" cargo +1.100.1 test --locked --manifest-path native/control-intelligence/Cargo.toml character::tests::jni_projects -- --ignored --test-threads=1 --nocapture
           sha256sum "$CONTROL_NATIVE_LIBRARY"
       - name: Retained host regressions
         run: |
