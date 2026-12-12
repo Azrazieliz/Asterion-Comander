@@ -69,6 +69,21 @@ def _source_key(source:Path,name:str)->str:
 def _paired_receipt(record:dict,paired:dict)->bool:
     return record.get("pairing_key")==_pairing_key(paired)
 
+def _committed_completion(key,candidate):
+    # A storage error can arrive after COMMIT. Never advance an intermediate
+    # phase on this path: only recover the exact, already published result.
+    if candidate.get("state")!="completed" or candidate.get("id")!=key:
+        return False
+    try:
+        saved=session_journal.get_transfer_receipt(key)
+        expected=dict(candidate,worker_active=False,source="durable_transfer_receipt")
+        # Python dict equality alone conflates booleans, integers and floats.
+        return (json.dumps(saved,sort_keys=True,allow_nan=False)==json.dumps(expected,sort_keys=True,allow_nan=False)
+                and _retained_publication_verified(saved,candidate.get("direction","pc_to_phone")))
+    except Exception:
+        return False
+
+
 def _update(key: str, **values):
     with _guard:
         row=_jobs[key]
@@ -76,6 +91,9 @@ def _update(key: str, **values):
         try:
             durable=session_journal.save_transfer_receipt(candidate)
         except Exception:
+            if _committed_completion(key,candidate):
+                row.update(candidate)
+                return
             row.update(state="outcome_unknown",error="Transfer receipt persistence failed")
             raise RuntimeError("Transfer outcome uncertain: receipt persistence failed")
         # Durable monotonic receipt wins if a concurrent observation already

@@ -300,11 +300,107 @@ def test_windows_batch_reloads_actual_local_final_receipt_without_the_peer(env, 
     assert ledger.get_transfer_receipt(child_id) == saved and ledger.read_transfer_batch(BATCH) == parent
 
 
-@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
-def test_lost_checkpoint_ack_uses_the_same_retained_offset_before_and_after_restart(env, monkeypatch, direction):
+@pytest.fixture
+def joined_child(env, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    peer, safe, source, destination, forward, reverse = env
+    # As in production, worker exceptions stay in their future.
+    def run_child(fn, *args):
+        # Join before the parent takes its first snapshot, as the peer fixture expects.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(fn, *args)
+
+    monkeypatch.setattr(t._workers, "submit", run_child)
+    return env
+
+
+@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
+@pytest.mark.parametrize("committed", [False, True], ids=["before-commit", "after-commit"])
+def test_lost_terminal_ack_does_not_split_single_and_batch_receipts(
+        joined_child, monkeypatch, direction, committed):
+    peer, safe, source, destination, forward, reverse = joined_child
+    save = ledger.save_transfer_receipt
+    pairing = t.phone_pairing
+    outage = []
+
+    def lost_ack(row):
+        # The journal remains readable, but further writes are unavailable.
+        if not outage:
+            if row["state"] != "completed":
+                return save(row)
+            if committed:
+                save(row)
+        outage.append(row["id"])
+        raise OSError("Terminal receipt acknowledgement unavailable")
+
+    monkeypatch.setattr(ledger, "save_transfer_receipt", lost_ack)
+    monkeypatch.setattr(t, "phone_pairing", lambda: None if outage else pairing())
+    batches.start(forward("one.bin") if direction == "pc_to_phone" else reverse("1" * 32), safe)
+    ident = outage[0]
+    assert set(outage) == {ident} and not t._cancels and not t._active_sources
+    if committed:
+        assert len(outage) == 1  # Do not try to write uncertainty over verified completion.
+    expected = (source / "one.bin").read_bytes()
+    if direction == "pc_to_phone":
+        assert peer.started == peer.finished == [ident] and bytes(peer.received[ident]) == expected
+    else:
+        assert peer.reads == [("1" * 32, 0)] and (destination / "one.bin").read_bytes() == expected
+
+    _deny_interaction(monkeypatch)
+    monkeypatch.setattr(t, "phone_pairing", lambda: None)
+    saved = ledger.get_transfer_receipt(ident)
+    parent = batches.status(BATCH)
+    live = t.transfer_status(ident)
+    t._jobs.clear()
+    restored = t.transfer_status(ident)
+    assert restored == saved and not live["worker_active"]
+    assert saved["state"] == ("completed" if committed else "outcome_unknown")
+    assert parent["files_verified"] == int(committed) and not parent["replay_allowed"]
+    assert live["state"] == parent["state"] == restored["state"]
+    assert live.get("result") == restored.get("result")
+    assert bool(live.get("result")) is committed
+    assert live["bytes_sent"] == restored["bytes_sent"] == len(expected)
+
+
+@pytest.mark.parametrize("conflict", ["missing", "unreadable", "other-source", "other-snapshot",
+                                      "wrong-type", "invalid-publication"])
+def test_lost_terminal_ack_requires_the_exact_local_write(monkeypatch, conflict):
+    row = _legacy_record()
+    result = row.pop("result")
+    if conflict == "invalid-publication":
+        result["location"] = "Downloads/Asterion Control/another.bin"
+    row.update(state="verifying", direction="pc_to_phone", source_key="1" * 64, recovered_bytes=0)
+    attempted = []
+
+    def interrupted(candidate):
+        attempted.append(copy.deepcopy(candidate))
+        raise OSError("Unacknowledged terminal write")
+
+    def readback(ident):
+        if conflict == "missing":
+            return None
+        if conflict == "unreadable":
+            raise OSError("Journal unavailable")
+        saved = dict(attempted[0], worker_active=False, source="durable_transfer_receipt")
+        if conflict == "other-source":
+            saved["source_key"] = "2" * 64
+        elif conflict == "other-snapshot":
+            saved["updated_at"] -= 1
+        elif conflict == "wrong-type":
+            saved["recovered_bytes"] = False  # False == 0, but not the same receipt.
+        return saved
+
+    monkeypatch.setattr(t, "_jobs", {row["id"]: row})
+    monkeypatch.setattr(ledger, "save_transfer_receipt", interrupted)
+    monkeypatch.setattr(ledger, "get_transfer_receipt", readback)
+    with pytest.raises(RuntimeError, match="persistence failed"):
+        t._update(row["id"], state="completed", result=result)
+    assert row["state"] == "outcome_unknown" and not row.get("result") and len(attempted) == 1
+
+
+@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
+def test_lost_checkpoint_ack_uses_the_same_retained_offset_before_and_after_restart(joined_child, monkeypatch, direction):
+    peer, safe, source, destination, forward, reverse = joined_child
     save = ledger.save_transfer_receipt
     pairing = t.phone_pairing
     committed = []
@@ -316,17 +412,10 @@ def test_lost_checkpoint_ack_uses_the_same_retained_offset_before_and_after_rest
             raise OSError("First durable checkpoint acknowledgement lost")
         return durable
 
-    # As in production, worker exceptions stay in their future. Take the
-    # synthetic peer offline immediately after committing the first range.
+    # Take the synthetic peer offline immediately after committing the first range.
     monkeypatch.setattr(ledger, "save_transfer_receipt", interrupted_write)
     monkeypatch.setattr(t, "phone_pairing", lambda: None if committed else pairing())
 
-    def run_child(fn, *args):
-        # Join before the parent takes its first snapshot, as the peer fixture expects.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(fn, *args)
-
-    monkeypatch.setattr(t._workers, "submit", run_child)
     request = forward("two.bin") if direction == "pc_to_phone" else reverse("2" * 32)
     batches.start(request, safe)
     assert len(committed) == 1 and not t._cancels and not t._active_sources
