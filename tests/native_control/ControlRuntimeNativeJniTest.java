@@ -114,11 +114,76 @@ public final class ControlRuntimeNativeJniTest {
         System.out.println("CONTROL_GUARDED_JNI_OBSERVED source="+synthesis.getString("source_sha256")+" threshold="+synthesis.getJSONObject("expression").getInt("threshold")+" acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true");
         return retained;
     }
+    private static String runtimeSourceHash(){
+        String hash=System.getProperty("asterion.control.test.runtime-source-sha256","");
+        if(!hash.matches("[0-9a-f]{64}"))throw new AssertionError("Missing exact host observation source provenance");
+        return hash;
+    }
+    static JSONObject blindRequest(String operation)throws Exception{
+        return request("evolution."+operation).put("project","blind-reservation-test")
+                .put("skill_id","runtime-sizes").put("source_generation","generated-1");
+    }
+    static String testBlindMeasurement(ControlCognitionRuntime runtime)throws Exception{
+        JSONArray train=new JSONArray();
+        for(int bytes:new int[]{64,4096,2500000,3500000})train.put(testRow(runtime,bytes));
+        JSONObject fit=new JSONObject().put("variables",new JSONArray().put("x")).put("examples",train)
+                .put("model","piecewise_affine").put("max_splits",1);
+        JSONObject answer=runtime.execute(request("reasoning.refine").put("acquisition",fit));
+        int rounds=0;long previous=Long.MAX_VALUE;
+        String initialSource=answer.getString("sourceSha256");
+        while(answer.getString("status").equals("measurement_needed")){
+            JSONObject probe=answer.getJSONObject("probe");
+            int x=probe.getJSONObject("inputs").getInt("x");
+            long width=probe.getLong("thresholdCount");
+            if(width>=previous || ++rounds>24)throw new AssertionError("active experiment did not narrow");
+            previous=width;
+            JSONObject observation=testRow(runtime,x).put("proposal",probe.getString("proposal"))
+                .put("source",new JSONObject().put("kind","observation").put("purpose","acquisition")
+                        .put("id","ControlCognitionRuntime.resourceReservation(memory.recall)")
+                        .put("revision",runtimeSourceHash()));
+            answer=runtime.execute(request("reasoning.refine").put("acquisition",fit).put("observation",observation));
+            fit=answer.getJSONObject("acquisition");
+        }
+        check(answer.getString("status").equals("no_informative_probe"),"Unexpected refinement stop");
+        check(answer.getJSONObject("expression").getInt("threshold")==1048577,"Wrong reservation boundary");
+        check(!answer.getString("sourceSha256").equals(initialSource),"No executable change");
+        check(fit.getJSONArray("examples").length()==rounds+4 && !answer.getBoolean("retained"),"Acquired observation continuity failed");
+        train=fit.getJSONArray("examples");
+        System.out.println("CONTROL_ACTIVE_JNI_PASS seed=4 rounds="+rounds+" remaining="+answer.getJSONObject("search").getJSONArray("threshold_windows")+" exact_equivalence_at=1048576 boundary="+answer.getJSONObject("expression").getInt("threshold"));
+        JSONObject request=blindRequest("open_challenge").put("expectedCurrent","").put("acquisition",fit)
+            .put("challengeCount",8).put("domain",new JSONObject().put("x",new JSONArray().put(64).put(4000000)));
+        JSONObject frozen=runtime.execute(request);String id=frozen.getString("challenge");
+        check(frozen.getString("status").equals("awaiting_independent_observations"),"No sealed holdout");
+        check(!frozen.has("predictions")&&!frozen.has("expression"),"Candidate not blinded");
+        check(runtime.execute(blindRequest("inspect")).getString("current").isEmpty(),"Premature activation");
+        boolean pending=false;
+        try{runtime.execute(blindRequest("optimize").put("expectedCurrent","").put("challenge",id));}
+        catch(IllegalStateException expected){pending=expected.getMessage().contains("E_EVALUATION");}
+        check(pending,"Pending challenge incorrectly permitted activation");
+        JSONArray points=frozen.getJSONArray("points"),observations=new JSONArray();
+        for(int index=0;index<points.length();index++){
+            int x=points.getJSONObject(index).getInt("x");
+            observations.put(testRow(runtime,x).put("source",new JSONObject().put("kind","observation")
+                    .put("id","ControlCognitionRuntime.resourceReservation(memory.recall)")
+                    .put("revision",runtimeSourceHash())));
+        }
+        JSONObject score=runtime.execute(blindRequest("assess_challenge").put("expectedCurrent","")
+                .put("challenge",id).put("observations",observations));
+        check(score.getBoolean("passed"),"An independent real measurement disagreed");
+        check(score.getInt("coveredLeaves")==2&&score.getInt("nativeChecks")==points.length(),"Insufficient challenge evidence");
+        check(runtime.execute(blindRequest("inspect")).getString("current").isEmpty(),"Score silently activated a candidate");
+        JSONObject retained=runtime.execute(blindRequest("optimize").put("expectedCurrent","").put("challenge",id));
+        check(retained.getJSONObject("heldoutEvidence").getString("assessment").equals(score.getString("assessment")),"Evidence not bound");
+        for(int x:new int[]{301,1048573,1048578,3100421})check(invoke(runtime,blindRequest("invoke"),x)==measured(runtime,x),"Extra held-out invocation disagreement");
+        System.out.println("CONTROL_BLIND_JNI_PASS generated="+points.length()+" training="+train.length()+" covered=2 fresh=4 no_prequalification_activation=true challenge="+id);
+        return id;
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native library unavailable");Security.addProvider(new TestProvider());
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         JSONObject guardedDescriptor=observeResourceRule(runtime);
+        String blindChallenge=testBlindMeasurement(runtime);
         String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";
         JSONObject acquired=runtime.execute(request("source.acquire").put("content",source).put("language","java").put("title","RuntimeImported501.java")
             .put("project","Runtime project A").put("conversation_id","jni-private-source"));
@@ -161,6 +226,8 @@ public final class ControlRuntimeNativeJniTest {
         runtime.detach();java.lang.reflect.Field work=ControlCognitionRuntime.class.getDeclaredField("tasks");work.setAccessible(true);
         ((ControlCognitiveTasks)work.get(runtime)).close();java.lang.reflect.Field singleton=ControlCognitionRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
         runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        check(runtime.execute(blindRequest("challenge_status").put("challenge",blindChallenge)).getBoolean("passed"),"Reopened challenge evidence unavailable");
+        check(invoke(runtime,blindRequest("invoke"),1603301)==measured(runtime,1603301),"Reopened assessed rule disagreed with fresh host measurement");
         check(invoke(runtime,guardedDescriptor,1048574)==measured(runtime,1048574),"Guarded descriptor failed after restart");
         check(invoke(runtime,descriptorA,-19)==hidden(-19,2),"Native source invocation failed after host runtime reconstruction");
         check(runtime.snapshot().toString().contains("native_executable_invocation"),"Durable invocation memory did not recover");

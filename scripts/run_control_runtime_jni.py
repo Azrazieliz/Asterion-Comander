@@ -4,6 +4,7 @@ Only Android services/KeyStore and unused partner surfaces are host doubles.
 """
 import argparse
 import ast
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -19,10 +20,15 @@ def run(library,javac,java,json_jar):
         for name,text in stubs.items():
             path=directory/"stubs"/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text);sources.append(str(path))
         base=ROOT/"android/app/src/main/java/com/asterion/control"
+        runtime_source=base/"ControlCognitionRuntime.java"
+        runtime_source_sha=hashlib.sha256(runtime_source.read_bytes()).hexdigest()
         sources.extend(str(base/(name+".java")) for name in ("ControlCognitionRuntime","ControlCognitiveStore","ControlAffect","ControlCognitiveTasks","ControlAttentionPolicy","NativeControlKernel"))
         sources.append(str(ROOT/"tests/native_control/ControlRuntimeNativeJniTest.java"));classes=directory/"classes"
         subprocess.run([str(javac),"-J-XX:-UsePerfData","-cp",str(json_jar),"-d",str(classes),*sources],check=True)
-        subprocess.run([str(java),"--enable-native-access=ALL-UNNAMED","-XX:-UsePerfData","-Djava.library.path="+str(library.parent),"-cp",str(classes)+os.pathsep+str(json_jar),"com.asterion.control.ControlRuntimeNativeJniTest"],check=True)
+        if hashlib.sha256(runtime_source.read_bytes()).hexdigest()!=runtime_source_sha:
+            raise RuntimeError("Host runtime source changed during compilation")
+        subprocess.run([str(java),"--enable-native-access=ALL-UNNAMED","-XX:-UsePerfData",
+                        "-Dasterion.control.test.runtime-source-sha256="+runtime_source_sha,"-Djava.library.path="+str(library.parent),"-cp",str(classes)+os.pathsep+str(json_jar),"com.asterion.control.ControlRuntimeNativeJniTest"],check=True)
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("library","javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)

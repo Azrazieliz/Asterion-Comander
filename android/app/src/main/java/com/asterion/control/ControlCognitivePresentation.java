@@ -11,30 +11,42 @@ public final class ControlCognitivePresentation {
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
         if(result.has("ok")&&result.optJSONObject("result")!=null)result=result.optJSONObject("result");
         String schema=result.optString("schema");int budget=Math.max(256,maxChars);
-        if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
+        if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,Math.max(0,maxChars));
         if(schema.equals("asterion.control.grounded-reasoning/1"))return reasoning(result,budget);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
     }
     private static String linear(JSONObject result,int budget){
+        // The caller also trims previews by character count. Never hand it a
+        // partial numerator, denominator or direction that reads as a value.
+        String more="… Open or export complete evidence for omitted results.";
+        int previewLimit=budget-more.length();
         String status=result.optString("status");StringBuilder out=new StringBuilder();
         if("inconsistent".equals(status))out.append("No solution satisfies all equations.\n");
         else if("unique".equals(status))out.append("Unique exact solution\n");
         else if("underdetermined".equals(status))out.append("A family of solutions exists. One exact solution is:\n");
         else out.append("Linear system: ").append(status).append('\n');
+        int complete=out.length()<=previewLimit?out.length():0;
         JSONArray names=result.optJSONArray("names"),values=result.optJSONArray("particular");
-        if(names!=null&&values!=null&&names.length()==values.length())for(int i=0;i<names.length()&&out.length()<budget;i++)out.append(names.optString(i)).append(" = ").append(String.valueOf(values.opt(i))).append('\n');
+        if(names!=null&&values!=null&&names.length()==values.length())for(int i=0;i<names.length()&&out.length()<=budget;i++){
+            out.append(names.optString(i)).append(" = ").append(String.valueOf(values.opt(i))).append('\n');
+            if(out.length()<=previewLimit)complete=out.length();
+        }
         JSONArray basis=result.optJSONArray("nullspace");if(basis!=null&&basis.length()>0){
             out.append("\nAdd any combination of these solution directions:\n");
-            for(int i=0;i<basis.length()&&out.length()<budget;i++){
+            for(int i=0;i<basis.length()&&out.length()<=budget;i++){
                 JSONArray direction=basis.optJSONArray(i);if(direction==null)continue;out.append("Direction ").append(i+1).append(": ");
-                for(int j=0;j<direction.length();j++){if(j>0)out.append(", ");out.append(names!=null?names.optString(j):"x"+j).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
+                for(int j=0;j<direction.length()&&out.length()<=budget;j++){if(j>0)out.append(", ");out.append(names!=null?names.optString(j):"x"+j).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
+                if(out.length()<=previewLimit)complete=out.length();
             }
         }
-        JSONObject verification=result.optJSONObject("verification");if(verification!=null&&verification.optBoolean("certificate_recomputed")){
+        JSONObject verification=result.optJSONObject("verification");if(out.length()<=budget&&verification!=null&&verification.optBoolean("certificate_recomputed")){
             out.append("\nThe elimination certificate was independently recomputed.");
             if(verification.has("original_residuals"))out.append(" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
             if(verification.optBoolean("nullspace_recomputed")&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
-        }return out.toString();
+        }
+        if(out.length()<=budget)return out.toString();
+        if(previewLimit<0)return budget==0?"":"…";
+        return out.substring(0,complete)+more;
     }
     private static String reasoning(JSONObject result,int budget){
         StringBuilder out=new StringBuilder();JSONArray queries=result.optJSONArray("queries");

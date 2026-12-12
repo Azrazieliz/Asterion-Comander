@@ -4037,18 +4037,41 @@ public final class MainActivity extends Activity {
   private String observedAudioTime(JSONObject timing,String field){
     return timing!=null&&timing.has(field)&&!timing.isNull(field)?timing.optLong(field)+" ms":"Not observed";
   }
+  private static String wakeStatus(boolean requested,boolean paused,boolean granted,boolean running,JSONObject live){
+    String saved=!requested?"Off":paused?"Paused":"On";
+    String now;
+    if(!requested||paused)now="Off";
+    else if(!granted)now="Blocked: microphone permission missing";
+    else if(!running)now="Service not running";
+    else if(live==null||!live.has("enabled"))now="Status unavailable";
+    else if(!live.optBoolean("enabled"))now="Session ending";
+    else if(live.optBoolean("wake_blocked_for_permission")||!live.optBoolean("microphone_permission"))
+      now="Blocked: check microphone access";
+    else if(!live.optBoolean("always_listening_enabled"))now="Not active";
+    else now=live.optBoolean("ambient_recognizer_active")&&live.optBoolean("microphone_active")?"Listening":"Not currently listening";
+    return "Saved wake setting: "+saved+"\nWake listening: "+now;
+  }
   private void showVoiceSettingsWorkspace(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Voice settings");
     boolean requested=VoiceDialogueService.wakeRequested(this),paused=VoiceDialogueService.wakePaused(this);
-    boolean running=VoiceDialogueService.active!=null;
+    VoiceDialogueService session=VoiceDialogueService.active;
+    boolean running=session!=null,granted=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+    JSONObject live=null;
+    if(running)try{live=session.report();}catch(Exception ignored){}
     page.heading("Listening and sessions");
-    String wake=!requested?"Wake listening is off.":paused?"Wake listening is paused.":
-      running?"Wake listening is enabled.":"Wake listening is enabled, but the voice service is not running.";
+    String wake=wakeStatus(requested,paused,granted,running,live);
     page.add(page.body,page.text(wake,15,DesignSystem.TEXT,true));
     page.gap(9);
     page.row("mic",requested&&!paused?"Pause wake listening":paused?"Resume wake listening":"Enable wake listening",
+      !granted?"Microphone permission is required for voice input":
       requested&&!paused?"Manual Talk remains available":"Listen for Asterion when no voice turn is active",()->{
         page.dialog.dismiss();setWakeListeningFromOwner(requested&&!paused);
+      });
+    if(requested&&!paused&&granted&&live!=null&&live.optBoolean("enabled")&&live.optBoolean("wake_blocked_for_permission"))
+      page.row("mic","Retry wake listening","Try again when audio is idle",()->{
+        page.dialog.dismiss();
+        if(VoiceDialogueService.active==session&&VoiceDialogueService.wakeRequested(this)&&!VoiceDialogueService.wakePaused(this))
+          setWakeListeningFromOwner(false);
       });
     if(running)page.row("activity","Live voice session","Current microphone and speech state",()->{
       page.dialog.dismiss();showVoiceAnswerStatus();
@@ -4159,7 +4182,8 @@ public final class MainActivity extends Activity {
       if(destroyed||!dialog.isShowing())return;
       VoiceDialogueService current=VoiceDialogueService.active;
       if(current!=session){
-        phase.setText("Session ended");dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        phase.setText("Session ended");audio.setText("Current audio status unavailable");
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);return;
       }
       try{
@@ -4168,11 +4192,13 @@ public final class MainActivity extends Activity {
         route.setText("Language: "+r.optString("locale")+"\nAssistant route: "+r.optString("owner_voice_route")+
           "\nDispatch: "+r.optString("last_voice_dispatch").replace('_',' '));
         audio.setText("Microphone permission: "+(r.optBoolean("microphone_permission")?"Granted":"Missing")+
-          "\nListening: "+(r.optBoolean("microphone_active")?"Active":"Not confirmed")+
+          "\nListening: "+(r.optBoolean("enabled")&&r.optBoolean("microphone_permission")&&r.optBoolean("microphone_active")&&
+            (!r.optBoolean("ambient_recognizer_active")||r.optBoolean("always_listening_enabled"))?"Active":"Not confirmed")+
           "\nRecognition engine: "+r.optString("recognizer_backend")+
           "\nOffline recognition available: "+(r.optBoolean("on_device_recognition")?"Engine reported":"Engine unavailable")+
           "\nOffline locale recognized: "+(r.optBoolean("offline_locale_recognition_observed")?"Observed":"Not yet observed")+
-          "\nWake listening: "+(!r.optBoolean("wake_requested")?"Off":r.optBoolean("wake_paused_by_owner")?"Paused":r.optBoolean("ambient_recognizer_active")&&r.optBoolean("microphone_active")?"Listening":"Enabled; not currently listening")+
+          "\n"+wakeStatus(VoiceDialogueService.wakeRequested(MainActivity.this),VoiceDialogueService.wakePaused(MainActivity.this),
+            r.optBoolean("microphone_permission"),true,r)+
           "\nWake detections: "+r.optInt("recognized_wake_count")+
           "\nSpeaker: "+(r.optBoolean("speaker_active")?"Playing":r.optBoolean("speaker_finished")?"Completed":r.optBoolean("speaker_started")?"Stopped before completion":"Not confirmed")+
           "\nVoice: "+(r.optBoolean("applied_voice_confirmed")?r.optString("voice"):"Not confirmed")+
@@ -4192,6 +4218,7 @@ public final class MainActivity extends Activity {
       }catch(Exception unavailable){
         displayedAnswer[0]="";acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        audio.setText("Current audio status unavailable");
         error.setText("Live voice status temporarily unavailable");
       }
       handler.postDelayed(this,500);
