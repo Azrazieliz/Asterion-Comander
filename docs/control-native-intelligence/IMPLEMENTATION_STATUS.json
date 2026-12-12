@@ -1109,7 +1109,7 @@
     "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
     "commonAncestor": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
     "branch": "dot/control-integration-20261212",
-    "status": "development-checkpoint-character-jni-retry-pending",
+    "status": "verified-combined-host-development-checkpoint",
     "sourceIntegrityChecked": true,
     "productionJavaCompiled": true,
     "productionJavaSources": 164,
@@ -1124,13 +1124,18 @@
     "requirementsNewlyCompleted": 0,
     "evidence": "docs/control-native-intelligence/PRO01_DOT79_INTEGRATION_EVIDENCE.json",
     "handoff": "docs/control-native-intelligence/PRO01_DOT79_INTEGRATION.md",
-    "qualification": "No overall completion, device or release qualification; prior status entries remain historical.",
+    "qualification": "Verified combined host development checkpoint, not exhaustive qualification of all controlling obligations. No device or release qualification; prior status entries remain historical.",
     "nativeTestsPassed": 290,
     "nativeTestsFailed": 0,
-    "nativeTestsIgnoredAwaitingExplicitCharacterRun": 3,
+    "nativeTestsIgnoredAwaitingExplicitCharacterRun": 0,
     "nativeLibrarySha256": "18a7a9655c108940e4c704f91a2146db21255b2db208e6930c7ac64a02df8420",
     "actualJniChecks": 193,
     "retainedApplicationTestsPassed": 946,
-    "characterActualJni": "initial invocation missing mandatory signed fixture; corrected run 49009882184 pending"
+    "characterActualJni": "passed all three original signed-file actual-JNI fixtures using the same pinned shared library",
+    "characterNativeTestsPassed": 3,
+    "combinedRequiredHostVerification": "passed for the executed combined suites",
+    "retainedNativeHostRegressionsPassed": 6,
+    "renewableDependencyHostRegressionPassed": true,
+    "verificationRun": 49009882184
   }
 }
