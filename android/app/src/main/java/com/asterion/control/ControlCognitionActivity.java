@@ -112,7 +112,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onStop(){
         started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
-        workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
+        closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
@@ -240,7 +240,10 @@ public final class ControlCognitionActivity extends Activity {
             final JSONObject captured=next==null?new JSONObject():next;
             JSONArray tasks=captured.optJSONArray("tasks");
             final WorkRows rows=new WorkRows(tasks==null?0:tasks.length());
-            final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,rows::index);
+            rows.links.collect(tasks);
+            final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,(index,status)->{
+                rows.index(index,status);rows.links.locate(index,tasks.optJSONObject(index));
+            });
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
@@ -260,7 +263,7 @@ public final class ControlCognitionActivity extends Activity {
                     showNotice(issue);
                 JSONObject nativeState=state.optJSONObject("native");boolean available=nativeState!=null&&nativeState.optBoolean("available");
                 nativeBadge.setText(available?"Native available":"Native unavailable");nativeBadge.setTextColor(available?DesignSystem.TEAL:DesignSystem.WARNING);
-                workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());
+                workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
                 bindPresence();
                 if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
                 else if(binding==MemoryRead.Binding.ROWS)renderMemoryRows();
@@ -268,9 +271,10 @@ public final class ControlCognitionActivity extends Activity {
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){refreshing.set(false);}
     }
-    /** Build three newest-first chains in the existing worker pass. Keep
-     * only row indices: the current snapshot owns every actual task. */
+    /** Three newest-first ordering chains hold only row indices. The linked
+     * endpoint index is bounded separately. Only the snapshot owns task data. */
     static final class WorkRows {
+        final WorkLinks links=new WorkLinks();
         private final int[] older;
         private final int[] newest={-1,-1,-1};
         private int size,running;
@@ -291,6 +295,61 @@ public final class ControlCognitionActivity extends Activity {
                 }
             }
             return shown;
+        }
+    }
+    /** Snapshot-local adjacency, never a request, result, objective or evidence cache.
+     * Collect newest declared edges on the reader. Resolve endpoints in the existing
+     * status pass, including duplicates outside the budget. No recursive traversal. */
+    static final class WorkLinks {
+        static final int LIMIT=4096,PAGE=8;
+        private static final java.util.regex.Pattern ID=java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,200}");
+        static final class Node {
+            int row=-1;
+            final ArrayList<Node> inputs=new ArrayList<>(),outputs=new ArrayList<>();
+            int size(){return inputs.size()+outputs.size();}
+            Node at(int i){return i<inputs.size()?inputs.get(i):outputs.get(i-inputs.size());}
+        }
+        private final java.util.HashMap<String,Node> nodes=new java.util.HashMap<>();
+        boolean limited;
+        private static boolean published(JSONObject task){
+            return task!=null&&!"revoked".equals(task.opt("operation"))
+                &&(!task.has("deletionPending")||Boolean.FALSE.equals(task.opt("deletionPending")))
+                &&(!task.has("withheld")||Boolean.FALSE.equals(task.opt("withheld")))
+                &&(!task.has("redacted")||Boolean.FALSE.equals(task.opt("redacted")));
+        }
+        private static String key(Object id){
+            return id instanceof String value&&value.length()<=200&&ID.matcher(value).matches()?value:null;
+        }
+        void collect(JSONArray tasks){
+            int remaining=LIMIT;
+            for(int i=tasks==null?-1:tasks.length()-1;i>=0;i--){
+                JSONObject task=tasks.optJSONObject(i);
+                if(!published(task))continue;
+                JSONArray dependencies=task.optJSONArray("dependencies");
+                if(dependencies==null||dependencies.length()==0)continue;
+                String id=key(task.opt("id"));if(id==null)continue;
+                java.util.HashSet<String> seen=new java.util.HashSet<>();
+                for(int j=0;j<dependencies.length();j++){
+                    if(remaining--==0){limited=true;return;}
+                    String prerequisite=key(dependencies.opt(j));
+                    Node from=nodes.computeIfAbsent(id,k->new Node());
+                    if(prerequisite==null||prerequisite.equals(id)){
+                        from.inputs.add(new Node());continue;
+                    }
+                    if(!seen.add(prerequisite))continue;
+                    Node to=nodes.computeIfAbsent(prerequisite,k->new Node());
+                    from.inputs.add(to);to.outputs.add(from);
+                }
+            }
+        }
+        void locate(int row,JSONObject task){
+            if(nodes.isEmpty()||task==null||!(task.opt("id") instanceof String id)||id.length()>200)return;
+            Node node=nodes.get(id);
+            if(node!=null)node.row=node.row==-1&&published(task)?row:-2;
+        }
+        Node resolved(String id){
+            Node node=id==null||id.length()>200?null:nodes.get(id);
+            return node!=null&&node.row>=0?node:null;
         }
     }
     private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
@@ -334,6 +393,7 @@ public final class ControlCognitionActivity extends Activity {
             card(unavailable);return;
         }
         if(tasks.length()==0){LinearLayout empty=card("Room to think","Create a native computational task. Its state, evidence and results stay here across conversations.");gap(empty,12);empty.addView(button("Choose a task",this::newWork));card(empty);return;}
+        if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
         int shown=rows.display(tasksVisible,index->renderTask(tasks.optJSONObject(index)));
         if(rows.size()>shown)body.addView(button("Show more work ("+(rows.size()-shown)+")",()->{
             if(!alive||!started||rows!=workRows||!"Work".equals(tab))return;
@@ -415,10 +475,98 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(controls.cancel())addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
+        dependencyAction(actions,task);
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->showResult(objective,result));addAction(actions,"Evidence",()->showEvidence(objective,task));actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
     }
     private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}
     private void taskAction(String id,String action){perform(()->{runtime.taskAction(id,action);return new JSONObject().put("accepted",true);},r->{toast(human(action)+" requested");refresh();});}
+    private void dependencyAction(LinearLayout actions,JSONObject task){
+        WorkRows snapshot=workRows;
+        if(snapshot==null||!(task.opt("id") instanceof String id)||snapshot.links.resolved(id)==null)return;
+        addAction(actions,"Dependencies",()->{
+            if(!alive||!started||!"Work".equals(tab)||snapshot!=workRows||dependencyPanel!=null)return;
+            DependencyPanel panel=new DependencyPanel(id);
+            dependencyPanel=panel;panel.bind(false);
+            if(dependencyPanel==panel)panel.dialog.show();
+        });
+    }
+    private DependencyPanel dependencyPanel;
+    private void syncDependencies(){if(dependencyPanel!=null)dependencyPanel.bind(true);}
+    private void closeDependencies(){if(dependencyPanel!=null)dependencyPanel.close();}
+    private static String linkedTaskLabel(JSONObject task,int row){
+        String status=switch(task.optString("status")){
+            case "queued","running","paused","blocked","completed","cancelled","failed","succeeded","canceled" -> human(task.optString("status"));
+            default -> "Status unknown";
+        };
+        String title=task.opt("objective") instanceof String s&&!s.isBlank()?s:"Objective unavailable";
+        if(title.length()>96)title=title.substring(0,Character.isHighSurrogate(title.charAt(95))?95:96)+"…";
+        return status+" · Task "+(row+1)+" · "+title;
+    }
+    /** One read-only neighbourhood. Re-root in place; never stack dialogs,
+     * follow retained inputs, or expose an unresolved identifier. */
+    private final class DependencyPanel {
+        final LinearLayout content=form();
+        final ScrollView scroll=new ScrollView(ControlCognitionActivity.this);
+        final AlertDialog dialog;
+        String selected;
+        int offset,generation;
+        long createdAt,revision=-1;
+        DependencyPanel(String id){
+            selected=id;scroll.addView(content);
+            dialog=new AlertDialog.Builder(ControlCognitionActivity.this).setTitle("Work dependencies")
+                .setView(scroll).setPositiveButton("Close",null).create();
+            dialog.setOnDismissListener(d->{if(dependencyPanel==this)dependencyPanel=null;});
+        }
+        void close(){
+            if(dependencyPanel==this)dependencyPanel=null;
+            content.removeAllViews();dialog.dismiss();
+        }
+        void follow(String id,int start,int ticket){
+            if(dependencyPanel!=this||generation!=ticket||!dialog.isShowing())return;
+            selected=id;offset=start;bind(false);scroll.scrollTo(0,0);
+        }
+        long receipt(JSONObject source,String field){
+            Object value=source==null?null:source.opt(field);
+            return value instanceof Integer||value instanceof Long?((Number)value).longValue():-1;
+        }
+        void bind(boolean refreshed){
+            WorkRows snapshot=workRows;
+            WorkLinks.Node node=snapshot==null?null:snapshot.links.resolved(selected);
+            JSONArray tasks=state.optJSONArray("tasks");
+            JSONObject task=tasks==null||node==null?null:tasks.optJSONObject(node.row);
+            if(!alive||!started||!"Work".equals(tab)||task==null||!selected.equals(task.opt("id"))){close();return;}
+            // An ID can be reused after deletion. Do not silently switch to a different
+            // task, or assume continuity when the new snapshot lacks its creation receipt.
+            long stamp=receipt(task,"createdAt"),loaded=receipt(state.optJSONObject("work"),"revision");
+            if(refreshed&&(stamp<=0||stamp!=createdAt||loaded<revision)){close();return;}
+            createdAt=stamp;revision=loaded;
+            int ticket=++generation;
+            content.removeAllViews();
+            content.addView(text(revision<0?"Read-only · Loaded snapshot":"Read-only · Work snapshot "+revision,12,DesignSystem.MUTED,false));
+            gap(content,8);content.addView(text(linkedTaskLabel(task,node.row),16,DesignSystem.TEXT,true));
+            if(snapshot.links.limited){
+                gap(content,8);content.addView(text("Partial view. Showing the newest declared connections.",13,DesignSystem.WARNING,false));
+            }
+            if(offset>=node.size())offset=0;
+            int end=Math.min(node.size(),offset+WorkLinks.PAGE);
+            gap(content,8);content.addView(text("Direct connections "+(offset+1)+"–"+end+" of "+node.size(),13,DesignSystem.MUTED,false));
+            for(int i=offset;i<end;i++){
+                boolean input=i<node.inputs.size();
+                WorkLinks.Node other=node.at(i);
+                JSONObject linked=other.row<0?null:tasks.optJSONObject(other.row);
+                String role=input?"Depends on":"Required by";
+                gap(content,8);
+                if(linked==null||!(linked.opt("id") instanceof String id)){
+                    content.addView(text(role+" · Task unavailable",14,DesignSystem.MUTED,false));continue;
+                }
+                if(input&&"blocked".equals(task.optString("status"))&&"dependency_unsatisfied".equals(task.optString("reason"))
+                        &&id.equals(task.opt("blockedBy")))role="Blocked by";
+                content.addView(button(role+" · "+linkedTaskLabel(linked,other.row),()->follow(id,0,ticket)));
+            }
+            if(offset>0){gap(content,8);content.addView(button("Previous connections",()->follow(selected,offset-WorkLinks.PAGE,ticket)));}
+            if(end<node.size()){gap(content,8);content.addView(button("More connections",()->follow(selected,end,ticket)));}
+        }
+    }
     private void renderMemory(){
         body.addView(text("Memory with its sources",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Useful knowledge, observations and decisions retain their provenance. Conversation deletion removes memory that depends exclusively on that conversation.",14,DesignSystem.MUTED,false));gap(body,14);
         body.addView(button("*".equals(memoryProject)?"All projects":memoryProject,this::chooseMemoryProject));gap(body,12);

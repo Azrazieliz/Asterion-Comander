@@ -813,7 +813,16 @@ public final class BrowserActivity extends Activity {
             active=tabs.indexOf(selected);
             refreshTabs();persistTabs();return;
         }
-        active=-1;leaveAddressEdit();showTab(Math.min(index,tabs.size()-1));
+        int next=Math.min(index,tabs.size()-1);
+        // Closing a new tab or popup should not start a deferred restore
+        // just because its neighbor is last in the list. Prefer a regular
+        // tab the owner was already viewing when one is still available.
+        if(selected==removed&&tabs.get(next).restorePending&&!regularSelectionOrder.isEmpty()){
+            BrowserTab previous=regularSelectionOrder.get(regularSelectionOrder.size()-1);
+            int previousIndex=tabs.indexOf(previous);
+            if(previousIndex>=0&&!previous.restorePending)next=previousIndex;
+        }
+        active=-1;leaveAddressEdit();showTab(next);
     }
     /** Retire an exact authorized view without selecting another tab or
      * implicitly loading a deferred location between batch removals. */

@@ -83,6 +83,10 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     source = SRC.read_text(encoding="utf-8")
     start = source.index("private void showTab(")
     selection = source[start:source.index("private boolean rendererRefreshQueued", start)]
+    start = source.index("private void closeTab(")
+    close = source[start:source.index("private void removeTabView(", start)]
+    start = source.index("private int normalActiveIndex()")
+    normal_index = source[start:source.index("private void restorePersistedTabs()", start)]
     assert selection.index("selected.web.onResume()") < selection.index("refreshToolbar();")
     failure = area(source, "private void applyNavigationFailure(", "private void actOnNavigationFailure(")
     assert failure.index("tab.failure=evidence;") < failure.index("if(current()==tab)refreshToolbar();")
@@ -108,13 +112,16 @@ class SelectedTabProgress {
         void setVisibility(int n){visibility=n;}
     }
     static class WebView {
-        int amount=100,pauses,resumes,detachments;
+        int amount=100,pauses,resumes,detachments,loads;
+        String expectedLoad;
         Object parent;
         Object getParent(){return parent;}
         int getProgress(){return amount;}
         void onPause(){pauses++;}
         void onResume(){resumes++;}
-        void loadUrl(String url){throw new AssertionError("Unexpected navigation");}
+        void loadUrl(String url){
+            if(!url.equals(expectedLoad)||++loads!=1)throw new AssertionError("Unexpected navigation: "+url);
+        }
     }
     class BrowserTab {
         WebView web=new WebView();
@@ -138,9 +145,15 @@ class SelectedTabProgress {
     Object createRendererRecovery(BrowserTab tab){return new Object();}
     Object createNativeHome(){return new Object();}
     void refreshTabs(){}
-    void persistTabs(){}
+    int savedIndex=-1;
+    void persistTabs(){savedIndex=normalActiveIndex();}
+    void newTab(){throw new AssertionError("Unexpected new tab");}
+    void removeTabView(BrowserTab tab){
+        if(viewport.child==tab.web)viewport.removeView(tab.web);
+        tabs.remove(tab);regularSelectionOrder.remove(tab);
+    }
     BrowserTab current(){return active<0?null:tabs.get(active);}
-""" + helper + selection + """
+""" + helper + selection + normal_index + close + """
     void select(BrowserTab tab){
         if(!tabs.contains(tab))tabs.add(tab);
         showTab(tabs.indexOf(tab));
@@ -174,7 +187,26 @@ class SelectedTabProgress {
         if(viewport.child!=first.web)throw new AssertionError("Detached page was not remounted");
         first.emit(100);expect(-1);
     }
-    public static void main(String[] args){new SelectedTabProgress().check();}
+    void checkRestoredClose(){
+        BrowserTab reading=new BrowserTab(),deferred=new BrowserTab(),extra=new BrowserTab();
+        deferred.pageUrl=deferred.savedUrl="https://reader.example.test/book?page=3#notes";
+        deferred.committedUrl=null;deferred.restorePending=true;
+        extra.pageUrl=START;
+        tabs.add(reading);tabs.add(deferred);
+        select(reading);select(extra);closeTab(active);
+        if(current()!=reading||savedIndex!=0||!deferred.restorePending||deferred.web.loads!=0)
+            throw new AssertionError("Closing a new tab must not resume a deferred neighbor");
+        deferred.web.expectedLoad=deferred.savedUrl;
+        select(deferred);select(deferred);
+        if(deferred.restorePending||deferred.web.loads!=1||savedIndex!=1)
+            throw new AssertionError("Explicit selection should restore the saved page once");
+        closeTab(0);
+        if(current()!=deferred||savedIndex!=0)throw new AssertionError("Background close changed the active tab");
+    }
+    public static void main(String[] args){
+        new SelectedTabProgress().check();
+        new SelectedTabProgress().checkRestoredClose();
+    }
 }
 """
     fixture = tmp_path / "SelectedTabProgress.java"
