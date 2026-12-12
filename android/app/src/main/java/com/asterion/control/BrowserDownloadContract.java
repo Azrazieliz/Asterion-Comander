@@ -81,6 +81,26 @@ final class BrowserDownloadContract {
         while((largest+sample-1)/sample>1280)sample*=2;
         return sample;
     }
+    // Translate only Control-defined observations, never a provider's
+    // free-form text. Missing visibility is not proof of uninstallation.
+    static String transferIssue(String reason){
+        return switch(reason==null?"":reason){
+            case "nexus_bridge_not_visible" -> "Control cannot see a Nexus transfer bridge. Check that Nexus is installed and visible to Control.";
+            case "bridge_inventory_truncated" -> "The list of visible bridges was incomplete. Control could not confirm Nexus access.";
+            case "owner_approval_required","signed_partner_local_approval_required" ->
+                "Review Nexus in Control under Asterion app integrations → Manage app access.";
+            case "signed_partner_approval_changed","signed_partner_contract_changed","action_not_advertised" ->
+                "The approved Nexus connection or its actions changed. Reopen the download chooser to review the current offer.";
+            case "partner_capabilities_not_confirmed" -> "Nexus did not confirm the action list. Check the partner connection in Nexus.";
+            case "signed_partner_capability_timeout" -> "Nexus did not answer the capability check in time.";
+            case "partner_queue_busy" -> "Control’s partner queue is busy. Check again when a slot is free.";
+            case "unsupported_partner_pack","invalid_partner_capabilities" -> "Nexus returned an unsupported action list.";
+            case "incomplete_partner_action_inventory" -> "Nexus returned an incomplete action list. Control cannot safely choose a download action.";
+            case "signed_download_not_advertised" -> "The current Nexus connection offers no download action.";
+            case "ambiguous_partner_action_name" -> "Nexus assigned the same download name to more than one action. Control cannot choose between them.";
+            default -> "Control could not verify the current Nexus download options.";
+        };
+    }
     static boolean terminal(String status){
         return "completed".equals(status)||"failed".equals(status)||"rejected".equals(status)||
             "cancelled".equals(status)||"canceled".equals(status);

@@ -20,6 +20,7 @@ DOUBLES = {
     "android.net.Uri": """
         public record Uri(String value) {
             public static Uri parse(String v) { return new Uri(v); }
+            public String getHost(){return java.net.URI.create(value).getHost();}
         }""",
     "android.os.Bundle": """
         public class Bundle {
@@ -50,10 +51,11 @@ DOUBLES = {
         public class PackageManager {
             public static final int GET_SIGNING_CERTIFICATES=1,GET_SIGNATURES=2;
             public final PackageInfo installed=new PackageInfo();
+            public boolean visible=true;
             public PackageInfo getPackageInfo(String p,int flags){return installed;}
             public ProviderInfo resolveContentProvider(String name,int flags){
                 if(!"com.asterion.nexus.asterion.bridge".equals(name))throw new AssertionError(name);
-                return new ProviderInfo();
+                return visible?new ProviderInfo():null;
             }
         }""",
     "android.content.SharedPreferences": """
@@ -96,6 +98,64 @@ DOUBLES = {
             public abstract int delete(Uri u,String s,String[] a);
             public abstract int update(Uri u,ContentValues v,String s,String[] a);
         }""",
+    "android.app.Activity": """
+        import java.util.concurrent.LinkedBlockingQueue;
+        public class Activity extends android.content.Context {
+            public final LinkedBlockingQueue<AlertDialog> dialogs=new LinkedBlockingQueue<>();
+            public final LinkedBlockingQueue<String> notices=new LinkedBlockingQueue<>();
+            public final java.util.List<String> labels=new java.util.ArrayList<>();
+            public void runOnUiThread(Runnable action){action.run();}
+            public boolean isFinishing(){return false;}
+            public boolean isDestroyed(){return false;}
+        }""",
+    "android.app.AlertDialog": """
+        public class AlertDialog {
+            public interface Select {void select(AlertDialog dialog,int index);}
+            public Activity owner;
+            public String message="",title="";
+            public String[] items=new String[0];
+            public Select select;
+            public void show(){owner.dialogs.add(this);}
+            public void dismiss(){}
+            public boolean isShowing(){return true;}
+            public static class Builder {
+                final AlertDialog dialog=new AlertDialog();
+                public Builder(Activity a){dialog.owner=a;}
+                public Builder setTitle(String s){dialog.title=s;return this;}
+                public Builder setMessage(String s){dialog.message=s;return this;}
+                public Builder setItems(String[] items,Select handler){dialog.items=items;dialog.select=handler;return this;}
+                public Builder setPositiveButton(String label,Select handler){return this;}
+                public Builder setNegativeButton(String label,Select handler){return this;}
+                public Builder setView(android.view.View view){return this;}
+                public AlertDialog create(){return dialog;}
+                public AlertDialog show(){dialog.show();return dialog;}
+            }
+        }""",
+    "android.view.View": """
+        public class View {
+            public void setPadding(int l,int t,int r,int b){}
+            public void setOnClickListener(java.util.function.Consumer<View> action){}
+        }""",
+    "android.view.Gravity": "public class Gravity {public static final int CENTER=17;}",
+    "android.widget.TextView": """
+        public class TextView extends android.view.View {
+            public void setGravity(int v){}
+            public void setMinHeight(int v){}
+        }""",
+    "android.widget.LinearLayout": """
+        public class LinearLayout extends android.view.View {
+            public record LayoutParams(int width,int height,int weight) {}
+            public void addView(android.view.View view){}
+            public void addView(android.view.View view,LayoutParams params){}
+        }""",
+    "android.widget.ScrollView": """
+        public class ScrollView extends LinearLayout {public ScrollView(android.app.Activity owner){}}""",
+    "android.widget.Toast": """
+        public record Toast(android.app.Activity owner,String text) {
+            public static final int LENGTH_SHORT=0;
+            public static Toast makeText(android.app.Activity a,String s,int duration){return new Toast(a,s);}
+            public void show(){owner.notices.add(text);}
+        }""",
     "com.asterion.control.Host": """
         import android.content.Context;
         class AppCatalog {
@@ -104,6 +164,16 @@ DOUBLES = {
         class AgentService extends Context {boolean authenticatedSessionActive(String s){return false;}}
         class ControlSecurityPolicy {static boolean canTool(Context c,String name){return false;}}
         class MainActivity {static MainActivity foregroundActivity(){return null;}}
+        class DesignSystem {
+            static final int TEXT=1,MUTED=2,SURFACE2=3,EDGE=4;
+            static android.widget.TextView text(android.app.Activity a,String label,int size,int color,boolean bold){
+                a.labels.add(label);return new android.widget.TextView();
+            }
+            static void clickable(android.view.View v,Context c,int a,int b,int r){}
+            static int dp(Context c,int v){return v;}
+            static android.widget.LinearLayout horizontal(Context c){return new android.widget.LinearLayout();}
+            static android.widget.LinearLayout vertical(Context c){return new android.widget.LinearLayout();}
+        }
         class OnDeviceLlm {static org.json.JSONObject status(Context c){throw new UnsupportedOperationException();}}""",
 }
 
@@ -121,7 +191,7 @@ def test_control_partner_scope(tmp_path):
         sources.append(stub)
     sources.extend(JAVA / (name + ".java") for name in (
         "AppBridge", "AppIntentFastPath", "PartnerDispatchPolicy", "AssistantCapabilities",
-        "AssistantStructured", "BrowserDownloadProvider", "BrowserDownloadContract",
+        "AssistantStructured", "BrowserDownloadPanel", "BrowserDownloadProvider", "BrowserDownloadContract",
         "BrowserNavigationPolicy", "TorAddressPolicy", "TorRoutePolicy",
         "AssistantPartnerEvidence", "AssistantActionRecord",
     ))

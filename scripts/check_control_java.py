@@ -23,16 +23,28 @@ def dependency_inventory(jars):
     return [{'filename': jar.name, 'sha256': sha(jar)} for jar in jars]
 
 
+def source_files():
+    return sorted((ROOT / 'android/app/src/main/java').rglob('*.java'))
+
+
+def source_inventory(sources):
+    return [{'path': p.relative_to(ROOT).as_posix(), 'sha256': sha(p)} for p in sources]
+
+
 def check(javac, android_jar, dependencies, report):
-    sources = sorted((ROOT / 'android/app/src/main/java').rglob('*.java'))
-    inventory = [{'path': p.relative_to(ROOT).as_posix(), 'sha256': sha(p)} for p in sources]
+    sources = source_files()
+    inventory = source_inventory(sources)
     jars = [android_jar.resolve(strict=True), *[p.resolve(strict=True) for p in dependencies]]
     dependency_evidence = dependency_inventory(jars)
     compiler = subprocess.check_output([str(javac), '-version'], text=True).strip()
     with tempfile.TemporaryDirectory(prefix='control-java-source-check-') as output:
         result = subprocess.run([str(javac), '--release', '17', '-cp', os.pathsep.join(map(str, jars)),
                                  '-d', output, *map(str, sources)], capture_output=True, text=True)
-    if inventory != [{'path': p.relative_to(ROOT).as_posix(), 'sha256': sha(p)} for p in sources]:
+    try:
+        sources_unchanged = inventory == source_inventory(source_files())
+    except OSError as error:
+        raise RuntimeError('Source changed during compilation; no exact source receipt can be issued') from error
+    if not sources_unchanged:
         raise RuntimeError('Source changed during compilation; no exact source receipt can be issued')
     try:
         unchanged = dependency_inventory(jars) == dependency_evidence

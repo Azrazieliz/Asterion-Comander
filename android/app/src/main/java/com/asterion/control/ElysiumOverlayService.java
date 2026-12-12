@@ -49,20 +49,23 @@ public final class ElysiumOverlayService extends Service {
     private ElysiumPlacement placement;
     private SharedPreferences settings;
     private final Rect usable=new Rect();
-    private float startRawX,startRawY;private int startX,startY;
-    private boolean moved,alive,screenOn=true,registered,hadScale;
+    private Gesture gesture;
+    private boolean alive,screenOn=true,registered;
     private String lastInteraction="";
     private ScaleGestureDetector scale;
     private final Runnable observer=this::refresh;
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanged=(prefs,key)->ui.post(()->{
         if(!alive)return;
         if("visible".equals(key)&&!prefs.getBoolean("visible",false)){stopSelf();return;}
-        if("scale".equals(key)){placement=placement.resized(prefs.getFloat("scale",1));reposition();}
+        if("scale".equals(key)){
+            float next=prefs.getFloat("scale",1);
+            if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
+        }
         if("quiet".equals(key))refresh();
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))screenOn=false;
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;cancelGesture(true);}
             if(Intent.ACTION_USER_PRESENT.equals(intent.getAction()))screenOn=true;
             if(presence!=null)presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
         }
@@ -91,27 +94,26 @@ public final class ElysiumOverlayService extends Service {
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
                 if(action>=0x01000001&&action<=0x01000004){
+                    cancelGesture(true);
                     int dx=action==0x01000001?-48:action==0x01000002?48:0,dy=action==0x01000003?-48:action==0x01000004?48:0;
-                    moveTo(layout.x+DesignSystem.dp(ElysiumOverlayService.this,dx),layout.y+DesignSystem.dp(ElysiumOverlayService.this,dy));remember("drag");return true;
+                    if(moveTo(layout.x+DesignSystem.dp(ElysiumOverlayService.this,dx),layout.y+DesignSystem.dp(ElysiumOverlayService.this,dy)))
+                        remember("drag");
+                    return true;
                 }return super.performAccessibilityAction(host,action,args);
             }
         });
         scale=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            @Override public boolean onScaleBegin(ScaleGestureDetector detector){hadScale=true;return true;}
-            @Override public boolean onScale(ScaleGestureDetector detector){placement=placement.resized(placement.scale*detector.getScaleFactor());reposition();return true;}
-            @Override public void onScaleEnd(ScaleGestureDetector detector){remember("scale");}
-        });
-        presence.setOnTouchListener((v,event)->{
-            scale.onTouchEvent(event);
-            if(event.getActionMasked()==MotionEvent.ACTION_DOWN){startRawX=event.getRawX();startRawY=event.getRawY();startX=layout.x;startY=layout.y;moved=false;hadScale=false;return false;}
-            if(event.getActionMasked()==MotionEvent.ACTION_MOVE&&!scale.isInProgress()&&!hadScale){
-                float dx=event.getRawX()-startRawX,dy=event.getRawY()-startRawY;int slop=ViewConfiguration.get(this).getScaledTouchSlop();
-                if(moved||Math.hypot(dx,dy)>slop){moved=true;v.cancelLongPress();v.setPressed(false);moveTo(startX+Math.round(dx),startY+Math.round(dy));return true;}
+            @Override public boolean onScaleBegin(ScaleGestureDetector detector){
+                if(gesture==null)return false;
+                gesture.multi=true;return true;
             }
-            if(event.getActionMasked()==MotionEvent.ACTION_UP&&(moved||hadScale)){remember(hadScale?"scale":"drag");return true;}
-            if(event.getActionMasked()==MotionEvent.ACTION_CANCEL){remember(hadScale?"scale":"drag");return true;}
-            return hadScale||scale.isInProgress();
+            @Override public boolean onScale(ScaleGestureDetector detector){
+                float factor=detector.getScaleFactor();
+                if(gesture==null||!Float.isFinite(factor)||factor<=0)return false;
+                placement=placement.resized(placement.scale*factor);reposition();return true;
+            }
         });
+        presence.setOnTouchListener(this::touch);
         layout=new WindowManager.LayoutParams(DesignSystem.dp(this,96),DesignSystem.dp(this,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=.95f;calculateBounds();applyPlacement();
@@ -121,6 +123,87 @@ public final class ElysiumOverlayService extends Service {
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
         registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();reportInteraction("show");refresh();
     }
+    /** One stream owns a single placement transaction. In particular, once a
+     * second finger enters, pointer zero must never become a different drag. */
+    static final class Gesture {
+        final ElysiumPlacement original;
+        final int startX,startY,slop;
+        final float downX,downY;
+        int dx,dy;
+        boolean dragging,multi;
+
+        Gesture(ElysiumPlacement original,int startX,int startY,float downX,float downY,int slop) {
+            this.original=original;this.startX=startX;this.startY=startY;
+            this.downX=downX;this.downY=downY;this.slop=slop;
+        }
+
+        boolean capture(int action,int pointers,boolean scaling,float x,float y) {
+            if(pointers>1||scaling||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP)
+                multi=true;
+            if(action==MotionEvent.ACTION_MOVE&&!multi&&Float.isFinite(x)&&Float.isFinite(y)) {
+                if(dragging||Math.hypot(x-downX,y-downY)>slop) {
+                    dragging=true;dx=Math.round(x-downX);dy=Math.round(y-downY);
+                }
+            }
+            return dragging||multi;
+        }
+
+        record End(ElysiumPlacement placement,String change) {}
+
+        End finish(int action,int x,int y,ElysiumPlacement end) {
+            if(action==MotionEvent.ACTION_UP) {
+                if(multi&&end.scale!=original.scale)return new End(end,"scale");
+                if(dragging&&(x!=startX||y!=startY))return new End(end,"drag");
+            }
+            return new End(original,null); // Cancelled or no visible displacement.
+        }
+    }
+
+    private boolean touch(View view,MotionEvent event) {
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN) {
+            cancelGesture(true);
+            gesture=new Gesture(placement,layout.x,layout.y,event.getRawX(),event.getRawY(),
+                ViewConfiguration.get(this).getScaledTouchSlop());
+        }
+        // The detector needs the whole stream, including CANCEL, but its
+        // onScaleEnd also runs on cancellation and must never commit a pinch.
+        scale.onTouchEvent(event);
+        if(action==MotionEvent.ACTION_CANCEL) {
+            cancelGesture(true);
+            return false; // Let View.onTouchEvent finish its native press cleanup.
+        }
+        Gesture current=gesture;
+        if(current==null)return true; // Interrupted by rotation, hide or screen off.
+        boolean captured=current.capture(action,event.getPointerCount(),scale.isInProgress(),event.getRawX(),event.getRawY());
+        if(captured) {
+            view.cancelLongPress();view.setPressed(false);
+            if(current.multi||action==MotionEvent.ACTION_UP)presence.dragResponse(0,0,0,0);
+            else if(action==MotionEvent.ACTION_MOVE) {
+                moveTo(current.startX+current.dx,current.startY+current.dy);
+                if(gesture==current)presence.dragResponse(current.dx,current.dy,layout.x-current.startX,layout.y-current.startY);
+            }
+        }
+        if(action==MotionEvent.ACTION_UP)finishGesture(action,false);
+        return captured; // Single-finger tap and long press remain native actions.
+    }
+
+    private void cancelGesture(boolean restoreWindow){finishGesture(MotionEvent.ACTION_CANCEL,restoreWindow);}
+
+    private void finishGesture(int action,boolean restoreWindow) {
+        Gesture current=gesture;
+        if(current==null)return;
+        gesture=null;
+        if(action==MotionEvent.ACTION_CANCEL&&presence!=null) {
+            presence.cancelLongPress();presence.setPressed(false);presence.dragResponse(0,0,0,0);
+        }
+        if(!current.dragging&&!current.multi)return;
+        Gesture.End result=current.finish(action,layout.x,layout.y,placement);
+        placement=result.placement();
+        if(result.change()!=null)remember(result.change());
+        else if(restoreWindow)reposition();
+    }
+
     private Notification notification(){
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open=PendingIntent.getActivity(this,2137,new Intent(this,ControlCognitionActivity.class),flags);
@@ -137,7 +220,7 @@ public final class ElysiumOverlayService extends Service {
         else if(intent!=null&&OBSERVE.equals(intent.getAction()))observeScreen();else if(!Settings.canDrawOverlays(this))stopSelf();return START_NOT_STICKY;
     }
     private void setQuiet(boolean quiet){settings.edit().putBoolean("quiet",quiet).apply();reportInteraction("quiet");refresh();}
-    private void hide(){settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    private void hide(){cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
     static String observationMessage(JSONObject receipt) {
         JSONObject pixels=receipt==null?null:receipt.optJSONObject("pixels");
         if(receipt!=null&&receipt.optBoolean("ok",false)&&pixels!=null&&pixels.optBoolean("available",false))
@@ -174,7 +257,16 @@ public final class ElysiumOverlayService extends Service {
         if(presence==null||layout==null)return;calculateBounds();applyPlacement();
         try{if(presence.isAttachedToWindow())windows.updateViewLayout(presence,layout);}catch(RuntimeException revoked){hide();}
     }
-    private void moveTo(int x,int y){placement=placement.move(x-usable.left,y-usable.top,usable.width(),usable.height(),layout.width,layout.height);applyPlacement();try{windows.updateViewLayout(presence,layout);}catch(RuntimeException revoked){hide();}}
+    private boolean moveTo(int x,int y) {
+        ElysiumPlacement previous=placement;
+        int oldX=layout.x,oldY=layout.y;
+        placement=placement.move(x-usable.left,y-usable.top,usable.width(),usable.height(),layout.width,layout.height);
+        applyPlacement();
+        // Keep the exact normalized anchor when clamping changed no pixels.
+        if(layout.x==oldX&&layout.y==oldY){placement=previous;return false;}
+        try{windows.updateViewLayout(presence,layout);return true;}
+        catch(RuntimeException revoked){placement=previous;applyPlacement();hide();return false;}
+    }
     private void remember(){remember(null);}
     private void remember(String gesture){
         if(settings==null||placement==null)return;settings.edit().putFloat("horizontal",(float)placement.horizontal).putFloat("vertical",(float)placement.vertical).putFloat("scale",(float)placement.scale).apply();if(gesture!=null)reportInteraction(gesture);
@@ -199,9 +291,9 @@ public final class ElysiumOverlayService extends Service {
             });
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){pending.set(false);}
     }
-    @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);reposition();}
+    @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);if(presence!=null){remember();try{windows.removeView(presence);}catch(RuntimeException alreadyDetached){}}
         presence=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();

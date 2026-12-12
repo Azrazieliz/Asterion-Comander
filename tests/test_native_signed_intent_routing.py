@@ -40,9 +40,17 @@ def test_native_intent_invoke_is_explicit_and_nonarbitrary():
     assert "AppBridge.invoke(owner,invocation,intent,approved.module,approved.version)" in FAST
     assert FAST.index("signed_specialist_discovery_incomplete")<FAST.index("AppBridge.invoke(owner,invocation,")
     invoke=BRIDGE.split("static JSONObject invoke(Context ctx,JSONObject input,String selectedIntent",1)[1]
-    assert invoke.index("JSONObject pack=capabilities(ctx,pkg,expected)")<invoke.index("if(!advertised)")<invoke.index('submitApproved(ctx,pkg,expected,"asterion.v1.invoke"')
+    # The current bridge rejects stale or ambiguous routes before reserving
+    # a request. The executable PartnerAuthorityTest covers both decisions.
+    assert (invoke.index("JSONObject pack=capabilities(ctx,pkg,expected)") <
+            invoke.index("PartnerDispatchPolicy.routeConflict(available,currentContract,matchingRoute,routesWithAction)") <
+            invoke.index("if(reason!=null)return") <
+            invoke.index('putString(receiptKey,binding+"|submitted_unknown")') <
+            invoke.index('submitApproved(ctx,pkg,expected,"asterion.v1.invoke"'))
     assert "selectedIntent.equals(offered.optString" in invoke
-    assert "selectedModule.equals(offered.optString" in invoke
+    assert 'java.util.Objects.equals(selectedModule,offered.optString("module",""))' in invoke
+    assert 'expectedRevision.equals(pack.optString("authority_revision",""))' in invoke
+    assert 'put("expected_authority_revision",approved.revision)' in FAST
     assert "selectedPack" in invoke
     assert "AppBridge.capabilities(owner,pkg)" in FAST
     assert "ambiguous_signed_capabilities" in FAST

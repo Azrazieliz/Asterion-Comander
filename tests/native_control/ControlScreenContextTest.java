@@ -49,7 +49,33 @@ public final class ControlScreenContextTest {
     private static JSONObject tracking()throws Exception{
         return visible().getJSONObject("change_tracking");
     }
+    private static void fullPreview(int nativeWidth,int nativeHeight,int sampledWidth,int sampledHeight)throws Exception{
+        int[] size=PhoneDisplayPolicy.previewSize(nativeWidth,nativeHeight);
+        BufferedImage image=new BufferedImage(size[0],size[1],BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D paint=image.createGraphics();
+        try{
+            paint.setColor(java.awt.Color.RED);paint.fillRect(0,0,size[0],size[1]);
+            for(int step=0;step<2;step++){
+                if(step==1){
+                    paint.setColor(java.awt.Color.BLUE);
+                    paint.fillRect(size[0]*7/8,size[1]*7/8,size[0],size[1]);
+                }
+                CaptureService.Frame fixture=publish(image,1300+step*300,7);
+                CaptureService.posted=new CaptureService.Frame(fixture.jpeg,SystemClock.now,7,size[0],size[1],nativeWidth,nativeHeight);
+                JSONObject px=visible().getJSONObject("pixels");
+                require(px.getInt("sample_width")==sampledWidth&&px.getInt("sample_height")==sampledHeight
+                    &&sampledWidth*sampledHeight<=262144,"JPEG decoding exceeded sample budget");
+                if(step==0)continue;
+                JSONArray regions=px.getJSONArray("changed_regions");
+                require(regions.length()==1,"Far-corner change not localized");
+                JSONArray bounds=regions.getJSONObject(0).getJSONArray("native_bounds");
+                require(bounds.getInt(0)==nativeWidth*7/8&&bounds.getInt(1)==nativeHeight*7/8
+                    &&bounds.getInt(2)==nativeWidth&&bounds.getInt(3)==nativeHeight,"Native tile outside raster");
+            }
+        }finally{paint.dispose();}
+    }
     public static void main(String[] args)throws Exception{
+        ImageIO.setUseCache(false);
         ControlAccessibilityService access=ControlAccessibilityService.active=new ControlAccessibilityService();
         JSONObject child=new JSONObject().put("text","private-descendant");
         JSONObject secret=new JSONObject().put("password",true).put("text","private-password")
@@ -214,6 +240,48 @@ public final class ControlScreenContextTest {
                 android.os.Looper.current=access.main.getLooper();access.main.deferred=true;
                 require(visible().getJSONArray("text_regions").length()==1&&access.main.pending==null,
                     "Main looper blocked on its own queue");break;
+            case "delivery_gap":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1010,65);preview(s,pattern(0x004c00,0,0,0,0,0),1400,65);
+                for(long now:new long[]{1900,2800,3700}){SystemClock.now=now;s.setTracking(true,now);}
+                preview(s,red,4010,65);
+                JSONObject summary=tracking();
+                require(!summary.getBoolean("temporal_comparison_available")
+                    &&summary.getLong("changed_intervals")==1&&!summary.has("last_changed_regions")
+                    &&summary.getLong("measurement_gaps")==1&&summary.getLong("measured_frames")==3,
+                    "Stale interval treated as uninterrupted tracking");
+                preview(s,pattern(0x004c00,0,0,0,0,0),4300,65);
+                require(tracking().getLong("changed_intervals")==2,"First valid comparison after gap missing");break;
+            }
+            case "measurement_cost":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1100,65);preview(s,red,1150,65);preview(s,red,1500,65);
+                JSONObject summary=tracking();
+                require(summary.getLong("measured_frames")==2&&summary.getLong("latest_sampling_ns")>=0
+                    &&summary.getLong("total_sampling_ns")>=summary.getLong("latest_sampling_ns"),
+                    "Elapsed extraction cost missing or inconsistent");break;
+            }
+            case "frame_skew":{
+                visible();ControlScreenContext.Session s=CaptureService.session;s.setTracking(true,1000);
+                preview(s,red,1100,65);
+                access.duringRead=()->{
+                    try{preview(s,red,1400,65);}catch(Exception failed){throw new AssertionError(failed);}
+                };
+                JSONObject snapshot=visible();
+                require(snapshot.getJSONObject("pixels").getLong("captured_at_ms")==101100
+                    &&snapshot.getJSONObject("change_tracking").getLong("measurement_offset_ms")==300,
+                    "Tracker and explicit read described different samples without disclosing skew");break;
+            }
+            case "portrait":fullPreview(1440,3200,225,500);break;
+            case "landscape":fullPreview(3200,1440,450,203);break;
+            case "wrong_geometry":{
+                CaptureService.posted=new CaptureService.Frame(CaptureService.posted.jpeg,1000,7,130,128,512,512);
+                try{visible();throw new AssertionError("Accepted mismatched preview dimensions");}
+                catch(IllegalStateException expected){
+                    require("invalid_screen_extent".equals(expected.getMessage())&&access.dumps==0,
+                        "Malformed preview initiated accessibility work");
+                }break;
+            }
             default:throw new AssertionError("Unrecognized fixture");
         }
     }

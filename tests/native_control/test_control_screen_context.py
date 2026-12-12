@@ -29,18 +29,23 @@ public final class Bitmap{
     public void recycle(){image=null;}
 }""",
     "android/graphics/BitmapFactory.java": """package android.graphics;
-import java.io.*;import java.awt.image.BufferedImage;import javax.imageio.ImageIO;
+import java.io.*;import javax.imageio.*;import javax.imageio.stream.MemoryCacheImageInputStream;
 public final class BitmapFactory{
     public static final class Options{public int outWidth,outHeight,inSampleSize=1;public boolean inJustDecodeBounds;}
     public static int decodes=0;
     public static Bitmap decodeByteArray(byte[] jpeg,int offset,int length,Options options){
-        try{
-            BufferedImage image=ImageIO.read(new ByteArrayInputStream(jpeg,offset,length));
-            if(image==null)return null;
-            options.outWidth=image.getWidth();options.outHeight=image.getHeight();
-            if(options.inJustDecodeBounds)return null;
-            if(options.inSampleSize!=1)throw new AssertionError("Fixture expects no subsampling");
-            decodes++;return new Bitmap(image);
+        try(var stream=new MemoryCacheImageInputStream(new ByteArrayInputStream(jpeg,offset,length))){
+            var readers=ImageIO.getImageReaders(stream);
+            if(!readers.hasNext())return null;
+            ImageReader reader=readers.next();
+            try{
+                reader.setInput(stream);
+                options.outWidth=reader.getWidth(0);options.outHeight=reader.getHeight(0);
+                if(options.inJustDecodeBounds)return null;
+                ImageReadParam params=reader.getDefaultReadParam();
+                params.setSourceSubsampling(options.inSampleSize,options.inSampleSize,0,0);
+                decodes++;return new Bitmap(reader.read(0,params));
+            }finally{reader.dispose();}
         }catch(IOException invalid){throw new AssertionError(invalid);}
     }
 }""",
@@ -116,9 +121,11 @@ import android.os.SystemClock;
 final class CaptureService{
     static final class Frame{
         final long capturedAtMs,capturedElapsedMs,generation;final byte[] jpeg;
-        final int width=128,height=128,nativeWidth=512,nativeHeight=512;
-        Frame(byte[] bytes,long elapsed,long epoch){
+        final int width,height,nativeWidth,nativeHeight;
+        Frame(byte[] bytes,long elapsed,long epoch){this(bytes,elapsed,epoch,128,128,512,512);}
+        Frame(byte[] bytes,long elapsed,long epoch,int width,int height,int nativeWidth,int nativeHeight){
             jpeg=bytes;capturedAtMs=elapsed+100000;capturedElapsedMs=elapsed;generation=epoch;
+            this.width=width;this.height=height;this.nativeWidth=nativeWidth;this.nativeHeight=nativeHeight;
         }
         boolean fresh(long now,long limit){return now>=capturedElapsedMs&&now-capturedElapsedMs<limit;}
     }
@@ -154,6 +161,7 @@ def screen_runner(tmp_path_factory):
         dest.write_text(code, encoding="utf-8")
         sources.append(str(dest))
     sources += [str(ROOT / "android/app/src/main/java/com/asterion/control/ControlScreenContext.java"),
+                str(ROOT / "android/app/src/main/java/com/asterion/control/PhoneDisplayPolicy.java"),
                 str(Path(__file__).with_name("ControlScreenContextTest.java"))]
     subprocess.run([javac, "-cp", jar, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-Djava.awt.headless=true", "-cp", str(temp) + os.pathsep + jar,
@@ -167,6 +175,7 @@ def screen_runner(tmp_path_factory):
     "expired_notice", "new_grant", "replace_during_read", "concurrent_stop",
     "restricted_fields", "unfocused", "system_ui", "bounded_labels", "queued_revoke",
     "timed_out", "tree_revocation", "wide_tree", "main_caller",
+    "delivery_gap", "measurement_cost", "frame_skew", "portrait", "landscape", "wrong_geometry",
 ])
 def test_screen_observation(screen_runner, case):
     result = subprocess.run([*screen_runner, case], text=True, capture_output=True, timeout=10)

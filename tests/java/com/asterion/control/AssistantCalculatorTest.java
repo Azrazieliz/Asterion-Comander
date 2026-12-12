@@ -7,6 +7,43 @@ public final class AssistantCalculatorTest {
         try{AssistantCalculator.calculate(text);throw new AssertionError("accepted "+text);}
         catch(IllegalArgumentException|ArithmeticException expected){}
     }
+    private static void rejectsExponent(String expression){
+        rejects(expression);
+        AssistantCalculator.DirectReceipt direct=AssistantCalculator.directQuestion("Calculate "+expression);
+        if(direct==null||direct.verified||!direct.answer.contains("No result was certified"))
+            throw new AssertionError("Invalid exponent reached direct answer: "+expression);
+        AssistantCalculator.Receipt tool=AssistantCalculator.evaluate(
+            "```asterion_calculation\nexpression|"+expression+"\n```");
+        if(tool==null||tool.ok())throw new AssertionError("Invalid exponent reached tool: "+expression);
+    }
+    private static void copiedSpacing(char space){
+        String question="What’s √64 ÷ 0.125 + 1.11 and is it bigger than 65.9?";
+        AssistantCalculator.DirectReceipt plain=AssistantCalculator.directQuestion(question);
+        if(plain==null||!plain.verified||!plain.answer.contains("No. 65.11 < 65.9"))
+            throw new AssertionError("Plain comparison failed");
+        for(String copy:new String[]{question.replace("?",space+"?"),question.replace(' ',space)}){
+            AssistantCalculator.DirectReceipt direct=AssistantCalculator.directQuestion(copy);
+            if(!AssistantCalculator.looksDirect(copy)||direct==null||!direct.verified)
+                throw new AssertionError("Missed copied calculation U+"+Integer.toHexString(space)+": "+copy);
+            equal(plain.answer,direct.answer);
+        }
+        AssistantCalculator.DirectReceipt relation=AssistantCalculator.directQuestion("65.11"+space+"<"+space+"65.9"+space+"?");
+        if(relation==null||!relation.verified||!relation.answer.contains("Yes. 65.11 < 65.9"))
+            throw new AssertionError("Copied comparison failed");
+        String expression="72"+space+"/"+space+"(90/60)";
+        equal("48",AssistantCalculator.calculate(expression));
+        receiptAccuracy(expression,"48",true);
+        // Whitespace between digits must never be stripped to invent a number.
+        rejects("1"+space+"234+5");
+        rejects("1."+space+"5+1");
+        for(String date:new String[]{"04 / 12 / 2026","2026 / 12 / 04"})
+            if(AssistantCalculator.looksDirect(date.replace(' ',space)))throw new AssertionError("Mistook a date for division");
+        for(String request:new String[]{"Calculate 12 / 3 / 2","7200 / 60 / 60"}){
+            AssistantCalculator.DirectReceipt division=AssistantCalculator.directQuestion(request.replace(' ',space));
+            if(division==null||!division.verified||!division.answer.contains("**2**"))
+                throw new AssertionError("Division rejected: "+request);
+        }
+    }
     private static void receiptAccuracy(String expression,String expected,boolean exact){
         String request="```asterion_calculation\nexpression|"+expression+"\n```";
         AssistantCalculator.Receipt receipt=AssistantCalculator.evaluate(request);
@@ -30,6 +67,20 @@ public final class AssistantCalculatorTest {
         equal("-4",AssistantCalculator.calculate("-2^2"));
         equal("0.125",AssistantCalculator.calculate("2^-3"));
         equal("512",AssistantCalculator.calculate("2^3^2"));
+        rejectsExponent("(-2)^(1-0.1^40)");
+        rejectsExponent("2^1."+"0".repeat(33)+"1");
+        rejectsExponent("2^(1/3+0."+"6".repeat(33)+"7)");
+        rejectsExponent("2^(sqrt(2)+0.585786437626904951198311275790302)");
+        rejectsExponent("2^(100+0.1^40)");
+        rejectsExponent("2^(-100-0.1^40)");
+        rejectsExponent("(1/3)^(2+0.1^40)");
+        rejectsExponent("2^3^(1+0.1^40)");
+        rejectsExponent("2^1.5");
+        equal("1",AssistantCalculator.calculate("(-1)^-100"));
+        equal("1",AssistantCalculator.calculate("(-1)^100"));
+        equal("-0.125",AssistantCalculator.calculate("(-2)^-3.00"));
+        equal("4",AssistantCalculator.calculate("2^sqrt(4)"));
+        receiptAccuracy("(2/3*3)^2","4",false); // A rounded base is allowed.
         equal("1",AssistantCalculator.calculate("7%3"));
         rejects("1/0");rejects("2^101");rejects("2.0.1");rejects("Math.sqrt(4)");
         rejects("(".repeat(25)+"1"+")".repeat(25));rejects("3 4");
@@ -57,6 +108,8 @@ public final class AssistantCalculatorTest {
         rejects("sqrt(-4)");rejects("sqrt 4");rejects("√".repeat(25)+"4");
         AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
         if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
+        copiedSpacing('\u202f');
+        copiedSpacing('\u00a0');
         AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");
         if(compare==null||!compare.verified||!compare.answer.contains("Yes. 8 = 8"))throw new AssertionError("Comparison");
         compare=AssistantCalculator.directQuestion("2.5 × 4 ≥ 11");

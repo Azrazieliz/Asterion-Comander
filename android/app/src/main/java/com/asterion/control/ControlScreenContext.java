@@ -146,10 +146,12 @@ final class ControlScreenContext {
             Update old=latest;
             long cadence=Math.max(2L*intervalMs,old!=null&&old.stable>=3?1000:250);
             if(old!=null&&frame.capturedElapsedMs-old.sample.elapsed<cadence)return;
+            long begin=System.nanoTime();
             Sample sample=new Sample(preview,frame,"",true);
-            latest=new Update(sample,old);
+            // Only successful extraction wall time, not CPU, energy or end-to-end latency.
+            latest=new Update(sample,old,System.nanoTime()-begin);
         }
-        JSONObject summary(long now)throws Exception{
+        JSONObject summary(long now,long explicitFrameElapsed)throws Exception{
             Update u=latest;
             JSONObject result=new JSONObject().put("enabled",true).put("source","sampled_preview_pixels")
                 .put("continuous_accessibility",false).put("persistent_recording",false);
@@ -158,7 +160,11 @@ final class ControlScreenContext {
             if(age<0||age>=FRESH_MS)return result.put("available",false).put("reason","no_recent_measurement");
             result.put("available",true).put("measured_frames",u.count).put("changed_intervals",u.changes)
                 .put("captured_at_ms",s.wall).put("age_ms",age).put("sample_columns",s.columns).put("sample_rows",s.rows)
-                .put("temporal_comparison_available",u.count>1).put("latest_interval_ms",u.interval)
+                .put("measurement_offset_ms",s.elapsed-explicitFrameElapsed)
+                .put("latest_sampling_ns",u.samplingNs).put("total_sampling_ns",u.totalSamplingNs)
+                .put("timing_scope","successful_preview_extraction_wall_time")
+                .put("temporal_comparison_available",u.count>1&&u.interval<FRESH_MS)
+                .put("measurement_gaps",u.gaps).put("latest_interval_ms",u.interval)
                 .put("near_black",s.nearBlack).put("latest_changed_tiles",Long.bitCount(u.mask));
             if(u.lastMask!=0)result.put("last_change_at_ms",u.lastChange)
                 .put("last_changed_regions",s.regions(u.lastMask,null));
@@ -168,18 +174,24 @@ final class ControlScreenContext {
 
     private static final class Update {
         final Sample sample;
-        final long count,changes,mask,lastMask,lastChange,interval;
+        final long count,changes,mask,lastMask,lastChange,interval,gaps,samplingNs,totalSamplingNs;
         final int stable;
-        Update(Sample sample,Update old){
+        Update(Sample sample,Update old,long cost){
             this.sample=sample;
             if(old!=null&&!sample.comparable(old.sample))old=null;
-            mask=old==null?0:sample.changes(old.sample);
-            count=old==null?1:old.count+1;
-            changes=(old==null?0:old.changes)+(mask==0?0:1);
-            lastMask=mask!=0?mask:old==null?0:old.lastMask;
-            lastChange=mask!=0?sample.wall:old==null?0:old.lastChange;
+            samplingNs=cost;
+            totalSamplingNs=(old==null?0:old.totalSamplingNs)+cost;
             interval=old==null?0:sample.elapsed-old.sample.elapsed;
-            stable=mask!=0||old==null?0:Math.min(3,old.stable+1);
+            boolean gap=interval>=FRESH_MS;
+            // Keep aggregate work counts, but no motion claim or changed tile
+            // crosses a period in which the source ceased to be fresh.
+            gaps=(old==null?0:old.gaps)+(gap?1:0);
+            count=old==null?1:old.count+1;
+            mask=old==null||gap?0:sample.changes(old.sample);
+            changes=(old==null?0:old.changes)+(mask==0?0:1);
+            lastMask=mask!=0?mask:old==null||gap?0:old.lastMask;
+            lastChange=mask!=0?sample.wall:old==null||gap?0:old.lastChange;
+            stable=mask!=0||old==null||gap?0:Math.min(3,old.stable+1);
         }
     }
 
@@ -247,7 +259,7 @@ final class ControlScreenContext {
         if(comparable)measured.put("comparison_interval_ms",sample.elapsed-prior.elapsed);
         result.put("ok",true).put("pixels",measured);
         Tracker tracker=session.authorized();
-        JSONObject tracking=tracker==null?null:tracker.summary(SystemClock.elapsedRealtime());
+        JSONObject tracking=tracker==null?null:tracker.summary(SystemClock.elapsedRealtime(),sample.elapsed);
         if(CaptureService.observationSession(frame)!=session)return unavailable();
         if(access!=ControlAccessibilityService.active)result.put("text_regions",new JSONArray())
             .put("accessibility",new JSONObject().put("available",false));

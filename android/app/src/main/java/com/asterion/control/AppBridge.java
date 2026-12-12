@@ -212,7 +212,8 @@ final class AppBridge {
       return new JSONObject().put("ok",false).put("package",pkg)
           .put("capabilities_available",false).put("reason","no_partner_capabilities");
     String raw=response.getString("result_json","");
-    if(raw.length()>8192)throw new IllegalStateException("Partner capability pack too large");
+    if(raw.length()>8192)return new JSONObject().put("ok",false).put("package",pkg)
+        .put("capabilities_available",false).put("reason","unsupported_partner_pack");
     JSONObject pack;
     try{pack=new JSONObject(raw);}
     catch(Exception invalid){
@@ -237,16 +238,19 @@ final class AppBridge {
           .put("capabilities_available",false).put("reason","unsupported_partner_pack");
     JSONArray vetted=new JSONArray();
     java.util.HashSet<String> exactActions=new java.util.HashSet<>();
+    // Dropping a malformed route can turn two possible owners of a name
+    // into an apparent unique match. Do not select from a partial inventory.
     for(int i=0;i<offered.length();i++){
       JSONObject entry=offered.optJSONObject(i);
-      if(entry==null||!(entry.opt("name") instanceof String)||!(entry.opt("intent") instanceof String))continue;
+      if(entry==null||!(entry.opt("name") instanceof String)||!(entry.opt("intent") instanceof String))
+        return incompleteInventory(pkg);
       String action=entry.getString("name");
       String intent=entry.getString("intent");
-      if(!ACTION.matcher(action).matches()||!ACTION.matcher(intent).matches())continue;
+      if(!ACTION.matcher(action).matches()||!ACTION.matcher(intent).matches())return incompleteInventory(pkg);
       Object module=entry.opt("module");
       JSONObject supported=new JSONObject().put("name",action).put("intent",intent);
       if(module!=null){
-        if(!(module instanceof String)||!ACTION.matcher((String)module).matches())continue;
+        if(!(module instanceof String)||!ACTION.matcher((String)module).matches())return incompleteInventory(pkg);
         supported.put("module",module);
       }
       if(!exactActions.add(supported.toString()))continue;
@@ -312,6 +316,10 @@ final class AppBridge {
         .put("actions_count",vetted.length());
   }
 
+  private static JSONObject incompleteInventory(String pkg)throws Exception{
+    return new JSONObject().put("ok",false).put("package",pkg)
+        .put("capabilities_available",false).put("reason","incomplete_partner_action_inventory");
+  }
   // The v1 invoke call carries the name only. Never present an ambiguous
   // name to an owner or bind it to a guessed module.
   static boolean uniqueAction(JSONArray actions,String name)throws Exception{
@@ -403,6 +411,7 @@ final class AppBridge {
     String reason=PartnerDispatchPolicy.routeConflict(available,currentContract,matchingRoute,routesWithAction);
     if(reason!=null)return new JSONObject().put("ok",false).put("package",pkg)
       .put("request_id",requestId).put("status","not_dispatched").put("reason",reason)
+      .put("capability_reason",available?null:pack.optString("reason",""))
       .put("dispatch_attempted",false).put("retry_safe",true);
     requireCurrentApproval(ctx,pkg,expected);
     synchronized(LOCK){

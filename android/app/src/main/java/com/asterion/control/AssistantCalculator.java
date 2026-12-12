@@ -12,11 +12,16 @@ final class AssistantCalculator {
     static final String GUIDANCE="When actual arithmetic is needed, request the local calculator by one complete fenced asterion_calculation block containing exactly expression|EXPRESSION. Use decimal numbers, parentheses, + - * / % and ^ with integer exponent from -100 to 100, and sqrt(EXPRESSION) or √NUMBER. Do not invent the computed value; the local tool will return its actual result for a bounded follow-up reasoning pass.";
     private static final MathContext MC=new MathContext(34,RoundingMode.HALF_EVEN);
     private final String input;
-    private int index,depth,operations;
-    private boolean exact=true;
+    private int index,depth,operations,roundings;
+    private static String normalizeSpaces(String text){
+        // Copied text often uses no-break spaces around operators or before
+        // French punctuation. Preserve token boundaries; never join digits.
+        return text.replace('\u00a0',' ').replace('\u202f',' ');
+    }
     private AssistantCalculator(String input){
-        if(input==null||input.length()>512||input.isBlank())throw new IllegalArgumentException("invalid_expression_length");
-        this.input=input;
+        if(input==null||input.length()>512)throw new IllegalArgumentException("invalid_expression_length");
+        this.input=normalizeSpaces(input);
+        if(this.input.isBlank())throw new IllegalArgumentException("invalid_expression_length");
     }
     private static final class NumberResult {
         final BigDecimal number;
@@ -30,7 +35,7 @@ final class AssistantCalculator {
         BigDecimal value=p.expression();
         p.space();
         if(p.index!=p.input.length())throw new IllegalArgumentException("unexpected_calculator_token");
-        return new NumberResult(bounded(value).stripTrailingZeros(),p.exact);
+        return new NumberResult(bounded(value).stripTrailingZeros(),p.roundings==0);
     }
     private static String format(BigDecimal value){
         value=value.stripTrailingZeros();
@@ -40,20 +45,20 @@ final class AssistantCalculator {
     }
     private BigDecimal round(BigDecimal value){
         BigDecimal rounded=bounded(value.round(MC));
-        if(value.compareTo(rounded)!=0)exact=false;
+        if(value.compareTo(rounded)!=0)roundings++;
         return rounded;
     }
     private BigDecimal divide(BigDecimal a,BigDecimal b){
         if(b.signum()==0)throw new ArithmeticException("division_by_zero");
         try{return round(a.divide(b));}
         catch(ArithmeticException rounded){
-            exact=false;return bounded(a.divide(b,MC));
+            roundings++;return bounded(a.divide(b,MC));
         }
     }
     private BigDecimal squareRoot(BigDecimal value){
         count();
         BigDecimal result=bounded(value.sqrt(MC));
-        if(result.multiply(result).compareTo(value)!=0)exact=false;
+        if(result.multiply(result).compareTo(value)!=0)roundings++;
         return result;
     }
     private static BigDecimal bounded(BigDecimal x){
@@ -87,7 +92,13 @@ final class AssistantCalculator {
             if(take('-')){count();return unary().negate(MC);}
             BigDecimal x=atom();
             if(take('^')){
-                count();int power=unary().intValueExact();
+                count();
+                // A fraction can round to an integer, even at the power limits.
+                // Only rounding within this exponent invalidates it, not in the base.
+                int before=roundings;
+                BigDecimal exponent=unary();
+                if(roundings!=before)throw new ArithmeticException("calculation_inexact_exponent");
+                int power=exponent.intValueExact();
                 if(power<-100||power>100)throw new ArithmeticException("calculation_power_limit");
                 x=power<0?divide(BigDecimal.ONE,x.pow(-power)):round(x.pow(power));
             }
@@ -140,7 +151,7 @@ final class AssistantCalculator {
         DirectReceipt(String answer,boolean verified){this.answer=answer;this.verified=verified;}
     }
     private static String normalized(String s){
-        return s.replace('×','*').replace('÷','/').replace('−','-').replace('’','\'')
+        return normalizeSpaces(s).replace('×','*').replace('÷','/').replace('−','-').replace('’','\'')
             .replace("²","^2").replace("³","^3").strip();
     }
     private static boolean expressionShape(String expression){
@@ -176,7 +187,9 @@ final class AssistantCalculator {
         // A date, plain number, or bare hyphenated phone-like string is not a
         // standalone calculation unless the owner explicitly asks to calculate.
         if(!explicitlyAsked&&(!body.matches("(?s).*[+*/%^√()].*")||
-            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")))return null;
+            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")||
+            body.matches("\\d{1,2}\\s*/\\s*\\d{1,2}\\s*/\\s*\\d{4}")||
+            body.matches("\\d{4}\\s*/\\s*(?:0?[1-9]|1[0-2])\\s*/\\s*\\d{1,2}")))return null;
         return new DirectInput(body,"","");
     }
     static boolean looksDirect(String text){return directInput(text)!=null;}

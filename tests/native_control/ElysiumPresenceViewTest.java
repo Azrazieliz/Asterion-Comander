@@ -185,6 +185,35 @@ public final class ElysiumPresenceViewTest {
             "complete uncertainty suppresses emphasis");
     }
 
+    private static void balance(JSONObject affect) {
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        view.bind(affect,false,false);
+        SystemClock.now+=1000;
+        List<Float> rest=draw(view);
+        view.dragResponse(56,0,56,0);
+        SystemClock.now+=1000;
+        List<Float> right=draw(view);
+        view.dragResponse(-56,0,-56,0);
+        SystemClock.now+=1000;
+        List<Float> left=draw(view);
+        check(!right.equals(left)&&!left.equals(rest),"opposite drags counterbalance in opposite directions");
+        view.dragResponse(56,0,0,0);
+        SystemClock.now+=1000;
+        List<Float> resisted=draw(view);
+        check(!resisted.equals(right)&&!resisted.equals(rest),"blocked displacement is distinct from free movement");
+        view.dragResponse(0,80,0,80);
+        SystemClock.now+=1000;
+        check(!rest.equals(draw(view)),"vertical displacement braces independently of horizontal lean");
+        view.dragResponse(0,0,0,0);
+        SystemClock.now+=1000;
+        check(rest.equals(draw(view)),"release returns to the current affect without a continuing loop");
+        view.bind(affect,false,true);
+        List<Float> quiet=draw(view);
+        int delayed=view.delayed;
+        view.dragResponse(400,-200,20,-90);
+        check(quiet.equals(draw(view))&&view.delayed==delayed,"quiet keeps placement live without extra animation");
+    }
+
     public static void main(String[] args) throws Exception {
         KeyGenerator generator=KeyGenerator.getInstance("AES");
         generator.init(256);
@@ -211,6 +240,7 @@ public final class ElysiumPresenceViewTest {
             "deleting sole experience restores initial expression");
         temperament(store,directory,key);
         context(affect);
+        balance(affect);
         mapping();
         channels(affect);
         lifecycle(snapshot,changed);

@@ -1,6 +1,8 @@
 package com.asterion.control;
 
-import android.content.Context;
+import android.app.Activity;
+import android.app.AlertDialog;
+import java.util.concurrent.TimeUnit;
 import android.os.Bundle;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,11 +25,14 @@ public final class PartnerAuthorityTest {
         assertions++;
         if(!valid)failures.add(label);
     }
-    private static final class Host extends Context {
+    private static final class Host extends Activity {
         int discoveries,invocations;
         String pack=PACK,second;
+        boolean omitEcho;
         Host() throws Exception {
+            BrowserDownloadProvider provider=new BrowserDownloadProvider();provider.context=this;
             resolver=(uri,method,arg,extras)->{
+                if(uri.equals(BrowserDownloadProvider.uri(this)))return provider.call(method,arg,extras);
                 if(!("content://"+PKG+".asterion.bridge").equals(uri.value()))throw new AssertionError(uri);
                 Bundle response=new Bundle();
                 if(method.equals("asterion.v1.capabilities")){
@@ -36,7 +41,8 @@ public final class PartnerAuthorityTest {
                 }else if(method.equals("asterion.v1.invoke")){
                     invocations++;
                     if(!ACTION.equals(extras.getString("action","")))throw new AssertionError("Unexpected action");
-                    response.putString("result_json","{\"ok\":true,\"status\":\"accepted\",\"request_id\":\""+
+                    if(omitEcho)response.putString("result_json","{\"ok\":true,\"status\":\"accepted\"}");
+                    else response.putString("result_json","{\"ok\":true,\"status\":\"accepted\",\"request_id\":\""+
                         extras.getString("request_id","")+"\"}");
                 }else throw new AssertionError(method);
                 return response;
@@ -79,6 +85,16 @@ public final class PartnerAuthorityTest {
             JSONObject result=AppBridge.invoke(denied,request());
             check("not_dispatched".equals(result.optString("status"))&&denied.invocations==0,
                   "denied pack invoked: "+invalid);
+        }
+        for(String bad:new String[]{"null","{}",ROUTE.replace("\"downloader\"","false")}){
+            Host partial=new Host();
+            partial.pack=PACK.replace("]}",","+bad+"]}");
+            JSONObject direct=AppBridge.invoke(partial,request());
+            check("incomplete_partner_action_inventory".equals(direct.optString("capability_reason"))&&
+                  !direct.optBoolean("dispatch_attempted")&&partial.invocations==0,"partial inventory accepted");
+            JSONObject route=AppIntentFastPath.route(partial,request().put("intent","download"));
+            check("signed_specialist_discovery_incomplete".equals(route.optString("status"))&&
+                  !route.optBoolean("routed")&&partial.invocations==0,"partial inventory routed");
         }
         Host revoked=new Host();
         revoked.getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+PKG,"").commit();
@@ -154,6 +170,64 @@ public final class PartnerAuthorityTest {
             check(host.discoveries==(change.equals("missing")?1:2),"one discovery plus at most one recheck: "+change);
         }
     }
+    private static AlertDialog choose(Host host,BrowserDownloadPanel browser)throws Exception{
+        browser.choose("https://example.org/fixture");
+        AlertDialog dialog=host.dialogs.poll(4,TimeUnit.SECONDS);
+        if(dialog==null)throw new AssertionError("Missing browser result: "+host.notices);
+        host.notices.clear();
+        return dialog;
+    }
+    private static void browserPresentation()throws Exception{
+        Host inventory=new Host();
+        String summary=AssistantCapabilities.inventory(inventory);
+        check(summary.contains("Nexus Library")&&inventory.discoveries==0,"library scope absent from local inventory");
+        for(String scenario:new String[]{"invisible","approval","denial","missing","ambiguous","invalid","oversized","malformed"}){
+            Host host=new Host();
+            String hint=switch(scenario){
+                case "invisible"->{host.getPackageManager().visible=false;yield "cannot see";}
+                case "approval"->{host.getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+PKG,"").commit();
+                    yield "Manage app access";}
+                case "denial"->{host.pack=new JSONObject(PACK).put("ok",false).put("reason","private-contents").toString();
+                    yield "did not confirm";}
+                case "missing"->{host.pack=PACK.replace("\"intent\":\"download\"","\"intent\":\"status\"");yield "no download action";}
+                case "ambiguous"->{host.pack=AMBIGUOUS;yield "more than one";}
+                case "invalid"->{host.pack="{}";yield "unsupported";}
+                case "oversized"->{host.pack=PACK+" ".repeat(8192);yield "unsupported";}
+                default->{host.pack=PACK.replace("]}",",{\"name\":\"download.enqueue\"}]}");yield "incomplete";}
+            };
+            AlertDialog dialog=choose(host,new BrowserDownloadPanel(host));
+            check(dialog.items.length==0&&dialog.message.contains(hint)&&!dialog.message.contains("private-contents"),
+                  "unavailable explanation: "+scenario);
+            check(host.invocations==0&&host.discoveries==(scenario.equals("invisible")||scenario.equals("approval")?0:1),
+                  "unexpected call during discovery: "+scenario);
+        }
+        for(String scenario:new String[]{"accepted","stale","declined","unknown"}){
+            Host host=new Host();
+            BrowserDownloadPanel panel=new BrowserDownloadPanel(host);
+            AlertDialog dialog=choose(host,panel);
+            check(dialog.items.length==1&&dialog.items[0].contains("downloader"),"selected module not shown");
+            if(scenario.equals("stale"))host.pack=MOVED;
+            if(scenario.equals("declined"))host.pack=new JSONObject(PACK).put("ok",false).toString();
+            if(scenario.equals("unknown"))host.omitEcho=true;
+            dialog.select.select(dialog,0);
+            String notice=host.notices.poll(4,TimeUnit.SECONDS);
+            if(notice==null)throw new AssertionError("No transfer receipt");
+            panel.show();
+            String labels=String.join(" ",host.labels);
+            if(scenario.equals("stale")||scenario.equals("declined")){
+                String hint=scenario.equals("declined")?"did not confirm":"changed";
+                check(host.invocations==0&&notice.contains(hint)&&labels.contains(hint),
+                      "stale offer lacks recovery explanation");
+                check(!host.labels.contains("Check status")&&!host.labels.contains("Cancel"),
+                      "unsubmitted receipt offered remote controls");
+            }else{
+                check(host.invocations==1&&host.labels.contains("Check status")&&host.labels.contains("Cancel"),
+                      "lost recovery controls: "+scenario);
+                check(labels.contains(scenario.equals("accepted")?"accepted":"outcome unknown"),
+                      "wrong observed status: "+scenario);
+            }
+        }
+    }
     private static void evidence()throws Exception{
         String id="assistant-"+UUID.randomUUID();
         AssistantActionRecord r=new AssistantActionRecord(id,PKG,"status","accepted","completed");
@@ -175,7 +249,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();evidence();
+            discovery();assistant();intent();browser();browserPresentation();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

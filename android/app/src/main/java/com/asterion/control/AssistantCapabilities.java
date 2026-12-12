@@ -22,11 +22,20 @@ final class AssistantCapabilities {
             else out.append(" Image analysis needs a signed visual profile and the native image runtime.");
         }catch(Exception|LinkageError unavailable){out.append("\n\nI couldn’t read the installed model state.");}
         try{
-            JSONArray apps=AppBridge.list(context).getJSONArray("apps");
+            JSONObject inventory=AppBridge.list(context);
+            JSONArray apps=inventory.getJSONArray("apps");
             java.util.List<String> approved=new java.util.ArrayList<>();
-            for(int i=0;i<apps.length();i++){JSONObject app=apps.getJSONObject(i);if(app.optBoolean("approved"))approved.add(app.optString("name"));}
-            out.append("\n\n").append(approved.isEmpty()?"No installed partner currently has a verified bridge approval.":
+            boolean separateLibraryGrant=false;
+            for(int i=0;i<apps.length();i++){
+                JSONObject app=apps.getJSONObject(i);
+                if(app.optBoolean("approved"))approved.add(app.optString("name"));
+                JSONObject library=app.optJSONObject("nexus_library_access");
+                if(library!=null&&Boolean.FALSE.equals(library.opt("read_granted_by_bridge")))separateLibraryGrant=true;
+            }
+            out.append("\n\n").append(approved.isEmpty()?"No verified approval was found among the visible partner bridges.":
                 "Currently approved partner bridges: "+String.join(", ",approved)+". Each operation checks what its app offers and requires your review.");
+            if(inventory.optBoolean("truncated"))out.append("\nThe list of visible partner bridges is incomplete.");
+            if(separateLibraryGrant)out.append("\nApproving the Nexus bridge does not grant access to Nexus Library originals or collections.");
         }catch(Exception unavailable){out.append("\n\nPartner approvals couldn’t be read.");}
         return out.toString();
     }

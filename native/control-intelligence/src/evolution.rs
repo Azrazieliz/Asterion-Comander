@@ -220,7 +220,8 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let mut store = store::Store::open(Path::new(path))?;
     match op {
         "evolution.inspect" => store.inspect(),
-        "evolution.verify_current" => verify_current(q,&store,cancel),
+        "evolution.verify_current" => verify_retained(q,&store,cancel,false),
+        "evolution.verify_previous" => verify_retained(q,&store,cancel,true),
         "evolution.optimize" => optimize(q, &mut store, cancel),
         "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
         "evolution.invoke" => {
@@ -244,11 +245,18 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
 /// Verify that an already retained successor implements the caller's exact
 /// source contract. This never rebases the original source onto the successor,
 /// promotes a revision, rewrites an experiment, or changes the live lineage.
-fn verify_current(q:&Value,store:&store::Store,cancel:&AtomicBool)->Result<Value,String>{
+fn verify_retained(q:&Value,store:&store::Store,cancel:&AtomicBool,previous:bool)->Result<Value,String>{
     let current=store.current()?;
     let expected=q["expectedCurrent"].as_str().filter(|pin|!pin.is_empty()).ok_or("E_CONFLICT: exact current revision required for source reuse")?;
     if current!=expected{return Err("E_CONFLICT: current revision changed before independent reuse verification".into());}
-    let record=store.current_record()?;
+    let target=if previous {
+        let prior=q["expectedPrevious"].as_str().filter(|pin|!pin.is_empty()).ok_or("E_CONFLICT: exact previous revision required for rollback qualification")?;
+        if prior!=store.previous(){return Err("E_CONFLICT: previous revision changed before verification".into());}
+        prior
+    }else{expected};
+    let record=store.integrity_record(target)?;
+    let mut qualification=store.qualification(target,&record)?;
+    let requalify=record["verifierRevision"]!=verifier::revision() && qualification.is_none();
     let original:Expr=serde_json::from_value(q["expression"].clone()).map_err(|e|format!("E_TYPE: requested source expression: {e}"))?;
     let retained:Expr=serde_json::from_value(record["expression"].clone()).map_err(|e|format!("E_INTEGRITY: retained expression: {e}"))?;
     let domain:Domain=serde_json::from_value(q["domain"].clone()).map_err(|e|format!("E_TYPE: requested input domain: {e}"))?;
@@ -259,6 +267,17 @@ fn verify_current(q:&Value,store:&store::Store,cancel:&AtomicBool)->Result<Value
     validate_domain(&retained,&domain,&mut meter)?;
     let admission=admit_source_memory(&original,&domain,1,memory_grant(q)?,&mut meter)?;
     let proof=verifier::equivalent(&original,&retained,&domain,&mut meter)?;
+    if requalify {
+        // Old evidence is not permission to execute a package. Rebuild the
+        // exact safe source and require byte-for-byte package identity first.
+        meter.charge(retained.nodes())?;
+        let temp=store.trial_directory()?;
+        let path=temp.path().join("reevaluated.asterion");
+        let rebuilt=compile_candidate(&retained,&domain,&path)?;
+        if record["packageRevision"]!=rebuilt || record["packageSha256"]!=store::Store::package_hash(&path)? {
+            return Err("E_REQUALIFY: newly compiled source does not reproduce the exact retained package".into());
+        }
+    }
     let mut inputs=record["retainedInputs"].as_array().cloned().filter(|rows|!rows.is_empty())
         .ok_or("E_EVIDENCE: current executable lacks retained independently checked inputs")?;
     let fresh=count(q,"challengeCount",8)?;
@@ -277,7 +296,20 @@ fn verify_current(q:&Value,store:&store::Store,cancel:&AtomicBool)->Result<Value
         if receipt["result"].as_i64()!=expected.to_i64(){return Err("E_VERIFICATION: current native package disagrees with the requested source contract".into());}
         steps=steps.checked_add(receipt["steps"].as_u64().ok_or("E_RECEIPT: current native execution steps missing")?).ok_or("E_RESOURCE: source reuse step accounting overflow")?;
     }
-    Ok(json!({"equivalent":true,"verified":true,"proof":proof,"current":current,"artifact":store.artifact()?,
+    if requalify {
+        meter.charge(1)?;
+        let evidence=json!({"schema":"asterion.control.retained-requalification/1","targetRevision":target,
+            "sourceSha256":record["sourceSha256"],"packageSha256":record["packageSha256"],
+            "packageRevision":record["packageRevision"],"verifierRevision":verifier::revision(),
+            "previousVerifierRevision":record["verifierRevision"],"domain":domain,"proof":proof,
+            "packageRecompiled":true,"verified":true,"checkedInputs":inputs.len(),"independentInputs":inputs,
+            "freshChallengesRequested":fresh,"runtimeSteps":steps,"sourceRewritten":false,
+            "promotionPerformed":false,"generalIntelligenceQualified":false});
+        qualification=Some(store.qualify(target,&record,&evidence)?);
+    }
+    let artifact=if previous{Value::Null}else{store.artifact()?};
+    Ok(json!({"equivalent":true,"verified":true,"proof":proof,"current":current,"artifact":artifact,
+        "verifiedRevision":target,"packageRecompiled":requalify,"requalified":requalify,"qualification":qualification,
         "reused":true,"improved":false,"promotionPerformed":false,"sourceRewritten":false,
         "packageIntegrityVerified":true,"exactDomainVerified":true,"checkedInputs":inputs.len(),"runtimeSteps":steps,
         "memoryAdmission":admission,"work":meter.spent,"generalIntelligenceQualified":false}))
@@ -295,6 +327,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "verifierRevision":verifier::revision()})).map_err(|e|e.to_string())?);
     let checkpoint = store.read_checkpoint()?.filter(|v|v["planDigest"]==plan_digest);
     let before = store.current()?;
+    if !before.is_empty() {store.current_record()?;}
     if let Some(done)=checkpoint.as_ref().filter(|v|v["state"]=="complete"){
         let mut result=done["result"].clone();
         if result["current"]!=before{return Err("E_CONFLICT: this request already completed, but its effect is no longer current; no promotion replayed".into());}

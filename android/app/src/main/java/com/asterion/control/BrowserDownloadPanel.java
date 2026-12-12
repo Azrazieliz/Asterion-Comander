@@ -53,19 +53,17 @@ final class BrowserDownloadPanel {
                     if(!alive())return;
                     if(choices==null||choices.length()==0){
                         JSONArray reasons=result.optJSONArray("unavailable");
-                        StringBuilder details=new StringBuilder("Nexus transfers require an installed Nexus build with signed download access.");
-                        if(reasons!=null)for(int i=0;i<reasons.length();i++){
-                            JSONObject reason=reasons.optJSONObject(i);
-                            if(reason!=null)details.append("\n").append(reason.optString("package")).append(": ").append(reason.optString("reason").replace('_',' '));
-                        }
-                        new AlertDialog.Builder(owner).setTitle("Specialist transfer unavailable")
-                            .setMessage(details.toString()).setPositiveButton("Close",null).show();return;
+                        JSONObject problem=reasons==null?null:reasons.optJSONObject(0);
+                        String reason=problem==null?"":problem.optString("reason");
+                        new AlertDialog.Builder(owner).setTitle("Nexus download unavailable")
+                            .setMessage(BrowserDownloadContract.transferIssue(reason)).setPositiveButton("Close",null).show();return;
                     }
                     List<JSONObject> offered=new ArrayList<>();List<String> names=new ArrayList<>();
                     for(int i=0;i<choices.length();i++){
                         JSONObject item=choices.optJSONObject(i);
                         if(item==null)continue;offered.add(item);
-                        names.add(item.optString("name")+" · "+item.optString("action"));
+                        String module=item.optString("module","");
+                        names.add(item.optString("name")+" · "+(module.isEmpty()?"":module+" / ")+item.optString("action"));
                     }
                     new AlertDialog.Builder(owner).setTitle("Download with Nexus")
                         .setItems(names.toArray(new String[0]),(d,n)->submit(url,offered.get(n)))
@@ -108,8 +106,17 @@ final class BrowserDownloadPanel {
                 request.putInt("pack_version",engine.getInt("pack_version"));
                 JSONObject result=call("submit",request);
                 row.put("status",result.optString("status","outcome_unknown"));
-                store(row);
-                owner.runOnUiThread(()->notice("Transfer: "+row.optString("status").replace('_',' ')));
+                // Only a bound pre-dispatch refusal proves there is no remote
+                // job. Preserve status recovery for every uncertain submission.
+                boolean notSent="not_dispatched".equals(result.opt("status"))&&
+                    Boolean.FALSE.equals(result.opt("dispatch_attempted"))&&
+                    id.equals(result.opt("request_id"))&&pkg.equals(result.opt("package"));
+                if(notSent)row.put("not_sent_detail",BrowserDownloadContract.transferIssue(
+                    result.optString("capability_reason",result.optString("reason"))));
+                if(!store(row))throw new IllegalStateException("Cannot update durable transfer receipt");
+                String feedback=notSent?"Not sent. "+row.getString("not_sent_detail"):
+                    "Transfer: "+row.optString("status").replace('_',' ');
+                owner.runOnUiThread(()->notice(feedback));
             }catch(Exception e){owner.runOnUiThread(()->notice("Transfer outcome unavailable; check receipts before retrying"));}
         });
     }
@@ -128,6 +135,10 @@ final class BrowserDownloadPanel {
             String id=row.optString("request_id"),status=row.optString("status","outcome_unknown");
             TextView label=DesignSystem.text(owner,row.optString("host","Download")+" · "+status.replace('_',' '),15,DesignSystem.TEXT,true);
             label.setPadding(0,DesignSystem.dp(owner,12),0,DesignSystem.dp(owner,6));rows.addView(label);
+            if("not_dispatched".equals(status)&&row.has("not_sent_detail")){
+                rows.addView(DesignSystem.text(owner,row.optString("not_sent_detail"),14,DesignSystem.MUTED,false));
+                continue;
+            }
             LinearLayout actions=DesignSystem.horizontal(owner);
             actions.addView(button("Check status",()->refresh(id,false,dialog)),new LinearLayout.LayoutParams(0,-2,1));
             if(!BrowserDownloadContract.terminal(status))actions.addView(button("Cancel",()->

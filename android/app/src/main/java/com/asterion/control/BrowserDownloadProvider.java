@@ -60,32 +60,38 @@ public final class BrowserDownloadProvider extends ContentProvider {
         }
     }
     private static JSONObject discover(Context c)throws Exception{
-        JSONArray installed=AppBridge.list(c).getJSONArray("apps");
+        JSONObject inventory=AppBridge.list(c);
+        JSONArray installed=inventory.getJSONArray("apps");
         JSONArray choices=new JSONArray(),unavailable=new JSONArray();
+        String reason=inventory.optBoolean("truncated")?"bridge_inventory_truncated":"nexus_bridge_not_visible";
         for(int i=0;i<installed.length();i++){
             JSONObject app=installed.optJSONObject(i);if(app==null)continue;
             String pkg=app.optString("package");
             if(!BrowserDownloadContract.NEXUS.equals(pkg))continue;
-            if(!app.optBoolean("approved")){
-                unavailable.put(new JSONObject().put("package",pkg).put("reason","owner_approval_required"));continue;
-            }
+            if(!app.optBoolean("approved")){reason="owner_approval_required";break;}
             try{
                 JSONObject pack=AppBridge.capabilities(c,pkg);
-                JSONArray actions=pack.optJSONArray("actions");
-                boolean found=false;
-                if(pack.optBoolean("ok")&&pack.optBoolean("owner_approved")&&actions!=null)
-                    for(int j=0;j<actions.length();j++){
-                        JSONObject row=actions.optJSONObject(j);
-                        if(row==null||!"download".equals(row.optString("intent"))||
-                           !AppBridge.uniqueAction(actions,row.getString("name")))continue;
-                        choices.put(new JSONObject().put("package",pkg).put("name",app.optString("name",pkg))
-                            .put("action",row.getString("name")).put("module",row.optString("module",""))
-                            .put("pack_version",pack.getInt("pack_version"))
-                            .put("authority_revision",pack.getString("authority_revision")));found=true;
+                if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available")){
+                    reason=pack.optString("reason","capability_unavailable");break;
+                }
+                JSONArray actions=pack.getJSONArray("actions");
+                reason="signed_download_not_advertised";
+                for(int j=0;j<actions.length();j++){
+                    JSONObject row=actions.getJSONObject(j);
+                    if(!"download".equals(row.optString("intent")))continue;
+                    if(!AppBridge.uniqueAction(actions,row.getString("name"))){
+                        reason="ambiguous_partner_action_name";continue;
                     }
-                if(!found)unavailable.put(new JSONObject().put("package",pkg).put("reason","signed_download_not_advertised"));
-            }catch(Exception e){unavailable.put(new JSONObject().put("package",pkg).put("reason","capability_unavailable"));}
+                    choices.put(new JSONObject().put("package",pkg).put("name",app.optString("name",pkg))
+                        .put("action",row.getString("name")).put("module",row.optString("module",""))
+                        .put("pack_version",pack.getInt("pack_version"))
+                        .put("authority_revision",pack.getString("authority_revision")));
+                }
+            }catch(Exception e){reason="capability_unavailable";}
+            break;
         }
+        if(choices.length()==0)unavailable.put(new JSONObject()
+            .put("package",BrowserDownloadContract.NEXUS).put("reason",reason));
         return new JSONObject().put("ok",true).put("choices",choices).put("unavailable",unavailable);
     }
     private static Bundle reply(JSONObject data){Bundle out=new Bundle();out.putString("result_json",data.toString());return out;}

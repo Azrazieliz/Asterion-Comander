@@ -25,7 +25,11 @@ def fixture(tmp_path, monkeypatch, changed=None):
     def fake_compile(args, **kwargs):
         assert str(android) in args[args.index("-cp") + 1]
         assert str(declared) in args[args.index("-cp") + 1]
-        if changed == "API":
+        if changed == "source-add":
+            (source_dir / "Added.java").write_text("class Added {}")
+        elif changed == "source-delete":
+            (source_dir / "Fixture.java").unlink()
+        elif changed == "API":
             android.write_bytes(b"new Android API")
         elif changed == "dependency":
             declared.write_bytes(b"different dependency")
@@ -56,3 +60,12 @@ def test_stable_input_hashes_are_reported(tmp_path, monkeypatch):
         {"filename": jar.name, "sha256": CHECK.sha(jar)} for jar in (android, dep)
     ]
     assert evidence["apkBuilt"] is False
+
+
+def test_compiler_evidence_rejects_source_set_changes(tmp_path, monkeypatch):
+    import pytest
+    for changed in ("source-add", "source-delete"):
+        android, dep, report = fixture(tmp_path / changed, monkeypatch, changed)
+        with pytest.raises(RuntimeError, match="Source changed"):
+            CHECK.check(Path("fixture-javac"), android, [dep], report)
+        assert not report.exists()

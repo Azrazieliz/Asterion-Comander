@@ -3,6 +3,7 @@ Uses the authorized Windows Control API; Android remains the controller.
 """
 from __future__ import annotations
 import json,os,subprocess,time,ipaddress,re,urllib.error
+from collections import OrderedDict
 from urllib.parse import urlsplit
 from pathlib import Path
 from . import github_bridge
@@ -84,7 +85,7 @@ def ensure_agent(key):
 # A long backlog of accepted PC jobs must not starve newly authorized
 # commands or require thousands of sequential native status roundtrips.
 # Rotate checks without ever reexecuting a submitted side effect.
-_RECONCILE_CURSOR = 0
+_RECONCILE_CURSOR = None
 RECONCILE_PER_CYCLE = 3
 TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","phone_transfer_batch_start",
                               "phone_export_receive","phone_export_resume"))
@@ -109,14 +110,29 @@ def _uncertain_resume(marker):
 
 
 def reconcile_slice(pending):
+    """Rotate paths, never indexes into the next poll's differently sorted list.
+
+    Newly admitted receipts join behind existing waiters, even if they sort
+    before every pending name. Only the current snapshot can supply a status
+    binding. No request or receipt body is retained by this in-memory queue.
+    """
     global _RECONCILE_CURSOR
     if not pending:
-        _RECONCILE_CURSOR = 0
+        _RECONCILE_CURSOR=None
         return []
-    start = _RECONCILE_CURSOR % len(pending)
-    size = min(RECONCILE_PER_CYCLE, len(pending))
-    batch = [pending[(start + k) % len(pending)] for k in range(size)]
-    _RECONCILE_CURSOR = (start + size) % len(pending)
+    if not _RECONCILE_CURSOR:
+        _RECONCILE_CURSOR=OrderedDict()
+    waiting=_RECONCILE_CURSOR
+    current={item[0]:item for item in pending}
+    for path in waiting.keys()-current.keys():
+        del waiting[path]
+    for path in current:
+        waiting.setdefault(path,None)
+    batch=[]
+    for _ in range(min(RECONCILE_PER_CYCLE,len(waiting))):
+        path=next(iter(waiting))
+        batch.append(current[path])
+        waiting.move_to_end(path)
     return batch
 
 
@@ -707,8 +723,9 @@ def cycle(key):
     recover_unpublished()
     # Coalesce finished historical jobs with new command results into a single
     # Git publication. A failed publication is still recovered on next sync.
-    batch=reconcile_jobs(key,reconcile_slice(unfinished),publish_now=False) if unfinished else []
-    reconciled=len(batch)
+    turn=reconcile_slice(unfinished)
+    batch=reconcile_jobs(key,turn,publish_now=False) if turn else []
+    pending_count=len(tasks)+len(unfinished)-len(batch)
     processed=0
     for request in tasks[:12]:
         identity=request.stem
@@ -820,12 +837,15 @@ def cycle(key):
         health('idle',inflight_id=None)
         batch.append(Path('results')/(identity+'.json'))
         processed+=1
+        # Both a confirmed start and an observation-only acknowledgement
+        # remain outstanding. Publication is not native completion.
+        if reply["status"]!="accepted":pending_count-=1
         print('Asterion Control',identity,reply['status'],flush=True)
     if batch:
         health('publishing',inflight_id=None)
         publish(batch)
         health('idle',last_publish_utc=_utc_now(),
-               pending_count=max(0,len(tasks)+len(unfinished)-processed-reconciled),inflight_id=None)
+               pending_count=max(0,pending_count),inflight_id=None)
     return processed
 
 def _run_owned_worker():

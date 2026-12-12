@@ -215,3 +215,114 @@ def test_native_capacity_refusal_is_distinguished_from_connectivity(tmp_path,mon
     assert receipt['status']=='error' and receipt['retryable'] is True
     assert receipt['http_status']==429
     assert worker.cycle('redacted')==0
+
+
+def test_turn_survives_new_earlier_receipts_while_status_reads_keep_timing_out(tmp_path, monkeypatch):
+    """A fresh heartbeat and working submissions do not prove receipt progress."""
+    from datetime import datetime, timedelta, timezone
+
+    prepare(tmp_path, monkeypatch)
+    monkeypatch.setattr(worker, "_RECONCILE_CURSOR", 0)
+    active = tmp_path / "commands" / "active"
+    results = tmp_path / "results"
+    results.mkdir()
+    target = "z-ready-transfer"
+    native = worker.github_bridge.forward_transfer_request_id({"id": target})
+    target_path = results / (target + ".json")
+    target_path.write_text(json.dumps({"id": target, "status": "accepted", "ok": True,
+        "operation": "phone_transfer_start", "result": {"id": native}}))
+    for index in range(worker.RECONCILE_PER_CYCLE):
+        ident = f"mid-stalled-{index}"
+        (results / (ident + ".json")).write_text(json.dumps({"id": ident, "status": "accepted",
+            "ok": True, "result": {"id": f"{index:032x}"}}))
+
+    # Each timed-out historical read spends a simulated 20 seconds; no
+    # actual shell, Git, HTTP, device, timer or watchdog operation is used.
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(worker, "_utc_now", lambda: now.isoformat(timespec="seconds"))
+    probes, starts, fresh, reached = [], [], [], []
+
+    def dispatch(task, key):
+        nonlocal now
+        if task["op"] == "pc_status":
+            fresh.append(task["id"])
+            return {"ok": True}
+        if task["op"] == "phone_transfer_start":
+            starts.append(task["id"])
+            return {"id": worker.github_bridge.forward_transfer_request_id(task), "status": "queued"}
+        assert task["op"] in ("phone_transfer_status", "pc_job_status")
+        ident = task["params"].get("transfer_id") or task["params"]["job_id"]
+        probes.append(ident)
+        if ident != native:
+            now += timedelta(seconds=20)
+            raise TimeoutError("private diagnostic detail")
+        reached.append(turn)
+        return {"id": ident, "state": "completed", "direction": "pc_to_phone",
+                "size": 1, "bytes_sent": 1, "sha256": "a" * 64, "result": {
+                    "verified": True, "size": 1, "sha256": "a" * 64, "name": "one.bin",
+                    "location": "Downloads/Asterion Control/one.bin", "android_uri": "content://media/1"}}
+
+    monkeypatch.setattr(worker, "run", dispatch)
+    for turn in range(1, 9):
+        # Insert exactly one window of lexically earlier receipts per poll.
+        for index in range(worker.RECONCILE_PER_CYCLE):
+            ident = f"early-{turn}-{index}"
+            (active / (ident + ".json")).write_text(json.dumps({"id": ident,
+                "op": "phone_transfer_start", "params": {"pc_path": ident + ".bin"}}))
+        name = f"read-{turn}"
+        (active / (name + ".json")).write_text(json.dumps({"id": name, "op": "pc_status"}))
+        before = len(probes)
+        assert worker.cycle("fixture") == worker.RECONCILE_PER_CYCLE + 1
+        window = probes[before:]
+        assert len(window) == len(set(window)) == worker.RECONCILE_PER_CYCLE
+        assert json.loads((results / (name + ".json")).read_text())["status"] == "complete"
+        health = json.loads(worker.HEALTH.read_text())
+        assert health["heartbeat_utc"] == now.isoformat(timespec="seconds")
+        assert health["consecutive_errors"] == 0 and health["inflight_id"] is None
+        assert "private diagnostic detail" not in worker.HEALTH.read_text()
+    assert len(set(fresh)) == len(fresh) == 8
+    assert len(set(starts)) == len(starts) == 8 * worker.RECONCILE_PER_CYCLE
+    assert reached == [2], (reached, len(probes), len(set(probes)), now)
+    assert health["pending_count"] == len(worker.outstanding_jobs()) == 27
+    assert json.loads(target_path.read_text())["status"] == "complete"
+
+
+def test_reconciliation_rotation_uses_only_current_receipts(monkeypatch):
+    monkeypatch.setattr(worker, "_RECONCILE_CURSOR", 0)
+
+    def snapshots(names, generation):
+        return [(Path(name + ".json"), {"generation": generation}) for name in names]
+
+    first = worker.reconcile_slice(snapshots(["a", "b", "c", "d", "e"], 1))
+    assert [path.stem for path, _ in first] == ["a", "b", "c"]
+    # d already finished; e's receipt was atomically replaced. New entries
+    # cannot consume e's place, nor may the relay probe the old receipt.
+    second = worker.reconcile_slice(snapshots(["a", "aa", "ab", "ac", "b", "c", "e"], 2))
+    assert second[0] == (Path("e.json"), {"generation": 2})
+    assert all(path.stem != "d" and item["generation"] == 2 for path, item in second)
+    assert worker.reconcile_slice([]) == []
+    assert worker.reconcile_slice(snapshots(["x"], 3)) == snapshots(["x"], 3)
+
+
+def test_published_acknowledgements_stay_in_heartbeat_backlog(tmp_path, monkeypatch):
+    prepare(tmp_path, monkeypatch)
+    active = tmp_path / "commands" / "active"
+    for name in ("accepted-transfer", "ambiguous-transfer", "fresh-status"):
+        transfer = name.endswith("-transfer")
+        (active / (name + ".json")).write_text(json.dumps({"id": name,
+            "op": "phone_transfer_start" if transfer else "pc_status",
+            "params": {"pc_path": name + ".bin"} if transfer else {}}))
+
+    def dispatch(task, key):
+        if task["op"] == "pc_status":
+            return {"ok": True}
+        assert task["op"] == "phone_transfer_start"
+        if task["id"] == "ambiguous-transfer":
+            raise TimeoutError("acknowledgement lost")
+        return {"id": worker.github_bridge.forward_transfer_request_id(task), "status": "queued"}
+
+    monkeypatch.setattr(worker, "run", dispatch)
+    assert worker.cycle("fixture") == 3
+    health = json.loads(worker.HEALTH.read_text())
+    assert health["last_publish_utc"] is not None
+    assert health["pending_count"] == len(worker.outstanding_jobs()) == 2

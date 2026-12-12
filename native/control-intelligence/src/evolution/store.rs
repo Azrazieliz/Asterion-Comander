@@ -65,8 +65,15 @@ impl Store {
         let envelope:Value=serde_json::from_slice(&Self::read(&self.root.join(name),MAX_RECORD_BYTES)?).map_err(|e|e.to_string())?;
         if envelope["schema"]!="asterion.control.source-succession/1" || envelope["sha256"]!=hash(&encoded(&envelope["state"])?) {return Err("E_INTEGRITY: succession pointer checksum".into());}
         let state:State=serde_json::from_value(envelope["state"].clone()).map_err(|e|e.to_string())?;
-        if !state.current.is_empty(){self.record(&state.current)?;}
-        if !state.previous.is_empty(){self.record(&state.previous)?;}
+        for pin in [&state.current,&state.previous] {
+            if pin.is_empty(){continue;}
+            // A verifier upgrade is not torn storage. Never silently replace
+            // this intact pointer with an older (possibly empty) recovery.
+            match self.record(pin) {
+                Err(e) if e.starts_with("E_REQUALIFY:")=>(),
+                other=>{other?;}
+            }
+        }
         Ok(state)
     }
     fn write_state(&self,name:&str,state:&State)->Result<(),String>{
@@ -81,6 +88,7 @@ impl Store {
         durable::replace(temporary.path(),&self.root.join(name)).map_err(|e|e.to_string())
     }
     pub fn current(&self)->Result<String,String>{Ok(self.state.current.clone())}
+    pub fn previous(&self)->&str{&self.state.previous}
     pub fn current_record(&self)->Result<Value,String>{
         if self.state.current.is_empty(){return Err("E_UNAVAILABLE: no verified executable source retained".into());}
         self.record(&self.state.current)
@@ -101,12 +109,21 @@ impl Store {
         Ok(Some(envelope["body"].clone()))
     }
     fn record(&self,pin:&str)->Result<Value,String>{
+        let record=self.integrity_record(pin)?;
+        if record["verifierRevision"]!=super::verifier::revision() && self.qualification(pin,&record)?.is_none() {
+            return Err("E_REQUALIFY: verifier source changed; recompile and verify the exact retained revision before use".into());
+        }
+        Ok(record)
+    }
+    // Integrity is necessary, never sufficient for invocation. Only the
+    // independent replay path may use a record without fresh qualification.
+    pub(super) fn integrity_record(&self,pin:&str)->Result<Value,String>{
         if !valid_pin(pin){return Err("E_TYPE: exact source revision digest required".into());}
         let bytes=Self::read(&self.root.join("records").join(format!("{pin}.json")),MAX_RECORD_BYTES)?;
         if hash(&bytes)!=pin{return Err("E_INTEGRITY: executable revision changed bytes".into());}
         let record:Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
         if record["schema"]!="asterion.control.executable-revision/1" {return Err("E_TYPE: retained executable schema".into());}
-        if record["verifierRevision"]!=super::verifier::revision(){return Err("E_REQUALIFY: verifier source changed; previous evidence cannot silently qualify a successor".into());}
+        if !record["verifierRevision"].as_str().is_some_and(valid_pin){return Err("E_INTEGRITY: missing verifier identity".into());}
         let expression:Expr=serde_json::from_value(record["expression"].clone()).map_err(|e|e.to_string())?;
         let domain:Domain=serde_json::from_value(record["domain"].clone()).map_err(|e|e.to_string())?;
         let generated=source(&expression,&domain);
@@ -114,6 +131,42 @@ impl Store {
         self.open_package(&record)?;
         Ok(record)
     }
+    fn qualification_path(&self,pin:&str)->Result<PathBuf,String>{
+        if !valid_pin(pin){return Err("E_TYPE: exact requalification target required".into());}
+        Ok(self.root.join("experiments").join(format!("requalified-{}-{}.pin",pin,super::verifier::revision())))
+    }
+
+    pub(super) fn qualification(&self,pin:&str,record:&Value)->Result<Option<String>,String>{
+        if record["verifierRevision"]==super::verifier::revision(){return Ok(None);}
+        let path=self.qualification_path(pin)?;
+        if !path.try_exists().map_err(|e|format!("E_REQUALIFY: evidence unavailable: {e}"))?{return Ok(None);}
+        let read=(||->Result<String,String>{
+            let digest=String::from_utf8(Self::read(&path,64)?).map_err(|e|e.to_string())?;
+            let proof=self.experiment_read(&digest)?;
+            if proof["schema"]!="asterion.control.retained-requalification/1" || proof["targetRevision"]!=pin
+                || proof["verifierRevision"]!=super::verifier::revision() || proof["previousVerifierRevision"]!=record["verifierRevision"]
+                || proof["sourceSha256"]!=record["sourceSha256"] || proof["packageSha256"]!=record["packageSha256"]
+                || proof["packageRevision"]!=record["packageRevision"] || proof["domain"]!=record["domain"]
+                || proof["verified"]!=true || proof["packageRecompiled"]!=true || proof["proof"]["equal"]!=true
+                || proof["checkedInputs"].as_u64().unwrap_or(0)==0 {
+                return Err("evidence binding changed".into());
+            }
+            Ok(digest)
+        })();
+        read.map(Some).map_err(|e|format!("E_REQUALIFY: retained evidence must be verified: {e}"))
+    }
+
+    pub(super) fn qualify(&self,pin:&str,record:&Value,evidence:&Value)->Result<String,String>{
+        let path=self.qualification_path(pin)?;
+        let digest=self.experiment(evidence)?;
+        durable::create_immutable(&path,digest.as_bytes()).map_err(|e|e.to_string())?;
+        self.qualification(pin,record)?.ok_or_else(||"E_INTEGRITY: missing requalification evidence".into())
+    }
+
+    pub(super) fn package_hash(path:&Path)->Result<String,String>{
+        Ok(hash(&Self::read(path,MAX_RECORD_BYTES)?))
+    }
+
     pub fn open_package(&self,record:&Value)->Result<Package,String>{
         let digest=record["packageSha256"].as_str().filter(|pin|valid_pin(pin)).ok_or("E_INTEGRITY: native package digest missing")?;
         let path=self.root.join("packages").join(format!("{digest}.asterion"));
@@ -161,8 +214,15 @@ impl Store {
         self.atomic("CHECKPOINT",&encoded(&json!({"schema":"asterion.control.source-experiment-checkpoint/1","body":body,
             "sha256":hash(&encoded(body)?)}))?)
     }
+    pub(super) fn experiment_read(&self,digest:&str)->Result<Value,String>{
+        if !valid_pin(digest){return Err("E_TYPE: exact experiment identity required".into());}
+        let bytes=Self::read(&self.root.join("experiments").join(format!("{digest}.json")),MAX_RECORD_BYTES)?;
+        if hash(&bytes)!=digest{return Err("E_INTEGRITY: immutable experiment bytes changed".into());}
+        serde_json::from_slice(&bytes).map_err(|e|format!("E_INTEGRITY: experiment syntax: {e}"))
+    }
     pub fn experiment(&self,body:&Value)->Result<String,String>{
         let bytes=encoded(body)?;
+        if bytes.len() as u64>MAX_RECORD_BYTES{return Err("E_RESOURCE: native experiment journal extent".into());}
         let digest=hash(&bytes);
         durable::create_immutable(&self.root.join("experiments").join(format!("{digest}.json")),&bytes).map_err(|e|e.to_string())?;
         Ok(digest)
@@ -179,7 +239,17 @@ impl Store {
             "source":record["source"],"entrypoint":"ControlCandidate/apply","domain":record["domain"]}))
     }
     pub fn inspect(&self)->Result<Value,String>{
-        let record=if self.state.current.is_empty(){Value::Null}else{self.current_record()?};
+        let record=if self.state.current.is_empty(){Value::Null}else{
+            match self.current_record(){
+                Ok(record)=>record,
+                Err(reason) if reason.starts_with("E_REQUALIFY:")=>return Ok(json!({
+                    "current":self.state.current,"previous":self.state.previous,"epoch":self.state.epoch,
+                    "requalificationRequired":true,"reason":reason,"verifierRevision":super::verifier::revision(),
+                    "artifact":null,"activeRevisionStillVerified":false,"installedApplicationModified":false})),
+                Err(error)=>return Err(error),
+            }
+        };
+        let qualification=if record.is_null(){None}else{self.qualification(&self.state.current,&record)?};
         let checkpoint=(||->Result<Value,String>{
             if !self.root.join("CHECKPOINT").exists(){return Ok(Value::Null);}
             let bytes=Self::read(&self.root.join("CHECKPOINT"),MAX_RECORD_BYTES)?;
@@ -189,7 +259,8 @@ impl Store {
         })().unwrap_or_else(|error|json!({"state":"checkpoint-unavailable","error":error,"activeRevisionStillVerified":true}));
         let artifact=if self.state.current.is_empty(){Value::Null}else{self.artifact()?};
         Ok(json!({"current":self.state.current,"previous":self.state.previous,"epoch":self.state.epoch,"history":self.state.history,
-            "artifact":artifact,"recoveredPreviousPointer":self.recovered,"record":record,"checkpoint":checkpoint,
+            "artifact":artifact,"requalificationRequired":false,"qualification":qualification,
+            "recoveredPreviousPointer":self.recovered,"record":record,"checkpoint":checkpoint,
             "scope":"native bounded guarded arithmetic and positive-constant-divisor quotient executable source; host journal protected by capability separation from the candidate",
             "generalIntelligenceQualified":false,"hostUidTamperResistance":false,"installedApplicationModified":false}))
     }

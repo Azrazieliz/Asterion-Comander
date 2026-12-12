@@ -80,10 +80,45 @@ public final class ControlRuntimeNativeJniTest {
         JSONObject actual=runtime.execute(new JSONObject(descriptor.toString()).put("inputs",new JSONObject().put("x",x)));
         return actual.getJSONObject("receipt").getLong("result");
     }
+    // Learn an actual host policy observed through the running Control runtime.
+    static long measured(ControlCognitionRuntime runtime,int bytes)throws Exception{
+        JSONObject req=request("memory.recall").put("query","");
+        req.put("query","q".repeat(bytes-req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length));
+        if(req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length!=bytes)throw new AssertionError("measurement size");
+        java.lang.reflect.Method method=ControlCognitionRuntime.class.getDeclaredMethod("resourceReservation",JSONObject.class);
+        method.setAccessible(true);
+        return (Long)method.invoke(runtime,req);
+    }
+    static JSONObject testRow(ControlCognitionRuntime runtime,int bytes)throws Exception{
+        return new JSONObject().put("inputs",new JSONObject().put("x",bytes)).put("output",measured(runtime,bytes));
+    }
+    static JSONObject observeResourceRule(ControlCognitionRuntime runtime)throws Exception{
+        JSONArray train=new JSONArray(),validation=new JSONArray();
+        for(int bytes:new int[]{64,4096,20000,1048575,1048576,1048577,1500000,2500000})train.put(testRow(runtime,bytes));
+        for(int bytes:new int[]{100000,3200000})validation.put(testRow(runtime,bytes));
+        JSONObject request=request("competence.construct").put("project","reservations").put("skill_id","runtime-memory-bytes")
+            .put("variables",new JSONArray().put("x")).put("examples",train).put("validation",validation)
+            .put("domain",new JSONObject().put("x",new JSONArray().put(40).put(4000000)));
+        runtime.submit(new JSONObject().put("id","guarded-native-acquisition").put("objective","Infer a native byte reservation rule").put("request",request));
+        JSONObject result=completed(runtime,"guarded-native-acquisition");
+        check(result.getBoolean("competence_acquired"),"No retained hypothesis");
+        JSONObject synthesis=result.getJSONObject("synthesis");
+        check(synthesis.getJSONObject("search").getBoolean("automatic_selection"),"Automatic policy not selected");
+        check(synthesis.getJSONObject("verification").getInt("covered_leaves")==2,"Guard coverage missing");
+        check(result.getJSONObject("evolution").getJSONObject("independentChecks").getBoolean("guardBoundariesChecked"),"Boundary tests not executed");
+        JSONObject retained=result.getJSONObject("invocation");
+        for(int point:new int[]{241,3990000,1048578})check(invoke(runtime,retained,point)==measured(runtime,point),"Independent runtime prediction failed");
+        JSONObject partial=new JSONObject(request.toString()).put("validation",new JSONArray().put(testRow(runtime,1070))).put("skill_id","incomplete-coverage");
+        runtime.submit(new JSONObject().put("id","guarded-incomplete").put("objective","Verify incomplete branch coverage blocks promotion").put("request",partial));
+        check(!blocked(runtime,"guarded-incomplete").getJSONObject("result").getBoolean("competence_acquired"),"Partial evidence promoted");
+        System.out.println("CONTROL_GUARDED_JNI_OBSERVED source="+synthesis.getString("source_sha256")+" threshold="+synthesis.getJSONObject("expression").getInt("threshold")+" acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true");
+        return retained;
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual native library unavailable");Security.addProvider(new TestProvider());
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        JSONObject guardedDescriptor=observeResourceRule(runtime);
         String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";
         JSONObject acquired=runtime.execute(request("source.acquire").put("content",source).put("language","java").put("title","RuntimeImported501.java")
             .put("project","Runtime project A").put("conversation_id","jni-private-source"));
@@ -126,6 +161,7 @@ public final class ControlRuntimeNativeJniTest {
         runtime.detach();java.lang.reflect.Field work=ControlCognitionRuntime.class.getDeclaredField("tasks");work.setAccessible(true);
         ((ControlCognitiveTasks)work.get(runtime)).close();java.lang.reflect.Field singleton=ControlCognitionRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
         runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        check(invoke(runtime,guardedDescriptor,1048574)==measured(runtime,1048574),"Guarded descriptor failed after restart");
         check(invoke(runtime,descriptorA,-19)==hidden(-19,2),"Native source invocation failed after host runtime reconstruction");
         check(runtime.snapshot().toString().contains("native_executable_invocation"),"Durable invocation memory did not recover");
         runtime.forgetConversation("jni-private-source");
