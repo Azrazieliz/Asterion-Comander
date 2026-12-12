@@ -634,9 +634,46 @@ public final class ControlReasoningContinuationTest {
             check(awaitState(tasks,"unknown","completed").getLong("memoryBytes")==512&&calls.get()==2,"Fresh estimate did not release a single resumed attempt");
         }
     }
+    /** Cancellation and dependency reads belong to one worker invocation,
+     * not the task ID for all time. Both probes use only a synthetic integer. */
+    private static void retiredHandle(ControlCognitiveTasks.Execution old,String phase)throws Exception{
+        boolean signal=false,dependencies=false,checkpoint=false,request=false;
+        try{old.checkCancelled();}catch(InterruptedException stopped){signal=true;}
+        try{old.dependencies();}catch(InterruptedException|IllegalStateException stopped){dependencies=true;}
+        try{old.checkpoint();}catch(InterruptedException|IllegalStateException stopped){checkpoint=true;}
+        try{old.requestSha256();}catch(InterruptedException|IllegalStateException stopped){request=true;}
+        check(old.cancelled()&&signal&&dependencies&&checkpoint&&request,
+            phase+" retired handle returned live="+(!old.cancelled())+" signalStopped="+signal+
+            " dependencyStopped="+dependencies+" checkpointStopped="+checkpoint+" requestStopped="+request);
+    }
+    private static void workerIdentity(File directory)throws Exception{
+        AtomicReference<ControlCognitiveTasks.Execution> first=new AtomicReference<>(),second=new AtomicReference<>();
+        CountDownLatch resumed=new CountDownLatch(1),release=new CountDownLatch(1);
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(e.taskId().equals("seed"))return new JSONObject().put("ok",true).put("value",7);
+            if(e.cancelled()||e.dependencies().getJSONObject(0).getJSONObject("result").getInt("value")!=7)
+                throw new AssertionError("Current worker lost its dependency");
+            e.checkCancelled();
+            if(e.attempt()==1){first.set(e);return next(e,1);}
+            second.set(e);resumed.countDown();
+            if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Retirement barrier");
+            return fixture(1,true);
+        },codec())){
+            JSONObject seed=specification("seed");
+            seed.getJSONObject("request").put("operation","reasoning.compose");
+            tasks.submit(seed);tasks.submit(specification("consumer").put("dependencies",new JSONArray().put("seed")));
+            start(tasks);check(resumed.await(10,TimeUnit.SECONDS),"No second worker to test attempt identity");
+            check(!second.get().cancelled()&&second.get().attempt()==2&&first.get().attempt()==1,"Current handle not tied to distinct attempt");
+            retiredHandle(first.get(),"resumed");
+            release.countDown();awaitState(tasks,"consumer","completed");
+            retiredHandle(first.get(),"old-complete");
+            retiredHandle(second.get(),"current-complete");
+        }finally{release.countDown();}
+    }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        workerIdentity(new File(base,"worker-identity"));
         unknownAfterRestart(new File(base,"unknown-after-restart"));
         for(String mode:new String[]{"known","delayed","missing"})estimateAndOwnership(new File(base,"estimate-"+mode),mode);
         for(String mode:new String[]{"toCancel","toOwner","toResume","toThermal","toHost"})supersededStop(new File(base,"override-"+mode),mode);

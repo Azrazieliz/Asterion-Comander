@@ -40,6 +40,25 @@ public final class CaptureFrameBoundaryTest {
             &&p.getJSONArray("changed_regions").length()==0&&!p.getBoolean("identical_encoded_bytes"),
             "A stale sample entered a fresh observation");
     }
+    private static void freshDetail(int expected)throws Exception{
+        byte[] png=CaptureService.detailPng(510,509,2,3);
+        try(var stream=new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(png))){
+            var reader=javax.imageio.ImageIO.getImageReaders(stream).next();
+            java.awt.image.BufferedImage image;
+            try{
+                require("png".equalsIgnoreCase(reader.getFormatName()),"Detail was not lossless PNG");
+                reader.setInput(stream);image=reader.read(0);
+            }finally{reader.dispose();}
+            require(image!=null&&image.getWidth()==2&&image.getHeight()==3,"Not the requested detail extent");
+            for(int y=0;y<3;y++)for(int x=0;x<2;x++)
+                require((image.getRGB(x,y)&0xffffff)==expected,"Detail changed source during encoding");
+        }
+    }
+    private static void refusedDetail()throws Exception{
+        try{CaptureService.detailPng(510,509,2,3);}
+        catch(IllegalStateException unavailable){return;}
+        throw new AssertionError("Detail returned pixels from an expired or revoked source");
+    }
     public static void main(String[] args)throws Exception{
         String mode=args[0];
         send(new Intent(service,CaptureService.class).putExtra("data",new Intent(service,CaptureService.class))
@@ -101,6 +120,25 @@ public final class CaptureFrameBoundaryTest {
                     ImageReader.current.emit(RED,5,6);denied();
                     frame(GREEN,65);require(pixels().getJSONArray("mean_rgb").getDouble(1)>250,
                         "Truncated row poisoned the next publication");break;
+                case "detail_expiry":case "detail_last_fresh":
+                    frame(RED,0);SystemClock.now+=4998;
+                    Bitmap.duringCompress=()->SystemClock.now+=mode.equals("detail_expiry")?2:1;
+                    if(mode.equals("detail_expiry"))refusedDetail();else freshDetail(RED);
+                    Bitmap.duringCompress=()->{};frame(BLUE,65);freshDetail(BLUE);break;
+                case "detail_concurrent_expiry":case "detail_concurrent_fresh":
+                    ImageReader.current.emit(RED,5,5);
+                    Bitmap.duringCompress=()->{
+                        Bitmap.duringCompress=()->{};
+                        frame(GREEN,mode.equals("detail_concurrent_expiry")?5000:65);
+                    };
+                    if(mode.equals("detail_concurrent_expiry"))refusedDetail();else freshDetail(RED);
+                    freshDetail(GREEN);break;
+                case "detail_revoke":
+                    frame(RED,0);Bitmap.duringCompress=()->service.grants.current.events.onStop();
+                    refusedDetail();denied();break;
+                case "detail_resize":
+                    frame(RED,0);Bitmap.duringCompress=()->service.grants.current.events.onCapturedContentResize(1024,512);
+                    refusedDetail();denied();Bitmap.duringCompress=()->{};frame(BLUE,65);freshDetail(BLUE);break;
                 case "revoke_encode":
                     Bitmap.duringCompress=()->service.grants.current.events.onStop();
                     frame(RED,0);denied();require(CaptureService.lastFrameMetadata()==null,"Post-revoke publication");break;

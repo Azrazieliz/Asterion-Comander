@@ -126,14 +126,16 @@ public final class CaptureService extends Service {
    * 128Ki pixels cap bounds CPU, memory and the existing inline transport. */
   static byte[] detailPng(int left,int top,int w,int h)throws Exception{
     Bitmap crop=null;
-    long generation;
+    final long maxAgeMs=5000L;
+    long generation,sourceElapsedMs;
     CaptureService owner;
     synchronized(FRAME_LOCK){
-      Frame frame=currentFrame(5000L);
+      Frame frame=currentFrame(maxAgeMs);
       if(frame==null||nativePixels==null)throw new IllegalStateException("No fresh authorized native raster");
       if(!detailBounds(left,top,w,h,frame.nativeWidth,frame.nativeHeight))
         throw new IllegalArgumentException("Invalid native-pixel region (maximum 131072 pixels)");
       owner=captureOwner;generation=captureGeneration;
+      sourceElapsedMs=frame.capturedElapsedMs;
       // Copy the exact selected pixels while the publication is locked.
       // No shared Bitmap storage can be reused by the next frame while
       // the PNG encoder is running outside the lock.
@@ -150,6 +152,11 @@ public final class CaptureService extends Service {
       synchronized(FRAME_LOCK){
         if(!active||owner!=captureOwner||generation!=captureGeneration)
           throw new IllegalStateException("Screen sharing ended or geometry changed");
+        // The copy can expire while PNG encoding runs outside the lock.
+        // A newer publication must not renew this crop's freshness budget.
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now<sourceElapsedMs||now-sourceElapsedMs>=maxAgeMs)
+          throw new IllegalStateException("Screen detail expired during encoding");
       }
       return png;
     }finally{crop.recycle();}

@@ -530,6 +530,103 @@ class PartialSession {
 """)
 
 
+def test_browser_shutdown_retires_each_view_even_when_the_provider_stops(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    stop = source[source.index("@Override protected void onStop()"):source.index("@Override protected void onSaveInstanceState(")]
+    destroy = source[source.index("@Override protected void onDestroy()"):source.index("private void releasePrivate(")]
+    close = area(source, "public void onCloseWindow(WebView web){", "}")
+    run_json_fixture(tmp_path, "BrowserShutdown", """
+import java.util.*;
+class Host {
+    int stops,destroys;
+    protected void onStop(){stops++;}
+    protected void onDestroy(){destroys++;}
+}
+class BrowserShutdown extends Host {
+    static class android {
+        static class util {static class Log {static void w(String tag,String message){}}}
+        static class view {static class ViewGroup {
+            void removeView(WebView web){web.parent=null;}
+        }}
+    }
+    static String mode;
+    static class CookieManager {
+        static int attempts;
+        static CookieManager getInstance(){
+            attempts++;
+            if(mode.equals("provider"))throw new IllegalStateException("Provider stopped");
+            return new CookieManager();
+        }
+        void flush(){if(mode.equals("flush"))throw new IllegalStateException("Flush unavailable");}
+    }
+    class WebView {
+        android.view.ViewGroup parent=new android.view.ViewGroup();
+        int stops,destroys,detached;
+        boolean first;
+        Object getParent(){return parent;}
+        void stopLoading(){
+            stops++;
+            if(first&&mode.equals("closeCallback")){
+                BrowserTab tab=firstTab;
+""" + close + """
+            }
+            if(first&&mode.equals("stop"))throw new IllegalStateException("View already stopped");
+        }
+        void destroy(){destroys++;if(first&&mode.equals("destroy"))throw new IllegalStateException("View already gone");}
+    }
+    class BrowserTab {
+        WebView web=new WebView();
+        String privateProfile;
+        int releases;
+        boolean popup=true;
+    }
+    static class Pool {
+        int ends;
+        void shutdown(){ends++;}
+        void shutdownNow(){ends++;}
+    }
+    List<BrowserShutdown> openBrowsers=new ArrayList<>(List.of(this));
+    List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
+    BrowserShutdown activeBrowser=this,protection=this,workerShield=this;
+    BrowserTab firstTab=new BrowserTab(),sibling=new BrowserTab();
+    Object shieldObserver,pendingArchive=new Object(),homeWallpaper=new Object();
+    Pool vaultArchiveIo=new Pool(),appearanceIo=new Pool(),downloadReadbackIo=new Pool();
+    int active=0,closures,saves;
+    void finishSiteRequest(boolean grant){if(grant)throw new AssertionError();}
+    void removeObserver(Object o){}
+    void detach(WebView web,String profile){web.detached++;}
+    void invalidateCosmetic(WebView web){}
+    void persistTabs(){if(tabs.size()!=2)throw new AssertionError("Wrong saved session");saves++;}
+    void closeTab(int i){closures++;}
+    void releasePrivate(BrowserTab tab){tab.releases++;}
+""" + stop + destroy + """
+    void check(String failure){
+        mode=failure;CookieManager.attempts=0;
+        firstTab.privateProfile="synthetic";firstTab.web.first=true;
+        tabs.add(firstTab);tabs.add(sibling);regularSelectionOrder.add(sibling);
+        onStop();onDestroy();
+        if(stops!=1||destroys!=1||saves!=1||CookieManager.attempts!=1||closures!=0||activeBrowser!=null||
+           !openBrowsers.isEmpty()||!tabs.isEmpty()||!regularSelectionOrder.isEmpty()||
+           vaultArchiveIo.ends!=1||appearanceIo.ends!=1||downloadReadbackIo.ends!=1)
+            throw new AssertionError("Incomplete shutdown");
+        for(BrowserTab tab:List.of(firstTab,sibling)){
+            WebView web=tab.web;
+            if(web.parent!=null||web.stops!=1||web.destroys!=1||web.detached!=1||tab.releases!=1)
+                throw new AssertionError("Incomplete or repeated view cleanup");
+        }
+    }
+    public static void main(String[] args){
+        List<String> failed=new ArrayList<>();
+        for(String mode:List.of("normal","provider","flush","stop","destroy","closeCallback")){
+            try{new BrowserShutdown().check(mode);}
+            catch(IllegalStateException|AssertionError failure){failed.add(mode+": "+failure.getMessage());}
+        }
+        if(!failed.isEmpty())throw new AssertionError(failed.toString());
+    }
+}
+""")
+
+
 def test_clear_history_confirms_over_the_same_filtered_library(tmp_path):
     source = SRC.read_text(encoding="utf-8")
     rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")

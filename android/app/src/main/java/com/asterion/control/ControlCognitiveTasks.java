@@ -431,9 +431,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         public JSONArray dependencies()throws Exception{
             synchronized(ControlCognitiveTasks.this){
-                JSONArray result=new JSONArray();JSONArray ids=requireTask(id).getJSONArray("dependencies");checkCancelled();
+                checkCancelled();JSONObject task=requireTask(id);
+                JSONArray result=new JSONArray();JSONArray ids=task.getJSONArray("dependencies");
                 for(int i=0;i<ids.length();i++){JSONObject dependency=requireTask(ids.getString(i));result.put(new JSONObject().put("id",dependency.getString("id")).put("result",copy(dependency.getJSONObject("result"))));}
-                JSONArray retained=requireTask(id).optJSONArray("retainedInputs");if(retained!=null)for(int i=0;i<retained.length();i++)result.put(copy(retained.getJSONObject(i)));return result;
+                JSONArray retained=task.optJSONArray("retainedInputs");if(retained!=null)for(int i=0;i<retained.length();i++)result.put(copy(retained.getJSONObject(i)));return result;
             }
         }
         public void checkpoint(JSONObject value)throws Exception{
@@ -451,10 +452,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 if(fresh)advanced=true;
             }changed();checkCancelled();
         }
-        public boolean cancelled(){synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);return task==null||!task.optString("requestedControl","").isEmpty()||closed;}}
+        public boolean cancelled(){
+            synchronized(ControlCognitiveTasks.this){
+                JSONObject task=tasks.get(id);
+                return !ownsAttempt(task,this)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||closed;
+            }
+        }
         public void checkCancelled()throws InterruptedException{
             synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);
-                if(task==null||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();
+                if(!ownsAttempt(task,this)||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();
                 if(closed||"suspend".equals(task.optString("requestedControl"))||"pause".equals(task.optString("requestedControl")))throw new Paused();
                 if(!persistenceProblem.isEmpty())throw new InterruptedException("task_store_unavailable");
             }
@@ -783,7 +789,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(!seen.add(value))throw new IllegalArgumentException("duplicate_"+kind);result.put(value);
         }return result;
     }
-    private void requireActive(JSONObject task,Execution execution){if(active.get(execution.id)!=execution||task.optLong("attempts")!=execution.attempt)throw new IllegalStateException("stale_worker_checkpoint");}
+    // A task may outlive many workers. Only the exact live invocation owns
+    // dependency reads, cancellation state and checkpoint access.
+    private boolean ownsAttempt(JSONObject task,Execution execution){
+        return task!=null&&active.get(execution.id)==execution&&task.optLong("attempts")==execution.attempt;
+    }
+    private void requireActive(JSONObject task,Execution execution){if(!ownsAttempt(task,execution))throw new IllegalStateException("stale_worker_checkpoint");}
     private JSONObject requireTask(String id){JSONObject task=tasks.get(id);if(task==null)throw new IllegalArgumentException("task_not_found");return task;}
     private static void requireIdentifier(String value){if(value==null||value.isEmpty()||value.length()>200||!value.matches("[A-Za-z0-9._:-]+"))throw new IllegalArgumentException("invalid_task_id");}
     private static boolean terminal(JSONObject task){String state=task.optString("status");return "completed".equals(state)||"failed".equals(state)||"cancelled".equals(state);}

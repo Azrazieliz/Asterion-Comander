@@ -3251,7 +3251,10 @@ public final class BrowserActivity extends Activity {
         finishSiteRequest(false);
         if(activeBrowser==this)activeBrowser=null;
         persistTabs();
-        CookieManager.getInstance().flush();
+        // A stopped WebView provider can also be unavailable during teardown.
+        // Do not skip the framework stop callback or repeat navigation.
+        try{CookieManager.getInstance().flush();}
+        catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Cookie flush unavailable during stop");}
         super.onStop();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -3274,15 +3277,22 @@ public final class BrowserActivity extends Activity {
         openBrowsers.remove(this);
         protection.removeObserver(shieldObserver);
         finishSiteRequest(false);
-        for(BrowserTab tab:tabs) {
+        // Detach the entire UI session before WebView teardown can dispatch
+        // a late popup close, page finish or renderer callback into it.
+        ArrayList<BrowserTab> retiring=new ArrayList<>(tabs);
+        tabs.clear();regularSelectionOrder.clear();active=-1;
+        for(BrowserTab tab:retiring) {
             if(tab.web.getParent()!=null)
                 ((android.view.ViewGroup)tab.web.getParent()).removeView(tab.web);
             protection.invalidateCosmetic(tab.web);
             workerShield.detach(tab.web,tab.privateProfile);
-            tab.web.stopLoading();
-            tab.web.destroy();releasePrivate(tab);
+            try{tab.web.stopLoading();}
+            catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Tab stop unavailable during teardown");}
+            try{tab.web.destroy();}
+            catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Tab cleanup unavailable during teardown");}
+            finally{releasePrivate(tab);}
         }
-        tabs.clear();regularSelectionOrder.clear();pendingArchive=null;
+        pendingArchive=null;
         vaultArchiveIo.shutdown();appearanceIo.shutdownNow();downloadReadbackIo.shutdownNow();homeWallpaper=null;
         super.onDestroy();
     }

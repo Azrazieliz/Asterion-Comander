@@ -379,6 +379,8 @@ def capture_frames(tmp_path_factory):
     "opt_in", "cadence", "lease_expiry", "visibility", "resize", "throttle", "padded", "truncated",
     "revoke_encode", "revoke_decode", "expiry_decode", "sharing_stop", "repeat", "last_fresh",
     "gap_changed", "gap_equal", "gap_resume",
+    "detail_expiry", "detail_last_fresh", "detail_concurrent_expiry", "detail_concurrent_fresh",
+    "detail_revoke", "detail_resize",
 ])
 def test_synthetic_frame_pipeline(capture_frames, case):
     result = subprocess.run([*capture_frames, case], text=True, capture_output=True, timeout=15)
