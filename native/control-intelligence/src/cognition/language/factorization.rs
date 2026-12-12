@@ -28,14 +28,27 @@ pub(super) fn factor(row:&Value)->Result<Value,String>{
     for node in original{
         let id=text(node,"id")?;
         if node["lexeme"].is_null(){nodes.push(node.clone());completed.insert(id.into(),node.clone());continue;}
-        let edges=array(node,"children")?;
+        let mut edges=array(node,"children")?.as_slice();
         if edges.is_empty(){nodes.push(node.clone());completed.insert(id.into(),node.clone());continue;}
         if node["meaning"].get("head").is_none()||node["meaning"]["relations"].as_object().is_none(){
             return Err("E_LANGUAGE_ALIGNMENT: relational factorization requires attributed dependency meaning".into());
         }
         let mut current=node.clone();current["id"]=json!(format!("{id}:lexical"));current["children"]=json!([]);
         current["spans"]=json!([node["lexicalSpan"]]);current["meaning"]=json!({"head":node["meaning"]["head"],"relations":{}});
-        current["semanticAlignment"]=json!({"/head":"$lexical"});nodes.push(current.clone());
+        current["semanticAlignment"]=json!({"/head":"$lexical"});
+        // A fused leaf yields a single original interval and the entire
+        // sibling relation map. Remaining attachments still use $extend.
+        if let Some(edge)=edges.first().filter(|e|e["role"]=="fused-relations"){
+            let fused=completed.get(text(edge,"id")?).filter(|n|n.get("fusedSource").is_some())
+                .ok_or("E_LANGUAGE_ALIGNMENT: missing fused source leaf")?;
+            current["children"]=json!([edge]);
+            current["spans"]=union_spans(&current["spans"],&fused["spans"],&chars)?;
+            current["meaning"]["relations"]=fused["meaning"].clone();
+            current["semanticAlignment"]["/relations"]=edge["role"].clone();
+            edges=&edges[1..];
+            if edges.is_empty(){current["id"]=json!(id);}
+        }
+        nodes.push(current.clone());
         for(index,edge)in edges.iter().enumerate(){
             let dependent=completed.get(text(edge,"id")?).ok_or("E_LANGUAGE_ALIGNMENT: child before relational parent")?;
             let role=text(edge,"role")?;let mut meaning=current["meaning"].clone();meaning["relations"][role]=dependent["meaning"].clone();

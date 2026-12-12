@@ -92,6 +92,43 @@ struct Chart<'a> {
     rule_index:BTreeMap<String,Vec<usize>>,
     lexical_index:BTreeMap<(String,u8),Vec<usize>>,
     indexed_scans:bool,
+    unanchored:BTreeSet<(&'a str,usize)>,
+}
+
+/// Domain enumeration completes syntax, but is not evidence for a required
+/// feature dropped by semantic projection. As in generation, the selected
+/// lexical form, a child, a retained condition or the request must bind it.
+/// Check actual variable identities (including aliases), not feature names.
+fn unanchored_recipes<'a>(model:&'a LanguageModel, rules:&'a [Value], requested:&Features,
+                          cancel:&AtomicBool)->Result<BTreeSet<(&'a str,usize)>,String>{
+    let mut missing=BTreeSet::new();
+    for rule in rules {
+        cancelled(cancel)?;
+        let id=text(rule,"id")?;
+        let Some(recipes)=model.rule_meanings.get(id) else { continue; };
+        for variable in rule["requires"].as_object().ok_or("E_LANGUAGE_MODEL: requirements")?.values(){
+            if !variable.as_str().is_some_and(|v|v.starts_with('$')) { continue; }
+            let supplies=|pattern:&Value|pattern.as_object().is_some_and(|fields|fields.values().any(|v|v==variable));
+            if supplies(&rule["lexicalFeatures"]) || array(rule,"children")?.iter().any(|c|supplies(&c["features"])) { continue; }
+            let constrains=|conditions:&Features|conditions.keys().any(|k|
+                rule["requires"].get(k)==Some(variable)||rule["exports"].get(k)==Some(variable));
+            if constrains(requested) { continue; }
+            for (index,recipe) in recipes.iter().enumerate(){
+                if !constrains(&recipe.features) { missing.insert((id,index)); }
+            }
+        }
+    }
+    Ok(missing)
+}
+
+/// A predecessor checkpoint can already contain nodes or replayed proofs
+/// made before this guard. Keep every independently anchored interpretation.
+fn anchored_tree(chart:&Chart<'_>,tree:&Value)->bool{
+    chart.unanchored.is_empty() || tree["nodes"].as_array().is_some_and(|nodes|nodes.iter().all(|node|{
+        let Some(id)=node["features"][SEMANTIC_CORRESPONDENCE].as_str() else { return false; };
+        let Some(index)=node["controlRecipe"].as_u64() else { return false; };
+        !chart.unanchored.contains(&(id,index as usize))
+    }))
 }
 
 #[derive(Default)]
@@ -363,6 +400,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let correspondences=chart.model.rule_meanings.get(id).ok_or("E_LANGUAGE_MODEL: acquired semantic rule")?;
             let Some(correspondence)=correspondences.get(*cursor)else{return Ok(out);};
             out.tasks.push(Task::Finish{item:item.clone(),cursor:cursor+1});
+            if chart.unanchored.contains(&(id,*cursor)){return Ok(out);}
             let features=resolve_features(&rule["exports"],&item.bindings)?.ok_or("E_LANGUAGE_CHECKPOINT: unbound completed features")?;
             if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(out);}
             let Some(required)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
@@ -507,9 +545,12 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
     }}
     let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
-    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+    let unanchored=unanchored_recipes(&model,rules,&requested_features,cancel)?;
+    let index_bytes=index_bytes.saturating_add((unanchored.len() as u64).saturating_mul(128));
+    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,unanchored,
         indexed_scans:request["referenceLinearScans"]!=true};
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
+    state.verified.retain(|_,proof|anchored_tree(&chart,&proof["tree"]));
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
@@ -558,6 +599,9 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
             let tree=json!({"root":root,"nodes":tree_nodes});
+            if !anchored_tree(&chart,&tree){
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
             let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
                 Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{

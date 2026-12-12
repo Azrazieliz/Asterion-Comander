@@ -126,8 +126,19 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "generalLanguageQualified":false,"generalConceptualUnderstandingQualified":false,"externalEffectsAuthorized":false}))
 }
 
+#[path="grounding/composed.rs"] mod composed;
+#[cfg(test)] #[path="grounding/composed_tests.rs"] mod composed_tests;
+
 pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let model=read_model(request)?;let lexeme=text(request,"lexeme")?;
+    let model=read_model(request)?;
+    if request.get("text").is_some()||request.get("tree").is_some(){
+        return composed::apply(request,&model,cancel);
+    }
+    apply_input(request,&model,cancel)
+}
+
+fn apply_input(request:&Value,model:&LanguageModel,cancel:&AtomicBool)->Result<Value,String>{
+    let lexeme=text(request,"lexeme")?;
     let candidates=model.lexical_meanings.get(lexeme).into_iter().flatten().filter(|row|row.value["kind"]=="executable-concept"&&
         request.get("programDigest").is_none_or(|pin|pin==&row.value["programDigest"])).collect::<Vec<_>>();
     if candidates.len()!=1{return Ok(json!({"state":if candidates.is_empty(){"unresolved"}else{"ambiguous-operational-meaning"},

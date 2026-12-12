@@ -228,8 +228,10 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             if !state.tested.insert(key){return Ok(());}
             let construction=&state.plans[plan];let rule=&rules[construction.rule];let mut bindings=Features::new();
             let correspondence=&model.rule_meanings[text(rule,"id")?][construction.recipe];
-            if !unify_features(&rule["requires"],&correspondence.features,&mut bindings)?{return Ok(());}
-            for pattern in [&rule["requires"],&rule["exports"]]{for(key,wanted)in requested{
+            // A generalized correspondence constrains only the retained features.
+            // An omitted agreement variable is not a missing child: the selected
+            // lexical form or actual child derivations below can still bind it.
+            for pattern in [&rule["requires"],&rule["exports"]]{for(key,wanted)in correspondence.features.iter().chain(requested){
                 if let Some(value)=pattern.get(key).and_then(Value::as_str){
                     if let Some(variable)=value.strip_prefix('$'){if bindings.get(variable).is_some_and(|old|old!=wanted){return Ok(());}bindings.insert(variable.into(),wanted.clone());}
                     else if value!=wanted{return Ok(());}
@@ -241,6 +243,8 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
                 let requirement=array(rule,"children")?.iter().find(|r|r["role"]==*role).ok_or("E_LANGUAGE_MODEL: child role")?;
                 if !unify_features(&requirement["features"],features,&mut bindings)?{return Ok(());}
             }
+            // Never fill an ungrounded requirement by enumerating the domain.
+            if resolve_features(&rule["requires"],&bindings)?.is_none(){return Ok(());}
             state.agenda.push_back(Task::Compose{plan,choices:selection,bindings});
         },
         Task::Compose{plan,choices,bindings}=>{
