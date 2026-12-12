@@ -1392,7 +1392,8 @@ public final class ControlCognitionActivity extends Activity {
         gap(panel,8);panel.addView(button(model?"View canonical drawing":"View 3D model",()->characters.display(selected,other,0)));
     }
     private String characterViewLabel(ElysiumCharacter.Selected view){
-        if(view.mode()==ElysiumCharacter.PLATE)return "Canonical 2D drawing";
+        if(view.mode()==ElysiumCharacter.PLATE)return view.has(ElysiumCharacter.MODEL)
+            ?"Canonical 2D drawing":"Canonical 2D view · 3D unavailable here";
         String kind="3D model · "+Math.floorMod(view.turn()*15,360)+"°";
         return view.timeline().selected()==null?kind:kind+" · "+view.timeline().label();
     }

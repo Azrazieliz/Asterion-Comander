@@ -1,6 +1,8 @@
 """Exercise the actual foreground K01 picker and state machine; Android calls are doubles only.
 
 The Rust JNI integration test pipes a real signed fixture to this runner.
+The "plate" case takes the signed unpainted-mesh input from
+visual_only_revision_does_not_invent_mesh_materials, never an owner file.
 For the optional host R8 replay set JAVA_HOME, CONTROL_CHARACTER_TEST_R8 to
 the AGP builder JAR, and CONTROL_CHARACTER_TEST_R8_DEFAULTS to that plugin's
 proguard-android-optimize.txt. Nothing is downloaded or deployed.
@@ -176,7 +178,8 @@ final class ElysiumCharacterSheetHost {
     private static class ScrollView extends LinearLayout {ScrollView(Object owner){}}
     private static class TextView extends View {void setText(String title){}}
     private LinearLayout form(){return new LinearLayout();}
-    private TextView text(String s,int size,int color,boolean bold){return new TextView();}
+    private final java.util.List<String> labels=new java.util.ArrayList<>();
+    private TextView text(String s,int size,int color,boolean bold){labels.add(s);return new TextView();}
     private Object lp(int w,int h){return null;}
     private void gap(LinearLayout panel,int size){}
     private TextView button(String title,Runnable run){return actionButton(title,v->run.run());}
@@ -199,6 +202,14 @@ final class ElysiumCharacterSheetHost {
     }
     void changed(){characterChanged();}
     void stopped(){syncCharacterHero();}
+    void drawing(boolean model){
+        labels.clear();controls.clear();changed();
+        String label=model?"Canonical 2D drawing":"Canonical 2D view · 3D unavailable here";
+        var images=new java.util.ArrayList<ImageView>();characterPanel.images(images);
+        if(!labels.contains(label)||!hero().endsWith(label+".")||images.size()!=1||!images.get(0).label.endsWith(label)
+                ||controls.containsKey("View 3D model")!=model)
+            throw new AssertionError("drawing does not explain the available views: "+hero());
+    }
     String hero(){
         if(characters.selected()==null){
             if(characterHero.visibility!=View.GONE||presence.visibility!=View.VISIBLE
@@ -405,7 +416,7 @@ def run_shrunk(out, library, r8, defaults, *options):
 
 
 def run_host(out, library=None, *options):
-    if options and (options not in (("resources",), ("glb-channels",), ("multipart",)) or not library):
+    if options and (options not in (("resources",), ("glb-channels",), ("multipart",), ("plate",)) or not library):
         raise ValueError("Unexpected K01 fixture")
     files = []
     doubles = dict(DOUBLES)

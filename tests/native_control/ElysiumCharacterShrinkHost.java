@@ -7,6 +7,12 @@ public final class ElysiumCharacterShrinkHost {
         ElysiumCharacter selection=new ElysiumCharacter();
         var request=selection.choose();
         var base=ElysiumCharacter.project(0,request);
+        if(args.length==2&&args[1].equals("plate")){
+            if(!selection.accept(request,base)||base.mode()!=ElysiumCharacter.PLATE
+                    ||base.candidates()!=ElysiumCharacter.PLATE||base.argb()[51]!=0xffcf5a2e)
+                throw new AssertionError("Unpainted model must leave only the signed canonical view");
+            return;
+        }
         if(!selection.accept(request,base)||base.mode()!=ElysiumCharacter.MODEL)
             throw new AssertionError("Shrunk JNI host did not display the signed input");
         if(args.length==2&&args[1].equals("multipart")){

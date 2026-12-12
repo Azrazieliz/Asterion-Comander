@@ -41,6 +41,15 @@ public final class ElysiumCharacterPickerHost {
             if(args.length==0){System.out.println("K01 picker grant, duplicate, inactive and source tests PASS");return;}
             picker.choose();picker.stop();picker.start();picker.receive(Activity.RESULT_OK,readable);
             dispatch(screen);
+            if(args.length==2&&args[1].equals("plate")){
+                check(picker.selected()!=null&&picker.selected().mode()==ElysiumCharacter.PLATE
+                        &&!picker.selected().has(ElysiumCharacter.MODEL)&&picker.image().argb[51]==0xffcf5a2e,
+                    "unpainted mesh did not use the signed drawing");
+                new ElysiumCharacterSheetHost(picker).drawing(false);
+                check(screen.resolver.opens==1&&screen.resolver.closed==1,"unexpected drawing read");
+                System.out.println("K01 picker doubles + actual JNI: signed drawing explains unavailable 3D PASS");
+                return;
+            }
             check(picker.selected()!=null&&picker.image()!=null&&picker.selected().mode()==ElysiumCharacter.MODEL,
                 "selected model not bound: "+notice.get());
             check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
@@ -54,6 +63,7 @@ public final class ElysiumCharacterPickerHost {
                 picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
                 check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,
                     "lost the independent drawing");
+                new ElysiumCharacterSheetHost(picker).drawing(true);
                 new ElysiumCharacterSheetHost(picker).modelAction(picker.selected(),true,true).run();dispatch(screen);
                 check(picker.selected().timeline().key()==1&&middle!=picker.image()
                         &&java.util.Arrays.equals(middle.argb,picker.image().argb),"joint pose was not freshly reprojected");
