@@ -226,7 +226,9 @@ public final class ControlCognitiveStore {
     /** Removes content, dependent paths, retrieval, events and experiential state.
      * Independent task/Knowledge sources survive only explicit retention authority.
      * Tombstones prevent stale writers from resurrecting a deleted conversation. */
-    public JSONObject deleteConversation(String conversationId) throws Exception {
+    public JSONObject deleteConversation(String conversationId) throws Exception {return deleteConversation(conversationId,null);}
+
+    JSONObject deleteConversation(String conversationId,EvidenceRemoval observer) throws Exception {
         if(conversationId==null||conversationId.isBlank())throw new IllegalArgumentException("invalid_conversation_id");
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
@@ -252,6 +254,8 @@ public final class ControlCognitiveStore {
                     if(("conversation:"+conversationId).equals(row.optString("scope")))
                         row.put("scope","independent-evidence");
                 }
+                Set<String> removedSources=new TreeSet<>(keys(before.getJSONObject("sources")));removedSources.removeAll(keys(sources));
+                if(observer!=null)observer.beforeCommit(new JSONArray(removedSources),new JSONArray(new TreeSet<>(prior)));
                 JSONArray retainedEvents=new JSONArray(),events=next.getJSONArray("events");
                 for(int i=0;i<events.length();i++){
                     JSONObject event=events.getJSONObject(i);
@@ -271,13 +275,21 @@ public final class ControlCognitiveStore {
     }
 
     /** Explicit owner cleanup of an acquired source and all exclusive derivatives. */
-    public JSONObject deleteSource(String sourceId) throws Exception {return removeEvidence(sourceId,null);}
+    interface EvidenceRemoval {void beforeCommit(JSONArray removedSourceIds,JSONArray removedRecordIds)throws Exception;}
+
+    public JSONObject deleteSource(String sourceId) throws Exception {return removeEvidence(sourceId,null,null);}
+
+    /** Host deletion coordination uses the exact least-grounded removal set,
+     * before its ancestry disappears. The callback must not re-enter this store. */
+    JSONObject deleteSource(String sourceId,EvidenceRemoval observer)throws Exception{return removeEvidence(sourceId,null,observer);}
 
     /** Forget a derived memory and its exclusive dependants. Original independently
      * governed source material is retained, and this distinction is in the receipt. */
-    public JSONObject forgetMemory(String recordId) throws Exception {return removeEvidence(null,recordId);}
+    public JSONObject forgetMemory(String recordId) throws Exception {return removeEvidence(null,recordId,null);}
 
-    private JSONObject removeEvidence(String sourceId,String recordId) throws Exception {
+    JSONObject forgetMemory(String recordId,EvidenceRemoval observer)throws Exception{return removeEvidence(null,recordId,observer);}
+
+    private JSONObject removeEvidence(String sourceId,String recordId,EvidenceRemoval observer) throws Exception {
         String target=sourceId==null?recordId:sourceId;
         if(target==null||target.isBlank())throw new IllegalArgumentException("deletion_requires_exact_id");
         synchronized(processLock){
@@ -291,6 +303,8 @@ public final class ControlCognitiveStore {
                 next.getJSONObject("tombstones").put(token,System.currentTimeMillis());
                 pruneUnsupported(next,System.currentTimeMillis());reconcile(next);
                 previous.removeAll(keys(records));
+                Set<String> removedSources=new TreeSet<>(keys(before.getJSONObject("sources")));removedSources.removeAll(keys(sources));
+                if(observer!=null)observer.beforeCommit(new JSONArray(removedSources),new JSONArray(new TreeSet<>(previous)));
                 Set<String> removed=new HashSet<>(previous);if(sourceId!=null)removed.add(sourceId);
                 JSONArray events=next.getJSONArray("events"),retained=new JSONArray();
                 for(int i=0;i<events.length();i++){

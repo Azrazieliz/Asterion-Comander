@@ -43,6 +43,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static final String SCHEMA="asterion.control.cognitive-tasks/1";
     private static final String RESOURCE_RENEWAL_SCHEMA="asterion.control.resource-renewal/1";
     private static final Set<String> RENEWABLE_GRANT_FIELDS=Set.of("work","steps","transitions","executionSteps","primitiveWork","memoryBytes","modelTurns");
+    private static final Set<String> EVIDENCE_FIELDS=Set.of("sourceId","source_id","source","sourceRoot","sources","source_ids","sourceRoots","sourceDependencies","sourceWork","sourceWorks","source_roots","source_works","evidence","utteranceSource","native_evidence_records","priorRecord","contextRecordId","predecessorContextRecord","record_ids","recordIds","revokedEvidenceRoot");
     private final File directory,stateFile;
     private final Handler handler;
     private final Codec codec;
@@ -52,6 +53,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private final LinkedHashMap<String,JSONObject> tasks=new LinkedHashMap<>();
     private final Map<String,Execution> active=new HashMap<>();
     private final Set<String> revokedConversations=new HashSet<>();
+    private final Set<String> revokedEvidenceDigests=new HashSet<>();
     private JSONObject health=new JSONObject();
     private int workerLimit=Math.max(1,Runtime.getRuntime().availableProcessors()-1);
     private long revision;
@@ -123,6 +125,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(memory<0&&spec.has("memoryBytes"))throw new IllegalArgumentException("negative_memory_reservation");
             JSONArray conversations=conversationSources(spec,request);
             for(int i=0;i<conversations.length();i++)if(revokedConversations.contains(conversations.getString(i)))throw new IllegalArgumentException("conversation_was_deleted");
+            requireEvidenceAvailable(request);
             long now=System.currentTimeMillis();
             JSONObject task=new JSONObject().put("id",id).put("objective",objective).put("request",request).put("operation",operation)
                 .put("dependencies",dependencies).put("resources",resources).put("replaySafe",spec.optBoolean("replaySafe",false))
@@ -282,6 +285,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     JSONObject discardSource(String sourceId,String recoveryRoot)throws Exception{
         if(sourceId==null||sourceId.isBlank())throw new IllegalArgumentException("source_id_required");
+        String revokedDigest=evidenceDigest(sourceId);
         JSONObject receipt;synchronized(this){ensureOpen();Set<String> removed=new HashSet<>();
             for(JSONObject task:tasks.values())if(evidenceReference(task,sourceId))removed.add(task.getString("id"));
             boolean expanded;do{expanded=false;for(JSONObject task:tasks.values()){
@@ -289,7 +293,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 for(int i=0;i<deps.length();i++)if(removed.contains(deps.getString(i))){removed.add(id);expanded=true;break;}
             }}while(expanded);
             JSONArray deleted=new JSONArray(),awaiting=new JSONArray();
-            mutateLocked(()->{for(String id:removed){JSONObject task=tasks.get(id);
+            mutateLocked(()->{revokedEvidenceDigests.add(revokedDigest);for(String id:removed){JSONObject task=tasks.get(id);
                 if(active.containsKey(id)){task.put("deletionPending",true).put("requestedControl","cancel").put("reason","source_deletion_waiting_worker")
                     .put("source_id",sourceId)
                     .put("revokedEvidenceRoot",recoveryRoot)
@@ -302,13 +306,26 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }changed();return receipt;
     }
     private static boolean evidenceReference(Object value,String source)throws Exception{
+        Set<String> references=new HashSet<>();collectEvidenceReferences(value,references);return references.contains(source);
+    }
+    private static void collectEvidenceReferences(Object value,Set<String> references)throws Exception{
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;for(java.util.Iterator<String> it=object.keys();it.hasNext();){
             String name=it.next();Object item=object.get(name);
-            if(java.util.Set.of("sourceId","source_id","source","sourceRoot","sources","source_ids","sourceRoots","sourceDependencies","sourceWork","sourceWorks","source_roots","source_works","evidence","utteranceSource","native_evidence_records","priorRecord","contextRecordId","predecessorContextRecord","record_ids","recordIds","revokedEvidenceRoot").contains(name)){
-                if(source.equals(item))return true;if(item instanceof JSONArray){JSONArray ids=(JSONArray)item;for(int i=0;i<ids.length();i++)if(source.equals(ids.opt(i)))return true;}}
-            if(evidenceReference(item,source))return true;
-        }}else if(value instanceof JSONArray){JSONArray array=(JSONArray)value;for(int i=0;i<array.length();i++)if(evidenceReference(array.get(i),source))return true;}
-        return false;
+            if(EVIDENCE_FIELDS.contains(name)){
+                if(item instanceof String)references.add((String)item);else if(item instanceof JSONArray){JSONArray ids=(JSONArray)item;for(int i=0;i<ids.length();i++)if(ids.opt(i) instanceof String)references.add(ids.getString(i));}}
+            collectEvidenceReferences(item,references);
+        }}else if(value instanceof JSONArray){JSONArray array=(JSONArray)value;for(int i=0;i<array.length();i++)collectEvidenceReferences(array.get(i),references);}
+    }
+    private static String evidenceDigest(String source)throws Exception{
+        return hex(MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8)));
+    }
+    /** Called under the task-store lock, before any new private bytes are sealed.
+     * A source read before deletion cannot acquire a later checkpoint grant. */
+    private void requireEvidenceAvailable(Object value)throws Exception{
+        if(revokedEvidenceDigests.isEmpty())return;
+        Set<String> references=new HashSet<>();collectEvidenceReferences(value,references);
+        for(String reference:references)if(revokedEvidenceDigests.contains(evidenceDigest(reference)))
+            throw new SecurityException("cognitive_evidence_was_deleted");
     }
     /** No uncertain external effect is replayed on an unsupported self-report. */
     public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
@@ -374,6 +391,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         public void checkpoint(JSONObject value)throws Exception{
             synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();JSONObject detached=value==null?new JSONObject():copy(value);
+                requireEvidenceAvailable(detached);
                 mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
             }changed();checkCancelled();
         }
@@ -384,6 +402,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);
                 if(task.optBoolean("deletionPending",false))throw new Cancelled();
                 JSONObject detached=value==null?new JSONObject():copy(value);
+                requireEvidenceAvailable(detached);
                 mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
             }changed();checkCancelled();
         }
@@ -515,7 +534,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         revision=next;
     }
     private JSONObject state()throws Exception{
-        JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations));
+        JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations)).put("revokedEvidenceDigests",new JSONArray(revokedEvidenceDigests));
     }
     private void readState(byte[] ciphertext)throws Exception{
         byte[] plain=codec.open(ciphertext);if(plain==null)throw new IOException("task_decryption_failed");
@@ -535,6 +554,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         Set<String> visited=new HashSet<>(),visiting=new HashSet<>();for(String id:loaded.keySet())checkGraph(id,loaded,visited,visiting);
         tasks.clear();tasks.putAll(loaded);revision=content.getLong("revision");revokedConversations.clear();
         JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
+        revokedEvidenceDigests.clear();JSONArray evidence=content.optJSONArray("revokedEvidenceDigests");
+        if(evidence!=null)for(int i=0;i<evidence.length();i++)revokedEvidenceDigests.add(evidence.getString(i));
     }
     private static JSONArray conversationSources(JSONObject spec,JSONObject request)throws Exception{
         Set<String> sources=new HashSet<>();JSONArray declared=spec.optJSONArray("conversationSources");if(declared!=null)for(int i=0;i<declared.length();i++)sources.add(declared.getString(i));

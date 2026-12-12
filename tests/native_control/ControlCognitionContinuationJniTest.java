@@ -77,6 +77,70 @@ public final class ControlCognitionContinuationJniTest {
             check(task.getJSONObject("result").getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").length()==2,"Paused work discarded intervening knowledge instead of rebasing");
         }
     }
+    private static void awaitRemoved(ControlCognitiveTasks tasks,String id)throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+        while(System.nanoTime()<end){try{tasks.task(id);}catch(IllegalArgumentException removed){return;}Thread.sleep(5);}
+        throw new AssertionError("Revoked native worker did not acknowledge deletion");
+    }
+    /** Exercise evidence acquired after submission, with real JNI and durable revocation. */
+    private static void rebaseDeletionFence()throws Exception{
+        java.io.File root=Files.createTempDirectory("native-cognitive-rebase-deletion-").toFile();SecretKeySpec key=new SecretKeySpec(new byte[32],"AES");
+        ControlCognitiveStore store=new ControlCognitiveStore(new java.io.File(root,"memory"),key);ControlNativeCognition adapter=new ControlNativeCognition(store);
+        AtomicReference<ControlCognitiveTasks> live=new AtomicReference<>();AtomicReference<String> revokedSource=new AtomicReference<>();
+        AtomicReference<JSONObject> deletionReceipt=new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean first=new java.util.concurrent.atomic.AtomicBoolean(true),deleted=new java.util.concurrent.atomic.AtomicBoolean();
+        CountDownLatch returned=new CountDownLatch(1),release=new CountDownLatch(1);
+        ControlCognitiveTasks.Handler handler=(input,execution)->{
+            String late=input.optString("reviewLateCheckpoint","");
+            if(!late.isEmpty()){
+                JSONObject forbidden=new JSONObject().put("sourceDependencies",new JSONArray().put(revokedSource.get())).put("retainedPrivateValue","Nexus reads source.");
+                if("ordinary".equals(late))execution.checkpoint(forbidden);else execution.checkpointCompletedQuantum(forbidden);
+                return new JSONObject().put("ok",true).put("objectiveComplete",true);
+            }
+            return adapter.run(new JSONObject(input.toString()).put("requestId","deletion:"+execution.taskId()+":"+execution.attempt()),execution,q->{
+                if(q.has("rebaseContext")&&deleted.compareAndSet(false,true)){
+                    deletionReceipt.set(live.get().discardSource(revokedSource.get()));store.deleteSource(revokedSource.get());
+                }
+                JSONObject result=NativeControlKernel.callAuthenticatedContinuation(q);
+                if("rebase-a".equals(execution.taskId())&&"cognition.interact".equals(q.optString("operation"))&&first.compareAndSet(true,false)){
+                    returned.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("deletion pause barrier timed out");
+                }return result;
+            }).put("ok",true);
+        };
+        try(ControlCognitiveTasks work=new ControlCognitiveTasks(new java.io.File(root,"work"),handler,codec(key))){
+            live.set(work);host(work);
+            JSONObject original=request("Control uses Knowledge.","rebase-deletion").put("operation",ControlNativeCognition.OPERATION)
+                .put("objectiveId","rebase-a").put("memory_bytes",64L<<20).put("grant",new JSONObject().put("work",64).put("transitions",2));
+            work.submit(new JSONObject().put("id","rebase-a").put("objective","Preserve an acquired parse while context changes")
+                .put("request",original).put("replaySafe",true).put("memoryBytes",64L<<20));
+            check(returned.await(20,TimeUnit.SECONDS),"Deletion regression did not execute its initial native quantum");work.pause("rebase-a");release.countDown();
+            check("paused".equals(terminal(work,"rebase-a").optString("status")),"Deletion regression lost its retained parse");
+            JSONObject later=request("Nexus reads source.","rebase-deletion").put("operation",ControlNativeCognition.OPERATION).put("objectiveId","rebase-b").put("memory_bytes",64L<<20);
+            work.submit(new JSONObject().put("id","rebase-b").put("objective","Retain later context before resuming earlier work")
+                .put("request",later).put("replaySafe",true).put("memoryBytes",64L<<20));
+            JSONObject laterTask=terminal(work,"rebase-b");check("completed".equals(laterTask.optString("status")),"Later native context was not established");
+            revokedSource.set(laterTask.getJSONObject("result").getJSONObject("grounding").getString("utteranceSource"));work.resume("rebase-a");awaitRemoved(work,"rebase-a");
+            JSONObject receipt=deletionReceipt.get();check(deleted.get()&&receipt!=null,"Deletion did not intercept the actual native rebase");
+            boolean awaiting=false;JSONArray workers=receipt.getJSONArray("awaitingWorkers");for(int i=0;i<workers.length();i++)awaiting|="rebase-a".equals(workers.getString(i));
+            check(!receipt.getBoolean("complete")&&awaiting,"Deletion falsely completed before the newly dependent worker acknowledged revocation");
+            check(store.sourceSnapshot(revokedSource.get())==null,"Revoked context source remains in memory");
+            check(!work.snapshot().toString().contains("Nexus reads source."),"An interrupted checkpoint retained deleted private text");
+        }
+        try(ControlCognitiveTasks reopened=new ControlCognitiveTasks(new java.io.File(root,"work"),handler,codec(key))){
+            live.set(reopened);host(reopened);check(!reopened.snapshot().toString().contains("Nexus reads source."),"Encrypted task reconstruction revived deleted private text");
+            boolean rejected=false;try{reopened.submit(new JSONObject().put("id","late-source-reader").put("objective","Reject a revoked evidence dependency")
+                .put("request",new JSONObject().put("operation","cognition.inspect").put("sourceDependencies",new JSONArray().put(revokedSource.get())))
+                .put("replaySafe",true).put("memoryBytes",32L<<20));}catch(SecurityException|IllegalArgumentException expected){rejected=true;}
+            check(rejected,"Reopening lost the durable source tombstone before a new task was admitted");
+            for(String mode:new String[]{"ordinary","completed-quantum"}){
+                String id="late-checkpoint-"+mode;reopened.submit(new JSONObject().put("id",id).put("objective","Reject a late private checkpoint")
+                    .put("request",new JSONObject().put("operation","cognition.inspect").put("reviewLateCheckpoint",mode)).put("replaySafe",true).put("memoryBytes",32L<<20));
+                JSONObject task=terminal(reopened,id);check("failed".equals(task.optString("status"))&&task.getJSONObject("checkpoint").length()==0,
+                    "A "+mode+" checkpoint bypassed persisted source revocation");
+            }
+            check(!reopened.snapshot().toString().contains("Nexus reads source."),"Rejected late writers retained revoked private data");
+        }
+    }
     private static void conversation(ControlCognitionRuntime runtime,Context context)throws Exception{
         JSONObject statement=runtime.converse(request("Control uses Knowledge.","conversation-a"),()->false);
         check(statement.getBoolean("objectiveComplete"),"Source-attributed assertion was not processed");
@@ -121,6 +185,75 @@ public final class ControlCognitionContinuationJniTest {
         reopened.forgetConversation("conversation-b");check(!reopened.snapshot().toString().contains("Astra conserve memory."),"Conversation deletion retained native context");
         reopened.detach();tasks(reopened).close();
     }
+    private static void transitiveSourceDeletion(ControlCognitionRuntime runtime)throws Exception{
+        for(String removal:new String[]{"source.delete","memory.forget","conversation.delete"}){
+            String suffix=removal.replace('.','-'),conversation="transitive-"+suffix,privateValue="private-original-observation-"+suffix;
+            String source=runtime.execute(new JSONObject().put("operation","source.acquire").put("content",privateValue)
+                .put("conversation_id",conversation).put("project","Cognitive integration").put("analyze_source",false)).getString("source_id");
+            String rootRecord="review-root-"+suffix,derivedRecord="review-derived-"+suffix;
+            runtime.execute(new JSONObject().put("operation","memory.put").put("conversation_id",conversation)
+                .put("payload",new JSONObject().put("id",rootRecord).put("project","Cognitive integration").put("subject","Original observation")
+                    .put("predicate","quoted_observation").put("value",privateValue).put("source_ids",new JSONArray().put(source))));
+            runtime.execute(new JSONObject().put("operation","memory.put").put("conversation_id",conversation)
+                .put("payload",new JSONObject().put("id",derivedRecord).put("project","Cognitive integration").put("subject","Derived observation")
+                    .put("predicate","derived_observation").put("value",privateValue).put("epistemic","inference").put("record_ids",new JSONArray().put(rootRecord))));
+            JSONObject program=new JSONObject().put("schema","asterion.program/1").put("numericPolicy","strict-reference-v1")
+                .put("body",new JSONObject().put("op","const").put("value",privateValue));
+            JSONObject request=new JSONObject().put("operation","cognition.program.run").put("project","Cognitive integration")
+                .put("program",program).put("record_ids",new JSONArray().put(derivedRecord));
+            String fresh="transitive-fresh-"+suffix,legacy="transitive-legacy-"+suffix;
+            runtime.submit(new JSONObject().put("id",fresh).put("objective","Use registered transitive evidence")
+                .put("request",new JSONObject(request.toString()).put("hostEvidenceDependencies",new JSONObject().put("source_ids",new JSONArray().put("candidate-invented-authority")))));
+            JSONObject freshTask=terminal(tasks(runtime),fresh);
+            check("completed".equals(freshTask.optString("status")),"Transitive evidence computation did not execute");
+            JSONObject admitted=freshTask.getJSONObject("request").getJSONObject("hostEvidenceDependencies");
+            check(admitted.getJSONArray("source_ids").toString().contains(JSONObject.quote(source))&&
+                admitted.getJSONArray("record_ids").toString().contains(JSONObject.quote(derivedRecord))&&
+                !admitted.toString().contains("candidate-invented-authority"),"Generic admission did not bind independently resolved evidence");
+            // Simulate a pre-upgrade persisted task, which has exact record IDs
+            // but no new host-expanded source closure in its original request.
+            tasks(runtime).submit(new JSONObject().put("id",legacy).put("objective","Retain an earlier record-only continuation")
+                .put("request",request).put("replaySafe",true).put("memoryBytes",32L<<20));
+            check("completed".equals(terminal(tasks(runtime),legacy).optString("status")),"Legacy record-only computation did not execute");
+            if("conversation.delete".equals(removal))runtime.execute(new JSONObject().put("operation",removal).put("conversation_id",conversation));
+            else runtime.execute(new JSONObject().put("operation",removal).put("id","source.delete".equals(removal)?source:rootRecord));
+            for(String id:new String[]{fresh,legacy}){
+                boolean removed=false;try{tasks(runtime).task(id);}catch(IllegalArgumentException absent){removed=true;}
+                check(removed,"Deleting transitive evidence retained private task data: "+id);
+            }
+            check(!runtime.snapshot().getJSONObject("records").has(derivedRecord),"Deleting transitive evidence retained its dependent record");
+        }
+    }
+    private static void independentlySupportedRecord(ControlCognitionRuntime runtime)throws Exception{
+        for(String removal:new String[]{"source.delete","conversation.delete"}){
+        String suffix=removal.replace('.','-'),conversation="independent-first-"+suffix;
+        String value="independently-observed-retained-value-"+suffix,record="review-independent-record-"+suffix;
+        String removedSource=runtime.execute(new JSONObject().put("operation","source.acquire").put("content",value)
+            .put("conversation_id",conversation).put("project","Cognitive integration").put("analyze_source",false)).getString("source_id");
+        String retainedSource=runtime.execute(new JSONObject().put("operation","source.acquire").put("content",value)
+            .put("retention","project").put("project","Cognitive integration").put("analyze_source",false)).getString("source_id");
+        JSONArray alternatives=new JSONArray().put(new JSONObject().put("source_ids",new JSONArray().put(removedSource)).put("record_ids",new JSONArray()))
+            .put(new JSONObject().put("source_ids",new JSONArray().put(retainedSource)).put("record_ids",new JSONArray()));
+        runtime.execute(new JSONObject().put("operation","memory.put").put("scope","project:Cognitive integration")
+            .put("payload",new JSONObject().put("id",record).put("project","Cognitive integration").put("subject","Independent repeated observation")
+                .put("predicate","supported_value").put("value",value).put("supports",alternatives)));
+        if("conversation.delete".equals(removal))runtime.execute(new JSONObject().put("operation",removal).put("conversation_id",conversation));
+        else runtime.execute(new JSONObject().put("operation",removal).put("id",removedSource));
+        JSONObject survivor=runtime.snapshot().getJSONObject("records").optJSONObject(record);
+        check(survivor!=null&&survivor.getJSONArray("supports").length()==1&&survivor.getJSONArray("supports").toString().contains(JSONObject.quote(retainedSource)),
+            "Deleting one alternative source destroyed independently supported memory");
+        JSONObject request=new JSONObject().put("operation","cognition.program.run").put("project","Cognitive integration").put("record_ids",new JSONArray().put(record))
+            .put("program",new JSONObject().put("schema","asterion.program/1").put("numericPolicy","strict-reference-v1")
+                .put("body",new JSONObject().put("op","const").put("value",value)));
+        runtime.submit(new JSONObject().put("id","independent-future-work-"+suffix).put("objective","Use surviving independently grounded evidence").put("request",request));
+        JSONObject task=terminal(tasks(runtime),"independent-future-work-"+suffix);
+        check("completed".equals(task.optString("status"))&&value.equals(task.getJSONObject("result").optString("result")),
+            "Revocation incorrectly blocked future work on an independently supported record");
+        JSONObject evidence=task.getJSONObject("request").getJSONObject("hostEvidenceDependencies");
+        check(evidence.toString().contains(JSONObject.quote(retainedSource))&&!evidence.toString().contains(JSONObject.quote(removedSource)),
+            "Future admission retained a revoked source instead of surviving support");
+        }
+    }
     private static void generalComputation(ControlCognitionRuntime runtime)throws Exception{
         for(Object invalid:new Object[]{1.5,new java.math.BigInteger("1208925819614629174706176")}){
             boolean rejected=false;try{runtime.submit(new JSONObject().put("objective","Invalid physical request must not be rounded")
@@ -153,8 +286,8 @@ public final class ControlCognitionContinuationJniTest {
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
-        durableQuantum();Context context=new Context(Files.createTempDirectory("native-cognitive-runtime-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();generalComputation(runtime);conversation(runtime,context);
+        durableQuantum();rebaseDeletionFence();Context context=new Context(Files.createTempDirectory("native-cognitive-runtime-").toFile());
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);conversation(runtime,context);
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("encryptedTaskReconstruction",true)
             .put("platformServices","explicit Android service and KeyStore doubles").put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

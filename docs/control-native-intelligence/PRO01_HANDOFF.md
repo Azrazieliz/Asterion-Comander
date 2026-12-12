@@ -58,8 +58,10 @@ Acquired grammar or source-admission profile boundaries are reported separately 
 
 - Public memory mutation cannot write the protected semantic-context predicate.
 - Conversation, source and memory deletion use durable recovery intents, cancel affected workers and remove dependent retained cursors.
+- Newly consumed conversation evidence is registered in the durable task before JNI runs. Source/record deletion leaves an encrypted digest fence, checked under the task-store lock before task admission or checkpoint persistence; a stale reader cannot reseal revoked evidence after deletion.
 - Contexts carry original source dependencies and a deletion-only predecessor relationship. Superseding a context preserves historical experience, but forgetting it removes dependent contexts and experience.
 - Generic cognitive experience follows exact registered source/record identities, including learned-language evidence. Unknown labels never invent independently governed retention.
+- Generic task admission replaces caller-supplied `hostEvidenceDependencies` with the actual transitive source/record closure. Conversation, source and memory deletion use a narrow Store callback before commit to revoke the exact removed identities in the task store. Durable lifecycle intents preserve those identities through retry after ancestry is gone; independent surviving support paths remain usable.
 - Generated proposals grant no external action, publication or successor authority. Existing protected evolution and partner authorization must remain intact.
 
 ## Version compatibility
@@ -71,16 +73,17 @@ Acquired grammar or source-admission profile boundaries are reported separately 
 | `asterion.control.language.translate/1` | Binds model, original source, languages and features; generation resumes without reparsing |
 | `asterion.control.language.learn/1` | Pins original source bytes and acceptance criteria; ingestion and independent selection resume; WP09 fitting remains explicitly atomic |
 | `asterion.control.investigation/2` | Version-1 states migrate only if execution failures did not eliminate models; otherwise retain original evidence and restart the invalid assessment |
-| Existing task/memory schemas | Additive host envelopes and renewal receipts; no installed-store migration executed |
+| Existing task/memory schemas | Additive host envelopes, renewal receipts and encrypted evidence-digest fences. Missing legacy fence arrays read as empty; exact deletion callbacks also revoke older tasks lacking admission closures. No installed-store migration executed |
 
 ## Combining with the continuing Dot work
 
-The last independently inspected Dot head was `4a172534ec76d19a2045f46c7a7befb0d26fcf9a`, a descendant of the starting checkpoint. It changed 65 files after that base. Five paths overlap this campaign. Reinspect the current head before integration; do not replace these files wholesale with the Pro versions.
+The last independently inspected Dot head was `9e4c11425dc8f41c49d6ab0eded658a2b9aaa431` (Checkpoint 74), tree `8bd6a021793b4973ec736ad4204dd049ed5b4960`, a descendant of the starting checkpoint. It changed 74 files after that base. Six paths overlap this campaign. Reinspect the current head before integration; do not replace these files wholesale with the Pro versions.
 
 | Overlap | Changes that must coexist |
 |---|---|
 | `ControlCognitionRuntime.java` | Dot grounded-reasoning slices, grant validation and partial-proof handling; Pro cognitive adapter, authenticated continuation, source-aware experience and resource-renewal entry |
-| `ControlCognitiveTasks.java` | Dot fair dispatch, device reassessment, proof-continuation identity and invocation ownership; Pro completed-quantum save, evidence revocation and resource renewal |
+| `ControlCognitiveTasks.java` | Dot fair dispatch, device reassessment, proof-continuation identity, invocation ownership, transactional recovery, exact retention/reconciliation reviews and deleted-input revocation; Pro completed-quantum save, durable evidence fences and resource renewal |
+| `ControlCognitiveStore.java` | Dot exact passage evidence loading, Unicode token boundaries, expiry-aware support deduplication and corrected conflict links; Pro narrow deletion callback joining the exact unsupported-record set to durable task revocation |
 | `AssistantActivity.java` | Dot interface/embodiment changes and Pro recovery of saved native conversation work |
 | `native/control-intelligence/src/lib.rs` | Dot `character` module plus Pro `cognition` dispatch and separate authenticated JNI entry |
 | `test_ControlRuntimeIntegration.py` | Dot reasoning fixture and checked exceptions plus Pro continuation fixture and adapter source inclusion |
@@ -92,5 +95,7 @@ No merge into the active Dot branch was performed. Pro host verification covers 
 Run the locked Cargo suite and build the real native CLI/shared library. `scripts/run_control_runtime_jni.py` accepts the retained runtime, cognitive continuation and resource-renewal harnesses plus `--report`; reports pin actual library/source files. Android services and KeyStore are explicit host doubles. `scripts/check_control_java.py` checks the supplied production Java surface against exact dependency jars; it does not package, sign or install an APK.
 
 Original-corpus qualification, source-repair reproductions and continuation workload scripts live under `native/control-intelligence`. Preserve failed and superseded experiments. Do not count externally developed compiler mechanisms as autonomous native invention, or generated-source execution as general source understanding.
+
+The hygienic Python constructor successor was independently checked with the production explicit-frame continuation engine, emitted Python and original WP09 execution of the generated collection programs. Direct evaluation of the constructor itself in the legacy recursive WP09 evaluator overflowed a Rust test-thread stack; that failed run is retained, no stack allowance was enlarged, and constructor parity through that path remains unqualified. The current Python importer also cannot reimport every emitted helper control-flow construct; exact ordinary WP09 candidate programs and source correspondence remain the retained reconstruction basis.
 
 Remaining mandatory problems include broad grounded language from diverse originals; repository-scale semantics and software construction; genuinely new competence and multi-component self-reconstruction under independent evaluation; scalable storage-backed cognitive state; native visual/audio/speech acquisition; coherent evolving identity/expression; and actual phone integration, performance and owner acceptance. Measured failures and computational overhead remain implementation obligations.

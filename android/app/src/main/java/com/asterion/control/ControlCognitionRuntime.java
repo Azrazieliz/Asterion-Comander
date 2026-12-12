@@ -14,6 +14,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -122,11 +124,11 @@ public final class ControlCognitionRuntime {
     public void addObserver(Runnable listener){observers.addIfAbsent(listener);}
     public void removeObserver(Runnable listener){observers.remove(listener);}
     private void changed(){main.post(()->{for(Runnable listener:observers)listener.run();});}
-    public void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
-    public void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
+    public synchronized void attach(){visibleOwners.incrementAndGet();availabilityChanged();}
+    public synchronized void detach(){visibleOwners.updateAndGet(value->Math.max(0,value-1));availabilityChanged();}
     static void serviceAvailability(Context context,boolean available){
         ControlCognitionRuntime current=available?get(context):instance;
-        if(current!=null){current.serviceAvailable=available;current.availabilityChanged();}
+        if(current!=null)synchronized(current){current.serviceAvailable=available;current.availabilityChanged();}
     }
     private void availabilityChanged(){
         try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);signalSuspendedWork();updateDeviceHealth();}
@@ -199,8 +201,12 @@ public final class ControlCognitionRuntime {
     public String submit(JSONObject specification)throws Exception{
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request);
-        String operation=operation(request);requireDurableOperation(operation);long reservation=resourceReservation(request);
-        if(reservation>=0){spec.put("memoryBytes",reservation);request.put("memory_bytes",reservation);}else spec.remove("memoryBytes");
+        String operation=operation(request);requireDurableOperation(operation);
+        // This closure is host-authored, including for generic computations
+        // whose input already contains copied values from retained records.
+        request.remove("hostEvidenceDependencies");
+        if(operation.startsWith("cognition.")&&!operation.equals(ControlNativeCognition.OPERATION))
+            request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request));
         spec.put("replaySafe",pure(operation));
         if(operation.equals(ControlNativeCognition.OPERATION)){
             if(!request.has("objectiveId"))request.put("objectiveId",spec.optString("id",UUID.randomUUID().toString()));
@@ -210,6 +216,8 @@ public final class ControlCognitionRuntime {
         if(operation.startsWith("evolution.")||operation.equals("competence.construct")){
             JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
             resources.put("control:evolution:"+skillWorkspace(request).getCanonicalPath());spec.put("resources",resources);}
+        long reservation=resourceReservation(request);
+        if(reservation>=0){spec.put("memoryBytes",reservation);request.put("memory_bytes",reservation);}else spec.remove("memoryBytes");
         JSONObject task=tasks.submit(spec);changed();return task.getString("id");
     }
     public void taskAction(String id,String action)throws Exception{
@@ -484,33 +492,80 @@ public final class ControlCognitionRuntime {
                     .put("effort",Math.min(1,Math.log1p(Math.max(0,elapsed))/Math.log1p(3600000))).put("agency",1)),scope);
         }catch(Exception unavailable){persistenceIssue="A computational result could not be linked to durable experience";}
     }
-    JSONObject forgetConversation(String id)throws Exception{
-        JSONObject workReceipt=tasks.discardConversation(id);JSONArray awaiting=workReceipt.optJSONArray("awaitingWorkers");
-        if(awaiting!=null)for(int i=0;i<awaiting.length();i++){String invocation=nativeCalls.get(awaiting.getString(i));if(invocation!=null)signalNative(invocation);}
-        if(workReceipt.optBoolean("complete",false))erasePrivateTree(new File(evolutionRoot,"conversation-"+sha256(id)));
-        JSONObject receipt=cognition.deleteConversation(id).put("task_deletion",workReceipt);changed();return receipt;
-    }
-    private JSONObject forgetSource(String id)throws Exception{
+    synchronized JSONObject forgetConversation(String id)throws Exception{
+        if(id==null||id.isBlank())throw new IllegalArgumentException("conversation_id_required");
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
-        if(!journal.edit().putBoolean("delete-source:"+id,true).commit())throw new java.io.IOException("source_deletion_intent_not_durable");
-        JSONObject workReceipt=tasks.discardSource(id);JSONArray awaiting=workReceipt.optJSONArray("awaitingWorkers");
-        if(awaiting!=null)for(int i=0;i<awaiting.length();i++){String invocation=nativeCalls.get(awaiting.getString(i));if(invocation!=null)signalNative(invocation);}
-        JSONObject result=cognition.deleteSource(id).put("task_deletion",workReceipt);changed();
-        if(!workReceipt.optBoolean("complete",false))throw new java.io.IOException("source_deletion_waiting_for_active_workers");
-        if(!journal.edit().remove("delete-source:"+id).commit())throw new java.io.IOException("source_deletion_receipt_not_durable");
+        String intent="delete:"+id,key="delete-conversation-evidence:"+id,recoveryRoot="conversation:"+sha256(id);
+        Set<String> ids=new LinkedHashSet<>(),deleted=new LinkedHashSet<>(),awaiting=new LinkedHashSet<>();
+        addEvidenceIdentities(ids,new JSONArray(journal.getString(key,"[]")));retainDeletionEvidence(journal,intent,key,ids);
+        JSONObject workReceipt=tasks.discardConversation(id);addEvidenceIdentities(deleted,workReceipt.getJSONArray("deletedTasks"));
+        addEvidenceIdentities(awaiting,workReceipt.getJSONArray("awaitingWorkers"));
+        for(String task:awaiting){String invocation=nativeCalls.get(task);if(invocation!=null)signalNative(invocation);}
+        final JSONObject[] evidenceWork={discardTaskEvidence(ids,recoveryRoot,deleted)};
+        JSONObject receipt=cognition.deleteConversation(id,(removedSources,removedRecords)->{
+            addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);
+            retainDeletionEvidence(journal,intent,key,ids);evidenceWork[0]=discardTaskEvidence(ids,recoveryRoot,deleted);
+        });
+        addEvidenceIdentities(awaiting,evidenceWork[0].getJSONArray("awaitingWorkers"));
+        workReceipt.put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting))
+            .put("complete",awaiting.isEmpty()).put("evidence_deletion",evidenceWork[0]);
+        if(awaiting.isEmpty())erasePrivateTree(new File(evolutionRoot,"conversation-"+sha256(id)));
+        changed();return receipt.put("task_deletion",workReceipt);
+    }
+    private static void addEvidenceIdentities(Set<String> identities,JSONArray values)throws Exception{
+        for(int i=0;i<values.length();i++){String id=values.getString(i);
+            if(id.isBlank())throw new IllegalArgumentException("deletion_requires_exact_id");identities.add(id);}
+    }
+    private static Set<String> deletionEvidence(android.content.SharedPreferences journal,String key,String root)throws Exception{
+        if(root==null||root.isBlank())throw new IllegalArgumentException("deletion_requires_exact_id");
+        Set<String> ids=new LinkedHashSet<>();ids.add(root);
+        addEvidenceIdentities(ids,new JSONArray(journal.getString(key,"[]")));return ids;
+    }
+    private static void retainDeletionEvidence(android.content.SharedPreferences journal,String intent,String key,Set<String> ids)throws Exception{
+        if(!journal.edit().putBoolean(intent,true).putString(key,new JSONArray(ids).toString()).commit())
+            throw new java.io.IOException("evidence_deletion_intent_not_durable");
+    }
+    private JSONObject discardTaskEvidence(Set<String> ids,String root,Set<String> deleted)throws Exception{
+        Set<String> awaiting=new LinkedHashSet<>();
+        for(String id:ids){JSONObject receipt=tasks.discardSource(id,root);
+            addEvidenceIdentities(deleted,receipt.getJSONArray("deletedTasks"));addEvidenceIdentities(awaiting,receipt.getJSONArray("awaitingWorkers"));}
+        for(String id:awaiting){String invocation=nativeCalls.get(id);if(invocation!=null)signalNative(invocation);}
+        return new JSONObject().put("ok",true).put("sourceId",root).put("evidenceIds",new JSONArray(ids))
+            .put("deletedTasks",new JSONArray(deleted)).put("awaitingWorkers",new JSONArray(awaiting)).put("complete",awaiting.isEmpty());
+    }
+    private synchronized JSONObject forgetSource(String id)throws Exception{
+        android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
+        String intent="delete-source:"+id,key="delete-source-evidence:"+id;
+        Set<String> ids=deletionEvidence(journal,key,id),deleted=new LinkedHashSet<>();retainDeletionEvidence(journal,intent,key,ids);
+        final JSONObject[] work={discardTaskEvidence(ids,id,deleted)};
+        JSONObject result=cognition.deleteSource(id,(removedSources,removedRecords)->{
+            // The Store supplies its actual least-grounded removal set while
+            // ancestry still exists. Independent support paths are preserved.
+            addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
+            work[0]=discardTaskEvidence(ids,id,deleted);
+        }).put("task_deletion",work[0]);changed();
+        if(!work[0].optBoolean("complete",false))throw new java.io.IOException("source_deletion_waiting_for_active_workers");
+        if(!journal.edit().remove(intent).remove(key).commit())throw new java.io.IOException("source_deletion_receipt_not_durable");
         return result;
     }
-    private JSONObject forgetMemory(String id)throws Exception{
+    private synchronized JSONObject forgetMemory(String id)throws Exception{
         android.content.SharedPreferences journal=app.getSharedPreferences("native_cognition_lifecycle",Context.MODE_PRIVATE);
-        if(!journal.edit().putBoolean("delete-memory:"+id,true).commit())throw new java.io.IOException("memory_deletion_intent_not_durable");
-        JSONArray affected=ControlNativeCognition.dependentRecords(cognition.metadataSnapshot(),id),receipts=new JSONArray();boolean complete=true;
-        // Descendants first preserves discoverable ancestry across an interrupted deletion.
-        for(int i=affected.length()-1;i>=0;i--){String target=affected.getString(i);JSONObject work=tasks.discardSource(target,id);JSONArray awaiting=work.getJSONArray("awaitingWorkers");
-            for(int j=0;j<awaiting.length();j++){String invocation=nativeCalls.get(awaiting.getString(j));if(invocation!=null)signalNative(invocation);}
-            complete&=work.optBoolean("complete",false);receipts.put(cognition.forgetMemory(target).put("task_deletion",work));}
-        changed();if(!complete)throw new java.io.IOException("memory_deletion_waiting_for_active_workers");
-        if(!journal.edit().remove("delete-memory:"+id).commit())throw new java.io.IOException("memory_deletion_receipt_not_durable");
-        return new JSONObject().put("ok",true).put("recordId",id).put("affected",receipts);
+        String intent="delete-memory:"+id,key="delete-memory-evidence:"+id,targetsKey="delete-memory-records:"+id;
+        Set<String> ids=deletionEvidence(journal,key,id),targets=deletionEvidence(journal,targetsKey,id),deleted=new LinkedHashSet<>();
+        addEvidenceIdentities(targets,ControlNativeCognition.dependentRecords(cognition.metadataSnapshot(),id));ids.addAll(targets);
+        if(!journal.edit().putBoolean(intent,true).putString(key,new JSONArray(ids).toString()).putString(targetsKey,new JSONArray(targets).toString()).commit())
+            throw new java.io.IOException("evidence_deletion_intent_not_durable");
+        final JSONObject[] work={discardTaskEvidence(ids,id,deleted)};
+        JSONArray affected=new JSONArray(targets),receipts=new JSONArray();
+        // Saved identities survive loss of store ancestry across process restart.
+        for(int i=affected.length()-1;i>=0;i--){String target=affected.getString(i);
+            JSONObject receipt=cognition.forgetMemory(target,(removedSources,removedRecords)->{
+                addEvidenceIdentities(ids,removedSources);addEvidenceIdentities(ids,removedRecords);retainDeletionEvidence(journal,intent,key,ids);
+                work[0]=discardTaskEvidence(ids,id,deleted);
+            });receipts.put(receipt.put("recordId",target).put("task_deletion",work[0]));}
+        changed();if(!work[0].optBoolean("complete",false))throw new java.io.IOException("memory_deletion_waiting_for_active_workers");
+        if(!journal.edit().remove(intent).remove(key).remove(targetsKey).commit())throw new java.io.IOException("memory_deletion_receipt_not_durable");
+        return new JSONObject().put("ok",true).put("recordId",id).put("affected",receipts).put("task_deletion",work[0]);
     }
     private static void erasePrivateTree(File file)throws Exception{
         if(!file.exists())return;if(java.nio.file.Files.isSymbolicLink(file.toPath()))throw new SecurityException("unexpected_private_evolution_link");
@@ -522,7 +577,7 @@ public final class ControlCognitionRuntime {
         if(!journal.edit().putBoolean("delete:"+id,true).commit())throw new java.io.IOException("deletion_intent_not_durable");
         JSONObject receipt=get(context).forgetConversation(id);ControlAssistantMemory.deleteConversation(context,id);JSONObject work=receipt.optJSONObject("task_deletion");
         if(work!=null&&!work.optBoolean("complete",false))throw new java.io.IOException("conversation_deletion_waiting_for_active_workers");
-        if(!journal.edit().remove("delete:"+id).commit())throw new java.io.IOException("deletion_receipt_not_durable");
+        if(!journal.edit().remove("delete:"+id).remove("delete-conversation-evidence:"+id).commit())throw new java.io.IOException("deletion_receipt_not_durable");
         return receipt;
     }
     public void recoverPendingDeletions()throws Exception{
@@ -534,8 +589,12 @@ public final class ControlCognitionRuntime {
     }
     private void scheduleDeletionRecovery(){
         if(instance!=this||!recoveringDeletions.compareAndSet(false,true))return;
-        maintenance.execute(()->{try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
-                if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";}
+        maintenance.execute(()->{try{synchronized(ControlCognitionRuntime.this){
+                // Availability publication and recovery admission share one
+                // monitor: an older recovery cannot observe a future attach
+                // before that attach has reconciled its committed intents.
+                recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);
+                if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";}}
             catch(Exception pending){persistenceIssue="Deletion is checkpointed and waiting for active work or storage recovery";}
             finally{recoveringDeletions.set(false);}});
     }

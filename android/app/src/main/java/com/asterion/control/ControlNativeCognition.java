@@ -168,6 +168,10 @@ final class ControlNativeCognition {
                 TreeSet<String> sources=new TreeSet<>();sources.add(state.getString("sourceId"));sources.add(state.getString("deviceSource"));
                 JSONArray dependencies=head.getJSONObject("value").getJSONArray("sourceDependencies");for(int i=0;i<dependencies.length();i++)sources.add(dependencies.getString(i));
                 state.put("sourceDependencies",new JSONArray(sources));
+                // Register newly consumed evidence before entering JNI. Source
+                // deletion must see this active reader, and a durable deletion
+                // fence rejects a snapshot read just before its source vanished.
+                envelope.put("nativeCognition",state);execution.checkpoint(envelope);
             }
             JSONObject result=kernel.call(nativeRequest);JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
