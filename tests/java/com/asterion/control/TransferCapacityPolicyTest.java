@@ -38,6 +38,7 @@ public final class TransferCapacityPolicyTest {
         }
         checkPollWindow();
         checkVisibility();
+        checkUnconfirmedReceipt();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
             monitorChecks+" retained monitor checks passed");
     }
@@ -99,6 +100,37 @@ public final class TransferCapacityPolicyTest {
         if(!window.pauseIfIdle(limit+1)||window.claimPausedCheck(id,id,true)!=limit)
             throw new AssertionError("Deferred read disabled the inactivity cap");
         System.out.println("Automatic receipt visibility and idle budget checks passed");
+    }
+    private static void checkUnconfirmedReceipt(){
+        String id="a".repeat(32);
+        if(!TransferCapacityPolicy.settlesSubmission(id,id,id))
+            throw new AssertionError("Verified original receipt left a lost acknowledgement unresolved");
+        for(String stale:new String[]{null,"","b".repeat(32)}){
+            if(TransferCapacityPolicy.settlesSubmission(id,id,stale)||
+               TransferCapacityPolicy.settlesSubmission(id,stale,id)||
+               TransferCapacityPolicy.settlesSubmission(stale,id,id))
+                throw new AssertionError("Unconfirmed receipt cleared a different submission");
+        }
+        if(TransferCapacityPolicy.settlesSubmission("bad","bad","bad"))
+            throw new AssertionError("Malformed identity settled a submission");
+        String forward=TransferCapacityPolicy.unconfirmedReceipt(id,"pc_to_phone");
+        String reverse=TransferCapacityPolicy.unconfirmedReceipt(id,"phone_to_pc");
+        String unknown=TransferCapacityPolicy.unconfirmedReceipt(id,"unknown");
+        if(!forward.contains("Downloads/Asterion Control")||forward.contains("Windows destination")||
+           !reverse.contains("Windows destination")||reverse.contains("Downloads")||
+           unknown.contains("Windows")||unknown.contains("Downloads"))
+            throw new AssertionError("Recovery pointed to an unverified destination");
+        for(String message:new String[]{forward,reverse,unknown}){
+            if(!message.contains("ID retained")||!message.contains("No automatic replay")||
+                message.contains("verified")||message.contains(id))
+                throw new AssertionError("Incorrect recovery claim: "+message);
+        }
+        for(String missing:new String[]{null,"","invalid","a".repeat(31)}){
+            String message=TransferCapacityPolicy.unconfirmedReceipt(missing,"phone_to_pc");
+            if(message.contains("ID retained")||message.contains("Windows")||message.contains("Downloads"))
+                throw new AssertionError("Unknown ID borrowed a destination");
+        }
+        System.out.println("Unresolved receipt destination and identity checks passed");
     }
     private static void check(String expected,String phase,boolean staged,long actual,long recorded,long size,boolean uri,boolean receipt){
         String result=TransferCapacityPolicy.recoveryAction(phase,staged,actual,recorded,size,uri,receipt);

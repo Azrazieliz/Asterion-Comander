@@ -358,7 +358,23 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         .get("semanticTarget")
         .map(|v| text(v, "path"))
         .transpose()?;
+    let compare = request["semanticTarget"]
+        .get("comparePath")
+        .map(|_| text(&request["semanticTarget"], "comparePath"))
+        .transpose()?;
+    if compare.is_none()
+        && ["compareSourceFileSha256", "exhaustiveLimit"]
+            .iter()
+            .any(|key| request["semanticTarget"].get(*key).is_some())
+    {
+        return Err("E_INPUT: comparison controls require comparePath".into());
+    }
+    if compare.is_some() && compare == target {
+        return Err("E_INPUT: distinct arithmetic comparison paths required".into());
+    }
+    let mut meter = target.map(|_| java::meter(request, cancel)).transpose()?;
     let mut semantics = None;
+    let mut candidate = None;
     let mut file_results = Vec::new();
     let mut all = Vec::<Symbol>::new();
     let mut calls = Vec::<Value>::new();
@@ -388,14 +404,15 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 "E_LANGUAGE: unsupported structural lexer {language}"
             ));
         }
-        if target == Some(path) {
+        let selected = target == Some(path) || compare == Some(path);
+        if selected {
             if language != "java" {
                 return Err(
                     "E_LANGUAGE: semantic lowering currently supports bounded Java integer methods"
                         .into(),
                 );
             }
-            java::admit(request, source)?;
+            java::admit(request, source, compare == Some(path))?;
         }
         let ts = tokens(source, &language, cancel)?;
         let starts = std::iter::once(0)
@@ -403,8 +420,19 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             .collect::<Vec<_>>();
         let pairs = pairs(&ts)?;
         let ss = symbols(&ts, &pairs, &language, path, &starts);
-        if target == Some(path) {
-            semantics = Some(java::lower(request, source, &ts, &ss, cancel)?);
+        if selected {
+            let checked = java::lower(
+                request,
+                source,
+                &ts,
+                &ss,
+                meter.as_mut().ok_or("E_INPUT: missing target")?,
+            )?;
+            if target == Some(path) {
+                semantics = Some(checked);
+            } else {
+                candidate = Some(checked);
+            }
         }
         let declarations = ss.iter().map(|s| s.index).collect::<BTreeSet<_>>();
         for i in 0..ts.len() {
@@ -473,9 +501,17 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
     }
     let mut result = json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
         "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false});
-    if target.is_some() {
-        result["semantics"] =
+    if let Some(mut meter) = meter {
+        let mut reference =
             semantics.ok_or("E_SCOPE: requested semantic source path not present")?;
+        if compare.is_some() {
+            let revised =
+                candidate.ok_or("E_SCOPE: requested comparison source path not present")?;
+            let report = java::compare(request, &reference, &revised, &mut meter)?;
+            reference.compiled.document["comparison"] = report;
+            reference.compiled.document["workUnits"] = json!(meter.spent);
+        }
+        result["semantics"] = reference.compiled.document;
     }
     Ok(result)
 }

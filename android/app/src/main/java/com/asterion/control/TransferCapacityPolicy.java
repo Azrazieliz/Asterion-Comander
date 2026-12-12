@@ -14,6 +14,19 @@ final class TransferCapacityPolicy {
     static boolean awaitingFinalReceipt(String phase,Object workerActive){
         return !isActive(phase)&&!Boolean.FALSE.equals(workerActive);
     }
+    /** Only an already validated final receipt for this exact submission
+     * resolves a lost acknowledgement. Missing or unknown outcomes pass null. */
+    static boolean settlesSubmission(String current,String last,String settled){
+        return current!=null&&current.equals(settled)&&current.equals(last)&&current.matches("[a-f0-9]{32}");
+    }
+    /** A locally retained ID is not a verified publication or permission to replay. */
+    static String unconfirmedReceipt(String id,String direction){
+        if(id==null||!id.matches("[a-f0-9]{32}"))
+            return "Transfer result unknown. No valid transfer ID is available. Check the original destination. No automatic replay.";
+        String destination="phone_to_pc".equals(direction)?"the original Windows destination":
+            "pc_to_phone".equals(direction)?"Downloads/Asterion Control on the phone":"the original destination";
+        return "Transfer result unknown. Original transfer ID retained. Check "+destination+". No automatic replay.";
+    }
     /** One retained receipt, not a budget shared by unrelated submissions. */
     static final class PollWindow {
         static final int IDLE_LIMIT=1800;

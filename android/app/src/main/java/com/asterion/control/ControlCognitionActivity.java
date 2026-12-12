@@ -57,7 +57,9 @@ public final class ControlCognitionActivity extends Activity {
     // Keep an explicit (even blank) lookup across coalesced observer refreshes.
     private boolean memorySearchPending;
     private EditText memoryQuery;
-    private volatile String query="",memoryProject="*";
+    // Only Search submits editor text. Redraws, navigation and lifecycle save the draft separately.
+    private volatile MemoryInput memoryInput=new MemoryInput("",null);
+    private volatile String memoryProject="*";
     private String tab="Work";
     private int memoryVisible=40,tasksVisible=40,memoryLimit=100;
     private boolean alive,observing,started;
@@ -72,7 +74,10 @@ public final class ControlCognitionActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);alive=true;
-        if(saved!=null){tab=saved.getString("tab","Work");query=saved.getString("query","");memoryProject=saved.getString("memoryProject","*");}
+        if(saved!=null){
+            tab=saved.getString("tab","Work");memoryProject=saved.getString("memoryProject","*");
+            memoryInput=new MemoryInput(saved.getString("query",""),saved.getString("memoryDraft",null));
+        }
         DesignSystem.configure(this);getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=DesignSystem.vertical(this);root.setBackgroundColor(DesignSystem.BG);
@@ -88,7 +93,7 @@ public final class ControlCognitionActivity extends Activity {
         subtitle=text("Native intelligence workspace",12,DesignSystem.MUTED,false);headings.addView(subtitle);header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
         nativeBadge=DesignSystem.pill(this,"Connecting",DesignSystem.MUTED);header.addView(nativeBadge);root.addView(header);
         LinearLayout hero=DesignSystem.horizontal(this);hero.setPadding(dp(22),dp(4),dp(22),dp(8));
-        presence=new ElysiumPresenceView(this);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
+        presence=new ElysiumPresenceView(this,ElysiumPresenceView.Surface.WORKSPACE);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
         LinearLayout identity=DesignSystem.vertical(this);identity.setPadding(dp(14),0,0,0);identity.addView(text("Elysium",20,DesignSystem.TEXT,true));
         identity.addView(text("One presence across conversations and ongoing work",13,DesignSystem.MUTED,false));hero.addView(identity,new LinearLayout.LayoutParams(0,-2,1));root.addView(hero);
         HorizontalScrollView nav=new HorizontalScrollView(this);nav.setHorizontalScrollBarEnabled(false);tabs=DesignSystem.horizontal(this);tabs.setPadding(dp(18),0,dp(18),dp(10));nav.addView(tabs);root.addView(nav);
@@ -103,13 +108,18 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onResume(){super.onResume();observation.start();bindPresence();refresh();}
     @Override protected void onPause(){observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();if(memoryQuery!=null)query=memoryQuery.getText().toString();
+        started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
-    @Override protected void onSaveInstanceState(Bundle out){out.putString("tab",tab);out.putString("query",memoryQuery==null?query:memoryQuery.getText().toString());out.putString("memoryProject",memoryProject);super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){
+        rememberMemoryDraft();
+        out.putString("tab",tab);out.putString("query",memoryInput.submitted());out.putString("memoryProject",memoryProject);
+        if(!memoryInput.draft().equals(memoryInput.submitted()))out.putString("memoryDraft",memoryInput.draft());
+        super.onSaveInstanceState(out);
+    }
     @Override protected void onDestroy(){
         alive=false;observation.stop();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
@@ -128,7 +138,14 @@ public final class ControlCognitionActivity extends Activity {
     private LinearLayout card(String title,String description){LinearLayout c=DesignSystem.card(this);c.addView(text(title,18,DesignSystem.TEXT,true));if(description!=null&&!description.isBlank()){gap(c,8);c.addView(text(description,14,DesignSystem.MUTED,false));}return c;}
     private void showNotice(String message){if(!alive)return;notice.setText(message);notice.setVisibility(message==null||message.isBlank()?View.GONE:View.VISIBLE);}
     private void toast(String message){if(alive)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
-    private void select(String selection){if(memoryQuery!=null)query=memoryQuery.getText().toString();tab=selection;memoryQuery=null;renderTabs();renderBody();}
+    record MemoryInput(String submitted,String draft) {
+        // Older saved states and unchanged inputs have only a submitted query.
+        MemoryInput {if(draft==null)draft=submitted;}
+        MemoryInput edit(CharSequence text){return new MemoryInput(submitted,text.toString());}
+        MemoryInput submit(){return new MemoryInput(draft,draft);}
+    }
+    private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
+    private void select(String selection){tab=selection;renderTabs();renderBody();}
     private void renderTabs(){
         tabs.removeAllViews();for(String name:new String[]{"Work","Memory","Presence","Capabilities"}){
             TextView item=button(name,()->select(name));boolean selected=name.equals(tab);item.setSelected(selected);item.setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);
@@ -167,7 +184,7 @@ public final class ControlCognitionActivity extends Activity {
         }
     }
 
-    private MemoryRead memoryRead(){return new MemoryRead(refreshEpoch.get(),query,memoryProject,memoryLimit,memorySearchPending);}
+    private MemoryRead memoryRead(){return new MemoryRead(refreshEpoch.get(),memoryInput.submitted(),memoryProject,memoryLimit,memorySearchPending);}
     private void refresh(){refresh(false);}
 
     private void refresh(boolean searchOnly){
@@ -242,6 +259,7 @@ public final class ControlCognitionActivity extends Activity {
             deferredPresence=true;
             return;
         }
+        rememberMemoryDraft();
         releasePresenceSize();
         body.removeAllViews();memoryQuery=null;memoryResults=null;
         switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}
@@ -279,7 +297,7 @@ public final class ControlCognitionActivity extends Activity {
     private void renderMemory(){
         body.addView(text("Memory with its sources",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Useful knowledge, observations and decisions retain their provenance. Conversation deletion removes memory that depends exclusively on that conversation.",14,DesignSystem.MUTED,false));gap(body,14);
         body.addView(button("*".equals(memoryProject)?"All projects":memoryProject,this::chooseMemoryProject));gap(body,12);
-        LinearLayout search=DesignSystem.horizontal(this);memoryQuery=editor("Search remembered knowledge",false);memoryQuery.setText(query);search.addView(memoryQuery,new LinearLayout.LayoutParams(0,-2,1));search.addView(button("Search",()->searchMemory(memoryQuery.getText().toString())));body.addView(search);gap(body,14);
+        LinearLayout search=DesignSystem.horizontal(this);memoryQuery=editor("Search remembered knowledge",false);memoryQuery.setText(memoryInput.draft());search.addView(memoryQuery,new LinearLayout.LayoutParams(0,-2,1));search.addView(button("Search",()->searchMemory(true)));body.addView(search);gap(body,14);
         memoryResults=DesignSystem.vertical(this);
         body.addView(memoryResults);
         renderMemoryRows();
@@ -291,7 +309,7 @@ public final class ControlCognitionActivity extends Activity {
         if(memoryResults==null)return;
         memoryResults.removeAllViews();
         JSONArray memories=memoryMatches==null?state.optJSONArray("memory"):memoryMatches;
-        if(memories==null||memories.length()==0){card(memoryResults,card(query.isBlank()?"No retained knowledge yet":"No matching knowledge",query.isBlank()?"Imported sources and independently useful learned knowledge appear here when the runtime retains them.":"Try an exact project name, decision or source phrase."));return;}
+        if(memories==null||memories.length()==0){card(memoryResults,card(memoryInput.submitted().isBlank()?"No retained knowledge yet":"No matching knowledge",memoryInput.submitted().isBlank()?"Imported sources and independently useful learned knowledge appear here when the runtime retains them.":"Try an exact project name, decision or source phrase."));return;}
         JSONArray scoped=new JSONArray();for(int i=0;i<memories.length();i++){JSONObject record=memories.optJSONObject(i);if(record==null)continue;String project=record.optString("project","General");if("*".equals(memoryProject)||project.equals(memoryProject)||project.equals("General"))scoped.put(record);}
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
@@ -307,7 +325,7 @@ public final class ControlCognitionActivity extends Activity {
                 .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());scroll.addView(actions);c.addView(scroll);card(memoryResults,c);
         }
         if(scoped.length()>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
-        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(query);}));
+        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(false);}));
     }
     static String memoryPreview(JSONObject memory){
         String content=memory.optString("text",memory.optString("content",""));
@@ -318,7 +336,7 @@ public final class ControlCognitionActivity extends Activity {
     private void chooseMemoryProject(){
         java.util.TreeSet<String> projects=new java.util.TreeSet<>();projects.add("General");JSONArray memories=state.optJSONArray("memory");if(memories!=null)for(int i=0;i<memories.length();i++){JSONObject memory=memories.optJSONObject(i);if(memory!=null)projects.add(memory.optString("project","General"));}
         ArrayList<String> choices=new ArrayList<>();choices.add("All projects");choices.addAll(projects);
-        new AlertDialog.Builder(this).setTitle("Memory scope").setItems(choices.toArray(new String[0]),(d,index)->{memoryProject=index==0?"*":choices.get(index);memoryVisible=40;memoryMatches=null;if(!query.isBlank())searchMemory(query);else renderBody();}).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle("Memory scope").setItems(choices.toArray(new String[0]),(d,index)->{memoryProject=index==0?"*":choices.get(index);memoryVisible=40;memoryMatches=null;if(!memoryInput.submitted().isBlank())searchMemory(false);else renderBody();}).setNegativeButton("Cancel",null).show();
     }
     private void memoryDetails(String title,JSONObject memory){
         LinearLayout content=form();String contentText=memory.optString("text");if(contentText.isBlank())contentText=summary(memory.opt("value"),12000);TextView value=text(contentText,14,DesignSystem.TEXT,false);value.setTextIsSelectable(true);content.addView(value);
@@ -345,9 +363,13 @@ public final class ControlCognitionActivity extends Activity {
         }
         gap(content,12);content.addView(button("Exact provenance evidence",()->showEvidence(title,memory)));ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
     }
-    private void searchMemory(String value){
+    private void searchMemory(boolean submitDraft){
         if(!alive||runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        query=value;
+        if(submitDraft){
+            if(memoryQuery==null)return;
+            rememberMemoryDraft();
+            memoryInput=memoryInput.submit();
+        }
         memorySearchPending=true;
         if(memoryQuery!=null)memoryQuery.clearFocus();
         refresh(true);

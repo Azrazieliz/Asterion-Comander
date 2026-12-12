@@ -2,14 +2,14 @@
 //! crossing only *after* structural proof that both expressions are affine.
 use super::{Domain, Evaluated, Expr, Meter, Result, MAX_DEPTH};
 
-fn axis<'a>(a: Option<&'a str>, b: Option<&'a str>) -> Result<Option<&'a str>> {
+pub(super) fn axis<'a>(a: Option<&'a str>, b: Option<&'a str>) -> Result<Option<&'a str>> {
     if a.is_some() && b.is_some() && a != b {
-        return Err("E_UNSUPPORTED: min/max compares different dynamic axes".into());
+        return Err("E_UNSUPPORTED: comparison spans different dynamic axes".into());
     }
     Ok(a.or(b))
 }
 
-fn endpoints<'a>(
+pub(super) fn endpoints<'a>(
     expr: &'a Expr,
     domain: &Domain,
     meter: &mut Meter<'_>,
@@ -28,11 +28,69 @@ fn endpoints<'a>(
                 Expr::Add { .. } => [a[0] + b[0], a[1] + b[1]],
                 Expr::Sub { .. } => [a[0] - b[0], a[1] - b[1]],
                 _ if left.is_none() || right.is_none() => [a[0] * b[0], a[1] * b[1]],
-                _ => return Err("E_UNSUPPORTED: nonlinear min/max operand".into()),
+                _ => return Err("E_UNSUPPORTED: nonlinear comparison operand".into()),
             };
             Ok((name, ends))
         }
-        _ => Err("E_UNSUPPORTED: extrema require univariate affine operands".into()),
+        _ => Err("E_UNSUPPORTED: comparison requires univariate affine operands".into()),
+    }
+}
+
+/// Restrict the value of an already checked, eagerly evaluated local when
+/// it is used inside a narrower live path. Never revisit its initializer or
+/// use these bounds to excuse an earlier eager arithmetic failure.
+pub(super) fn restrict_local(
+    v: &mut Evaluated,
+    domain: &Domain,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
+    fn prune(expr: &mut Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<()> {
+        meter.charge(1)?;
+        if let Expr::IfLt {
+            name,
+            threshold,
+            args,
+        } = expr
+        {
+            let [lo, hi] = domain[name];
+            if lo >= *threshold || hi < *threshold {
+                let selected = usize::from(lo >= *threshold);
+                *expr = std::mem::replace(args[selected].as_mut(), Expr::Const { value: 0 });
+                return prune(expr, domain, meter);
+            }
+        }
+        match expr {
+            Expr::Input { .. } | Expr::Const { .. } => Ok(()),
+            Expr::Add { args }
+            | Expr::Sub { args }
+            | Expr::Mul { args }
+            | Expr::Quot { args }
+            | Expr::IfLt { args, .. } => {
+                prune(&mut args[0], domain, meter)?;
+                prune(&mut args[1], domain, meter)
+            }
+        }
+    }
+    match &v.expr {
+        Expr::Input { name } => {
+            v.extent = domain[name];
+            return Ok(());
+        }
+        Expr::Const { .. } => return Ok(()),
+        _ => prune(&mut v.expr, domain, meter)?,
+    }
+    match endpoints(&v.expr, domain, meter) {
+        Ok((_, [a, b])) => {
+            let (lo, hi) = (a.min(b), a.max(b));
+            if lo < i128::from(v.extent[0]) || hi > i128::from(v.extent[1]) {
+                return Err("E_VERIFY: narrowed local escaped its initializer bounds".into());
+            }
+            v.extent = [lo as i64, hi as i64];
+            Ok(())
+        }
+        // A non-affine local keeps its conservative original extent.
+        Err(err) if err.starts_with("E_UNSUPPORTED:") => Ok(()),
+        Err(err) => Err(err),
     }
 }
 

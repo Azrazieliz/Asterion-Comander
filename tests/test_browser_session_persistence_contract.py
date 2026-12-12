@@ -215,6 +215,68 @@ class HistorySelection {
 """)
 
 
+def test_home_thumbnails_expire_on_visible_content_changes_not_on_a_failed_save(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    capture = area(source, "private void captureTabPreview(", "private void invalidateHomePreviews()")
+    gate = capture[capture.index("boolean home="):capture.index("if(!home&&(")]
+    start = source.index("private void invalidateHomePreviews()")
+    invalidate = source[start:source.index("private void showTabSwitcher()", start)]
+    start = source.index("private boolean saveBookmark(")
+    save = source[start:source.index("private void showSavedPages()", start)]
+    home = area(source, "private View createNativeHome()", "private void addShortcutGrid(")
+    assert home.index("addShortcutGrid(body,wallpaper)") < home.index("if(!privateHome)homePreviewNeedsRebuild=false;")
+    assert "invalidateHomePreviews();" in area(source, "private void rememberBookmarkIcon(", "private android.util.AtomicFile wallpaperFile()")
+    assert "invalidateHomePreviews();" in area(source, "private void setHomeWallpaper(", "private void loadHomeWallpaper()")
+    assert "invalidateHomePreviews();" in area(source, "private void chooseSearchProvider()", "private LinearLayout browserActionPanel()")
+    remove = area(source, "private void confirmRemoveSavedPage(", "private static int selectedHistoryVisit(")
+    assert remove.index(".commit()") < remove.index("if(!history)invalidateHomePreviews();")
+    edit = area(source, "private void editBookmark(", "private void editBookmarkFromLibrary(")
+    assert edit.index(".commit()") < edit.index("invalidateHomePreviews();")
+    run_json_fixture(tmp_path, "HomeThumbnails", """
+import org.json.*;
+class HomeThumbnails {
+    static final String START="about:blank", URL="https://reader.example.test/";
+    class BrowserTab {
+        String pageUrl,previewUrl,committedUrl,preview="old";
+        BrowserTab(String url){pageUrl=previewUrl=committedUrl=url;}
+    }
+    BrowserTab home=new BrowserTab(START),sibling=new BrowserTab(START),web=new BrowserTab(URL);
+    BrowserTab[] tabs={home,sibling,web};
+    boolean homePreviewNeedsRebuild,accepted;
+    HomeThumbnails browserPrefs=this,address=this;
+    BrowserTab current(){return web;}
+    boolean hasFocus(){return false;}
+    String getString(String key,String fallback){return fallback;}
+    HomeThumbnails edit(){return this;}
+    HomeThumbnails putString(String key,String text){return this;}
+    boolean commit(){return accepted;}
+    void notice(String text){}
+    String currentBookmarkIcon(BrowserTab tab,String url){return "";}
+    String safeSessionUrl(String url){return url;}
+""" + invalidate + save + """
+    void capture(BrowserTab tab){
+""" + gate + """
+        tab.preview="fresh";tab.previewUrl=tab.pageUrl;
+    }
+    void check(){
+        if(saveBookmark(URL,"Book")||home.preview==null||sibling.preview==null||homePreviewNeedsRebuild)
+            throw new AssertionError("Rejected save discarded current previews");
+        accepted=true;
+        if(!saveBookmark(URL,"Book"))throw new AssertionError("Save failed");
+        capture(home);
+        if(home.preview!=null||home.previewUrl!=null||sibling.preview!=null||sibling.previewUrl!=null)
+            throw new AssertionError("Stale shortcuts remain visible or were recaptured");
+        if(!"old".equals(web.preview)||!URL.equals(web.previewUrl))
+            throw new AssertionError("Unrelated web preview changed");
+        homePreviewNeedsRebuild=false;capture(home);
+        if(!"fresh".equals(home.preview)||!START.equals(home.previewUrl))
+            throw new AssertionError("Rebuilt Home no longer captures a preview");
+    }
+    public static void main(String[] args){new HomeThumbnails().check();}
+}
+""")
+
+
 def test_bookmark_edit_does_not_replace_another_saved_destination(tmp_path):
     source = SRC.read_text(encoding="utf-8")
     edit = area(source, "private void editBookmark(", "private void refreshOpenTabShields()")

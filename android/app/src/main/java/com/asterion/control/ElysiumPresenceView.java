@@ -27,34 +27,73 @@ public final class ElysiumPresenceView extends View {
     private float accent,lean,brace,targetLean,targetBrace;
     private float valence=target.valence(),arousal=target.arousal(),curiosity=target.curiosity();
     private float confidence=target.confidence(),openness=target.openness(),attention=target.attention(),work;
-    private boolean bound,active,quiet;
+    enum Surface { OVERLAY, WORKSPACE }
+    private enum WorkStatus {
+        UNKNOWN("work status unknown"), AVAILABLE("available"), QUEUED("work queued"), RUNNING("attending to active work");
+        final String label;
+        WorkStatus(String label){this.label=label;}
+    }
+    private final Surface surface;
+    private WorkStatus workStatus=WorkStatus.UNKNOWN;
+    private boolean bound,quiet;
     private long lastFrame,settleBy;
     private int frames;
     private long drawNanos;
-    public ElysiumPresenceView(Context context) {
+
+    public ElysiumPresenceView(Context context){this(context,Surface.OVERLAY);}
+    ElysiumPresenceView(Context context,Surface surface) {
         super(context);
+        this.surface=surface;
         setMinimumWidth(DesignSystem.dp(context,64));setMinimumHeight(DesignSystem.dp(context,96));
-        setContentDescription("Elysium, Control's native presence");
+        describe();
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);setFocusable(true);
     }
+
+    private void describe(){
+        String action=surface==Surface.WORKSPACE?"open presence controls":"open Control";
+        setContentDescription("Elysium, "+(quiet?"quiet, ":"")+workStatus.label+". Tap to "+action+".");
+    }
+
     /** Both the workspace and the overlay consume the same runtime snapshot. */
     void bindSnapshot(JSONObject snapshot,boolean quiet) {
+        if(snapshot!=null&&snapshot.has("error"))snapshot=null;
         JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
-        boolean running=false;
+        WorkStatus status=tasks==null?WorkStatus.UNKNOWN:WorkStatus.AVAILABLE;
         if(tasks!=null)for(int i=0;i<tasks.length();i++) {
             JSONObject task=tasks.optJSONObject(i);
-            if(task!=null&&"running".equals(task.optString("status"))){running=true;break;}
+            if(task==null)continue;
+            String state=task.optString("status");
+            if("running".equals(state)){status=WorkStatus.RUNNING;break;}
+            if("queued".equals(state))status=WorkStatus.QUEUED;
         }
-        bind(snapshot==null?null:snapshot.optJSONObject("affect"),running,quiet);
+        bind(snapshot==null?null:snapshot.optJSONObject("affect"),status,quiet);
     }
 
     public void bind(JSONObject affect,boolean active,boolean quiet) {
+        bind(affect,active?WorkStatus.RUNNING:WorkStatus.AVAILABLE,quiet);
+    }
+
+    private void bind(JSONObject affect,WorkStatus status,boolean quiet) {
         ControlAffect.Presence next=ControlAffect.presence(affect);
         ControlAffect.Motion nextMotion=ControlAffect.motion(affect,next);
-        if(bound&&target.equals(next)&&motion.equals(nextMotion)&&this.active==active&&this.quiet==quiet)return;
-        bound=true;target=next;motion=nextMotion;this.active=active;this.quiet=quiet;
-        settleBy=SystemClock.uptimeMillis()+600;lastFrame=0;
-        setContentDescription("Elysium"+(quiet?", quiet":active?", attending to active work":", available")+". Tap to open Control.");
+        boolean redraw=!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
+            ||(workStatus==WorkStatus.RUNNING)!=(status==WorkStatus.RUNNING);
+        if(!redraw&&workStatus==status)return;
+        bound=true;target=next;motion=nextMotion;workStatus=status;this.quiet=quiet;
+        describe();
+        if(redraw)transition();
+    }
+
+    /** Quiet is an immediate display choice, not a new cognitive observation. */
+    void setQuiet(boolean quiet){
+        if(this.quiet==quiet)return;
+        this.quiet=quiet;
+        describe();transition();
+    }
+
+    private void transition(){
+        settleBy=SystemClock.uptimeMillis()+600;
+        lastFrame=0;
         invalidate();
     }
     /** Counterbalance the actual displacement. At a clamped boundary the
@@ -92,6 +131,7 @@ public final class ElysiumPresenceView extends View {
         openness=remain*openness+blend*target.openness();
         attention=remain*attention+blend*target.attention();
         // A running task raises the hand; it does not overwrite cognitive attention.
+        boolean active=workStatus==WorkStatus.RUNNING;
         work=remain*work+blend*(active?1:0);
         accent=remain*accent+blend*(active||quiet?0:motion.playfulAccent());
         lean=quiet?0:remain*lean+blend*targetLean;

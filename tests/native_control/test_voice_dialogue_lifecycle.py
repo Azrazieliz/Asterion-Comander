@@ -288,7 +288,7 @@ def dialogue_runner(tmp_path_factory):
         "VoiceDialogueService", "VoiceSessionTrace", "VoiceTransportPolicy", "VoiceReplyPolicy", "VoiceWakeWords",
         "VoiceNativeAssistant"))
     sources.extend(str(Path(__file__).with_name(name)) for name in
-                   ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java"))
+                   ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -344,5 +344,23 @@ def test_voice_lifecycle(dialogue_runner, case):
 ])
 def test_quiet_mode(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceQuietModeTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "ambient_empty_question", "ambient_empty_reply",
+    "playback_completed", "playback_empty_after_completion",
+    "playback_provider_error", "playback_provider_stop",
+    "playback_unconfirmed", "playback_interrupted_queue",
+    "playback_interrupted_active", "playback_session_stop",
+    "playback_timeout", "ambient_playback_failed",
+    "playback_followed_by_test", "playback_replacement",
+    "pending_automatic_after_manual", "pending_manual_interrupt",
+    "pending_no_audio", "pending_dispatch_after_start", "pending_failed_cleanup",
+    "pending_quiet_after_explicit", "playback_followed_by_error", "playback_reject_invisible_while_active",
+])
+def test_explicit_playback(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePlaybackReceiptTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

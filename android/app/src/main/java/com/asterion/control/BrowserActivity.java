@@ -113,6 +113,7 @@ public final class BrowserActivity extends Activity {
     private final java.util.concurrent.ExecutorService downloadReadbackIo=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean downloadReadbackInFlight=new java.util.concurrent.atomic.AtomicBoolean();
     private android.graphics.Bitmap homeWallpaper;
+    private boolean homePreviewNeedsRebuild;
     private static final int VAULT_EXPORT_FILE=4110,VAULT_IMPORT_FILE=4111,VAULT_ARCHIVE_AUTH=4112;
     private Uri pendingArchive;
     private boolean archiveExport,archiveBusy;
@@ -828,7 +829,7 @@ public final class BrowserActivity extends Activity {
     private void captureTabPreview(BrowserTab tab){
         if(tab==null||tab.privateProfile!=null||tab!=current()||viewport.getWidth()<1||viewport.getHeight()<1)return;
         boolean home=START.equals(tab.pageUrl);
-        if(home&&address.hasFocus()||!home&&START.equals(safeSessionUrl(tab.committedUrl)))return;
+        if(home&&(address.hasFocus()||homePreviewNeedsRebuild)||!home&&START.equals(safeSessionUrl(tab.committedUrl)))return;
         if(!home&&(!BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl())||
             tab.web.getParent()!=viewport||!tab.pageUrl.equals(tab.committedUrl)))return;
         try{
@@ -845,6 +846,15 @@ public final class BrowserActivity extends Activity {
             if(variation){tab.preview=image;tab.previewUrl=tab.pageUrl;}
             else{image.recycle();tab.preview=null;tab.previewUrl=null;}
         }catch(RuntimeException unavailable){tab.preview=null;tab.previewUrl=null;}
+    }
+    private void invalidateHomePreviews(){
+        // All Home tabs use about:blank. A URL match cannot distinguish
+        // a screenshot with old shortcuts or wallpaper from the current UI.
+        // Do not recapture a still-mounted stale grid before its next rebuild.
+        homePreviewNeedsRebuild=true;
+        for(BrowserTab tab:tabs)if(START.equals(tab.previewUrl)){
+            tab.preview=null;tab.previewUrl=null;
+        }
     }
     private void showTabSwitcher(){
         BrowserTab tab=current();if(tab!=null)captureTabPreview(tab);
@@ -1845,6 +1855,7 @@ public final class BrowserActivity extends Activity {
                 .indexOf(providerName()),(dialog,which)->{
                 if(which<0||which>=names.length)return;
                 browserPrefs.edit().putString("search_provider",names[which]).apply();
+                invalidateHomePreviews();
                 dialog.dismiss();
                 refreshToolbar();
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
@@ -2133,6 +2144,7 @@ public final class BrowserActivity extends Activity {
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(14);body.addView(library,p);
         }
         View bottom=new View(this);bottom.setMinimumHeight(dp(22));body.addView(bottom,new LinearLayout.LayoutParams(-1,0,1));
+        if(!privateHome)homePreviewNeedsRebuild=false;
         return surface;
     }
     private void addShortcutGrid(LinearLayout body,boolean wallpaper){
@@ -2200,12 +2212,18 @@ public final class BrowserActivity extends Activity {
             for(int i=0;i<entries.length();i++){
                 JSONObject entry=entries.optJSONObject(i);
                 if(entry!=null&&url.equals(entry.optString("url"))&&!encoded.equals(entry.optString("icon_png",""))){
-                    entry.put("icon_png",encoded);browserPrefs.edit().putString("bookmarks",entries.toString()).apply();return;
+                    entry.put("icon_png",encoded);browserPrefs.edit().putString("bookmarks",entries.toString()).apply();
+                    invalidateHomePreviews();return;
                 }
             }
         }catch(Exception unavailable){}
     }
     private android.util.AtomicFile wallpaperFile(){return new android.util.AtomicFile(new java.io.File(getFilesDir(),"browser_home_wallpaper.jpg"));}
+    private void setHomeWallpaper(android.graphics.Bitmap image){
+        if(homeWallpaper==image)return;
+        homeWallpaper=image;
+        invalidateHomePreviews();
+    }
     private void loadHomeWallpaper(){
         appearanceIo.execute(()->{
             android.graphics.Bitmap image=null;
@@ -2214,7 +2232,7 @@ public final class BrowserActivity extends Activity {
             final android.graphics.Bitmap selected=image;
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
-                homeWallpaper=selected;
+                setHomeWallpaper(selected);
                 BrowserTab tab=current();if(selected!=null&&tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl)&&!address.hasFocus())showTab(active);
             });
         });
@@ -2228,7 +2246,7 @@ public final class BrowserActivity extends Activity {
         });
         if(homeWallpaper!=null)menuAction(panel,dialog,"settings","Restore default background",null,()->appearanceIo.execute(()->{
             wallpaperFile().delete();runOnUiThread(()->{
-                if(isDestroyed()||isFinishing())return;homeWallpaper=null;
+                if(isDestroyed()||isFinishing())return;setHomeWallpaper(null);
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
             });
         }));
@@ -2258,7 +2276,7 @@ public final class BrowserActivity extends Activity {
                 android.graphics.Bitmap selected=chosen;
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
-                    homeWallpaper=selected;BrowserTab tab=current();
+                    setHomeWallpaper(selected);BrowserTab tab=current();
                     if(tab!=null&&tab.privateProfile==null&&START.equals(tab.pageUrl))showTab(active);
                     notice("Start page background saved");
                 });
@@ -2417,6 +2435,7 @@ public final class BrowserActivity extends Activity {
             if(!browserPrefs.edit().putString("bookmarks",next.toString()).commit()){
                 notice("Unable to persist bookmark");return false;
             }
+            invalidateHomePreviews();
             notice("Bookmark saved");return true;
         }catch(Exception error){notice("Unable to save bookmark");return false;}
     }
@@ -2539,6 +2558,7 @@ public final class BrowserActivity extends Activity {
                     }
                     String encoded=next.toString();
                     if(encoded==null||!browserPrefs.edit().putString(key,encoded).commit())throw new IllegalStateException();
+                    if(!history)invalidateHomePreviews();
                     notice("Page removed");if(current()!=null&&START.equals(current().pageUrl))showTab(active);
                 }catch(Exception invalid){notice("Unable to remove page");}
                 finally{refresh.run();}
@@ -2611,6 +2631,7 @@ public final class BrowserActivity extends Activity {
                 String encoded=entries.toString();
                 if(encoded==null||!browserPrefs.edit().putString("bookmarks",encoded).commit())throw new IllegalStateException();
                 dialog.dismiss();notice("Bookmark updated");
+                invalidateHomePreviews();
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
                 refresh.run();
             }catch(Exception invalid){notice("Unable to update bookmark");}

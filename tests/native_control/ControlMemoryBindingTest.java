@@ -1,5 +1,6 @@
 package com.asterion.control;
 
+import com.asterion.control.ControlCognitionActivity.MemoryInput;
 import com.asterion.control.ControlCognitionActivity.MemoryRead;
 import com.asterion.control.ControlCognitionActivity.MemoryRead.Binding;
 import java.io.File;
@@ -17,6 +18,24 @@ public final class ControlMemoryBindingTest {
     private static void check(boolean value,String name) {
         cases++;
         if(!value)throw new AssertionError(name);
+    }
+
+    private static void drafts(){
+        MemoryInput legacy=new MemoryInput("submitted",null);
+        check(legacy.draft().equals("submitted"),"restore legacy submitted query");
+        StringBuilder text=new StringBuilder("draft");
+        MemoryInput edited=legacy.edit(text);
+        text.append(" changed");
+        check(edited.draft().equals("draft")&&edited.submitted().equals("submitted"),"freeze unsubmitted draft separately");
+        MemoryInput restored=new MemoryInput(edited.submitted(),edited.draft());
+        check(restored.equals(edited),"restore both editor and result context");
+        MemoryInput submitted=restored.submit();
+        check(submitted.submitted().equals("draft")&&submitted.draft().equals("draft"),"submit explicitly");
+        MemoryInput cleared=submitted.edit("");
+        check(cleared.submitted().equals("draft")&&cleared.draft().isEmpty(),"deleting input is not a blank search");
+        check(new MemoryInput(cleared.submitted(),cleared.draft()).draft().isEmpty(),"do not refill cleared draft");
+        check(cleared.submit().submitted().isEmpty(),"explicit blank search");
+        check(cleared.submit().edit("later").submitted().isEmpty(),"new editor text cannot start a background search");
     }
 
     private static void reads() throws Exception {
@@ -105,7 +124,7 @@ public final class ControlMemoryBindingTest {
     }
 
     public static void main(String[] args) throws Exception {
-        reads();keyChanges();deletion(new File(args[0]));
+        drafts();reads();keyChanges();deletion(new File(args[0]));
         System.out.println(cases+" memory UI binding assertions passed");
     }
 }

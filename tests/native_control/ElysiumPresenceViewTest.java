@@ -215,6 +215,36 @@ public final class ElysiumPresenceViewTest {
         check(quiet.equals(draw(view))&&view.delayed==delayed,"quiet keeps placement live without extra animation");
     }
 
+    private static void quietSwitch(JSONObject affect) throws Exception {
+        ElysiumPresenceView view=new ElysiumPresenceView(new Context());
+        JSONObject state=new JSONObject().put("affect",affect).put("tasks",new JSONArray()
+            .put(new JSONObject().put("status","queued")).put(new JSONObject().put("status","running")));
+        view.bindSnapshot(state,false);draw(view);
+        int delayed=view.delayed;
+        view.setQuiet(true);
+        String description=view.getContentDescription().toString();
+        check(description.contains("quiet")&&description.contains("active work")&&description.contains("open Control"),
+            "quiet is independent of task progress and the overlay action");
+        check(draw(view).equals(pose(affect,true,true,true))&&view.delayed==delayed,
+            "quiet change settles immediately without replacing the bound expression or scheduling more frames");
+        int calls=view.invalidations;
+        view.setQuiet(true);
+        check(view.invalidations==calls,"repeated preference notification restarted drawing");
+        view.setQuiet(false);draw(view);
+        check(view.delayed==delayed+1&&!view.getContentDescription().toString().contains("quiet"),
+            "unquiet restores bounded motion without a new snapshot");
+        ElysiumPresenceView inline=new ElysiumPresenceView(new Context(),ElysiumPresenceView.Surface.WORKSPACE);
+        inline.bindSnapshot(null,false);
+        check(inline.getContentDescription().toString().contains("work status unknown")
+            &&inline.getContentDescription().toString().contains("open presence controls"),"workspace action and unknown work");
+        inline.bindSnapshot(new JSONObject().put("error","test-only").put("tasks",new JSONArray()),true);
+        check(inline.getContentDescription().toString().contains("work status unknown")
+            &&!inline.getContentDescription().toString().contains("test-only"),"failed snapshot is not availability");
+        state.getJSONArray("tasks").remove(1);
+        inline.bindSnapshot(state,true);
+        check(inline.getContentDescription().toString().contains("work queued"),"queued is not active or idle");
+    }
+
     private static void simultaneousFeedback() throws Exception {
         JSONObject positive=new JSONObject().put("category","experience").put("id","a")
             .put("created_ms",1000).put("importance",1).put("appraisal",new JSONObject().put("feedback",1)
@@ -278,6 +308,7 @@ public final class ElysiumPresenceViewTest {
             "deleting sole experience restores initial expression");
         temperament(store,directory,key);
         simultaneousFeedback();
+        quietSwitch(affect);
         context(affect);
         balance(affect);
         renderingResources(affect);

@@ -9,14 +9,46 @@ use num_traits::ToPrimitive;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+mod comparison;
+pub(crate) use comparison::compare;
+
+pub(crate) struct Checked {
+    pub document: Value,
+    expr: Expr,
+    domain: Domain,
+    // Keep the disposable package open for a differential witness, never
+    // place it in an evolution journal or compile user-provided Java.
+    package: Package,
+    _work: tempfile::TempDir,
+}
+
+fn execution(q: &Value) -> Result<ExecutionBudget, String> {
+    if q.get("execution_budget").is_some() && q.get("executionBudget").is_some() {
+        return Err("E_INPUT: supply exactly one execution budget".into());
+    }
+    let budget = ExecutionBudget::from_request(
+        q.get("execution_budget")
+            .or_else(|| q.get("executionBudget")),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(budget)
+}
+
 pub(crate) fn check(
     q: &Value,
     expr: &Expr,
     domain: &Domain,
     meter: &mut Meter<'_>,
-) -> Result<Value, String> {
+) -> Result<Checked, String> {
     let target = &q["semanticTarget"];
-    let memory = memory_grant(q)?;
+    let grant = memory_grant(q)?;
+    // The usual shared 16 MiB baseline plus a separate evidence/working
+    // allowance for each of the two simultaneously pinned expressions.
+    let memory = if target.get("comparePath").is_some() {
+        grant - grant.saturating_sub(16 << 20) / 2
+    } else {
+        grant
+    };
     let explicit = target.get("points").map_or(Ok(&[][..]), |p| {
         p.as_array()
             .map(Vec::as_slice)
@@ -28,14 +60,7 @@ pub(crate) fn check(
         .map(|name| 512 + 4 * name.len() as u128)
         .sum::<u128>();
     let check_bytes = (explicit.len() as u128 + random as u128 + 36) * (4096 + input_bytes);
-    if q.get("execution_budget").is_some() && q.get("executionBudget").is_some() {
-        return Err("E_INPUT: supply exactly one execution budget".into());
-    }
-    let budget = ExecutionBudget::from_request(
-        q.get("execution_budget")
-            .or_else(|| q.get("executionBudget")),
-    )
-    .map_err(|e| e.to_string())?;
+    let budget = execution(q)?;
     if check_bytes > memory as u128 {
         return Err("E_RESOURCE: lowered verification evidence".into());
     }
@@ -79,11 +104,16 @@ pub(crate) fn check(
         }
         checks.push(json!({"inputs":inputs,"actual":receipt["result"],"verified":true}));
     }
-    Ok(
-        json!({"status":"bounded_executable","expression":expr,"domain":domain,"source":code,
+    let document = json!({"status":"bounded_executable","expression":expr,"domain":domain,"source":code,
         "sourceSha256":hash(code.as_bytes()),"packageRevision":revision,"checks":checks,"workUnits":meter.spent,
         "evolutionCompatible":compatible,"activationPerformed":false,"javaExecuted":false,
         "verification":"Bounded WP09 execution against the host interpreter of the lowered expression, not a JVM-equivalence proof.",
-        "generalIntelligenceQualified":false}),
-    )
+        "generalIntelligenceQualified":false});
+    Ok(Checked {
+        document,
+        expr: expr.clone(),
+        domain: domain.clone(),
+        package,
+        _work: work,
+    })
 }

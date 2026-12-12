@@ -89,6 +89,37 @@ public final class ControlCognitivePresentationHarness {
             "Embedded line break escaped its record or became a literal backslash");
         require(before.equals(result.toString()),"Query formatting mutated typed evidence");
     }
+    private static void sourcePreviews()throws Exception{
+        // Fields from an actual source-structure receipt for 33 two-line Python functions.
+        String hash="9d5ef08c9187a451b2d755118710f603a100c92cf4734f8c341d03be7f536632";
+        JSONArray symbols=new JSONArray();
+        for(int i=1;i<=33;i++)symbols.put(new JSONObject().put("kind","function")
+            .put("name","transform_"+i).put("line",2*i-1));
+        JSONObject file=new JSONObject().put("path","transforms.py").put("lines",66)
+            .put("source_sha256",hash).put("symbols",symbols);
+        JSONObject result=new JSONObject().put("schema","asterion.control.source-structure/1")
+            .put("files",new JSONArray().put(file)).put("calls",new JSONArray()).put("dependencies",new JSONArray());
+        JSONObject wrapped=new JSONObject().put("ok",true).put("result",result);
+        String before=wrapped.toString(),full=ControlCognitivePresentation.render(result);
+        require(full.contains("transform_33 · line 65\nSource SHA-256: "+hash+"\n\n")&&
+            full.contains("0 observed call sites. 0 dependency references."),"Full source evidence changed");
+        for(int budget:new int[]{1000,1200,full.length(),12000,50000}){
+            String text=ControlCognitivePresentation.render(result,budget);
+            require(text.length()<=budget&&text.equals(ControlCognitivePresentation.render(wrapped,budget)),
+                "Activity would truncate a direct or wrapped source preview at "+budget);
+            require(text.startsWith("transforms.py · 66 lines\n  function transform_1 · line 1\n")&&
+                text.contains("Source SHA-256: "+hash+"\n")&&text.contains("compiler"),
+                "First symbol, complete digest or call-target limitation lost");
+            for(String line:text.split("\n"))if(line.startsWith("  "))
+                require(full.contains("\n"+line+"\n"),"A source symbol was clipped");
+            require(budget<full.length()?text.contains("complete evidence"):text.equals(full),
+                "Missing omission notice or exact-fit output changed");
+        }
+        String small=ControlCognitivePresentation.render(wrapped,160);
+        require(small.length()<=160&&small.contains("SHA-256 omitted")&&!small.contains(hash.substring(0,4)),
+            "A partial source digest was exposed");
+        require(before.equals(wrapped.toString()),"Source presentation changed the evidence");
+    }
     private static void blockedResults()throws Exception{
         String reason="A withheld source-domain observation is still required";
         JSONObject task=new JSONObject().put("ok",true).put("blocked",true).put("objectiveComplete",false)
@@ -148,6 +179,7 @@ public final class ControlCognitivePresentationHarness {
             "A failed response displayed the nested result as successful");
     }
     public static void main(String[] args)throws Exception{
+        sourcePreviews();
         distinctQueries();
         blockedResults();
         hypothesisLabels();

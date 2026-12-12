@@ -3,7 +3,9 @@
 //! Interval checks happen in Java evaluation order on reachable paths only.
 //! No input is handed to javac, a shell, reflection, or a class loader.
 mod extrema;
+mod guards;
 mod helpers;
+mod interpret;
 use super::{text, Symbol, Token};
 use crate::{
     evolution::{lowering, Domain, Expr, Meter, SAFE},
@@ -30,7 +32,10 @@ fn memory(q: &Value) -> Result<u64> {
         asterion_store::operative::Limits::default().memory_bytes,
     )
 }
-pub(super) fn admit(q: &Value, source: &str) -> Result<()> {
+pub(super) fn meter<'a>(q: &Value, cancel: &'a AtomicBool) -> Result<Meter<'a>> {
+    Meter::new(grant(q, "maximumWork", 5_000_000)?, cancel)
+}
+pub(super) fn admit(q: &Value, source: &str, compared: bool) -> Result<()> {
     if source.len() as u128 * 320 + (16 << 20) > memory(q)? as u128
         || source.len() as u64 > grant(q, "maximumWork", 5_000_000)?
     {
@@ -42,7 +47,11 @@ pub(super) fn admit(q: &Value, source: &str) -> Result<()> {
         return Err("E_UNSUPPORTED: Java preprocessing required".into());
     }
     if q["semanticTarget"]
-        .get("sourceFileSha256")
+        .get(if compared {
+            "compareSourceFileSha256"
+        } else {
+            "sourceFileSha256"
+        })
         .is_some_and(|pin| pin != &hash(source.as_bytes()))
     {
         return Err("E_CONFLICT: target source revision changed".into());
@@ -97,6 +106,14 @@ struct Site {
     line: usize,
     byte: usize,
 }
+impl From<&Token> for Site {
+    fn from(t: &Token) -> Self {
+        Self {
+            line: t.line,
+            byte: t.byte,
+        }
+    }
+}
 impl Site {
     fn locate(&self, detail: &str) -> String {
         format!("{detail} at Java line {} byte {}", self.line, self.byte)
@@ -106,7 +123,7 @@ enum Form {
     Literal(i64),
     Name(String),
     Binary(Op, Site, Box<Node>, Box<Node>),
-    Call(std::rc::Rc<helpers::Helper>, Vec<Node>),
+    Call(std::rc::Rc<helpers::Helper>, Site, Vec<Node>),
 }
 struct Node {
     form: Form,
@@ -133,15 +150,7 @@ impl Node {
             } else {
                 a.ty.max(b.ty)
             },
-            form: Form::Binary(
-                op,
-                Site {
-                    line: token.line,
-                    byte: token.byte,
-                },
-                Box::new(a),
-                Box::new(b),
-            ),
+            form: Form::Binary(op, Site::from(token), Box::new(a), Box::new(b)),
             depth,
         })
     }
@@ -149,12 +158,12 @@ impl Node {
 enum Statement {
     Local(String, Node),
     Guard {
-        left: Node,
-        right: Node,
-        equality: bool,
+        condition: Site,
+        returned: Site,
+        predicate: guards::Predicate,
         answer: Node,
     },
-    Return(Node),
+    Return(Site, Node),
 }
 struct Parser<'a, 'b> {
     owner: &'a Symbol,
@@ -360,7 +369,10 @@ impl<'a> Parser<'a, '_> {
         let mut body = Vec::new();
         loop {
             if self.eat("return") {
-                body.push(Statement::Return(self.assignment(self.returns)?));
+                body.push(Statement::Return(
+                    Site::from(&self.t[self.at - 1]),
+                    self.assignment(self.returns)?,
+                ));
                 self.need("}")?;
                 if self.at != self.t.len() {
                     return Err(UNSUPPORTED.into());
@@ -368,34 +380,21 @@ impl<'a> Parser<'a, '_> {
                 return Ok((params, body));
             }
             if self.eat("if") {
+                let condition = Site::from(&self.t[self.at - 1]);
                 self.need("(")?;
-                let left = self.expr(0, 0)?;
-                let equality = if self.eat("<") {
-                    false
-                } else {
-                    self.need("=")?;
-                    if self
-                        .t
-                        .get(self.at)
-                        .is_none_or(|t| self.t[self.at - 1].end != t.byte)
-                    {
-                        return Err(UNSUPPORTED.into());
-                    }
-                    self.need("=")?;
-                    true
-                };
-                let right = self.expr(0, 0)?;
+                let predicate = self.predicate(0)?;
                 self.need(")")?;
                 let braces = self.eat("{");
                 self.need("return")?;
+                let returned = Site::from(&self.t[self.at - 1]);
                 let answer = self.assignment(self.returns)?;
                 if braces {
                     self.need("}")?;
                 }
                 body.push(Statement::Guard {
-                    left,
-                    right,
-                    equality,
+                    condition,
+                    returned,
+                    predicate,
                     answer,
                 });
             } else {
@@ -455,12 +454,10 @@ impl Context<'_, '_> {
                     .nodes();
                 self.reserve(size)?;
                 let mut v = self.values[name].clone();
-                if let Expr::Input { name } = &v.expr {
-                    v.extent = self.domain[name];
-                }
+                extrema::restrict_local(&mut v, &self.domain, self.meter)?;
                 Ok(v)
             }
-            Form::Call(helper, args) => {
+            Form::Call(helper, _, args) => {
                 // Evaluate all arguments in the caller, left to right, even
                 // those unused by the callee. Do not capture caller locals.
                 let mut locals = BTreeMap::new();
@@ -474,7 +471,7 @@ impl Context<'_, '_> {
                             let v = self.eval(term)?;
                             self.values.insert(name.clone(), v);
                         }
-                        Statement::Return(answer) => {
+                        Statement::Return(_, answer) => {
                             let value = self.eval(answer);
                             self.values = previous;
                             return value;
@@ -553,73 +550,39 @@ impl Context<'_, '_> {
             }
         }
     }
+}
 
-    fn program(&mut self, body: Vec<Statement>) -> Result<Expr> {
-        let mut guards = Vec::new();
-        let mut terminal = None;
-        for statement in body {
-            match statement {
-                Statement::Local(name, term) => {
-                    let value = self.eval(&term)?;
-                    self.values.insert(name, value);
-                }
-                Statement::Return(answer) => {
-                    terminal = Some(self.eval(&answer)?.expr);
-                    break;
-                }
-                Statement::Guard {
-                    left,
-                    right,
-                    equality,
-                    answer,
-                } => {
-                    let a = self.eval(&left)?;
-                    let b = self.eval(&right)?;
-                    let [al, ah] = a.extent;
-                    let [bl, bh] = b.extent;
-                    // Decide constant guards before evaluating a dead body:
-                    // e.g. a zero interval returns before computing a quotient.
-                    let (always, never) = if equality {
-                        (al == ah && al == bl && bl == bh, ah < bl || bh < al)
-                    } else {
-                        (ah < bl, al >= bh)
-                    };
-                    if always {
-                        terminal = Some(self.eval(&answer)?.expr);
-                        break;
-                    }
-                    if never {
-                        continue;
-                    }
-                    let (Expr::Input { name }, Expr::Const { value: cut }, false) =
-                        (a.expr, b.expr, equality)
-                    else {
-                        return Err(
-                            "E_UNSUPPORTED: residual condition requires an input < constant".into(),
-                        );
-                    };
-                    if guards.len() >= 16 {
-                        return Err("E_RESOURCE: WP09 conditional extent".into());
-                    }
-                    // On the true edge this method returns. Only the false
-                    // edge is allowed to reach any following initializer.
-                    self.domain.insert(name.clone(), [al, cut - 1]);
-                    let arm = self.eval(&answer)?.expr;
-                    guards.push((name.clone(), cut, arm));
-                    self.domain.insert(name, [cut, ah]);
-                }
+pub(super) struct Unit {
+    pub compiled: lowering::Checked,
+    body: Vec<Statement>,
+}
+pub(super) fn compare(
+    q: &Value,
+    before: &Unit,
+    after: &Unit,
+    meter: &mut Meter<'_>,
+) -> Result<Value> {
+    let mut report = lowering::compare(q, &before.compiled, &after.compiled, meter)?;
+    let witness = &mut report["witness"];
+    if !witness.is_null() {
+        let trace_budget = memory(q)? / 16;
+        for (name, unit) in [("reference", before), ("candidate", after)] {
+            let trace = interpret::trace(
+                &unit.body,
+                &unit.compiled.document["bindings"],
+                &witness["inputs"],
+                meter,
+                trace_budget,
+            )?;
+            if trace["result"] != witness[name] {
+                return Err(
+                    "E_VERIFY: original integer method disagrees with a lowered witness".into(),
+                );
             }
+            witness["sourceReplay"][name] = trace;
         }
-        let mut result = terminal.ok_or("E_SOURCE: no reachable return")?;
-        for (name, threshold, arm) in guards.into_iter().rev() {
-            result = Expr::IfLt {
-                name,
-                threshold,
-                args: [Box::new(arm), Box::new(result)],
-            };
-        }
-        Ok(result)
     }
+    Ok(report)
 }
 
 pub(super) fn lower(
@@ -627,8 +590,8 @@ pub(super) fn lower(
     source: &str,
     tokens: &[Token],
     symbols: &[Symbol],
-    cancel: &AtomicBool,
-) -> Result<Value> {
+    meter: &mut Meter<'_>,
+) -> Result<Unit> {
     let target = &q["semanticTarget"];
     let name = text(target, "method")?;
     let mut matches = symbols
@@ -648,7 +611,6 @@ pub(super) fn lower(
     }
     let (start, returns, method) = helpers::header(tokens, symbol)?;
     let mut resolver = helpers::Resolver::new(tokens, symbols, symbol);
-    let mut meter = Meter::new(grant(q, "maximumWork", 5_000_000)?, cancel)?;
     meter.charge(source.len() as u64)?;
     let mut parser = Parser {
         t: method,
@@ -693,17 +655,24 @@ pub(super) fn lower(
         domain: domain.clone(),
         bytes: memory(q)? / 4,
         node_bytes: 1024 + domain.keys().map(String::len).max().unwrap_or(0) as u64,
-        meter: &mut meter,
+        meter,
     };
-    let expr = context.program(body)?;
-    let mut result = lowering::check(q, &expr, &domain, &mut meter)?;
+    let expr = context.program(&body)?;
+    let mut checked = lowering::check(q, &expr, &domain, meter)?;
+    let result = &mut checked.document;
     result["sourceFileSha256"] = json!(hash(source.as_bytes()));
     result["method"] = json!({"name":name,"symbol":symbol.id,"line":tokens[symbol.index].line,
         "byteStart":tokens[start].byte,"byteEnd":tokens[symbol.end].end,"returnType":returns.name()});
     result["parameters"] = signature;
+    result["parameterOrder"] = json!(params.iter().map(|(name, _)| name).collect::<Vec<_>>());
     result["resolvedCalls"] = Value::Array(resolver.calls);
     result["bindings"] = bindings;
+    interpret::verify(&body, result, meter)?;
+    result["workUnits"] = json!(meter.spent);
     result["assumptions"]=json!(["Well-formed Java compilation unit; Math resolves to java.lang.Math.",
         "Pure static int/long arithmetic only. No external call resolution, class initialization, or JVM execution."]);
-    Ok(result)
+    Ok(Unit {
+        compiled: checked,
+        body,
+    })
 }

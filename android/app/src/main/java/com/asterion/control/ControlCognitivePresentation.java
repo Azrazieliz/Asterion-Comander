@@ -20,7 +20,7 @@ public final class ControlCognitivePresentation {
         if(objective||resourceBlocked(result))return blocked(result,objective,budget);
         if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
         if(schema.equals("asterion.control.grounded-reasoning/1"))return reasoning(result,budget);
-        if(schema.equals("asterion.control.source-structure/1"))return source(result,Math.max(256,budget));return null;
+        if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
     }
     private static String preview(StringBuilder out,int budget,int complete){
         if(out.length()<=budget)return out.toString();
@@ -150,16 +150,45 @@ public final class ControlCognitivePresentation {
         if(out.length()==0)out.append("No query result was recorded.");return preview(out,budget,complete);
     }
     private static String source(JSONObject result,int budget){
-        StringBuilder out=new StringBuilder();JSONArray files=result.optJSONArray("files");
-        if(files!=null)for(int i=0;i<files.length()&&out.length()<budget;i++){
-            JSONObject file=files.optJSONObject(i);if(file==null)continue;out.append(file.optString("path","Source")).append(" · ").append(file.optInt("lines")).append(" lines\n");
-            JSONArray symbols=file.optJSONArray("symbols");if(symbols!=null)for(int j=0;j<symbols.length()&&out.length()<budget;j++){
-                JSONObject symbol=symbols.optJSONObject(j);if(symbol==null)continue;out.append("  ").append(symbol.optString("kind")).append(' ').append(symbol.optString("name")).append(" · line ").append(symbol.optInt("line")).append('\n');
-            }out.append("Source SHA-256: ").append(file.optString("source_sha256","unavailable")).append("\n\n");
-        }
+        JSONArray files=result.optJSONArray("files");
         JSONArray calls=result.optJSONArray("calls"),dependencies=result.optJSONArray("dependencies");
-        if(calls!=null)out.append(calls.length()).append(" observed call sites. ");if(dependencies!=null)out.append(dependencies.length()).append(" dependency references.\n");
-        out.append("Call targets remain candidate or unresolved until checked by the language compiler. Exact spans and limitations are retained in the evidence.");return out.toString();
+        String counts=(calls==null?"":calls.length()+" observed call sites. ")+
+            (dependencies==null?"":dependencies.length()+" dependency references.\n");
+        String footer=counts+"Call targets remain candidate or unresolved until checked by the language compiler. Exact spans and limitations are retained in the evidence.";
+        String full=sourceRows(files,budget-footer.length(),false);
+        if(full!=null)return full+footer;
+
+        String notice="Call targets need compiler verification.\n"+MORE;
+        if(budget<notice.length())return budget>=MORE.length()?MORE:budget==0?"":"…";
+        String rows=sourceRows(files,budget-notice.length(),true);
+        return rows+(counts.length()<=budget-notice.length()-rows.length()?counts:"")+notice;
+    }
+    // Reserve each file's whole digest before admitting any of its symbols.
+    // The full pass stops at the first overflow; only then use a compact footer.
+    private static String sourceRows(JSONArray files,int budget,boolean partial){
+        if(budget<0)return null;
+        StringBuilder out=new StringBuilder();
+        if(files!=null)for(int i=0;i<files.length();i++){
+            JSONObject file=files.optJSONObject(i);if(file==null)continue;
+            String header=file.optString("path","Source")+" · "+file.optInt("lines")+" lines\n";
+            String digest="Source SHA-256: "+file.optString("source_sha256","unavailable")+"\n\n";
+            if(header.length()>budget-out.length()-digest.length()){
+                if(!partial)return null;
+                String omitted="Source SHA-256 omitted.\n\n";
+                if(header.length()<=budget-out.length()-omitted.length())out.append(header).append(omitted);
+                break;
+            }
+            out.append(header);
+            JSONArray symbols=file.optJSONArray("symbols");
+            if(symbols!=null)for(int j=0;j<symbols.length();j++){
+                JSONObject symbol=symbols.optJSONObject(j);if(symbol==null)continue;
+                String line="  "+symbol.optString("kind")+" "+symbol.optString("name")+" · line "+symbol.optInt("line")+"\n";
+                if(line.length()>budget-out.length()-digest.length())return partial?out.append(digest).toString():null;
+                out.append(line);
+            }
+            out.append(digest);
+        }
+        return out.toString();
     }
     // Native atoms use literal strings. Quote delimiters so one argument cannot
     // look like two, and a predicate named "!rain" cannot look like negation.

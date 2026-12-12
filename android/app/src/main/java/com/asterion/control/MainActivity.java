@@ -243,7 +243,8 @@ public final class MainActivity extends Activity {
         beginTransferPolling(savedTransfer,true);
       }else transferStatus("Original transfer retained. Automatic checks need paired access.");
     }else if(prefs.getBoolean("transfer_submission_uncertain",false)){
-      transferStatus("Previous submission was interrupted. Check Downloads; without a retained identity no safe resume is available.");
+      transferStatus(TransferCapacityPolicy.unconfirmedReceipt(prefs.getString("last_transfer_id",""),
+        prefs.getString("last_transfer_direction","")));
     }
     // Folder work is process-owned; a recreated Activity only observes its
     // retained receipt and never replays the original SAF selection.
@@ -3099,9 +3100,16 @@ public final class MainActivity extends Activity {
     prefs.edit().putString("active_transfer_id",id).putString("last_transfer_id",id)
       .putBoolean("transfer_submission_uncertain",false).commit();
   }
-  private void releaseTransferMonitor(){
+  private void releaseTransferMonitor(){releaseTransferMonitor(null);}
+  private void releaseTransferMonitor(String settledId){
+    String id=activeTransferId;
     activeTransferId=null;transferPollGeneration++;transferWindow=null;
-    prefs.edit().remove("active_transfer_id").commit();
+    if(id==null||!id.equals(prefs.getString("active_transfer_id","")))return;
+    // A final, validated receipt can settle a lost submission acknowledgement.
+    // Clear both markers together, never another operation's uncertainty.
+    if(TransferCapacityPolicy.settlesSubmission(id,prefs.getString("last_transfer_id",""),settledId))
+      prefs.edit().remove("active_transfer_id").putBoolean("transfer_submission_uncertain",false).commit();
+    else prefs.edit().remove("active_transfer_id").commit();
   }
   private void beginTransferPolling(String id){beginTransferPolling(id,false);}
   private void beginTransferPolling(String id,boolean readOnly){
@@ -3227,7 +3235,7 @@ public final class MainActivity extends Activity {
             job.opt("bytes_sent"),job.opt("size"));
           int next=advanced&&retainedReadAllowed(id)?0:attempts+1;
           if(batchSummary!=null){
-            prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
+            if(retained)prefs.edit().putString("last_batch_id",id).putBoolean("transfer_submission_uncertain",false).apply();
             if(!job.optBoolean("worker_active",false)){
               releaseTransferMonitor();
               transferStatus(batchSummary+" · "+state+". Review multi-file receipt for individual outcomes; no automatic replay.");
@@ -3242,7 +3250,7 @@ public final class MainActivity extends Activity {
           long sent=file.sent,total=file.total;
           if(file.publication!=null){
             JSONObject receipt=file.publication;
-            releaseTransferMonitor();
+            releaseTransferMonitor(id);
             if(reverse){
               transferStatus("Windows file verified · "+receipt.optString("name")+"\nSHA-256: "+receipt.optString("sha256"));
               return;
@@ -3250,7 +3258,7 @@ public final class MainActivity extends Activity {
             transferStatus("Verified transfer · "+receipt.optString("location")+"\nSHA-256: "+receipt.optString("sha256"));
             if(!readOnly)offerVerifiedControlUpdate(receipt);
           }else if(state.equals("failed")||state.equals("cancelled")){
-            releaseTransferMonitor();
+            releaseTransferMonitor(id);
             transferStatus("Transfer "+state+": "+job.optString("error",""));
           }else if(state.equals("outcome_unknown")){
             if(Boolean.TRUE.equals(job.opt("cancellation_requested"))){
@@ -3274,7 +3282,9 @@ public final class MainActivity extends Activity {
         if(!transferPollCurrent(id,attempts+1,generation,window))return;
         if(e instanceof TransferRequestFailure&&((TransferRequestFailure)e).status==404){
           releaseTransferMonitor();
-          transferStatus("Windows no longer has this job receipt. Result unknown; check Downloads. No new transfer was started.");
+          String retained=id.equals(prefs.getString("last_transfer_id",""))?id:"";
+          transferStatus("Windows returned no receipt for this ID. "+
+            TransferCapacityPolicy.unconfirmedReceipt(retained,prefs.getString("last_transfer_direction","")));
           return;
         }
         transferStatus("Transfer status temporarily unavailable. Original receipt retained.");

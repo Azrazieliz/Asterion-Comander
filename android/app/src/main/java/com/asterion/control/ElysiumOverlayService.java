@@ -52,7 +52,7 @@ public final class ElysiumOverlayService extends Service {
     private final Rect usable=new Rect();
     private Gesture gesture;
     private boolean alive,screenOn=true,registered;
-    private String lastInteraction="";
+    private Interaction lastInteraction;
     private ScaleGestureDetector scale;
     private final Runnable observer=this::refresh;
     private final Runnable viewportChanged=()->{if(alive&&registered)reposition();};
@@ -63,7 +63,7 @@ public final class ElysiumOverlayService extends Service {
             float next=prefs.getFloat("scale",1);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
-        if("quiet".equals(key))refresh();
+        if("quiet".equals(key)&&presence!=null)presence.setQuiet(prefs.getBoolean("quiet",false));
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -80,7 +80,8 @@ public final class ElysiumOverlayService extends Service {
         if(!Settings.canDrawOverlays(this)||windows==null){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
         DesignSystem.configure(this);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
-        presence=new ElysiumPresenceView(this);presence.setOnClickListener(v->openWorkspace());
+        presence=new ElysiumPresenceView(this);presence.setQuiet(settings.getBoolean("quiet",false));
+        presence.setOnClickListener(v->openWorkspace());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
         presence.setAccessibilityDelegate(new View.AccessibilityDelegate(){
             @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
@@ -150,7 +151,10 @@ public final class ElysiumOverlayService extends Service {
         boolean capture(int action,int pointers,boolean scaling,float x,float y) {
             if(pointers>1||scaling||action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP)
                 multi=true;
-            if(action==MotionEvent.ACTION_MOVE&&!multi&&Float.isFinite(x)&&Float.isFinite(y)) {
+            // UP can carry the last displacement (or the only one after
+            // coalescing). Classify it before deciding this was a native tap.
+            if((action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)
+                    &&!multi&&Float.isFinite(x)&&Float.isFinite(y)) {
                 if(dragging||Math.hypot(x-downX,y-downY)>slop) {
                     dragging=true;dx=Math.round(x-downX);dy=Math.round(y-downY);
                 }
@@ -160,8 +164,14 @@ public final class ElysiumOverlayService extends Service {
 
         record End(ElysiumPlacement placement,String change) {}
 
-        End finish(int action,int x,int y,ElysiumPlacement end) {
+        End finish(int action,float savedScale,int x,int y,ElysiumPlacement end) {
             if(action==MotionEvent.ACTION_UP) {
+                // A workspace edit can reach preferences before the queued
+                // listener cancels this pinch. Respect that edit on release.
+                if(multi){
+                    ElysiumPlacement latest=original.resized(savedScale);
+                    if((float)latest.scale!=(float)original.scale)return new End(latest,null);
+                }
                 if(multi&&end.scale!=original.scale)return new End(end,"scale");
                 if(dragging&&(x!=startX||y!=startY))return new End(end,"drag");
             }
@@ -188,10 +198,12 @@ public final class ElysiumOverlayService extends Service {
         boolean captured=current.capture(action,event.getPointerCount(),scale.isInProgress(),event.getRawX(),event.getRawY());
         if(captured) {
             view.cancelLongPress();view.setPressed(false);
-            if(current.multi||action==MotionEvent.ACTION_UP)presence.dragResponse(0,0,0,0);
-            else if(action==MotionEvent.ACTION_MOVE) {
+            if(!current.multi&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP))
                 moveTo(current.startX+current.dx,current.startY+current.dy);
-                if(gesture==current)presence.dragResponse(current.dx,current.dy,layout.x-current.startX,layout.y-current.startY);
+            if(gesture==current){
+                if(current.multi||action==MotionEvent.ACTION_UP)presence.dragResponse(0,0,0,0);
+                else if(action==MotionEvent.ACTION_MOVE)
+                    presence.dragResponse(current.dx,current.dy,layout.x-current.startX,layout.y-current.startY);
             }
         }
         if(action==MotionEvent.ACTION_UP)finishGesture(action,false);
@@ -208,10 +220,12 @@ public final class ElysiumOverlayService extends Service {
             presence.cancelLongPress();presence.setPressed(false);presence.dragResponse(0,0,0,0);
         }
         if(!current.dragging&&!current.multi)return;
-        Gesture.End result=current.finish(action,layout.x,layout.y,placement);
+        float savedScale=action==MotionEvent.ACTION_UP&&current.multi?
+            settings.getFloat("scale",1):(float)current.original.scale;
+        Gesture.End result=current.finish(action,savedScale,layout.x,layout.y,placement);
         placement=result.placement();
         if(result.change()!=null)remember(result.change());
-        else if(restoreWindow)reposition();
+        else if(restoreWindow||action==MotionEvent.ACTION_UP)reposition();
     }
 
     private Notification notification(){
@@ -222,14 +236,18 @@ public final class ElysiumOverlayService extends Service {
         PendingIntent observe=PendingIntent.getService(this,2140,new Intent(this,ElysiumOverlayService.class).setAction(OBSERVE),flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Elysium is visible")
             .setContentText("Native presence · drag to move · tap to open Control").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,"Quiet",quiet).build())
+            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,"Toggle quiet",quiet).build())
             .addAction(new Notification.Action.Builder(null,"Hide",hide).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent!=null&&HIDE.equals(intent.getAction()))hide();else if(intent!=null&&QUIET.equals(intent.getAction()))setQuiet(!settings.getBoolean("quiet",false));
         else if(intent!=null&&OBSERVE.equals(intent.getAction()))observeScreen();else if(!Settings.canDrawOverlays(this))stopSelf();return START_NOT_STICKY;
     }
-    private void setQuiet(boolean quiet){settings.edit().putBoolean("quiet",quiet).apply();reportInteraction("quiet");refresh();}
+    private void setQuiet(boolean quiet){
+        settings.edit().putBoolean("quiet",quiet).apply();
+        if(presence!=null)presence.setQuiet(quiet);
+        reportInteraction("quiet");
+    }
     private void hide(){observation.stop();cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
     /**
      * A request belongs to one visible UI lifetime, not to the underlying
@@ -346,17 +364,42 @@ public final class ElysiumOverlayService extends Service {
         catch(RuntimeException revoked){placement=previous;applyPlacement();hide();return false;}
     }
     private void remember(String gesture){
-        if(settings==null||placement==null)return;settings.edit().putFloat("horizontal",(float)placement.horizontal).putFloat("vertical",(float)placement.vertical).putFloat("scale",(float)placement.scale).apply();if(gesture!=null)reportInteraction(gesture);
+        if(settings==null||placement==null)return;
+        savePlacement(settings.edit(),placement,gesture);
+        reportInteraction(gesture);
+    }
+    static void savePlacement(SharedPreferences.Editor edit,ElysiumPlacement placement,String gesture){
+        edit.putFloat("horizontal",(float)placement.horizontal).putFloat("vertical",(float)placement.vertical);
+        // Touch and accessibility drags own coordinates, never the saved size.
+        if("scale".equals(gesture))edit.putFloat("scale",(float)placement.scale);
+        edit.apply();
+    }
+    // The displayed frame can still be a cancellable preview, or be awaiting
+    // a workspace resize callback. Only committed settings are evidence.
+    record Interaction(String gesture,double horizontal,double vertical,double scale,boolean quiet,boolean visible){
+        static Interaction snapshot(SharedPreferences prefs,String gesture){
+            ElysiumPlacement saved=new ElysiumPlacement(prefs.getFloat("horizontal",.88f),
+                prefs.getFloat("vertical",.36f),prefs.getFloat("scale",1));
+            return new Interaction(gesture,saved.horizontal,saved.vertical,saved.scale,
+                prefs.getBoolean("quiet",false),prefs.getBoolean("visible",false));
+        }
+        JSONObject request() throws org.json.JSONException{
+            return new JSONObject().put("operation","presence.interaction").put("gesture",gesture)
+                .put("horizontal",horizontal).put("vertical",vertical).put("scale",scale)
+                .put("quiet",quiet).put("visible",visible);
+        }
+        // Only hide() and teardown report the same transition. An intervening
+        // workspace edit is invisible to the overlay's local event history.
+        boolean duplicateHide(Interaction previous){return "hide".equals(gesture)&&equals(previous);}
     }
     private void reportInteraction(String gesture){
         if(runtime==null||placement==null)return;
         try{
-            ElysiumPlacement committed="hide".equals(gesture)?new ElysiumPlacement(settings.getFloat("horizontal",.88f),
-                settings.getFloat("vertical",.36f),settings.getFloat("scale",1)):placement;
-            JSONObject event=new JSONObject().put("operation","presence.interaction").put("gesture",gesture).put("horizontal",committed.horizontal).put("vertical",committed.vertical).put("scale",committed.scale)
-                .put("quiet",settings.getBoolean("quiet",false)).put("visible",settings.getBoolean("visible",false));
-            String signature=event.toString();if(signature.equals(lastInteraction))return;lastInteraction=signature;
-            reads.execute(()->{try{runtime.execute(event);}catch(Exception unavailable){ui.post(()->{if(alive)Toast.makeText(this,"Elysium moved; the cognitive checkpoint could not be saved.",Toast.LENGTH_LONG).show();});}});
+            Interaction committed=Interaction.snapshot(settings,gesture);
+            if(committed.duplicateHide(lastInteraction))return;
+            JSONObject event=committed.request();
+            reads.execute(()->{try{runtime.execute(event);}catch(Exception unavailable){ui.post(()->{if(alive)Toast.makeText(this,"The presence change could not be saved to Control’s cognitive state.",Toast.LENGTH_LONG).show();});}});
+            lastInteraction=committed;
         }catch(org.json.JSONException|java.util.concurrent.RejectedExecutionException destroyed){}
     }
     private void refresh(){

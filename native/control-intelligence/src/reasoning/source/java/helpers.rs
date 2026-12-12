@@ -37,6 +37,7 @@ pub(super) fn header<'a>(tokens: &'a [Token], symbol: &Symbol) -> Result<(usize,
 }
 
 pub(super) struct Helper {
+    pub name: String,
     pub params: Vec<(String, Ty)>,
     pub body: Vec<Statement>,
     returns: Ty,
@@ -139,7 +140,7 @@ impl<'s> Resolver<'s> {
             let mut depth = 0;
             for statement in &body {
                 match statement {
-                    Statement::Local(_, node) | Statement::Return(node) => {
+                    Statement::Local(_, node) | Statement::Return(_, node) => {
                         depth = depth.max(node.depth)
                     }
                     Statement::Guard { .. } => {
@@ -151,6 +152,7 @@ impl<'s> Resolver<'s> {
             }
             self.pending.remove(name);
             let helper = Rc::new(Helper {
+                name: name.to_owned(),
                 params,
                 body,
                 returns,
@@ -185,7 +187,7 @@ impl<'s> Resolver<'s> {
         Ok(Node {
             ty: helper.returns,
             depth,
-            form: Form::Call(helper, args),
+            form: Form::Call(helper, super::Site::from(token), args),
         })
     }
 }
