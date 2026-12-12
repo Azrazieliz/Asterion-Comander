@@ -3,7 +3,7 @@ package com.asterion.control;
 import com.asterion.control.ControlCognitionActivity.TaskControls;
 import org.json.JSONObject;
 
-/** Task-card actions only. No operation, worker, owner data or UI is started. */
+/** Task-card controls and evidence. No operation, worker, owner data or UI is started. */
 public final class ControlWorkControlsTest {
     private static int cases;
     private static JSONObject row(String status)throws Exception{
@@ -14,6 +14,39 @@ public final class ControlWorkControlsTest {
         TaskControls shown=TaskControls.from(task);
         if(!shown.equals(new TaskControls(primary,pending,cancel)))
             throw new AssertionError(task+" yielded "+shown);
+    }
+    private static void note(JSONObject task,String expected){
+        String actual=TaskControls.from(task).note(task);
+        if(!actual.equals(expected))throw new AssertionError(task+" yielded "+actual);
+    }
+    private static void receipts()throws Exception{
+        for(String[] pair:new String[][]{{"pause","the pause request"},{"cancel","cancellation"},{"suspend","suspension"}}){
+            String late="The calculation returned before "+pair[1]+" could take effect.";
+            JSONObject task=row("completed").put("reason","computation_returned").put("controlTooLate",pair[0]);
+            note(task,late);
+            note(task.put("status","blocked").put("objectiveComplete",false).put("reason","independent evidence needed"),
+                late+"\nindependent evidence needed");
+            note(task.put("blocker","missing fixture").put("error",JSONObject.NULL),late+"\nmissing fixture");
+            note(task.put("status","cancelled"),"missing fixture"); // later control superseded the old receipt
+            note(row("running").put("reason","running").put("requestedControl",pair[0]).put("controlTooLate",pair[0]),"");
+        }
+        for(Object value:new Object[]{"unknown",JSONObject.NULL,false,1,new JSONObject()})
+            note(row("completed").put("reason","computation_returned").put("controlTooLate",value),"");
+        note(row("running").put("requestedControl","pause").put("reason","pause_requested"),"");
+        note(row("running").put("requestedControl","cancel").put("reason","cancel_requested"),"");
+        note(row("running").put("requestedControl","suspend").put("reason","host_suspension_requested"),"");
+        note(row("running").put("requestedControl","suspend").put("reason","device_suspension_requested")
+            .put("suspensionReason","thermal_critical"),"thermal_critical");
+        note(row("running").put("reason","pause_requested"),"pause_requested");
+        note(row("queued").put("reason","ready"),"");
+        note(row("completed").put("reason","computation_returned"),"");
+        note(row("completed").put("reason","computation_returned").put("error","retained warning"),"retained warning");
+        note(row("blocked").put("reason","thermal_critical"),"thermal_critical");
+        note(row("blocked").put("reason","reconciliation_required").put("controlTooLate","cancel"),
+            "The outcome needs independent verification. Review the evidence before taking another action.");
+        note(row("blocked").put("reason","durability_uncertain").put("error","stale"),
+            "The final state could not be saved. Review the evidence before taking another action.");
+        System.out.println("31 task evidence and late-control fixtures passed");
     }
     private static void pages(){
         java.util.Random random=new java.util.Random(0x41317);
@@ -46,6 +79,7 @@ public final class ControlWorkControlsTest {
     }
     public static void main(String[] args)throws Exception{
         pages();
+        receipts();
         expect(row("queued"),"pause","",true);
         expect(row("running"),"pause","",true);
         expect(row("paused"),"resume","",true);

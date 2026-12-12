@@ -1,4 +1,4 @@
-"""Static contracts for native renderer recovery; emulator behavior is separate."""
+"""Source and offline callback contracts for renderer recovery; emulator behavior is separate."""
 from pathlib import Path
 
 
@@ -37,6 +37,81 @@ def test_durable_recovery_flag_prevents_implicit_reload_after_recreation():
     assert '.putString("renderer_recovery",recovery.toString())' in persist
     assert 'getIntegerArrayList("renderer_recovery")' in SOURCE
     assert 'putIntegerArrayList("renderer_recovery",recovery)' in SOURCE
+
+
+def test_contextual_reload_matches_the_selected_tab_and_never_acts_during_refresh(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+    toolbar = section("private void refreshToolbar()", "private void openEmbeddedTor(")
+    assert "refreshReloadAction(tab);" in toolbar
+    assert 'reload=iconButton("reload","Reload current page",this::reloadCurrentPage)' in SOURCE
+
+    def method(start, end):
+        pos = SOURCE.index(start)
+        return SOURCE[pos:SOURCE.index(end, pos)]
+
+    program = """
+class ToolbarRecovery {
+    static final String START="about:blank",PAGE="https://reader.example.test/book?page=3";
+    static class BrowserNavigationPolicy {
+        static class NavigationFailure {String url=PAGE;boolean retryable;}
+    }
+    class BrowserTab {
+        boolean rendererRecovery;
+        String pageUrl=PAGE,completedRestoreUrl=START;
+        BrowserNavigationPolicy.NavigationFailure failure;
+        long navigationEpoch;
+        ToolbarRecovery web=ToolbarRecovery.this,failures=ToolbarRecovery.this;
+    }
+    BrowserTab active;
+    ToolbarRecovery reload=this;
+    boolean enabled=true;
+    float alpha=1;
+    String label,action;
+    BrowserTab current(){return active;}
+    void setContentDescription(String text){label=text;}
+    void setEnabled(boolean value){enabled=value;}
+    void setAlpha(float value){alpha=value;}
+    void prepare(){}
+    void leaveAddressEdit(){}
+    void focusSearch(){action="focus";}
+    void reload(){action="reload";}
+    void navigateResolved(String url){action=url;}
+""" + method("private void reloadCurrentPage()", "private void traverseHistory(") + method(
+        "private void reopenAfterRendererFailure(", "private void closeTab(") + method(
+        "private void actOnNavigationFailure()", "private void showNavigationFailure(") + """
+    void check(BrowserTab tab,String name,String expected){
+        active=tab;action=null;refreshReloadAction(tab);
+        if(action!=null||enabled!=(expected!=null)||!name.equals(label)||(enabled?alpha!=1:alpha>=1))
+            throw new AssertionError("Wrong button state: "+name);
+        if(enabled)reloadCurrentPage();
+        if(!java.util.Objects.equals(action,expected))throw new AssertionError("Wrong action: "+name);
+    }
+    void run(){
+        BrowserTab stopped=new BrowserTab(),regular=new BrowserTab(),home=new BrowserTab(),failed=new BrowserTab();
+        stopped.rendererRecovery=true;stopped.pageUrl=START;
+        check(stopped,"No saved page to reopen",null);
+        check(regular,"Reload current page","reload");
+        stopped.pageUrl=stopped.completedRestoreUrl=PAGE;
+        check(stopped,"Reopen saved page",PAGE);
+        home.pageUrl=START;check(home,"Search or enter an address","focus");
+        failed.failure=new BrowserNavigationPolicy.NavigationFailure();
+        check(failed,"Edit address","focus");
+        failed.failure.retryable=true;check(failed,"Retry page",PAGE);
+        check(regular,"Reload current page","reload");
+    }
+    public static void main(String[] args){new ToolbarRecovery().run();}
+}
+"""
+    fixture = tmp_path / "ToolbarRecovery.java"
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-d", tmp_path, fixture], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "ToolbarRecovery"], check=True, timeout=15)
 
 
 def test_both_regular_session_sources_use_the_typed_recovery_gate_before_restore():

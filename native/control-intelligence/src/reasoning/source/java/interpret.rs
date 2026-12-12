@@ -45,8 +45,19 @@ struct Interpreter<'a, 'b> {
     complete: bool,
     events: Vec<Value>,
     overflow: Option<Overflow>,
+    widen_at: Option<usize>,
 }
-impl Interpreter<'_, '_> {
+impl<'a, 'b> Interpreter<'a, 'b> {
+    fn new(meter: &'a mut Meter<'b>) -> Self {
+        Self {
+            meter,
+            trace_bytes: None,
+            complete: true,
+            events: Vec::new(),
+            overflow: None,
+            widen_at: None,
+        }
+    }
     fn record(&mut self, site: &Site, build: impl FnOnce() -> Value) {
         let Some(left) = self.trace_bytes else { return };
         if left < 4096 {
@@ -69,7 +80,7 @@ impl Interpreter<'_, '_> {
     fn value(&mut self, node: &Node, frame: &Frame) -> Result<i64> {
         self.meter.charge(1)?;
         match &node.form {
-            Form::Literal(n) => Ok(*n),
+            Form::Literal(n, _) => Ok(*n),
             Form::Name(name) => frame
                 .get(name)
                 .copied()
@@ -77,16 +88,25 @@ impl Interpreter<'_, '_> {
             Form::Binary(op, site, a, b) => {
                 let left = self.value(a, frame)?;
                 let right = self.value(b, frame)?;
-                let (operator, value) = match arithmetic(*op, node.ty, left, right) {
+                let ty = if self.widen_at == Some(site.byte) {
+                    if node.ty != Ty::Int || !matches!(op, Op::Add | Op::Sub | Op::Mul) {
+                        return Err("E_VERIFY: invalid widened operation".into());
+                    }
+                    self.widen_at = None;
+                    Ty::Long
+                } else {
+                    node.ty
+                };
+                let (operator, value) = match arithmetic(*op, ty, left, right) {
                     Ok(pair) => pair,
                     Err(detail) => {
-                        self.overflow = Overflow::at(site, *op, node.ty, left, right);
+                        self.overflow = Overflow::at(site, *op, ty, left, right);
                         return Err(site.locate(&detail));
                     }
                 };
                 self.record(site, || {
                     json!({"event":"arithmetic","operator":operator,
-                    "type":node.ty.name(),"left":left,"right":right,"value":value})
+                    "type":ty.name(),"left":left,"right":right,"value":value})
                 });
                 Ok(value)
             }
@@ -197,13 +217,7 @@ pub(super) fn observe(
     meter: &mut Meter<'_>,
 ) -> Result<Observation> {
     let args = arguments(bindings, inputs, meter)?;
-    let mut vm = Interpreter {
-        meter,
-        trace_bytes: None,
-        complete: true,
-        events: Vec::new(),
-        overflow: None,
-    };
+    let mut vm = Interpreter::new(meter);
     match vm.run(body, args) {
         Ok(n) => Ok(Observation::Returned(n)),
         Err(err) if err.starts_with("E_VERIFY:") => Ok(vm
@@ -211,6 +225,24 @@ pub(super) fn observe(
             .map_or(Observation::Unavailable, Observation::Overflow)),
         Err(err) => Err(err),
     }
+}
+// Replay the original syntax, not the rewritten one. Widen precisely the
+// observed operation and require the selected site to be reached.
+pub(super) fn widened(
+    body: &[Statement],
+    bindings: &Value,
+    inputs: &Value,
+    byte: usize,
+    meter: &mut Meter<'_>,
+) -> Result<i64> {
+    let args = arguments(bindings, inputs, meter)?;
+    let mut vm = Interpreter::new(meter);
+    vm.widen_at = Some(byte);
+    let n = vm.run(body, args)?;
+    if vm.widen_at.is_some() {
+        return Err("E_VERIFY: widened operation not reached".into());
+    }
+    Ok(n)
 }
 pub(super) fn verify(
     body: &[Statement],
@@ -222,13 +254,7 @@ pub(super) fn verify(
         .as_array_mut()
         .ok_or("E_VERIFY: missing lowered checks")?;
     let count = rows.len();
-    let mut vm = Interpreter {
-        meter,
-        trace_bytes: None,
-        complete: true,
-        events: Vec::new(),
-        overflow: None,
-    };
+    let mut vm = Interpreter::new(meter);
     for row in rows {
         let args = arguments(&bindings, &row["inputs"], vm.meter)?;
         let result = vm.run(body, args)?;
@@ -249,13 +275,8 @@ pub(super) fn trace(
     bytes: u64,
 ) -> Result<Value> {
     let args = arguments(bindings, inputs, meter)?;
-    let mut vm = Interpreter {
-        meter,
-        trace_bytes: Some(bytes),
-        complete: true,
-        events: Vec::new(),
-        overflow: None,
-    };
+    let mut vm = Interpreter::new(meter);
+    vm.trace_bytes = Some(bytes);
     let result = vm.run(body, args)?;
     Ok(
         json!({"result":result,"events":vm.events,"complete":vm.complete,
@@ -273,7 +294,7 @@ mod tests {
         let mut meter = Meter::new(1000, &cancel).unwrap();
         let body = vec![Statement::Return(
             Site { line: 1, byte: 5 },
-            Node::literal(7, Ty::Int),
+            Node::literal(7, Ty::Int, None),
         )];
         let mut document =
             json!({"bindings":{},"checks":[{"inputs":{"x":1},"actual":8,"verified":true}]});

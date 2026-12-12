@@ -7,6 +7,7 @@ mod guards;
 mod helpers;
 mod interpret;
 mod overflow;
+mod widening;
 use super::{text, Symbol, Token};
 use crate::{
     evolution::{lowering, Domain, Expr, Meter, SAFE},
@@ -121,7 +122,7 @@ impl Site {
     }
 }
 enum Form {
-    Literal(i64),
+    Literal(i64, Option<usize>),
     Name(String),
     Binary(Op, Site, Box<Node>, Box<Node>),
     Call(std::rc::Rc<helpers::Helper>, Site, Vec<Node>),
@@ -132,9 +133,9 @@ struct Node {
     depth: usize,
 }
 impl Node {
-    fn literal(n: i64, ty: Ty) -> Self {
+    fn literal(n: i64, ty: Ty, decimal_end: Option<usize>) -> Self {
         Self {
-            form: Form::Literal(n),
+            form: Form::Literal(n, decimal_end),
             ty,
             depth: 1,
         }
@@ -253,7 +254,7 @@ impl<'a> Parser<'a, '_> {
             .parse::<i64>()
             .map_err(|_| "E_RANGE: integer literal")?;
         ty.check(n as i128, n as i128)?;
-        Ok(Node::literal(n, ty))
+        Ok(Node::literal(n, ty, (ty == Ty::Int).then_some(end)))
     }
     fn expr(&mut self, precedence: u8, depth: usize) -> Result<Node> {
         if self.stack + depth > MAX_DEPTH {
@@ -268,7 +269,7 @@ impl<'a> Parser<'a, '_> {
             }
             "-" => Node::binary(
                 Op::Sub,
-                Node::literal(0, Ty::Int),
+                Node::literal(0, Ty::Int, None),
                 self.expr(3, depth + 1)?,
                 first,
             )?,
@@ -447,7 +448,7 @@ impl Context<'_, '_> {
     fn eval(&mut self, node: &Node) -> guards::Step<Evaluated> {
         self.reserve(1)?;
         match &node.form {
-            Form::Literal(n) => Ok(Evaluated::number(*n)),
+            Form::Literal(n, _) => Ok(Evaluated::number(*n)),
             Form::Name(name) => {
                 let size = self
                     .values
@@ -607,12 +608,22 @@ pub(super) fn lower(
     tokens: &[Token],
     symbols: &[Symbol],
     meter: &mut Meter<'_>,
+    cancel: &AtomicBool,
 ) -> Result<Assessment> {
     let target = &q["semanticTarget"];
     let diagnose_overflow = target.get("diagnoseOverflow").map_or(Ok(false), |flag| {
         flag.as_bool()
             .ok_or("E_INPUT: diagnoseOverflow must be boolean")
     })?;
+    let suggest_widening = target
+        .get("suggestLiteralWidening")
+        .map_or(Ok(false), |flag| {
+            flag.as_bool()
+                .ok_or("E_INPUT: suggestLiteralWidening must be boolean")
+        })?;
+    if suggest_widening && !diagnose_overflow {
+        return Err("E_INPUT: suggestLiteralWidening requires diagnoseOverflow".into());
+    }
     if diagnose_overflow && target.get("comparePath").is_some() {
         return Err("E_INPUT: overflow diagnosis requires a single target".into());
     }
@@ -691,13 +702,34 @@ pub(super) fn lower(
                 return Err(reason);
             };
             let replay = failure.replay(source, &body, &bindings, meter)?;
-            return Ok(Assessment::Rejected(json!({
+            let proposal = if suggest_widening {
+                Some(
+                    widening::Request {
+                        q,
+                        source,
+                        body: &body,
+                        returns,
+                        domain: &domain,
+                        bindings: &bindings,
+                        cancel,
+                    }
+                    .run(&replay["witness"], meter)?,
+                )
+            } else {
+                None
+            };
+            let mut assessment = json!({
                 "status":"rejected_range","reason":reason,"sourceFileSha256":hash(source.as_bytes()),
                 "method":method,"domain":domain,"bindings":bindings,"parameters":signature,
                 "overflow":replay,"workUnits":meter.spent,"activationPerformed":false,
-                "wp09Executed":false,"javaExecuted":false,"generalIntelligenceQualified":false,
+                "rejectedSourceExecuted":false,"wp09Executed":false,"javaExecuted":false,"generalIntelligenceQualified":false,
                 "scope":"Original restricted Java syntax only. A conservative rejection is not proof of a runtime overflow."
-            })));
+            });
+            if let Some(proposal) = proposal {
+                assessment["wp09Executed"] = proposal["wp09Executed"].clone();
+                assessment["widening"] = proposal;
+            }
+            return Ok(Assessment::Rejected(assessment));
         }
     };
     let mut checked = lowering::check(q, &expr, &domain, meter)?;

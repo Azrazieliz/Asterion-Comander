@@ -428,6 +428,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 &ts,
                 &ss,
                 meter.as_mut().ok_or("E_INPUT: missing target")?,
+                cancel,
             )?;
             match checked {
                 java::Assessment::Executable(unit) if target == Some(path) => {

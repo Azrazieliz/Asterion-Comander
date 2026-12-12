@@ -155,9 +155,13 @@ final class AssistantCalculator {
     }
     private static final Pattern DATE_OR_PHONE=Pattern.compile(dateShapes("-")+"|"+dateShapes("\\s*/\\s*")+
         "|(?:\\+?1-)?\\d{3}-\\d{3}-\\d{4}|(?:\\d{2}-){4}\\d{2}");
-    private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)\\s+and\\s+is\\s+it\\s+("+RELATION+")\\s+(.+)$");
-    private static final Pattern IS_COMPARE=Pattern.compile("(?i)^is\\s+(.+?)\\s+("+RELATION+")\\s+(.+)$");
-    private static final Pattern SYMBOL_COMPARE=Pattern.compile("^(.+?)\\s*(>=|<=|==|!=|≥|≤|≠|>|<|=)\\s*(.+)$");
+    private static final String SYMBOL=">=|<=|==|!=|≥|≤|≠|>|<|=";
+    // Both question forms accept the same symbols as a bare comparison.
+    // Worded relations still need whitespace on both sides.
+    private static final String QUESTION_RELATION="(\\s+(?:"+RELATION+")\\s+|\\s*(?:"+SYMBOL+")\\s*)";
+    private static final Pattern AND_COMPARE=Pattern.compile("(?i)^(.+?)\\s+and\\s+is\\s+it"+QUESTION_RELATION+"(.+)$");
+    private static final Pattern IS_COMPARE=Pattern.compile("(?i)^is\\s+(.+?)"+QUESTION_RELATION+"(.+)$");
+    private static final Pattern SYMBOL_COMPARE=Pattern.compile("^(.+?)\\s*("+SYMBOL+")\\s*(.+)$");
     private static final class DirectInput {
         final String left,right,relation;
         DirectInput(String left,String right,String relation){this.left=left;this.right=right;this.relation=relation;}
@@ -195,7 +199,7 @@ final class AssistantCalculator {
         return cleaned.matches("[0-9.()+*/%^√\\- \\t]+")&&cleaned.matches("(?s).*[0-9].*");
     }
     private static String relation(String phrase){
-        String p=phrase.toLowerCase(java.util.Locale.ROOT);
+        String p=phrase.strip().toLowerCase(java.util.Locale.ROOT);
         if(p.equals(">=")||p.equals("≥")||p.equals("at least")||p.contains("than or equal to")&&(p.startsWith("greater")||p.startsWith("bigger")))return ">=";
         if(p.equals("<=")||p.equals("≤")||p.equals("at most")||p.contains("than or equal to")&&(p.startsWith("less")||p.startsWith("smaller")))return "<=";
         if(p.equals(">")||p.equals("greater than")||p.equals("bigger than")||p.equals("larger than")||p.equals("more than"))return ">";

@@ -339,22 +339,54 @@ public final class ControlCognitionActivity extends Activity {
             String action=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
             return new TaskControls(action,"",true);
         }
+        String note(JSONObject task){
+            String status=task.optString("status"),reason=task.optString("reason");
+            if("reconciliation_required".equals(reason))
+                return "The outcome needs independent verification. Review the evidence before taking another action.";
+            if("durability_uncertain".equals(reason))
+                return "The final state could not be saved. Review the evidence before taking another action.";
+
+            // A returned computation can still leave the objective blocked. Its control receipt
+            // is neither a pending request nor evidence that a pause or cancellation succeeded.
+            String late="";
+            if(("completed".equals(status)||"blocked".equals(status))&&task.optString("requestedControl").isBlank()){
+                late=switch(task.optString("controlTooLate")){
+                    case "pause" -> "The calculation returned before the pause request could take effect.";
+                    case "cancel" -> "The calculation returned before cancellation could take effect.";
+                    case "suspend" -> "The calculation returned before suspension could take effect.";
+                    default -> "";
+                };
+            }
+            String problem=task.optString("error");
+            if(problem.isBlank()||"null".equals(problem))problem=task.optString("blocker");
+            if(problem.isBlank()||"null".equals(problem)){
+                // The status pill and a pending-control label already report these states.
+                if(("queued".equals(status)&&"ready".equals(reason))
+                        ||("completed".equals(status)&&"computation_returned".equals(reason)))return late;
+                if("running".equals(status)){
+                    if("running".equals(reason)||("pause".equals(requested)&&"pause_requested".equals(reason))
+                            ||("cancel".equals(requested)&&"cancel_requested".equals(reason))
+                            ||("suspend".equals(requested)&&"host_suspension_requested".equals(reason)))return "";
+                    if("suspend".equals(requested)&&"device_suspension_requested".equals(reason))
+                        reason=task.optString("suspensionReason",reason);
+                }
+                problem=reason;
+            }
+            if(problem.isBlank()||"null".equals(problem))return late;
+            return late.isEmpty()?problem:late+"\n"+problem;
+        }
     }
     private void renderTask(JSONObject task){
         String id=task.optString("id"),status=task.optString("status","unknown"),objective=task.optString("objective",task.optString("title","Native task"));LinearLayout c=card(objective,"");LinearLayout row=DesignSystem.horizontal(this);
         int color=terminal(status)?("completed".equals(status)||"succeeded".equals(status)?DesignSystem.TEAL:DesignSystem.WARNING):"running".equals(status)?DesignSystem.PURPLE:DesignSystem.MUTED;row.addView(DesignSystem.pill(this,human(status),color));
         JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
         TextView type=text(operationLabel(operation),12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
-        String problem=switch(task.optString("reason")){
-            case "reconciliation_required" -> "The outcome needs independent verification. Review the evidence before taking another action.";
-            case "durability_uncertain" -> "The final state could not be saved. Review the evidence before taking another action.";
-            default -> task.optString("error",task.optString("blocker",task.optString("reason","")));
-        };
-        if(!problem.isBlank()&&!"null".equals(problem)){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
+        TaskControls controls=TaskControls.from(task);
+        String problem=controls.note(task);
+        if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
         Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(summary(result,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
-        TaskControls controls=TaskControls.from(task);
         if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));
         if(!controls.requested().isBlank()){
             TextView pending=text(human(controls.requested())+" requested",13,DesignSystem.MUTED,false);

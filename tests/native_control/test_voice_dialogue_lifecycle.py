@@ -291,7 +291,7 @@ def dialogue_runner(tmp_path_factory):
     sources.extend(str(Path(__file__).with_name(name)) for name in
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
                     "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
-                    "VoiceNativeTerminalTest.java"))
+                    "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -404,5 +404,18 @@ def test_wake_after_native_reply(dialogue_runner, case):
 ])
 def test_native_response_terminal(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceNativeTerminalTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "manual_batch", "manual_split", "manual_duplicate_start", "manual_provider_stop",
+    "manual_provider_error", "manual_cancel_before_start", "manual_cancel_after_start",
+    "manual_without_start", "manual_replacement", "question_batch", "question_late_pair",
+    "question_late_done", "test_live", "test_batch", "test_interrupt", "test_stop",
+    "native_batch", "native_quiet",
+])
+def test_speaker_callback_timing(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceCallbackTimingTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

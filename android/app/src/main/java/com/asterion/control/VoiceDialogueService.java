@@ -848,14 +848,16 @@ public final class VoiceDialogueService extends Service {
     if(id.equals(nativeReadbackId)&&quietMode()){suppressNativeReadback();return false;}
     return true;
   }
-  private synchronized void speechStarted(String id,String token){
+  private synchronized void speechStarted(String id,String token,long observedAt){
     if(currentPlayback(id,token)&&playback.started(token)){
       speakerPlaybackStarted=true;
       if(id.equals(nativeReadbackId))nativeReadbackStatus="started";
-      audioEvent(id,"speaker_started");
+      audioTrace.observe(id,"speaker_started",observedAt,android.os.SystemClock.elapsedRealtime());
+      if(testOpen&&id.equals(testRequestId))testReceipt(id,"speaking","");
     }
   }
-  private synchronized void speechEnded(String id,String locale,String token,VoiceTransportPolicy.Playback.Event event,String reason){
+  private synchronized void speechEnded(String id,String locale,String token,VoiceTransportPolicy.Playback.Event event,
+                                       String reason,long observedAt){
     if(!currentPlayback(id,token))return;
     VoiceTransportPolicy.Playback.End outcome=playback.finish(token,event);
     if(outcome==VoiceTransportPolicy.Playback.End.STALE)return;
@@ -871,7 +873,7 @@ public final class VoiceDialogueService extends Service {
       return;
     }
     speakerPlaybackCompleted=true;
-    audioEvent(id,"speaker_finished");
+    audioTrace.observe(id,"speaker_finished",observedAt,android.os.SystemClock.elapsedRealtime());
     finishExplicitPlayback("completed","");
     if(id.equals(nativeReadbackId))finishNativeReadback("completed");
     releaseAudioFocus();
@@ -884,7 +886,7 @@ public final class VoiceDialogueService extends Service {
       playback.invalidate();clearDeadline();
       appliedVoiceConfirmed=false;
       requestListening(locale,id,false);
-    }else speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,reason);
+    }else speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,reason,-1);
   }
   private synchronized void speakAdmitted(String text,String locale,String id,String token){
     if(!currentPlayback(id,token))return;
@@ -903,17 +905,26 @@ public final class VoiceDialogueService extends Service {
         speakerUnavailableBeforeQueue(id,locale,token,"Exact installed voice unavailable or network speech not authorized");return;
       }
       int callbackResult=speaker.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+        // Callback time is evidence, never authority. currentPlayback still
+        // checks the exact turn, quiet setting and deadline at delivery.
         @Override public void onStart(String utteranceId){
-          if(token.equals(utteranceId))ui.post(()->speechStarted(id,token));
+          if(!token.equals(utteranceId))return;
+          long observedAt=android.os.SystemClock.elapsedRealtime();
+          ui.post(()->speechStarted(id,token,observedAt));
+        }
+        private void postEnd(String utteranceId,VoiceTransportPolicy.Playback.Event event,String reason){
+          if(!token.equals(utteranceId))return;
+          long observedAt=android.os.SystemClock.elapsedRealtime();
+          ui.post(()->speechEnded(id,locale,token,event,reason,observedAt));
         }
         @Override public void onDone(String utteranceId){
-          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.DONE,""));
+          postEnd(utteranceId,VoiceTransportPolicy.Playback.Event.DONE,"");
         }
         @Override public void onStop(String utteranceId,boolean played){
-          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.STOP,"Android stopped speech playback; microphone stayed closed"));
+          postEnd(utteranceId,VoiceTransportPolicy.Playback.Event.STOP,"Android stopped speech playback; microphone stayed closed");
         }
         @Override public void onError(String utteranceId){
-          if(token.equals(utteranceId))ui.post(()->speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback failed"));
+          postEnd(utteranceId,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback failed");
         }
         @Override public void onError(String utteranceId,int code){onError(utteranceId);}
       });
@@ -923,9 +934,9 @@ public final class VoiceDialogueService extends Service {
       if(!currentPlayback(id,token))return;
       int response=speaker.speak(text,TextToSpeech.QUEUE_FLUSH,null,token);
       if(response!=TextToSpeech.SUCCESS)
-        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not start speaker");
+        speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Could not start speaker",-1);
     }catch(RuntimeException unavailable){
-      speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback is unavailable");
+      speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback is unavailable",-1);
     }
   }
   private void requestListening(String locale,String id,boolean queue){

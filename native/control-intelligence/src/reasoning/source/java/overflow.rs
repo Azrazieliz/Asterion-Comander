@@ -15,7 +15,7 @@ pub(super) enum Observation {
     Unavailable,
 }
 pub(super) struct Overflow {
-    byte: usize,
+    pub(super) byte: usize,
     left: i32,
     right: i32,
     operator: &'static str,

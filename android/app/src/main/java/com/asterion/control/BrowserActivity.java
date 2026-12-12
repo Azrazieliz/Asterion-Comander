@@ -122,7 +122,7 @@ public final class BrowserActivity extends Activity {
     private String pendingVaultOrigin;
     private SiteRequest pendingSiteRequest, androidPermissionInFlight;
     private AlertDialog siteRequestDialog;
-    private View back;
+    private View back,reload;
     private ProgressBar progress;
     private int active = -1;
     private BrowserProtection protection;
@@ -242,7 +242,7 @@ public final class BrowserActivity extends Activity {
         // One contextual action replaces separate permanent Go and Reload buttons.
         FrameLayout addressAction=new FrameLayout(this);
         View go=iconButton("go","Open address or search",this::submitAddressEdit);
-        View reload=iconButton("reload","Reload current page",this::reloadCurrentPage);
+        reload=iconButton("reload","Reload current page",this::reloadCurrentPage);
         addressAction.addView(go,new FrameLayout.LayoutParams(-1,-1));
         addressAction.addView(reload,new FrameLayout.LayoutParams(-1,-1));
         go.setVisibility(View.GONE);
@@ -989,6 +989,18 @@ public final class BrowserActivity extends Activity {
             tab.navigationEpoch++;tab.failures.prepare();leaveAddressEdit();tab.web.reload();
         }else focusSearch();
     }
+    private void refreshReloadAction(BrowserTab tab){
+        // Keep the shared control aligned with reloadCurrentPage. A stopped
+        // tab may have no completed destination to reopen.
+        boolean unavailable=tab.rendererRecovery&&START.equals(tab.completedRestoreUrl);
+        String action="Reload current page";
+        if(tab.rendererRecovery)action=unavailable?"No saved page to reopen":"Reopen saved page";
+        else if(tab.failure!=null)action=tab.failure.retryable?"Retry page":"Edit address";
+        else if(START.equals(tab.pageUrl))action="Search or enter an address";
+        reload.setContentDescription(action);
+        reload.setEnabled(!unavailable);
+        reload.setAlpha(unavailable?0.4f:1f);
+    }
     private void traverseHistory(BrowserTab tab,int step){
         tab.navigationEpoch++;tab.failures.prepare();leaveAddressEdit();tab.web.goBackOrForward(step);
     }
@@ -1012,6 +1024,7 @@ public final class BrowserActivity extends Activity {
                 else address.setSelection(Math.min(start,address.length()),Math.min(end,address.length()));
             }
         }
+        refreshReloadAction(tab);
         showNavigationFailure(tab);
         refreshPageProgress(tab);
         site.setText(tab.rendererRecovery?"Stopped":tab.privateProfile!=null?"Private":(START.equals(url)?"Site":tab.failure!=null?"Failed":

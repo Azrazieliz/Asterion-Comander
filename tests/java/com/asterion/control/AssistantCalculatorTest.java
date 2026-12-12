@@ -40,6 +40,28 @@ public final class AssistantCalculatorTest {
                 throw new AssertionError("Arithmetic comparison changed: "+request);
         }
     }
+    private static void symbolicQuestions(){
+        for(String[] pair:new String[][]{
+                {"Is −3 ≥ −4?","-3 ≥ -4"},{"Is 2^3<=7?","2^3<=7"},
+                {"What is √64 ÷ 0.125 + 1.11 and is it > 65.9?","√64 / 0.125 + 1.11 > 65.9"},
+                {"Is\u00a02.5 × 4\u202f≠\u202f10?","2.5 * 4 != 10"},
+                {"What’s 1/3 and is it = 0.333?","1/3 = 0.333"},{"Is 2/0 > 4?","2/0 > 4"}}){
+            AssistantCalculator.DirectReceipt reference=AssistantCalculator.directQuestion(pair[1]);
+            AssistantCalculator.DirectReceipt wrapped=AssistantCalculator.directQuestion(pair[0]);
+            if(reference==null||wrapped==null||!AssistantCalculator.looksDirect(pair[0])||reference.verified!=wrapped.verified)
+                throw new AssertionError("Comparison wrapper changed the calculator route: "+pair[0]);
+            equal(reference.answer,wrapped.answer);
+            rejects(pair[0]); // Only direct questions accept words, not the expression tool.
+            AssistantCalculator.Receipt tool=AssistantCalculator.evaluate(
+                "```asterion_calculation\nexpression|"+pair[0]+"\n```");
+            if(tool==null||tool.ok())throw new AssertionError("Question accepted as a tool expression");
+        }
+        for(String other:new String[]{"Is 2026-12-04 < 2026-12-05?","Is 1 = 123-456-7890?",
+                "What is 04/12/2026 and is it > 0?","Is 2 < 3 < 4?","Is 2less than3?",
+                "Is 2 = 2 in the document?","Is 2 > 3?\nCheck the file"})
+            if(AssistantCalculator.looksDirect(other)||AssistantCalculator.directQuestion(other)!=null)
+                throw new AssertionError("Unrelated question entered arithmetic: "+other);
+    }
     private static void copiedSpacing(char space){
         String question="What’s √64 ÷ 0.125 + 1.11 and is it bigger than 65.9?";
         AssistantCalculator.DirectReceipt plain=AssistantCalculator.directQuestion(question);
@@ -179,6 +201,7 @@ public final class AssistantCalculatorTest {
         AssistantCalculator.DirectReceipt audit=AssistantCalculator.directQuestion("What's √64/0.125+1.11 and is it bigger than 65.9?");
         if(audit==null||!audit.verified||!audit.answer.contains("No. 65.11 < 65.9"))throw new AssertionError("Owner arithmetic regression");
         comparisonBoundaries();
+        symbolicQuestions();
         copiedSpacing('\u202f');
         copiedSpacing('\u00a0');
         AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");

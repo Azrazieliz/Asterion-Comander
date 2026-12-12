@@ -556,3 +556,156 @@ fn isolate_a_single_live_axis_without_changing_the_other_scheduling_parameters()
     invalid["semanticTarget"]["comparePath"] = json!("other.java");
     assert!(dispatch(invalid).unwrap_err().contains("E_INPUT"));
 }
+
+fn repair(mut q: Value) -> Value {
+    q["semanticTarget"]["diagnoseOverflow"] = json!(true);
+    q["semanticTarget"]["suggestLiteralWidening"] = json!(true);
+    let response = dispatch(q).unwrap();
+    let sem = &response["semantics"];
+    assert_eq!(sem["status"], "rejected_range");
+    assert_eq!(sem["activationPerformed"], false);
+    assert_eq!(sem["javaExecuted"], false);
+    assert_eq!(sem["widening"]["applied"], false);
+    assert_eq!(sem["widening"]["authorizedForActivation"], false);
+    assert!(sem.get("expression").is_none());
+    sem.clone()
+}
+
+#[test]
+fn literal_widening_is_reparsed_reexecuted_and_bound_to_the_exact_original_bytes() {
+    let source="class W{\n// Δ horaire 🕒\nstatic long first(long now,int delay){return now+delay*60000;}}";
+    let domain = json!({"now":[123,3_000_000_000_000i64],"delay":[1,525600]});
+    let mut q = target(source, "first", domain.clone(), json!({}));
+    q["semanticTarget"]["points"] = json!([{"now":123,"delay":15},{"now":777,"delay":525600}]);
+    let dir = tempfile::tempdir().unwrap();
+    q["workspace"] = json!(dir.path());
+    let sem = repair(q);
+    let proposed = &sem["widening"];
+    assert_eq!(proposed["status"], "validated_candidate");
+    assert_eq!(proposed["wp09Executed"], true);
+    let rows = proposed["checks"].as_array().unwrap();
+    assert_eq!(rows.len(), proposed["checkedInputs"]);
+    for row in rows {
+        let now = row["inputs"]["now"].as_i64().unwrap();
+        let minutes = row["inputs"]["delay"].as_i64().unwrap();
+        assert_eq!(row["actual"], now + minutes * 60000);
+        assert_eq!(row["actual"], row["sourceInterpreter"]);
+        assert_eq!(
+            row["validation"],
+            if minutes <= 35791 {
+                "unchanged_normal_return"
+            } else {
+                "single_operation_widened"
+            }
+        );
+    }
+    assert!(rows
+        .iter()
+        .any(|r| r["inputs"] == json!({"now":777,"delay":525600})));
+    let edit = &proposed["edit"];
+    assert_eq!(edit["path"], "Input.java");
+    assert_eq!(edit["expectedSourceFileSha256"], sem["sourceFileSha256"]);
+    let offset = source.find("60000").unwrap() + 5;
+    assert_eq!(edit["byteStart"], offset);
+    assert_eq!(edit["byteEnd"], offset);
+    assert_eq!(edit["insert"], "L");
+    let mut revised = source.to_owned();
+    revised.insert_str(offset, edit["insert"].as_str().unwrap());
+    let checked = semantics(target(&revised, "first", domain, json!({})));
+    assert_eq!(
+        proposed["candidate"]["sourceFileSha256"],
+        checked["sourceFileSha256"]
+    );
+    assert_eq!(
+        proposed["candidate"]["sourceSha256"],
+        checked["sourceSha256"]
+    );
+    assert_eq!(
+        proposed["candidate"]["packageRevision"],
+        checked["packageRevision"]
+    );
+    assert_eq!(proposed["witnessResult"], 2_147_520_123i64);
+    assert_eq!(proposed["safeNeighborResult"], 2_147_460_123i64);
+    assert!(proposed["unchangedNormalInputs"].as_u64().unwrap() >= 2);
+    assert!(proposed["matchedWidenedInputs"].as_u64().unwrap() >= 2);
+    assert_eq!(
+        proposed["checkedInputs"].as_u64().unwrap(),
+        proposed["unchangedNormalInputs"].as_u64().unwrap()
+            + proposed["matchedWidenedInputs"].as_u64().unwrap()
+    );
+    assert!(dir.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn exact_calls_and_both_literal_positions_require_real_witness_replay() {
+    for body in [
+        "return 60000*x;",
+        "return Math.multiplyExact(x,60000);",
+        "return Math.multiplyExact(60000,x);",
+        "if(x<1)return 0;return x*(60000);",
+    ] {
+        let sem = repair(method(body, json!({"x":[1,525600]})));
+        let p = &sem["widening"];
+        assert_eq!(p["status"], "validated_candidate", "{body}");
+        assert_eq!(p["witnessResult"], 2_147_520_000i64);
+        assert_eq!(p["safeNeighborResult"], 2_147_460_000i64);
+    }
+    for (body, lo, hi, result) in [
+        ("return x+1;", 0, i32::MAX, 2_147_483_648i64),
+        ("return x-1;", i32::MIN, 0, -2_147_483_649i64),
+    ] {
+        let sem = repair(method(body, json!({"x":[lo,hi]})));
+        assert_eq!(sem["widening"]["witnessResult"], result);
+    }
+}
+
+#[test]
+fn no_edit_for_unobserved_unsupported_unrelated_or_still_unsafe_conditions() {
+    let cases = [
+        method("return x-x;", json!({"x":[i32::MIN,i32::MAX]})),
+        method("return x*x;", json!({"x":[1,525600]})),
+        method("int z=x*60000;return 7;", json!({"x":[1,525600]})),
+        method("return (x*60000)+1;", json!({"x":[1,525600]})),
+        method("if(x*60000>0)return 9;return -1;", json!({"x":[1,525600]})),
+        method("return x*2147483647;", json!({"x":[1,10_000_000]})),
+        target(
+            "class A{static int n(int x){return x*60000;}}",
+            "n",
+            json!({"x":[1,525600]}),
+            json!({}),
+        ),
+    ];
+    for q in cases {
+        let p = repair(q)["widening"].clone();
+        assert_ne!(p["status"], "validated_candidate");
+        assert!(p.get("edit").is_none());
+    }
+}
+
+#[test]
+fn read_only_candidate_cannot_relax_existing_source_pins_or_execution_grants() {
+    let mut q = method("return x*60000;", json!({"x":[1,525600]}));
+    q["semanticTarget"]["suggestLiteralWidening"] = json!(true);
+    assert!(dispatch(q.clone()).unwrap_err().contains("E_INPUT"));
+    q["semanticTarget"]["diagnoseOverflow"] = json!(true);
+    let mut bad = q.clone();
+    bad["semanticTarget"]["sourceFileSha256"] = json!("not_the_original");
+    assert!(dispatch(bad).unwrap_err().contains("E_CONFLICT"));
+    let mut bad = q.clone();
+    bad["execution_budget"] = json!({"maxSteps":1});
+    assert!(dispatch(bad).unwrap_err().contains("E_EXECUTION"));
+    let mut bad = q.clone();
+    bad["semanticTarget"]["points"] = json!([{"x":0}]);
+    assert!(dispatch(bad).unwrap_err().contains("E_DOMAIN"));
+    let mut bad = q.clone();
+    bad["semanticTarget"]["challengeCount"] = json!(0);
+    assert!(matches!(dispatch(bad),Err(message) if message.contains("E_TYPE")));
+    let mut bad = q.clone();
+    bad["semanticTarget"]["suggestLiteralWidening"] = json!("always");
+    assert!(dispatch(bad).unwrap_err().contains("E_INPUT"));
+    let spent = diagnose(method("return x*60000;", json!({"x":[1,525600]})))["workUnits"]
+        .as_u64()
+        .unwrap();
+    q["maximumWork"] = json!(spent + 3);
+    assert!(dispatch(q).unwrap_err().contains("E_RESOURCE"));
+}
