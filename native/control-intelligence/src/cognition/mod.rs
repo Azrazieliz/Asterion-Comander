@@ -2,6 +2,8 @@
 //! The operation boundary is a trusted host adapter, not a conversational grammar.
 pub mod continuation;
 pub mod engineering;
+pub mod induction;
+pub mod acquisition;
 pub mod language;
 pub mod science;
 pub mod semantic;
@@ -16,7 +18,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.inspect"{
         return Ok(json!({"schema":"asterion.control.cognition/1",
             "wp09Revision":crate::foundation::WP09_REVISION,
-            "continuation":"asterion.control.program-continuation/2",
+            "continuation":"asterion.control.program-continuation/3",
             "continuationAuthority":"authenticated host entry; caller-provided hashes do not confer trust",
             "sharedRuntimeReused":true,"externalIntelligence":false,
             "generalIntelligenceQualified":false,"targetDeviceQualified":false,
@@ -25,6 +27,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.induction."){return induction::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.acquire."){return acquisition::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.science."){return science::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.semantic."){return semantic::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}

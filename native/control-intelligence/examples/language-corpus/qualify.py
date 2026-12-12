@@ -18,10 +18,12 @@ parser.add_argument("--kernel", required=True, type=Path)
 parser.add_argument("--output", required=True, type=Path)
 parser.add_argument("--continuations", required=True, type=Path)
 parser.add_argument("--grant-work", type=int, default=10000)
+parser.add_argument("--construction-profile", choices=("source-tree-v1", "relational-attachments-v1"), default="source-tree-v1")
+parser.add_argument("--diagnose", action="store_true", help="Record immutable per-node evaluation diagnoses without fitting heldout annotations")
 parser.add_argument("--mode", choices=("grammar", "morphology"), default="grammar")
 parser.add_argument("--single-grant", action="store_true", help="Retain each first work suspension for an explicit later invocation")
 parser.add_argument("--resume-saved", action="store_true", help="Resume existing matching checkpoint requests instead of restarting their work")
-parser.add_argument("--renewable-acquisition", action="store_true", help="Use native document cursors and native independent selection around the explicit atomic fit stage")
+parser.add_argument("--renewable-acquisition", action="store_true", help="Use native document cursors and native independent selection including resumable native and semantic fitting")
 parser.add_argument("--restart-between-grants", action="store_true", help="Reopen the native process after each saved work suspension")
 args = parser.parse_args()
 if args.grant_work <= 0:
@@ -34,7 +36,8 @@ for source in manifest["sources"]:
     assert hashlib.sha256(original).hexdigest() == source["sourceSha256"]
     documents.append({"id": source["file"], "sourceWork": source["sourceWork"],
                       "sourceRoots": [source["sourceSha256"]], "sourceSha256": source["sourceSha256"],
-                      "partition": source["partition"], "language": source["language"], "text": original.decode("utf-8")})
+                      "partition": source["partition"], "language": source["language"], "text": original.decode("utf-8"),
+                      "constructionProfile": args.construction_profile})
 kernel_digest = hashlib.sha256(args.kernel.read_bytes()).hexdigest()
 kernel_stat = args.kernel.stat()
 kernel_identity = (kernel_stat.st_dev, kernel_stat.st_ino, kernel_stat.st_size, kernel_stat.st_mtime_ns)
@@ -156,6 +159,13 @@ else:
     acquired = invoke({"operation": "cognition.language.acquire", "observations": imported["observations"],
                        "policy": policy, "evaluateSemanticSelection": False, "limits": limits})
 model = acquired["model"]
+if args.diagnose:
+    diagnoses = [invoke({"operation": "cognition.language.diagnose", "model": model, "text": row["text"],
+                         "language": row["language"], "observation": row})
+                 for row in imported["observations"] if row["partition"] == "selection"]
+    (args.continuations / "holdout-diagnostics.json").write_text(json.dumps({
+        "constructionProfile": args.construction_profile, "kernelSha256": kernel_digest,
+        "modelRevision": model["revision"], "selectionUsedToFit": False, "diagnoses": diagnoses}, ensure_ascii=False, indent=2) + "\n")
 model_file = args.continuations / "acquired-model.json"
 model_file.write_text(json.dumps(model, ensure_ascii=False))
 measurements = []

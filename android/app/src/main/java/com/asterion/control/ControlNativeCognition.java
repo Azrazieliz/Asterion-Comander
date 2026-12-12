@@ -224,6 +224,10 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");
                 if(operation.equals("cognition.engineering.evaluate"))next.put("operation","cognition.engineering.evaluate.resume");
                 if(operation.equals("cognition.science.start")||operation.equals("cognition.science.extend"))next.put("operation","cognition.science.resume");
+                if(operation.equals("cognition.induction.start")||operation.equals("cognition.induction.refine"))next.put("operation","cognition.induction.resume");
+                if(java.util.Set.of("cognition.acquire.start","cognition.acquire.assess","cognition.acquire.alternative","cognition.acquire.experiment","cognition.acquire.observe","cognition.acquire.sources").contains(operation))next.put("operation","cognition.acquire.resume");
+                if(operation.equals("cognition.acquire.scientific_models"))next.put("operation","cognition.science.resume");
+                if(operation.equals("cognition.acquire.reuse"))next.put("operation","cognition.engineering.acquire");
             }
             boolean advanced=checkpoint!=null&&!differentGrant(result)&&policyBoundary(result)==null&&!String.valueOf(request.opt(field)).equals(checkpoint.toString());
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));

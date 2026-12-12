@@ -26,12 +26,13 @@ use sha2::{Digest,Sha256};
 #[path="native_recognition_calibration.rs"]mod recognition_calibration;
 #[path="native_joint_identity_calibration.rs"]mod joint_identity_calibration;
 #[path="native_pregraph_identity_likelihood.rs"]mod pregraph_identity_likelihood;
-#[path="native_linguistic_acquisition.rs"]mod linguistic_acquisition;
+#[path="native_linguistic_acquisition.rs"]pub mod linguistic_acquisition;
 #[path="native_mechanism_induction.rs"]pub(crate) mod mechanism_induction;
 #[path="native_affine_row_projection.rs"]mod affine_row_projection;
 #[path="native_research_reasoning.rs"]mod research_reasoning;
 #[path="native_intervention_discovery.rs"]mod intervention_discovery;
 #[path="native_intervention_learning.rs"]mod intervention_learning;
+#[path="native_program_continuation.rs"]pub mod continuation;
 type Bindings=BTreeMap<String,Value>;
 /// A child scope owns only the bindings it introduces. Its immutable lexical
 /// parent and borrowed values remain charged in their original live roots.
@@ -2049,6 +2050,9 @@ impl<'a,'b,'c> Machine<'a,'b,'c>{
 }
 pub fn execute<'a>(program:&'a Value,input:&'a Value,budget:&mut Budget<'_>,native:&mut NativeCall<'a>)->Result<Value>{
     if program["schema"]!="asterion.program/1"||program["numericPolicy"]!="strict-reference-v1"{return Err("E_UNSUPPORTED: native program/numeric policy".into());}
+    // Decide the semantics-preserving explicit-frame profile before execution.
+    // No failed execution is replayed through another evaluator.
+    if continuation::supports_function_program(program){return continuation::execute_bounded(program,input,budget);}
     let limit=budget.limits.memory_bytes;let live=value_bytes(program,limit,0)?.checked_add(value_bytes(input,limit,0)?).filter(|n|*n<=limit).ok_or("E_RESOURCE_EXHAUSTED: native program and input memory")?;
     let work_limit=budget.limits.work.saturating_sub(budget.work);
     let mut machine=Machine{program,input,budget,native,trace:Vec::new(),trace_bytes:0,memory:Memory{live,peak:live,limit,work:0,reported:0,work_limit},pure_depth:0};

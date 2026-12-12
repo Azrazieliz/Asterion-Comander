@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 
 #[path="language/acquisition.rs"] mod acquisition;
+#[path="language/diagnostics.rs"] mod diagnostics;
+#[path="language/abstraction.rs"] mod abstraction;
+#[path="language/grounding.rs"] mod grounding;
+#[path="language/factorization.rs"] mod factorization;
 #[path="language/bootstrap.rs"] mod bootstrap;
 #[path="language/corpus.rs"] mod corpus;
 #[path="language/generation.rs"] mod generation;
@@ -62,6 +66,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
     cancelled(cancel)?;
     match text(request, "operation")? {
         "cognition.language.acquire" => acquire(request, cancel),
+        "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
+        "cognition.language.generalize" => abstraction::generalize(request,cancel),
+        "cognition.language.ground" => grounding::ground(request,cancel),
+        "cognition.language.apply_grounded" => grounding::apply(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
@@ -88,7 +96,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             "pretrainedModel":false,"generalLanguageQualified":false,"worldFactsAsserted":false,
             "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1",
             "translationContinuationSchema":"asterion.control.language.translate/1","acquisitionContinuationSchema":"asterion.control.language.learn/1",
-            "inductionBoundary":"atomic WP09 fitting; source ingestion and independent semantic selection retain renewable cursors"
+            "inductionBoundary":"renewable source, aligned-node grammar induction, semantic correspondence and independent selection cursors"
         })),
         _ => Err("E_OPERATION: unknown native language operation".into()),
     }
@@ -302,6 +310,15 @@ fn instantiate(recipe: &Value, children: &BTreeMap<String, Value>, lexical: Opti
         Value::Object(object) if object.len() == 1 && object.get("$lexical") == Some(&Value::Bool(true)) => {
             lexical.cloned().ok_or("E_SEMANTIC_RECIPE: absent lexical meaning".into())
         }
+        Value::Object(object) if object.len() == 1 && object.contains_key("$extend") => {
+            let extension=&object["$extend"];let role=text(extension,"base")?;
+            let mut base=children.get(role).cloned().ok_or("E_SEMANTIC_RECIPE: missing extension base")?;
+            let path=extension["path"].as_str().ok_or("E_SEMANTIC_RECIPE: extension path")?;
+            let key=text(extension,"key")?;let value=instantiate(&extension["value"],children,lexical)?;
+            let target=base.pointer_mut(path).and_then(Value::as_object_mut).ok_or("E_SEMANTIC_RECIPE: extension requires observed object structure")?;
+            if target.contains_key(key){return Err("E_SEMANTIC_RECIPE: relational extension cannot overwrite prior meaning".into());}
+            target.insert(key.into(),value);Ok(base)
+        },
         Value::Object(object) if object.len() == 1 && object.contains_key("$literal") => Ok(object["$literal"].clone()),
         Value::Object(object) => object.iter().map(|(k,v)| Ok((k.clone(), instantiate(v,children,lexical)?)))
             .collect::<Result<serde_json::Map<_,_>,String>>().map(Value::Object),

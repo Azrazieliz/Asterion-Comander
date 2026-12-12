@@ -3,7 +3,7 @@
 use super::{analysis,nonempty,required,python_source::literal};
 use serde_json::{json,Value};
 use std::collections::BTreeMap;
-const RUNTIME:&str=r#"def @P@fold(values, initial, step):
+pub(super) const RUNTIME:&str=r#"def @P@fold(values, initial, step):
     if type(values) is not list:
         raise TypeError("native collection")
     for ordinal, element in enumerate(values):
@@ -71,6 +71,56 @@ def @P@add(left, right):
         raise ValueError("native exact integer extent")
     return result
 
+def @P@object(entries):
+    if type(entries) is not list:
+        raise TypeError("native object entries")
+    result = {}
+    for entry in entries:
+        if type(entry) is not list or len(entry) != 2 or type(entry[0]) is not str:
+            raise TypeError("native object entry")
+        if entry[0] in result:
+            raise ValueError("native duplicate computed key")
+        result[entry[0]] = entry[1]
+    return result
+
+def @P@require(condition, value, code):
+    if type(condition) is not bool:
+        raise TypeError("native condition")
+    if not condition:
+        raise ValueError(code)
+    return value()
+
+def @P@integer(left, right, operator):
+    if type(left) is not int or type(right) is not int:
+        raise TypeError("native exact integer")
+    if operator == "add":
+        result = left + right
+    elif operator == "sub":
+        result = left - right
+    elif operator == "mul":
+        result = left * right
+    elif operator == "div":
+        result = abs(left) // abs(right)
+        if (left < 0) != (right < 0):
+            result = -result
+    elif operator == "rem":
+        result = left % abs(right)
+    elif operator == "and":
+        result = left & right
+    elif operator == "or":
+        result = left | right
+    elif operator == "xor":
+        result = left ^ right
+    elif operator in ("shl", "shr"):
+        if not 0 <= right < 64:
+            raise ValueError("native shift extent")
+        result = left << right if operator == "shl" else left >> right
+    else:
+        raise ValueError("native integer operation")
+    if result < -(2 ** 63) or result > 2 ** 64 - 1:
+        raise ValueError("native exact integer extent")
+    return result
+
 "#;
 struct Backend{prefix:String,next:u64,functions:BTreeMap<String,String>,inputs:BTreeMap<String,String>}
 fn identifier(node:&Value,key:&str)->Result<String,String>{required(node,key)?.as_str().map(str::to_owned).ok_or_else(||format!("E_TYPE: native {key} identifier"))}
@@ -96,7 +146,10 @@ impl Backend{
             "keys"=>{let value=self.expr(&node["value"],scope,depth+1)?;format!("{}keys({value})",self.prefix)},
             "concat"=>{let args=node["args"].as_array().ok_or("E_TYPE: native concatenation")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ");format!("{}concat([{args}])",self.prefix)},
             "range"=>{let a=self.expr(&node["start"],scope,depth+1)?;let b=self.expr(&node["end"],scope,depth+1)?;format!("{}range({a}, {b})",self.prefix)},
-            "integer" if node["operator"]=="add"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: integer addition")?;let a=self.expr(&args[0],scope,depth+1)?;let b=self.expr(&args[1],scope,depth+1)?;format!("{}add({a}, {b})",self.prefix)},
+            "integer"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: integer arithmetic")?;let a=self.expr(&args[0],scope,depth+1)?;let b=self.expr(&args[1],scope,depth+1)?;let operator=node["operator"].as_str().ok_or("E_TYPE: integer operator")?;if operator=="add"{format!("{}add({a}, {b})",self.prefix)}else if ["sub","mul","div","rem","and","or","xor","shl","shr"].contains(&operator){format!("{}integer({a}, {b}, {})",self.prefix,literal(&json!(operator))?)}else{return Err("E_UNSUPPORTED: exact integer source operation".into());}},
+            "object"=>{let entries=self.expr(&node["entries"],scope,depth+1)?;format!("{}object({entries})",self.prefix)},
+            "assert"=>{let condition=self.expr(&node["condition"],scope,depth+1)?;let value=self.expr(&node["value"],scope,depth+1)?;format!("{}require({condition}, lambda: {value}, {})",self.prefix,literal(&node["code"])?)} ,
+            "text.chars"=>format!("list({})",self.expr(&node["value"],scope,depth+1)?),
             "match"=>{let p=node["pattern"].as_object().filter(|v|v.len()==2&&v.contains_key("$var")&&v.contains_key("$type")).ok_or("E_UNSUPPORTED: Python backend admits typed binding patterns")?;let value=self.expr(&node["value"],scope,depth+1)?;format!("{}match({value}, {}, {})",self.prefix,literal(&p["$var"])?,literal(&p["$type"])?)},
             "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: comparison operands")?;let op=match node["operator"].as_str().unwrap_or(""){"eq"=>"==","ne"=>"!=","lt"=>"<","le"=>"<=","gt"=>">","ge"=>">=","in"=>"in",_=>return Err("E_UNSUPPORTED: Python backend comparator".into())};format!("({} {op} {})",self.expr(&args[0],scope,depth+1)?,self.expr(&args[1],scope,depth+1)?)},
             "and"|"or"=>{let args=node["items"].as_array().ok_or("E_TYPE: boolean terms")?.iter().map(|v|self.expr(v,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;if args.is_empty(){if op=="and"{"True".into()}else{"False".into()}}else{format!("({})",args.join(&format!(" {op} ")))}},
@@ -111,7 +164,7 @@ pub(crate) fn compile(source:&str,binding:&Value,program:&Value)->Result<(String
     let names=functions.keys().enumerate().map(|(i,name)|(name.clone(),format!("{prefix}f{i}"))).collect::<BTreeMap<_,_>>();
     let mut backend=Backend{prefix:prefix.clone(),next:0,functions:names.clone(),inputs:BTreeMap::new()};let mut prelude=RUNTIME.replace("@P@",&prefix);
     for(name,function)in functions{let mut scope=BTreeMap::new();let mut args=Vec::new();for param in function["parameters"].as_array().ok_or("E_TYPE: owned function signature")?{let alias=backend.fresh();scope.insert(param.as_str().ok_or("E_TYPE: owned function parameter")?.into(),alias.clone());args.push(alias);}let body=backend.expr(&function["body"],&scope,0)?;prelude.push_str(&format!("def {}({}):\n    return {body}\n\n",names[name],args.join(", ")));}
-    let mut aliases=Vec::new();let mut actual=Vec::new();for p in parameters{let name=p.as_str().ok_or("E_TYPE: original source parameter")?;let alias=backend.fresh();backend.inputs.insert(name.into(),alias.clone());aliases.push(alias);actual.push(name.to_owned());}
+    let mut aliases=Vec::new();let mut actual=Vec::new();for p in parameters{let name=p.as_str().ok_or("E_TYPE: original source parameter")?;let alias=backend.fresh();backend.inputs.insert(name.into(),alias.clone());aliases.push(alias);actual.push(if binding["signature"]["vararg"]==name{format!("list({name})")}else{name.to_owned()});}
     let body=backend.expr(&program["body"],&BTreeMap::new(),0)?;prelude.push_str(&format!("def {prefix}entry({}):\n    return {body}\n\n",aliases.join(", ")));
     Ok((format!("{prefix}entry({})",actual.join(", ")),prelude))
 }

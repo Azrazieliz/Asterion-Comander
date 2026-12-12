@@ -89,6 +89,9 @@ struct Chart<'a> {
     roots: Vec<String>,
     lexicon: Vec<LexicalChoice>,
     unsupported: Vec<String>,
+    rule_index:BTreeMap<String,Vec<usize>>,
+    lexical_index:BTreeMap<(String,u8),Vec<usize>>,
+    indexed_scans:bool,
 }
 
 #[derive(Default)]
@@ -271,9 +274,12 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             }
         },
         Task::Seed{category,position,cursor}=>{
-            if *cursor>=chart.rules.len(){return Ok(out);}
-            out.tasks.push(Task::Seed{category:category.clone(),position:*position,cursor:cursor+1});
-            seed_rule(chart,state,&mut out,category,*position,*cursor)?;
+            let selected=if chart.indexed_scans{
+                chart.rule_index.get(category).and_then(|indices|indices.get(indices.partition_point(|index|index<cursor))).copied()
+            }else{(*cursor<chart.rules.len()).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            out.tasks.push(Task::Seed{category:category.clone(),position:*position,cursor:selected+1});
+            seed_rule(chart,state,&mut out,category,*position,selected)?;
         },
         Task::SeedSpecific{category,position,rule}=>seed_rule(chart,state,&mut out,category,*position,*rule)?,
         Task::Item(item)=>{
@@ -316,9 +322,14 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             next.position=*cursor;next.segment_origin=Some(*cursor);next.dot=0;enqueue(&mut out,state,next)?;
         },
         Task::Lexical{item,cursor}=>{
-            let Some(choice)=chart.lexicon.get(*cursor)else{return Ok(out);};
-            out.tasks.push(Task::Lexical{item:item.clone(),cursor:cursor+1});
             let rule=&chart.rules[item.rule];
+            let selected=if chart.indexed_scans{
+                chart.input.as_bytes().get(item.position).and_then(|first|chart.lexical_index.get(&(rule["category"].as_str().unwrap_or("").to_owned(),*first)))
+                    .and_then(|indices|indices.iter().skip(indices.partition_point(|index|index<cursor)).find(|&&index|chart.input.get(item.position..).is_some_and(|tail|tail.starts_with(&chart.lexicon[index].text)))).copied()
+            }else{(*cursor<chart.lexicon.len()).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let choice=&chart.lexicon[selected];
+            out.tasks.push(Task::Lexical{item:item.clone(),cursor:selected+1});
             if rule["category"]!=choice.category || chart.language.is_some_and(|l|l!=choice.language)||
                 !chart.input.get(item.position..).is_some_and(|s|s.starts_with(&choice.text)){return Ok(out);}
             let mut next=item.clone();
@@ -452,11 +463,19 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
     let unsupported=validate_inverse(rules)?;
-    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon:lexical_choices(&model,request,cancel)?,unsupported};
+    let lexicon=lexical_choices(&model,request,cancel)?;
+    let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
+    for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
+    for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
+        if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
+    }}
+    let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
+    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+        indexed_scans:request["referenceLinearScans"]!=true};
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
     while suspension.is_none()&&!state.agenda.is_empty(){
@@ -513,7 +532,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
         "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
-        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained",
+        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
         "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))

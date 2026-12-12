@@ -36,6 +36,14 @@ fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value
             if object.get("$lexical")==Some(&Value::Bool(true)){
                 if let Some(previous)=lexical{return Ok(previous==meaning);}*lexical=Some(meaning.clone());return Ok(true);
             }
+            if let Some(extension)=object.get("$extend"){
+                let mut base=meaning.clone();let path=extension["path"].as_str().ok_or("E_SEMANTIC_RECIPE: extension path")?;
+                let key=text(extension,"key")?;
+                let Some(target)=base.pointer_mut(path).and_then(Value::as_object_mut)else{return Ok(false);};
+                let Some(value)=target.remove(key)else{return Ok(false);};
+                if !match_recipe(&extension["value"],&value,children,lexical)?{return Ok(false);}
+                return match_recipe(&json!({"$child":text(extension,"base")?}),&base,children,lexical);
+            }
             if let Some(value)=object.get("$literal"){return Ok(value==meaning);}
         }
         let Some(actual)=meaning.as_object()else{return Ok(false);};

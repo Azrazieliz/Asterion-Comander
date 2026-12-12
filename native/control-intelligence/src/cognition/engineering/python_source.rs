@@ -7,16 +7,16 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn raw_digest(source:&str)->String{format!("{:x}",Sha256::digest(source.as_bytes()))}
-fn kind(node:&Value)->&str{node["_type"].as_str().unwrap_or("")}
-fn name(value:&Value)->Result<String,String>{
+pub(super) fn raw_digest(source:&str)->String{format!("{:x}",Sha256::digest(source.as_bytes()))}
+pub(super) fn kind(node:&Value)->&str{node["_type"].as_str().unwrap_or("")}
+pub(super) fn name(value:&Value)->Result<String,String>{
     let name=value.as_str().ok_or("E_TYPE: Python identifier")?;let mut chars=name.chars();
     if !chars.next().is_some_and(|c|c=='_'||c.is_alphabetic())||!chars.all(|c|c=='_'||c.is_alphanumeric())||
         ["False","None","True","and","as","assert","async","await","break","class","continue","def","del","elif","else","except","finally","for","from","global","if","import","in","is","lambda","nonlocal","not","or","pass","raise","return","try","while","with","yield"].contains(&name){
         return Err("E_SYNTAX: supported Python identifier".into());
     }Ok(name.into())
 }
-fn offset(source:&str,line:&Value,column:&Value)->Result<usize,String>{
+pub(super) fn offset(source:&str,line:&Value,column:&Value)->Result<usize,String>{
     let line=line.as_u64().filter(|n|*n>0).ok_or("E_SOURCE: Python line span")? as usize;
     let column=column.as_u64().ok_or("E_SOURCE: Python byte column")? as usize;let mut start=0usize;
     for(index,text)in source.split_inclusive('\n').enumerate(){
@@ -114,6 +114,14 @@ impl<'a> Compiler<'a>{
 }
 
 pub(crate) fn import(request:&Value)->Result<Value,String>{
+    match import_expression(request) {
+        Ok(imported) => Ok(imported),
+        Err(error) if error.starts_with("E_UNSUPPORTED:") || error.starts_with("E_DEPENDENCY:") || error.starts_with("E_SCOPE:") =>
+            super::python_frontend::import(request),
+        Err(error) => Err(error),
+    }
+}
+fn import_expression(request:&Value)->Result<Value,String>{
     let source=required(request,"source")?.as_str().ok_or("E_TYPE: exact original Python source bytes")?;let entry=nonempty(request,"entry")?;
     let definitions:BTreeMap<String,Value>=serde_json::from_value(required(request,"definitions")?.clone()).map_err(|e|format!("E_TYPE: host-parsed Python function definitions: {e}"))?;
     let definition=definitions.get(&entry).ok_or("E_SOURCE: selected original Python function missing")?;
@@ -182,11 +190,13 @@ pub(crate) fn emit(request:&Value)->Result<Value,String>{
     if binding["schema"]!="asterion.control.python-source-binding/1"||binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed since semantic import".into());}
     let source_program=required(request,"program")?;analysis::pure_closed(source_program)?;
     let parameters:BTreeSet<String>=serde_json::from_value(binding["parameters"].clone()).map_err(|e|format!("E_TYPE: imported Python signature: {e}"))?;
-    let(text,prelude)=match render(&source_program["body"],&parameters,&BTreeMap::new(),&source_program["functions"],&mut BTreeSet::new(),0){
+    let rendered=if binding["signature"]["vararg"].is_string(){Err("E_UNSUPPORTED: variadic entry requires explicit array projection".into())}else{render(&source_program["body"],&parameters,&BTreeMap::new(),&source_program["functions"],&mut BTreeSet::new(),0)};
+    let(text,prelude)=match rendered{
         Ok(text)=>(text,String::new()),
         Err(error) if !error.starts_with("E_RESOURCE:")=>super::python_backend::compile(source,binding,source_program)?,
         Err(error)=>return Err(error),
     };
+    let text=if binding["replacementKind"]=="function-statements"{format!("return {text}")}else{text};
     let start=binding["expressionStartByte"].as_u64().ok_or("E_SOURCE: expression start")? as usize;let end=binding["expressionEndByte"].as_u64().ok_or("E_SOURCE: expression end")? as usize;
     if start>end||!source.is_char_boundary(start)||!source.is_char_boundary(end)||end>source.len()||binding["originalExpression"]!=source[start..end]{return Err("E_REVISION: exact original Python expression span changed".into());}
     let definition=if prelude.is_empty(){start}else{binding["definitionStartByte"].as_u64().ok_or("E_SOURCE: imported function definition start required for owned helper insertion")? as usize};
