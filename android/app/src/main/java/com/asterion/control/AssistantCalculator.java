@@ -28,6 +28,7 @@ final class AssistantCalculator {
         final boolean exact;
         NumberResult(BigDecimal number,boolean exact){this.number=number;this.exact=exact;}
         String text(){return format(number);}
+        String qualifiedText(){return text()+(exact?" (exact)":" (rounded)");}
     }
     static String calculate(String expression){return number(expression).text();}
     private static NumberResult number(String expression){
@@ -263,7 +264,7 @@ final class AssistantCalculator {
                 "**"+left.text()+"**"+(left.exact?"":" (approximately)")+"\n\nLocal calculator: "+input.left+(left.exact?" = ":" ≈ ")+left.text()+".",left.exact);
             NumberResult right=number(input.right);
             if(!left.exact||!right.exact)return new DirectReceipt(
-                "Local calculator: "+left.text()+" and "+right.text()+". At least one value is rounded; an exact comparison is not certified.",false);
+                "Local calculator: "+left.qualifiedText()+" and "+right.qualifiedText()+". An exact comparison is not certified.",false);
             int cmp=left.number.compareTo(right.number);
             boolean truth;
             switch(input.relation){

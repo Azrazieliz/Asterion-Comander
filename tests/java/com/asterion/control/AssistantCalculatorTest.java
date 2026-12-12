@@ -267,6 +267,15 @@ public final class AssistantCalculatorTest {
         if(compare==null||!compare.verified||!compare.answer.contains("No. 10 < 11"))throw new AssertionError("Symbol comparison");
         compare=AssistantCalculator.directQuestion("What is 1/3 and is it equal to 0.3333333333333333333333333333333333?");
         if(compare==null||compare.verified||!compare.answer.contains("not certified"))throw new AssertionError("Rounded comparison cannot be certified");
+        for(String[] pair:new String[][]{
+                {"Is 2/3 × 3 = 2?","2 (rounded) and 2 (exact)"},
+                {"Is 2 = 2/3 × 3?","2 (exact) and 2 (rounded)"},
+                {"Is 2/3 × 3 = 2/3 × 3?","2 (rounded) and 2 (rounded)"},
+                {"What is 1 + 0.1^40 and is it > 1?","1 (rounded) and 1 (exact)"}}){
+            compare=AssistantCalculator.directQuestion(pair[0]);
+            if(compare==null||compare.verified)throw new AssertionError("Uncertain comparison: "+pair[0]);
+            equal("Local calculator: "+pair[1]+". An exact comparison is not certified.",compare.answer);
+        }
         compare=AssistantCalculator.directQuestion("Calculate sqrt(2)");
         if(compare==null||compare.verified||!compare.answer.contains("approximately"))throw new AssertionError("Irrational root approximation");
         compare=AssistantCalculator.directQuestion("Calculate 2/0");

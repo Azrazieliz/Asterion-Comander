@@ -289,11 +289,13 @@ public final class ControlCognitionActivity extends Activity {
             final boolean memoryChanged=memoryRevision(previous)!=memoryRevision(captured);
             ui.post(()->{
                 refreshing.set(false);
+                boolean invalidate=removed||memoryChanged||memoryFailed||memoryUnavailable||workRows==null;
                 MemoryRead.Binding binding=read.binding(memoryRead(),alive&&started,
-                    memoryQuery!=null&&memoryQuery.hasFocus(),removed||memoryChanged||memoryFailed||memoryUnavailable||workRows==null);
+                    memoryQuery!=null&&memoryQuery.hasFocus(),invalidate);
                 if(binding==MemoryRead.Binding.HIDDEN)return;
                 // A failed obsolete read must also release a coalesced refresh.
                 if(binding==MemoryRead.Binding.RETRY){refresh();return;}
+                boolean samePage="Memory".equals(tab)&&memoryQuery!=null&&!invalidate&&!read.lookup()&&memoryMatches==null&&memoryRevision(captured)>=0;
                 memorySearchPending=false;
                 if(removed)for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();
                 state=captured;memoryMatches=capturedMatches;memoryUnavailable=memoryFailed;
@@ -303,7 +305,8 @@ public final class ControlCognitionActivity extends Activity {
                 bindNativeStatus();
                 workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
                 bindPresence();
-                if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
+                if(samePage)refreshMemoryPage(previous,binding==MemoryRead.Binding.UNCHANGED);
+                else if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
                 else if(binding==MemoryRead.Binding.ROWS)renderMemoryRows();
                 if(read.epoch()!=refreshEpoch.get())refresh();
             });
@@ -616,8 +619,17 @@ public final class ControlCognitionActivity extends Activity {
 
     // Invalidate all deleted row views and callbacks while keeping the live
     // search field, composing text, cursor and focus intact.
-    private void renderMemoryRows(){
+    private void renderMemoryRows(){renderMemoryRows(null,null);}
+    private void refreshMemoryPage(JSONObject previous,boolean editing){
+        // A work-only notification must not close a visible source page. Detach
+        // old rows and resolve the selection against the new snapshot.
+        if(memoryResults!=null&&memoryResults.getTag() instanceof MemoryLinks.Position selected)
+            renderMemoryRows(previous,selected);
+        else if(!editing)renderBody();
+    }
+    private void renderMemoryRows(JSONObject previous,MemoryLinks.Position selected){
         if(memoryResults==null)return;
+        memoryResults.setTag(null);
         memoryResults.removeAllViews();
         JSONArray snapshot=state.optJSONArray("memory");
         MemoryRead.Rows rows=memoryRead().rows(runtime!=null,memoryUnavailable,snapshot,memoryMatches);
@@ -632,9 +644,17 @@ public final class ControlCognitionActivity extends Activity {
         };
         if(placeholder!=null){card(memoryResults,placeholder);return;}
         JSONArray memories=memoryMatches==null?snapshot:memoryMatches;
-        JSONArray scoped=new JSONArray();for(int i=0;i<memories.length();i++){JSONObject record=memories.optJSONObject(i);if(record==null)continue;String project=record.optString("project","General");if("*".equals(memoryProject)||project.equals(memoryProject)||project.equals("General"))scoped.put(record);}
+        JSONArray scoped=new JSONArray();
+        int[] positions=new int[Math.max(0,Math.min(Math.min(memoryVisible,MemoryLinks.LIMIT),memories.length()))];
+        for(int i=0;i<memories.length();i++){
+            JSONObject record=memories.optJSONObject(i);if(record==null)continue;
+            String project=record.optString("project","General");
+            if(!"*".equals(memoryProject)&&!project.equals(memoryProject)&&!project.equals("General"))continue;
+            if(scoped.length()<positions.length)positions[scoped.length()]=i;
+            scoped.put(record);
+        }
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
-        RelatedEntries related=new RelatedEntries(scoped);
+        RelatedEntries related=new RelatedEntries(scoped,positions);
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
             JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;String subject=memory.optString("subject"),predicate=memory.optString("predicate");
             String title=memory.optString("title",subject.isBlank()?memory.optString("key",memory.optString("kind","Retained knowledge")):subject+(predicate.isBlank()?"":" · "+human(predicate)));
@@ -648,6 +668,8 @@ public final class ControlCognitionActivity extends Activity {
             if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage("This record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.")
                 .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());scroll.addView(actions);c.addView(scroll);card(memoryResults,c);
         }
+        if(selected!=null&&selected.matches(previous,state,positions,related.links))
+            related.open(selected.row(),selected.offset(),selected.reveal());
         if(scoped.length()>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
         else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(false);}));
     }
@@ -656,6 +678,26 @@ public final class ControlCognitionActivity extends Activity {
     static final class MemoryLinks {
         static final int LIMIT=160,PATHS=16,REFERENCES=16,PAGE=8;
         private record Group(String project,String scope,String source){}
+        // Only row numbers and a pending user reveal survive a passive redraw.
+        // Never carry a source, ID, or label into the next snapshot.
+        enum Reveal { NONE, SECTION, CARD }
+        record Position(int row,int raw,int offset,Reveal reveal) {
+            Position(int row,int raw,int offset){this(row,raw,offset,Reveal.NONE);}
+            boolean matches(JSONObject before,JSONObject after,int[] positions,MemoryLinks fresh){
+                if(row<0||row>=positions.length||raw<0||positions[row]!=raw||offset<0
+                        ||offset%PAGE!=0||offset>=fresh.count(row)||before==null||after==null
+                        ||memoryRevision(before)<0||memoryRevision(before)!=memoryRevision(after))return false;
+                JSONArray old=before.optJSONArray("memory"),now=after.optJSONArray("memory");
+                if(old==null||now==null)return false;
+                JSONObject a=old.optJSONObject(raw),b=now.optJSONObject(raw);
+                if(!current(a)||!current(b))return false;
+                for(String field:new String[]{"id","fingerprint","project","scope"}){
+                    String value=key(a.opt(field));
+                    if(value==null||!value.equals(b.opt(field)))return false;
+                }
+                return true;
+            }
+        }
         private final java.util.BitSet[] peers;
         boolean limited;
         private static String key(Object value){
@@ -761,7 +803,9 @@ public final class ControlCognitionActivity extends Activity {
         final String[] titles;
         int expanded=-1;
         LinearLayout panel;
-        RelatedEntries(JSONArray scoped){
+        final int[] positions;
+        RelatedEntries(JSONArray scoped,int[] positions){
+            this.positions=positions;
             links=new MemoryLinks(state,scoped,memoryVisible,project,memoryMatches!=null);
             cards=new LinearLayout[links.size()];titles=new String[links.size()];
         }
@@ -778,8 +822,10 @@ public final class ControlCognitionActivity extends Activity {
                 &&memoryResults==owner&&cards[index]!=null&&cards[index].getParent()==owner
                 &&project.equals(memoryProject)&&query.equals(memoryInput.submitted())&&revision==memoryRevision(state);
         }
-        void open(int index,int offset){
+        void open(int index,int offset){open(index,offset,offset==0?MemoryLinks.Reveal.CARD:MemoryLinks.Reveal.SECTION);}
+        void open(int index,int offset,MemoryLinks.Reveal reveal){
             if(!current(index))return;
+            owner.setTag(null);
             if(panel!=null){
                 cards[expanded].removeView(panel);panel=null;
                 if(expanded==index&&offset<0){expanded=-1;return;}
@@ -787,6 +833,7 @@ public final class ControlCognitionActivity extends Activity {
             int[] neighbors=links.related(index);
             int start=Math.max(offset,0),end=Math.min(start+MemoryLinks.PAGE,neighbors.length);
             final LinearLayout section=DesignSystem.vertical(ControlCognitionActivity.this);
+            if(memoryMatches==null&&query.isBlank())owner.setTag(new MemoryLinks.Position(index,positions[index],start,reveal));
             expanded=index;panel=section;gap(section,12);
             section.addView(text(titles[index],15,DesignSystem.TEXT,true));
             gap(section,6);section.addView(text("Displayed entries sharing a direct source in this project and scope. This does not imply agreement.",13,DesignSystem.MUTED,false));
@@ -798,13 +845,15 @@ public final class ControlCognitionActivity extends Activity {
             if(start>0){gap(section,8);section.addView(button("Previous entries",()->{if(panel==section)open(index,start-MemoryLinks.PAGE);}));}
             if(end<neighbors.length){gap(section,8);section.addView(button("More entries",()->{if(panel==section)open(index,end);}));}
             // A plain post can run before a newly inserted section has a layout.
-            section.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            if(reveal!=MemoryLinks.Reveal.NONE)section.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
                 @Override public void onLayoutChange(View view,int l,int t,int r,int b,int oldL,int oldT,int oldR,int oldB){
                     if(r<=l||b<=t)return;
                     view.removeOnLayoutChangeListener(this);
                     section.post(()->{
                         if(panel!=section||!current(index))return;
-                        LinearLayout target=offset==0?cards[index]:section;
+                        if(owner.getTag() instanceof MemoryLinks.Position)
+                            owner.setTag(new MemoryLinks.Position(index,positions[index],start));
+                        LinearLayout target=reveal==MemoryLinks.Reveal.CARD?cards[index]:section;
                         target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),Math.min(target.getHeight(),dp(160))),false);
                         target.announceForAccessibility(titles[index]+", "+neighbors.length+(neighbors.length==1?" related entry":" related entries"));
                     });

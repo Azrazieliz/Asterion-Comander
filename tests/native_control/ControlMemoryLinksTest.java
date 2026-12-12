@@ -75,6 +75,36 @@ public final class ControlMemoryLinksTest {
         check(new MemoryLinks(state,rows,40,"*",false).count(at(rows,"left"))==0,"untyped revision accepted");
     }
 
+    private static void positions(JSONObject before)throws Exception{
+        JSONObject after=new JSONObject(before.toString()).put("tasks",new JSONArray().put(new JSONObject().put("status","running")));
+        JSONArray rows=after.getJSONArray("memory");
+        MemoryLinks links=new MemoryLinks(after,rows,40,"*",false);
+        int[] visible=new int[rows.length()];
+        for(int i=0;i<visible.length;i++)visible[i]=i;
+        int n=at(rows,"left");
+        MemoryLinks.Position selected=new MemoryLinks.Position(n,n,0);
+        check(selected.matches(before,after,visible,links),"unrelated work update discarded a verified page");
+        check(!new MemoryLinks.Position(n,n,1).matches(before,after,visible,links),"accepted an invalid page offset");
+        check(!new MemoryLinks.Position(n,n,MemoryLinks.PAGE).matches(before,after,visible,links),"accepted an empty page");
+        check(!new MemoryLinks.Position(-1,n,0).matches(before,after,visible,links),"negative position");
+        check(!selected.matches(before,after,new int[0],links),"hidden row reopened");
+        int[] shifted=visible.clone();shifted[n]++;
+        check(!selected.matches(before,after,shifted,links),"row ordinal was rebound");
+        for(String field:new String[]{"id","fingerprint","project","scope"}){
+            JSONObject different=new JSONObject(before.toString());
+            different.getJSONArray("memory").getJSONObject(n).put(field,"replaced");
+            check(!selected.matches(different,after,visible,links),"old "+field+" accepted as current");
+        }
+        JSONObject missing=new JSONObject(before.toString());missing.remove("revision");
+        check(!selected.matches(missing,after,visible,links),"missing receipt");
+        missing.put("revision",Long.toString(before.getLong("revision")));
+        check(!selected.matches(missing,after,visible,links),"coerced receipt");
+        missing.put("revision",before.getLong("revision")-1);
+        check(!selected.matches(missing,after,visible,links),"changed revision");
+        after.getJSONObject("sources").getJSONObject("A").put("withheld",true);
+        check(!selected.matches(before,after,visible,new MemoryLinks(after,rows,40,"*",false)),"withheld relation reopened");
+    }
+
     private static void conversations(ControlCognitiveStore store)throws Exception{
         for(String id:new String[]{"first","second"})
             store.apply("memory.put",new JSONObject().put("id",id).put("text","Synthetic "+id),"conversation:local");
@@ -139,7 +169,7 @@ public final class ControlMemoryLinksTest {
         related(new MemoryLinks(knowledge,scoped,3,"Synthetic",false),scoped,"join","left","right");
         JSONArray mismatched=store.recall("entry","Synthetic",100);
         related(new MemoryLinks(knowledge,mismatched,40,"Synthetic",true),mismatched,"join","right");
-        boundaries(snapshot,rows);
+        boundaries(snapshot,rows);positions(snapshot);
         ControlCognitiveStore restored=new ControlCognitiveStore(location,key);
         JSONObject reopened=restored.snapshot();
         check(snapshot.getLong("revision")==reopened.getLong("revision"),"read-only index changed store revision");
