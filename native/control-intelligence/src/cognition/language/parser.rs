@@ -487,7 +487,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
             let tree=json!({"root":root,"nodes":tree_nodes});
-            let replay=match native_realize(&model,tree.clone(),request,cancel){
+            let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
                 Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
                     suspension=Some("native-verification-resource");verification_error=Some(error);break;
@@ -498,7 +498,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
             let key=digest("control-language-meaning",&meaning)?;
             let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
-                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
                 let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
                 if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
@@ -512,7 +512,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let status=if !complete{"suspended"}else if !chart.unsupported.is_empty(){"incomplete-profile"}else{match count{0=>"unresolved",1=>"understood",_=>"ambiguous"}};
     let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
-        "suspension":suspension,"verificationDiagnostic":verification_error,"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+        "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
         "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained",
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
         "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,

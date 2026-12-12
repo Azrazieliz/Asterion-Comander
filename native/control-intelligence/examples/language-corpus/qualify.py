@@ -21,6 +21,8 @@ parser.add_argument("--grant-work", type=int, default=10000)
 parser.add_argument("--mode", choices=("grammar", "morphology"), default="grammar")
 parser.add_argument("--single-grant", action="store_true", help="Retain each first work suspension for an explicit later invocation")
 parser.add_argument("--resume-saved", action="store_true", help="Resume existing matching checkpoint requests instead of restarting their work")
+parser.add_argument("--renewable-acquisition", action="store_true", help="Use native document cursors and native independent selection around the explicit atomic fit stage")
+parser.add_argument("--restart-between-grants", action="store_true", help="Reopen the native process after each saved work suspension")
 args = parser.parse_args()
 if args.grant_work <= 0:
     parser.error("--grant-work must admit positive work")
@@ -33,7 +35,22 @@ for source in manifest["sources"]:
     documents.append({"id": source["file"], "sourceWork": source["sourceWork"],
                       "sourceRoots": [source["sourceSha256"]], "sourceSha256": source["sourceSha256"],
                       "partition": source["partition"], "language": source["language"], "text": original.decode("utf-8")})
-process = subprocess.Popen([str(args.kernel.resolve()), "--host-continuation"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+kernel_digest = hashlib.sha256(args.kernel.read_bytes()).hexdigest()
+kernel_stat = args.kernel.stat()
+kernel_identity = (kernel_stat.st_dev, kernel_stat.st_ino, kernel_stat.st_size, kernel_stat.st_mtime_ns)
+def open_kernel():
+    current = args.kernel.stat()
+    if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) != kernel_identity:
+        raise RuntimeError("Native executable changed during qualification; retained checkpoint requires an explicit new execution record")
+    return subprocess.Popen([str(args.kernel.resolve()), "--host-continuation"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+process = open_kernel()
+process_starts = 1
+def restart_kernel():
+    global process, process_starts
+    process.stdin.close()
+    process.wait()
+    process = open_kernel()
+    process_starts += 1
 def invoke(request):
     process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
     process.stdin.flush()
@@ -91,7 +108,7 @@ if args.mode == "morphology":
                                             for row in nonidentity if row["exact"]],
               "selectionUsedToFit": False, "generalLanguageQualified": False, "worldFactsAsserted": False,
               "execution": "Native kernel process; exact executable identity recorded below",
-              "kernelSha256": hashlib.sha256(args.kernel.read_bytes()).hexdigest(),
+              "kernelSha256": kernel_digest,
               "evaluationPolicy": policy,
               "sourceAnnotationsAuthoredBy": "Universal Dependencies source contributors",
               "nativeAuthored": ["productive affix transformation induction", "source-disjoint morphology evaluation"],
@@ -110,10 +127,34 @@ policy = {"maximumObservations": 256, "minimumFitWorks": 2, "minimumSelectionWor
           "minimumSelectionExactFraction": 1.0,
           "grammarLimits": {"maximumNodes": 1024, "maximumStatesPerNode": 4096,
                             "maximumCombinations": 1000000, "maximumSegments": 32, "maximumTextBytes": 65536}}
-acquired = invoke({"operation": "cognition.language.acquire", "observations": imported["observations"],
-                   "policy": policy, "evaluateSemanticSelection": False,
-                   "limits": {"work": 50000000, "read_bytes": 67108864, "output_bytes": 67108864,
-                              "memory_bytes": 536870912, "depth": 256, "branches": 1000000}})
+acquisition_grants = []
+limits = {"work": 50000000, "read_bytes": 67108864, "output_bytes": 67108864,
+          "memory_bytes": 536870912, "depth": 256, "branches": 1000000}
+if args.renewable_acquisition:
+    request = {"operation": "cognition.language.learn", "documents": documents, "policy": policy, "limits": limits,
+               "grant": {"work": args.grant_work, "memoryBytes": 536870912}}
+    retained = args.continuations / "acquisition-request.json"
+    if args.resume_saved and retained.exists():
+        request["checkpoint"] = json.loads(retained.read_text())["checkpoint"]
+    while True:
+        acquired = invoke(request)
+        acquisition_grants.append({"phase": acquired["phase"], "state": acquired["state"], "suspension": acquired["suspension"], "progress": acquired["progress"]})
+        print(json.dumps({"acquisitionPhase": acquired["phase"], "state": acquired["state"], "progress": acquired["progress"]}), flush=True)
+        if acquired["state"] != "suspended":
+            if retained.exists():
+                retained.unlink()
+            break
+        request["checkpoint"] = acquired["checkpoint"]
+        pending = retained.with_suffix(".pending")
+        pending.write_text(json.dumps(request, ensure_ascii=False))
+        pending.replace(retained)
+        if acquired["suspension"] != "work":
+            raise RuntimeError("Native acquisition retained its checkpoint for changed physical admission: " + str(acquired.get("diagnostic") or acquired["suspension"]))
+        if args.restart_between_grants:
+            restart_kernel()
+else:
+    acquired = invoke({"operation": "cognition.language.acquire", "observations": imported["observations"],
+                       "policy": policy, "evaluateSemanticSelection": False, "limits": limits})
 model = acquired["model"]
 model_file = args.continuations / "acquired-model.json"
 model_file.write_text(json.dumps(model, ensure_ascii=False))
@@ -124,7 +165,7 @@ for row in imported["observations"]:
     request = {"operation": "cognition.language.parse", "model": model, "text": row["text"], "language": row["language"],
                "grant": {"work": args.grant_work, "memoryBytes": 134217728}}
     saved = args.continuations / (hashlib.sha256(row["id"].encode()).hexdigest() + ".json")
-    if args.resume_saved and saved.exists():
+    if args.resume_saved and saved.exists() and not args.renewable_acquisition:
         retained = json.loads(saved.read_text())
         if retained["model"]["revision"] != model["revision"] or retained["text"] != row["text"] or retained["language"] != row["language"]:
             raise RuntimeError("Persisted continuation belongs to different acquired evidence or task")
@@ -133,7 +174,8 @@ for row in imported["observations"]:
     before = time.perf_counter()
     grants = []
     while True:
-        reply = invoke(request)
+        reply = (next(result["result"] for result in acquired["semanticSelection"] if result["observation"] == row["id"])
+                 if args.renewable_acquisition else invoke(request))
         grants.append({"state": reply["state"], "suspension": reply.get("suspension"), "progress": reply["progress"]})
         if reply.get("checkpoint") is not None:
             request["checkpoint"] = reply["checkpoint"]
@@ -142,21 +184,24 @@ for row in imported["observations"]:
             saved.unlink()
         # Renewable physical work slices are not a lifetime attempt ceiling.
         # A real memory/cancellation/native-verification blocker remains saved.
-        if args.single_grant or reply["state"] != "suspended" or reply.get("suspension") != "work":
+        if args.renewable_acquisition or args.single_grant or reply["state"] != "suspended" or reply.get("suspension") != "work":
             break
+        if args.restart_between_grants:
+            restart_kernel()
     expected = next(n["meaning"] for n in row["tree"]["nodes"] if n["id"] == row["tree"]["root"])
     exact = reply["state"] == "understood" and reply["interpretations"][0]["meaning"] == expected
     measurements.append({"id": row["id"], "language": row["language"], "sourceSha256": row["sourceDocumentSha256"],
                          "state": reply["state"], "exact": exact, "completeSearch": reply["completeSearch"],
                          "progress": reply["progress"], "continuationSaved": reply.get("checkpoint") is not None,
-                         "startedFromCommittedWork": started_from_work, "grants": grants,
-                         "seconds": time.perf_counter() - before})
-    print(json.dumps({"id": row["id"], "state": reply["state"], "grants": len(grants),
+                         "startedFromCommittedWork": started_from_work, "grants": None if args.renewable_acquisition else grants,
+                         "grantHistoryLocation": "acquisitionGrants" if args.renewable_acquisition else "this.grants",
+                         "seconds": None if args.renewable_acquisition else time.perf_counter() - before})
+    print(json.dumps({"id": row["id"], "state": reply["state"], "grants": None if args.renewable_acquisition else len(grants),
                       "committedWork": reply["progress"]["totalWork"]}), flush=True)
 process.stdin.close()
 process.wait()
 report = {"schema": "asterion.control.linguistic-corpus-qualification/1",
-          "kernelSha256": hashlib.sha256(args.kernel.read_bytes()).hexdigest(),
+          "kernelSha256": kernel_digest,
           "modelRevision": model["revision"], "sourceDocuments": imported["documents"],
           "unresolvedSourceAlignments": imported["unresolvedAlignments"],
           "acquisitionState": acquired["state"], "rules": len(model["grammar"]["rules"]),
@@ -171,8 +216,14 @@ report = {"schema": "asterion.control.linguistic-corpus-qualification/1",
           "externalDevelopmentAuthored": ["importer", "learning/parser algorithms", "evaluation harness"],
           "worldUnderstandingQualified": False, "generalLanguageQualified": False,
           "selectionUsedToFit": False,
+          "acquisitionMode": "native renewable sources and independent selection; atomic fit" if args.renewable_acquisition else "atomic acquisition; separate renewable selection",
+          "acquisitionGrants": acquisition_grants,
+          "inductionBoundary": acquired.get("inductionBoundary"),
+          "nativeProcessStarts": process_starts,
           "evaluationPolicy": policy,
-          "physicalParseGrant": {"work": args.grant_work, "memoryBytes": 134217728},
+          "physicalParseGrant": ({"work": args.grant_work, "acquisitionMemoryBytes": 536870912,
+                                  "childMemoryAdmission": "remaining after retained source/model/selection state"}
+                                 if args.renewable_acquisition else {"work": args.grant_work, "memoryBytes": 134217728}),
           "continuationAuthority": "controlled native host; --host-continuation",
           "suspensionsAreFailures": False}
 args.output.parent.mkdir(parents=True, exist_ok=True)

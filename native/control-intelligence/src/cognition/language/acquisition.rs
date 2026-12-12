@@ -100,11 +100,14 @@ fn matches_rule(rule: &Value, node: &Value, nodes: &[Value], chars: &[char]) -> 
 }
 
 pub(super) fn acquire(request: &Value, cancel: &AtomicBool) -> Result<Value,String> {
+    acquire_reserved(request,cancel,0,None)
+}
+pub(super) fn acquire_reserved(request:&Value,cancel:&AtomicBool,retained:u64,memory:Option<u64>)->Result<Value,String>{
     let rows=array(request,"observations")?;
     let policy=request.get("policy").ok_or("E_LANGUAGE_INPUT: explicit acquisition policy")?;
     // WP09 owns induction, exact original spans, source partition exclusion,
     // feature domains, cost estimation and held-out surface verification.
-    let acquired=native("text.acquire-grammar",json!({"observations":rows,"policy":policy}),request,cancel)?;
+    let acquired=native_reserved("text.acquire-grammar",json!({"observations":rows,"policy":policy}),request,cancel,retained,memory)?;
     let grammar=acquired["grammar"].clone();
     if grammar["schema"]!="asterion.synchronous-grammar/1" { return Err("E_LANGUAGE_ACQUISITION: no native grammar returned".into()); }
     let mut lexical_meanings=BTreeMap::new();let mut rule_meanings=BTreeMap::new();
@@ -157,7 +160,7 @@ pub(super) fn acquire(request: &Value, cancel: &AtomicBool) -> Result<Value,Stri
     let semantic_pending=semantic_selection.iter().any(|row|matches!(row["result"]["state"].as_str(),Some("suspended"|"incomplete-profile")));
     let state=if acquired["state"]!="fitted"{"unresolved"}else if !semantic_executed{"acquired"}
         else if semantic_exact{"fitted"}else if semantic_pending{"evaluation-pending"}else{"unresolved"};
-    Ok(json!({"state":state,"surfaceSelectionState":acquired["state"],"model":model,"surfaceSelection":acquired["selection"],"semanticSelection":semantic_selection,
+    Ok(json!({"state":state,"surfaceSelectionState":acquired["state"],"model":model,"surfaceSelection":acquired["selection"],"semanticSelection":semantic_selection,"nativeAdmission":acquired["controlPhysicalAdmission"],
         "semanticSelectionExecuted":semantic_executed,"semanticSelectionExact":semantic_exact,
         "selectionParametersUpdated":false,"annotationAuthority":"supplied-grounded-evidence-not-world-truth",
         "generalLanguageQualified":false,"canonicalWrite":false,"wp09Revision":crate::foundation::WP09_REVISION}))

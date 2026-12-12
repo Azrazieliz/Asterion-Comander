@@ -18,12 +18,19 @@ fn variant(v:&Value)->String{
         match v{Value::Array(a)=>Value::Array(a.iter().map(|v|walk(v,names)).collect()),Value::Object(o)=>Value::Object(o.iter().map(|(k,v)|(k.clone(),walk(v,names))).collect()),_=>v.clone()}
     }walk(v,&mut BTreeMap::new()).to_string()
 }
-fn fresh(op:&Operator,id:u64)->Result<Operator,String>{
+fn fresh(op:&Operator,id:u64)->Result<(Operator,Bindings),String>{
     let vars=op.preconditions.iter().flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
-    let b=vars.into_iter().map(|name|(name.clone(),json!({"var":format!("@reg:{id}:{name}")}))).collect::<Bindings>();
+    // Substitution follows bindings transitively. Every generated target must
+    // therefore be distinct from every original key, even when source names
+    // deliberately resemble our namespace. The exact node ID separates the
+    // scopes, while the longer prefix prevents renaming one target twice.
+    let length=vars.iter().map(String::len).max().unwrap_or(0).checked_add(1).ok_or("E_RESOURCE: regression variable namespace")?;
+    let prefix=format!("{}reg:{id}:","@".repeat(length));
+    let b=vars.into_iter().map(|name|(name.clone(),json!({"var":format!("{prefix}{name}")}))).collect::<Bindings>();
     let atoms=|a:&[Atom]|a.iter().map(|a|substitute_atom(a,&b)).collect::<Result<Vec<_>,String>>();
-    Ok(Operator{id:op.id.clone(),action:substitute(&op.action,&b)?,preconditions:atoms(&op.preconditions)?,add:atoms(&op.add)?,delete:atoms(&op.delete)?,sources:op.sources.clone(),
-        constraints:op.constraints.iter().map(|c|Ok(Constraint{relation:c.relation.clone(),left:substitute(&c.left,&b)?,right:substitute(&c.right,&b)?})).collect::<Result<_,String>>()?,independently_qualified:op.independently_qualified})
+    let renamed=Operator{id:op.id.clone(),action:substitute(&op.action,&b)?,preconditions:atoms(&op.preconditions)?,add:atoms(&op.add)?,delete:atoms(&op.delete)?,sources:op.sources.clone(),
+        constraints:op.constraints.iter().map(|c|Ok(Constraint{relation:c.relation.clone(),left:substitute(&c.left,&b)?,right:substitute(&c.right,&b)?})).collect::<Result<_,String>>()?,independently_qualified:op.independently_qualified};
+    Ok((renamed,b))
 }
 impl State{
     fn new(q:&Value)->Result<Self,String>{
@@ -61,7 +68,7 @@ impl State{
             if ex.fact<self.initial.len(){let candidate=&self.initial[ex.fact];ex.fact+=1;let mut b=ex.node.bindings.clone();
                 if unify_atom(&ex.goal,candidate,&mut b)?{let mut node=ex.node.clone();node.goals=ex.rest.clone();node.bindings=b;self.enqueue(node)?;}
             }else if ex.recursive&&ex.operator<self.operators.len(){
-                let original=&self.operators[ex.operator];let op=fresh(original,ex.node.id)?;
+                let original=&self.operators[ex.operator];let (op,renaming)=fresh(original,ex.node.id)?;
                 if ex.effect==op.add.len(){ex.operator+=1;ex.effect=0;}
                 else{let effect=&op.add[ex.effect];ex.effect+=1;let mut b=ex.node.bindings.clone();
                     if unify_atom(&ex.goal,effect,&mut b)?{
@@ -70,8 +77,7 @@ impl State{
                         let remaining=ex.rest.iter().map(|a|substitute_atom(a,&b)).collect::<Result<Vec<_>,_>>()?;
                         if !remaining.iter().any(|g|delete.contains(g)&&!add.contains(g)){
                             let mut node=ex.node.clone();node.goals=remaining.into_iter().filter(|g|!add.contains(g)).collect();node.goals.extend(op.preconditions);node.bindings=b.clone();
-                            let vars=original.preconditions.iter().flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
-                            let bindings=vars.into_iter().map(|name|Ok((name.clone(),substitute(&json!({"var":format!("@reg:{}:{name}",ex.node.id)}),&b)?))).collect::<Result<Bindings,String>>()?;
+                            let bindings=renaming.into_iter().map(|(name,value)|Ok((name,substitute(&value,&b)?))).collect::<Result<Bindings,String>>()?;
                             node.reverse_actions.push(Choice{operator:original.id.clone(),bindings,sources:original.sources.clone()});self.enqueue(node)?;
                         }
                     }

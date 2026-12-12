@@ -40,7 +40,15 @@ struct AnalogyExample{id:String,source:String,from:Value,to:Value}
 pub fn analogy(q:&Value)->Result<Value,String>{
     let examples:Vec<AnalogyExample>=decode(&q["examples"],"analogical evidence")?;if examples.len()<2{return Err("E_ACQUISITION: at least two observed correspondences".into());}
     let source_evidence=examples.iter().map(|e|Example{id:e.id.clone(),source:e.source.clone(),value:json!([e.from,e.to])}).collect::<Vec<_>>();let sources=evidence(&source_evidence)?;
-    let generalized=anti_unify(&source_evidence.iter().map(|e|e.value.clone()).collect::<Vec<_>>())?;
+    let mut generalized=anti_unify(&source_evidence.iter().map(|e|e.value.clone()).collect::<Vec<_>>())?;
+    let query_variables=variables(&q["input"]);
+    if !query_variables.is_empty(){
+        let induced=variables(&generalized);
+        let length=induced.iter().chain(&query_variables).map(String::len).max().unwrap_or(0).checked_add(1).ok_or("E_RESOURCE: analogical variable namespace")?;
+        let prefix=format!("{}analogy:","@".repeat(length));
+        let renaming=induced.into_iter().map(|name|(name.clone(),json!({"var":format!("{prefix}{name}")}))).collect::<Bindings>();
+        generalized=substitute(&generalized,&renaming)?;
+    }
     let from=generalized[0].clone();let to=generalized[1].clone();let mut b=Bindings::new();
     let matches=unify(&from,&q["input"],&mut b)?;let proposed=if matches{substitute(&to,&b)?}else{Value::Null};let missing=variables(&proposed);
     Ok(json!({"state":if !matches{"unresolved"}else if !missing.is_empty(){"underdetermined"}else{"hypothesis"},"fromPattern":from,"toPattern":to,"bindings":b,"proposal":proposed,
@@ -64,9 +72,14 @@ fn alpha_key(value:&Value)->String{
 fn known_opposite(goal:&Atom,facts:&[Fact],bindings:&Bindings)->Result<bool,String>{
     for f in facts{if f.epistemic.conditional(){continue;}let mut b=bindings.clone();if unify_atom(&goal.opposite(),&f.atom,&mut b)?{return Ok(true);}}Ok(false)
 }
-fn standardized(rule:&Rule,serial:u64)->Result<Rule,String>{
+fn standardized(rule:&Rule,serial:u64,occupied:&BTreeSet<String>)->Result<Rule,String>{
     let vars=rule.premises.iter().chain(std::iter::once(&rule.conclusion)).flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
-    let bindings=vars.into_iter().map(|v|(v.clone(),json!({"var":format!("{v}@{serial}")}))).collect::<Bindings>();
+    // Both rule keys and the enclosing query scope are legal arbitrary names.
+    // A longer target namespace cannot capture a query variable, an earlier
+    // assumption or another key followed by transitive substitution.
+    let length=vars.iter().chain(occupied).map(String::len).max().unwrap_or(0).checked_add(1).ok_or("E_RESOURCE: abductive variable namespace")?;
+    let prefix=format!("{}abduce:{serial}:","@".repeat(length));
+    let bindings=vars.into_iter().map(|v|(v.clone(),json!({"var":format!("{prefix}{v}")}))).collect::<Bindings>();
     Ok(Rule{id:rule.id.clone(),premises:rule.premises.iter().map(|p|substitute_atom(p,&bindings)).collect::<Result<_,_>>()?,conclusion:substitute_atom(&rule.conclusion,&bindings)?,sources:rule.sources.clone(),epistemic:rule.epistemic.clone()})
 }
 impl AbductState{
@@ -83,7 +96,12 @@ impl AbductState{
                 if !f.epistemic.conditional()&&unify_atom(&ex.goal,&f.atom,&mut b)?&&!known_opposite(&substitute_atom(&ex.goal,&b)?,&self.facts,&b)?{
                     let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b;h.sources.extend(f.sources.iter().cloned());self.enqueue(h)?;
                 }
-            }else if ex.rule<self.rules.len(){self.fresh+=1;let r=standardized(&self.rules[ex.rule],self.fresh)?;ex.rule+=1;let mut b=ex.node.bindings.clone();
+            }else if ex.rule<self.rules.len(){
+                let mut occupied=ex.node.goals.iter().chain(&ex.rest).chain(&ex.node.assumptions).chain(std::iter::once(&ex.goal))
+                    .flat_map(|a|a.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
+                occupied.extend(ex.node.bindings.keys().cloned());for value in ex.node.bindings.values(){occupied.extend(variables(value));}
+                let serial=self.fresh.checked_add(1).ok_or("E_RESOURCE: abductive scope identity")?;
+                let r=standardized(&self.rules[ex.rule],serial,&occupied)?;self.fresh=serial;ex.rule+=1;let mut b=ex.node.bindings.clone();
                 if unify_atom(&ex.goal,&r.conclusion,&mut b)?{
                     let mut h=ex.node.clone();h.goals=r.premises;h.goals.extend(ex.rest.clone());h.bindings=b;h.sources.extend(r.sources);h.rules.push(r.id);self.enqueue(h)?;
                 }

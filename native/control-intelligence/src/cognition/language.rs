@@ -15,6 +15,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/generation.rs"] mod generation;
 #[path="language/parser.rs"] mod parser;
 #[path="language/translation.rs"] mod translation;
+#[path="language/learning.rs"] mod learning;
 
 pub type Features = BTreeMap<String, String>;
 
@@ -61,6 +62,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
     cancelled(cancel)?;
     match text(request, "operation")? {
         "cognition.language.acquire" => acquire(request, cancel),
+        "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
         "cognition.language.realize" => realize(request, cancel),
@@ -81,10 +83,12 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             "mechanisms":["WP09-aligned-syntax-induction","compositional-semantic-correspondence-induction",
                 "incremental-inverse-feature-chart","explicit-lexical-and-structural-ambiguity",
                 "semantic-to-tree-construction","WP09-grounded-surface-realization",
-                "cross-language-semantic-transfer","source-bound-lexical-extension","WP09-productive-morphology"],
+                "cross-language-semantic-transfer","source-bound-lexical-extension","WP09-productive-morphology","renewable-original-source-and-selection-acquisition"],
             "scope":"acquired annotated linguistic constructions; unknown words and unsupported structures remain unresolved",
             "pretrainedModel":false,"generalLanguageQualified":false,"worldFactsAsserted":false,
-            "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1"
+            "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1",
+            "translationContinuationSchema":"asterion.control.language.translate/1","acquisitionContinuationSchema":"asterion.control.language.learn/1",
+            "inductionBoundary":"atomic WP09 fitting; source ingestion and independent semantic selection retain renewable cursors"
         })),
         _ => Err("E_OPERATION: unknown native language operation".into()),
     }
@@ -152,8 +156,26 @@ fn seal_model(mut model: LanguageModel) -> Result<LanguageModel, String> {
 }
 
 fn native(operation: &str, input: Value, request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
-    let limits = request.get("limits").map(|v| serde_json::from_value::<Limits>(v.clone()))
+    native_reserved(operation,input,request,cancel,0,None)
+}
+
+fn native_reserved(operation:&str,input:Value,request:&Value,cancel:&AtomicBool,retained:u64,memory_cap:Option<u64>)->Result<Value,String>{
+    let mut limits = request.get("limits").map(|v| serde_json::from_value::<Limits>(v.clone()))
         .transpose().map_err(|e| e.to_string())?.unwrap_or_default();
+    if let Some(grant)=request.get("grant"){
+        if !grant.is_object(){return Err("E_LANGUAGE_INPUT: physical native grant record".into());}
+        if let Some(work)=grant.get("primitiveWork"){
+            let work=work.as_u64().ok_or("E_LANGUAGE_INPUT: exact native primitive work grant")?;
+            if work==0{return Err("E_RESOURCE_EXHAUSTED: positive native primitive grant required".into());}
+            limits.work=work;limits.branches=work;
+        }
+    }
+    let renewed_memory=request["grant"].get("memoryBytes").map(|value|value.as_u64().ok_or("E_LANGUAGE_INPUT: exact native memory grant")).transpose()?;
+    let cap=renewed_memory.unwrap_or(limits.memory_bytes);let cap=memory_cap.map_or(cap,|caller|caller.min(cap));
+    let available=cap.checked_sub(retained).filter(|bytes|*bytes>0).ok_or("E_RESOURCE_EXHAUSTED: retained language state leaves no native workspace")?;
+    limits.memory_bytes=available;
+    if renewed_memory.is_some(){limits.read_bytes=available;limits.output_bytes=available;}
+    else{limits.read_bytes=limits.read_bytes.min(available);limits.output_bytes=limits.output_bytes.min(available);}
     let mut body = json!({"op":operation});
     for key in input.as_object().ok_or("E_LANGUAGE_INPUT: native inputs")?.keys() {
         body[key] = json!({"op":"input","path":format!("/{key}")});
@@ -163,7 +185,20 @@ fn native(operation: &str, input: Value, request: &Value, cancel: &AtomicBool) -
     let mut no_call = |_:u32, _: &Value, _:u64, _:u64| -> asterion_store::Result<(Value,u64)> {
         Err("E_PERMISSION: linguistic computation has no external capability".into())
     };
-    asterion_store::native_program::execute(&program, &input, &mut budget, &mut no_call).map_err(|e| e.to_string())
+    let mut result=asterion_store::native_program::execute(&program,&input,&mut budget,&mut no_call).map_err(|e|e.to_string())?;
+    if let Some(fields)=result.as_object_mut(){fields.insert("controlPhysicalAdmission".into(),json!({"work":budget.limits.work,"memoryBytes":budget.limits.memory_bytes,
+        "readBytes":budget.limits.read_bytes,"outputBytes":budget.limits.output_bytes,"retainedEstimateBytes":retained,"observedWork":budget.work,
+        "source":"explicit renewable host grant where supplied; retained state reserve precedes native admission"}));}
+    Ok(result)
+}
+
+fn policy_boundary(error:Option<&str>)->Value{
+    let Some(error)=error else{return Value::Null;};
+    if ["complete synchronous grammar combination frontier","complete feature/length chart frontier","complete semantic tree node extent","synchronous rule yield arity","acquired grammar text profile"].iter().any(|needle|error.contains(needle)){
+        json!({"kind":"acquired-grammar-profile","diagnostic":error,"renewableByPrimitiveGrant":false,"requiresCompatibleGrammarProfile":true})
+    }else if ["admitted linguistic observation count","acquired grammar extent","acquired lexicon extent","acquired morphology pattern extent","complete aligned linguistic tree","actual linguistic source text"].iter().any(|needle|error.contains(needle)){
+        json!({"kind":"acquisition-admission-profile","diagnostic":error,"renewableByPrimitiveGrant":false,"sourceAndAcceptanceCriteriaMustRemainPinned":true})
+    }else{Value::Null}
 }
 
 const SEMANTIC_CORRESPONDENCE: &str = "controlSemanticCorrespondence";
@@ -171,9 +206,12 @@ const SEMANTIC_CORRESPONDENCE: &str = "controlSemanticCorrespondence";
 /// Pin the acquired semantic correspondence with WP09's feature mechanism.
 /// Different meanings can share one category; an otherwise cheaper surface
 /// must not substitute a different polarity or speech act after composition.
-fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &AtomicBool,retained:u64,memory:u64) -> Result<Value, String> {
     let meaning=verify_tree(model,&tree)?;
     let mut grammar = model.grammar.clone();
+    if request["text"].as_str().is_some_and(|text|grammar["limits"]["maximumTextBytes"].as_u64().is_some_and(|limit|text.len()as u64>limit)){
+        return Err("E_RESOURCE_PROFILE: acquired grammar text profile is below this original source extent".into());
+    }
     if grammar["featureDomains"].get(SEMANTIC_CORRESPONDENCE).is_some() {
         return Err("E_LANGUAGE_MODEL: reserved Control semantic-correspondence feature".into());
     }
@@ -185,10 +223,11 @@ fn native_realize(model: &LanguageModel, tree: Value, request: &Value, cancel: &
         rule["exports"][SEMANTIC_CORRESPONDENCE] = id;
     }
     grammar["revision"]=json!(digest("control-semantic-realization-view",&grammar)?);
-    let mut result=native("text.realize-grammar",json!({"grammar":grammar,"tree":tree,"events":[]}),request,cancel)?;
+    let mut result=native_reserved("text.realize-grammar",json!({"grammar":grammar,"tree":tree,"events":[]}),request,cancel,retained,Some(memory))?;
     result["acquiredGrammarRevision"]=model.grammar["revision"].clone();
     result["semanticCorrespondencesPinned"]=json!(true);
     result["meaning"]=meaning;
+    result["acquiredGrammarProfile"]=model.grammar["limits"].clone();
     Ok(result)
 }
 

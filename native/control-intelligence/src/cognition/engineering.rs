@@ -10,6 +10,7 @@ mod grammar;
 mod search;
 mod evaluation;
 mod python_source;
+mod python_backend;
 mod python_scan;
 mod hygiene;
 
@@ -91,7 +92,6 @@ fn present_value<'de,D:serde::Deserializer<'de>>(deserializer:D)->Result<Option<
 pub(crate) fn generated_program(value:&Value,observation:&Observation)->Result<Value,String>{
     let mut result=if value["schema"]=="asterion.program/1"{value.clone()}else{program(value.clone(),&BTreeMap::new())};
     if let Some(scope)=&observation.execution_scope{
-        if scope.keys().any(String::is_empty){return Err("E_TYPE: actual caller scope requires nonempty identifiers".into());}
         let body=result["body"].take();result["body"]=json!({"op":"let","bindings":scope.iter().map(|(name,value)|
             json!({"name":name,"value":{"op":"const","value":value}})).collect::<Vec<_>>(),"body":body});
     }Ok(result)

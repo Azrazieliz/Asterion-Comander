@@ -133,7 +133,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let result=language::parse(&request,cancel)?;s.interpretations=result["interpretations"].clone();
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
-            if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=result["suspension"].clone();}
+            if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="understood"{
                 let interpretation=&result["interpretations"][0];
                 if s.language=="auto"{
@@ -284,8 +284,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if let Some(cp)=&s.pending{request["generationCheckpoint"]=cp.clone();}
             let result=language::realize(&request,cancel)?;
             experience(s,"language.realize",result["progress"]["grantWork"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="realized"),s.response_meanings[s.response_index].clone());
-            if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=result["suspension"].clone();}
-            else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;}
+            if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
+            else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
             else{reject(s,"expressive-knowledge",json!({"communicativeState":s.response_meanings[s.response_index],"generation":result}));}
         },
         "done"|"blocked"|"awaiting-action"|"deleted"=>{},
@@ -314,6 +314,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if phase==s.phase&&s.total_work==work&&!matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){
             zero_progress=true;break;
         }
+        // A compatible acquired profile is separate from physical resources.
+        // Keep this current boundary and cursor instead of retrying it in the
+        // next phase quantum or replacing it with a generic work-grant marker.
+        if s.blocker["policyBoundary"]["renewableByPrimitiveGrant"]==false{break;}
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");

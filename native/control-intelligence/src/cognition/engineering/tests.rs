@@ -147,6 +147,79 @@ fn generated_procedure_can_execute_on_an_actual_null_input(){
 }
 
 #[test]
+fn generated_caller_scope_preserves_empty_names_and_opaque_match_patterns(){
+    let data=json!({"op":"var","name":17,"$hole":"data-only","type":"not-a-program-type"});
+    let expression=json!({"op":"record","fields":{"outer":{"op":"var","name":""},
+        "checked":{"op":"match","value":{"op":"const","value":data},"pattern":data}}});
+    let source=program(json!({"op":"const","value":expression}),&BTreeMap::new());
+    let mut result=execute_cancelable(&json!({"operation":"cognition.engineering.evaluate","program":source,"cases":[{
+        "id":"empty-lexical-name","sourceRoot":"independent-empty-name-caller","partition":"evaluation",
+        "input":{},"executionInput":null,"executionScope":{"":73},"output":{"outer":73,"checked":{"matched":true,"bindings":{}}}}],
+        "grant":{"executionSteps":4096}}),&stop()).unwrap();
+    while result["state"]=="suspended"{result=resume_evaluation(&result["checkpoint"],&json!({"executionSteps":4096}),&stop()).unwrap();}
+    assert_eq!(result["passed"],true,"{result}");
+}
+
+#[test]
+fn source_acquisition_preserves_pattern_data_and_inherited_origin_isolation(){
+    let data=json!({"op":"var","name":17,"$hole":"data-only","type":"not-a-program-type"});
+    let source=program(json!({"op":"match","value":{"op":"input"},"pattern":data}),&BTreeMap::new());
+    let acquired=acquire_grammar(&json!({"start":"object","retainWholePrograms":true,
+        "corpus":[{"sourceRoot":"native-derived-source","sourceLineage":["protected-original-origin"],"program":source}],
+        "grant":{"steps":100}}),&stop()).unwrap();
+    assert_eq!(acquired["state"],"acquired","{acquired}");
+    let candidate=seek(execute_cancelable(&json!({"operation":"cognition.engineering.construct","grammar":acquired["grammar"],
+        "observations":[row("observed-pattern",data.clone(),json!({"matched":true,"bindings":{}}))],"grant":{"steps":1000,"executionSteps":1024}}),&stop()).unwrap(),1000);
+    assert_eq!(candidate["state"],"candidate","{candidate}");
+    assert!(candidate["candidate"]["trainingRoots"].as_array().unwrap().contains(&json!("protected-original-origin")));
+    let evaluation=start_evaluation(&json!({"candidate":candidate["candidate"],"cases":[{
+        "id":"derived-is-not-independent","sourceRoot":"protected-original-origin","partition":"evaluation",
+        "input":data,"output":{"matched":true,"bindings":{}}}]}));
+    assert!(evaluation.is_err(),"inherited source lineage cannot qualify its descendant independently");
+}
+
+#[test]
+fn generic_hygiene_avoids_caller_capture_without_renaming_existing_ordinals(){
+    use asterion_store::{native_program,operative::{Budget,Limits}};
+    fn legacy_execute(p:&Value,input:&Value)->Value{
+        let cancelled=AtomicBool::new(false);
+        let mut budget=Budget::new(Limits{work:10000000,memory_bytes:128<<20,output_bytes:128<<20,depth:1024,..Default::default()},&cancelled);
+        let mut deny=|_:u32,_:&Value,_:u64,_:u64|->asterion_store::Result<(Value,u64)>{Err("E_PERMISSION: isolated hygiene challenge".into())};
+        native_program::execute(p,input,&mut budget,&mut deny).unwrap()
+    }
+    fn constructed(p:&Value,input:&Value)->Value{
+        let cancelled=AtomicBool::new(false);
+        let mut checkpoint=crate::cognition::continuation::start(p,input).unwrap();
+        let mut completed_steps=0;
+        loop{
+            let result=crate::cognition::continuation::resume(&checkpoint,&json!({"steps":257,"primitiveWork":10000000,"memoryBytes":256<<20}),&cancelled).unwrap();
+            if result["state"]=="completed"{return result["result"].clone();}
+            assert_eq!(result["state"],"suspended","{result}");
+            let steps=result["receipt"]["totalSteps"].as_u64().unwrap();
+            assert!(steps>completed_steps,"adequate physical grant must make actual progress");completed_steps=steps;
+            checkpoint=serde_json::from_slice(&serde_json::to_vec(&result["checkpoint"]).unwrap()).unwrap();
+        }
+    }
+    let original=program(json!({"op":"record","fields":{"op":{"op":"const","value":"map"},
+        "value":{"op":"input","path":"/values"},"body":{"op":"input","path":"/body"},"itemName":{"op":"input","path":"/item"}}}),&BTreeMap::new());
+    let candidate=program(json!({"op":"merge","replace":true,"args":[original["body"],
+        {"op":"record","fields":{"indexName":{"op":"input","path":"/proposedOrdinal"}}}]}),&BTreeMap::new());
+    let proposal=hygiene::propose(&json!({"original":original,"program":candidate})).unwrap();
+    for prefix in ["","outer","nom/λ"]{
+        let input=json!({"values":{"op":"const","value":[8,4,11]},"item":"index","proposedOrdinal":prefix,
+            "body":{"op":"record","fields":{"item":{"op":"var","name":"index"},"caller":{"op":"var","name":prefix}}}});
+        let generated=constructed(&proposal["program"],&input);
+        assert_ne!(generated["indexName"],prefix);
+        let bound=program(json!({"op":"let","bindings":[{"name":prefix,"value":{"op":"const","value":73}}],"body":generated}),&BTreeMap::new());
+        assert_eq!(legacy_execute(&bound,&Value::Null),json!([{"item":8,"caller":73},{"item":4,"caller":73},{"item":11,"caller":73}]));
+    }
+    let input=json!({"values":{"op":"const","value":[8,4,11]},"item":"row","proposedOrdinal":"index","body":{"op":"var","name":"index"}});
+    let generated=constructed(&proposal["program"],&input);
+    assert_eq!(generated["indexName"],"index");
+    assert_eq!(legacy_execute(&program(generated,&BTreeMap::new()),&Value::Null),json!([0,1,2]));
+}
+
+#[test]
 fn protected_labels_cannot_enter_fit_and_cannot_be_read_by_candidate(){
     let mut request=construct_request();request["observations"][0]["partition"]=json!("evaluation");
     assert!(start_search(&request,false).is_err());

@@ -40,3 +40,20 @@ fn regression_renews_each_cursor_without_repeating_completed_candidates(){
         if r["complete"]==true{assert_eq!(r["alternatives"],expected["alternatives"]);assert_eq!(r["progress"]["workTotal"],expected["progress"]["workTotal"]);return;}cp=r["checkpoint"].clone();}
     panic!("finite regression fixture exceeded its test watchdog")
 }
+#[test]
+fn alpha_conversion_preserves_distinct_roles_with_prefix_like_source_names(){
+    let left=json!({"name":"left","values":[1,null]});let right=json!({"name":"right","values":[2,false]});
+    let pair=|predicate:&str,x:Value,y:Value|json!({"predicate":predicate,"arguments":[x,y],"negative":false});
+    let x=json!({"var":"x"});let y=json!({"var":"@reg:0:x"});
+    let input=json!({"operation":"cognition.plan.regress","initial":[pair("paired",left.clone(),right.clone())],
+        "goal":[pair("resolved",left.clone(),right.clone())],"operators":[{"id":"relate","action":{"roles":[x,y]},
+            "preconditions":[pair("paired",x.clone(),y.clone())],"add":[pair("resolved",x,y)],"delete":[],"sources":["original/transition"]}]});
+    let out=dispatch(input.clone()).unwrap();assert_eq!(out["complete"],true);
+    let candidate=out["alternatives"].as_array().unwrap().iter().find(|row|row["forwardVerified"]==true)
+        .expect("a legal variable spelling must not collapse unequal source roles");
+    assert_eq!(candidate["actions"][0]["action"],json!({"roles":[left,right]}));
+    assert_eq!(candidate["actions"][0]["bindings"]["x"],left);assert_eq!(candidate["actions"][0]["bindings"]["@reg:0:x"],right);
+    let verification=dispatch(json!({"operation":"cognition.plan.verify","initial":input["initial"],"goal":input["goal"],
+        "operators":input["operators"],"plan":candidate["verifiedPlan"]})).unwrap();
+    assert_eq!(verification["verified"],true);assert_eq!(verification["executionObserved"],false);
+}

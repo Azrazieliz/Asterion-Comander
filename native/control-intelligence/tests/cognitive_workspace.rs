@@ -158,3 +158,26 @@ fn a_goal_gap_produces_a_structural_acquisition_plan_and_source_scoped_self_obse
     assert!(result["context"]["selfModel"]["plan.regress"]["dependencies"].as_array().unwrap().iter().any(|v|v=="goal/missing-capability"));
     assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }
+#[test]
+fn current_language_profile_boundaries_survive_without_reusing_historical_gaps(){
+    let mut q=request("Control uses Knowledge.","owner/profile-boundary");
+    q["model"]["grammar"]["limits"]["maximumTextBytes"]=json!(1);
+    let mut identity=q["model"].clone();identity.as_object_mut().unwrap().remove("revision");
+    q["model"]["revision"]=json!(asterion_store::operative::digest("control-language-model",&identity).unwrap());
+    q["grant"]=json!({"work":100000,"transitions":32,"memoryBytes":268435456u64,"primitiveWork":20000000});
+    let pending=dispatch(q).unwrap();assert_eq!(pending["state"],"suspended");assert_eq!(pending["phase"],"parse");
+    assert_eq!(pending["blocker"]["kind"],"native-verification-resource");
+    let boundary=pending["blocker"]["policyBoundary"].clone();assert_eq!(boundary["kind"],"acquired-grammar-profile");
+    assert_eq!(boundary["renewableByPrimitiveGrant"],false);assert_eq!(pending["objectiveComplete"],false);
+    let cursor=pending["checkpoint"]["value"]["pending"].clone();assert!(!cursor.is_null());
+    let again=dispatch(json!({"operation":"cognition.interact","checkpoint":pending["checkpoint"],
+        "grant":{"work":200000,"transitions":32,"memoryBytes":268435456u64,"primitiveWork":40000000}})).unwrap();
+    assert_eq!(again["blocker"]["policyBoundary"],boundary);assert_eq!(again["checkpoint"]["value"]["pending"],cursor);
+    assert_eq!(again["progress"]["workTotal"],pending["progress"]["workTotal"]);
+    let mut independent=request("Control uses Knowledge.","owner/current-compatible-profile");
+    independent["selfModel"]=json!({"language.parse":{"invocations":1,"work":1,"resolved":0,"unresolved":1,
+        "last_gap":{"policyBoundary":boundary},"dependencies":["historical/profile-evidence"]}});
+    let answered=finish(independent,20000);assert_eq!(answered["objectiveComplete"],true);assert_eq!(answered["blocker"],Value::Null);
+    assert_eq!(answered["context"]["selfModel"]["language.parse"]["last_gap"]["policyBoundary"]["renewableByPrimitiveGrant"],false,
+        "historical self-observation remains evidence, separate from the current suspension");
+}

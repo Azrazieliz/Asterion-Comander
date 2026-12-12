@@ -148,8 +148,11 @@ fn final_native_verification_is_resumable_and_finished_semantics_are_replayed(){
     let tiny=json!({"work":1,"read_bytes":67108864,"output_bytes":16777216,"memory_bytes":268435456,"depth":128,"branches":100000});
     let mut parse_request=json!({"operation":"cognition.language.parse","model":model,"text":text,"language":"en","limits":tiny});
     let pending=dispatch(parse_request.clone()).unwrap();assert_eq!(pending["state"],"suspended","{pending}");assert_eq!(pending["suspension"],"native-verification-resource");
-    parse_request.as_object_mut().unwrap().remove("limits");parse_request["checkpoint"]=pending["checkpoint"].clone();
+    parse_request["grant"]=json!({"work":100000,"primitiveWork":1000000,"memoryBytes":67108864});parse_request["checkpoint"]=pending["checkpoint"].clone();
     let understood=dispatch(parse_request).unwrap();assert_eq!(understood["state"],"understood","{understood}");
+    let admission=&understood["interpretations"][0]["nativeAdmission"];assert_eq!(admission["work"],1000000);
+    assert_eq!(admission["memoryBytes"].as_u64().unwrap()+admission["retainedEstimateBytes"].as_u64().unwrap(),67108864);
+    assert_eq!(admission["outputBytes"],admission["memoryBytes"]);
     let mut tree=understood["interpretations"][0]["tree"].clone();
     let verified=dispatch(json!({"operation":"cognition.language.verify_tree","model":model,"tree":tree})).unwrap();
     assert_eq!(verified["meaning"],atom("read","control","artoria",true));
@@ -157,7 +160,7 @@ fn final_native_verification_is_resumable_and_finished_semantics_are_replayed(){
     assert!(dispatch(json!({"operation":"cognition.language.verify_tree","model":model,"tree":tree})).is_err());
     let mut generate=json!({"operation":"cognition.language.realize","model":model,"meaning":atom("use","nexus","knowledge",false),"language":"en","limits":tiny});
     let pending=dispatch(generate.clone()).unwrap();assert_eq!(pending["state"],"suspended","{pending}");assert_eq!(pending["suspension"],"native-realization-resource");
-    generate.as_object_mut().unwrap().remove("limits");generate["generationCheckpoint"]=pending["generationCheckpoint"].clone();
+    generate["grant"]=json!({"work":100000,"primitiveWork":1000000,"memoryBytes":67108864});generate["generationCheckpoint"]=pending["generationCheckpoint"].clone();
     let realized=dispatch(generate).unwrap();assert_eq!(realized["state"],"realized","{realized}");assert_eq!(realized["text"],"Nexus uses Knowledge.");
 }
 
@@ -300,7 +303,8 @@ fn predecessor_continuous_checkpoint_migrates_without_replaying_committed_work()
     request["checkpoint"]=predecessor;request["grant"]["work"]=json!(100000);
     let resumed=dispatch(request.clone()).unwrap();assert_eq!(resumed["state"],"understood","{resumed}");
     request.as_object_mut().unwrap().remove("checkpoint");let uninterrupted=dispatch(request).unwrap();
-    assert_eq!(resumed["interpretations"],uninterrupted["interpretations"]);
+    let semantic_receipts=|value:&Value|{let mut result=value["interpretations"].clone();for row in result.as_array_mut().unwrap(){row.as_object_mut().unwrap().remove("nativeAdmission");}result};
+    assert_eq!(semantic_receipts(&resumed),semantic_receipts(&uninterrupted));
     assert_eq!(resumed["progress"]["totalWork"],uninterrupted["progress"]["totalWork"]);
     assert_eq!(resumed["progress"]["grantWork"].as_u64().unwrap()+17,resumed["progress"]["totalWork"].as_u64().unwrap());
 }
@@ -333,4 +337,57 @@ fn translation_owns_one_resumable_source_to_target_computation_without_parse_rep
     let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":"fr","meaning":parsed["interpretations"][0]["meaning"]})).unwrap();
     assert_eq!(finished["progress"]["generationWork"],generated["progress"]["totalWork"]);
     assert_eq!(finished["translation"]["meaning"],parsed["interpretations"][0]["meaning"]);
+}
+
+#[test]
+fn renewable_learning_preserves_source_cursor_and_keeps_atomic_induction_boundary_honest(){
+    let mut request=json!({"operation":"cognition.language.learn","observations":fixture(),"policy":policy(10),"grant":{"work":3,"memoryBytes":67108864},
+        "limits":{"work":1,"read_bytes":67108864,"output_bytes":16777216,"memory_bytes":268435456,"depth":128,"branches":100000}});
+    let first=dispatch(request.clone()).unwrap();assert_eq!(first["state"],"suspended");assert_eq!(first["progress"]["sourceCursor"],3);assert!(first["model"].is_null());
+    request["checkpoint"]=first["checkpoint"].clone();let mut previous=first["progress"]["totalWork"].as_u64().unwrap();let mut saw_atomic=false;
+    let finished=loop{
+        let reply=dispatch(request.clone()).unwrap();let total=reply["progress"]["totalWork"].as_u64().unwrap();assert!(total>previous);previous=total;
+        assert_eq!(reply["inductionBoundary"]["internalInductionCheckpoint"],false);
+        if reply["state"]!="suspended"{assert_eq!(reply["state"],"fitted","{reply}");break reply;}
+        request["checkpoint"]=serde_json::from_slice::<Value>(&serde_json::to_vec(&reply["checkpoint"]).unwrap()).unwrap();
+        if reply["suspension"]=="atomic-induction-resource"{
+            assert!(!saw_atomic);saw_atomic=true;assert_eq!(reply["reason"],"primitive-grant");assert_eq!(reply["progress"]["sourceCursor"],10);assert_eq!(reply["phase"],"induction");
+            let mut changed=request.clone();changed["policy"]["minimumSelectionExactFraction"]=json!(0.5);assert!(dispatch(changed).is_err());
+            request["grant"]["primitiveWork"]=json!(1000000);request["grant"]["work"]=json!(29);
+        }
+        if reply["phase"]=="selection"{assert_eq!(reply["progress"]["inductionAttempts"],2);assert_eq!(reply["progress"]["sourceCursor"],10);}
+    };
+    assert!(saw_atomic);assert_eq!(finished["progress"]["inductionAttempts"],2);assert_eq!(finished["semanticSelectionExact"],true);
+    assert_eq!(finished["model"]["revision"],acquire(fixture())["revision"]);
+    assert_eq!(parse(&finished["model"],"Nexus reads Artoria.","en")["interpretations"][0]["meaning"],atom("read","nexus","artoria",false));
+}
+
+#[test]
+fn original_corpus_acquisition_persists_exact_document_and_sentence_cursor(){
+    let manifest:Value=serde_json::from_str(include_str!("../examples/language-corpus/manifest.json")).unwrap();
+    let source=manifest["sources"].as_array().unwrap().iter().find(|source|source["file"]=="en-dev.conllu").unwrap();
+    let document=json!({"id":"en-dev.conllu","sourceWork":source["sourceWork"],"sourceRoots":[source["sourceSha256"]],"sourceSha256":source["sourceSha256"],
+        "language":"en","partition":"fit","text":include_str!("../examples/language-corpus/en-dev.conllu")});
+    let mut request=json!({"operation":"cognition.language.learn","documents":[document],"policy":policy(100),"grant":{"work":2,"memoryBytes":67108864}});
+    let first=dispatch(request.clone()).unwrap();assert_eq!(first["phase"],"sources");assert_eq!(first["checkpoint"]["sentenceOrdinal"],1);assert!(first["progress"]["sourceByteOffset"].as_u64().unwrap()>0);
+    request["checkpoint"]=first["checkpoint"].clone();let second=dispatch(request.clone()).unwrap();assert_eq!(second["checkpoint"]["sentenceOrdinal"],3);
+    let document=&second["sourceDocuments"][0];assert_eq!(document["acceptedSentences"].as_u64().unwrap()+document["rejectedSentences"].as_u64().unwrap(),3);
+    assert_eq!(second["worldFactsAsserted"],false);assert_eq!(second["rawTextUnderstood"],false);
+    request["documents"][0]["text"]=json!("changed original");assert!(dispatch(request).is_err());
+}
+
+#[test]
+fn acquisition_profile_limits_remain_distinct_from_renewable_physical_work(){
+    let mut request=json!({"operation":"cognition.language.learn","observations":fixture(),"policy":policy(1),
+        "grant":{"work":100000,"primitiveWork":1000000,"memoryBytes":67108864}});
+    request["policy"]["maximumObservations"]=json!(1);
+    let pending=dispatch(request.clone()).unwrap();assert_eq!(pending["state"],"suspended");assert_eq!(pending["policyBoundary"]["kind"],"acquisition-admission-profile");
+    assert_eq!(pending["policyBoundary"]["renewableByPrimitiveGrant"],false);assert_eq!(pending["progress"]["sourceCursor"],10);
+    request["checkpoint"]=pending["checkpoint"].clone();request["grant"]["primitiveWork"]=json!(2000000);
+    let same_profile=dispatch(request.clone()).unwrap();assert_eq!(same_profile["policyBoundary"]["kind"],"acquisition-admission-profile");assert_eq!(same_profile["progress"]["sourceCursor"],10);
+    // This is an explicit trusted admission-profile change, separate from the
+    // application's restricted physical-grant renewal API. Acceptance is fixed.
+    request["checkpoint"]=same_profile["checkpoint"].clone();request["policy"]["maximumObservations"]=json!(10);
+    let result=dispatch(request).unwrap();assert_eq!(result["state"],"fitted","{result}");assert_eq!(result["progress"]["sourceCursor"],10);
+    assert_eq!(result["inductionBoundary"]["nativeAdmission"]["work"],2000000);
 }

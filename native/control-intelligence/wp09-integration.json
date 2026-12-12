@@ -54,6 +54,18 @@
       "integratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
       "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
       "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship."
+    },
+    {
+      "path": "asterion/owned/resolver_native.py",
+      "originalSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "integratedSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "defect": "Collection constructors could bind both actual item and enumeration ordinal as index; the first repaired candidate then captured a caller's free ordinal-name variable.",
+      "correction": "Native source transfer and retained refinement produced constructors that preserve item selection and derive a fresh ordinal name against actual variable reads and sibling bindings, with literals and match patterns opaque.",
+      "correctionProducer": "Exact artifact emitted by native Control after retained search refinement. Generic hygiene/compiler mechanisms and runtime boilerplate were externally developed; corpus selection, counterexamples and independent acceptance were external. No autonomous discovery of the hygiene algorithm is claimed.",
+      "nativeArtifact": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+      "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified.",
+      "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine."
     }
   ],
   "initialCheck": {
@@ -71,7 +83,11 @@
       "applied": false,
       "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
       "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
-      "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application."
+      "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application.",
+      "successorSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "successorEvidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "successorApplied": true,
+      "withdrawnCandidateRemainsApplied": false
     }
   ]
 }

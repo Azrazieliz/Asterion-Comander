@@ -124,7 +124,8 @@ pub(crate) fn import(request:&Value)->Result<Value,String>{
     let scope=params.iter().map(|p|(p.clone(),json!({"op":"input","path":format!("/{}",analysis::escape(p))}))).collect();
     let body=compiler.expression(expression,&scope,0)?;let compiled=program(body,&compiler.functions);analysis::pure_closed(&compiled)?;
     let binding=json!({"schema":"asterion.control.python-source-binding/1","sourcePath":request["sourcePath"],
-        "sourceSha256":raw_digest(source),"entry":entry,"parameters":params,"expressionStartByte":start,"expressionEndByte":end,
+        "sourceSha256":raw_digest(source),"entry":entry,"parameters":params,
+        "definitionStartByte":offset(source,&definition["lineno"],&definition["col_offset"])?,"expressionStartByte":start,"expressionEndByte":end,
         "originalExpression":&source[start..end],"programDigest":digest("control.engineering.source",&compiled)?,
         "profile":"pure JSON constructor expressions; strict JSON equality, numeric ordered comparisons and nonnegative subscripts",
         "parserAuthority":"host CPython AST and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
@@ -132,7 +133,7 @@ pub(crate) fn import(request:&Value)->Result<Value,String>{
         "sourceSemanticLoweringPerformed":true,"sourceProfileComplete":false,"generalPythonComprehension":false}))
 }
 
-fn literal(value:&Value)->Result<String,String>{
+pub(crate) fn literal(value:&Value)->Result<String,String>{
     Ok(match value{
         Value::Null=>"None".into(),Value::Bool(b)=>if *b{"True"}else{"False"}.into(),Value::Number(n)=>n.to_string(),Value::String(s)=>serde_json::to_string(s).map_err(|e|e.to_string())?,
         Value::Array(values)=>format!("[{}]",values.iter().map(literal).collect::<Result<Vec<_>,_>>()?.join(", ")),
@@ -181,13 +182,28 @@ pub(crate) fn emit(request:&Value)->Result<Value,String>{
     if binding["schema"]!="asterion.control.python-source-binding/1"||binding["sourceSha256"]!=raw_digest(source){return Err("E_REVISION: original Python source changed since semantic import".into());}
     let source_program=required(request,"program")?;analysis::pure_closed(source_program)?;
     let parameters:BTreeSet<String>=serde_json::from_value(binding["parameters"].clone()).map_err(|e|format!("E_TYPE: imported Python signature: {e}"))?;
-    let text=render(&source_program["body"],&parameters,&BTreeMap::new(),&source_program["functions"],&mut BTreeSet::new(),0)?;
+    let(text,prelude)=match render(&source_program["body"],&parameters,&BTreeMap::new(),&source_program["functions"],&mut BTreeSet::new(),0){
+        Ok(text)=>(text,String::new()),
+        Err(error) if !error.starts_with("E_RESOURCE:")=>super::python_backend::compile(source,binding,source_program)?,
+        Err(error)=>return Err(error),
+    };
     let start=binding["expressionStartByte"].as_u64().ok_or("E_SOURCE: expression start")? as usize;let end=binding["expressionEndByte"].as_u64().ok_or("E_SOURCE: expression end")? as usize;
     if start>end||!source.is_char_boundary(start)||!source.is_char_boundary(end)||end>source.len()||binding["originalExpression"]!=source[start..end]{return Err("E_REVISION: exact original Python expression span changed".into());}
-    let mut replacement=String::with_capacity(source.len()-end+start+text.len());replacement.push_str(&source[..start]);replacement.push_str(&text);replacement.push_str(&source[end..]);
+    let definition=if prelude.is_empty(){start}else{binding["definitionStartByte"].as_u64().ok_or("E_SOURCE: imported function definition start required for owned helper insertion")? as usize};
+    if definition>start||!source.is_char_boundary(definition){return Err("E_SOURCE: exact owned helper insertion point".into());}
+    if !prelude.is_empty()&&source[..definition].chars().next_back().is_some_and(|c|c!='\n'){
+        return Err("E_UNSUPPORTED: owned helper definitions require an original top-level function".into());
+    }
+    let mut replacement=String::with_capacity(source.len()-end+start+text.len()+prelude.len());
+    replacement.push_str(&source[..definition]);replacement.push_str(&prelude);replacement.push_str(&source[definition..start]);
+    replacement.push_str(&text);replacement.push_str(&source[end..]);
     Ok(json!({"state":"source-proposed","language":"python","sourcePath":binding["sourcePath"],"entry":binding["entry"],
         "beforeSha256":raw_digest(source),"afterSha256":raw_digest(&replacement),"replacementSource":replacement,
         "patch":{"startByte":start,"endByte":end,"before":&source[start..end],"after":text},"nativeAuthoredSource":true,
+        "helperInsertion":if prelude.is_empty(){Value::Null}else{json!({"startByte":definition,"text":prelude,"origin":"externally developed generic compiler runtime plus native lowering of ordinary WP09 functions and control flow"})},
+        "sourceConstruction":{"targetSpecificExpressions":"native compiler lowering of the selected ordinary WP09 candidate",
+            "genericRuntimePrelude":if prelude.is_empty(){"not required"}else{"externally developed compiler infrastructure, copied during native emission"},
+            "targetCorrectionTemplateSupplied":false},
         "programDigest":digest("control.engineering.source",source_program)?,"retainedSignature":binding["parameters"],"importsAdded":false,
         "written":false,"publicationAuthorized":false,"verificationRequired":["host Python parse/compile","independent behavioral equivalence to constructed program","prior supported behavior retention"],
         "sourceProfile":binding["profile"],"generalPythonEngineeringQualified":false}))

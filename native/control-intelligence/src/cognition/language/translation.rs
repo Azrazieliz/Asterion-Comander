@@ -34,7 +34,8 @@ fn response(mut state:State,status:&str,source:Value,translation:Value,suspended
     let total=state.source_work.checked_add(state.generation_work).ok_or("E_LANGUAGE_RESOURCE: translation progress overflow")?;
     let progress=json!({"grantWork":grant_work,"totalWork":total,"sourceWork":state.source_work,"generationWork":state.generation_work});
     let checkpoint=if suspended{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
-    Ok(json!({"state":status,"source":source,"translation":translation,"checkpoint":checkpoint,
+    let boundary=if !translation["policyBoundary"].is_null(){translation["policyBoundary"].clone()}else{source["policyBoundary"].clone()};
+    Ok(json!({"state":status,"source":source,"translation":translation,"checkpoint":checkpoint,"policyBoundary":boundary,
         "stage":state.phase,"suspension":reason,"progress":progress,"sourceParseReused":reused,
         "semanticTransfer":state.source.is_some(),"generalTranslationQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))

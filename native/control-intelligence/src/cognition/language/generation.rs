@@ -309,7 +309,7 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if cancel.load(Ordering::Acquire){suspended=Some("cancelled");break;}
             if consumed>=work{suspended=Some("work");break;}
             let(root,index)=candidate_refs[state.realization_cursor];let derivation=&state.goals[root].derivations[index];
-            let result=match native_realize(&model,derivation.tree.clone(),request,cancel){
+            let result=match native_realize(&model,derivation.tree.clone(),request,cancel,resident,memory){
                 Ok(result)=>result,
                 Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
                     suspended=Some("native-realization-resource");verification_error=Some(error);break;
@@ -330,7 +330,7 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let selected=candidates.first().cloned().unwrap_or(Value::Null);
     let checkpoint=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":if !complete{"suspended"}else if candidates.is_empty(){"unresolved"}else{"realized"},"text":selected["text"],"meaning":meaning,
-        "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,"verificationDiagnostic":verification_error,
+        "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len(),"realizationCursor":state.realization_cursor},
         "modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))

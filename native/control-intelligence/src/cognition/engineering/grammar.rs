@@ -53,7 +53,7 @@ pub(crate) fn holes(value: &Value, out: &mut BTreeMap<String, String>) -> Result
     if value["op"] == "const" { return Ok(()); }
     match value {
         Value::Array(values) => for value in values { holes(value, out)?; },
-        Value::Object(values) => for value in values.values() { holes(value, out)?; },
+        Value::Object(values) => for (key,child) in values { if value["op"]!="match"||key!="pattern" { holes(child, out)?; } },
         _ => {},
     }
     Ok(())
@@ -68,7 +68,7 @@ fn validate_template(value: &Value, depth: usize) -> Result<(), String> {
     }
     match value {
         Value::Array(rows) => for row in rows { validate_template(row, depth + 1)?; },
-        Value::Object(rows) => for row in rows.values() { validate_template(row, depth + 1)?; },
+        Value::Object(rows) => for (key,row) in rows { if value["op"]!="match"||key!="pattern" { validate_template(row, depth + 1)?; } },
         _ => {},
     }
     Ok(())
@@ -112,9 +112,19 @@ fn abstract_children(node: &Value, path: &str, root: &analysis::Node, nodes: &BT
     if node["op"] == "const" { return Ok(node.clone()); }
     Ok(match node {
         Value::Array(rows) => Value::Array(rows.iter().enumerate().map(|(i, v)| abstract_children(v, &format!("{path}/{i}"), root, nodes, next, names)).collect::<Result<_, _>>()?),
-        Value::Object(rows) => Value::Object(rows.iter().map(|(k, v)| Ok((k.clone(), abstract_children(v, &format!("{path}/{}", analysis::escape(k)), root, nodes, next, names)?))).collect::<Result<_, String>>()?),
+        Value::Object(rows) => Value::Object(rows.iter().map(|(k, v)| Ok((k.clone(),if node["op"]=="match"&&k=="pattern"{v.clone()}else{abstract_children(v, &format!("{path}/{}", analysis::escape(k)), root, nodes, next, names)?}))).collect::<Result<_, String>>()?),
         _ => node.clone(),
     })
+}
+
+fn source_roots(row:&Value)->Result<Vec<String>,String>{
+    let mut roots=BTreeSet::from([nonempty(row,"sourceRoot")?]);
+    if let Some(lineage)=row.get("sourceLineage"){
+        for root in lineage.as_array().ok_or("E_TYPE: acquired source lineage must be a list of original roots")?{
+            roots.insert(root.as_str().filter(|v|!v.is_empty()).ok_or("E_PROVENANCE: nonempty inherited source root")?.into());
+        }
+    }
+    Ok(roots.into_iter().collect())
 }
 
 pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
@@ -148,6 +158,7 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         if resident_bytes(&encode(&state)?)?.saturating_mul(2) > memory { reason = "memory-grant"; break; }
         let row = &state.corpus[state.source_index];
         let source_root = nonempty(row, "sourceRoot")?;
+        let lineage=source_roots(row)?;
         let original = &row["program"];
         if state.nodes.is_empty() {
             let (nodes, analysis) = analysis::inspect_nodes(original, row.get("inputTypes"))?;
@@ -186,9 +197,9 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         let signature = digest("control.engineering.production", &shape)?;
         if let Some(&index) = state.signatures.get(&signature) {
             let roots = &mut state.grammar.productions[index].source_roots;
-            if !roots.contains(&source_root) { roots.push(source_root); }
+            for root in &lineage { if !roots.contains(root) { roots.push(root.clone()); } }
         } else {
-            let production = Production { id: signature.clone(), result_type: node.result_type.clone(), template, requires, source_roots: vec![source_root] };
+            let production = Production { id: signature.clone(), result_type: node.result_type.clone(), template, requires, source_roots: lineage.clone() };
             let projected = resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&production)?)?.saturating_mul(2));
             if projected > memory { reason = "memory-grant"; break; }
             state.signatures.insert(signature, state.grammar.productions.len()); state.grammar.productions.push(production);
@@ -197,10 +208,13 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             let original_shape=json!({"type":node.result_type,"template":source,"requires":{}});
             let whole_id=digest("control.engineering.production",&original_shape)?;
             if !state.signatures.contains_key(&whole_id){
-                let whole=Production{id:whole_id.clone(),result_type:node.result_type.clone(),template:source.clone(),requires:BTreeMap::new(),source_roots:vec![nonempty(row,"sourceRoot")?]};
+                let whole=Production{id:whole_id.clone(),result_type:node.result_type.clone(),template:source.clone(),requires:BTreeMap::new(),source_roots:lineage.clone()};
                 let projected=resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&whole)?)?.saturating_mul(2));
                 if projected>memory{reason="memory-grant";break;}
                 state.signatures.insert(whole_id,state.grammar.productions.len());state.grammar.productions.push(whole);
+            }else if let Some(index)=state.signatures.get(&whole_id){
+                let roots=&mut state.grammar.productions[*index].source_roots;
+                for root in &lineage{if !roots.contains(root){roots.push(root.clone());}}
             }
         }
         state.node_index += 1; state.total_nodes = state.total_nodes.checked_add(1).ok_or("E_RESOURCE: acquisition progress counter")?; used += 1;

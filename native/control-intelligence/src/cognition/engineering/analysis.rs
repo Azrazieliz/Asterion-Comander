@@ -1,6 +1,6 @@
 //! Lexical binding and control/data-flow for the actual WP09 source tree.
 //! Unknown type information stays unknown; this is not Java/Rust comprehension.
-use super::{digest, nonempty};
+use super::{digest, nonempty,required};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,20 +103,20 @@ fn walk(node: &Value, path: &str, scope: &BTreeMap<String, String>, definitions:
         "const" => { if node.get("value").is_none() { return Err("E_TYPE: actual constant value required".into()); } return Ok(()); },
         "input" => { a.reads.insert(node["path"].as_str().unwrap_or("").into()); return Ok(()); },
         "var" => {
-            let name = nonempty(node, "name")?;
+            let name = required(node,"name")?.as_str().ok_or("E_TYPE: source variable name")?.to_owned();
             if let Some(definition) = definitions.get(&name) {
                 a.edges.push(json!({"kind":"def-use","definition":definition,"use":path,"variable":name}));
             } else { a.free.insert(name); }
             return Ok(());
         },
         "native.query" | "native.invoke" => a.effects.push(path.into()),
-        "call" => { a.calls.insert(nonempty(node, "name")?); },
+        "call" => { a.calls.insert(required(node,"name")?.as_str().ok_or("E_TYPE: source function name")?.to_owned()); },
         "let" => {
             let mut local = scope.clone(); let mut defs = definitions.clone();
             for (i, binding) in node["bindings"].as_array().ok_or("E_TYPE: source let bindings")?.iter().enumerate() {
                 let value_path = format!("{path}/bindings/{i}/value");
                 walk(&binding["value"], &value_path, &local, &defs, input, parent, a, depth + 1)?;
-                let name = nonempty(binding, "name")?;
+                let name = required(binding,"name")?.as_str().ok_or("E_TYPE: source binding name")?.to_owned();
                 local.insert(name.clone(), inferred_type(&binding["value"], &local, input)); defs.insert(name, value_path);
             }
             walk(&node["body"], &format!("{path}/body"), &local, &defs, input, parent, a, depth + 1)?;
@@ -185,7 +185,7 @@ pub(crate) fn inspect_nodes(program: &Value, types: Option<&Value>) -> Result<(V
         for (name, f) in functions.as_object().ok_or("E_TYPE: owned source functions")? {
             let mut scope = BTreeMap::new(); let mut definitions = BTreeMap::new();
             for parameter in f["parameters"].as_array().ok_or("E_TYPE: function parameters")? {
-                let p = parameter.as_str().filter(|s| !s.is_empty()).ok_or("E_TYPE: nonempty function parameter")?;
+                let p = parameter.as_str().ok_or("E_TYPE: source function parameter")?;
                 scope.insert(p.into(), "any".into()); definitions.insert(p.into(), format!("/functions/{}/parameters/{p}", escape(name)));
             }
             walk(&f["body"], &format!("/functions/{}/body", escape(name)), &scope, &definitions, &input, None, &mut a, 0)?;

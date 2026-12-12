@@ -75,7 +75,7 @@ fn first_hole(value: &Value) -> Result<Option<(String, String, BTreeMap<String, 
     if value["op"] == "const" { return Ok(None); }
     match value {
         Value::Array(values) => for v in values { if let Some(h) = first_hole(v)? { return Ok(Some(h)); } },
-        Value::Object(values) => for v in values.values() { if let Some(h) = first_hole(v)? { return Ok(Some(h)); } },
+        Value::Object(values) => for(k,v)in values { if value["op"]!="match"||k!="pattern" { if let Some(h) = first_hole(v)? { return Ok(Some(h)); } } },
         _ => {},
     }
     Ok(None)
@@ -86,9 +86,10 @@ fn normalize_holes(value: &mut Value, names: &mut BTreeMap<String, String>) {
         value["$hole"] = json!(names.entry(key).or_insert(next)); return;
     }
     if value["op"] == "const" { return; }
+    let matching=value["op"]=="match";
     match value {
         Value::Array(values) => for v in values { normalize_holes(v,names); },
-        Value::Object(values) => for v in values.values_mut() { normalize_holes(v,names); },
+        Value::Object(values) => for(k,v)in values { if !matching||k!="pattern"{normalize_holes(v,names);} },
         _ => {},
     }
 }
@@ -104,16 +105,17 @@ fn instantiate(value: &Value, scope: &BTreeMap<String, String>) -> Result<Value,
     if value["op"] == "const" { return Ok(value.clone()); }
     Ok(match value {
         Value::Array(v) => Value::Array(v.iter().map(|x|instantiate(x,scope)).collect::<Result<_,_>>()?),
-        Value::Object(v) => Value::Object(v.iter().map(|(k,x)|Ok((k.clone(),instantiate(x,scope)?))).collect::<Result<_,String>>()?),
+        Value::Object(v) => Value::Object(v.iter().map(|(k,x)|Ok((k.clone(),if value["op"]=="match"&&k=="pattern"{x.clone()}else{instantiate(x,scope)?}))).collect::<Result<_,String>>()?),
         _ => value.clone(),
     })
 }
 fn substitute(value: &mut Value, id: &str, replacement: &Value) {
     if grammar::hole(value).is_some_and(|(key,_)|key==id) { *value=replacement.clone(); return; }
     if value["op"] == "const" { return; }
+    let matching=value["op"]=="match";
     match value {
         Value::Array(values)=>for v in values{substitute(v,id,replacement);},
-        Value::Object(values)=>for v in values.values_mut(){substitute(v,id,replacement);},
+        Value::Object(values)=>for(k,v)in values{if !matching||k!="pattern"{substitute(v,id,replacement);}},
         _=>{},
     }
 }
@@ -153,6 +155,7 @@ fn transfer(template:&Value,original:&Value,bindings:&mut BTreeMap<String,Value>
             if left.get("op").is_some()&&left.get("op")!=right.get("op"){return None;}
             let mut result=right.clone();
             for(key,value)in left{
+                if template["op"]=="match"&&key=="pattern"{result.insert(key.clone(),value.clone());continue;}
                 let replacement=match right.get(key){
                     Some(prior)=>transfer(value,prior,bindings)?,
                     None if !value.is_object()&&!value.is_array()=>value.clone(),
@@ -200,8 +203,9 @@ fn input_correspondences(template:&Value,original:&Value)->BTreeMap<String,Strin
 fn rename_inputs(node:&mut Value,correspondences:&BTreeMap<String,String>){
     if node["op"]=="const"{return;}
     if node["op"]=="input"{if let Some(replacement)=node["path"].as_str().and_then(|path|correspondences.get(path)){node["path"]=json!(replacement);}return;}
+    let matching=node["op"]=="match";
     match node{Value::Array(items)=>for value in items{rename_inputs(value,correspondences);},
-        Value::Object(fields)=>for value in fields.values_mut(){rename_inputs(value,correspondences);},_=>{}}
+        Value::Object(fields)=>for(key,value)in fields{if !matching||key!="pattern"{rename_inputs(value,correspondences);}},_=>{}}
 }
 
 pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
@@ -257,13 +261,17 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
 
 fn candidate(state:&Search,trial:&Trial)->Result<Value,String>{
     let emitted=emitted_program(state,trial.node.body.clone());
+    // Dependencies may be retained even when a particular body production is
+    // unused. Preserve the conservative acquisition closure, including prior
+    // roots inherited by natively generated source, for evaluator isolation.
     let training_roots:BTreeSet<_>=state.observations.iter().map(|o|o.source_root.clone()).chain(
-        state.grammar.productions.iter().filter(|p|trial.node.derivation.contains(&p.id)).flat_map(|p|p.source_roots.clone())).collect();
+        state.grammar.productions.iter().flat_map(|p|p.source_roots.clone())).chain(state.grammar.source_digests.keys().cloned()).collect();
     let mut result=json!({"schema":"asterion.control.constructed-procedure/1","program":emitted,
         "programDigest":digest("control.engineering.source",&emitted)?,"constructedBy":"native-typed-production-search",
         "constructionMechanisms":["source-acquired structural correspondence","typed executable composition"],
         "inputCorrespondences":trial.node.input_correspondences,
         "productionDerivation":trial.node.derivation,"trainingRoots":training_roots,
+        "trainingRootScope":"conservative complete acquired-grammar dependency closure and fit observations",
         "fit":{"observations":state.observations.iter().map(|o|o.id.clone()).collect::<Vec<_>>(),"outputs":trial.outputs,
             "allObservedCasesMatched":true},"acquisitionScope":"observational fit within acquired source grammar",
         "independentQualification":false,"activationAuthorized":false,"generalEngineeringQualified":false});
