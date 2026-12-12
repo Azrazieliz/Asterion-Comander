@@ -24,7 +24,10 @@ public final class ControlAffect {
             if("experience".equals(row.optString("category"))&&row.optBoolean("active",true))
                 experience.add(row);
         }
-        experience.sort(Comparator.comparingLong(r->r.optLong("created_ms")));
+        // Records arrive through a JSON object; its iteration order is not
+        // chronological. Progressive adaptation needs a stable order for ties.
+        experience.sort(Comparator.comparingLong((JSONObject r)->r.optLong("created_ms"))
+            .thenComparing(r->r.optString("id")));
         Map<String,Double> state=new LinkedHashMap<>(),traits=new LinkedHashMap<>(),topics=new LinkedHashMap<>();
         for(String k:new String[]{"valence","activation","curiosity","confidence","focus"})state.put(k,0.0);
         for(String k:new String[]{"curiosity","warmth","patience","precision"})traits.put(k,0.5);

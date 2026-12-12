@@ -37,6 +37,7 @@ public final class TransferCapacityPolicyTest {
             monitorChecks++;
         }
         checkPollWindow();
+        checkVisibility();
         System.out.println("Transfer capacity and restart reconciliation: 21 assertions passed; "+
             monitorChecks+" retained monitor checks passed");
     }
@@ -44,14 +45,14 @@ public final class TransferCapacityPolicyTest {
         String id="a".repeat(32),other="b".repeat(32);
         int limit=TransferCapacityPolicy.PollWindow.IDLE_LIMIT;
         TransferCapacityPolicy.PollWindow window=new TransferCapacityPolicy.PollWindow(id,false);
-        if(window.readOnly()||window.pauseIfIdle(limit)||window.claimPausedCheck(id,id,true))
+        if(window.readOnly()||window.pauseIfIdle(limit)||window.claimPausedCheck(id,id,true)>=0)
             throw new AssertionError("Foreground duplicated an active read");
-        if(!window.pauseIfIdle(limit+1)||window.claimPausedCheck(null,id,true)||
-           window.claimPausedCheck(other,id,true)||window.claimPausedCheck(id,other,true)||
-           window.claimPausedCheck(id,id,false))
+        if(!window.pauseIfIdle(limit+1)||window.claimPausedCheck(null,id,true)>=0||
+           window.claimPausedCheck(other,id,true)>=0||window.claimPausedCheck(id,other,true)>=0||
+           window.claimPausedCheck(id,id,false)>=0)
             throw new AssertionError("Inactive, superseded or disabled monitor resumed");
-        if(!window.claimPausedCheck(id,id,true)||!window.readOnly()||window.paused()||
-           window.claimPausedCheck(id,id,true)||!window.pauseIfIdle(limit+1))
+        if(window.claimPausedCheck(id,id,true)!=limit||!window.readOnly()||window.paused()||
+           window.claimPausedCheck(id,id,true)>=0||!window.pauseIfIdle(limit+1))
             throw new AssertionError("Foreground did not claim exactly one bounded read");
         if(!new TransferCapacityPolicy.PollWindow(id,true).readOnly())
             throw new AssertionError("Restored status check allowed an update prompt");
@@ -79,6 +80,25 @@ public final class TransferCapacityPolicyTest {
                 throw new AssertionError("Malformed observations poisoned later progress");
         }
         System.out.println("Bounded same-ID receipt continuation: ownership and progress checks passed");
+    }
+    private static void checkVisibility(){
+        String id="a".repeat(32),other="b".repeat(32);
+        int limit=TransferCapacityPolicy.PollWindow.IDLE_LIMIT;
+        TransferCapacityPolicy.PollWindow window=new TransferCapacityPolicy.PollWindow(id,true);
+        for(int attempts:new int[]{0,2,limit-1,limit,limit+1}){
+            if(window.deferIfHidden(true,attempts)||window.paused()||
+                !window.deferIfHidden(false,attempts)||!window.deferIfHidden(false,0)||!window.paused())
+                throw new AssertionError("Visibility did not gate the retained read");
+            if(window.claimPausedCheck(id,id,false)>=0||window.claimPausedCheck(other,id,true)>=0||
+                window.claimPausedCheck(id,other,true)>=0||!window.paused())
+                throw new AssertionError("Owner changed while the status read was deferred");
+            if(window.claimPausedCheck(id,id,true)!=Math.min(attempts,limit)||
+                window.claimPausedCheck(id,id,true)>=0||window.paused()||!window.readOnly())
+                throw new AssertionError("Foreground duplicated the read or renewed idle budget");
+        }
+        if(!window.pauseIfIdle(limit+1)||window.claimPausedCheck(id,id,true)!=limit)
+            throw new AssertionError("Deferred read disabled the inactivity cap");
+        System.out.println("Automatic receipt visibility and idle budget checks passed");
     }
     private static void check(String expected,String phase,boolean staged,long actual,long recorded,long size,boolean uri,boolean receipt){
         String result=TransferCapacityPolicy.recoveryAction(phase,staged,actual,recorded,size,uri,receipt);

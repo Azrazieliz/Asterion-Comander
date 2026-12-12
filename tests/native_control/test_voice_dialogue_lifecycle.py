@@ -63,9 +63,9 @@ public class PowerManager{
 public class Context{
     public static final int MODE_PRIVATE=0,RECEIVER_NOT_EXPORTED=4;
     public static final String POWER_SERVICE="power",KEYGUARD_SERVICE="lock";
-    public final SharedPreferences prefs=new SharedPreferences();
+    public final SharedPreferences prefs=new SharedPreferences(),presence=new SharedPreferences();
     public int syntheticPermission;public int checkSelfPermission(String permission){return syntheticPermission;}
-    public SharedPreferences getSharedPreferences(String name,int mode){return prefs;}
+    public SharedPreferences getSharedPreferences(String name,int mode){return "control_native_presence".equals(name)?presence:prefs;}
     public void startForegroundService(Intent i){throw new AssertionError("Unexpected service launch");}
     public boolean stopService(Intent i){return true;}
     public void registerReceiver(BroadcastReceiver r,IntentFilter f,int... flags){}
@@ -78,14 +78,24 @@ public class Context{
     "android.content.SharedPreferences": """
 public class SharedPreferences{
     final java.util.Map<String,Object> entries=new java.util.HashMap<>();
+    public interface OnSharedPreferenceChangeListener{void onSharedPreferenceChanged(SharedPreferences p,String key);}
+    final java.util.Set<OnSharedPreferenceChangeListener> observers=new java.util.HashSet<>();
+    public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){observers.add(o);}
+    public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener o){observers.remove(o);}
+    public int listeners(){return observers.size();}
+    public void quietBeforeNotification(boolean value){entries.put("quiet",value);}
+    private String changed;
     public boolean getBoolean(String k,boolean v){return (boolean)entries.getOrDefault(k,v);}
     public float getFloat(String k,float v){return (float)entries.getOrDefault(k,v);}
     public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
     public SharedPreferences edit(){return this;}
-    public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);return this;}
+    public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
     public SharedPreferences remove(String k){entries.remove(k);return this;}
-    public boolean commit(){return true;}public void apply(){}
+    public boolean commit(){apply();return true;}public void apply(){
+        String key=changed;changed=null;
+        if(key!=null)for(var o:java.util.Set.copyOf(observers))o.onSharedPreferenceChanged(this,key);
+    }
 }""",
     "android.content.Intent": """
 public class Intent{
@@ -192,16 +202,33 @@ public class SpeechRecognizer{
 }""",
     "com.asterion.control.InertBorders": """
 import android.content.*;import org.json.*;
-class VoiceNativeAssistant{
-    interface Listener{void accepted();void completed(String result,boolean review);void failed(String reason);}
-    boolean submit(Context c,String text,String locale,Listener l){throw new AssertionError("Dispatch forbidden");}
-    void interrupt(){}
-}
+class ElysiumOverlayService{static final String PREFERENCES="control_native_presence";}
 class MainActivity{static Object foregroundActivity(){return null;}}
 class VoiceLanguageSettings{static String locale(Context c){return "en-US";}}
+class AssistantConversation{
+    static final class Message{
+        String role="assistant",state="completed",text;
+        Message(String value){text=value;}
+    }
+    final java.util.List<Message> messages=new java.util.ArrayList<>();
+    boolean generating;long revision;boolean running(){return generating;}
+}
 class AssistantSession{
     static final AssistantSession INSTANCE=new AssistantSession();
-    final AssistantSession conversation=this;boolean running(){return false;}
+    final AssistantConversation conversation=new AssistantConversation();
+    final java.util.Set<Runnable> listeners=new java.util.HashSet<>();
+    int submissions,cancels;
+    boolean busy(){return conversation.running();}
+    void sendVoice(Context c,String text,String locale){
+        if(!PendingVoiceStore.fixture||!PendingVoiceStore.claimed||!text.equals(PendingVoiceStore.INPUT)||
+            !"en-US".equals(locale)||submissions!=0)throw new AssertionError("Only one synthetic request allowed");
+        submissions++;conversation.generating=true;conversation.revision++;
+    }
+    void complete(String text){
+        conversation.messages.add(new AssistantConversation.Message(text));conversation.generating=false;
+        for(var callback:java.util.Set.copyOf(listeners))callback.run();
+    }
+    void cancel(){cancels++;conversation.generating=false;}
 }
 class ControlAccessibilityService{
     static ControlAccessibilityService active;
@@ -210,15 +237,26 @@ class ControlAccessibilityService{
 }
 class PendingVoiceStore{
     enum ReviewRemoval {REPLACED,REMOVED}static class ReviewSnapshot{}
-    static int writes;
-    static String restore(Context c){return "";}static String restoreLocale(Context c){return "";}
-    static String restoreRoute(Context c){return "";}static boolean requiresReview(Context c){return false;}
+    static int writes,clears;static boolean fixture,claimed,blockClear;
+    static final String INPUT="synthetic-native-fixture";
+    static String restore(Context c){return fixture&&clears==0?INPUT:"";}
+    static String restoreLocale(Context c){return fixture?"en-US":"";}
+    static String restoreRoute(Context c){return fixture?"native":"";}
+    static boolean requiresReview(Context c){return false;}
     static void save(Context c,String message,String locale,String route){writes++;throw new IllegalStateException("Recording disabled");}
     static boolean holdForOwnerStop(Context c){return true;}
     static String claimRoute(Context c){return "";}static boolean hasSaved(Context c){return false;}
-    static boolean hasNativeClaim(Context c){return false;}static boolean releaseClaim(Context c,String claim){return false;}
-    static String claimForDispatch(Context c,String s,String locale,String route){throw new AssertionError("No dispatch");}
-    static boolean clearClaim(Context c,String claim){return false;}static boolean claimCurrent(Context c,String claim){return false;}
+    static boolean hasNativeClaim(Context c){return claimed;}static boolean releaseClaim(Context c,String claim){return false;}
+    static String claimForDispatch(Context c,String s,String locale,String route){
+        if(!fixture||claimed||clears!=0||!INPUT.equals(s)||!"native".equals(route)||!"en-US".equals(locale))
+            throw new AssertionError("No external dispatch");
+        claimed=true;return "synthetic-claim";
+    }
+    static boolean clearClaim(Context c,String claim){
+        if(blockClear||!claimCurrent(c,claim))return false;
+        clears++;claimed=false;return true;
+    }
+    static boolean claimCurrent(Context c,String claim){return fixture&&claimed&&"synthetic-claim".equals(claim);}
     static ReviewSnapshot reviewSnapshot(Context c){return null;}
     static ReviewRemoval removeReviewedRecord(Context c,ReviewSnapshot r){throw new AssertionError();}
 }""",
@@ -243,9 +281,14 @@ def dialogue_runner(tmp_path_factory):
         file.write_text("package " + package + ";\n" + source, encoding="utf-8")
         sources.append(str(file))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
+    # The inert preference namespace must match the one the overlay controls.
+    overlay = (base / "ElysiumOverlayService.java").read_text(encoding="utf-8")
+    assert 'PREFERENCES="control_native_presence"' in "".join(overlay.split())
     sources.extend(str(base / (name + ".java")) for name in (
-        "VoiceDialogueService", "VoiceSessionTrace", "VoiceTransportPolicy", "VoiceReplyPolicy", "VoiceWakeWords"))
-    sources.append(str(Path(__file__).with_name("VoiceDialogueLifecycleTest.java")))
+        "VoiceDialogueService", "VoiceSessionTrace", "VoiceTransportPolicy", "VoiceReplyPolicy", "VoiceWakeWords",
+        "VoiceNativeAssistant"))
+    sources.extend(str(Path(__file__).with_name(name)) for name in
+                   ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -286,4 +329,20 @@ def dialogue_runner(tmp_path_factory):
 ])
 def test_voice_lifecycle(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner, case], text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "quiet_at_admission", "quiet_during_generation", "quiet_before_completion",
+    "quiet_while_queued", "quiet_during_provider_setup", "quiet_after_queue",
+    "quiet_while_active", "quiet_then_explicit", "quiet_overlap",
+    "native_ordinary", "native_interrupted", "native_stop",
+    "native_cleanup_failure", "explicit_playback", "explicit_talk",
+    "explicit_test",
+    "native_timeout", "native_unavailable", "native_unrelated_pref",
+    "native_no_review", "quiet_preserves_wake", "native_explicit_overlap",
+])
+def test_quiet_mode(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceQuietModeTest", case],
+                            text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

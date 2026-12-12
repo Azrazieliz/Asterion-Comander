@@ -62,6 +62,33 @@ public final class ControlCognitivePresentationHarness {
         require(ControlCognitivePresentation.render(result).startsWith("Counterfactual scenario"),
             "An isolated branch was presented as the base result");
     }
+    private static JSONObject query(String name,boolean negative,String... values)throws Exception{
+        JSONArray args=new JSONArray();for(String value:values)args.put(value);
+        JSONObject atom=new JSONObject().put("predicate",name).put("negative",negative).put("args",args);
+        return new JSONObject().put("query",atom).put("status","unknown")
+            .put("support",JSONObject.NULL).put("opposition",JSONObject.NULL);
+    }
+    private static void distinctQueries()throws Exception{
+        JSONObject city=query("location",false,"Paris, France").put("status","supported")
+            .put("support",new JSONArray().put(new JSONObject().put("proof","place").put("hypothetical",false)));
+        JSONArray queries=new JSONArray().put(city).put(query("location",false,"Paris","France"))
+            .put(query("!rain",false,"Paris")).put(query("rain",true,"Paris"))
+            .put(query("reading",false,"-2.50","+1/3"))
+            .put(query("note",false,"one\u0085two\u2028three\u2029four"))
+            .put(query("note",false,"one\ntwo")).put(query("note",false,"one\\ntwo"));
+        JSONObject result=new JSONObject().put("schema","asterion.control.grounded-reasoning/1")
+            .put("status","complete").put("queries",queries);
+        String before=result.toString(),text=ControlCognitivePresentation.render(result);
+        require(text.startsWith("location(\"Paris, France\") — Supported\nlocation(Paris, France) — Unknown\n"),
+            "One place name and two separate arguments looked identical");
+        require(text.contains("\"!rain\"(Paris) — Unknown\n!rain(Paris) — Unknown\n"),
+            "Literal predicate name was rendered as explicit negation");
+        require(text.contains("reading(-2.50, +1/3) — Unknown\n"),"Ordinary signed values changed");
+        require(text.split("\\R",-1).length==queries.length()+1,"One query spanned multiple result rows");
+        require(text.endsWith("note(\"one\\ntwo\") — Unknown\nnote(\"one\\\\ntwo\") — Unknown\n"),
+            "Embedded line break escaped its record or became a literal backslash");
+        require(before.equals(result.toString()),"Query formatting mutated typed evidence");
+    }
     private static void blockedResults()throws Exception{
         String reason="A withheld source-domain observation is still required";
         JSONObject task=new JSONObject().put("ok",true).put("blocked",true).put("objectiveComplete",false)
@@ -121,6 +148,7 @@ public final class ControlCognitivePresentationHarness {
             "A failed response displayed the nested result as successful");
     }
     public static void main(String[] args)throws Exception{
+        distinctQueries();
         blockedResults();
         hypothesisLabels();
         JSONObject unique=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique").put("names",new JSONArray().put("voltage").put("current")).put("particular",new JSONArray().put("31/7").put("-2/9"));

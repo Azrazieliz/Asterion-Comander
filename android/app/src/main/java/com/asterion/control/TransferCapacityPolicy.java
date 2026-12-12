@@ -20,20 +20,29 @@ final class TransferCapacityPolicy {
         private final String id;
         private long total=-1,high;
         private String direction;
-        private boolean batch,paused,readOnly;
+        private boolean batch,readOnly;
+        private int pausedAttempts=-1;
 
         PollWindow(String id,boolean readOnly){this.id=id;this.readOnly=readOnly;}
         boolean readOnly(){return readOnly;}
-        boolean paused(){return paused;}
+        boolean paused(){return pausedAttempts>=0;}
         boolean pauseIfIdle(int attempts){
-            if(attempts>IDLE_LIMIT)paused=true;
-            return paused;
+            if(attempts>IDLE_LIMIT)pausedAttempts=IDLE_LIMIT;
+            return paused();
         }
-        boolean claimPausedCheck(String active,String retained,boolean allowed){
-            if(!paused||!allowed||!id.equals(active)||!id.equals(retained))return false;
-            paused=false;
-            readOnly=true;
+        /** Deferring an automatic read never resets its inactivity budget. */
+        boolean deferIfHidden(boolean visible,int attempts){
+            if(!readOnly||visible)return false;
+            pausedAttempts=Math.max(pausedAttempts,Math.min(attempts,IDLE_LIMIT));
             return true;
+        }
+        /** Claim exactly one check at the saved budget, or -1 if not owned. */
+        int claimPausedCheck(String active,String retained,boolean allowed){
+            if(!paused()||!allowed||!id.equals(active)||!id.equals(retained))return -1;
+            int attempts=pausedAttempts;
+            pausedAttempts=-1;
+            readOnly=true;
+            return attempts;
         }
 
         /** Only a new high-water mark with unchanged typed evidence renews

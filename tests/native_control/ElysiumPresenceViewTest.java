@@ -215,6 +215,25 @@ public final class ElysiumPresenceViewTest {
         check(quiet.equals(draw(view))&&view.delayed==delayed,"quiet keeps placement live without extra animation");
     }
 
+    private static void simultaneousFeedback() throws Exception {
+        JSONObject positive=new JSONObject().put("category","experience").put("id","a")
+            .put("created_ms",1000).put("importance",1).put("appraisal",new JSONObject().put("feedback",1)
+                .put("dimensions",new JSONObject().put("temperament.liveliness",1)));
+        JSONObject correction=new JSONObject().put("category","experience").put("id","b")
+            .put("created_ms",1000).put("importance",1).put("appraisal",new JSONObject().put("feedback",-1)
+                .put("dimensions",new JSONObject().put("temperament.liveliness",-1)));
+        JSONObject first=ControlAffect.derive(new JSONArray().put(positive).put(correction),1100);
+        JSONObject reversed=ControlAffect.derive(new JSONArray().put(correction).put(positive),1100);
+        check(ControlAffect.presence(first).equals(ControlAffect.presence(reversed)),
+            "record enumeration must not choose a different expression");
+        check(first.getJSONObject("personality").toString().equals(reversed.getJSONObject("personality").toString()),
+            "equal-time appraisals must replay identically");
+        positive.put("created_ms",1001);
+        JSONObject later=ControlAffect.derive(new JSONArray().put(positive).put(correction),1100);
+        check(first.getJSONObject("personality").getDouble("liveliness")!=later.getJSONObject("personality").getDouble("liveliness"),
+            "identity ordering must not override genuine chronology");
+    }
+
     private static void renderingResources(JSONObject affect) {
         int initial=Shader.created;
         ElysiumPresenceView view=new ElysiumPresenceView(new Context());
@@ -258,6 +277,7 @@ public final class ElysiumPresenceViewTest {
         check(resting.equals(render(view,store.snapshot().getJSONObject("affect"))),
             "deleting sole experience restores initial expression");
         temperament(store,directory,key);
+        simultaneousFeedback();
         context(affect);
         balance(affect);
         renderingResources(affect);

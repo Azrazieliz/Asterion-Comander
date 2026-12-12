@@ -57,6 +57,84 @@ def test_restored_selection_tracks_the_last_visible_regular_tab_not_private_tab_
     assert "for(String url:restoredUrls)" in restore
 
 
+def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_path):
+    """Run the actual toolbar-progress and callback code against offline WebView doubles."""
+    import shutil
+    import subprocess
+    import pytest
+
+    compiler, runtime = shutil.which("javac"), shutil.which("java")
+    if not compiler or not runtime:
+        pytest.skip("JDK required")
+    source = SRC.read_text(encoding="utf-8")
+    selection = area(source, "private void showTab(", "private boolean rendererRefreshQueued")
+    assert selection.index("selected.web.onResume()") < selection.index("refreshToolbar();")
+    failure = area(source, "private void applyNavigationFailure(", "private void actOnNavigationFailure(")
+    assert failure.index("tab.failure=evidence;") < failure.index("if(current()==tab)refreshToolbar();")
+    start = source.index("public void onProgressChanged(")
+    callback = source[start:source.index("@Override public void onReceivedIcon(", start)]
+    helper = area(source, "failureBanner.setVisibility(View.VISIBLE);", "private void showTab(").split("}", 1)[1]
+    toolbar = area(source, "showNavigationFailure(tab);", "site.setText(")
+    program = """
+class SelectedTabProgress {
+    static final String START="about:blank";
+    Object viewport=new Object();
+    static class View {static final int VISIBLE=0,GONE=8;}
+    class Bar {
+        int value,visibility=View.GONE;
+        void setProgress(int n){value=n;}
+        void setVisibility(int n){visibility=n;}
+    }
+    class WebView {
+        int amount=100;
+        Object parent=viewport;
+        Object getParent(){return parent;}
+        int getProgress(){return amount;}
+    }
+    class BrowserTab {
+        WebView web=new WebView();
+        String pageUrl="https://reader.example.test/";
+        Object failure;
+        boolean rendererRecovery;
+        void emit(int n){web.amount=n;onProgressChanged(web,n);}
+        BrowserTab tab=this;
+""" + callback + """
+    }
+    Bar progress=new Bar();
+    BrowserTab selected;
+    BrowserTab current(){return selected;}
+""" + helper + """
+    void select(BrowserTab tab){
+        selected=tab;
+""" + toolbar + """
+    }
+    void expect(int n){
+        int actual=progress.visibility==View.VISIBLE?progress.value:-1;
+        if(actual!=n)throw new AssertionError("Expected "+n+" got "+actual);
+    }
+    void check(){
+        BrowserTab first=new BrowserTab(),second=new BrowserTab(),home=new BrowserTab();
+        home.pageUrl=START;
+        select(first);first.emit(22);expect(22);
+        select(second);expect(-1);
+        first.emit(45);expect(-1);
+        second.emit(17);select(first);expect(45);
+        select(home);expect(-1);home.emit(12);expect(-1);
+        select(second);expect(17);
+        second.failure=new Object();select(second);expect(-1);second.emit(32);expect(-1);
+        first.rendererRecovery=true;select(first);expect(-1);first.emit(50);expect(-1);
+        first.rendererRecovery=false;first.web.parent=null;first.emit(60);expect(-1);
+        first.web.parent=viewport;select(first);expect(60);first.emit(100);expect(-1);
+    }
+    public static void main(String[] args){new SelectedTabProgress().check();}
+}
+"""
+    fixture = tmp_path / "SelectedTabProgress.java"
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-d", tmp_path, fixture], check=True, timeout=30)
+    subprocess.run([runtime, "-cp", tmp_path, "SelectedTabProgress"], check=True, timeout=15)
+
+
 def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions():
     source = SRC.read_text(encoding="utf-8")
     rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory()")

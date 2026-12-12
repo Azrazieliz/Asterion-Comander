@@ -3118,12 +3118,21 @@ public final class MainActivity extends Activity {
     return retainedReadEnabled()&&id.equals(prefs.getString("active_transfer_id",""));
   }
   private void recheckPausedTransfer(){
-    if(destroyed||transferSubmitting||transferWindow==null||!transferWindow.paused()||prefs==null)return;
+    if(destroyed||transferSubmitting||transferWindow==null||!transferWindow.paused()||prefs==null||
+       foregroundActivity()!=this)return;
     String id=activeTransferId;
-    if(!transferWindow.claimPausedCheck(id,prefs.getString("active_transfer_id",""),retainedReadEnabled()))return;
-    // One read at the exhausted budget, not a restart or an automatic resume.
+    int attempts=transferWindow.claimPausedCheck(id,prefs.getString("active_transfer_id",""),retainedReadEnabled());
+    if(attempts<0)return;
+    // One foreground read at the saved budget, never a restart or automatic resume.
     transferStatus("Checking the original transfer receipt…");
-    pollWifiTransfer(id,TransferCapacityPolicy.PollWindow.IDLE_LIMIT,++transferPollGeneration);
+    pollWifiTransfer(id,attempts,++transferPollGeneration);
+  }
+  // UI thread only: automatic observations cannot consume a terminal receipt
+  // or keep rearming timers while this Activity is hidden.
+  private boolean transferPollCurrent(String id,int attempts,int generation,TransferCapacityPolicy.PollWindow window){
+    if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId)||
+       window==null||window!=transferWindow)return false;
+    return !window.readOnly()||(retainedReadAllowed(id)&&!window.deferIfHidden(foregroundActivity()==this,attempts));
   }
   private void checkLastTransfer(){
     if(transferSubmitting){toast("Submission is still being checked");return;}
@@ -3166,9 +3175,8 @@ public final class MainActivity extends Activity {
     });
   }
   private void pollWifiTransfer(String id,int attempts,int generation){
-    if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
     TransferCapacityPolicy.PollWindow window=transferWindow;
-    if(window==null)return;
+    if(!transferPollCurrent(id,attempts,generation,window))return;
     if(window.pauseIfIdle(attempts)){
       transferStatus("Status checks paused. Return to Control with paired access enabled to check the original receipt.");
       return;
@@ -3177,11 +3185,16 @@ public final class MainActivity extends Activity {
     io.execute(()->{
       try{
         if(readOnly&&!retainedReadAllowed(id))return;
+        if(readOnly&&foregroundActivity()!=this){
+          // Pause may race an already queued worker. Recheck on the UI thread;
+          // it can safely defer or observe that foreground has already returned.
+          runOnUiThread(()->pollWifiTransfer(id,attempts,generation));
+          return;
+        }
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
         String batchSummary="batch".equals(job.optString("kind"))?TransferReceiptCodec.summarizeBatch(job):null;
         runOnUiThread(()->{
-          if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
-          if(readOnly&&!retainedReadAllowed(id))return;
+          if(!transferPollCurrent(id,attempts+1,generation,window))return;
           if(!id.equals(job.opt("id"))){
             transferStatus("Different transfer identity received. Polling stopped; no action repeated.");
             return;
@@ -3258,8 +3271,7 @@ public final class MainActivity extends Activity {
           }
         });
       }catch(Exception e){runOnUiThread(()->{
-        if(destroyed||generation!=transferPollGeneration||!id.equals(activeTransferId))return;
-        if(readOnly&&!retainedReadAllowed(id))return;
+        if(!transferPollCurrent(id,attempts+1,generation,window))return;
         if(e instanceof TransferRequestFailure&&((TransferRequestFailure)e).status==404){
           releaseTransferMonitor();
           transferStatus("Windows no longer has this job receipt. Result unknown; check Downloads. No new transfer was started.");

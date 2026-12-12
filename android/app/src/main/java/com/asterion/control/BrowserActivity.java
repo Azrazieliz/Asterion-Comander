@@ -552,10 +552,7 @@ public final class BrowserActivity extends Activity {
             }
             @Override public void onCloseWindow(WebView web){if(tab.popup&&tabs.contains(tab))closeTab(tabs.indexOf(tab));}
             @Override public void onProgressChanged(WebView web, int amount) {
-                if(current()==tab) {
-                    progress.setProgress(amount);
-                    progress.setVisibility(amount>=100 ? View.GONE : View.VISIBLE);
-                }
+                if(current()==tab&&web==tab.web)refreshPageProgress(tab);
             }
             @Override public void onReceivedIcon(WebView web,android.graphics.Bitmap icon){
                 if(tabs.contains(tab)&&tab.privateProfile==null&&icon!=null&&BrowserNavigationPolicy.sameDocument(tab.committedUrl,web.getUrl()))rememberBookmarkIcon(tab);
@@ -655,6 +652,16 @@ public final class BrowserActivity extends Activity {
         if(!message.contentEquals(failureText.getText()))failureText.setText(message);
         if(!action.contentEquals(failureAction.getText()))failureAction.setText(action);
         failureBanner.setVisibility(View.VISIBLE);
+    }
+    private void refreshPageProgress(BrowserTab tab){
+        if(tab.rendererRecovery||tab.failure!=null||START.equals(tab.pageUrl)||tab.web.getParent()!=viewport){
+            progress.setVisibility(View.GONE);return;
+        }
+        // A background load can advance or finish without another callback
+        // after selection. Read only the WebView attached to this surface.
+        int amount=tab.web.getProgress();
+        progress.setProgress(amount);
+        progress.setVisibility(amount>=100?View.GONE:View.VISIBLE);
     }
     private void showTab(int index) {
         if(index<0||index>=tabs.size()) return;
@@ -994,6 +1001,7 @@ public final class BrowserActivity extends Activity {
             }
         }
         showNavigationFailure(tab);
+        refreshPageProgress(tab);
         site.setText(tab.rendererRecovery?"Stopped":tab.privateProfile!=null?"Private":(START.equals(url)?"Site":tab.failure!=null?"Failed":
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
               (committed&&tab.web.getCertificate()!=null?"HTTPS":"Loading"):"HTTP")));

@@ -161,6 +161,26 @@ public final class ControlCognitivePresentation {
         if(calls!=null)out.append(calls.length()).append(" observed call sites. ");if(dependencies!=null)out.append(dependencies.length()).append(" dependency references.\n");
         out.append("Call targets remain candidate or unresolved until checked by the language compiler. Exact spans and limitations are retained in the evidence.");return out.toString();
     }
-    private static String atom(JSONObject atom){if(atom==null)return "Query";return (atom.optBoolean("negative")?"!":"")+atom.optString("predicate")+"("+join(atom.optJSONArray("args"))+")";}
+    // Native atoms use literal strings. Quote delimiters so one argument cannot
+    // look like two, and a predicate named "!rain" cannot look like negation.
+    private static String term(String value){
+        for(int i=0;i<value.length();i++){
+            char c=value.charAt(i);
+            if((i==0&&c=='!')||",()\"\\".indexOf(c)>=0||Character.isISOControl(c)||c==0x2028||c==0x2029||
+                ((i==0||i==value.length()-1)&&Character.isSpaceChar(c)))
+                return JSONObject.quote(value).replace("\u0085","\\u0085").replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        }
+        return value;
+    }
+    private static String atom(JSONObject atom){
+        if(atom==null)return "Query";
+        StringBuilder out=new StringBuilder(atom.optBoolean("negative")?"!":"");
+        out.append(term(atom.optString("predicate"))).append('(');
+        JSONArray args=atom.optJSONArray("args");
+        if(args!=null)for(int i=0;i<args.length();i++){
+            if(i>0)out.append(", ");out.append(term(String.valueOf(args.opt(i))));
+        }
+        return out.append(')').toString();
+    }
     private static String join(JSONArray items){if(items==null)return "";StringBuilder out=new StringBuilder();for(int i=0;i<items.length();i++){if(i>0)out.append(", ");out.append(String.valueOf(items.opt(i)));}return out.toString();}
 }
