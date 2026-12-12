@@ -99,9 +99,39 @@ public final class TransferMonitorLifecycleTest {
             "Android publication was dropped, settled early or left actionable");
         return m;
     }
+    private static void completedBatch(String id,JSONArray rows)throws Exception{
+        var prefs=retained(id,rows.getJSONObject(0).getString("direction")).putString("last_batch_id",id);
+        var old=new TransferMonitorLifecycleTest(id,prefs,rows.getJSONObject(0));
+        old.restore(null);
+        require(old.message.startsWith("0 / 3 files verified")&&old.message.endsWith("queued"),old.message);
+        old.row=rows.getJSONObject(1);old.tick();
+        require(old.message.startsWith("1 / 3 files verified")&&old.message.endsWith("transferring"),old.message);
+
+        // Rotation while a status response is waiting for the UI thread.
+        old.deferUI=true;old.row=rows.getJSONObject(2);old.tick();
+        Bundle saved=old.save();old.destroyed=true;
+        var current=new TransferMonitorLifecycleTest(id,prefs,rows.getJSONObject(2));
+        current.visible=false;current.restore(saved);
+        require(current.reads==0&&current.transferWindow.spentAttempts()==3,"Lost pending read on rotation");
+        current.foreground();old.callback.run();
+        require(old.timer==null&&old.message.startsWith("1 / 3 files verified"),"Destroyed activity consumed a receipt");
+        long size=current.row.getLong("size");
+        String bytes=" / 3 files verified · "+size+" / "+size+" bytes · ";
+        require(current.reads==1&&current.message.equals("2"+bytes+"transferring"),
+            "All bytes arrived, but the empty last file is still pending: "+current.message);
+        current.row=rows.getJSONObject(3);current.tick();
+        require(id.equals(prefs.get("active_transfer_id"))&&current.message.contains("Waiting for the transfer worker"),
+            "Batch settled before worker release: "+current.message);
+        current.row=rows.getJSONObject(4);current.tick();current.foreground();
+        require(current.reads==3&&current.timer==null&&current.activeTransferId==null&&id.equals(prefs.get("last_transfer_id"))&&
+                !prefs.containsKey("active_transfer_id")&&id.equals(prefs.get("last_batch_id"))&&
+                !prefs.getBoolean("transfer_submission_uncertain",true)&&current.message.startsWith("3"+bytes+"completed"),
+            "Final batch was not settled exactly once: "+current.message);
+    }
     public static void main(String[] args)throws Exception{
         String id=args[0];
         JSONObject input=TransferReceiptCodec.read(System.in);
+        if(input.has("batchRows")){completedBatch(id,input.getJSONArray("batchRows"));return;}
         if(input.has("interruptedBatch")){
             var prefs=retained(id,input.getString("expectedDirection")).putString("last_batch_id",id);
             var monitor=new TransferMonitorLifecycleTest(id,prefs,input.getJSONObject("interruptedBatch"));

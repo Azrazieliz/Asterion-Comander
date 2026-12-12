@@ -5,6 +5,7 @@ use super::{
     count, execution, memory_grant, run_candidate, verifier, Checked, Domain, ExecutionBudget,
     Expr, Meter,
 };
+mod grid;
 mod quotient;
 use num_traits::ToPrimitive;
 use serde_json::{json, Value};
@@ -15,6 +16,8 @@ fn comparison_revision() -> String {
     super::hash(
         concat!(
             include_str!("comparison.rs"),
+            "\0",
+            include_str!("comparison/grid.rs"),
             "\0",
             include_str!("comparison/quotient.rs"),
             "\0",
@@ -156,30 +159,36 @@ impl Comparison<'_, '_> {
     /// Find a mismatch independently, then require both pinned native
     /// packages to reproduce their respective results at that exact point.
     fn check(&mut self, point: &Value) -> Result<bool> {
+        Ok(self.pair(point, false)?.is_none())
+    }
+
+    /// Return the agreed value, or None after recording a verified mismatch.
+    /// A finite polynomial proof replays even equal rows through both packages.
+    fn pair(&mut self, point: &Value, replay_equal: bool) -> Result<Option<i64>> {
         self.meter.charge(1)?;
-        let expected = verifier::evaluate(&self.original.expr, point, self.meter)?;
-        let actual = verifier::evaluate(&self.revised.expr, point, self.meter)?;
+        let reference = verifier::evaluate(&self.original.expr, point, self.meter)?
+            .to_i64()
+            .ok_or("E_VERIFY: noninteger reference result")?;
+        let candidate = verifier::evaluate(&self.revised.expr, point, self.meter)?
+            .to_i64()
+            .ok_or("E_VERIFY: noninteger candidate result")?;
         self.evaluated += 1;
-        if expected == actual {
-            return Ok(false);
-        }
-        let mut results = [0i64; 2];
-        for (i, (program, value)) in [(self.original, expected), (self.revised, actual)]
-            .into_iter()
-            .enumerate()
-        {
-            self.meter.charge(program.expr.nodes())?;
-            verifier::validate_inputs(point, &program.domain)?;
-            let receipt = run_candidate(&program.package, point, &self.budget, self.meter.cancel)?;
-            results[i] = value
-                .to_i64()
-                .ok_or("E_VERIFY: noninteger comparison result")?;
-            if receipt["result"] != results[i] {
-                return Err("E_VERIFY: proposed discrepancy did not replay".into());
+        if replay_equal || reference != candidate {
+            for (program, value) in [(self.original, reference), (self.revised, candidate)] {
+                self.meter.charge(program.expr.nodes())?;
+                verifier::validate_inputs(point, &program.domain)?;
+                let receipt =
+                    run_candidate(&program.package, point, &self.budget, self.meter.cancel)?;
+                if receipt["result"] != value {
+                    return Err("E_VERIFY: comparison result did not replay".into());
+                }
             }
         }
-        self.witness = json!({"inputs":point,"reference":results[0],"candidate":results[1],"bothPackagesReplayed":true});
-        Ok(true)
+        if reference == candidate {
+            return Ok(Some(reference));
+        }
+        self.witness = json!({"inputs":point,"reference":reference,"candidate":candidate,"bothPackagesReplayed":true});
+        Ok(None)
     }
     fn exhaustive(&mut self, d: &Domain, n: usize) -> Result<()> {
         self.remaining_exhaustive -= n;
@@ -225,6 +234,11 @@ impl Comparison<'_, '_> {
         if let Some(n) = extent.filter(|&n| n <= self.remaining_exhaustive) {
             return self.exhaustive(d, n);
         }
+        let a = restrict(a, d, self.meter)?;
+        let b = restrict(b, d, self.meter)?;
+        if self.polynomial_grid(&a, &b, d)? {
+            return Ok(());
+        }
         // Large unproved regions get deterministic corners plus each
         // program's independently generated inputs, never a success claim.
         for edge in 0..2 {
@@ -237,8 +251,6 @@ impl Comparison<'_, '_> {
             }
         }
         // A one-tick shift can be invisible to random inputs and both corners.
-        let a = restrict(a, d, self.meter)?;
-        let b = restrict(b, d, self.meter)?;
         if self.check_quotient_transitions(&a, &b, d)? {
             return Ok(());
         }

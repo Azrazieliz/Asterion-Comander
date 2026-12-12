@@ -415,3 +415,70 @@ fn arithmetic_inside_a_method_can_compose_guards_without_losing_their_tie_region
     assert_eq!(delta["witness"]["candidate"], 1);
     assert_eq!(delta["witness"]["bothPackagesReplayed"], true);
 }
+
+fn two_axes(a: &str, b: &str, x: [i64; 2], y: [i64; 2]) -> Value {
+    let mut q = compare("return 0;", "return 0;", x[0], x[1]);
+    for (index, body) in [a, b].iter().enumerate() {
+        q["files"][index]["source"] = json!(format!(
+            "class Q {{static long amount(long x,long y){{{body}}}}}"
+        ));
+    }
+    q["semanticTarget"]["domain"]["y"] = json!(y);
+    q
+}
+
+#[test]
+fn polynomial_grid_uses_distinct_signed_integers_and_cartesian_not_diagonal_points() {
+    let signed = decision(two_axes(
+        "return x*x*x+y;",
+        "return x+y;",
+        [-1, 1],
+        [-1000000, 1000000],
+    ));
+    assert_eq!(signed["status"], "equivalent");
+    let r = &signed["regions"][0];
+    assert_eq!(r["grid"], json!({"x":[-1,1],"y":[-1000000,-999999]}));
+    assert_eq!(r["checkedInputs"], 6);
+    let difference = decision(two_axes("return x*y;", "return x*x;", [0, 1000], [0, 1000]));
+    assert_eq!(difference["status"], "different");
+    let w = &difference["witness"];
+    assert_eq!(w["inputs"], json!({"x":1,"y":0}));
+    assert_eq!(w["probe"]["kind"], "bounded_polynomial_grid");
+    assert_eq!(w["reference"], 0);
+    assert_eq!(w["candidate"], 1);
+    assert_eq!(w["bothPackagesReplayed"], true);
+}
+
+#[test]
+fn polynomial_grid_never_crosses_a_guard_or_reuses_the_exhaustion_grant() {
+    let mut q = two_axes(
+        "if(y<0)return x*x+y;return x*x-y;",
+        "if(y<0)return x+y;return x-y;",
+        [0, 1],
+        [-1_000_000, 1_000_000],
+    );
+    q["semanticTarget"]["exhaustiveLimit"] = json!(8);
+    let all = decision(q.clone());
+    assert_eq!(all["status"], "equivalent");
+    assert_eq!(all["regions"].as_array().unwrap().len(), 2);
+    assert_eq!(all["regions"][0]["grid"]["y"], json!([-1_000_000, -999999]));
+    assert_eq!(all["regions"][1]["grid"]["y"], json!([0, 1]));
+    assert_eq!(all["evaluatedPairs"], 8);
+    q["semanticTarget"]["exhaustiveLimit"] = json!(7);
+    let partial = decision(q);
+    assert_eq!(partial["status"], "inconclusive");
+    assert_eq!(partial["regions"][0]["checkedInputs"], 4);
+    assert_eq!(partial["regions"][1]["method"], "unproved");
+}
+
+#[test]
+fn polynomial_grid_never_interpolates_a_truncated_quotient() {
+    let q = compare("return x/999;", "return 0;", 0, 998);
+    let unknown = decision(q);
+    assert_eq!(unknown["status"], "inconclusive");
+    assert_eq!(unknown["equivalenceEstablished"], false);
+    let q = compare("return x/999;", "return 0;", 0, 1200);
+    let different = decision(q);
+    assert_eq!(different["status"], "different");
+    assert!(different["witness"]["inputs"]["x"].as_i64().unwrap() >= 999);
+}

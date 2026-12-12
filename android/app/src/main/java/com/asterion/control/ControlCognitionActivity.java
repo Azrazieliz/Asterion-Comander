@@ -104,16 +104,32 @@ public final class ControlCognitionActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){showNotice("Cognitive state could not be opened. Existing Control operations remain available.");}
-        renderTabs();renderBody();refresh();
+        renderTabs();renderBody();
     }
-    @Override protected void onStart(){super.onStart();started=true;if(runtime!=null&&!observing){runtime.attach();runtime.addObserver(observer);observing=true;}refresh();}
-    @Override protected void onResume(){super.onResume();observation.start();bindPresence();refresh();}
+    @Override protected void onStart(){
+        super.onStart();started=true;
+        // A stopped workspace discards its children. Restore the shell even
+        // when the runtime is unavailable or its reader has not returned.
+        if(body.getChildCount()==0)renderBody();
+        bindPresence();
+        if(runtime==null){bindNativeStatus();return;}
+        long ticket=refreshEpoch.incrementAndGet();
+        pendingForeground=ticket;
+        if(!observing){runtime.attach();runtime.addObserver(observer);observing=true;}
+        // Attach posts availability notifications. Read the latest state once
+        // after that turn; every change during an actual read still invalidates it.
+        ui.post(()->{
+            if(!alive||!started||pendingForeground!=ticket)return;
+            pendingForeground=-1;refresh();
+        });
+    }
+    @Override protected void onResume(){super.onResume();observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
+        started=false;pendingForeground=-1;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
-        state=new JSONObject();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
+        state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
@@ -209,13 +225,31 @@ public final class ControlCognitionActivity extends Activity {
         Object revision=snapshot.opt("revision");
         return revision instanceof Long||revision instanceof Integer?((Number)revision).longValue():-1;
     }
+    enum NativeStatus {
+        AVAILABLE("Native available"),UNAVAILABLE("Native unavailable"),UNKNOWN("Native unknown");
+        final String label;
+        NativeStatus(String label){this.label=label;}
+        static NativeStatus from(JSONObject snapshot){
+            JSONObject nativeState=snapshot==null||snapshot.has("error")?null:snapshot.optJSONObject("native");
+            Object receipt=nativeState==null?null:nativeState.opt("available");
+            return Boolean.TRUE.equals(receipt)?AVAILABLE:Boolean.FALSE.equals(receipt)?UNAVAILABLE:UNKNOWN;
+        }
+    }
+    private void bindNativeStatus(){
+        NativeStatus status=NativeStatus.from(state);
+        nativeBadge.setText(status.label);
+        nativeBadge.setTextColor(status==NativeStatus.AVAILABLE?DesignSystem.TEAL:
+            status==NativeStatus.UNAVAILABLE?DesignSystem.WARNING:DesignSystem.MUTED);
+    }
+    private long pendingForeground=-1;
     private static final String STATE_ERROR="Current cognitive state could not be read.";
     private static final String SEARCH_ERROR="The memory search could not be completed.";
     private void refresh(){refresh(false);}
 
     private void refresh(boolean searchOnly){
+        if(!alive||!started||runtime==null||pendingForeground>=0)return;
         refreshEpoch.incrementAndGet();
-        if(!alive||runtime==null||!refreshing.compareAndSet(false,true))return;
+        if(!refreshing.compareAndSet(false,true))return;
         final MemoryRead read=memoryRead();
         final JSONObject previous=state;
         try{reads.execute(()->{
@@ -266,8 +300,7 @@ public final class ControlCognitionActivity extends Activity {
                 CharSequence message=notice.getText();
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
                     showNotice(issue);
-                JSONObject nativeState=state.optJSONObject("native");boolean available=nativeState!=null&&nativeState.optBoolean("available");
-                nativeBadge.setText(available?"Native available":"Native unavailable");nativeBadge.setTextColor(available?DesignSystem.TEAL:DesignSystem.WARNING);
+                bindNativeStatus();
                 workRows=rows;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
                 bindPresence();
                 if(binding==MemoryRead.Binding.WORKSPACE)renderBody();

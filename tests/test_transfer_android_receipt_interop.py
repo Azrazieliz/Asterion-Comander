@@ -1,4 +1,4 @@
-"""Only mocked status GETs: exact Windows journal rows into the Android monitor policy.
+"""Offline Windows byte engines and journal rows into the read-only Android monitor.
 
 The JVM callback and decoder checks need a local JDK 17+ and CONTROL_JSON_JAR, as for the other
 native Android host probes. No dependency fetch or live service is used.
@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from asterion_remote import native_transfer_batch as batches
-from test_native_transfer_batch import BATCH, env
+from test_native_transfer_batch import BATCH, DATA, Deferred, env
 from test_transfer_ledger_readback import _interrupt_send, interrupted_receive
 from test_v6_native_transfer_finalization import _resume_fixture
 
@@ -205,3 +205,36 @@ def test_forward_batch_counts_the_acknowledged_checkpoint_on_android(env, monkey
     _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH,
               {"interruptedBatch": batches.status(BATCH), "expectedDirection": "pc_to_phone",
                "checkpoint": expected, "total": parent[1]["size"]})
+
+
+@pytest.mark.parametrize("direction", ["pc_to_phone", "phone_to_pc"])
+def test_batch_finality_across_android_recreation(env, monkeypatch, host_classes, direction):
+    """Observe the worker in order, not a manually assembled 'completed' payload."""
+    peer, safe, _, dest, forward, reverse = env
+    worker = Deferred()
+    monkeypatch.setattr(batches, "_worker", worker)
+    request = forward() if direction == "pc_to_phone" else reverse()
+    batches.start(request, safe)
+    rows = [batches.status(BATCH)]
+    update = batches.journal.update_transfer_batch
+
+    def observe(record, revision):
+        saved = update(record, revision)
+        if sum(child["verified"] for child in record["children"]) == len(rows):
+            rows.append(batches.status(BATCH))
+        return saved
+
+    monkeypatch.setattr(batches.journal, "update_transfer_batch", observe)
+    worker.run()
+    batches.transfer._jobs.clear()
+    rows.append(batches.status(BATCH))
+    assert [(r["files_verified"], r["worker_active"]) for r in rows] == [
+        (0, True), (1, True), (2, True), (3, True), (3, False)]
+    assert rows[2]["bytes_sent"] == rows[2]["size"] == sum(map(len, DATA.values()))
+    assert rows[2]["children"][-1]["size"] == 0
+    assert all(r["direction"] == direction and not r["replay_allowed"] for r in rows)
+    if direction == "pc_to_phone":
+        assert {c["name"]: bytes(peer.received[c["id"]]) for c in rows[-1]["children"]} == DATA
+    else:
+        assert {f.name: f.read_bytes() for f in dest.iterdir()} == DATA
+    _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH, {"batchRows": rows})

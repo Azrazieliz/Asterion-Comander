@@ -1,6 +1,7 @@
 package com.asterion.control;
 
 import com.asterion.control.ControlCognitionActivity.TaskControls;
+import com.asterion.control.ControlCognitionActivity.NativeStatus;
 import org.json.JSONObject;
 
 /** Task-card controls and evidence. No operation, worker, owner data or UI is started. */
@@ -48,6 +49,23 @@ public final class ControlWorkControlsTest {
             "The final state could not be saved. Review the evidence before taking another action.");
         System.out.println("31 task evidence and late-control fixtures passed");
     }
+    private static void nativeReceipts()throws Exception{
+        JSONObject state=new JSONObject(),nativeState=new JSONObject();
+        if(NativeStatus.from(null)!=NativeStatus.UNKNOWN||NativeStatus.from(state)!=NativeStatus.UNKNOWN)
+            throw new AssertionError("missing receipt asserted a status");
+        state.put("native",nativeState);
+        for(Object value:new Object[]{JSONObject.NULL,0,1,"true","false",new JSONObject()}){
+            nativeState.put("available",value);
+            if(NativeStatus.from(state)!=NativeStatus.UNKNOWN)throw new AssertionError("untyped native state");
+        }
+        nativeState.put("available",false);
+        if(NativeStatus.from(state)!=NativeStatus.UNAVAILABLE)throw new AssertionError("unavailable receipt lost");
+        nativeState.put("available",true);
+        if(NativeStatus.from(state)!=NativeStatus.AVAILABLE)throw new AssertionError("available receipt lost");
+        if(NativeStatus.from(state.put("error","test"))!=NativeStatus.UNKNOWN)
+            throw new AssertionError("failed snapshot asserted availability");
+        System.out.println("11 native availability receipt checks passed");
+    }
     private static void pages(){
         java.util.Random random=new java.util.Random(0x41317);
         String[] statuses={"running","queued","paused","blocked","completed","cancelled","failed","succeeded","canceled"};
@@ -80,6 +98,7 @@ public final class ControlWorkControlsTest {
     public static void main(String[] args)throws Exception{
         pages();
         receipts();
+        nativeReceipts();
         expect(row("queued"),"pause","",true);
         expect(row("running"),"pause","",true);
         expect(row("paused"),"resume","",true);

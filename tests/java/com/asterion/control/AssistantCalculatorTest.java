@@ -115,6 +115,15 @@ public final class AssistantCalculatorTest {
                 throw new AssertionError("Division rejected: "+request);
         }
     }
+    private static void comparisonTruth(String left,String right,String actual,String... trueOperators){
+        for(String op:new String[]{"<","<=","≤",">",">=","≥","=","==","!=","≠"}){
+            String question="Is "+left+op+right+"?";
+            AssistantCalculator.DirectReceipt result=AssistantCalculator.directQuestion(question);
+            String verdict=(java.util.Arrays.asList(trueOperators).contains(op)?"Yes. ":"No. ")+actual+".";
+            if(result==null||!result.verified||!result.answer.contains("\n\n"+verdict+"\n\n"))
+                throw new AssertionError(question+" Expected "+verdict);
+        }
+    }
     private static void receiptAccuracy(String expression,String expected,boolean exact){
         String request="```asterion_calculation\nexpression|"+expression+"\n```";
         AssistantCalculator.Receipt receipt=AssistantCalculator.evaluate(request);
@@ -249,6 +258,9 @@ public final class AssistantCalculatorTest {
         symbolicQuestions();
         copiedSpacing('\u202f');
         copiedSpacing('\u00a0');
+        comparisonTruth("65.11","65.9","65.11 < 65.9","<","<=","≤","!=","≠");
+        comparisonTruth("−65.11","−65.9","-65.11 > -65.9",">",">=","≥","!=","≠");
+        comparisonTruth("65.110","65.11","65.11 = 65.11","=","==","<=","≤",">=","≥");
         AssistantCalculator.DirectReceipt compare=AssistantCalculator.directQuestion("Is 2^3 greater than or equal to 8?");
         if(compare==null||!compare.verified||!compare.answer.contains("Yes. 8 = 8"))throw new AssertionError("Comparison");
         compare=AssistantCalculator.directQuestion("2.5 × 4 ≥ 11");

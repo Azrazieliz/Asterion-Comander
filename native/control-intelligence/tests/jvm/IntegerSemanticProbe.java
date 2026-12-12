@@ -295,6 +295,62 @@ public final class IntegerSemanticProbe {
         receipt.put("activeMeasurements", rounds).put("initialFitDisagreement", n).put("isolatedFitDifference", 137);
     }
 
+    private void polynomialGrid() throws Exception {
+        JSONObject domain = new JSONObject().put("now", range(0, 3000000000000L)).put("enabled", range(0, 1));
+        JSONObject equal = analyze(same, changed, "flagged", domain, new JSONObject());
+        JSONObject region = equal.getJSONArray("regions").getJSONObject(0);
+        require(equal.getBoolean("equivalenceEstablished") && region.getBoolean("bothPackagesReplayed")
+                && region.getString("method").equals("exact_bounded_integer_polynomial_grid")
+                && region.getInt("checkedInputs") == 4 && region.getJSONObject("degreeBounds").getInt("enabled") == 2,
+                "missing finite-domain proof");
+
+        // Independently rebuild the signed big-endian evidence from the JVM.
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        for (long now : new long[]{0, 1, 123, 1700000000000L, 3000000000000L}) {
+            for (int enabled = 0; enabled <= 1; ++enabled) {
+                long reference = Equivalent.flagged(now, enabled);
+                require(reference == BoundaryChange.flagged(now, enabled), "JVM flag discrepancy");
+                if (now <= 1) {
+                    digest.update(java.nio.ByteBuffer.allocate(24).putLong(enabled).putLong(now).putLong(reference).array());
+                }
+            }
+        }
+        String rowsSha = HexFormat.of().formatHex(digest.digest());
+        require(region.getString("rowsSha256").equals(rowsSha), "polynomial evidence digest");
+        domain.put("enabled", range(0, 2));
+        JSONObject wider = analyze(same, changed, "flagged", domain, new JSONObject()).getJSONObject("witness");
+        long now = wider.getJSONObject("inputs").getLong("now");
+        require(wider.getJSONObject("inputs").getInt("enabled") == 2
+                && wider.getLong("reference") == Equivalent.flagged(now, 2)
+                && wider.getLong("candidate") == BoundaryChange.flagged(now, 2), "unbounded flag claim");
+
+        JSONArray rows = new JSONArray();
+        for (int n : new int[]{0, 1, 999}) {
+            JSONObject origin = new JSONObject().put("kind", "observation").put("purpose", "acquisition")
+                    .put("id", "Equivalent.interior").put("revision", sha(same));
+            rows.put(new JSONObject().put("inputs", new JSONObject().put("x", n))
+                    .put("output", Equivalent.interior(n)).put("source", origin));
+        }
+        JSONObject data = new JSONObject().put("model", "piecewise_affine").put("max_splits", 0).put("examples", rows);
+        JSONObject fit = NativeControlKernel.call(new JSONObject().put("operation", "reasoning.refine").put("acquisition", data));
+        JSONObject pin = new JSONObject().put("acquisition", data).put("acquisitionSha256", fit.getString("acquisitionSha256"))
+                .put("sourceSha256", fit.getString("sourceSha256"));
+        JSONObject options = new JSONObject().put("compareAcquisition", pin);
+        JSONObject pair = analyze(changed, null, "interior", x(0, 999), options).getJSONObject("comparison");
+        JSONObject w = pair.getJSONObject("witness");
+        require(w.getJSONObject("inputs").getInt("x") == 2 && w.getBoolean("bothPackagesReplayed")
+                && !w.getBoolean("newMeasurement") && w.getLong("reference") == BoundaryChange.interior(2)
+                && w.getLong("candidate") == Equivalent.interior(2)
+                && w.getJSONObject("probe").getString("kind").equals("bounded_polynomial_grid"),
+                "interior counterexample did not reproduce in fixed JVM methods");
+        int differences = 0;
+        for (int n = 0; n <= 999; ++n) {
+            if (Equivalent.interior(n) != BoundaryChange.interior(n)) differences++;
+        }
+        require(differences == 997, "unexpected finite cubic behavior");
+        receipt.put("flagProofRowsSha256", rowsSha).put("interiorJvmDifferences", differences);
+    }
+
     private void casts() throws Exception {
         JSONObject full = x(Integer.MIN_VALUE, Integer.MAX_VALUE);
         unary("promoted", full, ScheduleMath::promoted);
@@ -460,6 +516,7 @@ public final class IntegerSemanticProbe {
         probe.widths();
         probe.casts();
         probe.acquisition();
+        probe.polynomialGrid();
         probe.proposals();
         System.out.println(probe.receipt.put("status", "CONTROL_INTEGER_JNI_PASS")
                 .put("controlSourceRevision", revision).put("sourceDirtyAtBuild", dirty)

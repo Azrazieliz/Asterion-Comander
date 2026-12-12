@@ -305,3 +305,99 @@ fn specialized_parameters_are_not_free_acquisition_axes() {
     q["semanticTarget"]["domain"]["base"] = json!([0, 5]);
     assert!(dispatch(q).unwrap_err().starts_with("E_SCOPE"));
 }
+
+fn flagged_delay() -> Value {
+    let mut rows = Vec::new();
+    for now in [10_i64, 3000] {
+        for enabled in [0_i64, 1] {
+            let mut row = measured(0, now + 60000 * enabled);
+            row["inputs"] = json!({"now":now,"enabled":enabled});
+            rows.push(row);
+        }
+    }
+    let learned = fit(&json!({"model":"piecewise_affine","max_splits":0,"examples":rows}));
+    let mut q=query("class Flag {static long reserve(long now,int enabled){return now+60000L*enabled*enabled;}}",&learned);
+    q["semanticTarget"]["domain"] = json!({"now":[0,3_000_000_000_000_i64],"enabled":[0,1]});
+    q
+}
+
+#[test]
+fn polynomial_grid_certifies_a_measured_flag_over_a_wide_clock_without_claiming_unbounded_identity()
+{
+    let q = flagged_delay();
+    let sem = result(q.clone());
+    let comparison = &sem["comparison"];
+    assert_eq!(comparison["status"], "equivalent");
+    assert_eq!(comparison["evaluatedPairs"], 4);
+    let region = &comparison["regions"][0];
+    assert_eq!(region["method"], "exact_bounded_integer_polynomial_grid");
+    assert_eq!(region["domain"], q["semanticTarget"]["domain"]);
+    assert_eq!(region["degreeBounds"], json!({"enabled":2,"now":1}));
+    assert_eq!(region["grid"], json!({"enabled":[0,1],"now":[0,1]}));
+    assert_eq!(region["inputOrder"], json!(["enabled", "now"]));
+    assert_eq!(region["checkedInputs"], 4);
+    assert_eq!(region["bothPackagesReplayed"], true);
+    // SHA-256 of four independently computed big-endian signed i64 rows:
+    // (enabled,now,result) = (0,0,0),(1,0,60000),(0,1,1),(1,1,60001).
+    assert_eq!(
+        region["rowsSha256"],
+        "855cb01a423c5138213146723f7aca56e82c08a9e825d1d486c84865085e2087"
+    );
+    assert_eq!(result(q.clone()), sem);
+
+    let mut wider = q;
+    wider["semanticTarget"]["domain"]["enabled"] = json!([0, 2]);
+    let disproved = result(wider);
+    let w = &disproved["comparison"]["witness"];
+    assert_eq!(w["inputs"]["enabled"], 2);
+    assert_eq!(
+        w["reference"].as_i64().unwrap() - w["candidate"].as_i64().unwrap(),
+        120000
+    );
+    assert_eq!(w["bothPackagesReplayed"], true);
+}
+
+#[test]
+fn polynomial_grid_exposes_an_unseen_disagreement_when_all_acquisition_inputs_and_corners_agree() {
+    let rows = [0, 1, 999].map(|x| measured(x, 0));
+    let learned = fit(&json!({"model":"piecewise_affine","max_splits":0,"examples":rows}));
+    let mut q = query(
+        "class Q {static long reserve(int x){return x*(x-1L)*(x-999L);}}",
+        &learned,
+    );
+    q["semanticTarget"]["domain"] = json!({"x":[0,999]});
+    let sem = result(q.clone());
+    let comparison = &sem["comparison"];
+    assert_eq!(comparison["status"], "different");
+    assert_eq!(comparison["candidate"]["observationDisagreements"], 0);
+    let w = &comparison["witness"];
+    assert_eq!(w["inputs"], json!({"x":2}));
+    assert_eq!(w["probe"]["kind"], "bounded_polynomial_grid");
+    assert_eq!(w["probe"]["index"], 2);
+    assert_eq!(w["reference"], -1994);
+    assert_eq!(w["sourceReplay"]["reference"]["result"], -1994);
+    assert_eq!(w["candidate"], 0);
+    assert_eq!(w["bothPackagesReplayed"], true);
+    assert_eq!(w["newMeasurement"], false);
+    q["semanticTarget"]["exhaustiveLimit"] = json!(3);
+    let limited = result(q);
+    assert_eq!(limited["comparison"]["status"], "inconclusive");
+    assert!(limited["comparison"]["witness"].is_null());
+}
+
+#[test]
+fn polynomial_grid_is_not_an_unmetered_evaluator() {
+    let q = flagged_delay();
+    let mut limited = q.clone();
+    limited["semanticTarget"]["exhaustiveLimit"] = json!(3);
+    let unproved = result(limited);
+    assert_eq!(unproved["comparison"]["status"], "inconclusive");
+    assert_eq!(unproved["comparison"]["equivalenceEstablished"], false);
+    let mut exact = q;
+    let numeric = result(exact.clone());
+    let work = numeric["workUnits"].as_u64().unwrap();
+    exact["maximumWork"] = json!(work);
+    assert_eq!(result(exact.clone()), numeric);
+    exact["maximumWork"] = json!(work - 1);
+    assert!(dispatch(exact).unwrap_err().starts_with("E_RESOURCE"));
+}
