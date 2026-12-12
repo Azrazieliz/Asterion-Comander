@@ -12,6 +12,16 @@ This branch contains implemented native cognition and its Control adapter. It do
 
 The exact tested source and measured outcomes are recorded in `PRO01_EVIDENCE.json` and linked reports. Historical experiments retain their actual binary digests; a later commit must not be substituted as their execution identity.
 
+## Verified source checkpoint
+
+The final clean source checkpoint is `72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff`, tree `bbbca72657a3a381607839a660e3b35a6c694118`. The subsequent evidence commit changes documentation and reports only.
+
+The locked native suite passed 277 tests across 24 targets, with no failures or ignored tests. The rebuilt library passed 59 retained-runtime JNI checks, 73 cognitive continuation/deletion checks and 27 resource-renewal checks. The four host regression suites passed, and all 162 production Java files compiled against the pinned Android API 36 and dependency jars. Android services and KeyStore are explicit host doubles; app packaging is configured for API 37 and was not performed. No phone, GPU/NPU or product qualification follows from these host results.
+
+The independent original-corpus assessment completed all 12 held-out searches and resolved zero meanings. Its 76 aligned source observations and 20 explicit gaps remain accounted for. The source repair retains 193 earlier cases, passes 90 newly frozen cases and checks five actual production-caller contexts; its general hygiene/compiler mechanism was externally developed. The 8,192-item continuation workload preserved exact state across 104 grants, but took about 15.57 seconds with transport versus 0.159 seconds for original direct execution on the recorded host. These failures, scope limits and costs remain implementation obligations.
+
+`PRO01_COVERAGE.json` maps all 59 requirements, 64 decisions and 15 packages without marking an overall obligation complete. `PRO01_EVIDENCE.json` pins the exact reports and attribution boundaries.
+
 ## Connected native work
 
 | Area | Implemented behavior | Acceptance boundary |
@@ -62,6 +72,7 @@ Acquired grammar or source-admission profile boundaries are reported separately 
 - Contexts carry original source dependencies and a deletion-only predecessor relationship. Superseding a context preserves historical experience, but forgetting it removes dependent contexts and experience.
 - Generic cognitive experience follows exact registered source/record identities, including learned-language evidence. Unknown labels never invent independently governed retention.
 - Generic task admission replaces caller-supplied `hostEvidenceDependencies` with the actual transitive source/record closure. Conversation, source and memory deletion use a narrow Store callback before commit to revoke the exact removed identities in the task store. Durable lifecycle intents preserve those identities through retry after ancestry is gone; independent surviving support paths remain usable.
+- The new callbacks can revoke older tasks while provenance or a pending deletion intent is available. They cannot reconstruct a relationship already erased by a pre-fix, fully acknowledged deletion whose provenance and intent are both gone. No installed-data cleanup or blanket migration was performed.
 - Generated proposals grant no external action, publication or successor authority. Existing protected evolution and partner authorization must remain intact.
 
 ## Version compatibility

@@ -1,0 +1,492 @@
+{
+  "schema": "asterion.control.pro01.evidence/1",
+  "date": "2026-12-12",
+  "repository": "https://github.com/Azrazieliz/Asterion-Comander",
+  "branch": "pro/control-native-intelligence-01-20261212",
+  "deliveryState": "Implemented source checkpoint with scoped host and independent experimental evidence; overall obligations remain partial",
+  "sourceCheckpoint": {
+    "sourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+    "sourceTree": "bbbca72657a3a381607839a660e3b35a6c694118",
+    "trackedTreeClean": true
+  },
+  "base": {
+    "commit": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+    "tree": "d309ac340affa41336f5b64ab5e6c262f5b65a32"
+  },
+  "evidenceCommitPolicy": "The final report commit is a descendant of the tested source checkpoint and changes documentation/reports only. Each historical experiment retains its actual binary identity; it is not relabeled as the final binary.",
+  "authority": {
+    "revision": "12a39f23599886aac90057ddeb67ca71d9558f3d",
+    "documents": [
+      {
+        "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+        "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+        "unchanged": true
+      },
+      {
+        "path": "docs/control-native-intelligence/REQUIREMENTS.json",
+        "sha256": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+        "unchanged": true
+      },
+      {
+        "path": "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+        "sha256": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+        "unchanged": true
+      },
+      {
+        "path": "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.json",
+        "sha256": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+        "unchanged": true
+      },
+      {
+        "path": "docs/control-native-intelligence/IMPLEMENTATION_CAMPAIGNS.md",
+        "sha256": "fd45b859eb93fec5a5ec163dd7428a5ce03fa8e370847b0a8f0f55a942ef9d3b",
+        "unchanged": true
+      },
+      {
+        "path": "docs/control-native-intelligence/IMPLEMENTATION_STATUS.json",
+        "sha256": "e54fa69be6975b866d1d7487271135ddd75118cd72185707ac2e765c75381657",
+        "unchanged": true
+      }
+    ],
+    "requirements": 59,
+    "decisions": 64,
+    "workPackages": 15,
+    "overallRequirementsCompleted": 0
+  },
+  "wp09": {
+    "checkedFiles": 1666,
+    "explicitCorrections": 8,
+    "integrationManifestSha256": "849b22e7087b3e534b8745d89fe6cefbce6a45a140652501c635dd5b82052cd5",
+    "ok": true,
+    "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+    "immutableRemoteReferenceObserved": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "inheritedCorrectionsAtBase": 6,
+    "newCorrectionsInCampaign": 2,
+    "originalRepositoryAndReferenceModified": false
+  },
+  "dotCompatibility": {
+    "dotRevision": "9e4c11425dc8f41c49d6ab0eded658a2b9aaa431",
+    "dotTree": "8bd6a021793b4973ec736ad4204dd049ed5b4960",
+    "base": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+    "dotChangedPaths": 74,
+    "overlap": [
+      "android/app/src/main/java/com/asterion/control/AssistantActivity.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "native/control-intelligence/src/lib.rs",
+      "tests/native_control/test_ControlRuntimeIntegration.py"
+    ],
+    "merged": false
+  },
+  "verification": {
+    "native": {
+      "path": "reports/control-native-intelligence/pro01-native-final.json",
+      "passed": 277,
+      "failed": 0,
+      "ignored": 0,
+      "targets": 24,
+      "sourceCleanAtBuild": true,
+      "artifacts": {
+        "libcontrol_intelligence.so": {
+          "sha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+          "bytes": 246506120
+        },
+        "control-kernel": {
+          "sha256": "74b9217afcc806000cc1c2e64f0854a05556464796cd03b755a7f84130273548",
+          "bytes": 244735640
+        }
+      }
+    },
+    "productionJava": {
+      "path": "reports/control-native-intelligence/pro01-java-production.json",
+      "compiledSources": 162,
+      "exitCode": 0,
+      "compiler": "javac 25.0.2",
+      "languageRelease": 17,
+      "androidApiJar": 36,
+      "configuredAppCompileSdk": 37,
+      "apkBuilt": false,
+      "deviceExecuted": false
+    },
+    "actualJni": {
+      "retainedRuntime": {
+        "path": "reports/control-native-intelligence/pro01-jni-runtime.json",
+        "checks": 59,
+        "exitCode": 0,
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+        "sourceHashesUnchanged": true
+      },
+      "cognitionAndDeletion": {
+        "path": "reports/control-native-intelligence/pro01-jni-cognition.json",
+        "checks": 73,
+        "exitCode": 0,
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+        "sourceHashesUnchanged": true
+      },
+      "resourceRenewal": {
+        "path": "reports/control-native-intelligence/pro01-jni-renewal.json",
+        "checks": 27,
+        "exitCode": 0,
+        "actualNativeKernel": true,
+        "androidDeviceExecuted": false,
+        "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+        "sourceHashesUnchanged": true
+      }
+    },
+    "hostRegressions": {
+      "schema": "asterion.control.pro01.host-regression-verification/1",
+      "sourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+      "sourceTree": "bbbca72657a3a381607839a660e3b35a6c694118",
+      "trackedTreeClean": true,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+      "log": "reports/control-native-intelligence/pro01-host-regressions.log",
+      "scope": "Runtime orchestration with explicit native/platform doubles; actual encrypted Store tests; resource-renewal wrapper uses actual JNI. Separate JNI reports pin actual execution sources.",
+      "androidDeviceExecuted": false,
+      "logSha256": "9f4a868007960f3c6121f99acc6a3264b222154a047a43a68028107fb07d6a33"
+    }
+  },
+  "independentExperiments": {
+    "language": {
+      "path": "reports/control-native-intelligence/pro01-language-renewable-acquisition-host.json",
+      "kernelSha256": "fedaeea4113668bf5d3b7380f7c8fea30664fb10b822824e8e99f84c65fb28ce",
+      "originalSourceBlocks": 96,
+      "alignedObservations": 76,
+      "alignmentGaps": 20,
+      "rules": 459,
+      "lexemes": 690,
+      "freshProcesses": 39,
+      "committedSourceAndSelectionTransitions": 1921100,
+      "atomicFitAttempts": 1,
+      "heldOutSearchesCompleted": 12,
+      "exactHeldOutMeanings": 0,
+      "qualification": "unresolved; general language unqualified",
+      "atomicFitLimitation": true,
+      "sourceAnnotations": "Universal Dependencies contributors; bootstrap semantic annotations and French translations externally authored"
+    },
+    "morphology": {
+      "path": "reports/control-native-intelligence/pro01-language-morphology-host.json",
+      "kernelSha256": "83a4faa10475eb17476e679ec67d5cd2d78c6e75015af34e6cfdbe63cc502c18",
+      "patterns": 57,
+      "selectionCases": 266,
+      "exact": 123,
+      "nonidentityCases": 67,
+      "exactNonidentity": 11,
+      "unseenFitLemmaNonidentityCases": 30,
+      "exactUnseenFitLemmaNonidentity": 10,
+      "qualified": false,
+      "noveltyDefinition": "language/lemma absent from every aligned fit observation, including patterns not retained by induction"
+    },
+    "engineering": {
+      "path": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "kernelSha256": "ec614bd5f41110d5191cd27351201977116d1f604d363c1f3a1c9bb1809cb6e0",
+      "baselineSourceSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+      "appliedSourceSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "integratedSourceMatchesNativeCandidate": true,
+      "summary": {
+        "priorQualificationCasesRetained": 193,
+        "newCasesFrozenAfterCandidateSelection": 90,
+        "directSourceAgreementAndOriginalGeneratedProgramChecks": 293,
+        "realProductionCallerContexts": 5,
+        "predecessorCandidatesRejectedByActualCounterexamples": 2
+      },
+      "attribution": {
+        "external": [
+          "independent capture counterexample",
+          "general native hygiene/compiler implementation",
+          "generic CPython parser and isolated compilation",
+          "independent behavior oracle and acceptance"
+        ],
+        "native": [
+          "capture-avoiding ordinary WP09 program construction",
+          "retained search refinement and predecessor rejection",
+          "new source production acquisition",
+          "behavioral execution",
+          "exact Python successor generation"
+        ]
+      },
+      "constructorOracle": "Production explicit-frame continuation engine versus independently executed emitted Python",
+      "generatedProgramOracle": "Original WP09 evaluator plus independent expected behavior",
+      "legacyRecursiveConstructorParityQualified": false,
+      "generatedPythonRoundTripImportQualified": false,
+      "generalEngineeringQualified": false,
+      "generalSelfEvolutionQualified": false
+    },
+    "continuation": {
+      "path": "native/control-intelligence/evidence/engineering/continuation-workload-host-authority.json",
+      "kernelSha256": "ec614bd5f41110d5191cd27351201977116d1f604d363c1f3a1c9bb1809cb6e0",
+      "largestObservedCase": {
+        "inputValues": 8192,
+        "expected": 25305,
+        "result": 25305,
+        "originalWP09Result": 25305,
+        "originalSeconds": 0.15853296499972203,
+        "singleGrantSeconds": 2.5086838719998923,
+        "renewedGrantSeconds": 15.565233719000389,
+        "renewedGrants": 104,
+        "stepsPerGrant": 2048,
+        "committedSteps": 211362,
+        "committedNativeWork": 4110712,
+        "originalNativeWork": 3202129,
+        "identicalResultAndCommittedWorkAcrossGrantSizes": true,
+        "processRestartAfterCommittedSteps": 6144,
+        "processRestartContinuedExactState": true,
+        "temporaryCollectionsReleased": true,
+        "maximumCheckpointEncodedBytes": 363955,
+        "totalCheckpointEncodedBytes": 24480107,
+        "observedProcessPeakRssBytes": 79900672,
+        "finalProcessRssBytes": 75100160,
+        "receipt": {
+          "independentProof": false,
+          "inputDigest": "6e549f151f5876aee68c1b5ff4566dc1ca2b3d8a5f94a7aa72eb4155c0cc7624",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 3948,
+          "remainingFrames": 0,
+          "revision": 104,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "9505fd3ebaa85da515aeed66eef814904799a9e862642b1ae2ab05dcc54b607f",
+          "stepsThisGrant": 418,
+          "totalNativeWork": 4110712,
+          "totalSteps": 211362,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        }
+      },
+      "hostOnly": true,
+      "performanceImprovementClaimed": false
+    },
+    "science": {
+      "source": "native/control-intelligence/src/cognition/science.rs",
+      "executionEvidence": "reports/control-native-intelligence/pro01-native-final.json",
+      "implemented": "Executable competing hypotheses, measured evidence update with explicit Gaussian assumptions, resumable evaluation and proposed discriminating experiments. Non-scalar/execution/numerical gaps do not eliminate scientific hypotheses.",
+      "generalScientificCompetenceQualified": false
+    }
+  },
+  "hostCorrections": {
+    "before": "reports/control-native-intelligence/pro01-deletion-review/before.json",
+    "finalVerification": "reports/control-native-intelligence/pro01-jni-cognition.json",
+    "corrected": [
+      "Late rebase evidence persisted after source deletion",
+      "Transitive record-only tasks retained copied input after source/memory/conversation deletion",
+      "Stale task/checkpoint writes after durable source revocation",
+      "Background recovery observed future attach availability before pending deletion reconciliation"
+    ],
+    "independentSurvivingSupportVerified": true,
+    "encryptedRestartVerified": true,
+    "deviceOrGeneralCrashSafetyQualified": false,
+    "historicalRecoveryLimitation": "Already-acknowledged pre-fix deletions with erased provenance and no surviving intent cannot be reconstructed by the new callbacks; no installed-data cleanup or blanket migration was performed."
+  },
+  "authorshipBoundary": {
+    "externallyDeveloped": [
+      "Control implementation and adapters",
+      "General compiler/hygiene algorithms",
+      "Bootstrap semantic annotations and French translations",
+      "Independent harnesses, counterexamples and acceptance criteria",
+      "CPython AST import, isolated compilation and test orchestration infrastructure"
+    ],
+    "nativeProduced": [
+      "Induced linguistic rules, lexical forms, compositional correspondences and morphology patterns",
+      "Structured semantic inference, proof replay, abstractions and acquired transitions",
+      "Constructed WP09 candidate programs, retained refinement, predecessor rejection and emitted Python source",
+      "Actual resumed computational states and execution results"
+    ],
+    "externalPretrainedOrRemoteInferenceUsedByNewCognition": false,
+    "generalAutonomousSelfAuthorshipClaimed": false
+  },
+  "remainingMandatoryProblems": [
+    {
+      "priority": 1,
+      "problem": "Grounded productive language from original evidence",
+      "measuredGap": "All 12 held-out original sentences remain unresolved despite completed search; 20 of 96 source alignments remain gaps. Dependency annotations are not world understanding.",
+      "requiredAdvance": "Learn new semantic/conceptual structure and discourse/reference/pragmatics from varied originals; improve unknown constructions without consuming selection answers as fit material."
+    },
+    {
+      "priority": 2,
+      "problem": "Repository-scale engineering and source reconstruction",
+      "measuredGap": "Actual resolver discovery covered 24 source functions, with 11 lowered and 13 outside the current profile. Generated helper control flow cannot yet be fully reimported.",
+      "requiredAdvance": "Broaden types, memory/ownership, control flow, concurrency, cross-language/project dependencies and compiler diagnostics; independently construct unfamiliar multi-file changes and new algorithms."
+    },
+    {
+      "priority": 3,
+      "problem": "Native invention and multi-component self-evolution",
+      "measuredGap": "Native repair/search/emission worked, but the general hygiene/compiler mechanism and acceptance harness were externally developed.",
+      "requiredAdvance": "Construct unfamiliar cognitive/learning mechanisms natively, independently retain earlier competence, preserve protected evaluation/promotion and recover interrupted successors."
+    },
+    {
+      "priority": 4,
+      "problem": "Efficient durable cognition and fully interruptible learning",
+      "measuredGap": "Cognitive checkpoints still materialize substantial JSON state; WP09 fitting is atomic; the renewed 8192-item host workload is much slower than direct reference execution.",
+      "requiredAdvance": "Storage-backed working sets, incremental checkpoint/state transport, shared subcomputation, resumable internal induction and measured phone CPU/GPU/NPU integration."
+    },
+    {
+      "priority": 5,
+      "problem": "Scientific model and method acquisition",
+      "measuredGap": "Current investigation operates supplied executable hypotheses under explicit likelihood assumptions; no broad autonomous discovery from scientific originals is qualified.",
+      "requiredAdvance": "Construct new models and methods, discover missing variables, interpret independent measurement, perform authorized experiments and establish broader mathematical/scientific transfer."
+    },
+    {
+      "priority": 6,
+      "problem": "Native perception, speech and coherent expression",
+      "measuredGap": "No new broad visual/audio/speech competence or complete Elysium personality/embodiment was acquired in this campaign.",
+      "requiredAdvance": "Acquire and qualify native multimodal grounding, speech and expressive behavior, then connect it to the same retained identity, memory, objectives and authorized ecosystem interfaces."
+    }
+  ],
+  "qualification": {
+    "generalIntelligence": false,
+    "frontierParity": false,
+    "generalLanguage": false,
+    "generalSelfEvolution": false,
+    "nativeSpeech": false,
+    "generalPerception": false,
+    "targetAndroidDevice": false,
+    "gpuOrNpuIntegratedPerformance": false,
+    "completeProduct": false,
+    "ownerFacingDeployment": false,
+    "dotBranchMerged": false
+  },
+  "artifactIndex": [
+    {
+      "path": "docs/control-native-intelligence/PRO01_HANDOFF.md",
+      "sha256": "5f55e838915b3e8872035a0ca401cc2fa4e9ee1d38c4b6f1f1f8f3698a96b249",
+      "bytes": 15549
+    },
+    {
+      "path": "docs/control-native-intelligence/PRO01_LANGUAGE.md",
+      "sha256": "dae429e35ba47b5310e0236ee16e9f2a906aa6f4939e00e821e0599080bcc0c9",
+      "bytes": 21039
+    },
+    {
+      "path": "docs/control-native-intelligence/PRO01_COVERAGE.json",
+      "sha256": "9733a5e8b7043550aeeb79f7780bb0b9c5cba9ceb3b35eeb5395b6921a99e8a9",
+      "bytes": 87475
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-native-final.json",
+      "sha256": "c1847767c03e3e3149eed0aa01adec307a6d2f82c1d48790837a46202793ca03",
+      "bytes": 9835
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-native-final.log",
+      "sha256": "2fdc4bdeb76ad12595c24800c18dc0d58d53907c07e16cd1aed9506cb76ea246",
+      "bytes": 84005
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-native-build.log",
+      "sha256": "96ba52f7a568c36a7b62733d944364abe92feca79c236e65614bdb2e74d7a082",
+      "bytes": 52455
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-java-production.json",
+      "sha256": "df67c8a972ee7e35fb630794d85858ed31efa548b4020c67752d2bf6da4ec774",
+      "bytes": 31956
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-jni-runtime.json",
+      "sha256": "5e2bba3f81cbf1091e3e43045415c7092b02372f94dbc7e2beca8a35df5c83d7",
+      "bytes": 2661
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-jni-cognition.json",
+      "sha256": "d4b2aaf16337424e00c1cc6307ff424234e1ee5d1f0eff9060d8e2d312c7d1ca",
+      "bytes": 2282
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-jni-renewal.json",
+      "sha256": "53011eeec0671f5b9c48d9c40f61fd3288cc6ecf22edfc856e166afb76582e1e",
+      "bytes": 2238
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-host-regressions.json",
+      "sha256": "e1cf404fa0c515bfe72e4144bceb3b6080e311fea05c9932efbe92e8f231cba4",
+      "bytes": 751
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-host-regressions.log",
+      "sha256": "9f4a868007960f3c6121f99acc6a3264b222154a047a43a68028107fb07d6a33",
+      "bytes": 804
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-wp09-verification.json",
+      "sha256": "a15b738609a80c45c7adf69e8b3aeec6ff299d536811611907e43bfdf3ccb412",
+      "bytes": 296
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-language-renewable-acquisition-host.json",
+      "sha256": "d6ecf63785d2a42793dc3f1da0e6176a5d71aee2b5496315ae06493330dc95bd",
+      "bytes": 36775
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-language-corpus-host.json",
+      "sha256": "b15c0c3599b9c52a670e0880bdf910816c969c7f3f6b499820937be2aa643f74",
+      "bytes": 35851
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-language-morphology-host.json",
+      "sha256": "171ec780b292da9b973de35efe8b064dee23dc6e296430273bf9fba72918fb80",
+      "bytes": 4863
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-deletion-review/before.json",
+      "sha256": "f36f73de8a4251fff262b243187c27d0443587a47566136003e27d464c641787",
+      "bytes": 2129
+    },
+    {
+      "path": "reports/control-native-intelligence/pro01-deletion-review/recovery-order-before.log",
+      "sha256": "5ddd06e2389c78f48eae58da8f663b351a28c7fa6398e1d3fd29b0f9f4d84e26",
+      "bytes": 3853
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/README.md",
+      "sha256": "cacadaeb23d1273b14bfa5113767a1d39526033a00beed72ccc5252d0e675b7a",
+      "bytes": 10282
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "sha256": "db5f0445af14ef73b9b8c8e1cb79ee59200e03974865b3049dc72cf317f989b2",
+      "bytes": 2773611
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+      "sha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+      "bytes": 37412
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/hygiene-legacy-executor-failure.json",
+      "sha256": "f990aa8a6e66bad3aac6f5e7931d85a4120f729eaf725fd528212fa3c67ccbaa",
+      "bytes": 1255
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/hygiene-legacy-executor-failure.log",
+      "sha256": "010070c27abbcd68a8785024607bcc5cf29ec2622544328ba7bc79942e990eae",
+      "bytes": 54343
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/source-binder-repair-candidate-01.json",
+      "sha256": "f39074ca7c6afde15c1334fba5a59902404eb3a46acccbfc88b2f9850846dde4",
+      "bytes": 953790
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/capture-counterexamples-candidate-01.json",
+      "sha256": "983274b8f32dc1fd9b788cf1a9907c8f1a2cdb3d34391c982991ccc748a8d683",
+      "bytes": 2525
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/continuation-workload-host-authority.json",
+      "sha256": "f1e6e9932ef31fc9caa2ffe480e3b1e176e537dd8b043983485e243f24f234ea",
+      "bytes": 16026
+    },
+    {
+      "path": "native/control-intelligence/evidence/engineering/continuation-workload.json",
+      "sha256": "f647b782178cea9663a04c12c36f64f5fdbe9edd7d74219397e47d42779bf8ff",
+      "bytes": 12081
+    }
+  ]
+}

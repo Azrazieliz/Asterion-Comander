@@ -1,0 +1,3409 @@
+{
+  "schema": "asterion.control.campaign-coverage/1",
+  "campaign": "Pro 01",
+  "draft": false,
+  "reviewBaselineHead": "f120f7de440d4ae6487417f1c056d79955b2c80f",
+  "scope": "Cumulative authoritative obligations with final source implementation, scoped host verification and independently retained historical experiments. No full requirement acceptance.",
+  "overallStatus": "partial",
+  "completeRequirementsClaimed": [],
+  "generalIntelligenceQualified": false,
+  "frontierParityClaimed": false,
+  "androidDeviceExecuted": false,
+  "incompleteOwnerFacingDeploymentPerformed": false,
+  "statusMeaning": "Partial means the whole authoritative obligation remains open. Preserved-only references are not new implementation; scoped checks or obeyed constraints do not promote the overall obligation to complete.",
+  "authoritySha256": {
+    "OWNER_REQUIREMENTS.md": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+    "REQUIREMENTS.json": "b5afcdc862a616e55a3b949363c50af29156355c168c0ebba27c423036e0b971",
+    "DESIGN_CLARIFICATIONS.md": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff",
+    "DESIGN_CLARIFICATIONS.json": "7c7f5d883988a06b5a2e6dc68f996012301555e763c8190999688b40757dfe68",
+    "IMPLEMENTATION_CAMPAIGNS.md": "fd45b859eb93fec5a5ec163dd7428a5ce03fa8e370847b0a8f0f55a942ef9d3b",
+    "IMPLEMENTATION_STATUS.json": "e54fa69be6975b866d1d7487271135ddd75118cd72185707ac2e765c75381657"
+  },
+  "mechanisms": {
+    "native": {
+      "campaignContribution": "Native operations reuse WP09 programs and strict numeric semantics without model/API fallback.",
+      "source": [
+        "native/control-intelligence/src/cognition/mod.rs",
+        "native/control-intelligence/src/lib.rs",
+        "native/control-intelligence/wp09-integration.json"
+      ],
+      "evidence": [
+        "native277"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "semantics": {
+      "campaignContribution": "Open JSON predicates/terms, unification, abstractions, analogy, abduction, temporal contradiction/retraction and independent proof replay.",
+      "source": [
+        "native/control-intelligence/src/cognition/semantic.rs",
+        "native/control-intelligence/src/cognition/semantic/"
+      ],
+      "evidence": [
+        "native277"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Evidence is attributed, not independently established world truth; arbitrary names remain legal and capture regressions are covered."
+    },
+    "planning": {
+      "campaignContribution": "Acquire transitions; resume forward planning and backward prerequisite regression; independently check plans and conflict-free decomposition.",
+      "source": [
+        "native/control-intelligence/src/cognition/planning.rs",
+        "native/control-intelligence/src/cognition/planning/"
+      ],
+      "evidence": [
+        "native277"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Symbolic plans/hypotheses confer no host action permission or observed success."
+    },
+    "language": {
+      "campaignContribution": "WP09 acquisition plus compositional inverse parsing/generation, ordered discontinuous yields, morphology, translation and renewable source/selection processing.",
+      "source": [
+        "native/control-intelligence/src/cognition/language.rs",
+        "native/control-intelligence/src/cognition/language/"
+      ],
+      "evidence": [
+        "native277",
+        "language-final",
+        "morphology"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Bootstrap and semantic annotations are externally authored; original-corpus failures remain in the denominator."
+    },
+    "workspace": {
+      "campaignContribution": "Acquired speech acts connect conversation to proof/query/planning/abduction, retained meaning and source-backed context/capability gaps.",
+      "source": [
+        "native/control-intelligence/src/cognition/workspace.rs",
+        "native/control-intelligence/src/cognition/workspace/"
+      ],
+      "evidence": [
+        "native277",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "science": {
+      "campaignContribution": "Execute competing supplied hypotheses, update from measured evidence with explicit uncertainty assumptions and select proposed discriminating experiments.",
+      "source": [
+        "native/control-intelligence/src/cognition/science.rs"
+      ],
+      "evidence": [
+        "native277"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Predictions are not observations; supplied mechanisms do not establish causal identification."
+    },
+    "engineering": {
+      "campaignContribution": "Source-acquired WP09 construction/repair and native Python constructor/control-flow lowering; actual binder defect discovery, hygienic successor and real caller verification.",
+      "source": [
+        "native/control-intelligence/src/cognition/engineering.rs",
+        "native/control-intelligence/src/cognition/engineering/",
+        "shared/asterion-files/asterion/owned/resolver_native.py"
+      ],
+      "evidence": [
+        "native277",
+        "engineering-successor"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Arbitrary Python and whole-repository autonomous engineering remain unqualified; generated helper control flow is not fully round-trip importable."
+    },
+    "continuation": {
+      "campaignContribution": "Serializable expression/lexical/collection/search/proof cursors resume under physical grants with explicit completion, suspension and blockers.",
+      "source": [
+        "native/control-intelligence/src/cognition/continuation.rs",
+        "native/control-intelligence/src/cognition/language/",
+        "native/control-intelligence/src/cognition/semantic/",
+        "native/control-intelligence/src/cognition/planning/"
+      ],
+      "evidence": [
+        "native277",
+        "host-renewal27"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "formal": {
+      "campaignContribution": "Preserve original full formal parser/evaluator fallback with cancellation propagated into native computation.",
+      "source": [
+        "native/control-intelligence/src/foundation.rs",
+        "native/control-intelligence/src/cognition/workspace.rs"
+      ],
+      "evidence": [
+        "native277"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "host-trust": {
+      "campaignContribution": "Public JSON continuations are denied; distinct host JNI entry accepts authenticated durable/live state; protected context resists public mutation.",
+      "source": [
+        "native/control-intelligence/src/lib.rs",
+        "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+        "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java"
+      ],
+      "evidence": [
+        "native277",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "Hashes detect corruption and do not authenticate candidate-supplied proofs/checkpoints."
+    },
+    "memory": {
+      "campaignContribution": "Existing encrypted stores retain lineage; source/model retraction and deletion journals invalidate dependent cognition and experience. Rebase dependencies are durably published before JNI; revoked evidence fences new checkpoint writes. Store-supplied exact removal sets revoke generic task dependencies without tombstoning independently supported records. New dependency admission, pre-JNI registration, encrypted revocation fences and exact Store deletion callbacks prevent stale/transitive task retention; lifecycle publication and recovery admission are serialized.",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java"
+      ],
+      "evidence": [
+        "native277",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false,
+      "acceptanceBoundary": "The reproduced host deletion defects and retention boundary pass the final JNI scope. Target-device, storage-failure and general cross-device deletion remain unqualified."
+    },
+    "resources": {
+      "campaignContribution": "Positive physical-grant renewal preserves cursor/objective, enforces host memory reservation and device/ownership admission; profile boundaries remain distinct.",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+        "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java"
+      ],
+      "evidence": [
+        "host-renewal27",
+        "native277"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "experience": {
+      "campaignContribution": "Capability gaps and actual computation feed source-backed self-model/experience; deletion removes dependent affect influence.",
+      "source": [
+        "native/control-intelligence/src/cognition/workspace.rs",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java"
+      ],
+      "evidence": [
+        "native277",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "app-entry": {
+      "campaignContribution": "Normal text uses durable native cognition and retained tasks; missing objectiveComplete defaults false; formal input remains supported.",
+      "source": [
+        "android/app/src/main/java/com/asterion/control/AssistantSession.java",
+        "android/app/src/main/java/com/asterion/control/AssistantActivity.java",
+        "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java"
+      ],
+      "evidence": [
+        "native277",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false
+    },
+    "preserved": {
+      "campaignContribution": "Existing signed execution, encrypted stores, app identity, transport and WP09 authority are reused; release gate preserved.",
+      "source": [
+        "docs/control-native-intelligence/PRO01_HANDOFF.md"
+      ],
+      "evidence": [],
+      "fullCapabilityQualified": false
+    },
+    "reporting": {
+      "campaignContribution": "Exact checkpoints, source/authorship boundaries, failures, source-disjoint assessment and measured outcomes retained without frontier/product claims.",
+      "source": [
+        "docs/control-native-intelligence/PRO01_HANDOFF.md",
+        "reports/control-native-intelligence/",
+        "native/control-intelligence/evidence/engineering/"
+      ],
+      "evidence": [
+        "native277",
+        "language-final",
+        "engineering-successor",
+        "host-review"
+      ],
+      "fullCapabilityQualified": false
+    }
+  },
+  "evidence": {
+    "native277": {
+      "kind": "executed development and integration regressions",
+      "path": "reports/control-native-intelligence/pro01-native-final.json",
+      "passed": 277,
+      "failed": 0,
+      "ignored": 0,
+      "targets": 24,
+      "sourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+      "scope": "Final clean published source; actual WP09 native code. These development regressions do not qualify general competence.",
+      "fullRequirementQualified": false
+    },
+    "host-renewal27": {
+      "kind": "actual JNI with production task/adapter/store code",
+      "path": "reports/control-native-intelligence/pro01-jni-renewal.json",
+      "checks": 27,
+      "exitCode": 0,
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "nativeLibrarySha256": "18f9607ba7e619e3c10c7e6887dbe23d65e46873bcc9e5c220b3db178a6d6252",
+      "sourceHashesUnchanged": true,
+      "scope": "Encrypted reconstruction, memory/primitive renewal and resource admission without evidence/permission reset.",
+      "fullRequirementQualified": false
+    },
+    "language-final": {
+      "kind": "original source corpus with process restarts",
+      "path": "reports/control-native-intelligence/pro01-language-renewable-acquisition-host.json",
+      "kernelSha256": "fedaeea4113668bf5d3b7380f7c8fea30664fb10b822824e8e99f84c65fb28ce",
+      "processes": 39,
+      "committedSourceAndSelectionTransitions": 1921100,
+      "atomicFitAttempts": 1,
+      "unfamiliarSentences": 12,
+      "exactInterpretations": 0,
+      "result": "unresolved",
+      "fullRequirementQualified": false
+    },
+    "morphology": {
+      "kind": "source-disjoint original lexical assessment",
+      "path": "reports/control-native-intelligence/pro01-language-morphology-host.json",
+      "kernelSha256": "83a4faa10475eb17476e679ec67d5cd2d78c6e75015af34e6cfdbe63cc502c18",
+      "selectionCases": 266,
+      "exactSelection": 123,
+      "novelLemmaCases": 120,
+      "exactNovelLemmas": 73,
+      "nonidentityCases": 67,
+      "exactNonidentity": 11,
+      "novelLemmaNonidentityCases": 30,
+      "exactNovelLemmaNonidentity": 10,
+      "result": "unresolved",
+      "fullRequirementQualified": false
+    },
+    "engineering-successor": {
+      "kind": "frozen independent source/caller assessment",
+      "path": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+      "kernelSha256": "ec614bd5f41110d5191cd27351201977116d1f604d363c1f3a1c9bb1809cb6e0",
+      "priorQualificationCasesRetained": 193,
+      "newCasesFrozenAfterCandidateSelection": 90,
+      "directSourceAgreementAndOriginalGeneratedProgramChecks": 293,
+      "realProductionCallerContexts": 5,
+      "rejectedPredecessors": 2,
+      "scope": "The externally authored hygiene algorithm and source/compiler profiles are executed by native construction/search. Constructor equivalence is checked between the production continuation VM and independently executed emitted Python; the unchanged original WP09 evaluator checks the resulting collection programs. Legacy recursive constructor stack failure is retained, not claimed repaired.",
+      "fullRequirementQualified": false,
+      "authorshipBoundary": "Native-produced acquired candidates and exact emitted source are distinguished from externally developed algorithms, constructor grammar, generic helper runtime, harnesses and integration authorization."
+    },
+    "host-review": {
+      "kind": "independent source review, reproduced counterexamples and corrected actual-JNI regression",
+      "reviewedHead": "f120f7de440d4ae6487417f1c056d79955b2c80f",
+      "correctedSourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+      "paths": [
+        "reports/control-native-intelligence/pro01-deletion-review/before.json",
+        "reports/control-native-intelligence/pro01-jni-cognition.json",
+        "reports/control-native-intelligence/pro01-host-regressions.json"
+      ],
+      "result": "73 actual-JNI checks pass; source/memory/conversation transitivity, rebase race, encrypted restart, revocation fences and independent-support retention are covered; retained recovery-order regression also passes.",
+      "fullRequirementQualified": false
+    }
+  },
+  "remainingObligations": {
+    "general": "Open-domain general intelligence and contextual/pragmatic understanding remain unqualified.",
+    "frontier": "No moving-frontier parity or broad independent comparative assessment was established.",
+    "language": "Broad English/French understanding, raw-text grounding and creative language remain unqualified; final corpus assessment has 0 exact interpretations of 12 unfamiliar sentences.",
+    "perception": "No new qualified pixel, GUI, spatial, document, video or physical-environment semantic perception was acquired.",
+    "voice": "Native speech recognition/synthesis, wake word, continuous dialogue, multilingual prosody and barge-in remain unacquired.",
+    "embodiment": "Reusable Nexus Character Knowledge 2D/3D embodiment, rig/motion/voice, multiple manifestations and virtual environments were not completed.",
+    "personality": "Natural expressive personality, open-ended affect development and coherent lived interaction remain unqualified; grounded computational state is not sentience.",
+    "scale": "Whole JSON working-state retention is not storage-backed million-token project cognition or independently qualified large-history retrieval.",
+    "memory-selection": "Autonomous useful-memory selection, conversational correction/exploration and approved separate Knowledge retention remain incomplete.",
+    "nexus": "Authorized cross-app Nexus Library/originals-to-action integration remains open; no private UID boundary was bypassed.",
+    "storage": "Nexus/TeraBox streaming, offline cache integration, cross-device backup/deletion and recovery remain unqualified.",
+    "repository": "Arbitrary repository-scale source understanding and independent whole-system construction remain unqualified; admitted source profiles are restricted.",
+    "evolution": "Whole-intelligence reconstruction, independently invented general competence and repeatable multi-component autonomous succession remain unqualified.",
+    "device": "No configured Android 37/ARM64 payload, signer/package/install or SM-S948B execution qualification; API 36 source compilation is distinct.",
+    "sustained": "No multi-hour phone thermal, energy, memory and voice/capture/VPN coexistence qualification.",
+    "ui": "Premium complete chat/artifact/memory/agent/embodiment interface and actual phone usability remain incomplete.",
+    "ecosystem": "Broad typed tool intelligence, independent external postcondition verification, compensation and full ecosystem workflows remain unqualified.",
+    "reverse-engineering": "No new general binary/protocol compatibility or reverse-engineering competence was implemented.",
+    "qualification": "Scoped development regressions and selected independent source checks do not qualify the whole requirement or complete product.",
+    "deletion-review": "Reproduced host defects are corrected and covered by the final scoped JNI and retained host regressions. Device, storage-failure and general cross-device acceptance remain open.",
+    "atomic-induction": "WP09 grammar fitting remains an explicitly indivisible primitive; renewable acquisition preserves source/selection work, not an internal fit cursor.",
+    "branch-integration": "Concurrent Dot branch integration and its independently changing physical/non-AI obligations remain open; this campaign was not merged into it.",
+    "release": "Q62 remains binding: no incomplete owner-facing app release/replacement; complete qualified rollout remains unexecuted.",
+    "initiative": "General autonomous opportunity selection, open-ended research and useful unsolicited creation are not established.",
+    "rendering": "Actual character visual quality, geometry, animation and measured rendering performance were not qualified.",
+    "historical-deletion-recovery": "Already-acknowledged pre-fix deletions with erased provenance and no surviving intent cannot be reconstructed by the new callbacks; no installed-data cleanup or blanket migration was performed."
+  },
+  "requirements": [
+    {
+      "id": "CI-001",
+      "title": "Complete reconstruction",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "native",
+        "workspace",
+        "app-entry"
+      ],
+      "remaining": [
+        "general",
+        "ui",
+        "release"
+      ]
+    },
+    {
+      "id": "CI-002",
+      "title": "Continuously moving frontier target",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "remaining": [
+        "frontier"
+      ]
+    },
+    {
+      "id": "CI-003",
+      "title": "Native and independently functioning",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "native",
+        "language"
+      ],
+      "remaining": [
+        "voice",
+        "perception",
+        "general"
+      ]
+    },
+    {
+      "id": "CI-004",
+      "title": "Unified intelligence with a persistent identity",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "embodiment",
+        "general"
+      ]
+    },
+    {
+      "id": "CI-005",
+      "title": "Comprehensive operational self-knowledge",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "experience",
+        "engineering"
+      ],
+      "remaining": [
+        "repository",
+        "general"
+      ]
+    },
+    {
+      "id": "CI-006",
+      "title": "Owner philosophy and operational distinction",
+      "workPackages": [
+        "C01",
+        "C02",
+        "C03",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "host-trust",
+        "preserved"
+      ],
+      "remaining": [
+        "ecosystem",
+        "device"
+      ]
+    },
+    {
+      "id": "CI-007",
+      "title": "General intelligence",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "semantics",
+        "planning",
+        "language",
+        "workspace"
+      ],
+      "remaining": [
+        "general",
+        "language",
+        "perception"
+      ]
+    },
+    {
+      "id": "CI-008",
+      "title": "Default reasoning behavior",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "planning",
+        "science",
+        "resources",
+        "continuation"
+      ],
+      "remaining": [
+        "general",
+        "initiative",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-009",
+      "title": "Engineering, programming and science priority",
+      "workPackages": [
+        "C04"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "formal"
+      ],
+      "remaining": [
+        "repository",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-010",
+      "title": "Mathematical and scientific reasoning",
+      "workPackages": [
+        "C04"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "formal",
+        "semantics",
+        "science"
+      ],
+      "remaining": [
+        "general",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-011",
+      "title": "Research and autonomous acquisition",
+      "workPackages": [
+        "C05"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "language",
+        "science",
+        "engineering"
+      ],
+      "remaining": [
+        "initiative",
+        "nexus",
+        "language"
+      ]
+    },
+    {
+      "id": "CI-012",
+      "title": "Multilingual and creative competence",
+      "workPackages": [
+        "C02",
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "campaignMechanisms": [
+        "language"
+      ],
+      "remaining": [
+        "language",
+        "voice",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-013",
+      "title": "Multimodal perception",
+      "workPackages": [
+        "C07"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-014",
+      "title": "Project-scale cognition",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "memory",
+        "workspace",
+        "continuation"
+      ],
+      "remaining": [
+        "scale",
+        "storage",
+        "deletion-review"
+      ]
+    },
+    {
+      "id": "CI-015",
+      "title": "Intelligent memory, not indiscriminate accumulation",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "memory",
+        "experience"
+      ],
+      "remaining": [
+        "memory-selection",
+        "deletion-review"
+      ]
+    },
+    {
+      "id": "CI-016",
+      "title": "Deletion semantics",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "memory",
+        "host-trust"
+      ],
+      "remaining": [
+        "deletion-review",
+        "storage",
+        "device"
+      ]
+    },
+    {
+      "id": "CI-017",
+      "title": "Full authorized Nexus access",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "nexus",
+        "ecosystem"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-018",
+      "title": "Reusable native knowledge",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "language",
+        "engineering",
+        "memory"
+      ],
+      "remaining": [
+        "nexus",
+        "memory-selection"
+      ]
+    },
+    {
+      "id": "CI-019",
+      "title": "Storage and data integrity",
+      "workPackages": [
+        "C06",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "memory",
+        "preserved"
+      ],
+      "remaining": [
+        "storage",
+        "scale"
+      ]
+    },
+    {
+      "id": "CI-020",
+      "title": "Genuine self-evolution from the beginning",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "workspace"
+      ],
+      "remaining": [
+        "evolution",
+        "repository"
+      ]
+    },
+    {
+      "id": "CI-021",
+      "title": "Autonomous engineering cycle",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "science",
+        "continuation"
+      ],
+      "remaining": [
+        "evolution",
+        "initiative"
+      ]
+    },
+    {
+      "id": "CI-022",
+      "title": "Governed succession and recovery",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "host-trust",
+        "engineering"
+      ],
+      "remaining": [
+        "evolution",
+        "device",
+        "release"
+      ]
+    },
+    {
+      "id": "CI-023",
+      "title": "Beyond fixed neural training",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "language",
+        "semantics",
+        "engineering"
+      ],
+      "remaining": [
+        "evolution",
+        "general"
+      ]
+    },
+    {
+      "id": "CI-024",
+      "title": "Proactive initiative",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "planning",
+        "experience"
+      ],
+      "remaining": [
+        "initiative",
+        "personality"
+      ]
+    },
+    {
+      "id": "CI-025",
+      "title": "Competitive evolution",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting",
+        "engineering"
+      ],
+      "remaining": [
+        "frontier",
+        "evolution"
+      ]
+    },
+    {
+      "id": "CI-026",
+      "title": "Author adaptation",
+      "workPackages": [
+        "C08",
+        "C05",
+        "C03"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "experience"
+      ],
+      "remaining": [
+        "language",
+        "memory-selection",
+        "personality"
+      ]
+    },
+    {
+      "id": "CI-027",
+      "title": "Central head of ecosystem",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved",
+        "planning"
+      ],
+      "remaining": [
+        "ecosystem",
+        "nexus"
+      ]
+    },
+    {
+      "id": "CI-028",
+      "title": "Genuine tool intelligence",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "host-trust",
+        "planning",
+        "app-entry"
+      ],
+      "remaining": [
+        "ecosystem",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-029",
+      "title": "Dynamic autonomous agents and parallel working lanes",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "planning",
+        "continuation",
+        "resources"
+      ],
+      "remaining": [
+        "general",
+        "repository",
+        "sustained"
+      ]
+    },
+    {
+      "id": "CI-030",
+      "title": "Persistent tasks without artificial duration ceilings",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "continuation",
+        "resources",
+        "host-trust"
+      ],
+      "remaining": [
+        "sustained",
+        "scale",
+        "atomic-induction"
+      ]
+    },
+    {
+      "id": "CI-031",
+      "title": "Independent development and verification",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "semantics",
+        "reporting"
+      ],
+      "remaining": [
+        "repository",
+        "evolution",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-032",
+      "title": "Authorized reverse engineering and compatibility",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "reverse-engineering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-033",
+      "title": "Complete assistant-product functionality",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "app-entry",
+        "language",
+        "engineering"
+      ],
+      "remaining": [
+        "ui",
+        "ecosystem",
+        "voice",
+        "perception"
+      ]
+    },
+    {
+      "id": "CI-034",
+      "title": "Existing service boundaries",
+      "workPackages": [
+        "C09",
+        "C10",
+        "C04",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "branch-integration",
+        "device",
+        "ecosystem"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-035",
+      "title": "Identity and purpose",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "experience"
+      ],
+      "remaining": [
+        "embodiment",
+        "personality"
+      ]
+    },
+    {
+      "id": "CI-036",
+      "title": "Own personality",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "language"
+      ]
+    },
+    {
+      "id": "CI-037",
+      "title": "Computational affect and emotional continuity",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "embodiment",
+        "deletion-review"
+      ]
+    },
+    {
+      "id": "CI-038",
+      "title": "Touch and direct physical interaction",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-039",
+      "title": "Perception-grounded behavior",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "perception",
+        "language",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-040",
+      "title": "Replace the voice interface",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "voice"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-041",
+      "title": "Native embodiment",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false
+    },
+    {
+      "id": "CI-042",
+      "title": "Independent presence and initiative",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "workspace",
+        "experience"
+      ],
+      "remaining": [
+        "initiative",
+        "embodiment",
+        "voice"
+      ]
+    },
+    {
+      "id": "CI-043",
+      "title": "Embodiment acceptance",
+      "workPackages": [
+        "C11",
+        "C03",
+        "C07",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "remaining": [
+        "embodiment",
+        "voice",
+        "perception",
+        "device"
+      ]
+    },
+    {
+      "id": "CI-044",
+      "title": "Full premium UI rework",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "app-entry"
+      ],
+      "remaining": [
+        "ui",
+        "voice",
+        "embodiment"
+      ]
+    },
+    {
+      "id": "CI-045",
+      "title": "Autonomous workspace",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "app-entry",
+        "continuation",
+        "resources"
+      ],
+      "remaining": [
+        "ui",
+        "sustained"
+      ]
+    },
+    {
+      "id": "CI-046",
+      "title": "Owner interaction boundary",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "app-entry",
+        "planning"
+      ],
+      "remaining": [
+        "ui",
+        "ecosystem"
+      ]
+    },
+    {
+      "id": "CI-047",
+      "title": "Quality before time",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "continuation",
+        "resources"
+      ],
+      "remaining": [
+        "sustained",
+        "device",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-048",
+      "title": "Functional interface acceptance",
+      "workPackages": [
+        "C12",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "remaining": [
+        "ui",
+        "device",
+        "release"
+      ]
+    },
+    {
+      "id": "CI-049",
+      "title": "Samsung first, phone-native intelligence",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "native",
+        "continuation"
+      ],
+      "remaining": [
+        "device",
+        "voice",
+        "perception"
+      ]
+    },
+    {
+      "id": "CI-050",
+      "title": "Heterogeneous compute and memory",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "native",
+        "continuation",
+        "resources"
+      ],
+      "remaining": [
+        "scale",
+        "device",
+        "sustained"
+      ]
+    },
+    {
+      "id": "CI-051",
+      "title": "Health-aware background computation",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "resources",
+        "continuation"
+      ],
+      "remaining": [
+        "sustained",
+        "device"
+      ]
+    },
+    {
+      "id": "CI-052",
+      "title": "Benchmark grounding",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting",
+        "continuation"
+      ],
+      "remaining": [
+        "device",
+        "sustained"
+      ]
+    },
+    {
+      "id": "CI-053",
+      "title": "Dependency, build and deployment integrity",
+      "workPackages": [
+        "C13",
+        "C01",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "native",
+        "host-trust",
+        "preserved"
+      ],
+      "remaining": [
+        "device",
+        "branch-integration",
+        "release"
+      ]
+    },
+    {
+      "id": "CI-054",
+      "title": "Replace fixed-volume conventional-model evaluation",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting",
+        "engineering",
+        "language",
+        "semantics"
+      ],
+      "remaining": [
+        "qualification",
+        "frontier"
+      ]
+    },
+    {
+      "id": "CI-055",
+      "title": "Comparative and continuous evidence",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting",
+        "engineering",
+        "host-trust"
+      ],
+      "remaining": [
+        "frontier",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-056",
+      "title": "Real engineering acceptance",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "reporting"
+      ],
+      "remaining": [
+        "repository",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-057",
+      "title": "Native evolution acceptance",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "engineering",
+        "language",
+        "semantics"
+      ],
+      "remaining": [
+        "evolution",
+        "qualification"
+      ]
+    },
+    {
+      "id": "CI-058",
+      "title": "Full product acceptance",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "specified-not-implemented",
+      "campaignMechanisms": [
+        "preserved",
+        "reporting"
+      ],
+      "remaining": [
+        "general",
+        "ui",
+        "device",
+        "embodiment",
+        "release"
+      ]
+    },
+    {
+      "id": "CI-059",
+      "title": "Honest delivery and continuation",
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "inheritedRegisterStatus": "partial-source-not-product-qualified",
+      "campaignMechanisms": [
+        "reporting"
+      ],
+      "remaining": [
+        "qualification",
+        "branch-integration"
+      ]
+    }
+  ],
+  "designClarifications": [
+    {
+      "id": "Q01",
+      "topic": "Identity during character switching",
+      "appliesTo": [
+        "CI-004",
+        "CI-035",
+        "CI-036",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "experience"
+      ],
+      "remaining": [
+        "embodiment",
+        "personality"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q02",
+      "topic": "Selectable Character Knowledge",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-027",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "nexus",
+        "embodiment"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q03",
+      "topic": "Original appearance",
+      "appliesTo": [
+        "CI-035",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q04",
+      "topic": "Embodiment materialization",
+      "appliesTo": [
+        "CI-013",
+        "CI-018",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "rendering",
+        "perception"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q05",
+      "topic": "Incomplete rigs or expressive models",
+      "appliesTo": [
+        "CI-018",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q06",
+      "topic": "Clothing, equipment and canonical variations",
+      "appliesTo": [
+        "CI-035",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "personality"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q07",
+      "topic": "Embodiment switching",
+      "appliesTo": [
+        "CI-024",
+        "CI-035",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace"
+      ],
+      "remaining": [
+        "initiative",
+        "embodiment"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q08",
+      "topic": "Self-developed character variations",
+      "appliesTo": [
+        "CI-018",
+        "CI-024",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering"
+      ],
+      "remaining": [
+        "evolution",
+        "embodiment",
+        "nexus"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q09",
+      "topic": "Normal screen presence",
+      "appliesTo": [
+        "CI-038",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "ui",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q10",
+      "topic": "Visual treatment",
+      "appliesTo": [
+        "CI-041",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q11",
+      "topic": "Movement vocabulary",
+      "appliesTo": [
+        "CI-038",
+        "CI-041",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q12",
+      "topic": "Drag interaction",
+      "appliesTo": [
+        "CI-038",
+        "CI-039",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "perception",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q13",
+      "topic": "Interaction with visible UI",
+      "appliesTo": [
+        "CI-013",
+        "CI-028",
+        "CI-038",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "host-trust"
+      ],
+      "remaining": [
+        "perception",
+        "embodiment",
+        "ecosystem"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q14",
+      "topic": "Avatar size",
+      "appliesTo": [
+        "CI-038",
+        "CI-042",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C11",
+        "C12",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "resources"
+      ],
+      "remaining": [
+        "embodiment",
+        "ui",
+        "device"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q15",
+      "topic": "Dedicated virtual environment",
+      "appliesTo": [
+        "CI-024",
+        "CI-033",
+        "CI-035",
+        "CI-041",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "science",
+        "engineering"
+      ],
+      "remaining": [
+        "embodiment",
+        "ui"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q16",
+      "topic": "Ambient animation",
+      "appliesTo": [
+        "CI-037",
+        "CI-041",
+        "CI-042",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C11",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "embodiment",
+        "personality",
+        "rendering"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q17",
+      "topic": "Initial temperament",
+      "appliesTo": [
+        "CI-004",
+        "CI-026",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "language"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q18",
+      "topic": "Personality evolution",
+      "appliesTo": [
+        "CI-023",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "evolution"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q19",
+      "topic": "Emotional complexity",
+      "appliesTo": [
+        "CI-020",
+        "CI-036",
+        "CI-037"
+      ],
+      "workPackages": [
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "evolution"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q20",
+      "topic": "Uncertainty, frustration and failure",
+      "appliesTo": [
+        "CI-008",
+        "CI-030",
+        "CI-037",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C08",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "continuation",
+        "experience"
+      ],
+      "remaining": [
+        "personality",
+        "language",
+        "general"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q21",
+      "topic": "Disagreement",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C02",
+        "C03",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "semantics",
+        "workspace"
+      ],
+      "remaining": [
+        "general",
+        "language",
+        "personality"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q22",
+      "topic": "Humor and spontaneous conversation",
+      "appliesTo": [
+        "CI-024",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "initiative",
+        "personality",
+        "language"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q23",
+      "topic": "Interpersonal role",
+      "appliesTo": [
+        "CI-001",
+        "CI-035",
+        "CI-036",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "app-entry"
+      ],
+      "remaining": [
+        "personality",
+        "embodiment",
+        "ui"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q24",
+      "topic": "Interests and preferences",
+      "appliesTo": [
+        "CI-024",
+        "CI-026",
+        "CI-036"
+      ],
+      "workPackages": [
+        "C03",
+        "C05",
+        "C08"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "initiative",
+        "personality"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q25",
+      "topic": "Voice during character switching",
+      "appliesTo": [
+        "CI-012",
+        "CI-018",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "voice",
+        "nexus"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q26",
+      "topic": "Vocal expression",
+      "appliesTo": [
+        "CI-037",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "voice",
+        "embodiment"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q27",
+      "topic": "Voice activation",
+      "appliesTo": [
+        "CI-040",
+        "CI-042",
+        "CI-049"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "voice",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q28",
+      "topic": "Continuous dialogue",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "language",
+        "continuation"
+      ],
+      "remaining": [
+        "voice",
+        "language",
+        "device"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q29",
+      "topic": "Voice versus text",
+      "appliesTo": [
+        "CI-033",
+        "CI-040",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "app-entry"
+      ],
+      "remaining": [
+        "ui",
+        "voice",
+        "perception"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q30",
+      "topic": "Technical explanations",
+      "appliesTo": [
+        "CI-008",
+        "CI-040",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "app-entry"
+      ],
+      "remaining": [
+        "language",
+        "voice",
+        "ui"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q31",
+      "topic": "Multilingual voice identity",
+      "appliesTo": [
+        "CI-012",
+        "CI-040",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "language"
+      ],
+      "remaining": [
+        "voice",
+        "language",
+        "nexus"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q32",
+      "topic": "Proactive speech",
+      "appliesTo": [
+        "CI-024",
+        "CI-040",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience"
+      ],
+      "remaining": [
+        "initiative",
+        "voice"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q33",
+      "topic": "Screen observation",
+      "appliesTo": [
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "perception",
+        "device",
+        "sustained"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q34",
+      "topic": "Camera authorization",
+      "appliesTo": [
+        "CI-006",
+        "CI-013",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q35",
+      "topic": "Observation retention",
+      "appliesTo": [
+        "CI-013",
+        "CI-015",
+        "CI-016",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C06",
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "memory"
+      ],
+      "remaining": [
+        "deletion-review",
+        "perception",
+        "memory-selection"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q36",
+      "topic": "Page translation",
+      "appliesTo": [
+        "CI-012",
+        "CI-013",
+        "CI-039",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "language",
+        "workspace"
+      ],
+      "remaining": [
+        "language",
+        "perception",
+        "ui"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q37",
+      "topic": "Proactive screen assistance",
+      "appliesTo": [
+        "CI-024",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C09",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "workspace"
+      ],
+      "remaining": [
+        "initiative",
+        "perception",
+        "embodiment"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q38",
+      "topic": "Gaming, media and reading",
+      "appliesTo": [
+        "CI-036",
+        "CI-038",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "personality",
+        "embodiment",
+        "perception"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q39",
+      "topic": "Cross-application awareness",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-014",
+        "CI-039",
+        "CI-042"
+      ],
+      "workPackages": [
+        "C03",
+        "C06",
+        "C07",
+        "C10",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "continuation"
+      ],
+      "remaining": [
+        "perception",
+        "ecosystem",
+        "device"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q40",
+      "topic": "Physical-environment interaction",
+      "appliesTo": [
+        "CI-005",
+        "CI-013",
+        "CI-039"
+      ],
+      "workPackages": [
+        "C03",
+        "C07",
+        "C11"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "perception",
+        "device"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q41",
+      "topic": "Idle computational priorities",
+      "appliesTo": [
+        "CI-008",
+        "CI-020",
+        "CI-024",
+        "CI-030",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C08",
+        "C09",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "workspace",
+        "resources"
+      ],
+      "remaining": [
+        "initiative",
+        "general",
+        "sustained"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q42",
+      "topic": "Independent creation",
+      "appliesTo": [
+        "CI-024",
+        "CI-031",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C04",
+        "C08",
+        "C09",
+        "C10"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering",
+        "science"
+      ],
+      "remaining": [
+        "initiative",
+        "repository"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q43",
+      "topic": "Research allocation",
+      "appliesTo": [
+        "CI-009",
+        "CI-011",
+        "CI-020",
+        "CI-025"
+      ],
+      "workPackages": [
+        "C04",
+        "C05",
+        "C08"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "workspace",
+        "science",
+        "engineering"
+      ],
+      "remaining": [
+        "initiative",
+        "repository",
+        "nexus"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q44",
+      "topic": "Underspecified problems",
+      "appliesTo": [
+        "CI-007",
+        "CI-008",
+        "CI-031",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C09",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "semantics",
+        "workspace"
+      ],
+      "remaining": [
+        "general",
+        "language"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q45",
+      "topic": "Objective management",
+      "appliesTo": [
+        "CI-024",
+        "CI-029",
+        "CI-030"
+      ],
+      "workPackages": [
+        "C09",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "resources",
+        "continuation"
+      ],
+      "remaining": [
+        "initiative",
+        "sustained",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q46",
+      "topic": "Distinct cognitive-worker presences",
+      "appliesTo": [
+        "CI-004",
+        "CI-029",
+        "CI-035",
+        "CI-038",
+        "CI-041"
+      ],
+      "workPackages": [
+        "C03",
+        "C09",
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "workspace"
+      ],
+      "remaining": [
+        "embodiment",
+        "ui",
+        "general"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q47",
+      "topic": "Self-authored revision activation",
+      "appliesTo": [
+        "CI-006",
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "host-trust",
+        "engineering"
+      ],
+      "remaining": [
+        "evolution",
+        "device",
+        "release"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q48",
+      "topic": "Unsuccessful investigations",
+      "appliesTo": [
+        "CI-008",
+        "CI-021",
+        "CI-030",
+        "CI-031",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C09"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "continuation",
+        "planning",
+        "semantics",
+        "science"
+      ],
+      "remaining": [
+        "general",
+        "initiative",
+        "atomic-induction"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q49",
+      "topic": "Landing screen",
+      "appliesTo": [
+        "CI-035",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "app-entry"
+      ],
+      "remaining": [
+        "ui",
+        "embodiment"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q50",
+      "topic": "Application visual identity",
+      "appliesTo": [
+        "CI-041",
+        "CI-044",
+        "CI-048"
+      ],
+      "workPackages": [
+        "C11",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "ui",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q51",
+      "topic": "Work visualization",
+      "appliesTo": [
+        "CI-029",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C09",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "app-entry",
+        "continuation"
+      ],
+      "remaining": [
+        "ui",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q52",
+      "topic": "Separate reusable Knowledge retention",
+      "appliesTo": [
+        "CI-015",
+        "CI-016",
+        "CI-018"
+      ],
+      "workPackages": [
+        "C05",
+        "C06",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "memory",
+        "preserved"
+      ],
+      "remaining": [
+        "memory-selection",
+        "deletion-review",
+        "nexus"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "scopeNote": "Deletion/provenance improved; no newly qualified autonomous Knowledge proposal and approval workflow."
+    },
+    {
+      "id": "Q53",
+      "topic": "Memory management",
+      "appliesTo": [
+        "CI-014",
+        "CI-015",
+        "CI-016",
+        "CI-044"
+      ],
+      "workPackages": [
+        "C06",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "memory",
+        "workspace"
+      ],
+      "remaining": [
+        "ui",
+        "memory-selection",
+        "deletion-review"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false,
+      "scopeNote": "Source/context lineage improved; no newly qualified conversational memory control or interactive memory explorer."
+    },
+    {
+      "id": "Q54",
+      "topic": "Artifact location",
+      "appliesTo": [
+        "CI-017",
+        "CI-018",
+        "CI-019",
+        "CI-033"
+      ],
+      "workPackages": [
+        "C06",
+        "C10",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "nexus",
+        "storage"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q55",
+      "topic": "Artifact presentation",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-045",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "app-entry"
+      ],
+      "remaining": [
+        "ui",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q56",
+      "topic": "Advanced tools",
+      "appliesTo": [
+        "CI-033",
+        "CI-044",
+        "CI-046"
+      ],
+      "workPackages": [
+        "C04",
+        "C10",
+        "C12"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "ui",
+        "ecosystem"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q57",
+      "topic": "First major practical demonstration",
+      "appliesTo": [
+        "CI-031",
+        "CI-054",
+        "CI-056"
+      ],
+      "workPackages": [
+        "C04",
+        "C14"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering",
+        "science"
+      ],
+      "remaining": [
+        "repository",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q58",
+      "topic": "First major evolution demonstration",
+      "appliesTo": [
+        "CI-020",
+        "CI-021",
+        "CI-022",
+        "CI-055",
+        "CI-057"
+      ],
+      "workPackages": [
+        "C08",
+        "C14"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering",
+        "language",
+        "semantics"
+      ],
+      "remaining": [
+        "evolution",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms"
+    },
+    {
+      "id": "Q59",
+      "topic": "First complete embodiment priority",
+      "appliesTo": [
+        "CI-018",
+        "CI-035",
+        "CI-041",
+        "CI-043"
+      ],
+      "workPackages": [
+        "C11",
+        "C14"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "nexus",
+        "rendering"
+      ],
+      "newCapabilityImplementedByThisCampaign": false,
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q60",
+      "topic": "Embodiment acceptance",
+      "appliesTo": [
+        "CI-037",
+        "CI-039",
+        "CI-040",
+        "CI-041",
+        "CI-043",
+        "CI-048",
+        "CI-054"
+      ],
+      "workPackages": [
+        "C07",
+        "C11",
+        "C12",
+        "C14"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "reporting",
+        "workspace"
+      ],
+      "remaining": [
+        "embodiment",
+        "voice",
+        "perception",
+        "device",
+        "qualification"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "newFullFeatureImplementedByThisCampaign": false
+    },
+    {
+      "id": "Q61",
+      "topic": "Resource profiles",
+      "appliesTo": [
+        "CI-008",
+        "CI-047",
+        "CI-049",
+        "CI-050",
+        "CI-051"
+      ],
+      "workPackages": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "resources",
+        "continuation"
+      ],
+      "remaining": [
+        "device",
+        "sustained",
+        "ui"
+      ],
+      "contributionRelation": "scoped-supporting-mechanisms",
+      "scopeNote": "Typed grants change actual admission and native resources; selectable phone UX and sustained heterogeneous profiles remain unqualified."
+    },
+    {
+      "id": "Q62",
+      "topic": "Incomplete application exposure",
+      "appliesTo": [
+        "CI-001",
+        "CI-043",
+        "CI-048",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved",
+        "reporting"
+      ],
+      "remaining": [
+        "release",
+        "qualification"
+      ],
+      "campaignConstraintObserved": true,
+      "contributionRelation": "campaign-process-and-release-boundary"
+    },
+    {
+      "id": "Q63",
+      "topic": "Installation and rollout",
+      "appliesTo": [
+        "CI-022",
+        "CI-053",
+        "CI-058",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved",
+        "host-trust"
+      ],
+      "remaining": [
+        "device",
+        "release"
+      ],
+      "contributionRelation": "campaign-process-and-release-boundary"
+    },
+    {
+      "id": "Q64",
+      "topic": "Pro effort allocation",
+      "appliesTo": [
+        "CI-020",
+        "CI-031",
+        "CI-054",
+        "CI-056",
+        "CI-057",
+        "CI-059"
+      ],
+      "workPackages": [
+        "C02",
+        "C04",
+        "C05",
+        "C08",
+        "C14",
+        "C15"
+      ],
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "reporting",
+        "engineering",
+        "language",
+        "workspace"
+      ],
+      "remaining": [
+        "general",
+        "qualification"
+      ],
+      "campaignConstraintObserved": true,
+      "contributionRelation": "campaign-process-and-release-boundary"
+    }
+  ],
+  "workPackages": [
+    {
+      "id": "C01",
+      "title": "WP09 embedding and computational foundation",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "native",
+        "continuation",
+        "formal"
+      ],
+      "remaining": [
+        "device",
+        "branch-integration"
+      ]
+    },
+    {
+      "id": "C02",
+      "title": "General cognition",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "semantics",
+        "planning",
+        "workspace",
+        "science",
+        "formal"
+      ],
+      "remaining": [
+        "general",
+        "language",
+        "qualification"
+      ]
+    },
+    {
+      "id": "C03",
+      "title": "Self-awareness, personality and affect",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience",
+        "workspace"
+      ],
+      "remaining": [
+        "personality",
+        "embodiment"
+      ]
+    },
+    {
+      "id": "C04",
+      "title": "Engineering, programming, mathematics and science",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering",
+        "formal",
+        "science"
+      ],
+      "remaining": [
+        "repository",
+        "reverse-engineering",
+        "qualification"
+      ]
+    },
+    {
+      "id": "C05",
+      "title": "Research, acquisition and knowledge",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "language",
+        "semantics",
+        "science",
+        "engineering"
+      ],
+      "remaining": [
+        "initiative",
+        "nexus",
+        "language"
+      ]
+    },
+    {
+      "id": "C06",
+      "title": "Memory and Nexus",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "memory",
+        "workspace",
+        "host-trust"
+      ],
+      "remaining": [
+        "scale",
+        "nexus",
+        "storage",
+        "deletion-review"
+      ]
+    },
+    {
+      "id": "C07",
+      "title": "Multimodal perception and language",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "language",
+        "workspace"
+      ],
+      "remaining": [
+        "language",
+        "voice",
+        "perception",
+        "atomic-induction"
+      ]
+    },
+    {
+      "id": "C08",
+      "title": "Self-modification and evolution",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "engineering",
+        "semantics",
+        "experience",
+        "host-trust"
+      ],
+      "remaining": [
+        "evolution",
+        "repository",
+        "qualification"
+      ]
+    },
+    {
+      "id": "C09",
+      "title": "Autonomous agents and parallel tasks",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "planning",
+        "continuation",
+        "resources"
+      ],
+      "remaining": [
+        "initiative",
+        "general",
+        "sustained"
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "Ecosystem access and tools",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "preserved",
+        "host-trust",
+        "planning"
+      ],
+      "remaining": [
+        "ecosystem",
+        "nexus"
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "Elysium and voice",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "experience",
+        "preserved"
+      ],
+      "remaining": [
+        "embodiment",
+        "voice",
+        "personality",
+        "device"
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "Complete interface",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "app-entry",
+        "resources"
+      ],
+      "remaining": [
+        "ui",
+        "embodiment",
+        "device"
+      ]
+    },
+    {
+      "id": "C13",
+      "title": "Phone optimization",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "resources",
+        "continuation",
+        "native"
+      ],
+      "remaining": [
+        "device",
+        "sustained",
+        "scale"
+      ]
+    },
+    {
+      "id": "C14",
+      "title": "Dynamic qualification",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "reporting",
+        "engineering",
+        "language",
+        "semantics",
+        "host-trust"
+      ],
+      "remaining": [
+        "qualification",
+        "frontier",
+        "device"
+      ]
+    },
+    {
+      "id": "C15",
+      "title": "Complete product integration",
+      "overallStatus": "partial",
+      "campaignMechanisms": [
+        "native",
+        "app-entry",
+        "host-trust",
+        "preserved"
+      ],
+      "remaining": [
+        "device",
+        "release",
+        "branch-integration",
+        "qualification"
+      ]
+    }
+  ],
+  "reviewFindings": [
+    {
+      "id": "HOST-REBASE-DELETE-RACE",
+      "status": "corrected; final 73-check actual-JNI regression scope passed",
+      "evidence": "reports/control-native-intelligence/pro01-jni-cognition.json",
+      "verification": "/tmp/control-pro-deletion-final-jni-02.json",
+      "originalCounterexamples": "reports/control-native-intelligence/pro01-deletion-review/before.json"
+    },
+    {
+      "id": "HOST-TRANSITIVE-DELETE",
+      "status": "corrected; final 73-check actual-JNI regression scope passed",
+      "evidence": "reports/control-native-intelligence/pro01-jni-cognition.json",
+      "verification": "/tmp/control-pro-deletion-final-jni-02.json",
+      "relatedRegression": "Conversation deletion with generic source/record-only tasks and no direct conversation_id is covered by the same exact-removal fence.",
+      "originalCounterexamples": "reports/control-native-intelligence/pro01-deletion-review/before.json"
+    }
+  ],
+  "clarificationScopeRule": "For rows with newFullFeatureImplementedByThisCampaign=false, generic cognition/provenance/resource references are enabling mechanisms only; the actual clarified embodiment, voice, perception or interface feature was not newly implemented or qualified.",
+  "retainedFailedAttempts": [
+    {
+      "path": "/tmp/control-pro-deletion-final-jni.log",
+      "classification": "test-double compilation gap: SharedPreferences stub lacked standard getString/putString; not a production API defect",
+      "resolution": "Narrow faithful string preference methods added to fixture; corrected compilation and JNI replay passed."
+    }
+  ],
+  "testedSourceCommit": "72c69b50d05f2b15052e1ba0c92e698b5f0dc9ff",
+  "testedSourceTree": "bbbca72657a3a381607839a660e3b35a6c694118"
+}
