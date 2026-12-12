@@ -2688,7 +2688,9 @@ public final class BrowserActivity extends Activity {
         showEntryList("bookmarks","Saved bookmarks");
     }
     private void showEntryList(String key,String heading){
-        if(current()!=null&&current().privateProfile!=null){notice("Private tabs cannot open the persistent library");return;}
+        BrowserTab libraryTab=current();
+        if(libraryTab==null)return;
+        if(libraryTab.privateProfile!=null){notice("Private tabs cannot open the persistent library");return;}
         final boolean bookmarks="bookmarks".equals(key);
         LinearLayout panel=browserActionPanel();
         LinearLayout filters=DesignSystem.horizontal(this);
@@ -2738,7 +2740,14 @@ public final class BrowserActivity extends Activity {
                         String name=entryTitle(entry,url);
                         matched++;
                         LinearLayout item=DesignSystem.horizontal(BrowserActivity.this);
-                        View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{dialog.dismiss();openSavedPage(url);});
+                        View open=browserAction("globe",name,entrySubtitle(entry,url,key),()->{
+                            if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
+                            dialog.dismiss();
+                            // A reviewed search or renderer recovery can replace the
+                            // selected tab while this list is open. Never redirect it.
+                            if(current()!=libraryTab){notice("The tab changed. Reopen Bookmarks or History.");return;}
+                            openSavedPage(url);
+                        });
                         item.addView(open,new LinearLayout.LayoutParams(0,-2,1));
                         TextView manage=control(bookmarks?"Edit":"Remove",()->{
                             if(bookmarks)editBookmarkFromLibrary(url,name,dialog,search,scroll,this);

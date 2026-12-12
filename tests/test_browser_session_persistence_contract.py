@@ -383,6 +383,84 @@ def test_local_library_filter_only_returns_an_admitted_exact_url_for_row_actions
     assert "searchPrefix()" not in rows and "navigate(" not in rows
 
 
+def test_opening_a_saved_page_stays_with_the_library_tab(tmp_path):
+    """Run the actual dialog binding, row action and saved navigation against inert tabs."""
+    source = SRC.read_text(encoding="utf-8")
+    rows = area(source, "private void showEntryList(String key,String heading){", "private void confirmClearBrowserHistory(")
+    binding = rows[:rows.index("final boolean bookmarks=")]
+    click = rows[rows.index("View open=browserAction("):rows.index("item.addView(open,")]
+    opener = source[source.index("private void openSavedPage("):source.index("private void navigateResolved(")]
+    safe = source[source.index("private static String safeSessionUrl("):source.index("private void persistTabs(")]
+    run_json_fixture(tmp_path, "com.asterion.control.LibraryTab", """
+package com.asterion.control;
+import java.util.*;
+class LibraryTab {
+    static final String START="about:blank",PAGE="https://reader.example.test/book?page=3#notes";
+    static final List<String> failures=new ArrayList<>();
+    static class BrowserTab {String privateProfile,pageUrl=START;}
+    BrowserTab initial=new BrowserTab(),selected=initial;
+    BrowserTab current(){return selected;}
+    boolean finishing,destroyed,replaceOnDismiss;
+    boolean isFinishing(){return finishing;}
+    boolean isDestroyed(){return destroyed;}
+    int opens,notices;
+    void notice(String text){notices++;}
+    void navigateResolved(String exact){
+        if(current()==null)return;
+        if(!PAGE.equals(exact))throw new AssertionError("Changed destination");
+        opens++;
+    }
+    class AlertDialog {
+        boolean visible=true;
+        boolean isShowing(){return visible;}
+        void dismiss(){visible=false;if(replaceOnDismiss)selected=new BrowserTab();}
+    }
+    AlertDialog dialog=new AlertDialog();
+    interface View {void click();}
+    View row;
+    View browserAction(String icon,String name,String detail,Runnable action){return action::run;}
+    String entrySubtitle(Object entry,String url,String key){return url;}
+""" + opener + safe + """
+    void bind(String key){
+""" + binding + """
+        String name="Reader",url=new BrowserNavigationPolicy.SavedPageFilter("Reader").matchingUrl(PAGE,name);
+        Object entry=new Object();
+""" + click + """
+        row=open;
+    }
+    void check(String key,String mode){
+        if(mode.equals("empty"))selected=null;
+        bind(key);
+        if(mode.equals("empty")){
+            if(row!=null)failures.add(key+" missing tab");
+            return;
+        }
+        switch(mode){
+            case "replacement"->selected=new BrowserTab(); // same Home, a different tab
+            case "search"->{selected=new BrowserTab();selected.pageUrl="https://search.example.test/find?q=tea";}
+            case "retired"->selected=null;
+            case "dismissed"->dialog.dismiss();
+            case "dismissal"->replaceOnDismiss=true;
+            case "finishing"->finishing=true;
+            case "destroyed"->destroyed=true;
+        }
+        row.click();
+        if(mode.equals("repeated"))row.click();
+        boolean live=mode.equals("same")||mode.equals("repeated");
+        boolean changed=List.of("replacement","search","retired","dismissal").contains(mode);
+        if(opens!=(live?1:0)||notices!=(changed?1:0)||(live||changed)&&dialog.visible)
+            failures.add(key+" "+mode+" opened="+opens+" notices="+notices);
+    }
+    public static void main(String[] args){
+        for(String key:List.of("bookmarks","history"))for(String mode:List.of("same","empty","repeated","replacement",
+            "search","retired","dismissed","dismissal","finishing","destroyed"))new LibraryTab().check(key,mode);
+        if(!failures.isEmpty())throw new AssertionError(failures);
+    }
+}
+""", SRC.with_name("BrowserNavigationPolicy.java"), SRC.with_name("TorAddressPolicy.java"),
+        SRC.with_name("TorRoutePolicy.java"))
+
+
 def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_filtered_dialog():
     source = SRC.read_text(encoding="utf-8")
     rows = area(source, "private void showEntryList(", "private void confirmClearBrowserHistory(")

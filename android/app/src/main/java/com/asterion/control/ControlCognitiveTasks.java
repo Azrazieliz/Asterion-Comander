@@ -95,8 +95,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         // Opening private state is not authority to start recovered work.
     }
     public void setObserver(Runnable observer){this.observer=observer;}
-    public void setReceiptVerifier(ReceiptVerifier verifier){receiptVerifier=verifier;}
-    public void setRetentionVerifier(RetentionVerifier verifier){retentionVerifier=verifier;}
+    public synchronized void setReceiptVerifier(ReceiptVerifier verifier){receiptVerifier=verifier;}
+    public synchronized void setRetentionVerifier(RetentionVerifier verifier){retentionVerifier=verifier;}
     public void setMemoryEstimator(MemoryEstimator estimator){memoryEstimator=estimator;}
     public void start()throws Exception{synchronized(this){ensureOpen();scheduleLocked();}changed();}
     public void setExecutionAvailable(boolean available)throws Exception{
@@ -196,24 +196,53 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(running)task.put("requestedControl","cancel").put("reason","dependency_deletion_waiting_worker");
         else task.put("requestedControl","").put("status","blocked").put("reason",uncertain?"reconciliation_required":DELETED_INPUT);
     }
+    private Set<String> deletionSet(String conversation,Set<String> retained)throws Exception{
+        Set<String> removed=new HashSet<>();
+        for(JSONObject task:tasks.values()){
+            String id=task.getString("id");
+            if(!retained.contains(id)&&hasConversation(task,conversation))removed.add(id);
+        }
+        boolean expanded;
+        do{expanded=false;for(JSONObject task:tasks.values()){
+            String id=task.getString("id");if(removed.contains(id)||retained.contains(id))continue;
+            JSONArray dependencies=task.getJSONArray("dependencies");
+            for(int i=0;i<dependencies.length();i++)if(removed.contains(dependencies.getString(i))){removed.add(id);expanded=true;break;}
+        }}while(expanded);
+        return removed;
+    }
+    private Map<String,JSONObject> reviewCandidates(String conversation)throws Exception{
+        Map<String,JSONObject> rows=new LinkedHashMap<>();
+        for(String id:deletionSet(conversation,Set.of())){
+            JSONObject row=requireTask(id);
+            if(!row.optString("retentionAuthority","").isBlank())rows.put(id,row);
+        }
+        return rows;
+    }
     /** A candidate's retention string alone cannot defeat conversation deletion.
      * The injected verifier must establish separate authority for every exception.
      * Active private data is scrubbed now; acknowledgement remains explicit. */
     public JSONObject discardConversation(String conversationId)throws Exception{
         if(conversationId==null||conversationId.isBlank())throw new IllegalArgumentException("conversation_id_required");
-        List<JSONObject> candidates=new ArrayList<>();synchronized(this){ensureOpen();for(JSONObject task:tasks.values())candidates.add(copy(task));}
-        Set<String> retained=new HashSet<>();RetentionVerifier verifier=retentionVerifier;
-        if(verifier!=null)for(JSONObject task:candidates)if(!task.optString("retentionAuthority","").isBlank()&&verifier.mayRetain(copy(task),conversationId))retained.add(task.getString("id"));
+        RetentionVerifier verifier;Map<String,JSONObject> owners,reviewed=new LinkedHashMap<>();
+        synchronized(this){
+            ensureOpen();verifier=retentionVerifier;
+            owners=verifier==null?new LinkedHashMap<>():reviewCandidates(conversationId);
+            for(String id:owners.keySet())reviewed.put(id,copy(owners.get(id)));
+        }
+        // Verify detached copies outside the worker lock. Neither another
+        // task with a reused ID nor a changed row inherits this decision.
+        Set<String> retained=new HashSet<>();
+        for(String id:reviewed.keySet())if(verifier.mayRetain(copy(reviewed.get(id)),conversationId))retained.add(id);
         JSONObject receipt;synchronized(this){
-            ensureOpen();Set<String> removed=new HashSet<>(),associated=new HashSet<>();
-            for(JSONObject task:tasks.values())if(hasConversation(task,conversationId))associated.add(task.getString("id"));
-            for(String id:associated)if(!retained.contains(id))removed.add(id);
-            boolean expanded;
-            do{expanded=false;for(JSONObject task:tasks.values()){
-                String id=task.getString("id");if(removed.contains(id)||retained.contains(id))continue;
-                JSONArray dependencies=task.getJSONArray("dependencies");
-                for(int i=0;i<dependencies.length();i++)if(removed.contains(dependencies.getString(i))){removed.add(id);associated.add(id);expanded=true;break;}
-            }}while(expanded);
+            ensureOpen();
+            if(retentionVerifier!=verifier)throw new IllegalStateException("retention_state_changed");
+            if(verifier!=null){
+                Map<String,JSONObject> current=reviewCandidates(conversationId);
+                if(!owners.keySet().equals(current.keySet()))throw new IllegalStateException("retention_state_changed");
+                for(String id:owners.keySet())if(owners.get(id)!=current.get(id)||!same(reviewed.get(id),copy(current.get(id))))
+                    throw new IllegalStateException("retention_state_changed");
+            }
+            Set<String> removed=deletionSet(conversationId,retained);
             JSONArray deleted=new JSONArray(),exceptions=new JSONArray();
             Set<String> waiting=new HashSet<>();
             mutateLocked(()->{
@@ -230,7 +259,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         revokeInput(task,running,uncertainInput(task));
                         if(running)waiting.add(id);
                     }
-                    if(detached||associated.contains(id)){task.put("dependencies",kept).put("retainedAfterConversationDeletion",true);
+                    if(detached||hasConversation(task,conversationId)){task.put("dependencies",kept).put("retainedAfterConversationDeletion",true);
                         exceptions.put(new JSONObject().put("id",id).put("authority",task.getString("retentionAuthority")));}
                 }
                 for(String id:removed){JSONObject task=tasks.get(id);if(task==null)continue;
@@ -253,22 +282,34 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     /** No uncertain external effect is replayed on an unsupported self-report. */
     public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
-        ReceiptVerifier verifier=receiptVerifier;JSONObject request;
-        synchronized(this){ensureOpen();JSONObject task=requireTask(id);
-            if(active.containsKey(id)||!"blocked".equals(task.optString("status"))||!"reconciliation_required".equals(task.optString("reason")))throw new IllegalStateException("task_does_not_require_reconciliation");
-            request=copy(task.getJSONObject("request"));
+        ReceiptVerifier verifier;JSONObject owner,snapshot;
+        synchronized(this){
+            ensureOpen();owner=requireTask(id);verifier=receiptVerifier;
+            if(active.containsKey(id)||!"blocked".equals(owner.opt("status"))||!"reconciliation_required".equals(owner.opt("reason")))
+                throw new IllegalStateException("task_does_not_require_reconciliation");
+            snapshot=copy(owner);
         }
-        if(verifier==null||receipt==null||!verifier.verify(request,copy(receipt)))throw new IllegalArgumentException("independent_receipt_verification_required");
-        JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
-            if(active.containsKey(id)||!"reconciliation_required".equals(task.optString("reason")))throw new IllegalStateException("reconciliation_state_changed");
+        if(verifier==null||receipt==null)throw new IllegalArgumentException("independent_receipt_verification_required");
+        JSONObject reviewed=copy(receipt);
+        if(!verifier.verify(copy(snapshot.getJSONObject("request")),copy(reviewed)))
+            throw new IllegalArgumentException("independent_receipt_verification_required");
+        // A malformed completion flag is not evidence that a retry is safe,
+        // even if another field happens to be a genuine Boolean.
+        boolean typed=(!reviewed.has("completed")||reviewed.opt("completed") instanceof Boolean)
+            &&(!reviewed.has("safeToRetry")||reviewed.opt("safeToRetry") instanceof Boolean);
+        boolean completed=typed&&Boolean.TRUE.equals(reviewed.opt("completed"));
+        boolean retry=typed&&Boolean.TRUE.equals(reviewed.opt("safeToRetry"));
+        JSONObject result;synchronized(this){
+            ensureOpen();JSONObject task=tasks.get(id);
+            if(receiptVerifier!=verifier||task!=owner||active.containsKey(id)||!same(snapshot,copy(task)))
+                throw new IllegalStateException("reconciliation_state_changed");
             mutateLocked(()->{
-                task.put("reconciliation",copy(receipt)).put("updatedAt",System.currentTimeMillis());
+                task.put("reconciliation",reviewed).put("updatedAt",System.currentTimeMillis());
                 if(DELETED_INPUT.equals(task.opt("blockKind"))){
                     // Settling uncertainty supplies no replacement for a deleted input.
-                    if(Boolean.TRUE.equals(receipt.opt("completed"))||Boolean.TRUE.equals(receipt.opt("safeToRetry")))
-                        task.put("reason",DELETED_INPUT);
-                }else if(receipt.optBoolean("completed",false))task.put("status","completed").put("reason","independently_reconciled").put("result",copy(receipt)).put("completedAt",System.currentTimeMillis());
-                else if(rerunAuthorized&&receipt.optBoolean("safeToRetry",false))task.put("status","queued").put("reason","verified_retry_authorized");
+                    if(completed||retry)task.put("reason",DELETED_INPUT);
+                }else if(completed)task.put("status","completed").put("reason","independently_reconciled").put("result",copy(reviewed)).put("completedAt",System.currentTimeMillis());
+                else if(rerunAuthorized&&retry)task.put("status","queued").put("reason","verified_retry_authorized");
                 else task.put("reason","reconciliation_required");
             });scheduleLocked();result=publicTask(task);
         }changed();return result;

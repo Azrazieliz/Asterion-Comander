@@ -277,6 +277,91 @@ public final class ControlReasoningContinuationTest {
             check(calls.get()==2,"Control replayed an uncertain effect");
         }
     }
+    private static void verifierLifetime(File directory,String mode)throws Exception{
+        AtomicInteger calls=new AtomicInteger();
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->{
+            if(calls.incrementAndGet()==2&&mode.equals("receipt-authorized"))return fixture(1,true);
+            throw new IllegalStateException("unknown_synthetic_outcome");
+        },codec())){
+            if(mode.startsWith("retention-")){
+                tasks.submit(specification("review").put("conversationId","earlier")
+                    .put("conversationSources",new JSONArray().put("target")).put("retentionAuthority","independent"));
+                tasks.submit(specification("unrelated").put("conversationId","untouched").put("retentionAuthority","elsewhere"));
+                AtomicInteger unrelated=new AtomicInteger();
+                tasks.setRetentionVerifier((candidate,conversation)->{
+                    if("unrelated".equals(candidate.opt("id"))){unrelated.incrementAndGet();return false;}
+                    if(!conversation.equals("target")||!"independent".equals(candidate.opt("retentionAuthority")))return false;
+                    if(mode.equals("retention-replaced")){
+                        tasks.discardConversation("earlier");
+                        tasks.submit(specification("review").put("conversationId","target").put("retentionAuthority","not-reviewed"));
+                    }else if(mode.equals("retention-withdrawn"))tasks.setRetentionVerifier(null);
+                    else if(mode.equals("retention-changed"))tasks.pause("review");
+                    return true;
+                });
+                boolean stale=false;
+                try{tasks.discardConversation("target");}catch(IllegalStateException changed){
+                    stale="retention_state_changed".equals(changed.getMessage());
+                }
+                if(mode.equals("retention-scope")){
+                    check(!stale&&unrelated.get()==0,"Unrelated objective unnecessarily appeared in the retention review");
+                    check(tasks.task("review").optBoolean("retainedAfterConversationDeletion"),"Current independent grant lost");
+                }else{
+                    check(stale&&!tasks.task("review").has("retainedAfterConversationDeletion"),"Stale retention decision applied: "+mode);
+                    if(mode.equals("retention-changed"))tasks.setRetentionVerifier(null);
+                    JSONObject fresh=tasks.discardConversation("target");
+                    check(fresh.getJSONArray("deletedTasks").length()==1&&fresh.getJSONArray("retained").length()==0,
+                        "Fresh review inherited an older grant");
+                }
+                check(tasks.task("unrelated").getLong("attempts")==0&&calls.get()==0,"Retention review dispatched unrelated work");
+                return;
+            }
+            start(tasks);
+            tasks.submit(specification("review").put("conversationId","earlier").put("replaySafe",false));
+            awaitState(tasks,"review","blocked");
+            JSONObject receipt=new JSONObject().put("completed",!mode.equals("receipt-copy"))
+                .put("evidence",new JSONObject().put("observation","original"));
+            if(mode.equals("receipt-typed"))receipt.put("completed","true").put("safeToRetry","true");
+            if(mode.equals("receipt-mixed"))receipt.put("completed","true").put("safeToRetry",true);
+            if(mode.equals("receipt-authorized")||mode.equals("receipt-unauthorized"))receipt.put("completed",false).put("safeToRetry",true);
+            tasks.setReceiptVerifier((r,x)->{
+                if(mode.equals("receipt-copy")){
+                    // A caller can reuse its mutable JSON after returning a
+                    // snapshot. Even the verifier receives a separate copy.
+                    receipt.put("completed",true).getJSONObject("evidence").put("observation","caller-changed");
+                    x.put("completed",true).getJSONObject("evidence").put("observation","reviewer-changed");
+                }else if(mode.equals("receipt-replaced")){
+                    tasks.discardConversation("earlier");
+                    tasks.submit(specification("review").put("conversationId","newer").put("replaySafe",false));
+                    awaitState(tasks,"review","blocked");
+                }else if(mode.equals("receipt-withdrawn"))tasks.setReceiptVerifier(null);
+                else if(mode.equals("receipt-changed")&&!x.has("newer"))
+                    tasks.reconcile("review",new JSONObject().put("completed",false).put("newer",true),false);
+                return true;
+            });
+            boolean stale=false;
+            try{tasks.reconcile("review",receipt,!mode.equals("receipt-unauthorized"));}catch(IllegalStateException changed){
+                stale="reconciliation_state_changed".equals(changed.getMessage());
+            }
+            awaitNoWorkers(tasks);JSONObject row=tasks.task("review");
+            if(mode.equals("receipt-authorized")){
+                check(calls.get()==2&&"completed".equals(row.opt("status"))&&row.getLong("attempts")==2,
+                    "Explicitly authorized and independently checked synthetic retry did not execute exactly once");
+                return;
+            }
+            check("blocked".equals(row.opt("status"))&&"reconciliation_required".equals(row.opt("reason"))
+                &&row.getLong("attempts")==1&&!row.has("completedAt")&&!row.has("result"),
+                "Unverified completion or rerun: "+mode);
+            if(mode.equals("receipt-copy")){
+                JSONObject stored=row.getJSONObject("reconciliation");
+                check(Boolean.FALSE.equals(stored.opt("completed"))&&"original".equals(stored.getJSONObject("evidence").opt("observation")),
+                    "Stored a different receipt from the original verification input");
+            }else if(mode.equals("receipt-changed"))
+                check(stale&&row.getJSONObject("reconciliation").getBoolean("newer"),"A more recent review was overwritten");
+            else if(mode.equals("receipt-withdrawn")||mode.equals("receipt-replaced"))
+                check(stale&&!row.has("reconciliation"),"An expired verification was attached to new work");
+            check(calls.get()==(mode.equals("receipt-replaced")?2:1),"Unexpected verification-side execution");
+        }
+    }
     private static void interruptedDeletion(File directory,boolean replaySafe)throws Exception{
         JSONObject row=specification("holder").put("status","running").put("operation",OP).put("attempts",1)
             .put("replaySafe",replaySafe).put("dependencies",new JSONArray()).put("checkpoint",new JSONObject())
@@ -859,6 +944,9 @@ public final class ControlReasoningContinuationTest {
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        for(String mode:new String[]{"retention-scope","retention-replaced","retention-withdrawn","retention-changed","receipt-copy",
+            "receipt-replaced","receipt-withdrawn","receipt-changed","receipt-typed","receipt-mixed","receipt-authorized",
+            "receipt-unauthorized"})verifierLifetime(new File(base,mode),mode);
         interruptedDeletion(new File(base,"lost-safe"),true);
         interruptedDeletion(new File(base,"lost-uncertain"),false);
         for(String mode:new String[]{"waiting","paused","resource","active","uncertain","legacy","approved"})
