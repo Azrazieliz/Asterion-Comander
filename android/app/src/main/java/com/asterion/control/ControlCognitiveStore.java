@@ -171,6 +171,8 @@ public final class ControlCognitiveStore {
                 FileLock ignored=channel.lock()) {
                 Image image=liveImage();JSONObject records=image.data.getJSONObject("records");
                 Set<String> terms=tokens(query);
+                LiteralQuery literal=terms.isEmpty()&&!Normalizer.normalize(query,Normalizer.Form.NFKC).isBlank()
+                    ?new LiteralQuery(query.strip()):null;
                 Comparator<JSONObject> order=Comparator.comparingDouble((JSONObject r)->r.optDouble("relevance")).reversed()
                     .thenComparing(Comparator.comparingLong((JSONObject r)->r.optLong("created_ms")).reversed())
                     .thenComparing(r->r.optString("id"));
@@ -180,10 +182,15 @@ public final class ControlCognitiveStore {
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
                     String p=row.optString("project","General");
                     if(!"*".equals(project)&&!p.equals(project)&&!p.equals("General"))continue;
-                    int overlap=terms.isEmpty()?0:overlap(image,row,terms);
-                    if(!terms.isEmpty()&&overlap==0)continue;
-                    double relevance=(terms.isEmpty()?0:(double)overlap/terms.size())+
-                        (p.equals(project)?0.2:0)+0.1*row.optDouble("importance",0.5);
+                    double lexical=0;
+                    if(literal!=null){
+                        if(!literal.matches(image,row))continue;
+                        lexical=1;
+                    }else if(!terms.isEmpty()){
+                        int shared=overlap(image,row,terms);if(shared==0)continue;
+                        lexical=(double)shared/terms.size();
+                    }
+                    double relevance=lexical+(p.equals(project)?0.2:0)+0.1*row.optDouble("importance",0.5);
                     best.add(new JSONObject().put("id",id).put("created_ms",row.optLong("created_ms")).put("relevance",relevance));
                     if(best.size()>limit)best.remove();
                 }
@@ -195,6 +202,43 @@ public final class ControlCognitiveStore {
                 }
                 return result;
             }
+        }
+    }
+
+    // A symbol-only query such as ≤ is not a request to browse every record.
+    // Match its exact UTF-16 sequence, carrying only the matched prefix across
+    // authenticated pages (including a surrogate pair split across a page).
+    private static final class LiteralQuery {
+        private final String needle;
+        private final int[] prefix;
+        LiteralQuery(String needle){
+            this.needle=needle;prefix=new int[needle.length()];
+            for(int i=1;i<needle.length();i++)prefix[i]=advance(prefix[i-1],needle.charAt(i));
+        }
+        private int advance(int matched,char unit){
+            while(matched>0&&needle.charAt(matched)!=unit)matched=prefix[matched-1];
+            return needle.charAt(matched)==unit?matched+1:0;
+        }
+        boolean matches(Image image,JSONObject row)throws Exception{
+            JSONObject span=row.optJSONObject("sourceSpan");
+            String text=row.optString("text"),subject=row.optString("subject");
+            if(text.contains(needle)||row.optString("predicate").contains(needle)||row.optString("project").contains(needle)
+                ||(!passageValue(row,span)&&row.optString("value").contains(needle)))return true;
+            if(subject.contains(needle)&&!subject.equals(defaultSubject(text,span)))return true;
+            if(span==null)return false;
+            int start=span.getInt("start"),end=span.getInt("end"),matched=0;
+            if(needle.length()>end-start)return false;
+            JSONObject source=spanSource(image,span);
+            while(start<end){
+                int stop=start+Math.min(PAGE_UNITS-start%PAGE_UNITS,end-start);
+                String block=image.text(source,start,stop);
+                for(int i=0;i<block.length();i++){
+                    matched=advance(matched,block.charAt(i));
+                    if(matched==needle.length())return true;
+                }
+                start=stop;
+            }
+            return false;
         }
     }
 
@@ -364,6 +408,10 @@ public final class ControlCognitiveStore {
         sources.put(id,source);return id;
     }
 
+    private static String defaultSubject(String text,JSONObject span)throws Exception{
+        return span==null?"note:"+sha256(text):"source:"+span.getString("source_id")+":"+span.getInt("start")+":"+span.getInt("end");
+    }
+
     private String putRecord(Image image,JSONObject next,JSONObject input,String scope,long now,String category) throws Exception {
         JSONObject row=copy(input);
         JSONObject span=row.optJSONObject("sourceSpan");
@@ -388,7 +436,7 @@ public final class ControlCognitiveStore {
         if(!EPISTEMIC.contains(epistemic))throw new IllegalArgumentException("invalid_epistemic_status");
         row.put("category",category).put("text",text).put("epistemic",epistemic)
             .put("project",row.optString("project","General"));
-        if(!row.has("subject"))row.put("subject",span==null?"note:"+sha256(text):"source:"+span.getString("source_id")+":"+span.getInt("start")+":"+span.getInt("end"));
+        if(!row.has("subject"))row.put("subject",defaultSubject(text,span));
         if(!row.has("predicate"))row.put("predicate","content");
         if(!row.has("value"))row.put("value",span==null?text:copy(span));
         if("world".equals(category)&&(row.optString("subject").isBlank()||row.optString("predicate").isBlank()))

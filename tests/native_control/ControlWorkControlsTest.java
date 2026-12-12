@@ -87,6 +87,33 @@ public final class ControlWorkControlsTest {
         if(!TaskControls.savedProofSteps(task.put("status","completed")).isEmpty())
             throw new AssertionError("Completed objective advertised a resumable partial proof");
     }
+    private static void nativeContinuations()throws Exception{
+        JSONObject task=row("paused").put("objectiveComplete",false).put("cognitiveContinuationPending",true)
+            .put("operation","cognition.program.run").put("replaySafe",true).put("reason","checkpoint_paused");
+        expect(task,"resume","",true);
+        note(task,"Work is saved. Resume to continue from this point.");
+        note(task.put("reason","owner_pause"),"Work is saved. Resume to continue from this point.");
+        if(!TaskControls.savedProofSteps(task).isEmpty())throw new AssertionError("Native cursor invented a proof count");
+        expect(task.put("status","queued").put("reason","cognitive_checkpointed"),"pause","",true);
+        note(task,"Work is saved. It will continue when resources are available.");
+        expect(task.put("status","running").put("reason","running"),"pause","",true);
+        expect(task.put("requestedControl","pause"),"","pause",true);
+        expect(task.put("requestedControl","cancel"),"","cancel",false);
+        task.remove("requestedControl");
+        expect(task.put("status","blocked").put("reason","thermal_critical").put("blockKind","device_admission"),"pause","",true);
+        expect(task.put("reason","reconciliation_required"),"","",false);
+        expect(task.put("reason","dependency_unsatisfied"),"","",true);
+        expect(task.put("blockKind","independent_evidence").put("reason","independent_evidence_required"),"","",true);
+        task.remove("blockKind");task.put("status","paused").put("reason","checkpoint_paused");
+        for(Object marker:new Object[]{JSONObject.NULL,0,1,"true",false})expect(task.put("cognitiveContinuationPending",marker),"","",true);
+        expect(task.put("cognitiveContinuationPending",true).put("replaySafe",false),"","",true);
+        expect(task.put("replaySafe",true).put("operation","fixture.nonai"),"","",true);
+        expect(task.put("operation","cognition.converse").put("deletionPending",true),"","",false);
+        note(row("blocked").put("reason","objective_completion_invalid"),
+            "The task is blocked because its completion report was invalid.");
+        note(row("blocked").put("reason","reconciled_objective_incomplete"),
+            "The operation is confirmed, but the objective is still incomplete.");
+    }
     private static void pages(){
         java.util.Random random=new java.util.Random(0x41317);
         String[] statuses={"running","queued","paused","blocked","completed","cancelled","failed","succeeded","canceled"};
@@ -121,6 +148,7 @@ public final class ControlWorkControlsTest {
         receipts();
         nativeReceipts();
         savedProgress();
+        nativeContinuations();
         expect(row("queued"),"pause","",true);
         expect(row("running"),"pause","",true);
         expect(row("paused"),"resume","",true);

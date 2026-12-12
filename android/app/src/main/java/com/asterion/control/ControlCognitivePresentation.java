@@ -27,6 +27,14 @@ public final class ControlCognitivePresentation {
             if(lead.length()<=budget)return lead;
             return budget==0?"":"…";
         }
+        if(INTERACTION.equals(result.opt("schema"))||nested!=null&&INTERACTION.equals(nested.opt("schema"))){
+            Reply reply=interaction(result);
+            // Never trim a clause into a different answer. In particular, do
+            // not fall through to a recursive dump of conversation context.
+            if(reply.text().length()<=budget)return reply.text();
+            String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
+            return hint.length()<=budget?hint:budget==0?"":"…";
+        }
         if(nested!=null&&GROUNDED.equals(nested.opt("schema"))&&
             (incomplete||Boolean.TRUE.equals(result.opt("ok"))&&"checkpointed".equals(nested.opt("status")))){
             // The outer task outcome can stay unfinished even when the last
@@ -44,6 +52,94 @@ public final class ControlCognitivePresentation {
         if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
         if(schema.equals(GROUNDED))return reasoning(result,budget,result);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
+    }
+    private static final String INTERACTION="asterion.control.interaction-result/1";
+    record Reply(String text,String state){
+        // A stop can race the UI post after the calculation has returned.
+        // Suppress delivery without asserting that the calculation was undone.
+        Reply forDelivery(boolean stopped){
+            return stopped&&!"cancelled".equals(state)?new Reply("Reply stopped.","cancelled"):this;
+        }
+    }
+
+    private static boolean fixedProfile(JSONObject value){
+        JSONObject boundary=value==null?null:value.optJSONObject("policyBoundary");
+        return boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant"));
+    }
+    private static boolean saveAllowed(JSONObject value){
+        return (!value.has("continuationSaved")||Boolean.TRUE.equals(value.opt("continuationSaved")))
+            &&(!value.has("ok")||Boolean.TRUE.equals(value.opt("ok")));
+    }
+
+    private static boolean allowsAnswer(JSONObject value){
+        return (!value.has("ok")||Boolean.TRUE.equals(value.opt("ok")))
+            &&(!value.has("blocked")||Boolean.FALSE.equals(value.opt("blocked")))
+            &&(!value.has("objectiveComplete")||Boolean.TRUE.equals(value.opt("objectiveComplete")))
+            &&(!value.has("taskState")||"completed".equals(value.opt("taskState")))
+            &&(!value.has("status")||"completed".equals(value.opt("status")))
+            &&(!value.has("state")||"answered".equals(value.opt("state"))||"completed".equals(value.opt("state")));
+    }
+    private static boolean taskState(JSONObject value,String state){
+        return state.equals(value.opt("taskState"))||state.equals(value.opt("state"))||state.equals(value.opt("status"));
+    }
+
+    /** The workspace accumulates answer clauses as it realizes them. An
+     * unfinished receipt can therefore contain convincing but partial text.
+     * Chat, recovered turns and Native work must share the same decision. */
+    static Reply interaction(JSONObject envelope){
+        JSONObject nested=envelope.optJSONObject("result");
+        JSONObject result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&
+            INTERACTION.equals(nested.opt("schema"))?nested:envelope;
+        JSONObject answers=result.optJSONObject("answers"),blocker=result.optJSONObject("blocker");
+        String status=answers==null?"":answers.optString("status","");
+        String kind=blocker==null?"":blocker.optString("kind","");
+        String block=result.optString("blockKind","");
+        boolean historyOff="volatile-history-disabled".equals(result.opt("retention"))||
+            "volatile-history-disabled".equals(envelope.opt("retention"));
+        JSONArray conflicts=answers==null?null:answers.optJSONArray("conflicts");
+        boolean conflict="inconsistent".equals(status)||conflicts!=null&&conflicts.length()>0;
+        boolean profile="native-profile".equals(block)||fixedProfile(result)||fixedProfile(blocker);
+        boolean paused=taskState(result,"paused")||taskState(envelope,"paused");
+        boolean waiting=taskState(result,"suspended")||taskState(envelope,"suspended")||
+            "resource-admission".equals(block)||"resource-admission".equals(kind);
+        String state="unresolved",message;
+        if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
+            state="cancelled";message="Work was cancelled.";
+        }else if(paused||waiting||profile){
+            state="suspended";
+            if(paused)message="Work is paused.";
+            else if(profile)message="The acquired language structures do not cover this request yet.";
+            else if("resource-admission".equals(block)||"resource-admission".equals(kind))
+                message="Work is waiting for resources.";
+            else message="The answer is not complete yet.";
+            if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
+                message+=" Progress is saved in Native work.";
+        }else if(taskState(result,"awaiting-action")){
+            message="A plan is ready. It still needs authorized execution and an observed outcome.";
+        }else if(conflict){
+            message="The available evidence conflicts. I can’t give a reliable answer.";
+        }else if("unknown".equals(status)){
+            message="There isn’t enough evidence to answer this.";
+        }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&
+            "done".equals(result.opt("phase"))&&Boolean.TRUE.equals(result.opt("objectiveComplete"))&&
+            allowsAnswer(result)&&allowsAnswer(envelope)&&answers!=null&&
+            (!answers.has("closureComplete")||Boolean.TRUE.equals(answers.opt("closureComplete")))&&
+            (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
+            if("attributed-rule-retained".equals(status))
+                return new Reply("This rule is attributed to its source, not independently verified.","completed");
+            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status))&&
+                result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
+            message="No complete answer was established.";
+        }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
+            JSONObject detail=blocker.optJSONObject("detail");
+            message=detail!=null&&"ambiguous".equals(detail.opt("state"))
+                ?"I found more than one interpretation. Please rephrase the request."
+                :"I couldn’t interpret that request. Please rephrase it.";
+        }else if("expressive-knowledge".equals(kind)){
+            message="I couldn’t put the result into a complete answer.";
+        }else message="No complete answer was established.";
+        if(historyOff)message+=" History is off. This interaction was not saved.";
+        return new Reply(message,state);
     }
     private static boolean rejectedProof(JSONObject receipt){
         return receipt!=null&&(Boolean.FALSE.equals(receipt.opt("objectiveComplete"))||GROUNDED.equals(receipt.opt("schema")))

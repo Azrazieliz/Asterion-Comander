@@ -147,14 +147,13 @@ final class AssistantSession {
                     else{if(!target.id.equals(transientConversation)){transientCognition=null;transientConversation=target.id;}
                         result=runtime.converseTransient(computation,transientCognition,request::isCancelled);transientCognition=result.optJSONObject("context");}
                 }else result=runtime.executeCancellable(computation,request::isCancelled);
-                String answer=ControlCognitiveResult.render(operation,result);request.recordFinishReason("end_of_generation");
+                ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(operation,result);request.recordFinishReason("end_of_generation");
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
-                    boolean complete=result.optBoolean("objectiveComplete",!operation.startsWith("cognition."));
-                    boolean suspended=java.util.Set.of("suspended","paused").contains(result.optString("state"));
-                    target.update(generation,answer,request.isCancelled()?"cancelled":complete?"completed":suspended?"suspended":"unresolved");
-                    status=request.isCancelled()?"Stopped":complete?"Native response completed":
-                        retain?"Work retained with its evidence or capability gap":"Native response incomplete; history is disabled";
+                    ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
+                    target.update(generation,shown.text(),shown.state());
+                    status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Native response completed":
+                        retain?"Response incomplete":"Native response incomplete; history is disabled";
                     save(app);changed();
                 });
             }catch(Exception|LinkageError failure){
@@ -180,11 +179,11 @@ final class AssistantSession {
         response.state="running";long generation=++owner.revision;status="Resuming retained native work";changed();
         work.execute(()->{try{
             JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(response.nativeTaskId,owner.id,request::isCancelled);
-            String answer=ControlCognitiveResult.render(ControlNativeCognition.OPERATION,result);
+            ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
             main.post(()->{if(activeRequest!=request)return;activeRequest=null;
-                boolean complete=result.optBoolean("objectiveComplete",false),paused=java.util.Set.of("suspended","paused").contains(result.optString("state"));
-                owner.update(generation,answer,request.isCancelled()?"cancelled":complete?"completed":paused?"suspended":"unresolved");
-                status=complete?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
+                ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
+                owner.update(generation,shown.text(),shown.state());
+                status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
         }catch(Exception failure){main.post(()->{if(activeRequest!=request)return;activeRequest=null;
                 owner.update(generation,"",request.isCancelled()?"cancelled":"interrupted");status="The retained work is unavailable or was revoked. No completed answer was established.";save(app);changed();});}});
     }

@@ -62,6 +62,7 @@ public final class ControlCognitiveStorePagingTest {
         check(!metadata.toString().contains(PASSAGE)&&metadata.getJSONObject("records").getJSONObject("proof").has("sourceSpan"),"metadata never hydrates passages");
         check(store.recall("absentword","Archive",1).length()==0,"bounded scan of a full-document span without full materialization");
         check(store.recall("start","Archive",1).length()==0,"a coordinate name selected the full document for hydration");
+        check(store.recall("≤","Archive",1).length()==0,"symbol-only lookup expanded an unrelated full document");
         JSONArray result=store.recall("preuve","Control",1);
         check(result.length()==1&&PASSAGE.equals(result.getJSONObject(0).getString("text")),"selective exact UTF-16 materialization");
         JSONObject citation=store.recall("Conclusion","Control",1).getJSONObject(0).getJSONObject("evidence").getJSONObject("big");
@@ -156,6 +157,30 @@ public final class ControlCognitiveStorePagingTest {
         JSONArray authored=reopened.recall("end","Control",8);
         check(authored.length()==1&&"autumn".equals(authored.getJSONObject(0).getJSONObject("value").getString("end")),
             "an authored structured value was mistaken for a storage coordinate");
+        check(reopened.recall("≤","Control",8).length()==0,"symbol search became an unfiltered memory listing");
+        String expression="🙂≤ ++++≠";
+        store.apply("source.put",source("symbols","x".repeat(PAGE-1)+expression+"≥"),"conversation:review");
+        store.apply("memory.put",span("formula","symbols",PAGE-1,PAGE-1+expression.length()).put("importance",0),"conversation:review");
+        for(String literal:new String[]{"≤","  🙂≤  ","+++≠"}){
+            JSONArray hit=reopened.recall(literal,"Control",8);
+            check(hit.length()==1&&expression.equals(hit.getJSONObject(0).getString("text")),
+                "literal failed across a split surrogate or repeated prefix: "+literal);
+        }
+        check(reopened.recall("≥","Control",8).length()==0,"literal escaped the approved citation boundary");
+        check(reopened.recall("≤","Archive",8).length()==0,"literal escaped its named project");
+        store.apply("memory.put",new JSONObject().put("id","inline-operator").put("project","Control")
+            .put("text","Short note: ≤").put("source_ids",new JSONArray().put("inline")),"conversation:review");
+        check(reopened.recall("≤","Control",8).length()==2,"literal did not match both an inline note and a paged passage");
+        check(reopened.recall(" \u00a0 ","Control",8).length()==5,"actual blank browsing was disabled");
+        JSONObject generated=span("generated","inline",0,guide.length()).put("project","Labels");
+        generated.remove("subject");
+        store.apply("memory.put",generated,"conversation:review");
+        store.apply("memory.put",new JSONObject().put("project","Labels").put("text","Simple note")
+            .put("source_ids",new JSONArray().put("inline")),"conversation:review");
+        check(reopened.recall(":","Labels",8).length()==0,"generated subject prefixes matched as authored symbols");
+        store.apply("memory.put",new JSONObject().put("project","Labels").put("subject","Note: unit")
+            .put("text","Units").put("source_ids",new JSONArray().put("inline")),"conversation:review");
+        check(reopened.recall(":","Labels",8).length()==1,"an authored subject was excluded from symbol lookup");
         System.out.println("Unicode page boundaries and exact lexical recall passed: "+assertions);
     }
     private static void retention(Path dir)throws Exception{

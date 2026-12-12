@@ -494,6 +494,14 @@ public final class ControlCognitionActivity extends Activity {
      * remains available even when a control would be ignored or lose an
      * uncertain outcome that still needs reconciliation. */
     record TaskControls(String primary,String requested,boolean cancel){
+        private static boolean nativePending(JSONObject task){
+            // This is the scheduler's committed, replay-safe continuation
+            // marker, not a result field or evidence of a verified proof.
+            return Boolean.TRUE.equals(task.opt("cognitiveContinuationPending"))
+                &&Boolean.FALSE.equals(task.opt("objectiveComplete"))
+                &&Boolean.TRUE.equals(task.opt("replaySafe"))
+                &&task.optString("operation").startsWith("cognition.");
+        }
         static TaskControls from(JSONObject task){
             String status=task.optString("status"),reason=task.optString("reason");
             if(!(task.opt("id") instanceof String id)||id.isBlank()
@@ -506,7 +514,7 @@ public final class ControlCognitionActivity extends Activity {
             // A saved, resumable slice is unfinished by definition. It still
             // accepts the same owner controls as the scheduler's live task.
             boolean incomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true)
-                &&!Boolean.TRUE.equals(task.opt("continuationPending"));
+                &&!Boolean.TRUE.equals(task.opt("continuationPending"))&&!nativePending(task);
             boolean waiting="blocked".equals(status)&&(!"device_admission".equals(task.optString("blockKind"))
                 ||"dependency_unsatisfied".equals(reason));
             String action=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
@@ -540,6 +548,16 @@ public final class ControlCognitionActivity extends Activity {
                 return "The final state could not be saved. Review the evidence before taking another action.";
             if("blocked".equals(status)&&"dependency_input_deleted".equals(reason))
                 return "A required input was deleted. Start new work if you have a replacement you can use.";
+            if("blocked".equals(status)&&"objective_completion_invalid".equals(reason))
+                return "The task is blocked because its completion report was invalid.";
+            if("blocked".equals(status)&&"reconciled_objective_incomplete".equals(reason))
+                return "The operation is confirmed, but the objective is still incomplete.";
+            if(nativePending(task)&&!task.optBoolean("deletionPending",false)){
+                if("paused".equals(status)&&("owner_pause".equals(reason)||"checkpoint_paused".equals(reason)))
+                    return "Work is saved. Resume to continue from this point.";
+                if("queued".equals(status)&&"cognitive_checkpointed".equals(reason))
+                    return "Work is saved. It will continue when resources are available.";
+            }
             if(Boolean.TRUE.equals(task.opt("continuationPending"))){
                 if("paused".equals(status)&&"checkpoint_paused".equals(reason))
                     return "Verified progress is saved. Resume to continue from it.";
