@@ -35,9 +35,10 @@ public class Handler{
     public void removeCallbacks(Runnable r){tasks.remove(r);delays.remove(r);}
     public static boolean waiting(long ms){return delays.values().stream().anyMatch(d->d.delay()==ms);}
     public static void flush(){while(!tasks.isEmpty())tasks.remove().run();}
-    public static void advance(long ms){
+    public static void advance(long ms){runTimer(ms);flush();}
+    public static void runTimer(long ms){
         Runnable r=delays.keySet().stream().filter(k->delays.get(k).delay()==ms).findFirst().orElseThrow();
-        SystemClock.now=Math.max(SystemClock.now,delays.remove(r).due());r.run();flush();
+        SystemClock.now=Math.max(SystemClock.now,delays.remove(r).due());r.run();
     }
 }""",
     "android.os.Bundle": """
@@ -90,6 +91,7 @@ public class SharedPreferences{
     public String getString(String k,String v){return (String)entries.getOrDefault(k,v);}
     public SharedPreferences edit(){return this;}
     public SharedPreferences putBoolean(String k,boolean v){entries.put(k,v);changed=k;return this;}
+    public SharedPreferences putString(String k,String v){entries.put(k,v);changed=k;return this;}
     public SharedPreferences putFloat(String k,float v){entries.put(k,v);return this;}
     public SharedPreferences remove(String k){entries.remove(k);return this;}
     public boolean commit(){apply();return true;}public void apply(){
@@ -293,7 +295,8 @@ def dialogue_runner(tmp_path_factory):
                     "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
                     "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java",
                     "VoiceTerminalTimingTest.java", "VoiceRecognizerProgressTest.java",
-                    "VoiceWakeFollowupTest.java", "VoiceTalkDispatchTest.java"))
+                    "VoiceWakeFollowupTest.java", "VoiceTalkDispatchTest.java",
+                    "VoicePendingOwnershipTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -472,5 +475,19 @@ def test_wake_followup(dialogue_runner, case):
 ])
 def test_talk_dispatch(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceTalkDispatchTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "busy_idle", "busy_idle_route", "busy_pending_start", "busy_playing",
+    "busy_interrupt", "busy_error", "busy_timeout", "busy_done",
+    "busy_active_stop", "busy_earlier_done", "busy_early_start", "busy_stop_service",
+    "expired_idle", "expired_pending_start", "expired_playing", "expired_interrupt",
+    "expired_error", "expired_timeout", "expired_earlier_done", "expired_early_start",
+    "mismatch_idle", "mismatch_playing", "mismatch_interrupt", "mismatch_timeout",
+])
+def test_pending_talk_ownership(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoicePendingOwnershipTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr

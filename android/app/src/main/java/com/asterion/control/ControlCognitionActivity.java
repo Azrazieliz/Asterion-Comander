@@ -205,6 +205,10 @@ public final class ControlCognitionActivity extends Activity {
     private MemoryRead memoryRead(){return new MemoryRead(refreshEpoch.get(),memoryInput.submitted(),memoryProject,memoryLimit,memorySearchPending);}
     // Keep read health independent of the shared notice, which other actions can replace.
     private boolean memoryUnavailable;
+    private static long memoryRevision(JSONObject snapshot){
+        Object revision=snapshot.opt("revision");
+        return revision instanceof Long||revision instanceof Integer?((Number)revision).longValue():-1;
+    }
     private static final String STATE_ERROR="Current cognitive state could not be read.";
     private static final String SEARCH_ERROR="The memory search could not be completed.";
     private void refresh(){refresh(false);}
@@ -248,10 +252,11 @@ public final class ControlCognitionActivity extends Activity {
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
             final boolean removed=next==null||MemoryRead.evidenceRemoved(previous,captured);
+            final boolean memoryChanged=memoryRevision(previous)!=memoryRevision(captured);
             ui.post(()->{
                 refreshing.set(false);
                 MemoryRead.Binding binding=read.binding(memoryRead(),alive&&started,
-                    memoryQuery!=null&&memoryQuery.hasFocus(),removed||memoryFailed||memoryUnavailable||workRows==null);
+                    memoryQuery!=null&&memoryQuery.hasFocus(),removed||memoryChanged||memoryFailed||memoryUnavailable||workRows==null);
                 if(binding==MemoryRead.Binding.HIDDEN)return;
                 // A failed obsolete read must also release a coalesced refresh.
                 if(binding==MemoryRead.Binding.RETRY){refresh();return;}
@@ -596,6 +601,7 @@ public final class ControlCognitionActivity extends Activity {
         JSONArray memories=memoryMatches==null?snapshot:memoryMatches;
         JSONArray scoped=new JSONArray();for(int i=0;i<memories.length();i++){JSONObject record=memories.optJSONObject(i);if(record==null)continue;String project=record.optString("project","General");if("*".equals(memoryProject)||project.equals(memoryProject)||project.equals("General"))scoped.put(record);}
         if(scoped.length()==0)card(memoryResults,card("No knowledge in this scope","Select another project or import a source for this project."));
+        RelatedEntries related=new RelatedEntries(scoped);
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
             JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;String subject=memory.optString("subject"),predicate=memory.optString("predicate");
             String title=memory.optString("title",subject.isBlank()?memory.optString("key",memory.optString("kind","Retained knowledge")):subject+(predicate.isBlank()?"":" · "+human(predicate)));
@@ -603,6 +609,7 @@ public final class ControlCognitionActivity extends Activity {
             String status=memory.optString("epistemic",memory.optString("status",memory.optString("kind","")));if(!status.isBlank()){gap(c,10);c.addView(DesignSystem.pill(this,(memory.optBoolean("active",true)?"":"Historical · ")+human(status),DesignSystem.MUTED));}
             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
+            related.attach(i,c,actions,memory.opt("title") instanceof String named?named:predicate.isBlank()?"":human(predicate));
             JSONObject invocation=memory.optJSONObject("value");
             if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
             if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage("This record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.")
@@ -610,6 +617,168 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(scoped.length()>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
         else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(false);}));
+    }
+    /** Project only current, displayed memory rows. Exact source membership is a
+     * relationship, not agreement, provenance expansion, or retention authority. */
+    static final class MemoryLinks {
+        static final int LIMIT=160,PATHS=16,REFERENCES=16,PAGE=8;
+        private record Group(String project,String scope,String source){}
+        private final java.util.BitSet[] peers;
+        boolean limited;
+        private static String key(Object value){
+            return value instanceof String text&&text.length()<=256&&!text.isBlank()?text:null;
+        }
+        private static boolean disclosed(JSONObject value){
+            return value!=null&&(!value.has("active")||Boolean.TRUE.equals(value.opt("active")))
+                &&(!value.has("deletionPending")||Boolean.FALSE.equals(value.opt("deletionPending")))
+                &&(!value.has("withheld")||Boolean.FALSE.equals(value.opt("withheld")))
+                &&(!value.has("hidden")||Boolean.FALSE.equals(value.opt("hidden")))
+                &&(!value.has("revoked")||Boolean.FALSE.equals(value.opt("revoked")))
+                &&(!value.has("redacted")||Boolean.FALSE.equals(value.opt("redacted")))
+                &&(!value.has("deleted")||Boolean.FALSE.equals(value.opt("deleted")));
+        }
+        private static boolean current(JSONObject row){
+            return disclosed(row)&&Boolean.TRUE.equals(row.opt("active"))&&"memory".equals(row.opt("category"))
+                &&!row.has("superseded_by")&&!row.has("inactive_reason");
+        }
+        private static boolean eligible(JSONObject source,String id,String project,String scope){
+            if(!disclosed(source)||!id.equals(source.opt("id"))||!project.equals(source.opt("project"))
+                    ||key(source.opt("content_identity"))==null)return false;
+            if("knowledge".equals(source.opt("kind")))
+                return Boolean.TRUE.equals(source.opt("independently_retained"))&&key(source.opt("retention_authority"))!=null;
+            if(source.has("independently_retained")&&!Boolean.FALSE.equals(source.opt("independently_retained")))return false;
+            if("conversation".equals(source.opt("kind"))){
+                String conversation=key(source.opt("conversation_id"));
+                return conversation!=null&&scope.equals("conversation:"+conversation);
+            }
+            if(source.has("conversation_id")&&!"".equals(source.opt("conversation_id")))return false;
+            return "project".equals(source.opt("kind"))||"owner_decision".equals(source.opt("kind"))
+                ||"task".equals(source.opt("kind"))||"device".equals(source.opt("kind"));
+        }
+        private java.util.Set<String> direct(JSONObject row){
+            java.util.Set<String> result=new java.util.HashSet<>();
+            JSONArray paths=row.optJSONArray("supports");
+            if(paths==null)return result;
+            if(paths.length()>PATHS)limited=true;
+            int remaining=REFERENCES;
+            for(int i=0;i<Math.min(paths.length(),PATHS);i++){
+                JSONObject path=paths.optJSONObject(i);if(!disclosed(path))continue;
+                JSONArray records=path.optJSONArray("record_ids"),sources=path.optJSONArray("source_ids");
+                if(records==null||records.length()!=0||sources==null)continue; // No transitive proof inference.
+                for(int j=0;j<sources.length();j++){
+                    if(remaining--==0){limited=true;return result;}
+                    String id=key(sources.opt(j));if(id!=null)result.add(id);
+                }
+            }
+            return result;
+        }
+        MemoryLinks(JSONObject snapshot,JSONArray scoped,int visible,String project,boolean recall){
+            int count=Math.max(0,Math.min(scoped.length(),visible));
+            peers=new java.util.BitSet[Math.min(count,LIMIT)];
+            JSONObject records=snapshot.optJSONObject("records"),sources=snapshot.optJSONObject("sources");
+            if(count<2||records==null||sources==null||snapshot.has("error")||memoryRevision(snapshot)<0)return;
+            limited=count>LIMIT;
+            java.util.Map<Group,java.util.BitSet> groups=new java.util.HashMap<>();
+            java.util.Map<String,Integer> seen=new java.util.HashMap<>();
+            java.util.BitSet ambiguous=new java.util.BitSet();
+            for(int i=0;i<peers.length;i++){
+                JSONObject row=scoped.optJSONObject(i);if(!current(row))continue;
+                String id=key(row.opt("id")),owner=key(row.opt("project")),scope=key(row.opt("scope"));
+                if(id==null||owner==null||scope==null||!("*".equals(project)||project.equals(owner)||"General".equals(owner)))continue;
+                Integer previous=seen.putIfAbsent(id,i);
+                if(previous!=null){ambiguous.set(previous);continue;}
+                JSONObject canonical=records.optJSONObject(id);
+                String fingerprint=key(row.opt("fingerprint"));
+                if(!current(canonical)||!id.equals(canonical.opt("id"))||!owner.equals(canonical.opt("project"))
+                        ||!scope.equals(canonical.opt("scope"))||fingerprint==null||!fingerprint.equals(canonical.opt("fingerprint")))continue;
+                java.util.Set<String> direct=direct(row);direct.retainAll(direct(canonical));
+                for(String sid:direct){
+                    JSONObject source=sources.optJSONObject(sid);if(!eligible(source,sid,owner,scope))continue;
+                    if(recall){
+                        JSONObject attached=row.optJSONObject("evidence");
+                        JSONObject receipt=attached==null?null:attached.optJSONObject(sid);
+                        if(!eligible(receipt,sid,owner,scope)||!source.opt("content_identity").equals(receipt.opt("content_identity"))
+                                ||!java.util.Objects.equals(source.opt("kind"),receipt.opt("kind"))
+                                ||!java.util.Objects.equals(source.opt("conversation_id"),receipt.opt("conversation_id"))
+                                ||!java.util.Objects.equals(source.opt("independently_retained"),receipt.opt("independently_retained"))
+                                ||!java.util.Objects.equals(source.opt("retention_authority"),receipt.opt("retention_authority")))continue;
+                    }
+                    groups.computeIfAbsent(new Group(owner,scope,sid),g->new java.util.BitSet()).set(i);
+                }
+            }
+            // Discard all identifiers here. The view retains only bounded row positions.
+            for(java.util.BitSet group:groups.values()){
+                group.andNot(ambiguous);if(group.cardinality()<2)continue;
+                for(int i=group.nextSetBit(0);i>=0;i=group.nextSetBit(i+1)){
+                    if(peers[i]==null)peers[i]=new java.util.BitSet();
+                    peers[i].or(group);peers[i].clear(i);
+                }
+            }
+        }
+        int size(){return peers.length;}
+        int count(int row){return row<0||row>=peers.length||peers[row]==null?0:peers[row].cardinality();}
+        int[] related(int row){return count(row)==0?new int[0]:peers[row].stream().toArray();}
+    }
+    private final class RelatedEntries {
+        final MemoryLinks links;
+        final LinearLayout owner=memoryResults;
+        final long revision=memoryRevision(state);
+        final String project=memoryProject,query=memoryInput.submitted();
+        final LinearLayout[] cards;
+        final String[] titles;
+        int expanded=-1;
+        LinearLayout panel;
+        RelatedEntries(JSONArray scoped){
+            links=new MemoryLinks(state,scoped,memoryVisible,project,memoryMatches!=null);
+            cards=new LinearLayout[links.size()];titles=new String[links.size()];
+        }
+        void attach(int index,LinearLayout card,LinearLayout actions,String title){
+            int count=links.count(index);if(count==0)return;
+            cards[index]=card;
+            String name=title.startsWith("note:")||title.startsWith("source:")?"":title;
+            if(name.length()>80)name=name.substring(0,Character.isHighSurrogate(name.charAt(79))?79:80)+"…";
+            titles[index]="Entry "+(index+1)+(name.isBlank()?"":" · "+name);
+            addAction(actions,"Shared source · "+count+(count==1?" entry":" entries"),()->open(index,-1));
+        }
+        boolean current(int index){
+            return alive&&started&&"Memory".equals(tab)&&!memoryUnavailable&&!memorySearchPending
+                &&memoryResults==owner&&cards[index]!=null&&cards[index].getParent()==owner
+                &&project.equals(memoryProject)&&query.equals(memoryInput.submitted())&&revision==memoryRevision(state);
+        }
+        void open(int index,int offset){
+            if(!current(index))return;
+            if(panel!=null){
+                cards[expanded].removeView(panel);panel=null;
+                if(expanded==index&&offset<0){expanded=-1;return;}
+            }
+            int[] neighbors=links.related(index);
+            int start=Math.max(offset,0),end=Math.min(start+MemoryLinks.PAGE,neighbors.length);
+            final LinearLayout section=DesignSystem.vertical(ControlCognitionActivity.this);
+            expanded=index;panel=section;gap(section,12);
+            section.addView(text(titles[index],15,DesignSystem.TEXT,true));
+            gap(section,6);section.addView(text("Displayed entries sharing a direct source in this project and scope. This does not imply agreement.",13,DesignSystem.MUTED,false));
+            if(links.limited){gap(section,6);section.addView(text("Partial view. Some entries or evidence paths were not indexed.",13,DesignSystem.WARNING,false));}
+            for(int i=start;i<end;i++){
+                int next=neighbors[i];gap(section,8);
+                section.addView(button(titles[next],()->{if(panel==section&&current(index))open(next,0);}));
+            }
+            if(start>0){gap(section,8);section.addView(button("Previous entries",()->{if(panel==section)open(index,start-MemoryLinks.PAGE);}));}
+            if(end<neighbors.length){gap(section,8);section.addView(button("More entries",()->{if(panel==section)open(index,end);}));}
+            // A plain post can run before a newly inserted section has a layout.
+            section.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+                @Override public void onLayoutChange(View view,int l,int t,int r,int b,int oldL,int oldT,int oldR,int oldB){
+                    if(r<=l||b<=t)return;
+                    view.removeOnLayoutChangeListener(this);
+                    section.post(()->{
+                        if(panel!=section||!current(index))return;
+                        LinearLayout target=offset==0?cards[index]:section;
+                        target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),Math.min(target.getHeight(),dp(160))),false);
+                        target.announceForAccessibility(titles[index]+", "+neighbors.length+(neighbors.length==1?" related entry":" related entries"));
+                    });
+                }
+            });
+            cards[index].addView(section);
+        }
     }
     static String memoryPreview(JSONObject memory){
         String content=memory.optString("text",memory.optString("content",""));
