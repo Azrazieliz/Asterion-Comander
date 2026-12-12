@@ -179,13 +179,25 @@ def manifest_dump_args(aapt, apk):
 def verify_native_manifest_tree(tree):
     """Require the final application contract, not just JNI files in the ZIP."""
     applications, libraries, stack = [], [], []
+    seen_manifest = False
     for raw in tree.splitlines():
         line = raw.lstrip()
         depth = len(raw) - len(line)
-        if line.startswith("E: "):
+        if line.startswith(("E: ", "N: ")):
+            # AAPT and AAPT2 print each local namespace at the element's
+            # original depth, then indent the E: line. Pop to its real parent
+            # before that extra indentation can turn a sibling into a child.
             while stack and depth <= stack[-1][0]:
                 stack.pop()
+            if line.startswith("N: "):
+                continue
             name = line[3:].split(" ", 1)[0]
+            if not stack:
+                if seen_manifest or name != "manifest":
+                    raise ValueError("Expected one Android manifest root")
+                seen_manifest = True
+            elif name == "manifest":
+                raise ValueError("Nested Android manifest")
             attrs = {}
             stack.append((depth, name, attrs))
             path = tuple(item[1] for item in stack)
@@ -193,6 +205,8 @@ def verify_native_manifest_tree(tree):
                 applications.append(attrs)
             elif path == ("manifest", "application", "uses-native-library"):
                 libraries.append(attrs)
+            elif name in ("application", "uses-native-library"):
+                raise ValueError("Invalid Android manifest parent for " + name)
         elif stack and depth > stack[-1][0] and line.startswith("A: "):
             match = re.fullmatch(
                 r"A: (?:android|http://schemas\.android\.com/apk/res/android):"

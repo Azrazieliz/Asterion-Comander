@@ -127,6 +127,33 @@ public final class ControlWorkLinksTest {
         check(open.current(before,snapshot(report()).put("tasks",isolated)),"row-local comparison failed");
     }
 
+    private static void withdrawnCards()throws Exception{
+        String op="cognition.language.translate";
+        for(String flag:new String[]{"withheld","deletionPending","redacted","hidden","deleted","revoked","operation"}){
+            JSONObject withdrawn=new JSONObject(){
+                @Override public Object opt(String key){
+                    if("result".equals(key)||"request".equals(key)||"objective".equals(key)||"checkpoint".equals(key)
+                        ||"dependencies".equals(key))throw new AssertionError("Read withdrawn task data");
+                    return super.opt(key);
+                }
+            }.put("id","old").put("operation",op).put("status","blocked").put("createdAt",1L);
+            if("operation".equals(flag))withdrawn.put("operation","revoked");else withdrawn.put(flag,true);
+            JSONObject visible=row("live","old").put("operation",op).put("status","blocked").put("createdAt",2L);
+            JSONArray tasks=new JSONArray().put(withdrawn).put(visible);
+            ControlCognitionActivity.WorkRows rows=new ControlCognitionActivity.WorkRows(tasks.length()+1);
+            rows.links.collect(tasks);
+            for(int i=0;i<tasks.length();i++)rows.visit(i,"blocked",tasks.getJSONObject(i));
+            java.util.ArrayList<Integer> shown=new java.util.ArrayList<>();
+            rows.display(40,shown::add);
+            check(shown.equals(java.util.List.of(1)),"Withdrawal did not retire the card: "+flag);
+            check(rows.links.resolved("old")==null&&rows.links.resolved("live")!=null,"Withdrawal left a dependency target: "+flag);
+            check(ControlCognitionActivity.workResultPreview(op,withdrawn,1200).isEmpty(),"Work preview read a withdrawn result: "+flag);
+            // Reuse of the same ID cannot turn a withdrawn dependency into a valid target.
+            rows.visit(2,"blocked",row("old").put("operation",op).put("status","blocked"));
+            check(rows.links.resolved("old")==null,"A hidden duplicate resolved through another card");
+        }
+    }
+
     private static void bounded()throws Exception{
         JSONArray rows=new JSONArray().put(row("root"));
         for(int n=0;n<WorkLinks.LIMIT+11;n++)rows.put(row("task-"+n,"root"));
@@ -141,7 +168,7 @@ public final class ControlWorkLinksTest {
         check(!read(exact).limited,"exactly full index labelled incomplete");
     }
     public static void main(String[] args)throws Exception{
-        ordinary();absent();bounded();evidence();
+        ordinary();absent();bounded();evidence();withdrawnCards();
         System.out.println(cases+" dependency index assertions passed");
     }
 }

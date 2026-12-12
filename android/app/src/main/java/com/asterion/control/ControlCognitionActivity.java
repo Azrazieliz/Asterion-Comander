@@ -299,7 +299,7 @@ public final class ControlCognitionActivity extends Activity {
             final WorkRows rows=new WorkRows(tasks==null?0:tasks.length());
             rows.links.collect(tasks);
             final ElysiumPresenceView.Frame frame=ElysiumPresenceView.projectWorkspace(captured,(index,status)->{
-                rows.index(index,status);rows.links.locate(index,tasks.optJSONObject(index));
+                rows.visit(index,status,tasks.optJSONObject(index));
             });
             final JSONArray capturedMatches=matches;
             final String issue=error;
@@ -345,6 +345,12 @@ public final class ControlCognitionActivity extends Activity {
         private final int[] newest={-1,-1,-1};
         private int size,running;
         WorkRows(int length){older=new int[length];}
+        void visit(int row,String status,JSONObject task){
+            // Observe duplicate IDs even on withheld rows. A retired row
+            // cannot be shown again as a card or through a dependency link.
+            links.locate(row,task);
+            if(WorkLinks.published(task))index(row,status);
+        }
         void index(int row,String status){
             int group="running".equals(status)?0:terminal(status)?2:1;
             older[row]=newest[group];newest[group]=row;
@@ -381,7 +387,10 @@ public final class ControlCognitionActivity extends Activity {
             return task!=null&&!"revoked".equals(task.opt("operation"))
                 &&(!task.has("deletionPending")||Boolean.FALSE.equals(task.opt("deletionPending")))
                 &&(!task.has("withheld")||Boolean.FALSE.equals(task.opt("withheld")))
-                &&(!task.has("redacted")||Boolean.FALSE.equals(task.opt("redacted")));
+                &&(!task.has("redacted")||Boolean.FALSE.equals(task.opt("redacted")))
+                &&(!task.has("deleted")||Boolean.FALSE.equals(task.opt("deleted")))
+                &&(!task.has("hidden")||Boolean.FALSE.equals(task.opt("hidden")))
+                &&(!task.has("revoked")||Boolean.FALSE.equals(task.opt("revoked")));
         }
         private static String key(Object id){
             return id instanceof String value&&value.length()<=200&&ID.matcher(value).matches()?value:null;
@@ -426,12 +435,6 @@ public final class ControlCognitionActivity extends Activity {
         WorkEvidence(int index){this(index,false);}
         private WorkEvidence(int index,boolean preview){this.index=index;this.preview=preview;}
         WorkEvidence resultPreview(){return new WorkEvidence(index,true);}
-        private static boolean available(JSONObject task){
-            return WorkLinks.published(task)
-                &&(!task.has("deleted")||Boolean.FALSE.equals(task.opt("deleted")))
-                &&(!task.has("hidden")||Boolean.FALSE.equals(task.opt("hidden")))
-                &&(!task.has("revoked")||Boolean.FALSE.equals(task.opt("revoked")));
-        }
         private JSONObject row(JSONObject state){
             JSONArray tasks=state.optJSONArray("tasks");
             return tasks==null?null:tasks.optJSONObject(index);
@@ -441,7 +444,7 @@ public final class ControlCognitionActivity extends Activity {
             long loaded=receipt(before.optJSONObject("work"),"revision");
             if(loaded<0||receipt(after.optJSONObject("work"),"revision")<loaded)return false;
             JSONObject a=row(before),b=row(after);
-            if(!available(a)||!available(b))return false;
+            if(!WorkLinks.published(a)||!WorkLinks.published(b))return false;
             // A result sheet describes the current outcome. A separate exact
             // evidence view is a snapshot, still subject to the same withdrawal
             // rules. Reconciliation can change the reason while staying blocked.
@@ -1776,6 +1779,7 @@ public final class ControlCognitionActivity extends Activity {
     private static String trim(String value,int limit){if(value==null)return "";return value.length()<=limit?value:value.substring(0,limit)+"\n… Open or export complete evidence for the remaining content.";}
     private static String human(String value){if(value==null||value.isBlank())return "Unknown";String result=value.replace('_',' ').replace('-',' ').replaceAll("([a-z])([A-Z])","$1 $2");return Character.toUpperCase(result.charAt(0))+result.substring(1);}
     static String workResultPreview(String operation,JSONObject task,int limit){
+        if(!WorkLinks.published(task))return "";
         // A rejected return can outlive the blocked status (for example
         // after owner cancellation). Never descend into its historical data
         // here. Explicit evidence still uses the original, row-scoped value.

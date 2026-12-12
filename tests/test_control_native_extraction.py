@@ -30,15 +30,29 @@ class NativeExtractionTest(unittest.TestCase):
                                  r"\{?\s*useLegacyPackaging\s*=\s*true\b")
 
     @staticmethod
-    def tree(aapt2=False):
+    def tree(aapt2=False, *, namespaced_second=False, parent="application"):
+        # AOSP XMLNode.cpp printXMLBlock indents once per element. AAPT2
+        # Debug.cpp XmlPrinter indents once for attributes and again for children.
         ns = ANDROID if aapt2 else "android"
         yes, no = ("true", "false") if aapt2 else ("(type 0x12)0xffffffff", "(type 0x12)0x0")
-        lines = [f"N: android={ANDROID}", "  E: manifest (line=1)", "    E: application (line=9)",
-                 f"      A: {ns}:extractNativeLibs(0x010104ea)={yes}"]
+        step = "    " if aapt2 else "  "
+        app = "  " + step
+        lines = [f"N: android={ANDROID}" + (" (line=1)" if aapt2 else ""), "  E: manifest (line=1)",
+                 app + "E: application (line=9)", f"{app}  A: {ns}:extractNativeLibs(0x010104ea)={yes}"]
         for name in ("libcdsprpc.so", "libadsprpc.so"):
-            lines += ["      E: uses-native-library (line=10)",
-                      f'        A: {ns}:name(0x01010003)="{name}" (Raw: "{name}")',
-                      f"        A: {ns}:required(0x0101028e)={no}"]
+            prefix = app + step
+            if name == "libadsprpc.so":
+                if parent == "manifest":
+                    prefix = app
+                elif parent == "activity":
+                    lines.append(prefix + "E: activity (line=12)")
+                    prefix += step
+                if namespaced_second:
+                    lines.append(prefix + "N: local=urn:fixture" + (" (line=13)" if aapt2 else ""))
+                    prefix += "  "
+            lines += [prefix + "E: uses-native-library (line=14)",
+                      f'{prefix}  A: {ns}:name(0x01010003)="{name}" (Raw: "{name}")',
+                      f"{prefix}  A: {ns}:required(0x0101028e)={no}"]
         return "\n".join(lines)
 
     def test_aapt_and_aapt2_tree_and_arguments(self):
@@ -62,6 +76,23 @@ class NativeExtractionTest(unittest.TestCase):
         for changed in (tree.replace("libcdsprpc.so", "libadsprpc.so"),
                         tree.replace("=false", "=true", 1),
                         tree.replace("E: uses-native-library", "E: uses-library", 1),
-                        tree.replace("E: uses-native-library", "E: activity\n        E: uses-native-library", 1)):
+                        self.tree(True, parent="activity")):
             with self.subTest(tree=changed), self.assertRaises(ValueError):
                 delivery.verify_native_manifest_tree(changed)
+
+    def test_namespace_indentation_does_not_change_the_xml_parent(self):
+        for second in (False, True):
+            with self.subTest(aapt2=second, parent="application"):
+                delivery.verify_native_manifest_tree(self.tree(second, namespaced_second=True))
+            for parent in ("manifest", "activity"):
+                with self.subTest(aapt2=second, parent=parent), self.assertRaises(ValueError):
+                    delivery.verify_native_manifest_tree(self.tree(second, namespaced_second=True, parent=parent))
+
+    def test_malformed_parents_cannot_follow_an_otherwise_valid_contract(self):
+        for second in (False, True):
+            app = "      " if second else "    "
+            child = "          " if second else "      "
+            for extra in ("  E: manifest", child + "E: manifest", child + "E: application",
+                          app + "E: uses-native-library"):
+                with self.subTest(aapt2=second, extra=extra), self.assertRaises(ValueError):
+                    delivery.verify_native_manifest_tree(self.tree(second) + "\n" + extra + " (line=16)")
