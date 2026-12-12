@@ -1,7 +1,7 @@
 {
   "schema": "asterion.control.pro01-dot79.integration/1",
   "date": "2026-12-12",
-  "classification": "development-checkpoint; combined host Java and selected host regressions passed; full native/application verification not yet established",
+  "classification": "development-checkpoint; native compiled, ordinary Cargo, production Java, actual cognition/reasoning/renewal JNI and retained app/host tests passed; signed Character JNI retry in progress",
   "input": {
     "dot": {
       "commit": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
@@ -119,23 +119,57 @@
       "sourceUnchanged": true
     },
     "native": {
-      "status": "in_progress_at_observation",
+      "status": "native build, ordinary Cargo suite and three actual-JNI harnesses passed; Character fixture invocation failed; corrected invocation in progress",
       "runId": 49009338702,
       "jobId": 150744418349,
       "workflowCommit": "0036d8ab0e9059239666498375fca43df2995c8a",
       "sourceIdentityAndToolchainSetup": "passed",
-      "cargoRegressionAndBuild": "in_progress",
-      "nativeBinarySha256": null,
-      "actualJni": "not_yet_observed",
-      "characterActualJni": "not_yet_observed"
+      "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+      "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+      "nativeTests": {
+        "passed": 290,
+        "failed": 0,
+        "ignored": 3,
+        "targets": 24
+      },
+      "nativeBuildPassed": true,
+      "nativeBinarySha256": "18a7a9655c108940e4c704f91a2146db21255b2db208e6930c7ac64a02df8420",
+      "cliSha256": "4851446ec7fd07d60e3a7097c7a34a42750056c5c7a7dfcfb2b5edbad427a310",
+      "jsonDependencySha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+      "actualJni": {
+        "retainedRuntime": 93,
+        "cognitionDeletion": 73,
+        "renewal": 27,
+        "total": 193,
+        "actualNativeKernel": true,
+        "platformServices": "explicit host doubles"
+      },
+      "characterActualJni": {
+        "status": "failed",
+        "observedError": "Incompatible Character Knowledge or missing authored content.",
+        "analysis": "The Java harness requires a signed synthetic K01 file on stdin. The original isolated workflow directly invoked it without that file. The three existing ignored Rust tests construct and pass the actual signed input. No production source or test was changed to suppress the failure.",
+        "correctedRunId": 49009882184,
+        "correctedJobId": 150746189629,
+        "correctedWorkflowCommit": "b41ffd6ec19cd1c357f111f9947a23e96f6e04fa",
+        "correctedInvocation": "CONTROL_CHARACTER_TEST_LIBRARY=<same built cdylib> cargo +1.100.1 test --locked --manifest-path native/control-intelligence/Cargo.toml character::tests::jni_projects -- --ignored --test-threads=1 --nocapture",
+        "correctedOutcome": "in progress at capture"
+      },
+      "firstRunLogExcerpt": "reports/control-native-intelligence/pro01-dot79-native-first-run.log",
+      "sourceUnchanged": true
     },
     "retainedApp": {
-      "status": "in_progress_at_observation",
+      "status": "passed",
       "runId": 49009625542,
       "jobId": 150745360468,
       "workflowCommit": "9a35edb5ec50ba8ce45f48fa31eef9cd32c376c2",
-      "setup": "passed",
-      "results": null
+      "passed": 946,
+      "failed": 0,
+      "skipped": 0,
+      "warnings": 1,
+      "elapsedSeconds": 119.45,
+      "scope": "22 retained application/browser/transfer/capture/voice/presence/VPN/partner host and source regression files; not phone or production transport.",
+      "actualLogLine": "946 passed, 1 warning in 119.45s (0:01:59)",
+      "sourceUnchanged": true
     }
   },
   "historicalEvidenceBoundary": {
@@ -152,9 +186,9 @@
     "scope": "Historical Pro checkpoint only; no combined-source result inferred."
   },
   "limitations": [
-    "Local workspace has no Rust/Cargo, Android SDK or runnable org.json JAR; direct Git transport unavailable (github.com DNS resolution failure). Isolated GitHub runners used instead.",
-    "No combined native binary digest until successful exact-source build observed.",
-    "Actual JNI and broader retained application regressions not yet observed; no general-intelligence, phone, Elysium, performance or product qualification."
+    "Local environment lacks Rust/Cargo, Android SDK and runnable org.json; direct Git transport unavailable. Isolated GitHub runners completed substantial verification.",
+    "The original character test command omitted its mandatory signed fixture and failed. Corrected invocation of the three retained Rust/JNI tests is running; same-library character qualification is not yet established.",
+    "No general intelligence, broad natural-language competence, Elysium completion, target phone, GPU/NPU, product release or performance qualification."
   ],
   "release": {
     "apkBuilt": false,

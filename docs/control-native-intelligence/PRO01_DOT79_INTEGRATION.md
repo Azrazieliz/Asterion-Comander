@@ -1,6 +1,6 @@
 # Pro 01 + Dot 79 integration handoff — 12 December 2026
 
-**Development checkpoint; not a fully qualified combined runtime or release.** This is an actual history-preserving integration, followed by source reconciliation and isolated verification. Do not equate historical Pro/Dot results with current execution. All CI-001–CI-059, Q01–Q64, C01–C15 and prior corrective obligations remain controlling.
+**Development checkpoint; native build, cognition/reasoning JNI, Java and retained application tests passed; signed Character JNI retry pending.** This is an actual history-preserving integration, followed by source reconciliation and isolated verification. Do not equate historical Pro/Dot results with current execution. All CI-001–CI-059, Q01–Q64, C01–C15 and prior corrective obligations remain controlling.
 
 ## Immutable identities
 
@@ -28,7 +28,7 @@ Both changesets were compared with the common ancestor. All 183 distinct changed
 
 Runtime, memory and scheduling retain the grounded-reasoning proof path, fair admission/dispatch, native cognitive adapter, encrypted continuation ownership, explicit resource renewal and deletion fencing. The native adapter saves progressing quanta and returns them through the same scheduler instead of monopolizing a worker, with a separate host-owned pending cursor flag (not a Horn-proof envelope). A returned partial slice does not become a completed objective or a successful appraisal. Genuine resource blockers do not irreversibly block dependent tasks while awaiting a valid renewal. Source deletion tracks active-worker acknowledgements across repeated requests, and stale evidence references are rejected before durable result/checkpoint writes. Application landing Character Knowledge functionality and native conversation recovery are both retained.
 
-One native crate has `character`, `cognition`, existing foundation/reasoning/evolution, rendering JNI, public dispatch, and a distinct authenticated continuation entry. The static source composition is established; actual same-binary operation requires the native run below.
+One native crate has `character`, `cognition`, existing foundation/reasoning/evolution, rendering JNI, public dispatch, and a distinct authenticated continuation entry. The first combined native binary passed cognition, reasoning and renewal JNI; the Character JNI entry correctly rejected an inputless test invocation. Same-library signed Character fixture verification requires the corrected run below.
 
 ## WP09
 
@@ -38,14 +38,14 @@ All 1,666 reference files are present, 1,658 exactly match upstream blobs, 8 mat
 
 - Production Java: **164/164 compiled**, exit 0, javac 25.0.5.1 / language release 17, installed Android API 36 and exact dependency digests. The first dependency retrieval returned HTTP 429; the isolated retry succeeded. [Run 49009417896](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009417896).
 - Combined independent host regressions: **5 passed, 0 failed, 0 skipped** (runtime, encrypted store, paging, task/grounded continuation, character selection). Explicit single-worker cognitive-quantum host fixture passed with order cognitive, cognitive, cognitive, ordinary, cognitive; kernel double, not JNI. [Run 49009537037](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009537037).
-- Native Cargo, actual JNI (all three harnesses), and character rendering with actual shared library: **in progress at capture**, no combined binary digest or pass yet established. [Run 49009338702](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009338702).
-- Retained application/browser/transfer/capture/voice/presence regression: **in progress at capture**. [Run 49009625542](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009625542).
+- Native Cargo and build: **290 passed, 0 failed, 3 ignored** across 24 targets; native shared library SHA-256 `18a7a9655c108940e4c704f91a2146db21255b2db208e6930c7ac64a02df8420`. Actual JNI: 93 retained-runtime/grounded reasoning, 73 cognitive continuation/deletion, 27 renewal checks (193 total). The direct character harness invocation failed because no signed K01 file was supplied on stdin; the corrected run uses the three retained Rust fixtures and the same built library for both cognition and character. [First run 49009338702](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009338702); [corrected run 49009882184](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009882184) in progress at capture.
+- Retained application/browser/transfer/capture/voice/presence regression: **946 passed, 0 failed, 0 skipped**, one warning. [Run 49009625542](https://github.com/Azrazieliz/Asterion-Comander/actions/runs/49009625542).
 
 Exact workflow revisions and logs are indexed in `PRO01_DOT79_INTEGRATION_EVIDENCE.json`. The verification-only workflows live on the isolated CI branch, not the combined development branch. Local environment lacks Rust/Cargo, SDK and runnable org.json; direct Git transport cannot resolve github.com. GitHub Actions checked out the pinned combined source and used isolated host execution. No new SDK license accepted, APK built, device executed, installation, signing or production state changed.
 
 ## Continuation and qualification boundary
 
-1. Inspect the exact source checkpoint and pending CI jobs. Record actual completed results and native binary digest; if a regression fails, reproduce and correct it, then repeat against the new pinned source. In particular run native Cargo, retained runtime/cognition/renewal JNI, same-library character rendering and authored motion sampling, and retained application tests; do not promote on source checks alone.
+1. Inspect the exact source checkpoint and corrected Character JNI run. Record completed results and the exact binary digest; if a regression fails, reproduce and correct it, then repeat against the new pinned source. In particular run native Cargo, retained runtime/cognition/renewal JNI, same-library character rendering and authored motion sampling, and retained application tests; do not promote on source checks alone.
 2. Keep the existing owner authority and previous corrective register. Pro's 0/12 held-out original-corpus interpretations and 104-grant performance overhead remain unresolved; the scoped native-produced resolver does not establish general autonomous engineering. Historical Pro 277 native tests, 59/73/27 JNI assertions and four host suites retain their original source/binary identity.
 3. Pro 02 should take the hardest fundamental intelligence obligations from Pro 01 handoff, only after confirming the combined development checkpoint and any subsequent verified correction. Dot continues product integration and qualification; do not fork competing continuations or replace the existing application.
 

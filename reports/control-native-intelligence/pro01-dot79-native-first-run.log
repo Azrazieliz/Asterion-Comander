@@ -1,0 +1,49 @@
+Exact pinned source 4bc8b1897d083db13902fe9e99870b0b0244e702; run 49009338702; job 150744418349. Selected actual output lines; full run retained on GitHub Actions.
+2026-12-12T18:20:53.3512459Z 4bc8b1897d083db13902fe9e99870b0b0244e702
+2026-12-12T18:20:53.7706328Z 4bc8b1897d083db13902fe9e99870b0b0244e702
+2026-12-12T18:20:53.7706774Z 3b5c5280ebbf5612f8a3ed07ae3a31ac9fb1616d
+2026-12-12T18:21:03.1328444Z   1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-12T18:21:03.1490038Z cargo 1.100.1 (3acc79c0c 2026-11-05)
+2026-12-12T18:21:03.1568795Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-12T18:21:03.2149418Z 3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  /home/runner/work/_temp/control-json.jar
+2026-12-12T18:23:50.0898572Z     Finished `test` profile [unoptimized] target(s) in 2m 46s
+2026-12-12T18:23:53.9958030Z test result: ok. 76 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 3.85s
+2026-12-12T18:23:53.9984948Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-12T18:23:59.6602580Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.66s
+2026-12-12T18:23:59.9179322Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+2026-12-12T18:24:00.0067306Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+2026-12-12T18:24:00.5427462Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+2026-12-12T18:24:02.0357878Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.49s
+2026-12-12T18:24:02.8570431Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+2026-12-12T18:24:02.8819388Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-12-12T18:24:02.9132917Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+2026-12-12T18:24:02.9469763Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+2026-12-12T18:24:05.4825391Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+2026-12-12T18:24:06.0527894Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+2026-12-12T18:24:06.5159762Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+2026-12-12T18:24:06.8877626Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+2026-12-12T18:24:07.8929621Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+2026-12-12T18:24:08.4510943Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+2026-12-12T18:24:09.3756358Z test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+2026-12-12T18:24:09.4876361Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+2026-12-12T18:24:09.7157216Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+2026-12-12T18:24:09.8037054Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+2026-12-12T18:24:09.8117674Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-12T18:24:11.9333814Z test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.12s
+2026-12-12T18:24:12.4674653Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-12T18:24:21.2108004Z     Finished `dev` profile [unoptimized] target(s) in 8.72s
+2026-12-12T18:24:21.3727997Z 18a7a9655c108940e4c704f91a2146db21255b2db208e6930c7ac64a02df8420  /home/runner/work/Asterion-Comander/Asterion-Comander/native/control-intelligence/target/debug/libcontrol_intelligence.so
+2026-12-12T18:24:21.5172357Z 4851446ec7fd07d60e3a7097c7a34a42750056c5c7a7dfcfb2b5edbad427a310  /home/runner/work/Asterion-Comander/Asterion-Comander/native/control-intelligence/target/debug/control-kernel
+2026-12-12T18:24:28.4180945Z CONTROL_JNI_CRASH_AFTER_SEAL
+2026-12-12T18:24:28.4181484Z CONTROL_JNI_PROCESS_RESTART_PASS attempts=5 derivations=4 host_only=true
+2026-12-12T18:24:28.4182206Z CONTROL_GUARDED_JNI_OBSERVED source=4f7c09c9161f78ab06fc733aaa15dc6a2f2eabf9826d459fc82ee6f39aba0be6 threshold=1048576 acquired=8 withheld=2 branchcoverage=2 fresh=3 incomplete_blocked=true
+2026-12-12T18:24:28.4183060Z CONTROL_ACTIVE_JNI_PASS seed=4 rounds=21 remaining=[{"high":1048577,"low":1048576,"name":"x","alternate":"alternate-0"}] exact_equivalence_at=1048576 boundary=1048577
+2026-12-12T18:24:28.4183920Z CONTROL_BLIND_JNI_PASS generated=12 training=25 covered=2 fresh=4 no_prequalification_activation=true challenge=6d71eac3180ef030cebc260e56484b0db44b79814fddf632f1973ac7c9884a37
+2026-12-12T18:24:28.4184564Z CONTROL_DURABLE_DEDUCTION_PASS attempts=5 derivations=4 reopened=true host_only=true
+2026-12-12T18:24:28.4185263Z {"androidDeviceExecuted":false,"generalIntelligenceQualified":false,"checks":93,"platformServices":"explicit host doubles","actualNativeKernel":true,"ok":true,"applicationRuntimeExecuted":true}
+2026-12-12T18:24:39.4340043Z {"androidDeviceExecuted":false,"generalIntelligenceQualified":false,"checks":73,"platformServices":"explicit Android service and KeyStore doubles","actualNativeKernel":true,"ok":true,"encryptedTaskReconstruction":true}
+2026-12-12T18:24:41.5678565Z {"resourceRenewalSchema":"asterion.control.resource-renewal/1","androidDeviceExecuted":false,"checks":27,"actualNativeKernel":true,"ok":true,"encryptedTaskReconstruction":true}
+2026-12-12T18:24:42.8715819Z ##[error]Exception in thread "main" java.lang.IllegalStateException: Incompatible Character Knowledge or missing authored content.
+2026-12-12T18:24:42.8720796Z 	at com.asterion.control.ElysiumCharacterHost.main(ElysiumCharacterHost.java:108)
+2026-12-12T18:24:43.0002059Z 4bc8b1897d083db13902fe9e99870b0b0244e702
+2026-12-12T18:24:43.0002410Z 3b5c5280ebbf5612f8a3ed07ae3a31ac9fb1616d
