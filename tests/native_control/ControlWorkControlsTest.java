@@ -119,6 +119,19 @@ public final class ControlWorkControlsTest {
         expect(admission.put("reason","memory_estimate_required"),"pause","",true);
         expect(admission.put("reason","dependency_unsatisfied"),"","",true);
         expect(admission.put("reason","thermal_critical").put("objectiveComplete",false),"","",true);
+        // These are the scheduler's public states after a real slice has
+        // committed. An unfinished objective is still eligible for controls.
+        JSONObject continuation=row("paused").put("objectiveComplete",false).put("continuationPending",true);
+        expect(continuation.put("reason","checkpoint_paused"),"resume","",true);
+        note(continuation,"Verified progress is saved. Resume to continue from it.");
+        expect(continuation.put("status","queued").put("reason","reasoning_checkpointed"),"pause","",true);
+        note(continuation,"Verified progress is saved. Work will continue when resources are available.");
+        expect(continuation.put("status","running").put("reason","running"),"pause","",true);
+        expect(continuation.put("status","blocked").put("blockKind","device_admission").put("reason","thermal_critical"),"pause","",true);
+        expect(continuation.put("reason","dependency_unsatisfied"),"","",true);
+        expect(continuation.put("blockKind","reasoning_checkpoint_invalid").put("reason","reasoning_checkpoint_invalid"),"","",true);
+        expect(continuation.put("status","paused").put("continuationPending","true"),"","",true);
+        expect(continuation.put("continuationPending",true).put("requestedControl","cancel"),"","cancel",false);
         System.out.println(cases+" workspace task control assertions passed (host only)");
     }
 }

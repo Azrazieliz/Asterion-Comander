@@ -503,7 +503,10 @@ public final class ControlCognitionActivity extends Activity {
             String requested=task.optString("requestedControl");
             if(!requested.isBlank()||task.optBoolean("deletionPending"))
                 return new TaskControls("",requested,!"cancel".equals(requested)&&!task.optBoolean("deletionPending"));
-            boolean incomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+            // A saved, resumable slice is unfinished by definition. It still
+            // accepts the same owner controls as the scheduler's live task.
+            boolean incomplete=task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true)
+                &&!Boolean.TRUE.equals(task.opt("continuationPending"));
             boolean waiting="blocked".equals(status)&&(!"device_admission".equals(task.optString("blockKind"))
                 ||"dependency_unsatisfied".equals(reason));
             String action=incomplete||waiting?"":"paused".equals(status)?"resume":"pause";
@@ -515,6 +518,12 @@ public final class ControlCognitionActivity extends Activity {
                 return "The outcome needs independent verification. Review the evidence before taking another action.";
             if("durability_uncertain".equals(reason))
                 return "The final state could not be saved. Review the evidence before taking another action.";
+            if(Boolean.TRUE.equals(task.opt("continuationPending"))){
+                if("paused".equals(status)&&"checkpoint_paused".equals(reason))
+                    return "Verified progress is saved. Resume to continue from it.";
+                if("queued".equals(status)&&"reasoning_checkpointed".equals(reason))
+                    return "Verified progress is saved. Work will continue when resources are available.";
+            }
 
             // A returned computation can still leave the objective blocked. Its control receipt
             // is neither a pending request nor evidence that a pause or cancellation succeeded.

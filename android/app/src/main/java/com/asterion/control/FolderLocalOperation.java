@@ -44,6 +44,12 @@ final class FolderLocalOperation {
         AtomicFile file=journal(c);FileOutputStream stream=file.startWrite();
         try{stream.write(raw);stream.getFD().sync();file.finishWrite(stream);}
         catch(Exception e){file.failWrite(stream);throw e;}
+        // A silent AtomicFile replacement failure can leave the prior job's
+        // receipt in place. Do not start work on an unconfirmed checkpoint.
+        try(InputStream saved=file.openRead()){
+            if(!java.util.Arrays.equals(raw,saved.readNBytes(raw.length+1)))
+                throw new IOException("Folder checkpoint was not retained");
+        }
     }
     static boolean active(){synchronized(LOCK){return !activeId.isEmpty();}}
     static JSONObject status(Context context)throws Exception{
@@ -105,11 +111,14 @@ final class FolderLocalOperation {
                 row.put("state","completed").put("result",result);write(app,row);
             }
         }catch(Exception failure){
+            // A final write can commit even if readback then fails. Leave the
+            // journal untouched: status() retains that result or reports an
+            // unconfirmed nonterminal row once the worker releases ownership.
+            if(verifiedOutput)return;
             synchronized(LOCK){
                 try{
                     row.remove("result");
-                    row.put("state",verifiedOutput?"outcome_unknown":
-                        (failure instanceof InterruptedException||cancellation)?"cancelled":"failed")
+                    row.put("state",(failure instanceof InterruptedException||cancellation)?"cancelled":"failed")
                        .put("error","Folder operation refused or incomplete. Inspect any new partial tree; originals retained.");
                     write(app,row);
                 }catch(Exception ignored){/* durable nonterminal state becomes unknown */}
