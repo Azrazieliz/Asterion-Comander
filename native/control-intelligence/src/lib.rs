@@ -1,6 +1,7 @@
 //! Control-specific mechanisms composed with the immutable shared WP09 runtime.
 //! Typed computation is not general language or intelligence qualification.
 pub mod foundation;
+mod character;
 pub mod reasoning;
 pub mod evolution;
 use serde_json::{json, Value};

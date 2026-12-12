@@ -101,6 +101,7 @@ def test_page_progress_follows_the_selected_live_tab_and_stops_on_failure(tmp_pa
     selection = source[start:source.index("private boolean rendererRefreshQueued", start)]
     start = source.index("private void closeTab(")
     close = source[start:source.index("private void removeTabView(", start)]
+    new_tab = source[source.index("private void newTab()"):source.index("private void newPrivateTab()")]
     popup_binding = area(source, "BrowserTab child=tabs.get(tabs.size()-1);", "((WebView.WebViewTransport)")
     close_window = area(source, "public void onCloseWindow(WebView web){", "}")
     retirement = area(source, "private boolean retireFailedRenderer(", "private View createRendererRecovery(")
@@ -174,9 +175,19 @@ class SelectedTabProgress {
     Object createRendererRecovery(BrowserTab tab){return new Object();}
     Object createNativeHome(){return new Object();}
     void refreshTabs(){}
-    int savedIndex=-1;
-    void persistTabs(){savedIndex=normalActiveIndex();}
-    void newTab(){throw new AssertionError("Unexpected new tab");}
+    static final int MAX_TABS=8;
+    int savedIndex=-1,savedCount=-1,homeAttempts,notices;
+    boolean expectHome,homeUnavailable,finished;
+    void persistTabs(){savedIndex=normalActiveIndex();savedCount=tabs.size();}
+    void addTab(String url){
+        if(!expectHome||!tabs.isEmpty()||!START.equals(url))throw new AssertionError("Unexpected new tab");
+        homeAttempts++;
+        if(homeUnavailable)throw new IllegalStateException("WebView not available");
+        BrowserTab home=new BrowserTab();home.pageUrl=START;tabs.add(home);
+    }
+    void notice(String message){notices++;}
+    void finish(){finished=true;}
+""" + new_tab + """
     void removeTabView(BrowserTab tab){
         if(viewport.child==tab.web)viewport.removeView(tab.web);
         tabs.remove(tab);regularSelectionOrder.remove(tab);
@@ -242,10 +253,30 @@ class SelectedTabProgress {
     }
     boolean rendererRefreshQueued,rendererVisibleSurfaceNeedsRefresh;
     int rendererRecoveryIndex;
-    boolean isFinishing(){return false;}
+    boolean isFinishing(){return finished;}
     boolean isDestroyed(){return false;}
     void queuedRendererRefresh(){
 """ + queued + """
+    }
+    void checkFinalRetirement(boolean renderer,boolean isolated,boolean fail){
+        BrowserTab last=new BrowserTab();
+        if(isolated)last.privateProfile="isolated";
+        select(last);expectHome=true;homeUnavailable=fail;
+        if(renderer){
+            removeTabView(last);active=-1;persistTabs();
+            rendererRefreshQueued=rendererVisibleSurfaceNeedsRefresh=true;
+            queuedRendererRefresh();
+        }else closeTab(active);
+        if(tabs.contains(last)||regularSelectionOrder.contains(last)||last.web.loads!=0||homeAttempts!=1)
+            throw new AssertionError("Last tab retained or replayed");
+        if(fail){
+            if(!finished||notices!=1||savedCount!=0||!tabs.isEmpty()||active!=-1||viewport.child!=null)
+                throw new AssertionError("Failed Home reopened a closed tab or left a blank surface");
+            queuedRendererRefresh();
+            if(homeAttempts!=1)throw new AssertionError("Retried Home on a finishing activity");
+        }else if(finished||notices!=0||savedCount!=1||current()==null||current().privateProfile!=null||
+                 !START.equals(current().pageUrl)||current().web.loads!=0)
+            throw new AssertionError("Final close did not open exactly one regular Home");
     }
     void checkPartialRecovery(String mode){
         BrowserTab prior=new BrowserTab(),failed=new BrowserTab(),pending=new BrowserTab(),alternate=new BrowserTab();
@@ -321,6 +352,8 @@ class SelectedTabProgress {
         if(!deferredAfterRotation.web.desktopAtLoad)throw new AssertionError("Lost deferred desktop layout");
     }
     public static void main(String[] args){
+        for(boolean renderer:new boolean[]{false,true})for(boolean isolated:new boolean[]{false,true})
+            for(boolean fail:new boolean[]{false,true})new SelectedTabProgress().checkFinalRetirement(renderer,isolated,fail);
         for(String mode:List.of("regular","manual","reselected"))
             new SelectedTabProgress().checkPartialRecovery(mode);
         for(String mode:List.of("active","manual","shifted","gone","background"))

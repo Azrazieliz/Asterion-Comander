@@ -800,7 +800,7 @@ public final class BrowserActivity extends Activity {
             if(isFinishing()||isDestroyed())return;
             boolean rebuild=rendererVisibleSurfaceNeedsRefresh;
             rendererVisibleSurfaceNeedsRefresh=false;
-            if(tabs.isEmpty()){active=-1;newTab();return;}
+            if(tabs.isEmpty()){showHomeAfterFinalRetirement();return;}
             if(rebuild||current()==null||viewport.getChildCount()==0){
                 int neighbor=Math.max(0,Math.min(rendererRecoveryIndex,tabs.size()-1));
                 showTab(current()!=null?active:preferViewedTab(neighbor));
@@ -832,7 +832,7 @@ public final class BrowserActivity extends Activity {
         if(index<0||index>=tabs.size())return;
         BrowserTab selected=current(),removed=tabs.get(index);
         removeTabView(removed);
-        if(tabs.isEmpty()){active=-1;newTab();return;}
+        if(tabs.isEmpty()){showHomeAfterFinalRetirement();return;}
         if(selected!=removed&&tabs.contains(selected)){
             active=tabs.indexOf(selected);
             refreshTabs();persistTabs();return;
@@ -847,6 +847,18 @@ public final class BrowserActivity extends Activity {
         }
         if(selected==removed)next=preferViewedTab(next);
         active=-1;leaveAddressEdit();showTab(next);
+    }
+    private void showHomeAfterFinalRetirement(){
+        active=-1;
+        try{addTab(START);}
+        catch(RuntimeException unavailable){
+            // The final tab is already retired. A failed Home allocation
+            // must not resurrect its saved URL on the next launch.
+            persistTabs();
+            notice("No tabs remain. Browser Home could not open. Reopen Browser to retry.");
+            finish();return;
+        }
+        showTab(0);
     }
     // Both closing a tab and failing to recreate its renderer can leave a
     // deferred page in the vacated slot. After all retirements, prefer a
@@ -967,7 +979,7 @@ public final class BrowserActivity extends Activity {
                 if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
                 int index=tabs.indexOf(item),position=scroll.getScrollY();
                 dialog.dismiss();if(index>=0)closeTab(index);
-                showTabSwitcher(privateMode,position);
+                if(!isFinishing()&&!isDestroyed())showTabSwitcher(privateMode,position);
             });close.setTextSize(21);close.setPadding(0,0,0,0);close.setContentDescription("Close "+description);
             titleRow.addView(close,new LinearLayout.LayoutParams(dp(44),dp(44)));add(tile,titleRow);
             FrameLayout preview=new FrameLayout(this);preview.setBackground(DesignSystem.shape(this,DesignSystem.BG,0,9));preview.setClipToOutline(true);

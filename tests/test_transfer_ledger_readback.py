@@ -300,14 +300,15 @@ def test_windows_batch_reloads_actual_local_final_receipt_without_the_peer(env, 
     assert ledger.get_transfer_receipt(child_id) == saved and ledger.read_transfer_batch(BATCH) == parent
 
 
-@pytest.fixture
-def interrupted_receive(env, monkeypatch):
+@pytest.fixture(params=["prefix", "last-chunk"])
+def interrupted_receive(env, monkeypatch, request):
     peer, safe, _, destination, _, reverse = env
+    checkpoint = t.CHUNK if request.param == "prefix" else peer.exports["2" * 32]["size"]
     update = t._update
 
     def stop_after_checkpoint(key, **changes):
         update(key, **changes)
-        if changes.get("bytes_sent") == t.CHUNK and "prefix_sha256" in changes:
+        if changes.get("bytes_sent") == checkpoint and "prefix_sha256" in changes:
             raise SystemExit("child checkpoint saved before parent progress")
 
     with monkeypatch.context() as interrupted:
@@ -319,10 +320,13 @@ def interrupted_receive(env, monkeypatch):
     partial_plan = parent[1]["children"][1]
     assert partial_plan["state"] == "dispatching" and partial_plan["bytes_sent"] == 0
     child = ledger.get_transfer_receipt(partial_plan["id"])
-    assert child["state"] == "outcome_unknown" and child["bytes_sent"] == t.CHUNK
+    assert child["state"] == "outcome_unknown" and child["bytes_sent"] == checkpoint
     stage = destination / (".asterion-export-" + child["id"] + ".part")
     prefix = stage.read_bytes()
-    assert len(prefix) == t.CHUNK and hashlib.sha256(prefix).hexdigest() == child["prefix_sha256"]
+    assert len(prefix) == checkpoint and hashlib.sha256(prefix).hexdigest() == child["prefix_sha256"]
+    if checkpoint == child["size"]:
+        assert child["prefix_sha256"] == child["sha256"] == partial_plan["expected_sha256"]
+        assert not child.get("publication_pending") and not child.get("result")
     _deny_interaction(monkeypatch)
     return peer, destination, parent, child, stage, prefix
 
@@ -337,7 +341,7 @@ def test_interrupted_receive_batch_shows_the_last_child_checkpoint_without_repla
         assert done["state"] == "completed" and remaining["state"] == "not_submitted"
         assert partial["state"] == "outcome_unknown" and partial["verified"] is False
         assert partial["bytes_sent"] == child["bytes_sent"] and not partial.get("result")
-        assert observed["bytes_sent"] == peer.exports["1" * 32]["size"] + t.CHUNK
+        assert observed["bytes_sent"] == peer.exports["1" * 32]["size"] + len(prefix)
         assert not {"prefix_sha256", "staging_file_key", "destination_key", "pairing_key"} & partial.keys()
     assert stage.read_bytes() == prefix and not (destination / child["pc_name"]).exists()
     assert ledger.get_transfer_receipt(child["id"]) == child and ledger.read_transfer_batch(BATCH) == parent
@@ -355,7 +359,9 @@ def test_last_child_checkpoint_requires_the_original_binding_and_never_rolls_bac
         ("pc_name", "earlier.bin"), ("android_name", "earlier.bin"), ("expected_export_name", "earlier.bin"),
         ("sha256", "8" * 64), ("expected_export_sha256", "8" * 64), ("size", child["size"] + 1),
         ("expected_export_size", float(child["size"])), ("bytes_sent", float(t.CHUNK)),
-        ("bytes_sent", child["size"]), ("publication_pending", True), ("cancellation_requested", True),
+        # A partial digest cannot attest the final extent, nor can a different whole digest.
+        ("bytes_sent", child["size"]) if child["bytes_sent"] < child["size"] else ("prefix_sha256", "8" * 64),
+        ("publication_pending", True), ("cancellation_requested", True),
         ("staging_file_key", None), ("prefix_sha256", None), ("result", {"verified": True}),
     ):
         candidate = dict(child, **{field: value})
@@ -365,7 +371,7 @@ def test_last_child_checkpoint_requires_the_original_binding_and_never_rolls_bac
             assert partial["bytes_sent"] == 0 and not partial["verified"], field
     newer = copy.deepcopy(parent[1])
     newer["children"][1]["bytes_sent"] = t.CHUNK + 1
-    assert batches._public(newer, False)["children"][1]["bytes_sent"] == t.CHUNK + 1
+    assert batches._public(newer, False)["children"][1]["bytes_sent"] == max(t.CHUNK + 1, child["bytes_sent"])
     assert batches._public(parent[1], True)["children"][1]["bytes_sent"] == 0
     for conflict in ("duplicate", "wrong-total", "cancelled", "stale-result"):
         inconsistent = copy.deepcopy(parent[1])

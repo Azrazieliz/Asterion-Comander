@@ -1,0 +1,368 @@
+//! Control's transient, read-only visitor for an owner-selected K01.
+//! No Control request may name a path, mint trust, run package code, or publish a record here.
+//! The sole Android entry point takes a borrowed, already-open document descriptor.
+use asterion_store::{
+    host, native_session, neutral::identity::SemanticId, neutral_view,
+    scene_asset::{NativeAsset, NativeView, RenderBudget},
+};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    cell::Cell, path::Path,
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex},
+};
+
+const AUTO:i32=0;
+const PLATE:i32=1;
+const MODEL:i32=2;
+const LONG_SIDE:u32=576;
+const MEMORY:usize=96<<20;
+const ASSET_BYTES:usize=16<<20;
+const BAD:&str="Incompatible Character Knowledge or missing authored content.";
+const INVALID:&str="The selected K01 could not be verified within the display limits.";
+const STALE:&str="The selected revision changed. Select the file again.";
+const CANCELLED:&str="Character display cancelled.";
+const RIGHTS:&str="The document has a policy this viewer cannot authorize.";
+const UNAVAILABLE:&str="No supported authored representation could be rendered.";
+type Result<T>=std::result::Result<T,&'static str>;
+
+fn require(ok:bool,reason:&'static str)->Result<()>{if ok{Ok(())}else{Err(reason)}}
+fn text(value:&Value)->Result<&str>{
+    value.as_str().filter(|s|!s.trim().is_empty()&&s.len()<=1024).ok_or(BAD)
+}
+fn populated(value:&Value)->bool{
+    value.as_object().is_some_and(|v|!v.is_empty()) || value.as_array().is_some_and(|v|!v.is_empty())
+}
+
+#[derive(Default)]
+struct Signal{cancel:AtomicBool,host:AtomicU64}
+impl Signal{
+    fn check(&self)->Result<()>{require(!self.cancel.load(Ordering::Acquire),CANCELLED)}
+    fn stop(&self){
+        self.cancel.store(true,Ordering::Release);
+        let id=self.host.load(Ordering::Acquire);
+        if id!=0{host::cancel(id);}
+    }
+}
+// The display allocation is single-flight, independent of Control's cognition queue.
+// Cancellation never accepts a caller-selected host handle.
+static ACTIVE:Mutex<Option<(i64,Arc<Signal>)>>=Mutex::new(None);
+struct Active(Arc<Signal>);
+impl Active{
+    fn start(token:i64)->Result<Self>{
+        let mut active=ACTIVE.lock().map_err(|_|INVALID)?;
+        require(token>0&&active.is_none(),"A Character projection is already in progress.")?;
+        let signal=Arc::new(Signal::default());
+        *active=Some((token,Arc::clone(&signal)));
+        Ok(Self(signal))
+    }
+}
+impl Drop for Active{
+    fn drop(&mut self){if let Ok(mut active)=ACTIVE.lock(){*active=None;}}
+}
+
+struct Document<'a>{id:u64,signal:&'a Signal,namespace:String,revision:String}
+impl Drop for Document<'_>{
+    fn drop(&mut self){
+        self.signal.host.store(0,Ordering::Release);
+        host::close(self.id);
+    }
+}
+impl<'a> Document<'a>{
+    fn open(path:&Path,pin:&str,signal:&'a Signal)->Result<Self>{
+        signal.check()?;
+        require(path.metadata().is_ok_and(|v|v.is_file())&&
+            native_session::recognizes(path).unwrap_or(false),BAD)?;
+        // Use the registered opening path, including any process-wide WP09 memory grant.
+        let id=host::open(path.to_str().ok_or(BAD)?,&json!({
+            "inspectUntrusted":true,"edit":false,"compute":false,"construct":false,
+            "budget":{"work":120_000_000u64,"memory_bytes":MEMORY,"read_bytes":48<<20,
+                "output_bytes":4<<20,"depth":128,"branches":100_000}
+        })).map_err(|_|INVALID)?;
+        signal.host.store(id,Ordering::Release);
+        let mut doc=Self{id,signal,namespace:String::new(),revision:String::new()};
+        let caps=doc.request(json!({"method":"capabilities"}))?;
+        require(caps["protocol"]=="asterion.native/1"&&caps["profile"]=="K01"&&
+            caps["authority"]=="VerifiedOriginOnly"&&caps["compute"]==false&&caps["edit"]==false,BAD)?;
+        doc.namespace=text(&caps["namespace"])?.to_owned();
+        doc.revision=text(&caps["revision"])?.to_owned();
+        require(pin.is_empty()||doc.revision==pin,STALE)?;
+        let inspect=doc.request(json!({"method":"inspect"}))?;
+        require(inspect["namespace"]==doc.namespace&&inspect["revision"]==doc.revision&&
+            inspect["discovery"].get("privateClinicalDraft").is_none(),BAD)?;
+        Ok(doc)
+    }
+    fn request(&self,q:Value)->Result<Value>{
+        self.signal.check()?;
+        let reply=host::request(self.id,&q).map_err(|_|INVALID)?;
+        self.signal.check()?;
+        Ok(reply)
+    }
+    fn query(&self,mut q:Value)->Result<Value>{
+        q["method"]=json!("nativeQuery");
+        q["namespace"]=json!(self.namespace);
+        q["revision"]=json!(self.revision);
+        let result=self.request(q)?;
+        require(result["complete"]==true&&result["revision"]==self.revision&&
+            result["namespace"]==self.namespace,STALE)?;
+        Ok(result)
+    }
+    fn owns(&self,id:&str)->bool{
+        id.parse::<SemanticId>().is_ok_and(|parsed|parsed.namespace.to_string()==self.namespace&&parsed.to_string()==id)
+    }
+    fn read(&self,id:&str,kind:&str)->Result<Value>{
+        require(self.owns(id),BAD)?;
+        let mut reply=self.query(json!({"operation":"get","kind":"objects","id":id,"limit":1}))?;
+        let rows=reply["records"].as_array_mut().filter(|rows|rows.len()==1).ok_or(BAD)?;
+        let item=&mut rows[0];
+        require(item["id"]==id&&item["kind"]=="Object"&&item["type"]==kind&&
+            (item["authority"]==self.namespace||(kind=="asterion:profile"&&item.get("authority").is_none()))&&
+            item["payload"].is_object(),BAD)?;
+        Ok(item["payload"].take())
+    }
+    fn selection(&self)->Result<Selection>{
+        let manifest=self.query(json!({"operation":"manifestMetadata"}))?;
+        require(manifest["schema"]=="asterion.native-manifest-metadata/1"&&manifest["profile"]=="K01"&&
+            manifest["observation"]=="actual-signed-manifest"&&manifest["canonicalMutation"]==false,BAD)?;
+        let export=&manifest["exports"]["asterion.profile"];
+        // An Android read permission is not publisher trust or a licence override.
+        require(export["policy"].as_object().is_some_and(|v|v.is_empty()),RIGHTS)?;
+        let profile=text(&export["object"])?;
+        let validation=self.request(json!({"method":"derivativeValidate","namespace":self.namespace,
+            "revision":self.revision,"expected":self.revision}))?;
+        require(validation["state"]=="structurally-admissible",BAD)?;
+        let root=self.read(profile,"asterion:profile")?;
+        let single=|role:&str|->Result<&str>{
+            let entries=root["content"][role].as_array().filter(|v|v.len()==1).ok_or(BAD)?;
+            let id=text(&entries[0])?;
+            require(self.owns(id)&&id!=profile,BAD)?;
+            Ok(id)
+        };
+        let identity=single("character.identity")?;
+        let model=single("character.model")?;
+        let plate=single("character.canonical")?;
+        require(model!=plate&&model!=identity&&plate!=identity,BAD)?;
+        // Do not display private studies or equipment under a relabelled canonical slot.
+        for (role,entries) in root["content"].as_object().ok_or(BAD)?{
+            if !matches!(role.as_str(),"character.identity"|"character.model"|"character.canonical"){
+                require(!entries.as_array().is_some_and(|v|v.iter().any(|id|id==model||id==plate||id==identity)),BAD)?;
+            }
+        }
+        let entity=self.read(identity,"character:identity")?;
+        let original=&root["data"]["character"]["identity"];
+        let form=text(&entity["canonicalForm"])?;
+        require(original["canonicalForm"]==form&&
+            original["representations"]==entity["representations"]&&
+            entity["representations"]["canonical"]==plate&&entity["representations"]["model"]==model,BAD)?;
+        Ok(Selection{identity:identity.to_owned(),model:model.to_owned(),plate:plate.to_owned(),form:form.to_owned()})
+    }
+}
+struct Selection{identity:String,model:String,plate:String,form:String}
+
+// The renderer can only resolve actual resources in this signed revision.
+// Aggregate counts are bounded even when the file repeats one tiny texture many times.
+struct Resources<'a,'b>{doc:&'a Document<'b>,left:Cell<usize>,calls:Cell<u32>}
+impl Resources<'_,'_>{
+    fn fetch(&self,id:&str,limit:usize)->Result<Vec<u8>>{
+        self.calls.set(self.calls.get().checked_sub(1).ok_or(INVALID)?);
+        let meta=self.doc.read(id,"native:resource")?;
+        let size=meta["size"].as_u64().filter(|&n|n>0&&n<=limit.min(self.left.get()) as u64).ok_or(INVALID)?;
+        self.left.set(self.left.get()-size as usize);
+        let raw=host::range(self.doc.id,id,0,size).map_err(|_|INVALID)?;
+        self.doc.signal.check()?;
+        require(raw.len() as u64==size&&text(&meta["sha256"])?==format!("{:x}",Sha256::digest(&raw)),INVALID)?;
+        Ok(raw)
+    }
+    fn resolve(&self,id:&str,limit:usize,_:&AtomicBool)->asterion_store::Result<Vec<u8>>{
+        self.fetch(id,limit).map_err(Into::into)
+    }
+}
+
+struct Pixels{width:u32,height:u32,argb:Vec<i32>}
+impl Pixels{
+    fn decode(width:u32,height:u32,raw:&[u8])->Result<Self>{
+        require(width>0&&height>0&&width.max(height)<=LONG_SIDE&&raw.len()==(width*height*4) as usize,INVALID)?;
+        require(raw.chunks_exact(4).any(|p|p[3]!=0),UNAVAILABLE)?;
+        let argb=raw.chunks_exact(4).map(|p|i32::from_be_bytes([p[3],p[0],p[1],p[2]])).collect();
+        Ok(Self{width,height,argb})
+    }
+}
+
+struct Display{
+    revision:String,namespace:String,identity:String,representation:String,form:String,
+    mode:i32,candidates:i32,pixels:Pixels,
+}
+fn backed_layers(layer:&Value,depth:usize)->bool{
+    if depth>32{return false;}
+    if layer.get("registeredBitmapSource").is_some()&&!layer["registeredBitmap"].is_object(){return false;}
+    layer.get("layers").is_none_or(|rows|rows.as_array().is_some_and(|children|
+        children.iter().all(|child|child.is_object()&&backed_layers(child,depth+1))))
+}
+fn plate_extent(native:&Value)->Result<[u32;2]>{
+    require(native["independent"]!=false&&backed_layers(native,0)&&
+        !matches!(native["construction"]["method"].as_str(),Some("crop"|"project-3d"|"render-3d"))&&
+        populated(&native["palette"])&&populated(&native["legend"])&&
+        (populated(&native["paths"])||populated(&native["layers"])||native["resource"].is_string()),UNAVAILABLE)?;
+    let dimension=|field:&str,index:usize|->Result<u32>{
+        let value=native.get(field).unwrap_or(&native["extent"][index]);
+        value.as_u64().filter(|v|(1..=16_384).contains(v)).map(|n|n as u32).ok_or(UNAVAILABLE)
+    };
+    let (w,h)=(dimension("width",0)?,dimension("height",1)?);
+    let extent=w.max(h);
+    let fit=|n:u32|if extent<=LONG_SIDE{n}else{((n*LONG_SIDE+extent/2)/extent).max(1)};
+    Ok([fit(w),fit(h)])
+}
+
+// The underlying mesh kernel deliberately supplies default white when no
+// material is provided. That's useful for an inspector, not a K01 appearance.
+fn authored_material(value:&Value)->bool{
+    let pbr=&value["gltf"]["pbrMetallicRoughness"];
+    ["baseColor","base_color","baseTexture","texture_rgba","emissive"].into_iter().any(|key|populated(&value[key]))||
+        populated(&pbr["baseColorFactor"])||populated(&pbr["baseColorTexture"])
+}
+fn has_appearance(native:&Value)->bool{
+    if native["colors"].as_array().is_some_and(|colors|!colors.is_empty())||populated(&native["colors"]["0"]){return true;}
+    let assigned=&native["material"];
+    if authored_material(assigned){return true;}
+    let Some(catalog)=native["materials"].as_array()else{return false;};
+    let indexed=|slot:&Value|slot.as_u64().and_then(|n|usize::try_from(n).ok())
+        .and_then(|n|catalog.get(n)).is_some_and(authored_material);
+    if let Some(faces)=native["faceMaterials"].as_array(){
+        return !faces.is_empty()&&faces.iter().all(indexed);
+    }
+    if let Some(label)=assigned.as_str(){
+        return catalog.iter().find(|row|row["id"]==label||row["gltf"]["name"]==label).is_some_and(authored_material);
+    }
+    indexed(assigned)
+}
+
+fn can_model(native:&Value)->bool{
+    text(&native["frame"]).is_ok()&&text(&native["units"]).is_ok()&&
+    if native.get("resource").is_some(){
+        native["mime"]=="model/gltf-binary"&&native["resource"].is_string()&&native["sha256"].is_string()
+    }else{
+        populated(&native["vertices"])&&populated(&native["faces"])&&
+            has_appearance(native)
+    }
+}
+
+fn draw_plate(native:&Value,resources:&Resources<'_,'_>)->Result<Pixels>{
+    let extent=plate_extent(native)?;
+    let (raster,_,_)=neutral_view::rasterize_illustration_bounded(native,Some(extent),
+        &|id,limit,cancel|resources.resolve(id,limit,cancel),&resources.doc.signal.cancel,
+        MEMORY as u64,450_000_000).map_err(|_|UNAVAILABLE)?;
+    // A solid sheet, even an opaque one, is not a displayed character.
+    require(raster.as_raw().chunks_exact(4).any(|p|p!=&raster.as_raw()[..4]),UNAVAILABLE)?;
+    Pixels::decode(raster.width(),raster.height(),raster.as_raw())
+}
+
+fn draw_model(id:&str,native:&Value,resources:&Resources<'_,'_>,yaw:f32)->Result<Pixels>{
+    require(can_model(native),UNAVAILABLE)?;
+    let cancel=&resources.doc.signal.cancel;
+    let budget=RenderBudget{resource_bytes:ASSET_BYTES,decoded_bytes:MEMORY,
+        vertices:250_000,triangles:500_000,texture_pixels:8_388_608,
+        fragment_work:100_000_000,nodes:4096};
+    let origin=json!({"address":id,"revision":resources.doc.revision,"namespace":resources.doc.namespace});
+    let asset=if let Some(source)=native.get("resource"){
+        let raw=resources.fetch(text(source)?,ASSET_BYTES)?;
+        require(native["bytes"]==raw.len()&&native["sha256"]==format!("{:x}",Sha256::digest(&raw)),INVALID)?;
+        NativeAsset::load(&raw,native,origin,&budget,cancel)
+    }else{
+        NativeAsset::from_mesh_resources(native,origin,&budget,&|id,limit,c|resources.resolve(id,limit,c),cancel)
+    }.map_err(|_|UNAVAILABLE)?;
+    let mut view=NativeView::default();
+    view.yaw=yaw;
+    view.pitch=0.;
+    view.background=Some([0,0,0,0]);
+    view.loop_animation=false;
+    let frame=asset.render(416,LONG_SIDE,&view,&budget,cancel).map_err(|_|UNAVAILABLE)?;
+    require(frame.face_ids().iter().any(|id|*id!=u32::MAX),UNAVAILABLE)?;
+    Pixels::decode(frame.width(),frame.height(),frame.rgba())
+}
+
+fn display(path:&Path,mode:i32,pin:&str,yaw:f32,signal:&Signal)->Result<Display>{
+    require(matches!(mode,AUTO|MODEL|PLATE)&&yaw.is_finite()&&yaw.abs()<=std::f32::consts::TAU&&
+        (mode==MODEL||yaw==0.)&&((mode==AUTO)==pin.is_empty()),BAD)?;
+    let doc=Document::open(path,pin,signal)?;
+    let selected=doc.selection()?;
+    let plate=doc.read(&selected.plate,"native:representation")?;
+    let model=doc.read(&selected.model,"native:representation")?;
+    let resources=Resources{doc:&doc,left:Cell::new(ASSET_BYTES),calls:Cell::new(32)};
+    let mut candidates=0;
+    if plate_extent(&plate).is_ok(){candidates|=PLATE;}
+    if can_model(&model){candidates|=MODEL;}
+    signal.check()?;
+    let model_result=if mode!=PLATE&&candidates&MODEL!=0{
+        draw_model(&selected.model,&model,&resources,yaw)
+    }else{
+        Err(UNAVAILABLE)
+    };
+    signal.check()?;
+    let (used,representation,pixels)=match model_result{
+        Ok(pixels)=>(MODEL,selected.model,pixels),
+        Err(UNAVAILABLE) if mode!=MODEL&&candidates&PLATE!=0=>{
+            // A missing model capability isn't evidence of a rig. Only genuine
+            // canonical artwork can substitute, never a projected placeholder.
+            if mode==AUTO{candidates&=!MODEL;}
+            (PLATE,selected.plate,draw_plate(&plate,&resources)?)
+        },
+        Err(message)=>return Err(message),
+    };
+    signal.check()?;
+    Ok(Display{namespace:doc.namespace.clone(),revision:doc.revision.clone(),
+        identity:selected.identity,representation,form:selected.form,mode:used,candidates,pixels})
+}
+
+fn java_frame<'a>(env:&mut jni::JNIEnv<'a>,display:Display)->jni::errors::Result<jni::objects::JObject<'a>>{
+    use jni::objects::JValue;
+    let pixels=env.new_int_array(display.pixels.argb.len() as i32)?;
+    env.set_int_array_region(&pixels,0,&display.pixels.argb)?;
+    let revision=env.new_string(display.revision)?;
+    let namespace=env.new_string(display.namespace)?;
+    let identity=env.new_string(display.identity)?;
+    let representation=env.new_string(display.representation)?;
+    let form=env.new_string(display.form)?;
+    env.new_object("com/asterion/control/ElysiumCharacter$Frame",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIII[I)V",
+        &[JValue::Object(&revision),JValue::Object(&namespace),JValue::Object(&identity),
+          JValue::Object(&representation),JValue::Object(&form),JValue::Int(display.mode),JValue::Int(display.candidates),
+          JValue::Int(display.pixels.width as i32),JValue::Int(display.pixels.height as i32),JValue::Object(&pixels)])
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_render(
+    mut env:jni::JNIEnv,_class:jni::objects::JClass,descriptor:jni::sys::jint,mode:jni::sys::jint,
+    revision:jni::objects::JString,yaw:jni::sys::jfloat,token:jni::sys::jlong
+)->jni::sys::jobject{
+    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<jni::sys::jobject>{
+        require(descriptor>=0,BAD)?;
+        let pin:String=env.get_string(&revision).map_err(|_|BAD)?.into();
+        let guard=Active::start(token)?;
+        // The caller holds this read-only descriptor until the synchronous return.
+        // No path, dependency, grant, or executable comes from the chosen document.
+        let path=format!("/proc/self/fd/{descriptor}");
+        let image=display(Path::new(&path),mode,&pin,yaw,&guard.0)?;
+        Ok(java_frame(&mut env,image).map_err(|_|INVALID)?.into_raw())
+    })).unwrap_or(Err(INVALID));
+    match result{
+        Ok(image)=>image,
+        Err(message)=>{
+            if !env.exception_check().unwrap_or(true){let _=env.throw_new("java/lang/IllegalStateException",message);}
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_cancel(
+    _env:jni::JNIEnv,_class:jni::objects::JClass,token:jni::sys::jlong
+){
+    if let Ok(active)=ACTIVE.lock(){
+        if let Some((id,signal))=&*active{
+            if *id==token{signal.stop();}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

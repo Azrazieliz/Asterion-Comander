@@ -57,9 +57,9 @@ def test_switcher_never_opens_a_replacement_or_revives_a_dismissed_sheet(tmp_pat
 import java.util.*;
 class CardTap {
     List<Object> tabs=new ArrayList<>();
-    boolean visible=true;
+    boolean visible=true,finishOnClose,finished;
     int opened=-1,refreshes,notices;
-    boolean isFinishing(){return false;}
+    boolean isFinishing(){return finished;}
     boolean isDestroyed(){return false;}
     boolean isShowing(){return visible;}
     void dismiss(){visible=false;}
@@ -68,7 +68,7 @@ class CardTap {
     void showTabSwitcher(boolean isolated){if(isolated)throw new AssertionError();refreshes++;}
     int nextPosition=-1;
     void showTabSwitcher(boolean mode,int y){showTabSwitcher(mode);nextPosition=y;}
-    void closeTab(int index){tabs.remove(index);}
+    void closeTab(int index){tabs.remove(index);finished=finishOnClose;}
     record TextView(Runnable tap){}
     TextView control(String name,Runnable tap){return new TextView(tap);}
     static class ScrollView {
@@ -117,6 +117,11 @@ class CardTap {
     }
     public static void main(String[] args){
         new CardTap().checkGrid();
+        CardTap retiring=new CardTap();
+        Object last=new Object();retiring.tabs.add(last);retiring.finishOnClose=true;
+        retiring.bindClose(last,0).run();
+        if(!retiring.finished||retiring.visible||retiring.refreshes!=0)
+            throw new AssertionError("Opened a tab grid after Browser finished");
         for(boolean replaced:new boolean[]{true,false})for(boolean closed:new boolean[]{true,false})
             new CardTap().check(replaced,closed);
     }

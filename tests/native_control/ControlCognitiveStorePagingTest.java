@@ -37,7 +37,10 @@ public final class ControlCognitiveStorePagingTest {
     }
     private static void seed(Path dir)throws Exception{
         ControlCognitiveStore store=open(dir);
-        String input="ctx ".repeat(1_048_576)+PASSAGE+" tail";
+        // Same word count and UTF-16 length. Long runs of non-ASCII spaces
+        // must not turn a paged no-match search into a document-sized token.
+        String input="ctx ".repeat(262_144)+"ctx\u00a0".repeat(262_144)
+            +"ctx\u202f".repeat(262_144)+"ctx\u3000".repeat(262_144)+PASSAGE+" tail";
         store.apply("source.put",source("big",input),"conversation:review");
         store.apply("memory.put",span("proof","big",input.indexOf(PASSAGE),input.indexOf(PASSAGE)+PASSAGE.length()),"conversation:review");
         // A direct source reference and an exact passage reached through a
@@ -120,6 +123,20 @@ public final class ControlCognitiveStorePagingTest {
         rejectsBadTag(()->store.recall("","Control",1),"selected passage bypassed page authentication");
         check(Arrays.equals(damaged,Files.readAllBytes(file(dir))),"failed read rewrote the sealed source");
         System.out.println("Mixed-path selection and whole-source authentication passed: "+assertions);
+    }
+    private static void lexical(Path dir)throws Exception{
+        ControlCognitiveStore store=open(dir);
+        String sample="avant\u202fE\u0301preuve_42-9\u00a0東京\u3000après";
+        int start=PAGE-sample.indexOf('\u0301'); // E and its combining accent straddle the page.
+        store.apply("source.put",source("terms","x".repeat(start)+sample),"conversation:review");
+        store.apply("memory.put",span("phrase","terms",start,start+sample.length()),"conversation:review");
+        for(String term:new String[]{"avant","épreuve_42-9","東京","après"}){
+            JSONObject row=store.recall(term,"Control",1).getJSONObject(0);
+            check(sample.equals(row.getString("text"))&&row.getJSONObject("sourceSpan").getInt("start")==start,
+                "normalization changed a source quotation or UTF-16 offset: "+term);
+        }
+        check(store.recall("épreuve","Control",1).length()==0,"exact lexical lookup split an identifier");
+        System.out.println("Unicode page boundaries and exact lexical recall passed: "+assertions);
     }
     private static void retention(Path dir)throws Exception{
         ControlCognitiveStore store=open(dir);
@@ -216,6 +233,7 @@ public final class ControlCognitiveStorePagingTest {
             case "seed":seed(dir);break;
             case "bounded":smallHeap(dir);break;
             case "mixed":mixed(dir);break;
+            case "lexical":lexical(dir);break;
             case "legacy":legacy(dir);break;
             case "retention":retention(dir);break;
             case "compact":compact(dir);break;

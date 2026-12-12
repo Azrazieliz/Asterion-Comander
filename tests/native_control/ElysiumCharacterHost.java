@@ -1,0 +1,70 @@
+package com.asterion.control;
+
+/** In-memory counterexamples. These exercise representation selection, not character competence. */
+public final class ElysiumCharacterHost {
+    private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
+    private static ElysiumCharacter.Frame sample(String revision,int mode,int candidates){
+        return new ElysiumCharacter.Frame(revision,"synthetic namespace","identity","surface-"+mode,"Synthetic geometry",
+            mode,candidates,1,1,new int[]{0xfffed023});
+    }
+    private static void expectRejected(Runnable action){
+        try{action.run();throw new AssertionError("Invalid request admitted");}
+        catch(IllegalArgumentException|IllegalStateException expected){}
+    }
+    public static void main(String[] args) throws Exception {
+        ElysiumCharacter owner=new ElysiumCharacter();
+        String a="a".repeat(64),b="b".repeat(64);
+        int plate=ElysiumCharacter.PLATE,model=ElysiumCharacter.MODEL,both=plate|model;
+        expectRejected(()->owner.switchTo(model,0));
+        ElysiumCharacter.Request late=owner.choose();
+        check(late.mode()==0&&late.revision().isEmpty(),"selection incorrectly inherited a revision");
+        owner.clear();
+        check(!owner.accept(late,sample(a,plate,both)),"stopped screen accepted stale pixels");
+        var first=owner.choose();
+        check(owner.accept(first,sample(a,plate,both)),"first signed candidate");
+        check(!owner.accept(first,sample(b,model,both)),"same callback published twice");
+        expectRejected(()->owner.switchTo(plate,1));
+        var switchToModel=owner.switchTo(model,0);
+        check(switchToModel.revision().equals(a),"explicit mode did not pin the chosen file");
+        check(owner.accept(switchToModel,sample(a,model,both)),"mode switch did not bind model");
+        var turn=owner.switchTo(model,-1);
+        check(turn.turn()==-1&&turn.revision().equals(a),"lost camera step or revision");
+        check(owner.accept(turn,sample(a,model,both)),"owner turn failed");
+        var stale=owner.switchTo(model,1);
+        check(!owner.accept(stale,sample(b,model,both)),"revision substitution");
+        check(owner.selected()==null,"stale revision must retire the old image");
+        var wrongMode=owner.choose();
+        check(owner.accept(wrongMode,sample(a,plate,both)),"new selection failed");
+        check(!owner.accept(owner.switchTo(model,0),sample(a,plate,both)),"explicit model silently used plate");
+        var old=owner.choose();var newer=owner.choose();
+        check(!owner.accept(old,sample(a,model,both)),"superseded selection won");
+        check(owner.accept(newer,sample(b,plate,plate)),"newer selection lost");
+        expectRejected(()->owner.switchTo(model,0));
+        var interrupted=owner.choose();owner.clear();
+        check(!owner.current(interrupted)&&owner.selected()==null,"stop persisted source");
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,both,2,2,new int[]{42}));
+        expectRejected(()->new ElysiumCharacter.Frame(a,"ns","id","object","Synthetic geometry",model,plate,1,1,new int[]{42}));
+        if(args.length!=0){
+            // The test process receives only a signed synthetic K01 file on stdin.
+            System.load(args[0]);
+            var request=owner.choose();
+            var pixels=ElysiumCharacter.project(0,request);
+            check(pixels.mode()==model&&pixels.candidates()==both,"wrong native selection");
+            check(owner.accept(request,pixels),"native model rejected");
+            var rotated=owner.switchTo(model,1);
+            var next=ElysiumCharacter.project(0,rotated);
+            check(!java.util.Arrays.equals(next.argb(),pixels.argb()),"turn did not project new geometry");
+            check(owner.accept(rotated,next),"native turn refused");
+            var requestedPlate=owner.switchTo(plate,0);
+            var image=ElysiumCharacter.project(0,requestedPlate);
+            check(owner.accept(requestedPlate,image),"native plate rejected");
+            check(image.width()==16&&image.height()==24,"authored aspect lost");
+            check(image.argb()[3*16+3]==0xffcf5a2e&&image.argb()[23*16+15]==0,"authored pixels/alpha changed");
+            check(!image.representation().equals(pixels.representation()),"plate used model ID");
+            check(image.revision().equals(next.revision())&&image.identity().equals(next.identity()),"changed identity");
+            check(image.form().equals("Signed geometry"),"wrong signed canonical form");
+            System.out.println("K01 JNI model, owner turn, canonical plate, pinned identity and exact ARGB PASS");
+        }
+        System.out.println("K01 selection, lifecycle, stale pin and explicit-mode checks PASS");
+    }
+}

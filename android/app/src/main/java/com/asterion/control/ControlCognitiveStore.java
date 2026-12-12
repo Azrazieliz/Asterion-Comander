@@ -206,12 +206,16 @@ public final class ControlCognitiveStore {
         if(span!=null&&!missing.isEmpty()){
             JSONObject source=spanSource(image,span);
             int end=span.getInt("end");StringBuilder carry=new StringBuilder();
-            // Split only at stable ASCII separators, never inside a Unicode
-            // token. Normalize complete runs just as for inline passages.
+            // Split at stable separators, never inside a Unicode token. Include
+            // nonbreaking spaces so typographic text stays page-local too.
             for(int start=span.getInt("start");start<end&&!missing.isEmpty();){
                 int stop=start+Math.min(PAGE_UNITS-start%PAGE_UNITS,end-start);
                 String block=image.text(source,start,stop);int split=block.length();
-                if(stop<end)while(split>0&&" \t\r\n,;:()[]{}".indexOf(block.charAt(split-1))<0)split--;
+                if(stop<end)while(split>0){
+                    char c=block.charAt(split-1);
+                    if(Character.isWhitespace(c)||Character.isSpaceChar(c)||",;:()[]{}".indexOf(c)>=0)break;
+                    split--;
+                }
                 if(split>0){
                     carry.append(block,0,split);missing.removeAll(tokens(carry.toString()));carry.setLength(0);
                 }

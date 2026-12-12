@@ -1,0 +1,157 @@
+//! The binary packages are built by WP09's real signed constructor. The
+//! geometry is intentionally synthetic. It proves rendering, not competence.
+use super::*;
+use ed25519_dalek::SigningKey;
+use std::{fs, path::PathBuf, process::{Command, Stdio}};
+
+const NS:&str="b57fe368-412d-44a7-93d8-68a5ba303486";
+fn object(n:usize)->String{format!("{NS}:9f33a981-de1f-48f5-8970-{n:012x}")}
+fn fixture(path:&Path,change:impl FnOnce(&mut Value)){
+    let key=SigningKey::from_bytes(&[0x5c;32]);
+    let key_path=path.with_extension("synthetic-key");
+    fs::write(&key_path,key.to_bytes()).unwrap();
+    let public:String=key.verifying_key().as_bytes().iter().map(|b|format!("{b:02x}")).collect();
+    let (root,person,model,plate,study,detail)=(object(1),object(2),object(3),object(4),object(5),object(6));
+    let identity=json!({"canonicalForm":"Signed geometry","name":"Authored host counterexample",
+        "representations":{"model":model,"canonical":plate,"clinical":study,"detail/test":detail},
+        "voice":{"availability":{"schema":"asterion.character-vocal-availability/1",
+            "canonicalIdentity":"Signed geometry","state":"missing-evidence",
+            "scope":"currently-retained-authorized-knowledge","sampleObjects":[],"mechanismObjects":[],
+            "sampleCount":0,"playbackAvailable":false,"identityRealizationAvailable":false,
+            "identityMechanism":null,"constructionComplete":false,"independentAcceptance":"required",
+            "evidenceScope":["authored-visual-only-source"],"summary":"No attributed recordings.",
+            "missingObligations":[{"role":"character.voice.samples","state":"missing-evidence"},
+                {"role":"character.voice.mechanisms","state":"not-acquired"}]}}});
+    let drawing=json!({"kind":"native-illustration","independent":true,"frame":"authored","units":"px",
+        "width":16,"height":24,"paths":[{"id":"geometric-region","closed":true,
+            "points":[[1,1],[14,1],[1,21]],"fill":"#cf5a2e"}],
+        "palette":[{"rgb":[207,90,46]}],"legend":[{"text":"Synthetic geometric region"}]});
+    let mesh=json!({"frame":"native","units":"m","vertices":[[-1.,-1.,0.],[1.,-1.,0.],[0.2,1.,0.]],
+        "faces":[[0,1,2]],"normals":[[0.,0.,1.],[0.,0.,1.],[0.,0.,1.]],
+        "material":{"baseColor":[0.8,0.2,0.1,1.0],"unlit":true}});
+    let role=|id:&str,kind:&str,payload:Value|json!({"id":id,"kind":"Object","type":kind,
+        "authority":NS,"payload":payload,"evidence":[]});
+    let objects=json!({
+        (&root):{"id":root,"kind":"Object","type":"asterion:profile","payload":{
+            "content":{"character.identity":[person],"character.model":[model],"character.canonical":[plate],
+                "character.clinical":[study],"character.details":[detail],"character.voice.samples":[],"character.voice.mechanisms":[]},
+            "data":{"character":{"identity":identity}},"operations":{}}},
+        (&person):role(&person,"character:identity",identity.clone()),
+        (&model):role(&model,"native:representation",mesh),
+        (&plate):role(&plate,"native:representation",drawing.clone()),
+        (&study):role(&study,"native:representation",drawing.clone()),
+        (&detail):role(&detail,"native:representation",drawing.clone())
+    });
+    let mut request=json!({"construct":true,"edit":true,"path":path,"namespace":NS,"profile":"K01",
+        "signingKeyFile":key_path,"trustedKeys":{(NS):[public]},"chunks":[],
+        "records":{"objects":objects,"assertions":{},"relations":{},"mechanisms":{}},
+        "exports":{"asterion.profile":{"object":root,"policy":{},"closureRoots":[{"table":"objects","id":root}],
+            "contract":{"id":"asterion.character.profile/1","version":1,"owner_revision":"self",
+                "inputs":{},"outputs":{"native":{"semantic_id":"asterion:character/native","native_type":"character:native",
+                    "schema_revision":"asterion.native/1","shape":[],"unit":null,"frame":null,"orientation":null,
+                    "range":{"lower":null,"upper":null},"statuses":["known","unknown","conflicted","inapplicable"]}},
+                "effects":[],"preconditions":[],"postconditions":[],"numeric_policy":"strict-reference-v1",
+                "fidelity":{},"reference_checks":[],"applicability":"owned-character-profile"}}},
+        "ownedRoots":[],"evidenceRoots":[],"validationReceipts":[],
+        "budget":{"work":1_000_000_000u64,"memory_bytes":256<<20,"read_bytes":128<<20,
+            "output_bytes":16<<20,"depth":128,"branches":100_000}
+    });
+    change(&mut request);
+    asterion_store::native_construct::construct(&request,&AtomicBool::new(false)).unwrap();
+}
+
+#[test]
+fn signed_geometry_and_plate_are_distinct_exact_surfaces_and_never_edited(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("geometry.asterion");
+    fixture(&path,|_|{});
+    let before=fs::read(&path).unwrap();
+    let c=Signal::default();
+    let first=display(&path,AUTO,"",0.,&c).unwrap();
+    assert_eq!(first.mode,MODEL);
+    assert_eq!(first.namespace,NS);
+    assert_eq!(first.identity,object(2));
+    assert_eq!(first.representation,object(3));
+    assert_eq!(first.candidates,MODEL|PLATE);
+    assert!(first.pixels.argb.iter().any(|&p|p!=0));
+    let rotated=display(&path,MODEL,&first.revision,0.45,&c).unwrap();
+    assert_ne!(rotated.pixels.argb,first.pixels.argb);
+    let canonical=display(&path,PLATE,&first.revision,0.,&c).unwrap();
+    assert_eq!(canonical.identity,first.identity);
+    assert_eq!(canonical.representation,object(4));
+    assert_eq!((canonical.pixels.width,canonical.pixels.height),(16,24));
+    assert_eq!(canonical.pixels.argb[3*16+3] as u32,0xffcf5a2e);
+    assert_eq!(canonical.pixels.argb[23*16+15],0);
+    assert_eq!(fs::read(&path).unwrap(),before);
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
+fn visual_only_revision_does_not_invent_mesh_materials(){
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("plate.asterion");
+    fixture(&path,|q|{q["records"]["objects"][object(3)]["payload"].as_object_mut().unwrap().remove("material");});
+    let c=Signal::default();
+    let selected=display(&path,AUTO,"",0.,&c).unwrap();
+    assert_eq!(selected.mode,PLATE);
+    assert_eq!(selected.candidates,PLATE);
+    assert_eq!(selected.pixels.argb[3*16+3] as u32,0xffcf5a2e);
+    assert!(display(&path,MODEL,&selected.revision,0.,&c).is_err());
+    assert_eq!(display(&path,PLATE,&"0".repeat(64),0.,&c).err(),Some(STALE));
+    c.stop();
+    assert_eq!(display(&path,AUTO,"",0.,&c).err(),Some(CANCELLED));
+}
+
+#[test]
+fn mismatched_signed_identity_and_unsupported_policy_never_render(){
+    let dir=tempfile::tempdir().unwrap();
+    let mismatch=dir.path().join("mismatch.asterion");
+    fixture(&mismatch,|q|{q["records"]["objects"][object(2)]["payload"]["representations"]["canonical"]=json!(object(5));});
+    let c=Signal::default();
+    assert_eq!(display(&mismatch,AUTO,"",0.,&c).err(),Some(BAD));
+    let policy=dir.path().join("policy.asterion");
+    fixture(&policy,|q|{q["exports"]["asterion.profile"]["policy"]=json!({"unavailable":"fixture"});});
+    assert_eq!(display(&policy,AUTO,"",0.,&c).err(),Some(RIGHTS));
+    let fake=dir.path().join("forged.asterion");
+    fs::write(&fake,br#"{"profile":"K01","name":"only a string"}"#).unwrap();
+    assert!(display(&fake,AUTO,"",0.,&c).is_err());
+    let bytes=fs::read(&mismatch).unwrap();
+    fs::write(&fake,&bytes[..bytes.len()/2]).unwrap();
+    assert!(display(&fake,AUTO,"",0.,&c).is_err());
+    assert!(display(&mismatch,MODEL,"",0.,&c).is_err());
+    assert!(display(&mismatch,AUTO,"",f32::NAN,&c).is_err());
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
+#[ignore="Run after cargo build --lib, setting CONTROL_CHARACTER_TEST_LIBRARY to the absolute cdylib path"]
+fn jni_projects_the_selected_document_without_a_source_path_in_java(){
+    let library=PathBuf::from(std::env::var("CONTROL_CHARACTER_TEST_LIBRARY").unwrap()).canonicalize().unwrap();
+    let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir=tempfile::tempdir().unwrap();
+    let path=dir.path().join("stdin.asterion");
+    fixture(&path,|_|{});
+    let run=Command::new("python3").arg(root.join("tests/native_control/test_elysium_character.py"))
+        .arg(library).stdin(Stdio::from(fs::File::open(&path).unwrap())).status().unwrap();
+    assert!(run.success());
+}
+
+#[test]
+fn metadata_only_material_and_unfilled_bitmap_slot_are_not_visual_evidence(){
+    let mut model=json!({"frame":"body","units":"m","vertices":[[0,0,0],[1,0,0],[0,1,0]],
+        "faces":[[0,1,2]],"material":{"name":"not authored appearance"}});
+    assert!(!can_model(&model));
+    model["materials"]=json!([{"id":"authored","baseColor":[1,0,0,1]}]);
+    assert!(!can_model(&model),"unreferenced material changed compatibility");
+    model["material"]=json!(0);
+    assert!(can_model(&model));
+    let mut drawing=json!({"independent":true,"width":200,"height":1200,
+        "palette":{"ink":"#ddaa44"},"legend":{"first":"test"},
+        "layers":[{"id":"line","paths":[{"closed":true,"points":[[2,2],[5,4],[4,2]]}]}]});
+    assert_eq!(plate_extent(&drawing).unwrap(),[96,576]);
+    drawing["layers"][0]["registeredBitmapSource"]=json!({"state":"unacquired"});
+    assert!(plate_extent(&drawing).is_err(),"an unresolved layer is missing original pixels");
+    drawing["layers"][0]["registeredBitmapSource"]=Value::Null;
+    drawing["independent"]=Value::Bool(false);
+    assert!(plate_extent(&drawing).is_err());
+}

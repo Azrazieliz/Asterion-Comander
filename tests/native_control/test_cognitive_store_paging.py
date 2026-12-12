@@ -29,6 +29,7 @@ def test_control_encrypted_source_paging_and_restart(tmp_path):
     invoke("seed", "large")
     invoke("bounded", "large", "12m")
     invoke("mixed", "mixed")
+    invoke("lexical", "lexical")
     invoke("legacy", "legacy")
     invoke("retention", "retention")
     invoke("compact", "compact")

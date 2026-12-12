@@ -193,7 +193,7 @@ def _retained_child_checkpoint(row,child,record):
     previous,sent,size=child.get("bytes_sent"),row.get("bytes_sent"),row.get("size")
     if (not all(transfer._byte_count(value) for value in (previous,sent,size,child.get("size")))
             or not previous<=sent<=size==child["size"]
-            or (not stopped and (previous==sent or sent==size))):
+            or (not stopped and previous==sent)):
         return False
     bindings=(("source_key",) if direction=="pc_to_phone" else
               ("export_id","destination_key","destination_parent_key","staging_file_key","prefix_sha256"))
@@ -213,13 +213,17 @@ def _retained_child_checkpoint(row,child,record):
         # Only count subsequent progress journaled for the exact phone ID.
         initial=row.get("recovered_bytes")
         expected,prepared=child.get("expected_sha256"),row.get("prepared_bundle_sha256")
-        return (type(row.get("transfer_protocol")) is int and row["transfer_protocol"]==2
+        return ((stopped or sent<size)
+                and type(row.get("transfer_protocol")) is int and row["transfer_protocol"]==2
                 and row.get("phone_transfer_id")==row["id"] and row["source_key"]==child.get("source_key")
                 and transfer._byte_count(initial) and (initial<=sent if stopped else initial<sent)
                 and ((expected is None and prepared is None) or expected==prepared==row["sha256"]))
-    # The receive worker instead syncs a prefix of a bound Windows staging file.
+    # The receive worker syncs each prefix of a bound Windows staging file.
+    # Its final prefix must match the admitted whole-file digest. Staging
+    # every byte still does not verify destination publication.
     admitted=row.get("expected_export_size")
     return (transfer._byte_count(admitted) and admitted==size
+            and (sent<size or row["prefix_sha256"]==row["sha256"])
             and all(row[k]==child.get(k) for k in ("export_id","destination_key","destination_parent_key"))
             and row["sha256"]==row.get("expected_export_sha256")==child.get("expected_sha256")
             and row.get("expected_export_name")==child["name"])

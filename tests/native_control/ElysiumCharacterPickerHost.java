@@ -1,0 +1,72 @@
+package com.asterion.control;
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Android boundaries are test doubles. Selection, cancellation, JNI and rendering are production code. */
+public final class ElysiumCharacterPickerHost {
+    private static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
+    private static Intent grant(String scheme,int permission){
+        return new Intent("result").setData(new Uri(scheme,"selected.documents")).addFlags(permission);
+    }
+    private static void dispatch(Activity screen)throws Exception{
+        Runnable callback=screen.ui.poll(10,TimeUnit.SECONDS);
+        check(callback!=null,"missing projection callback");
+        callback.run();
+    }
+    public static void main(String[] args)throws Exception{
+        if(args.length>0)System.load(args[0]);
+        Activity screen=new Activity();
+        AtomicInteger updates=new AtomicInteger();
+        AtomicReference<String> notice=new AtomicReference<>("");
+        ElysiumCharacterPicker picker=new ElysiumCharacterPicker(screen,updates::incrementAndGet,notice::set);
+        try{
+            picker.choose();check(screen.launches==0,"inactive picker launched");
+            picker.start();
+            Intent readable=grant("content",1);
+            picker.receive(Activity.RESULT_OK,readable);
+            check(screen.resolver.opens==0,"unsolicited result opened");
+            picker.choose();picker.choose();
+            check(screen.launches==1&&screen.last.getFlags()==1&&screen.last.localOnly&&screen.last.openable
+                &&screen.last.action.equals(Intent.ACTION_OPEN_DOCUMENT),"wrong picker authority");
+            picker.receive(Activity.RESULT_OK,grant("file",1));
+            picker.choose();picker.receive(Activity.RESULT_OK,grant("content",0));
+            screen.allowed=false;picker.choose();picker.receive(Activity.RESULT_OK,readable);screen.allowed=true;
+            check(!picker.busy()&&screen.resolver.opens==0,"invalid source opened");
+            picker.choose();picker.receive(Activity.RESULT_OK,new Intent("result").setData(new Uri("content","selected.documents")).addFlags(1).multiple());
+            check(screen.resolver.opens==0,"multiple input accepted");
+            if(args.length==0){System.out.println("K01 picker grant, duplicate, inactive and source tests PASS");return;}
+            picker.choose();picker.stop();picker.start();picker.receive(Activity.RESULT_OK,readable);
+            dispatch(screen);
+            check(picker.selected()!=null&&picker.image()!=null&&picker.selected().mode()==ElysiumCharacter.MODEL,
+                "selected model not bound: "+notice.get());
+            check(screen.resolver.opens==1&&screen.resolver.closed==1&&screen.resolver.mode.equals("r"),"descriptor lifetime");
+            var first=picker.selected();
+            picker.display(first,ElysiumCharacter.MODEL,1);dispatch(screen);
+            check(picker.selected()!=null&&picker.selected().turn()==1,"model turn");
+            picker.display(first,ElysiumCharacter.PLATE,0);
+            check(!picker.busy()&&screen.resolver.opens==2,"stale button acted");
+            picker.display(picker.selected(),ElysiumCharacter.PLATE,0);dispatch(screen);
+            check(picker.selected().mode()==ElysiumCharacter.PLATE&&picker.image().argb[51]==0xffcf5a2e,"plate pixels lost");
+            picker.display(picker.selected(),ElysiumCharacter.MODEL,0);
+            Runnable queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing queued render");
+            screen.allowed=false;
+            queued.run();
+            check(picker.selected()==null&&picker.image()==null,"grant revoked before publish");
+            screen.allowed=true;
+            picker.choose();picker.receive(Activity.RESULT_OK,readable);
+            queued=screen.ui.poll(10,TimeUnit.SECONDS);check(queued!=null,"missing second callback");
+            picker.stop();picker.start();int before=updates.get();queued.run();
+            check(picker.selected()==null&&picker.image()==null&&updates.get()==before,"post-stop disclosure");
+            screen.resolver.throwOnOpen=true;
+            picker.choose();picker.receive(Activity.RESULT_OK,readable);dispatch(screen);
+            check(!notice.get().contains("PRIVATE")&&!notice.get().isEmpty(),"provider exception disclosed");
+            check(!picker.busy()&&picker.image()==null,"failed request retained pixels");
+            check(screen.resolver.closed==5,"not all successful opens closed");
+            System.out.println("K01 Android boundary doubles + actual JNI: grants, selected pixels, turn, stale callbacks, release, private errors PASS");
+        }finally{picker.destroy();}
+    }
+}
