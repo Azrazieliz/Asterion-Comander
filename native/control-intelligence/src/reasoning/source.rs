@@ -362,7 +362,47 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         .get("comparePath")
         .map(|_| text(&request["semanticTarget"], "comparePath"))
         .transpose()?;
+    let acquisition = request["semanticTarget"]
+        .get("compareAcquisition")
+        .is_some();
+    if acquisition {
+        // This is a read-only comparison, never a way to send future labels,
+        // alter a fitted program, request a repair, or start a challenge.
+        let contract = request["semanticTarget"]
+            .as_object()
+            .ok_or("E_INPUT: semantic target")?;
+        if !contract.contains_key("sourceFileSha256")
+            || contract.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "path"
+                        | "method"
+                        | "sourceFileSha256"
+                        | "domain"
+                        | "bindings"
+                        | "compareAcquisition"
+                        | "exhaustiveLimit"
+                )
+            })
+            || [
+                "validation",
+                "observation",
+                "observations",
+                "challenge",
+                "expected",
+                "heldout",
+                "predict",
+                "points",
+                "expression",
+            ]
+            .iter()
+            .any(|key| request.get(*key).is_some())
+        {
+            return Err("E_INPUT: compareAcquisition requires one pinned method and no independent answers or comparison source".into());
+        }
+    }
     if compare.is_none()
+        && !acquisition
         && ["compareSourceFileSha256", "exhaustiveLimit"]
             .iter()
             .any(|key| request["semanticTarget"].get(*key).is_some())
@@ -510,10 +550,17 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
     } else if let Some(mut meter) = meter {
         let mut reference =
             semantics.ok_or("E_SCOPE: requested semantic source path not present")?;
-        if compare.is_some() {
-            let revised =
-                candidate.ok_or("E_SCOPE: requested comparison source path not present")?;
-            let report = java::compare(request, &reference, &revised, &mut meter)?;
+        if compare.is_some() || acquisition {
+            let revised = if acquisition {
+                None
+            } else {
+                Some(
+                    candidate
+                        .as_deref()
+                        .ok_or("E_SCOPE: requested comparison source path not present")?,
+                )
+            };
+            let report = java::compare(request, &reference, revised, &mut meter)?;
             reference.compiled.document["comparison"] = report;
             reference.compiled.document["workUnits"] = json!(meter.spent);
         }

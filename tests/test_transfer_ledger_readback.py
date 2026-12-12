@@ -379,3 +379,91 @@ def test_last_child_checkpoint_requires_the_original_binding_and_never_rolls_bac
             inconsistent["children"][1]["result"] = {"verified": True}
         assert batches._public(inconsistent, False)["children"][1]["bytes_sent"] == 0, conflict
     assert ledger.get_transfer_receipt(child["id"]) == child and ledger.read_transfer_batch(BATCH) == parent
+
+
+def _interrupt_send(env, monkeypatch, boundary):
+    peer, safe, source, _, forward, _ = env
+    update, deliver = t._update, type(peer).__call__
+
+    def before_ack(instance, request):
+        reply = deliver(instance, request)
+        if request.url.path.startswith("/transfer/chunk/") and reply.json()["received"] == t.CHUNK:
+            raise SystemExit("before acknowledgement")
+        return reply
+
+    def before_or_after_commit(key, **changes):
+        chunk = changes.get("bytes_sent") == t.CHUNK
+        if chunk and boundary == "before-commit":
+            raise SystemExit("before checkpoint")
+        update(key, **changes)
+        if chunk:
+            raise SystemExit("after checkpoint")
+
+    with monkeypatch.context() as interrupted:
+        if boundary == "before-ack":
+            interrupted.setattr(type(peer), "__call__", before_ack)
+        else:
+            interrupted.setattr(t, "_update", before_or_after_commit)
+        marker = {"before-ack": "before acknowledgement", "before-commit": "before checkpoint",
+                  "committed": "after checkpoint"}[boundary]
+        with pytest.raises(SystemExit, match=marker):
+            batches.start(forward(), safe)
+    t._jobs.clear()
+    parent = ledger.read_transfer_batch(BATCH)
+    plan = parent[1]["children"][1]
+    assert plan["state"] == "dispatching" and plan["bytes_sent"] == 0
+    child = ledger.get_transfer_receipt(plan["id"])
+    assert child["state"] == "outcome_unknown" and child["transfer_protocol"] == 2
+    assert child["phone_transfer_id"] == child["id"] and child["recovered_bytes"] == 0
+    payload = (source / plan["name"]).read_bytes()
+    assert hashlib.sha256(payload).hexdigest() == child["sha256"]
+    assert bytes(peer.received[child["id"]]) == payload[:t.CHUNK]
+    assert child["bytes_sent"] == (t.CHUNK if boundary == "committed" else 0)
+    _deny_interaction(monkeypatch)
+    return peer, parent, child
+
+
+@pytest.mark.parametrize("boundary", ["before-ack", "before-commit", "committed"])
+def test_forward_batch_counts_only_durably_acknowledged_partial_chunks(env, monkeypatch, boundary):
+    peer, parent, child = _interrupt_send(env, monkeypatch, boundary)
+    for _ in range(2):
+        observed = batches.status(BATCH)
+        assert observed["state"] == "outcome_unknown" and observed["files_verified"] == 1
+        assert observed["worker_active"] is False and observed["replay_allowed"] is False
+        done, partial, remaining = observed["children"]
+        assert done["state"] == "completed" and remaining["state"] == "not_submitted"
+        assert partial["state"] == "outcome_unknown" and partial["verified"] is False
+        assert partial["bytes_sent"] == child["bytes_sent"] and not partial.get("result")
+        assert observed["bytes_sent"] == done["size"] + child["bytes_sent"]
+        assert not {"source_key", "pairing_key", "phone_transfer_id", "prepared_bundle_sha256"} & partial.keys()
+    assert len(peer.started) == 2 and len(peer.finished) == 1
+    assert ledger.get_transfer_receipt(child["id"]) == child and ledger.read_transfer_batch(BATCH) == parent
+
+
+def test_forward_partial_checkpoint_requires_bound_observed_progress(env, monkeypatch):
+    _, parent, child = _interrupt_send(env, monkeypatch, "committed")
+    original = ledger.get_transfer_receipt
+
+    def projected(record, **changes):
+        candidate = dict(child, **changes)
+        with monkeypatch.context() as override:
+            override.setattr(ledger, "get_transfer_receipt", lambda key: candidate if key == child["id"] else original(key))
+            partial = batches._public(record, False)["children"][1]
+            assert partial["state"] == "outcome_unknown" and not partial["verified"]
+            return partial["bytes_sent"]
+
+    for field, value in (
+        ("id", "8" * 32), ("direction", "phone_to_pc"), ("phone_transfer_id", "8" * 32),
+        ("phone_transfer_id", None), ("transfer_protocol", 2.0), ("transfer_protocol", None),
+        ("pairing_key", "8" * 64), ("source_key", "8" * 64), ("source", None), ("sha256", None),
+        ("android_name", "earlier.bin"), ("pc_name", "different.bin"), ("prepared_bundle_sha256", "9" * 64),
+        ("bytes_sent", float(t.CHUNK)), ("bytes_sent", child["size"]), ("recovered_bytes", None),
+        ("recovered_bytes", t.CHUNK), ("recovered_bytes", 0.0), ("cancellation_requested", True),
+        ("result", {"verified": True}), ("worker_active", True), ("state", "failed"),
+    ):
+        assert projected(parent[1], **{field: value}) == 0, field
+    prepared = copy.deepcopy(parent[1])
+    prepared["children"][1]["expected_sha256"] = child["sha256"]
+    assert projected(prepared) == projected(prepared, prepared_bundle_sha256="9" * 64) == 0
+    assert projected(prepared, prepared_bundle_sha256=child["sha256"]) == t.CHUNK
+    assert ledger.get_transfer_receipt(child["id"]) == child and ledger.read_transfer_batch(BATCH) == parent

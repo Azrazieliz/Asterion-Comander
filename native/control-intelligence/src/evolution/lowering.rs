@@ -9,8 +9,10 @@ use num_traits::ToPrimitive;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+mod acquisition;
 pub(crate) mod affine;
 mod comparison;
+pub(crate) use acquisition::compare_acquisition;
 pub(crate) use comparison::compare;
 
 pub(crate) struct Checked {
@@ -45,7 +47,8 @@ pub(crate) fn check(
     let grant = memory_grant(q)?;
     // The usual shared 16 MiB baseline plus a separate evidence/working
     // allowance for each of the two simultaneously pinned expressions.
-    let memory = if target.get("comparePath").is_some() {
+    let refit = target.get("compareAcquisition").is_some();
+    let memory = if target.get("comparePath").is_some() || refit {
         grant - grant.saturating_sub(16 << 20) / 2
     } else {
         grant
@@ -55,7 +58,14 @@ pub(crate) fn check(
             .map(Vec::as_slice)
             .ok_or("E_INPUT: typed check points required")
     })?;
-    let random = count(target, "challengeCount", 8)?;
+    // A replay of pinned acquisition data is deterministic. Keep the three
+    // fixed domain anchors and all guard-adjacent points, not random probes
+    // that could be mistaken for an independent empirical assessment.
+    let random = if refit {
+        0
+    } else {
+        count(target, "challengeCount", 8)?
+    };
     let input_bytes = domain
         .keys()
         .map(|name| 512 + 4 * name.len() as u128)

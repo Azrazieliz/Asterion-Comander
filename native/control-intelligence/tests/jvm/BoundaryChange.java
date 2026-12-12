@@ -19,6 +19,14 @@ final class BoundaryChange {
     static long quotient(long x) { return (x + 1) / 31536000000L; }
     static long reserve(long x) { return Math.max(8 * x, 8L << 20); }
 
+    static long pulse(long x) {
+        return Math.max(x - 136, 0) - 2 * Math.max(x - 137, 0) + Math.max(x - 138, 0);
+    }
+
+    static long composed(long x) {
+        return Math.min(23 - 5 * x, 7 * x + 1) + 7L + Math.max(x * 8L, 1000L);
+    }
+
     static long amount(long x) {
         if (x < 137) return x + x + 1;
         if (x < 138) return 0;

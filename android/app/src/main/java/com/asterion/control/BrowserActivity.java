@@ -588,10 +588,12 @@ public final class BrowserActivity extends Activity {
             tab.committedUrl,url,web.getUrl(),currentHistoryUrl(web),tab.failedUrl(),false))return false;
         if(url.equals(tab.committedUrl))return true;
         tab.preview=null;tab.previewUrl=null;
+        // A page can change its chapter or query before its first load
+        // finishes. Update the address now, but keep the previous restore
+        // point until completion. Already-finished pages need no new load.
+        boolean awaitingFinish=tab.visitPending;
         commitNewBrowserLocation(tab,url);
-        // A confirmed same-document history change has no new HTTP load
-        // to finish. Reserve completed-load evidence for full navigations.
-        rememberCommittedPage(tab);
+        if(!awaitingFinish)rememberCommittedPage(tab);
         protection.applyCosmetic(web,url);
         if(current()==tab)refreshToolbar();
         persistTabs();

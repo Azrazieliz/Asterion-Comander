@@ -62,6 +62,8 @@ public final class AssistantCalculatorTest {
     }
     private static void symbolicQuestions(){
         for(String[] pair:new String[][]{
+                {"65.9 − 65.11?","What is 65.9 - 65.11?"},{"−3−−4","Calculate -3--4"},
+                {".5\u202f−\u00a01.25.","Calculate .5 - 1.25"},
                 {"Is −3 ≥ −4?","-3 ≥ -4"},{"Is 2^3<=7?","2^3<=7"},
                 {"What is √64 ÷ 0.125 + 1.11 and is it > 65.9?","√64 / 0.125 + 1.11 > 65.9"},
                 {"Is\u00a02.5 × 4\u202f≠\u202f10?","2.5 * 4 != 10"},
@@ -69,14 +71,15 @@ public final class AssistantCalculatorTest {
             AssistantCalculator.DirectReceipt reference=AssistantCalculator.directQuestion(pair[1]);
             AssistantCalculator.DirectReceipt wrapped=AssistantCalculator.directQuestion(pair[0]);
             if(reference==null||wrapped==null||!AssistantCalculator.looksDirect(pair[0])||reference.verified!=wrapped.verified)
-                throw new AssertionError("Comparison wrapper changed the calculator route: "+pair[0]);
+                throw new AssertionError("Direct calculator route changed: "+pair[0]);
             equal(reference.answer,wrapped.answer);
-            rejects(pair[0]); // Only direct questions accept words, not the expression tool.
+            rejects(pair[0]); // Direct-question syntax stays outside the strict expression tool.
             AssistantCalculator.Receipt tool=AssistantCalculator.evaluate(
                 "```asterion_calculation\nexpression|"+pair[0]+"\n```");
             if(tool==null||tool.ok())throw new AssertionError("Question accepted as a tool expression");
         }
-        for(String other:new String[]{"Is 2026-12-04 < 2026-12-05?","Is 1 = 123-456-7890?",
+        for(String other:new String[]{"−42","3-4","−3-4","2026−12−05","01−23−45−67−89","123−456−7890",
+                "Is 2026-12-04 < 2026-12-05?","Is 1 = 123-456-7890?",
                 "What is 04/12/2026 and is it > 0?","Is 2 < 3 < 4?","Is 2less than3?",
                 "Is 2 = 2 in the document?","Is 2 > 3?\nCheck the file"})
             if(AssistantCalculator.looksDirect(other)||AssistantCalculator.directQuestion(other)!=null)

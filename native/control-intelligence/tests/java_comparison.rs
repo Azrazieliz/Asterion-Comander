@@ -392,3 +392,26 @@ fn comparison_grant_covers_new_probes_and_proofs_not_just_compilation() {
         assert!(dispatch(q).unwrap_err().contains("E_RESOURCE"));
     }
 }
+
+#[test]
+fn arithmetic_inside_a_method_can_compose_guards_without_losing_their_tie_regions() {
+    let a = "return 7L+Math.max(1000L,x*8L)+Math.min(7*x+1,23-5*x);";
+    let b = "return Math.min(23-5*x,7*x+1)+7L+Math.max(x*8L,1000L);";
+    let same = decision(compare(a, b, -4_000_000, 4_000_000));
+    assert_eq!(same["status"], "equivalent");
+    assert_eq!(same["evaluatedPairs"], 0);
+    assert!(same["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["domain"]["x"] == json!([125, 125])));
+    // A single interior difference built without a top-level conditional
+    // must not be hidden by agreement at both ends or broad random probes.
+    let pulse = "return Math.max(x-136,0)-2*Math.max(x-137,0)+Math.max(x-138,0);";
+    let delta = decision(compare("return 0;", pulse, -4_000_000, 4_000_000));
+    assert_eq!(delta["status"], "different");
+    assert_eq!(delta["witness"]["inputs"]["x"], 137);
+    assert_eq!(delta["witness"]["reference"], 0);
+    assert_eq!(delta["witness"]["candidate"], 1);
+    assert_eq!(delta["witness"]["bothPackagesReplayed"], true);
+}

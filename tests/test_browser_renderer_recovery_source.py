@@ -186,7 +186,11 @@ class RecoveryCheckpoint {
     void showTab(int i){}
     void persistTabs(){}
     void notice(String x){throw new AssertionError(x);}
-    String rememberPage(String url,String label){return "fixture";}
+    List<String> visits=new ArrayList<>();
+    String rememberPage(String url,String label){visits.add(url);return "fixture";}
+    RecoveryCheckpoint protection=this;
+    void applyCosmetic(WebView web,String url){}
+    String currentHistoryUrl(WebView web){return web.getUrl();}
     BrowserTab current(){return tabs.get(0);}
     void addTab(String url,boolean load,String profile){
         if(load||profile!=null)throw new AssertionError("Unexpected restore action");
@@ -194,7 +198,7 @@ class RecoveryCheckpoint {
     }
 """ + method("private BrowserTab restoreTab(", "private void addTab(String url,boolean") + method(
         "private void navigateResolved(", "private static final class SiteRequest") + method(
-        "private void commitNewBrowserLocation(", "private static BrowserNavigationPolicy.FailureKind") + method(
+        "private boolean commitHistoryNavigation(", "private static BrowserNavigationPolicy.FailureKind") + method(
         "private void applyNavigationFailure(", "private void actOnNavigationFailure()") + method(
         "private void rememberCommittedPage(", "private void updateExistingVisitTitle(") + method(
         "private static String safeSessionUrl(", "private void persistTabs(") + """
@@ -225,9 +229,29 @@ class RecoveryCheckpoint {
         expect(A,manual);
         navigateResolved(START);expect(START,false);
     }
+    void routeChange(boolean manual){
+        BrowserTab t=restoreTab(A,manual);
+        navigateResolved(B);commitNewBrowserLocation(t,B);
+        for(String route:List.of(B+"#notes",B+"#chapter")){
+            t.web.url=route;
+            if(!commitHistoryNavigation(t,t.web,route)||!route.equals(t.pageUrl))
+                throw new AssertionError("Current address not updated");
+            expect(A,manual);
+            if(!visits.isEmpty()||!t.visitPending)throw new AssertionError("Page not finished yet");
+        }
+        rememberCommittedPage(t);expect(B+"#chapter",false);
+        if(!visits.equals(List.of(B+"#chapter")))throw new AssertionError("Exact completion missing");
+        t.web.url=B+"#notes";
+        if(!commitHistoryNavigation(t,t.web,t.web.url))throw new AssertionError("Route rejected");
+        expect(t.web.url,false);
+        if(!visits.equals(List.of(B+"#chapter",B+"#notes"))||t.visitPending)
+            throw new AssertionError("Finished page should not need a second load");
+    }
     public static void main(String[] args){
-        new RecoveryCheckpoint().run(false);
-        new RecoveryCheckpoint().run(true);
+        for(boolean manual:new boolean[]{false,true}){
+            new RecoveryCheckpoint().run(manual);
+            new RecoveryCheckpoint().routeChange(manual);
+        }
     }
 }
 """

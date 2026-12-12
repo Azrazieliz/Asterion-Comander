@@ -14,7 +14,7 @@ import pytest
 
 from asterion_remote import native_transfer_batch as batches
 from test_native_transfer_batch import BATCH, env
-from test_transfer_ledger_readback import interrupted_receive
+from test_transfer_ledger_readback import _interrupt_send, interrupted_receive
 from test_v6_native_transfer_finalization import _resume_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,4 +191,17 @@ def test_interrupted_receive_batch_reaches_android_as_unverified_progress(interr
     expected = peer.exports["1" * 32]["size"] + len(prefix)
     total = sum(row["size"] for row in peer.exports.values())
     _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH,
-              {"interruptedBatch": batches.status(BATCH), "checkpoint": expected, "total": total})
+              {"interruptedBatch": batches.status(BATCH), "expectedDirection": "phone_to_pc",
+               "checkpoint": expected, "total": total})
+
+
+@pytest.mark.parametrize("boundary", ["before-ack", "before-commit", "committed"])
+def test_forward_batch_counts_the_acknowledged_checkpoint_on_android(env, monkeypatch, host_classes, boundary):
+    peer, parent, child = _interrupt_send(env, monkeypatch, boundary)
+    first, _, _ = parent[1]["children"]
+    expected = len(peer.received[first["id"]])
+    if boundary == "committed":
+        expected += len(peer.received[child["id"]])
+    _run_host(host_classes, "TransferMonitorLifecycleTest", BATCH,
+              {"interruptedBatch": batches.status(BATCH), "expectedDirection": "pc_to_phone",
+               "checkpoint": expected, "total": parent[1]["size"]})

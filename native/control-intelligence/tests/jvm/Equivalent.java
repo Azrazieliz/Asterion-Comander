@@ -18,5 +18,11 @@ final class Equivalent {
     static long placement(int x) { return (long)x << 32; }
     static long quotient(long x) { return x / 31536000000L; }
     static long reserve(long x) { return Math.max(8L << 20, x * 8L); }
+    static long pulse(long x) { return 0; }
+
+    static long composed(long x) {
+        return 7L + Math.max(1000L, x * 8L) + Math.min(7 * x + 1, 23 - 5 * x);
+    }
+
     static long amount(long x) { return 2 * x + 1; }
 }

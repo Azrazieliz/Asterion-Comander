@@ -205,6 +205,10 @@ final class AssistantCalculator {
         String cleaned=expression.replaceAll("(?i)sqrt(?=\\s*\\()","");
         return cleaned.matches("[0-9.()+*/%^√\\- \\t]+")&&cleaned.matches("(?s).*[0-9].*");
     }
+    // Check the original operator: normalization also turns U+2212 into '-'.
+    // A single mathematical subtraction is distinct from a sign or hyphenated ID.
+    private static final String SIGNED_DECIMAL="[-−]?\\s*(?:\\d+(?:\\.\\d*)?|\\.\\d+)";
+    private static final Pattern BARE_MINUS=Pattern.compile(SIGNED_DECIMAL+"\\s*−\\s*"+SIGNED_DECIMAL+"(?:\\.|\\s*\\?)?");
     private static String relation(String phrase){
         String p=phrase.strip().toLowerCase(java.util.Locale.ROOT);
         if(p.equals(">=")||p.equals("≥")||p.equals("at least")||p.contains("than or equal to")&&(p.startsWith("greater")||p.startsWith("bigger")))return ">=";
@@ -242,8 +246,10 @@ final class AssistantCalculator {
         if(!arithmeticVerb&&DATE_OR_PHONE.matcher(body).matches())return null;
         // A date, plain number, or bare hyphenated phone-like string is not a
         // standalone calculation unless the owner explicitly asks to calculate.
-        if(!explicitlyAsked&&(!body.matches("(?s).*[+*/%^√()].*")||
-            body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}")))return null;
+        if(!explicitlyAsked){
+            if(body.matches("\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}"))return null;
+            if(!body.matches("(?s).*[+*/%^√()].*")&&!BARE_MINUS.matcher(normalizeSpaces(raw).strip()).matches())return null;
+        }
         return new DirectInput(body,"","");
     }
     static boolean looksDirect(String text){return directInput(text)!=null;}

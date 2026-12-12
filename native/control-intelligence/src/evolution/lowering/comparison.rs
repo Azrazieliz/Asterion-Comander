@@ -24,7 +24,7 @@ fn comparison_revision() -> String {
     )
 }
 
-fn pin(checked: &Checked) -> Value {
+pub(super) fn pin(checked: &Checked) -> Value {
     let source = &checked.document;
     json!({"sourceFileSha256":source["sourceFileSha256"],"sourceSha256":source["sourceSha256"],
         "packageRevision":source["packageRevision"],"method":source["method"]})
@@ -50,6 +50,29 @@ fn route<'a>(mut expr: &'a Expr, domain: &Domain, meter: &mut Meter<'_>) -> Resu
     Ok(expr)
 }
 
+/// A conditional can sit inside a sum, product or quotient (for example
+/// after lowering Math.max). Search only branches live on this input box.
+/// Each returned cut is internal to that axis, so both children shrink.
+fn pending_cut<'a>(
+    expr: &'a Expr,
+    domain: &Domain,
+    meter: &mut Meter<'_>,
+) -> Result<Option<(&'a String, &'a i64)>> {
+    meter.charge(1)?;
+    match route(expr, domain, meter)? {
+        Expr::Input { .. } | Expr::Const { .. } => Ok(None),
+        Expr::IfLt {
+            name, threshold, ..
+        } => Ok(Some((name, threshold))),
+        Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => {
+            if let Some(cut) = pending_cut(&args[0], domain, meter)? {
+                return Ok(Some(cut));
+            }
+            pending_cut(&args[1], domain, meter)
+        }
+    }
+}
+
 /// If an aligned guard isolates one exact integer (such as a tie), a
 /// variable on that axis is a constant on this region, not a free variable.
 fn restrict(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Expr> {
@@ -65,11 +88,20 @@ fn restrict(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Expr>
                 }
             }
             Expr::Const { .. } => (),
-            Expr::Add { args }
-            | Expr::Sub { args }
-            | Expr::Mul { args }
-            | Expr::Quot { args }
-            | Expr::IfLt { args, .. } => {
+            Expr::IfLt {
+                name,
+                threshold,
+                args,
+            } => {
+                let [lo, hi] = domain[name];
+                if lo < *threshold && *threshold <= hi {
+                    return Err("E_VERIFY: unresolved guard in aligned arithmetic".into());
+                }
+                let index = usize::from(lo >= *threshold);
+                *expr = std::mem::replace(args[index].as_mut(), Expr::Const { value: 0 });
+                substitute(expr, domain, meter)?;
+            }
+            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => {
                 for x in args {
                     substitute(x, domain, meter)?;
                 }
@@ -205,7 +237,9 @@ impl Comparison<'_, '_> {
             }
         }
         // A one-tick shift can be invisible to random inputs and both corners.
-        if self.check_quotient_transitions(a, b, d)? {
+        let a = restrict(a, d, self.meter)?;
+        let b = restrict(b, d, self.meter)?;
+        if self.check_quotient_transitions(&a, &b, d)? {
             return Ok(());
         }
         for source in [self.original, self.revised] {
@@ -232,10 +266,7 @@ impl Comparison<'_, '_> {
         let a = route(a, d, self.meter)?;
         let b = route(b, d, self.meter)?;
         for expr in [a, b] {
-            if let Expr::IfLt {
-                name, threshold, ..
-            } = expr
-            {
+            if let Some((name, threshold)) = pending_cut(expr, d, self.meter)? {
                 self.meter.charge(1 + 2 * d.len() as u64)?;
                 let [lo, hi] = d[name];
                 let mut child = d.clone();
@@ -265,6 +296,26 @@ pub(crate) fn compare(
     {
         return Err("E_SCOPE: comparison requires exact ordered parameter signature, bindings, return type and input domain".into());
     }
+    let mut report = compare_checked(q, before, after, None, meter)?;
+    report["schema"] = json!("asterion.control.java.bounded-comparison/1");
+    report["reference"] = pin(before);
+    report["candidate"] = pin(after);
+    Ok(report)
+}
+
+// The two callers enforce different provenance checks: an exact ordered
+// method signature above, or a separately reconstructed acquisition below
+// the same domain and verifier. Neither caller can activate a candidate.
+pub(super) fn compare_checked(
+    q: &Value,
+    before: &Checked,
+    after: &Checked,
+    observed_conflict: Option<&Value>,
+    meter: &mut Meter<'_>,
+) -> Result<Value> {
+    if before.domain != after.domain {
+        return Err("E_SCOPE: differing comparison domains".into());
+    }
     let memory = memory_grant(q)?;
     let mut state = Comparison {
         original: before,
@@ -280,7 +331,17 @@ pub(crate) fn compare(
         inconclusive: false,
         evaluated: 0,
     };
-    state.align(&before.expr, &after.expr, &before.domain)?;
+    if let Some(point) = observed_conflict {
+        // Do not lose a known measured discrepancy merely because random
+        // samples or the symbolic probe grammar would miss an inner point.
+        verifier::validate_inputs(point, &before.domain)?;
+        if !state.check(point)? {
+            return Err("E_VERIFY: observed conflict did not replay".into());
+        }
+        state.witness["probe"] = json!({"kind":"replayed_acquisition_input"});
+    } else {
+        state.align(&before.expr, &after.expr, &before.domain)?;
+    }
     let status = if !state.witness.is_null() {
         "different"
     } else if state.inconclusive {
@@ -289,8 +350,7 @@ pub(crate) fn compare(
         "equivalent"
     };
     Ok(
-        json!({"schema":"asterion.control.java.bounded-comparison/1","reference":pin(before),"candidate":pin(after),
-        "status":status,"equivalenceEstablished":status=="equivalent","regions":state.regions,"witness":state.witness,
+        json!({"status":status,"equivalenceEstablished":status=="equivalent","regions":state.regions,"witness":state.witness,
         "evaluatedPairs":state.evaluated,"verifierRevision":verifier::revision(),
         "quotientProbes":state.quotient_probes, "comparisonRevision":comparison_revision(),
         "scope":"Two bounded lowered WP09 expressions, not JVM or whole-application equivalence.",

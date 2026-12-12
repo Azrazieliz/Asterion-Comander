@@ -191,9 +191,16 @@ public final class IntegerSemanticProbe {
         JSONObject equal = analyze(same, changed, "reserve", domain, new JSONObject());
         require(equal.getBoolean("equivalenceEstablished") && equal.getJSONArray("regions").length() == 3,
                 "unexpected min/max refinement");
+        JSONObject pulse = analyze(same, changed, "pulse", domain, new JSONObject());
+        discrepancy(pulse, "x", 137, Equivalent.pulse(137), BoundaryChange.pulse(137));
+        JSONObject composed = analyze(same, changed, "composed", domain, new JSONObject());
+        require(composed.getBoolean("equivalenceEstablished") && composed.getLong("evaluatedPairs") == 0,
+                "nested extrema were not independently aligned");
         int direct = 0;
         for (int n = -4000000; n <= 4000000; ++n) {
             require(Equivalent.reserve(n) == BoundaryChange.reserve(n)
+                    && Equivalent.composed(n) == BoundaryChange.composed(n)
+                    && (Equivalent.pulse(n) != BoundaryChange.pulse(n)) == (n == 137)
                     && (Equivalent.amount(n) != BoundaryChange.amount(n)) == (n == 137)
                     && ScheduleMath.windowAnd(n) == ScheduleMath.windowOr(n), "JVM guard");
             direct++;
@@ -212,7 +219,80 @@ public final class IntegerSemanticProbe {
         for (int n = 0; n <= YEAR; ++n) {
             require((Equivalent.adjusted(n) != BoundaryChange.adjusted(n)) == (n == 35791), "JVM helper");
         }
-        receipt.put("jvmGuardInputsPerPair", direct).put("jvmHelperInputs", YEAR + 1);
+        receipt.put("jvmGuardInputsPerPair", direct).put("jvmHelperInputs", YEAR + 1)
+                .put("nestedGuardDifference", 137).put("composedGuardRegions", composed.getJSONArray("regions").length());
+    }
+
+    private JSONObject measure(int n, boolean reserve) throws Exception {
+        String method = reserve ? "reserve" : "amount";
+        long value = reserve ? Equivalent.reserve(n) : Equivalent.amount(n);
+        JSONObject source = new JSONObject().put("kind", "observation").put("purpose", "acquisition")
+                .put("id", "Equivalent." + method).put("revision", sha(same));
+        return new JSONObject().put("inputs", new JSONObject().put("x", n)).put("output", value).put("source", source);
+    }
+
+    private JSONObject fit(boolean reserve) throws Exception {
+        JSONArray rows = new JSONArray();
+        for (int n : new int[]{64, 900000, 1200000, 4000000}) rows.put(measure(n, reserve));
+        JSONObject data = new JSONObject().put("model", "piecewise_affine").put("variables", new JSONArray().put("x"))
+                .put("max_splits", 1).put("examples", rows);
+        return NativeControlKernel.call(new JSONObject().put("operation", "reasoning.refine").put("acquisition", data));
+    }
+
+    private JSONObject compareFit(String source, String method, JSONObject fit, int conflicts) throws Exception {
+        JSONObject pin = new JSONObject().put("acquisition", fit.getJSONObject("acquisition"))
+                .put("acquisitionSha256", fit.getString("acquisitionSha256")).put("sourceSha256", fit.getString("sourceSha256"));
+        JSONObject options = new JSONObject().put("compareAcquisition", pin);
+        JSONObject pair = analyze(source, null, method, x(64, 4000000), options).getJSONObject("comparison");
+        JSONObject recovered = pair.getJSONObject("candidate");
+        require(!pair.getBoolean("authorizedForActivation") && !pair.getBoolean("activationPerformed")
+                && !pair.getBoolean("heldoutAssessmentPerformed") && !pair.getBoolean("observationsRecorded")
+                && !pair.getBoolean("retained") && !pair.getBoolean("javaExecuted")
+                && recovered.getString("acquisitionSha256").equals(pin.getString("acquisitionSha256"))
+                && recovered.getString("inducedSourceSha256").equals(pin.getString("sourceSha256"))
+                && recovered.getInt("observationsReplayed") == pin.getJSONObject("acquisition").getJSONArray("examples").length()
+                && recovered.getInt("observationsComparedToSource") == recovered.getInt("observationsReplayed")
+                && recovered.getInt("observationDisagreements") == conflicts,
+                "invalid fit scope or binding");
+        return pair;
+    }
+
+    private void acquisition() throws Exception {
+        JSONObject active = fit(true);
+        JSONObject wrong = compareFit(same, "reserve", active, 0).getJSONObject("witness");
+        int n = wrong.getJSONObject("inputs").getInt("x");
+        require(wrong.getBoolean("bothPackagesReplayed") && !wrong.getBoolean("newMeasurement")
+                && wrong.getLong("reference") == Equivalent.reserve(n) && wrong.getLong("candidate") != Equivalent.reserve(n),
+                "missing initial disagreement");
+
+        // Only a new call to the precompiled JVM fixture may supply an answer.
+        int rounds = 0;
+        while (active.getString("status").equals("measurement_needed")) {
+            JSONObject probe = active.getJSONObject("probe");
+            int requested = probe.getJSONObject("inputs").getInt("x");
+            require(++rounds <= 20 && requested >= 64 && requested <= 4000000, "unexpected refinement probe");
+            JSONObject measured = measure(requested, true).put("proposal", probe.getString("proposal"));
+            active = NativeControlKernel.call(new JSONObject().put("operation", "reasoning.refine")
+                    .put("acquisition", active.getJSONObject("acquisition")).put("observation", measured));
+        }
+        JSONObject equal = compareFit(same, "reserve", active, 0);
+        require(rounds > 0 && equal.getBoolean("equivalenceEstablished") && equal.getLong("evaluatedPairs") == 0,
+                "refined guarded rule did not match the bounded source");
+        JSONObject affine = fit(false);
+        JSONObject w = compareFit(changed, "amount", affine, 0).getJSONObject("witness");
+        require(w.getJSONObject("inputs").getInt("x") == 137 && w.getLong("candidate") == Equivalent.amount(137)
+                && w.getLong("reference") == BoundaryChange.amount(137) && w.getBoolean("bothPackagesReplayed")
+                && w.getJSONObject("sourceReplay").getJSONObject("reference").getLong("result") == BoundaryChange.amount(137),
+                "unseen isolated difference was not replayed");
+        JSONObject rows = affine.getJSONObject("acquisition");
+        rows.getJSONArray("examples").put(measure(137, false));
+        JSONObject expanded = NativeControlKernel.call(new JSONObject().put("operation", "reasoning.refine")
+                .put("acquisition", rows));
+        JSONObject known = compareFit(changed, "amount", expanded, 1).getJSONObject("witness");
+        require(known.getJSONObject("inputs").getInt("x") == 137 && !known.getBoolean("newMeasurement")
+                && known.getJSONObject("probe").getString("kind").equals("replayed_acquisition_input"),
+                "known interior disagreement was not isolated");
+        receipt.put("activeMeasurements", rounds).put("initialFitDisagreement", n).put("isolatedFitDifference", 137);
     }
 
     private void casts() throws Exception {
@@ -379,6 +459,7 @@ public final class IntegerSemanticProbe {
         probe.guards();
         probe.widths();
         probe.casts();
+        probe.acquisition();
         probe.proposals();
         System.out.println(probe.receipt.put("status", "CONTROL_INTEGER_JNI_PASS")
                 .put("controlSourceRevision", revision).put("sourceDirtyAtBuild", dirty)

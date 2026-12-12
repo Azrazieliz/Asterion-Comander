@@ -595,14 +595,26 @@ pub(super) struct Unit {
 pub(super) fn compare(
     q: &Value,
     before: &Unit,
-    after: &Unit,
+    after: Option<&Unit>,
     meter: &mut Meter<'_>,
 ) -> Result<Value> {
-    let mut report = lowering::compare(q, &before.compiled, &after.compiled, meter)?;
+    let mut report = match after {
+        Some(revised) => lowering::compare(q, &before.compiled, &revised.compiled, meter)?,
+        None => lowering::compare_acquisition(q, &before.compiled, meter, |inputs, work| {
+            let bindings = &before.compiled.document["bindings"];
+            match interpret::observe(&before.body, bindings, inputs, work)? {
+                overflow::Observation::Returned(value) => Ok(value),
+                _ => Err("E_VERIFY: admitted method failed during observation replay".into()),
+            }
+        })?,
+    };
     let witness = &mut report["witness"];
     if !witness.is_null() {
         let trace_budget = memory(q)? / 16;
-        for (name, unit) in [("reference", before), ("candidate", after)] {
+        for (name, unit) in [("reference", Some(before)), ("candidate", after)] {
+            // A learned program is not a second Java method. It has a WP09
+            // replay, not an invented source-language trace.
+            let Some(unit) = unit else { continue };
             let trace = interpret::trace(
                 &unit.body,
                 &unit.compiled.document["bindings"],

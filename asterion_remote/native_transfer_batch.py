@@ -174,9 +174,10 @@ def _retained_manifest_verified(record,children):
             and record["size"]==sum(child["size"] for child in children))
 
 
-def _newer_receive_checkpoint(row,child,record):
-    """A synced Windows prefix may outlive its batch worker, not prove release."""
-    if (record["direction"]!="phone_to_pc" or row.get("direction")!="phone_to_pc"
+def _newer_partial_checkpoint(row,child,record):
+    """Report durable child progress only. Neither boundary proves release."""
+    direction=record["direction"]
+    if (direction not in ("pc_to_phone","phone_to_pc") or row.get("direction")!=direction
             or row.get("source")!="durable_transfer_receipt"
             or record["state"] not in ("transferring","outcome_unknown")
             or child.get("verified") is not False or child.get("result") is not None
@@ -184,26 +185,38 @@ def _newer_receive_checkpoint(row,child,record):
             or row.get("result") is not None or row.get("publication_pending",False) is not False
             or row.get("cancellation_requested",False) is not False):
         return False
-    previous,sent=child.get("bytes_sent"),row.get("bytes_sent")
-    size,admitted=row.get("size"),row.get("expected_export_size")
-    if (not all(transfer._byte_count(value) for value in (previous,sent,size,admitted,child.get("size")))
-            or not previous<sent<size==admitted==child["size"]):
+    previous,sent,size=child.get("bytes_sent"),row.get("bytes_sent"),row.get("size")
+    if (not all(transfer._byte_count(value) for value in (previous,sent,size,child.get("size")))
+            or not previous<sent<size==child["size"]):
         return False
-    # These are all written by the ordinary receive worker. Older or partial
-    # evidence keeps the parent's own count; never infer or copy a binding.
-    for field in ("id","export_id","destination_key","destination_parent_key","pairing_key",
-                  "sha256","staging_file_key","prefix_sha256"):
+    bindings=(("source_key",) if direction=="pc_to_phone" else
+              ("export_id","destination_key","destination_parent_key","staging_file_key","prefix_sha256"))
+    for field in ("id","pairing_key","sha256",*bindings):
         value=row.get(field)
         length=32 if field in ("id","export_id") else 64
         if not isinstance(value,str) or len(value)!=length or any(c not in "0123456789abcdef" for c in value):
             return False
-    return (row["pairing_key"]==record.get("pairing_key")
-            and all(row[k]==child.get(k) for k in ("id","export_id","destination_key","destination_parent_key"))
-            and row["sha256"]==row.get("expected_export_sha256")==child.get("expected_sha256")
+    if not (row["id"]==child.get("id") and row["pairing_key"]==record.get("pairing_key")
             and isinstance(child.get("name"),str) and child["name"]!=""
-            and row.get("pc_name")==row.get("android_name")==row.get("expected_export_name")==child["name"]
+            and row.get("pc_name")==row.get("android_name")==child["name"]
             and all(transfer._byte_count(member.get("size")) for member in record["children"])
-            and _retained_manifest_verified(record,record["children"]))
+            and _retained_manifest_verified(record,record["children"])):
+        return False
+    if direction=="pc_to_phone":
+        # A v2 start or resumed offset alone is not a new acknowledgement.
+        # Only count subsequent progress journaled for the exact phone ID.
+        initial=row.get("recovered_bytes")
+        expected,prepared=child.get("expected_sha256"),row.get("prepared_bundle_sha256")
+        return (type(row.get("transfer_protocol")) is int and row["transfer_protocol"]==2
+                and row.get("phone_transfer_id")==row["id"] and row["source_key"]==child.get("source_key")
+                and transfer._byte_count(initial) and initial<sent
+                and ((expected is None and prepared is None) or expected==prepared==row["sha256"]))
+    # The receive worker instead syncs a prefix of a bound Windows staging file.
+    admitted=row.get("expected_export_size")
+    return (transfer._byte_count(admitted) and admitted==size
+            and all(row[k]==child.get(k) for k in ("export_id","destination_key","destination_parent_key"))
+            and row["sha256"]==row.get("expected_export_sha256")==child.get("expected_sha256")
+            and row.get("expected_export_name")==child["name"])
 
 
 def _public(record,active):
@@ -226,7 +239,7 @@ def _public(record,active):
                         and transfer._retained_publication_verified({"name":child["name"],**row},record["direction"])):
                     _accept(child,row)
                 else:
-                    if row and _newer_receive_checkpoint(row,child,record):
+                    if row and _newer_partial_checkpoint(row,child,record):
                         child["bytes_sent"]=row["bytes_sent"]
                     child.update(state="outcome_unknown",error="inspect_retained_child_receipt")
             # A completed parent caches the normalized child receipt. Check

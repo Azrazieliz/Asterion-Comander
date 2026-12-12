@@ -103,7 +103,7 @@ public final class TransferMonitorLifecycleTest {
         String id=args[0];
         JSONObject input=TransferReceiptCodec.read(System.in);
         if(input.has("interruptedBatch")){
-            var prefs=retained(id,"phone_to_pc").putString("last_batch_id",id);
+            var prefs=retained(id,input.getString("expectedDirection")).putString("last_batch_id",id);
             var monitor=new TransferMonitorLifecycleTest(id,prefs,input.getJSONObject("interruptedBatch"));
             monitor.restore(null);
             String summary="1 / 3 files verified · "+input.getLong("checkpoint")+" / "+input.getLong("total")+" bytes";
