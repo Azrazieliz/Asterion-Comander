@@ -697,7 +697,8 @@ def _run_copy(key,path,name,paired,cancel,signature=None,resume=None):
 
 
 def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,expected_pairing_key=None,
-                   expected_source_key=None,expected_bundle_sha256=None,require_new=False):
+                   expected_source_key=None,expected_bundle_sha256=None,require_new=False,
+                   worker_stop: threading.Event | None=None):
     try:
         source=safe_path(data.pc_path)
         signature=_admit_source(source)
@@ -751,7 +752,8 @@ def start_transfer(data: TransferRequest,safe_path,*,expected_signature=None,exp
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
-        cancel=threading.Event();_cancels[key]=cancel
+        cancel=worker_stop if worker_stop is not None else threading.Event()
+        _cancels[key]=cancel
         _active_sources[key]=identity
     try:
         _workers.submit(_run_copy,key,source,name,paired,cancel,signature)
@@ -1256,7 +1258,8 @@ def export_receive_id(export_id,dest):
 
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,
                          expected_pairing_key=None,expected_export=None,expected_destination_key=None,
-                         expected_destination_parent_key=None,require_new=False):
+                         expected_destination_parent_key=None,require_new=False,
+                         worker_stop: threading.Event | None=None):
     try:
         dest=safe_path(data.pc_path)
     except PermissionError as exc:
@@ -1320,7 +1323,7 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         except Exception as exc:
             raise HTTPException(503,"Transfer receipt storage unavailable; nothing submitted") from exc
         _jobs[key]=record
-        cancel=threading.Event()
+        cancel=worker_stop if worker_stop is not None else threading.Event()
         _cancels[key]=cancel
         _active_sources[key]=("receive:"+destination_key,"receive:"+key)
     try:

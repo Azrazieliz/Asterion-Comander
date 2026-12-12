@@ -370,6 +370,89 @@ def test_cancel_while_dispatch_marker_is_saved_prevents_child_request(env,monkey
     assert peer.started==[] and peer.reads==[]
 
 
+@pytest.mark.parametrize("index", [0, 1], ids=["first", "after-verified-sibling"])
+def test_batch_stop_reaches_forward_worker_before_hashing_dispatches(env, monkeypatch, index):
+    peer, safe, _, _, forward, _ = env
+    update = t._update
+    signals, stops = [], []
+
+    def during_hash(key, **changes):
+        update(key, **changes)
+        if changes.get("state") == "hashing":
+            # The worker may start before its submit call returns to the parent.
+            signals.append(t._cancels[key])
+            if len(signals) == index + 1:
+                stops.append((key, b.cancel(BATCH)))
+
+    monkeypatch.setattr(t, "_update", during_hash)
+    b.start(forward(), safe)
+    saved = b.status(BATCH)
+    child = saved["children"][index]
+    assert stops == [(child["id"], {"ok": True, "state": "cancelling", "kind": "batch"})]
+    assert peer.started == peer.finished == [c["id"] for c in saved["children"][:index]]
+    assert [signal.is_set() for signal in signals] == [False] * index + [True]
+    assert saved["files_verified"] == index and saved["bytes_sent"] == index * len(DATA["one.bin"])
+    assert saved["state"] == child["state"] == "cancelled"
+    assert j.get_transfer_receipt(child["id"])["state"] == "cancelled"
+    for remaining in saved["children"][index + 1:]:
+        assert remaining["state"] == "not_submitted" and j.get_transfer_receipt(remaining["id"]) is None
+
+
+def test_batch_stop_between_polls_reaches_the_current_receive_before_release(env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+
+    peer, safe, _, dest, _, reverse = env
+    target = dest / "two.bin"
+    ident = t.export_receive_id("2" * 32, target)
+    held, proceed = Event(), Event()
+    workers, decisions = [], []
+
+    def final_lookup(value):
+        path = safe(value)
+        if path == target and not held.is_set() and (j.get_transfer_receipt(ident) or {}).get("publication_pending"):
+            held.set()
+            if not proceed.wait(5):
+                pytest.fail("Coordinator never reached the stop window")
+        return path
+
+    def between_polls(delay):
+        # The file becomes ready and the owner stops the batch during one
+        # poll interval. Finish the child before the coordinator polls again.
+        if not held.wait(5):
+            pytest.fail("Receive did not reach the pre-release directory check")
+        decisions.append(b.cancel(BATCH))
+        proceed.set()
+        workers[0].result(timeout=5)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def dispatch(fn, *args):
+            workers.append(pool.submit(fn, *args))
+            return workers[-1]
+
+        monkeypatch.setattr(t._workers, "submit", dispatch)
+        monkeypatch.setattr(b, "time", SimpleNamespace(time=b.time.time, sleep=between_polls))
+        try:
+            b.start(reverse("2" * 32, "3" * 32), final_lookup)
+        finally:
+            proceed.set()
+        assert len(workers) == 1
+        workers[0].result(timeout=5)
+
+    assert decisions == [{"ok": True, "state": "cancelling", "kind": "batch"}]
+    t._jobs.clear()
+    saved = b.status(BATCH)
+    current, next_file = saved["children"]
+    assert not target.exists(), (saved["state"], current["state"])
+    assert current["id"] == ident and current["state"] == "outcome_unknown" and not current["verified"]
+    assert saved["files_verified"] == 0 and not saved["worker_active"] and not saved["replay_allowed"]
+    assert current["bytes_sent"] == len(DATA["two.bin"])
+    assert (dest / (".asterion-export-" + ident + ".part")).read_bytes() == DATA["two.bin"]
+    assert next_file["state"] == "not_submitted" and j.get_transfer_receipt(next_file["id"]) is None
+    assert peer.reads == [("2" * 32, 0), ("2" * 32, t.CHUNK)]
+
+
 def test_source_changed_after_preflight_refused_without_dispatch(env,monkeypatch):
     peer,safe,source,_,forward,_=env
     queued=Deferred();monkeypatch.setattr(b,"_worker",queued)

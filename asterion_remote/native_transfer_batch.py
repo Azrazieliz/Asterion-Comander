@@ -24,7 +24,16 @@ MAX_FILES=64
 MAX_TOTAL=(1<<53)-1
 _TERMINAL={"completed","failed","cancelled","outcome_unknown","not_submitted"}
 _guard=threading.RLock()
-_active: dict[str,threading.Event]={}
+
+
+class _BatchStop:
+    """One-way signal to this batch's current worker, never a lookup by ID."""
+    def __init__(self):
+        self.requested=threading.Event()
+        self.current: threading.Event | None=None
+
+
+_active: dict[str,_BatchStop]={}
 _worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="asterion-transfer-batch")
 PathString=Annotated[str,Field(min_length=1,max_length=2048)]
 ExportId=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
@@ -292,10 +301,11 @@ def cancel(ident):
     with _guard:
         current=journal.read_transfer_batch(ident)
         if current is None:return None
-        event=_active.get(ident)
-        if event is None:
+        stop=_active.get(ident)
+        if stop is None:
             return {"ok":False,"state":_public(current[1],False)["state"],"kind":"batch"}
-        event.set()
+        stop.requested.set()
+        if stop.current is not None:stop.current.set()
         return {"ok":True,"state":"cancelling","kind":"batch"}
 
 
@@ -336,15 +346,16 @@ def start(data:BatchRequest,safe_path,max_upload=0):
         except Exception as exc:
             raise HTTPException(503,"Batch receipt storage unavailable; nothing submitted") from exc
         if not created:return _prior(retained,data,pairing,fingerprint)
-        event=threading.Event();_active[data.request_id]=event
-    try:_worker.submit(_run,record,revision,plans,safe_path,max_upload,event)
+        stop=_BatchStop();_active[data.request_id]=stop
+    try:_worker.submit(_run,record,revision,plans,safe_path,max_upload,stop)
     except Exception as exc:
         with _guard:_active.pop(data.request_id,None)
         raise HTTPException(503,"Batch worker unavailable; no replay") from exc
     return {"id":data.request_id,"kind":"batch","direction":data.direction,"status":"queued"}
 
 
-def _run(record,revision,plans,safe_path,max_upload,event):
+def _run(record,revision,plans,safe_path,max_upload,stop):
+    event=stop.requested
     direction=record["direction"];pairing=record["pairing_key"]
     def persist(**changes):
         nonlocal revision
@@ -370,23 +381,28 @@ def _run(record,revision,plans,safe_path,max_upload,event):
             # This write is the crash boundary. No exception after it may
             # cause a new automatic submission of this child or the rest.
             child["state"]="dispatching";persist()
-            # SQLite admission can block. An owner stop that arrived while
-            # this marker was being saved must not start a child afterward.
-            if event.is_set():
-                child.update(state="not_submitted",error="cancelled_before_child_dispatch")
-                failure="cancelled";break
+            # Bind a fresh worker event under the same lock as cancel().
+            # A stop during marker persistence still prevents dispatch; a
+            # later stop reaches this worker without waiting for a poll.
+            with _guard:
+                if event.is_set():
+                    child.update(state="not_submitted",error="cancelled_before_child_dispatch")
+                    failure="cancelled";break
+                worker_stop=stop.current=threading.Event()
             try:
                 if direction=="pc_to_phone":
                     ack=transfer.start_transfer(transfer.TransferRequest(pc_path=plan["raw"],
                         name=plan["name"],request_id=plan["id"]),safe_path,
                         expected_signature=plan["signature"],expected_pairing_key=pairing,
-                        expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],require_new=True)
+                        expected_source_key=plan["source_key"],expected_bundle_sha256=plan["expected_sha256"],
+                        require_new=True,worker_stop=worker_stop)
                 else:
                     ack=transfer.start_export_receive(transfer.ExportReceiveRequest(
                         pc_path=str(plan["path"]),export_id=plan["export_id"]),safe_path,max_upload,
                         expected_pairing_key=pairing,expected_export=plan["export"],
                         expected_destination_key=plan["destination_key"],
-                        expected_destination_parent_key=plan["destination_parent_key"],require_new=True)
+                        expected_destination_parent_key=plan["destination_parent_key"],
+                        require_new=True,worker_stop=worker_stop)
             except HTTPException as exc:
                 # Read only; even a server error may follow durable admission.
                 if journal.get_transfer_receipt(plan["id"]) is None and exc.status_code in (400,403,404,409,422,429):
@@ -400,10 +416,7 @@ def _run(record,revision,plans,safe_path,max_upload,event):
                 child.update(state="outcome_unknown",error="child_identity_mismatch")
                 failure="outcome_unknown";break
             child["state"]="queued";persist()
-            cancel_sent=False
             while True:
-                if event.is_set() and not cancel_sent:
-                    transfer.cancel_transfer(plan["id"]);cancel_sent=True
                 row=transfer.transfer_status(plan["id"])
                 if row.get("id")!=plan["id"]:
                     raise ValueError("Unexpected child receipt")
