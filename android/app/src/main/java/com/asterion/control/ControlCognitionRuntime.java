@@ -274,6 +274,14 @@ public final class ControlCognitionRuntime {
         }
         return true;
     }
+    private static boolean groundedGrantExhausted(String error){
+        // Native work.rs also uses E_RESOURCE for malformed fields and depth.
+        // Match only the fixed exhaustion diagnoses, never arbitrary error text.
+        return "E_RESOURCE: grounded reasoning work grant exhausted".equals(error)
+            ||"E_RESOURCE: proof records exceed memory grant".equals(error)
+            ||"E_RESOURCE: grounded reasoning memory grant exhausted".equals(error)
+            ||"E_RESOURCE: grounded reasoning working set".equals(error);
+    }
     private JSONObject groundedSlice(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
         String operation=request.getString("operation");
         JSONObject progress=execution==null?null:execution.checkpoint();
@@ -286,9 +294,12 @@ public final class ControlCognitionRuntime {
         catch(IllegalStateException failure){
             if(execution!=null)execution.checkCancelled();
             String error=failure.getMessage();
-            if(saved==null||error==null)throw failure;
-            if(error.startsWith("E_RESOURCE:"))return reasoningBlock(new JSONObject().put("status","resource_blocked"),
+            // Exhaustion may precede the first derivation. A block never
+            // creates a proof prefix or queues a retry with the same grant.
+            if(groundedGrantExhausted(error))return reasoningBlock(
+                new JSONObject().put("status","resource_blocked").put("nativeError",error),
                 "reasoning_resource","reasoning_resource_exhausted");
+            if(saved==null||error==null)throw failure;
             if(error.startsWith("E_CHECKPOINT:")||error.startsWith("E_PROOF:")||error.startsWith("E_VERIFY:"))
                 return invalidProof(new JSONObject().put("status","proof_rejected"));
             throw failure;

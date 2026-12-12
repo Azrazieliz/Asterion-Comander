@@ -88,7 +88,8 @@ final class BrowserDownloadContract {
             case "nexus_bridge_not_visible" -> "Control cannot see a Nexus transfer bridge. Check that Nexus is installed and visible to Control.";
             case "bridge_inventory_truncated" -> "The list of visible bridges was incomplete. Control could not confirm Nexus access.";
             case "owner_approval_required","signed_partner_local_approval_required" ->
-                "Review Nexus in Control under Asterion app integrations → Manage app access.";
+                "In Control, open Tools → Manage applications → Nexus to review “Authorize native bridge”. "+
+                "That approval does not grant Nexus Library access.";
             case "signed_partner_approval_changed","signed_partner_contract_changed","action_not_advertised" ->
                 "The approved Nexus connection or its actions changed. Reopen the download chooser to review the current offer.";
             case "partner_capabilities_not_confirmed" -> "Nexus did not confirm the action list. Check the partner connection in Nexus.";

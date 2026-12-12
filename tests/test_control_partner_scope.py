@@ -203,6 +203,10 @@ def owner_panel():
     panel = source[source.index("private void showAppIntegrationActions("):
                    source.index("private void showPartnerEvidence(")]
     assert "showPhoneAiChat(){startActivity(new Intent(this,ControlCognitionActivity.class));}" in source
+    tools = source[source.index("private View scrollTools()"):source.index("return scroll(toolsBody);")]
+    assert 'sectionTitle(toolsBody,"Tools"' in tools
+    assert any('"Manage applications"' in line and "this::showAppBridgeApprovals" in line
+               for line in tools.splitlines())
     workspace = (JAVA / "ControlCognitionActivity.java").read_text(encoding="utf-8")
     for item in ("+ New work", "Import a text source", "Export result", "Intent.ACTION_OPEN_DOCUMENT",
                  "Intent.ACTION_CREATE_DOCUMENT", "8*1024*1024", "application/json"):

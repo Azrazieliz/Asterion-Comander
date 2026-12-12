@@ -80,6 +80,63 @@ public final class ControlRuntimeNativeJniTest {
             Thread.sleep(5);}
         throw new AssertionError("Expected independent evidence block");
     }
+    private static JSONObject clockProof(String id)throws Exception{
+        JSONObject tick=new JSONObject().put("predicate","tick").put("args",new JSONArray());
+        JSONObject ready=new JSONObject().put("predicate","ready").put("args",new JSONArray());
+        JSONObject fact=new JSONObject().put("id","tick-1").put("atom",tick)
+            .put("source",new JSONObject().put("kind","observation").put("id","clock"));
+        JSONObject rule=new JSONObject().put("id","clock-rule").put("if",new JSONArray().put(tick)).put("then",ready);
+        return request("reasoning.deduce").put("project",id).put("facts",new JSONArray().put(fact))
+            .put("rules",new JSONArray().put(rule)).put("queries",new JSONArray().put(ready));
+    }
+    private static void checkNoGrantRetry(ControlCognitionRuntime runtime,String id,String error)throws Exception{
+        JSONObject row=task(runtime,id),result=row.getJSONObject("result");
+        check("blocked".equals(row.opt("status"))&&"reasoning_resource".equals(row.opt("blockKind"))
+            &&"reasoning_resource_exhausted".equals(row.opt("reason"))&&Boolean.FALSE.equals(row.opt("objectiveComplete"))
+            &&row.getLong("attempts")==1&&!row.has("completedAt")&&!row.getBoolean("workerActive"),"Grant retried or falsely closed: "+row);
+        check("resource_blocked".equals(result.opt("status"))&&error.equals(result.opt("nativeError"))
+            &&Boolean.TRUE.equals(result.opt("blocked"))&&Boolean.FALSE.equals(result.opt("continuationSaved"))
+            &&!result.has("checkpoint")&&!row.getJSONObject("checkpoint").has("continuation"),"Fabricated a proof on exhaustion: "+row);
+        JSONObject records=runtime.snapshot().getJSONObject("records");
+        for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+            JSONObject record=records.getJSONObject(it.next());
+            if(id.equals(record.opt("project"))&&"experience".equals(record.opt("category")))
+                check(!record.optBoolean("objective_completion_observed")&&record.getJSONObject("appraisal").getDouble("progress")<=0,
+                    "Grant failure appraised as successful");
+        }
+    }
+    private static void firstGrant(ControlCognitionRuntime runtime)throws Exception{
+        String id="jni-first-work";
+        runtime.submit(new JSONObject().put("id",id).put("objective","Check one tick")
+            .put("request",clockProof(id).put("maximumWork",1)));
+        check(blocked(runtime,id).getJSONObject("request").getLong("maximumWork")==1,"Runtime changed the work grant");
+        checkNoGrantRetry(runtime,id,"E_RESOURCE: grounded reasoning work grant exhausted");
+        runtime.taskAction(id,"pause");runtime.taskAction(id,"resume");runtime.detach();runtime.attach();
+        checkNoGrantRetry(runtime,id,"E_RESOURCE: grounded reasoning work grant exhausted");
+        JSONObject direct=runtime.execute(clockProof("jni-direct-memory").put("memory_bytes",1024));
+        check(Boolean.FALSE.equals(direct.opt("objectiveComplete"))&&"reasoning_resource".equals(direct.opt("blockKind"))
+            &&"E_RESOURCE: proof records exceed memory grant".equals(direct.opt("nativeError"))&&!direct.has("checkpoint"),
+            "First native memory refusal was not a truthful block");
+        JSONObject hypothetical=runtime.execute(clockProof("jni-direct-hypothesis").put("operation","reasoning.counterfactual").put("maximumWork",1));
+        check(Boolean.FALSE.equals(hypothetical.opt("objectiveComplete"))&&"reasoning_resource".equals(hypothetical.opt("blockKind"))
+            &&!hypothetical.has("checkpoint"),"Counterfactual grant failure claimed unsupported continuation");
+        for(String key:new String[]{"maximumWork","memory_bytes"}){
+            boolean rejected=false;try{runtime.execute(clockProof("jni-direct-invalid").put(key,0));}
+            catch(IllegalStateException e){rejected=("E_RESOURCE: positive integer "+key+" required").equals(e.getMessage());}
+            check(rejected,"Malformed "+key+" became an exhausted valid grant");
+        }
+        // A separate submission can obtain its own grant; the original row
+        // cannot be resumed or charged a second time with the same input.
+        String fresh="jni-fresh-work";
+        runtime.submit(new JSONObject().put("id",fresh).put("objective","Check another tick")
+            .put("request",clockProof(fresh).put("maximumWork",65000)));
+        JSONObject proof=completed(runtime,fresh);
+        check("fixed_point".equals(proof.getJSONObject("work_slice").opt("stop"))
+            &&proof.getJSONObject("verification").getBoolean("proof_replayed")
+            &&"supported".equals(proof.getJSONArray("queries").getJSONObject(0).opt("status")),
+            "A distinct admitted task could not close the clock proof");
+        checkNoGrantRetry(runtime,id,"E_RESOURCE: grounded reasoning work grant exhausted");
+    }
     private static JSONObject sample(long x,int seed)throws Exception{return new JSONObject().put("inputs",new JSONObject().put("x",x)).put("output",hidden(x,seed));}
     private static JSONObject construction(String project,int seed)throws Exception{
         JSONArray examples=new JSONArray(),validation=new JSONArray();for(long x:new long[]{-5,-2,0,1,3})examples.put(sample(x,seed));
@@ -293,6 +350,7 @@ public final class ControlRuntimeNativeJniTest {
         Context context=new Context(Files.createTempDirectory("control-runtime-real-jni-").toFile());
         ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
         JSONObject continued=groundedContinuation(runtime);
+        firstGrant(runtime);
         JSONObject guardedDescriptor=observeResourceRule(runtime);
         String blindChallenge=testBlindMeasurement(runtime);
         String source="package inspected; class RuntimeImported501 { static long square(long x) { return x * x; } }";
@@ -345,6 +403,7 @@ public final class ControlRuntimeNativeJniTest {
         System.out.println("CONTROL_DURABLE_DEDUCTION_PASS attempts="+recovered.getLong("attempts")+
             " derivations="+recovered.getJSONObject("result").getJSONArray("derivations").length()+
             " reopened=true host_only=true");
+        checkNoGrantRetry(runtime,"jni-first-work","E_RESOURCE: grounded reasoning work grant exhausted");
         check(runtime.execute(blindRequest("challenge_status").put("challenge",blindChallenge)).getBoolean("passed"),"Reopened challenge evidence unavailable");
         check(invoke(runtime,blindRequest("invoke"),1603301)==measured(runtime,1603301),"Reopened assessed rule disagreed with fresh host measurement");
         check(invoke(runtime,guardedDescriptor,1048574)==measured(runtime,1048574),"Guarded descriptor failed after restart");

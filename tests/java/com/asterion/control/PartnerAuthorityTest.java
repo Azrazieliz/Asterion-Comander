@@ -236,12 +236,17 @@ public final class PartnerAuthorityTest {
         Host inventory=new Host();
         String summary=AssistantCapabilities.inventory(inventory);
         check(summary.contains("Nexus Library")&&inventory.discoveries==0,"library scope absent from local inventory");
+        for(String reason:new String[]{"owner_approval_required","signed_partner_local_approval_required"}){
+            String issue=BrowserDownloadContract.transferIssue(reason);
+            check(issue.contains("Tools → Manage applications → Nexus")&&issue.contains("Authorize native bridge")
+                &&issue.contains("Nexus Library"),"transfer review route missing: "+reason);
+        }
         for(String scenario:new String[]{"invisible","approval","denial","missing","ambiguous","invalid","oversized","malformed"}){
             Host host=new Host();
             String hint=switch(scenario){
                 case "invisible"->{host.getPackageManager().visible=false;yield "cannot see";}
                 case "approval"->{host.getSharedPreferences("app_bridge_v1",0).edit().putString("approved:"+PKG,"").commit();
-                    yield "Manage app access";}
+                    yield "Tools → Manage applications → Nexus";}
                 case "denial"->{host.pack=new JSONObject(PACK).put("ok",false).put("reason","private-contents").toString();
                     yield "did not confirm";}
                 case "missing"->{host.pack=PACK.replace("\"intent\":\"download\"","\"intent\":\"status\"");yield "no download action";}

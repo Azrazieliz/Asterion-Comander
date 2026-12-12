@@ -130,7 +130,52 @@ public final class ControlRuntimeIntegrationTest {
         }
         return successes;
     }
+    private static void grantFailures(ControlCognitionRuntime runtime)throws Exception{
+        int index=0;
+        for(String error:new String[]{
+            "E_RESOURCE: grounded reasoning work grant exhausted","E_RESOURCE: proof records exceed memory grant",
+            "E_RESOURCE: grounded reasoning memory grant exhausted","E_RESOURCE: grounded reasoning working set"}){
+            String id="grant-first-"+(++index);
+            java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+            NativeControlKernel.reasoning=request->{calls.incrementAndGet();throw new IllegalStateException(error);};
+            JSONObject direct=runtime.execute(reasoning(id).getJSONObject("request"));
+            check(Boolean.FALSE.equals(direct.opt("objectiveComplete"))&&Boolean.TRUE.equals(direct.opt("blocked"))
+                &&"reasoning_resource".equals(direct.opt("blockKind"))&&error.equals(direct.opt("nativeError"))
+                &&Boolean.FALSE.equals(direct.opt("continuationSaved"))&&!direct.has("checkpoint"),
+                "Direct first-grant refusal became a proof or lost its native status: "+error);
+            runtime.submit(reasoning(id));
+            JSONObject task=awaitState(runtime,id,"blocked");
+            check("reasoning_resource".equals(task.opt("blockKind"))&&"reasoning_resource_exhausted".equals(task.opt("reason"))
+                &&!task.has("completedAt")&&Boolean.FALSE.equals(task.opt("objectiveComplete"))
+                &&error.equals(task.getJSONObject("result").opt("nativeError"))&&!task.getJSONObject("checkpoint").has("continuation"),
+                "First-grant rejection misclassified or fabricated progress: "+error);
+            runtime.taskAction(id,"pause");runtime.taskAction(id,"resume");
+            check("blocked".equals(task(runtime,id).opt("status"))&&calls.get()==2&&successCount(runtime,id)==0,
+                "Same grant retried or appraised as successful: "+error);
+        }
+        // Prefix matching would silently label malformed inputs or unrecognized
+        // engine errors as grant exhaustion on a later slice.
+        for(String error:new String[]{
+            "E_RESOURCE: positive integer maximumWork required","E_RESOURCE: positive integer memory_bytes required",
+            "E_RESOURCE: proof record depth","E_RESOURCE: grounded reasoning working set extra","E_RESOURCE: unknown"}){
+            String id="grant-other-"+(++index);Slices first=new Slices();
+            NativeControlKernel.reasoning=request->{if(!request.has("checkpoint"))return first.slice(request);
+                throw new IllegalStateException(error);};
+            runtime.submit(reasoning(id));
+            JSONObject failed=awaitState(runtime,id,"failed");
+            check("computation_failed".equals(failed.opt("reason"))&&failed.getLong("attempts")==2
+                &&failed.getJSONObject("checkpoint").getJSONObject("continuation").getLong("completedWork")==1
+                &&!failed.has("completedAt")&&successCount(runtime,id)==0,
+                "A non-exhaustion exception hid as a resource block or lost its proof: "+error);
+            NativeControlKernel.reasoning=request->{throw new IllegalStateException(error);};
+            boolean rejected=false;try{runtime.execute(reasoning(id).getJSONObject("request"));}
+            catch(IllegalStateException expected){rejected=error.equals(expected.getMessage());}
+            check(rejected,"A first non-exhaustion exception hid as a resource block: "+error);
+        }
+        NativeControlKernel.reasoning=null;
+    }
     private static void reasoningSlices(ControlCognitionRuntime runtime)throws Exception{
+        grantFailures(runtime);
         Slices probe=new Slices();NativeControlKernel.reasoning=probe;
         JSONObject direct=runtime.execute(reasoning("direct").getJSONObject("request"));
         check(Boolean.FALSE.equals(direct.opt("objectiveComplete"))&&direct.getJSONObject("checkpoint").getJSONArray("derivations").length()==1,
