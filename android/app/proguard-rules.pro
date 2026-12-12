@@ -9,6 +9,9 @@
 # R8 must not rename these entry points in owner-signed release APKs.
 -keep class com.asterion.control.OnDeviceLlm { *; }
 -keep class com.asterion.control.NativeControlKernel { *; }
+# The embedded WP09 SDK is a binary JNI/host callback contract. Native code
+# resolves these exact class and callback names, including non-native methods.
+-keep class org.asterion.runtime.** { *; }
 
 # JNI invokes these callbacks by exact name; preserve them in owner release.
 -keep class com.asterion.control.OnDeviceLlm$NativeStream { public void onStart(boolean,int,int,int); public void onToken(byte[]); public void onFinish(boolean,int); public void onPrefill(long); }

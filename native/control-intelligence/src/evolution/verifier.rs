@@ -8,6 +8,29 @@ use std::collections::BTreeMap;
 
 pub(super) fn revision() -> String { super::store::hash(include_str!("verifier.rs").as_bytes()) }
 
+fn quotient_parts(expr:&Expr)->Result<(&Expr,i64),String>{
+    match expr {
+        Expr::Quot{args}=>match args[1].as_ref(){
+            Expr::Const{value} if *value>0 && *value<=SAFE=>Ok((&args[0],*value)),
+            _=>Err("E_UNSUPPORTED: verified quotient requires a positive safe constant divisor".into()),
+        },
+        _=>Ok((expr,1)),
+    }
+}
+pub(super) fn validate_shape(expr:&Expr,meter:&mut Meter<'_>)->Result<(),String>{
+    fn polynomial(expr:&Expr,meter:&mut Meter<'_>)->Result<(),String>{
+        meter.charge(1)?;
+        match expr{
+            Expr::Input{..}|Expr::Const{..}=>Ok(()),
+            Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
+                polynomial(&args[0],meter)?;polynomial(&args[1],meter)
+            },
+            Expr::Quot{..}=>Err("E_UNSUPPORTED: only a top-level constant-divisor quotient is currently qualified".into()),
+        }
+    }
+    let (numerator,_)=quotient_parts(expr)?;polynomial(numerator,meter)
+}
+
 /// Conservative interval propagation proves that each intermediate is defined
 /// under WP09 safe-int semantics, not merely equal over unbounded integers.
 pub(super) fn safe_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<(BigInt, BigInt), String> {
@@ -33,6 +56,14 @@ pub(super) fn safe_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -
             let (c,d) = safe_domain(&args[1], domain, meter)?;
             let mut products = [&a*&c,&a*&d,&b*&c,&b*&d]; products.sort();
             (products[0].clone(),products[3].clone())
+        }
+        Expr::Quot { args } => {
+            let (_,divisor)=quotient_parts(expr)?;
+            let (lo,hi)=safe_domain(&args[0],domain,meter)?;
+            let denominator=BigInt::from(divisor);
+            // Division by a positive constant, rounded toward zero, is
+            // monotone. The numerator must remain safe before division.
+            (lo/&denominator,hi/&denominator)
         }
     };
     if bounds.0 < BigInt::from(-SAFE) || bounds.1 > BigInt::from(SAFE) {
@@ -60,6 +91,10 @@ pub(super) fn evaluate(expr: &Expr, inputs: &Value, meter: &mut Meter<'_>) -> Re
         Expr::Add { args } => evaluate(&args[0], inputs, meter)? + evaluate(&args[1], inputs, meter)?,
         Expr::Sub { args } => evaluate(&args[0], inputs, meter)? - evaluate(&args[1], inputs, meter)?,
         Expr::Mul { args } => evaluate(&args[0], inputs, meter)? * evaluate(&args[1], inputs, meter)?,
+        Expr::Quot { args } => {
+            let (_,divisor)=quotient_parts(expr)?;
+            evaluate(&args[0],inputs,meter)?/BigInt::from(divisor)
+        }
     };
     if value.to_i64().is_none_or(|n| n.unsigned_abs() > SAFE as u64) { return Err("E_DOMAIN: verifier observed unsafe intermediate".into()); }
     Ok(value)
@@ -101,19 +136,25 @@ fn normalize(expr: &Expr, meter: &mut Meter<'_>) -> Result<Terms, String> {
             }
             terms
         }
+        Expr::Quot { .. } => return Err("E_UNSUPPORTED: independent polynomial proof requires quotient-free numerator".into()),
     };
     Ok(result.into_iter().filter(|(_,coefficient)| !coefficient.is_zero()).collect())
 }
 
 pub(super) fn equivalent(before: &Expr, after: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<Value, String> {
-    let original = normalize(before, meter)?;
-    let candidate = normalize(after, meter)?;
+    validate_shape(before,meter)?;validate_shape(after,meter)?;
+    let (original_numerator,original_divisor)=quotient_parts(before)?;
+    let (candidate_numerator,candidate_divisor)=quotient_parts(after)?;
+    if original_divisor!=candidate_divisor{return Err("E_PROOF: source rewrite changed the exact quotient divisor".into());}
+    let original = normalize(original_numerator, meter)?;
+    let candidate = normalize(candidate_numerator, meter)?;
     if original != candidate { return Err("E_PROOF: source rewrite changes exact polynomial semantics".into()); }
     safe_domain(before, domain, meter)?;
     safe_domain(after, domain, meter)?;
     let terms = original.iter().map(|(powers, coefficient)| json!({"powers":powers,"coefficient":coefficient.to_string()})).collect::<Vec<_>>();
-    Ok(json!({"kind":"exact-multivariate-integer-polynomial-identity","verifierRevision":revision(),
-        "normalFormSha256":super::store::hash(&asterion_store::operative::canonical(&json!(terms)).map_err(|e|e.to_string())?),
+    Ok(json!({"kind":if original_divisor==1{"exact-multivariate-integer-polynomial-identity"}else{"exact-common-positive-divisor-integer-quotient-identity"},
+        "verifierRevision":revision(),"exactDivisor":original_divisor,"divisionSemantics":"safe-int-v1 truncation toward zero",
+        "normalFormSha256":super::store::hash(&asterion_store::operative::canonical(&json!({"numeratorTerms":terms,"divisor":original_divisor})).map_err(|e|e.to_string())?),
         "equal":true,"allIntermediatesSafeOnDomain":true,"qualifiedDomain":domain}))
 }
 
@@ -140,5 +181,20 @@ mod tests{
         assert!(equivalent(&x(),&shifted,&domain,&mut meter).is_err());
         let zero=Expr::Sub{args:[Box::new(x()),Box::new(x())]};
         assert!(equivalent(&zero,&n(0),&domain,&mut meter).is_ok());
+    }
+    #[test]
+    fn quotient_proof_binds_exact_divisor_and_runtime_rounding(){
+        let cancel=AtomicBool::new(false);
+        let mut meter=Meter::new(10000,&cancel).unwrap();
+        let domain:Domain=[("x".into(),[-10,10])].into();
+        let before=Expr::Quot{args:[Box::new(Expr::Add{args:[Box::new(x()),Box::new(n(0))]}),Box::new(n(3))]};
+        let after=Expr::Quot{args:[Box::new(x()),Box::new(n(3))]};
+        assert!(equivalent(&before,&after,&domain,&mut meter).is_ok());
+        assert_eq!(evaluate(&after,&json!({"x":-7}),&mut meter).unwrap(),BigInt::from(-2));
+        assert_eq!(evaluate(&after,&json!({"x":7}),&mut meter).unwrap(),BigInt::from(2));
+        let changed=Expr::Quot{args:[Box::new(x()),Box::new(n(2))]};
+        assert!(equivalent(&before,&changed,&domain,&mut meter).is_err());
+        let zero=Expr::Quot{args:[Box::new(x()),Box::new(n(0))]};
+        assert!(validate_shape(&zero,&mut meter).is_err());
     }
 }

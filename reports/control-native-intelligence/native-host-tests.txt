@@ -1,0 +1,74 @@
+    Finished `test` profile [unoptimized] target(s) in 8.96s
+     Running unittests src/lib.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/a0a20a9ec1dc7fc8/out/control_intelligence-a0a20a9ec1dc7fc8)
+running 8 tests
+test evolution::verifier::tests::checker_rejects_semantic_drift_even_if_development_examples_could_match ... ok
+test foundation::tests::duplicate_live_ids_and_releasing_running_signals_are_rejected ... ok
+test foundation::tests::prepared_request_preserves_cancellation_before_execution_and_releases_on_failure ... ok
+test evolution::verifier::tests::quotient_proof_binds_exact_divisor_and_runtime_rounding ... ok
+test tests::malformed_and_unknown_calls_fail_explicitly ... ok
+test foundation::tests::strict_portable_program_respects_resource_admission_and_no_native_capability ... ok
+test evolution::verifier::tests::unbounded_polynomial_identity_cannot_hide_unsafe_intermediates ... ok
+test foundation::tests::real_wp09_source_executes_inputs_and_refuses_undeclared_imports ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/bin/control-kernel.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/744e5153dce6ea51/out/control_kernel-744e5153dce6ea51)
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/evolution_source.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/e7cf6ba476ef36f4/out/evolution_source-e7cf6ba476ef36f4)
+running 8 tests
+test unchanged_source_does_not_manufacture_improvement_and_cancellation_does_not_promote ... ok
+test package_corruption_is_detected_and_never_reported_as_candidate_success ... ok
+test interrupted_or_corrupt_activation_recovers_previous_functional_revision ... ok
+test failed_or_unqualified_candidates_cannot_replace_working_source ... ok
+test same_request_replays_only_verified_receipt_and_resumes_after_resource_interruption ... ok
+test source_rewrite_is_compiled_proved_executed_retained_and_rollbackable ... ok
+test constant_divisor_source_evolves_with_exact_wp09_signed_quotient_semantics ... ok
+test unfamiliar_coefficients_and_multivariate_structure_generalize ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+     Running tests/integrated_competence.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/7e8cc0bc8e016330/out/integrated_competence-7e8cc0bc8e016330)
+running 3 tests
+test incomplete_observations_do_not_claim_unknown_target_correctness ... ok
+test unfamiliar_integer_valued_rational_source_is_constructed_evolved_and_retained ... ok
+test unknown_multivariate_program_is_constructed_validated_evolved_and_reused ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+     Running tests/reasoning_integration.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/0a234a02aa6934e7/out/reasoning_integration-0a234a02aa6934e7)
+running 9 tests
+test source_graph_ignores_literals_comments_and_preserves_exact_spans ... ok
+test hypothetical_support_stays_distinct_and_unsafe_rules_fail ... ok
+test native_solver_work_cancels_through_shared_request_registry_and_releases ... ok
+test experimental_imagination_selects_disagreement_without_inventing_observations ... ok
+test independent_validation_is_excluded_from_construction_and_cannot_rewrite_failure ... ok
+test grounded_recursion_conflicts_replay_and_counterfactual_are_connected ... ok
+test constructs_unfamiliar_programs_then_executes_real_shared_packages ... ok
+test synthesis_admission_includes_exact_certificate_working_set ... ok
+test exact_linear_systems_have_recomputed_certificates ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+     Running tests/wp09_regression.rs (/workspace/scratch/96c66bd95bc3/build/control-native/debug/build/control-intelligence/7c81ea8a3680d489/out/wp09_regression-7c81ea8a3680d489)
+running 27 tests
+test budget::aggregate_exhaustion_and_cancellation_do_not_mutate_local_receipts ... ok
+test budget::denied_optional_read_preserves_the_parent_grant ... ok
+test packages::host_discriminator_preserves_accepted_legacy_and_reports_unknown_neutral_versions ... ok
+test packages::deterministic_cbor_preferred_encoding_and_rejection_vectors ... ok
+test computation::virtual_tool_inverse_and_selective_cache ... ok
+test packages::exact_physical_widths_and_no_implicit_authority_from_origin ... ok
+test packages::bounded_decode_and_opening_charge_actual_metadata_before_allocating ... ok
+test packages::namespace_authority_key_rotation_and_scope_cannot_be_forged ... ok
+test tasks::a_bound_action_advances_only_its_selected_task_and_recovery_does_not_touch_other_work ... ok
+test packages::missing_operative_content_prevents_promotion_but_optional_reference_does_not ... ok
+test packages::compressed_frames_are_independent_and_dead_roles_are_not_read ... ok
+test tasks::authenticated_context_and_actual_task_buffers_expire_with_the_claim_fence ... ok
+test packages::materialization_checks_every_source_read_and_never_promotes_a_denied_copy ... ok
+test tasks::changed_idempotent_request_and_changed_checkpoint_counter_are_rejected ... ok
+test tasks::one_explicit_source_withdrawal_revokes_collection_work_and_future_submissions ... ok
+test tasks::checkpoint_keeps_actual_bytes_state_counters_and_historical_selection_after_restart ... ok
+test tasks::resource_grant_resize_cannot_race_a_live_registered_task_connection ... ok
+test tasks::submission_captures_original_source_bytes_before_temporary_provider_paths_disappear ... ok
+test tasks::dependency_cancellation_revokes_live_outputs_and_keeps_reservation_until_stopped ... ok
+test tasks::task_persistence_cannot_borrow_its_live_stage_outcome_or_database_bytes ... ok
+test tasks::restart_reclaims_only_lost_leases_and_repeats_the_exact_stage_seed ... ok
+test packages::portable_export_preserves_signatures_and_reachable_bytes_only ... ok
+test tasks::actual_sqlite_wal_and_database_growth_stay_inside_one_store_grant ... ok
+test packages::torn_append_and_corrupt_new_manifest_recover_exact_prior_commit ... ok
+test packages::staged_branch_extends_the_published_parent_and_retains_physical_candidate_history ... ok
+test packages::standalone_replay_uses_retained_signed_manifest_pins_without_source_footers ... ok
+test packages::persistent_balanced_map_keeps_history_and_revision_bound_range_cursors ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.69s

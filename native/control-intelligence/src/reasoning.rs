@@ -5,24 +5,29 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod algebra;
+mod experiments;
 mod logic;
 mod source;
 mod synthesis;
-mod experiments;
 
 pub fn execute(request: &Value) -> Result<Value, String> {
     crate::foundation::with_work(request, |cancel| execute_cancelable(request, cancel))
 }
 pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     cancelled(cancel)?;
-    match request.get("operation").or_else(||request.get("op")).and_then(Value::as_str).unwrap_or("") {
-        "reasoning.solve_linear" => algebra::solve(request,cancel),
-        "reasoning.deduce" => logic::deduce(request,cancel),
-        "reasoning.counterfactual" => logic::counterfactual(request,cancel),
-        "reasoning.verify_proof" => logic::verify(request,cancel),
-        "reasoning.analyze_source" => source::analyze(request,cancel),
-        "reasoning.synthesize" => synthesis::synthesize(request,cancel),
-        "reasoning.discriminate" => experiments::discriminate(request,cancel),
+    match request
+        .get("operation")
+        .or_else(|| request.get("op"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+    {
+        "reasoning.solve_linear" => algebra::solve(request, cancel),
+        "reasoning.deduce" => logic::deduce(request, cancel),
+        "reasoning.counterfactual" => logic::counterfactual(request, cancel),
+        "reasoning.verify_proof" => logic::verify(request, cancel),
+        "reasoning.analyze_source" => source::analyze(request, cancel),
+        "reasoning.synthesize" => synthesis::synthesize(request, cancel),
+        "reasoning.discriminate" => experiments::discriminate(request, cancel),
         "reasoning.inspect" => Ok(json!({
             "schema":"asterion.control.reasoning.capabilities/1",
             "mechanisms":[
@@ -35,18 +40,27 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 {"operation":"reasoning.discriminate","domain":"active experiment selection between executable hypotheses","evidence":"actual shared executions at proposed input points; predicted outcomes remain hypothetical"}
             ],"natural_language_competence":false,"frontier_qualified":false
         })),
-        _=>Err("E_OPERATION: unknown reasoning operation".into())
+        _ => Err("E_OPERATION: unknown reasoning operation".into()),
     }
 }
-fn cancelled(cancel:&AtomicBool)->Result<(),String>{
-    if cancel.load(Ordering::Relaxed){Err("E_CANCELLED: native computation interrupted".into())}else{Ok(())}
+fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        Err("E_CANCELLED: native computation interrupted".into())
+    } else {
+        Ok(())
+    }
 }
-fn field<'a>(v:&'a Value,name:&str)->Result<&'a Value,String>{
-    v.get(name).ok_or_else(||format!("E_INPUT: missing {name}"))
+fn field<'a>(v: &'a Value, name: &str) -> Result<&'a Value, String> {
+    v.get(name)
+        .ok_or_else(|| format!("E_INPUT: missing {name}"))
 }
-fn array<'a>(v:&'a Value,name:&str)->Result<&'a Vec<Value>,String>{
-    field(v,name)?.as_array().ok_or_else(||format!("E_INPUT: {name} must be an array"))
+fn array<'a>(v: &'a Value, name: &str) -> Result<&'a Vec<Value>, String> {
+    field(v, name)?
+        .as_array()
+        .ok_or_else(|| format!("E_INPUT: {name} must be an array"))
 }
-fn text<'a>(v:&'a Value,name:&str)->Result<&'a str,String>{
-    field(v,name)?.as_str().ok_or_else(||format!("E_INPUT: {name} must be a string"))
+fn text<'a>(v: &'a Value, name: &str) -> Result<&'a str, String> {
+    field(v, name)?
+        .as_str()
+        .ok_or_else(|| format!("E_INPUT: {name} must be a string"))
 }

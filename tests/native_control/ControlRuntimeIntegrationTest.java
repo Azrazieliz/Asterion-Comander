@@ -64,9 +64,20 @@ public final class ControlRuntimeIntegrationTest {
         check(completed.getJSONObject("result").getBoolean("ok"),"Successful unwrapped native result did not become execution receipt");check(completed.getBoolean("replaySafe"),"Host did not own pure replay classification");
         check(completed.getLong("memoryBytes")>1,"Caller bypassed host memory reservation");check(completed.getJSONObject("result").getLong("observed_budget")==completed.getLong("memoryBytes"),"Native work did not receive admitted resource budget");
         check(runtime.execute(new JSONObject().put("operation","reasoning.probe")).getLong("observed_budget")>0,"Direct native execution bypassed host resource accounting");
+        boolean stopped=false;
+        try{runtime.executeCancellable(new JSONObject().put("operation","source.acquire").put("content","cancel-before-host-private-408")
+            .put("conversationId","cancel-before-host").put("analyze_source",false),()->true);}catch(InterruptedException expected){stopped=true;}
+        check(stopped,"Already-cancelled conversation performed a host mutation");
+        check(!runtime.snapshot().toString().contains("cancel-before-host-private-408"),"Cancelled host mutation retained a private source");
+        stopped=false;try{runtime.executeCancellable(new JSONObject().put("operation","reasoning.cancelled_probe"),()->true);}catch(InterruptedException expected){stopped=true;}
+        check(stopped&&NativeControlKernel.cancellationProbeExecutions.get()==0,"Empty-invocation native path ignored cancelled conversation");
         NativeControlKernel.blockPrepare();runtime.submit(specification("prepare-cancel-race","reasoning.long"));check(NativeControlKernel.prepared.await(10,TimeUnit.SECONDS),"Native prepare fixture did not enter");
         runtime.taskAction("prepare-cancel-race","cancel");NativeControlKernel.releasePrepare.countDown();awaitState(runtime,"prepare-cancel-race","cancelled");
         check(NativeControlKernel.longExecutions.get()==0,"Cancellation between prepare and invoke launched stopped computation");check(NativeControlKernel.cancelledIds.contains("work:prepare-cancel-race:1"),"Cancellation targeted wrong invocation identity");
+        runtime.submit(specification("native-mid-stop","reasoning.blocking"));
+        check(NativeControlKernel.blockingStarted.await(10,TimeUnit.SECONDS),"Mid-native cancellation fixture did not enter");
+        runtime.taskAction("native-mid-stop","cancel");
+        check(awaitState(runtime,"native-mid-stop","cancelled").getString("reason").equals("cancellation_acknowledged"),"Native failed cancellation envelope was misreported as a computation failure");
         runtime.execute(new JSONObject().put("operation","source.acquire").put("content","Private source facts beta204").put("conversationId","camel-conversation").put("analyze_source",false));
         check(runtime.snapshot().toString().contains("beta204"),"Source fixture not retained");runtime.forgetConversation("camel-conversation");check(!runtime.snapshot().toString().contains("beta204"),"Camel source private copy survived conversation deletion");
         boolean rejected=false;try{runtime.execute(new JSONObject().put("operation","source.acquire").put("content","Resurrect beta204").put("conversationId","camel-conversation").put("analyze_source",false));}catch(Exception expected){rejected=true;}check(rejected,"Runtime writer resurrected deleted conversation");

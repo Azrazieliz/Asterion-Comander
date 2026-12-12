@@ -160,3 +160,55 @@ fn same_request_replays_only_verified_receipt_and_resumes_after_resource_interru
     assert_eq!(resumed["candidateAstNodes"],complete["candidateAstNodes"]);
     assert_eq!(resumed["candidateRuntimeSteps"],complete["candidateRuntimeSteps"]);
 }
+
+#[test]
+fn constant_divisor_source_evolves_with_exact_wp09_signed_quotient_semantics(){
+    let root=tempfile::tempdir().unwrap();
+    let expression=json!({"op":"quot","args":[redundant(3,5,-11),n(3)]});
+    let result=optimize(&root,expression);
+    assert_eq!(result["improved"],true);
+    assert_eq!(result["independentChecks"]["exactProgramEquivalence"],true);
+    assert_eq!(result["independentChecks"]["exactNumeratorPolynomialEquivalence"],true);
+    assert_eq!(result["independentChecks"]["quotientDivisorPreserved"],true);
+    assert_eq!(result["independentChecks"]["exactPolynomialEquivalence"],false);
+    for input in [-23,-17,-1,0,1,2,11,29]{
+        let response=dispatch(json!({"operation":"evolution.invoke","workspace":root.path(),"inputs":{"x":input}})).unwrap();
+        assert_eq!(response["receipt"]["result"],(8*input*input-11*input+7)/3);
+    }
+    // Include negative, nonintegral numerator results explicitly: WP09 rounds
+    // integer quotient toward zero, never toward negative infinity.
+    let signed=tempfile::tempdir().unwrap();
+    optimize(&signed,json!({"op":"quot","args":[add(x("x"),n(0)),n(3)]}));
+    for (input,expected) in [(-23,-7),(-7,-2),(-2,0),(0,0),(2,0),(7,2),(29,9)]{
+        let response=dispatch(json!({"operation":"evolution.invoke","workspace":signed.path(),"inputs":{"x":input}})).unwrap();
+        assert_eq!(response["receipt"]["result"],expected);
+    }
+    for denominator in [n(0),n(-2),x("x")]{
+        let invalid=tempfile::tempdir().unwrap();
+        assert!(dispatch(json!({"operation":"evolution.optimize","workspace":invalid.path(),"expectedCurrent":"",
+            "expression":{"op":"quot","args":[x("x"),denominator]},"domain":{"x":[-10,10]}})).is_err());
+    }
+    let nested=tempfile::tempdir().unwrap();
+    assert!(dispatch(json!({"operation":"evolution.optimize","workspace":nested.path(),"expectedCurrent":"",
+        "expression":add(json!({"op":"quot","args":[x("x"),n(2)]}),n(1)),"domain":{"x":[-10,10]}})).is_err());
+}
+
+#[test]
+fn dense_source_construction_respects_host_memory_admission_before_candidate_allocation(){
+    let root=tempfile::tempdir().unwrap();
+    let mut request=json!({"operation":"evolution.optimize","workspace":root.path(),"expectedCurrent":"",
+        "expression":redundant(3,5,-11),"domain":{"x":[-23,29]},"memory_bytes":16_777_216});
+    let failure=dispatch(request.clone()).unwrap_err();
+    assert!(failure.starts_with("E_RESOURCE:"));
+    let unchanged=dispatch(json!({"operation":"evolution.inspect","workspace":root.path()})).unwrap();
+    assert_eq!(unchanged["current"],"");
+    request["memory_bytes"]=json!(64u64<<20);
+    let completed=dispatch(request).unwrap();
+    assert_eq!(completed["improved"],true);
+    assert_eq!(completed["memoryAdmission"]["measuredAllocationPeak"],false);
+    assert_eq!(completed["memoryAdmission"]["memoryGrant"],64u64<<20);
+    assert!(completed["memoryAdmission"]["estimatedBytes"].as_str().unwrap().parse::<u64>().unwrap()<=64u64<<20);
+    let oversized=tempfile::tempdir().unwrap();
+    assert!(dispatch(json!({"operation":"evolution.optimize","workspace":oversized.path(),"expectedCurrent":"",
+        "expression":redundant(3,5,-11),"domain":{"x":[-23,29]},"maximumCandidates":1_000_000_000u64,"memory_bytes":64u64<<20})).is_err());
+}

@@ -1,0 +1,456 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Phone-native view of real persistent cognitive work. Computation and authority remain in the shared runtime. */
+public final class ControlCognitionActivity extends Activity {
+    private static final int IMPORT_SOURCE=7131,EXPORT_RESULT=7132;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ExecutorService reads=Executors.newSingleThreadExecutor();
+    private final AtomicBoolean refreshing=new AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
+    private final Runnable observer=this::refresh;
+    private final ArrayList<AlertDialog> evidenceDialogs=new ArrayList<>();
+    private ControlCognitionRuntime runtime;
+    private LinearLayout root,body,tabs;
+    private TextView nativeBadge,subtitle,notice;
+    private ElysiumPresenceView presence;
+    private JSONObject state=new JSONObject();
+    private JSONArray memoryMatches;
+    private EditText memoryQuery;
+    private volatile String query="",memoryProject="*";
+    private String tab="Work";
+    private int memoryVisible=40,tasksVisible=40,memoryLimit=100;
+    private boolean alive,observing,started;
+    private byte[] pendingExport;
+    private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
+        if(alive&&("quiet".equals(key)||"visible".equals(key))){bindPresence();if("Presence".equals(tab))renderBody();}
+    });
+    private interface RequestWork {JSONObject run() throws Exception;}
+    private interface Response {void accept(JSONObject result);}
+
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);alive=true;
+        if(saved!=null){tab=saved.getString("tab","Work");query=saved.getString("query","");memoryProject=saved.getString("memoryProject","*");}
+        DesignSystem.configure(this);getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root=DesignSystem.vertical(this);root.setBackgroundColor(DesignSystem.BG);
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()),keyboard=insets.getInsets(WindowInsets.Type.ime());
+                root.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,keyboard.bottom));
+            }else root.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
+        });
+        LinearLayout header=DesignSystem.horizontal(this);header.setPadding(dp(12),dp(8),dp(16),dp(8));
+        TextView back=button("‹",this::finish);back.setTextSize(30);back.setContentDescription("Return to conversation");header.addView(back,lp(48,48));
+        LinearLayout headings=DesignSystem.vertical(this);headings.addView(text("Control",24,DesignSystem.TEXT,true));
+        subtitle=text("Native intelligence workspace",12,DesignSystem.MUTED,false);headings.addView(subtitle);header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
+        nativeBadge=DesignSystem.pill(this,"Connecting",DesignSystem.MUTED);header.addView(nativeBadge);root.addView(header);
+        LinearLayout hero=DesignSystem.horizontal(this);hero.setPadding(dp(22),dp(4),dp(22),dp(8));
+        presence=new ElysiumPresenceView(this);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
+        LinearLayout identity=DesignSystem.vertical(this);identity.setPadding(dp(14),0,0,0);identity.addView(text("Elysium",20,DesignSystem.TEXT,true));
+        identity.addView(text("One presence across conversations and ongoing work",13,DesignSystem.MUTED,false));hero.addView(identity,new LinearLayout.LayoutParams(0,-2,1));root.addView(hero);
+        HorizontalScrollView nav=new HorizontalScrollView(this);nav.setHorizontalScrollBarEnabled(false);tabs=DesignSystem.horizontal(this);tabs.setPadding(dp(18),0,dp(18),dp(10));nav.addView(tabs);root.addView(nav);
+        notice=text("",13,DesignSystem.WARNING,false);notice.setPadding(dp(22),dp(6),dp(22),dp(12));notice.setVisibility(View.GONE);root.addView(notice);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);body=DesignSystem.vertical(this);body.setPadding(dp(18),dp(4),dp(18),dp(24));scroll.addView(body);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
+        try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){showNotice("Cognitive state could not be opened. Existing Control operations remain available.");}
+        renderTabs();renderBody();refresh();
+    }
+    @Override protected void onStart(){super.onStart();started=true;if(runtime!=null&&!observing){runtime.attach();runtime.addObserver(observer);observing=true;}refresh();}
+    @Override protected void onResume(){super.onResume();bindPresence();refresh();}
+    @Override protected void onStop(){
+        started=false;refreshEpoch.incrementAndGet();if(memoryQuery!=null)query=memoryQuery.getText().toString();
+        if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
+        state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
+        if(body!=null)body.removeAllViews();memoryQuery=null;super.onStop();
+    }
+    @Override protected void onSaveInstanceState(Bundle out){out.putString("tab",tab);out.putString("query",memoryQuery==null?query:memoryQuery.getText().toString());out.putString("memoryProject",memoryProject);super.onSaveInstanceState(out);}
+    @Override protected void onDestroy(){
+        alive=false;if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
+        getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
+        reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
+    }
+    private int dp(float value){return DesignSystem.dp(this,value);}
+    private LinearLayout.LayoutParams lp(int width,int height){return new LinearLayout.LayoutParams(width<0?width:dp(width),height<0?height:dp(height));}
+    private TextView text(String value,int sp,int color,boolean bold){return DesignSystem.text(this,value,sp,color,bold);}
+    private TextView button(String title,Runnable run){
+        TextView v=text(title,14,DesignSystem.PURPLE,true);v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));v.setMinWidth(dp(48));v.setPadding(dp(12),dp(9),dp(12),dp(9));
+        v.setFocusable(true);v.setContentDescription(title);DesignSystem.clickable(v,this,DesignSystem.SURFACE2,0,14);v.setOnClickListener(view->run.run());return v;
+    }
+    private void gap(LinearLayout target,int height){target.addView(new View(this),lp(1,height));}
+    private void card(LinearLayout card){LinearLayout.LayoutParams params=lp(-1,-2);params.bottomMargin=dp(12);body.addView(card,params);}
+    private LinearLayout card(String title,String description){LinearLayout c=DesignSystem.card(this);c.addView(text(title,18,DesignSystem.TEXT,true));if(description!=null&&!description.isBlank()){gap(c,8);c.addView(text(description,14,DesignSystem.MUTED,false));}return c;}
+    private void showNotice(String message){if(!alive)return;notice.setText(message);notice.setVisibility(message==null||message.isBlank()?View.GONE:View.VISIBLE);}
+    private void toast(String message){if(alive)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
+    private void select(String selection){if(memoryQuery!=null)query=memoryQuery.getText().toString();tab=selection;memoryQuery=null;renderTabs();renderBody();}
+    private void renderTabs(){
+        tabs.removeAllViews();for(String name:new String[]{"Work","Memory","Presence","Capabilities"}){
+            TextView item=button(name,()->select(name));boolean selected=name.equals(tab);item.setSelected(selected);item.setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);
+            item.setBackground(DesignSystem.shape(this,selected?DesignSystem.SURFACE2:Color.TRANSPARENT,selected?DesignSystem.EDGE:0,18));LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(6);tabs.addView(item,p);
+        }
+    }
+    private void refresh(){
+        long epoch=refreshEpoch.incrementAndGet();if(!alive||runtime==null||!refreshing.compareAndSet(false,true))return;
+        try{reads.execute(()->{
+            JSONObject next=null;JSONArray matches=null;String error="";
+            try{next=runtime.snapshot();String currentQuery=query;if(!currentQuery.isBlank())matches=memoryRows(runtime.execute(new JSONObject().put("operation","memory.recall").put("query",currentQuery).put("project",memoryProject).put("limit",memoryLimit)));}
+            catch(Exception failure){error="Current cognitive state could not be read.";}
+            final JSONObject captured=next;final JSONArray capturedMatches=matches;final String issue=error;
+            ui.post(()->{
+                refreshing.set(false);if(!alive||!started)return;if(captured==null){showNotice(issue);return;}if(epoch!=refreshEpoch.get()){refresh();return;}
+                JSONObject previousSources=state.optJSONObject("sources"),nextSources=captured.optJSONObject("sources");boolean evidenceRemoved=false;
+                if(previousSources!=null)for(java.util.Iterator<String> it=previousSources.keys();it.hasNext();)if(nextSources==null||!nextSources.has(it.next())){evidenceRemoved=true;break;}
+                JSONObject previousTombstones=state.optJSONObject("tombstones"),nextTombstones=captured.optJSONObject("tombstones");
+                if(nextTombstones!=null&&nextTombstones.length()>(previousTombstones==null?0:previousTombstones.length()))evidenceRemoved=true;
+                if(evidenceRemoved)for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();state=captured;memoryMatches=capturedMatches;
+                JSONObject nativeState=state.optJSONObject("native");boolean available=nativeState!=null&&nativeState.optBoolean("available");
+                nativeBadge.setText(available?"Native available":"Native unavailable");nativeBadge.setTextColor(available?DesignSystem.TEAL:DesignSystem.WARNING);
+                int running=0,queued=0;JSONArray tasks=tasks();for(int i=0;i<tasks.length();i++){JSONObject task=tasks.optJSONObject(i);if(task==null)continue;String status=task.optString("status");if("running".equals(status))running++;else if("queued".equals(status))queued++;}
+                subtitle.setText(running>0?running+" active "+(running==1?"lane":"lanes")+(queued>0?" · "+queued+" queued":""):queued>0?queued+" tasks queued":"Native intelligence workspace");
+                bindPresence();if(memoryQuery==null||!memoryQuery.hasFocus())renderBody();if(epoch!=refreshEpoch.get())refresh();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){refreshing.set(false);}
+    }
+    private JSONArray tasks(){JSONArray list=state.optJSONArray("tasks");return list==null?new JSONArray():list;}
+    private static boolean terminal(String status){return "completed".equals(status)||"succeeded".equals(status)||"failed".equals(status)||"cancelled".equals(status)||"canceled".equals(status);}
+    private void bindPresence(){
+        if(presence==null)return;boolean active=false;JSONArray tasks=tasks();for(int i=0;i<tasks.length();i++){JSONObject item=tasks.optJSONObject(i);if(item!=null&&"running".equals(item.optString("status"))){active=true;break;}}
+        presence.bind(state.optJSONObject("affect"),active,getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
+    }
+    private void renderBody(){if(body==null)return;body.removeAllViews();memoryQuery=null;switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}}
+    private void renderWork(){
+        LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
+        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);JSONArray tasks=tasks();
+        if(tasks.length()==0){LinearLayout empty=card("Room to think","Create a native computational task. Its state, evidence and results stay here across conversations.");gap(empty,12);empty.addView(button("Choose a task",this::newWork));card(empty);return;}
+        ArrayList<JSONObject> ordered=new ArrayList<>();int running=0;
+        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&"running".equals(task.optString("status"))){ordered.add(task);running++;}}
+        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&!"running".equals(task.optString("status"))&&!terminal(task.optString("status")))ordered.add(task);}
+        for(int i=tasks.length()-1;i>=0;i--){JSONObject task=tasks.optJSONObject(i);if(task!=null&&terminal(task.optString("status")))ordered.add(task);}
+        int shown=Math.min(ordered.size(),Math.max(tasksVisible,running));for(int i=0;i<shown;i++)renderTask(ordered.get(i));
+        if(ordered.size()>shown)body.addView(button("Show more work ("+(ordered.size()-shown)+")",()->{tasksVisible+=40;renderBody();}));
+    }
+    private void renderTask(JSONObject task){
+        String id=task.optString("id"),status=task.optString("status","unknown"),objective=task.optString("objective",task.optString("title","Native task"));LinearLayout c=card(objective,"");LinearLayout row=DesignSystem.horizontal(this);
+        int color=terminal(status)?("completed".equals(status)||"succeeded".equals(status)?DesignSystem.TEAL:DesignSystem.WARNING):"running".equals(status)?DesignSystem.PURPLE:DesignSystem.MUTED;row.addView(DesignSystem.pill(this,human(status),color));
+        JSONObject request=task.optJSONObject("request");String operation=task.optString("operation",request==null?"":request.optString("operation",request.optString("op")));
+        TextView type=text(operationLabel(operation),12,DesignSystem.MUTED,false);type.setPadding(dp(10),0,0,0);row.addView(type,new LinearLayout.LayoutParams(0,-2,1));gap(c,10);c.addView(row);
+        String problem=task.optString("error",task.optString("blocker",task.optString("reason","")));if(!problem.isBlank()&&!"null".equals(problem)){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
+        JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
+        Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(summary(result,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
+        gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
+        if(!terminal(status)){
+            boolean paused="paused".equals(status);String requested=task.optString("requestedControl");
+            if(requested.isBlank())addAction(actions,paused?"Resume":"Pause",()->taskAction(id,paused?"resume":"pause"));else{TextView pending=text(human(requested)+" requested",13,DesignSystem.MUTED,false);pending.setPadding(dp(8),0,dp(8),0);actions.addView(pending);}
+            addAction(actions,"Cancel",()->new AlertDialog.Builder(this).setTitle("Cancel this task?").setMessage("Completed evidence is retained. The task receives a cancellation request and releases its working resources when it reaches a safe checkpoint.")
+                .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
+        }
+        if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->showResult(objective,result));addAction(actions,"Evidence",()->showEvidence(objective,task));actionsScroll.addView(actions);c.addView(actionsScroll);card(c);
+    }
+    private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}
+    private void taskAction(String id,String action){perform(()->{runtime.taskAction(id,action);return new JSONObject().put("accepted",true);},r->{toast(human(action)+" requested");refresh();});}
+    private void renderMemory(){
+        body.addView(text("Memory with its sources",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Useful knowledge, observations and decisions retain their provenance. Conversation deletion removes memory that depends exclusively on that conversation.",14,DesignSystem.MUTED,false));gap(body,14);
+        body.addView(button("*".equals(memoryProject)?"All projects":memoryProject,this::chooseMemoryProject));gap(body,12);
+        LinearLayout search=DesignSystem.horizontal(this);memoryQuery=editor("Search remembered knowledge",false);memoryQuery.setText(query);search.addView(memoryQuery,new LinearLayout.LayoutParams(0,-2,1));search.addView(button("Search",()->searchMemory(memoryQuery.getText().toString())));body.addView(search);gap(body,14);
+        JSONArray memories=memoryMatches==null?state.optJSONArray("memory"):memoryMatches;
+        if(memories==null||memories.length()==0){card(card(query.isBlank()?"No retained knowledge yet":"No matching knowledge",query.isBlank()?"Imported sources and independently useful learned knowledge appear here when the runtime retains them.":"Try an exact project name, decision or source phrase."));return;}
+        JSONArray scoped=new JSONArray();for(int i=0;i<memories.length();i++){JSONObject record=memories.optJSONObject(i);if(record==null)continue;String project=record.optString("project","General");if("*".equals(memoryProject)||project.equals(memoryProject)||project.equals("General"))scoped.put(record);}
+        if(scoped.length()==0)card(card("No knowledge in this scope","Select another project or import a source for this project."));
+        for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
+            JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;String subject=memory.optString("subject"),predicate=memory.optString("predicate");
+            String title=memory.optString("title",subject.isBlank()?memory.optString("key",memory.optString("kind","Retained knowledge")):subject+(predicate.isBlank()?"":" · "+human(predicate)));
+            String content=memory.optString("text",memory.optString("content",""));if(content.isBlank()&&memory.has("value"))content=summary(memory.opt("value"),1200);LinearLayout c=card(title,trim(content,1000));
+            String status=memory.optString("epistemic",memory.optString("status",memory.optString("kind","")));if(!status.isBlank()){gap(c,10);c.addView(DesignSystem.pill(this,(memory.optBoolean("active",true)?"":"Historical · ")+human(status),DesignSystem.MUTED));}
+            JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
+            gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
+            JSONObject invocation=memory.optJSONObject("value");
+            if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
+            if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage("This record and representations that depend exclusively on it will be removed. Separately governed original sources remain available.")
+                .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());scroll.addView(actions);c.addView(scroll);card(c);
+        }
+        if(scoped.length()>memoryVisible)body.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
+        else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)body.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(query);}));
+    }
+    private void chooseMemoryProject(){
+        java.util.TreeSet<String> projects=new java.util.TreeSet<>();projects.add("General");JSONArray memories=state.optJSONArray("memory");if(memories!=null)for(int i=0;i<memories.length();i++){JSONObject memory=memories.optJSONObject(i);if(memory!=null)projects.add(memory.optString("project","General"));}
+        ArrayList<String> choices=new ArrayList<>();choices.add("All projects");choices.addAll(projects);
+        new AlertDialog.Builder(this).setTitle("Memory scope").setItems(choices.toArray(new String[0]),(d,index)->{memoryProject=index==0?"*":choices.get(index);memoryVisible=40;memoryMatches=null;if(!query.isBlank())searchMemory(query);else renderBody();}).setNegativeButton("Cancel",null).show();
+    }
+    private void memoryDetails(String title,JSONObject memory){
+        LinearLayout content=form();String contentText=memory.optString("text");if(contentText.isBlank())contentText=summary(memory.opt("value"),12000);TextView value=text(contentText,14,DesignSystem.TEXT,false);value.setTextIsSelectable(true);content.addView(value);
+        gap(content,8);content.addView(text(human(memory.optString("epistemic","unknown"))+(memory.optBoolean("active",true)?"":" · historical"),12,DesignSystem.MUTED,false));
+        JSONObject evidence=new JSONObject(),attached=memory.optJSONObject("evidence"),sources=state.optJSONObject("sources");
+        try{
+            if(attached!=null)for(java.util.Iterator<String> it=attached.keys();it.hasNext();){String key=it.next();evidence.put(key,attached.opt(key));}
+            JSONArray supports=memory.optJSONArray("supports");if(supports!=null&&sources!=null)for(int i=0;i<supports.length();i++){
+                JSONObject support=supports.optJSONObject(i);JSONArray ids=support==null?null:support.optJSONArray("source_ids");if(ids==null)continue;for(int j=0;j<ids.length();j++){String id=ids.optString(j);if(sources.has(id))evidence.put(id,sources.opt(id));}
+            }
+        }catch(org.json.JSONException impossible){throw new IllegalStateException(impossible);}
+        if(evidence.length()>0){
+            gap(content,12);content.addView(text("Original evidence",16,DesignSystem.TEXT,true));java.util.Iterator<String> keys=evidence.keys();
+            while(keys.hasNext()){
+                String key=keys.next();JSONObject source=evidence.optJSONObject(key);if(source==null)continue;gap(content,12);content.addView(text(source.optString("title",key),14,DesignSystem.TEXT,true));
+                String uri=source.optString("uri"),revision=source.optString("revision",source.optString("sha256"));if(!uri.isBlank())content.addView(text(uri,12,DesignSystem.MUTED,false));if(!revision.isBlank())content.addView(text("Revision: "+revision,12,DesignSystem.MUTED,false));
+                String retention=source.optString("retention_authority",source.optString("kind"));if(!retention.isBlank())content.addView(text("Retention: "+human(retention),12,DesignSystem.MUTED,false));
+                String sourceText=source.optString("text");if(!sourceText.isBlank()){TextView excerpt=text(trim(sourceText,8000),14,DesignSystem.TEXT,false);excerpt.setTextIsSelectable(true);content.addView(excerpt);}
+                if(sources!=null&&sources.has(key)){
+                    gap(content,8);content.addView(button("Delete source & dependent knowledge",()->new AlertDialog.Builder(this).setTitle("Delete this source?").setMessage("The original private source and representations supported exclusively by it will be removed. Independently supported knowledge remains.")
+                        .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();memoryMatches=null;toast("Source deleted");refresh();})).show()));
+                }
+            }
+        }
+        gap(content,12);content.addView(button("Exact provenance evidence",()->showEvidence(title,memory)));ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
+    }
+    private void searchMemory(String value){query=value;if(memoryQuery!=null)memoryQuery.clearFocus();perform(()->runtime.execute(new JSONObject().put("operation","memory.recall").put("query",value).put("project",memoryProject).put("limit",memoryLimit)),response->{memoryMatches=memoryRows(response);renderBody();});}
+    private static JSONArray memoryRows(JSONObject response){
+        JSONObject result=response.optJSONObject("result");JSONArray rows=response.optJSONArray("memories");if(rows==null)rows=response.optJSONArray("records");if(rows==null)rows=response.optJSONArray("matches");
+        if(rows==null&&result!=null){rows=result.optJSONArray("memories");if(rows==null)rows=result.optJSONArray("records");if(rows==null)rows=result.optJSONArray("matches");}if(rows==null&&response.opt("result") instanceof JSONArray)rows=response.optJSONArray("result");return rows==null?new JSONArray():rows;
+    }
+    private void renderPresence(){
+        SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);LinearLayout presenceCard=card("Elysium's presence","The face and attention shown here come from Control's shared computational affect and active work.");
+        gap(presenceCard,14);presenceCard.addView(button(prefs.getBoolean("quiet",false)?"Leave quiet mode":"Quiet mode",()->{prefs.edit().putBoolean("quiet",!prefs.getBoolean("quiet",false)).apply();reportPresence("quiet");bindPresence();renderBody();}));
+        gap(presenceCard,8);presenceCard.addView(button(prefs.getBoolean("visible",false)?"Hide from screen":"Show over other apps",()->{if(prefs.getBoolean("visible",false)){prefs.edit().putBoolean("visible",false).apply();reportPresence("hide");stopService(new Intent(this,ElysiumOverlayService.class));renderBody();}else showOverlay();}));
+        gap(presenceCard,10);presenceCard.addView(text("Drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
+        gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));SeekBar scale=new SeekBar(this);scale.setMax(95);scale.setProgress(Math.round((prefs.getFloat("scale",1)-.65f)*100));scale.setContentDescription("Elysium presence size");
+        scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user)prefs.edit().putFloat("scale",.65f+progress/100f).apply();}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){reportPresence("scale");}});presenceCard.addView(scale);card(presenceCard);
+        LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversational voice is not yet available; you can continue by typing in the conversation.");
+        gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","perception.screen.sample")),result->{showResult("Current screen observation",result);refresh();})).show()));
+        gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);
+        JSONObject affect=state.optJSONObject("affect"),personality=state.optJSONObject("personality");LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
+        if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private void showOverlay(){
+        if(!Settings.canDrawOverlays(this)){
+            new AlertDialog.Builder(this).setTitle("Show Elysium over other apps?").setMessage("Android must grant display-over-other-apps access. Elysium uses only its own touch area and a visible notification. Return here after granting access and choose Show again.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Open Android setting",(d,w)->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(RuntimeException unavailable){showNotice("Android's overlay setting is unavailable on this device.");}}).show();return;
+        }
+        try{startForegroundService(new Intent(this,ElysiumOverlayService.class));toast("Opening Elysium presence");}catch(RuntimeException rejected){showNotice("Android could not start Elysium's presence. Keep Control open and review overlay access.");}
+    }
+    private void reportPresence(String gesture){SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);perform(()->runtime.execute(new JSONObject().put("operation","presence.interaction").put("gesture",gesture).put("horizontal",prefs.getFloat("horizontal",.88f)).put("vertical",prefs.getFloat("vertical",.36f)).put("scale",prefs.getFloat("scale",1)).put("quiet",prefs.getBoolean("quiet",false)).put("visible",prefs.getBoolean("visible",false))),receipt->refresh());}
+    private void renderCapabilities(){
+        body.addView(text("Actual capabilities",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Availability, execution and verification are separate measurements. A source implementation alone does not establish competence.",14,DesignSystem.MUTED,false));gap(body,14);JSONArray capabilities=state.optJSONArray("capabilities");
+        if(capabilities==null||capabilities.length()==0)card(card("Capability discovery pending","No capability observations are currently available."));
+        else for(int i=0;i<capabilities.length();i++){
+            JSONObject capability=capabilities.optJSONObject(i);if(capability==null)continue;String title=capability.optString("title",operationLabel(capability.optString("id",capability.optString("operation"))));LinearLayout c=card(title,capability.optString("description",capability.optString("reason","")));
+            String status=capability.optString("status","unknown");gap(c,10);c.addView(DesignSystem.pill(this,human(status),"verified".equals(status)?DesignSystem.TEAL:DesignSystem.MUTED));gap(c,8);c.addView(button("Evidence & limitations",()->showEvidence(title,capability)));card(c);
+        }
+        JSONObject world=state.optJSONObject("world");if(world!=null&&world.length()>0){LinearLayout c=card("Observed environment","Facts, observations and inferences remain distinguishable in the persistent world representation.");gap(c,10);c.addView(button("Inspect observations",()->showResult("Observed environment",world)));card(c);}
+        JSONArray evolution=state.optJSONArray("evolution");if(evolution!=null&&evolution.length()>0){LinearLayout c=card("Evolution history",evolution.length()+" recorded candidate events");gap(c,10);c.addView(button("Review candidate evidence",()->showResult("Evolution history",evolution)));card(c);}
+    }
+    private void newWork(){
+        if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
+        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+    }
+    private void inspectImplementation(int start){
+        perform(()->runtime.execute(new JSONObject().put("operation","architecture.sources").put("start",start).put("limit",40)),page->{
+            JSONArray sources=page.optJSONArray("sources");if(sources==null||sources.length()==0){showNotice("No further source files in this build.");return;}
+            ArrayList<String> labels=new ArrayList<>();for(int i=0;i<sources.length();i++){JSONObject source=sources.optJSONObject(i);labels.add(source==null?"Unavailable":source.optString("path"));}
+            int count=sources.length();boolean more=page.optInt("next")<page.optInt("total_sources");if(more)labels.add("Next source page");
+            new AlertDialog.Builder(this).setTitle("Exact built source").setItems(labels.toArray(new String[0]),(dialog,index)->{
+                if(index==count){inspectImplementation(page.optInt("next"));return;}
+                JSONObject source=sources.optJSONObject(index);if(source==null)return;
+                new AlertDialog.Builder(this).setTitle("Inspect source structure?").setMessage(source.optString("path")+"\n\nThe native analyzer checks the exact built source digest. Its call relationships remain inferred until independently resolved.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Analyze",(d,w)->perform(()->{
+                        JSONObject request=new JSONObject().put("operation","architecture.analyze").put("path",source.getString("path"));
+                        return new JSONObject().put("id",runtime.submit(new JSONObject().put("objective","Inspect "+source.getString("path")).put("request",request)));
+                    },result->{toast("Source investigation queued");refresh();})).show();
+            }).setNegativeButton("Close",null).show();
+        });
+    }
+    private void useMechanism(JSONObject descriptor){
+        JSONObject domain=descriptor.optJSONObject("domain");if(domain==null){showNotice("This retained invocation lacks its exact input domain.");return;}
+        LinearLayout content=form();content.addView(text("Execute the retained native component within its qualified numerical domain.",14,DesignSystem.MUTED,false));gap(content,12);
+        java.util.LinkedHashMap<String,EditText> fields=new java.util.LinkedHashMap<>();
+        for(java.util.Iterator<String> it=domain.keys();it.hasNext();){String name=it.next();EditText input=editor(name+" · "+domain.opt(name),false);fields.put(name,input);content.addView(input);gap(content,10);}
+        taskDialog("Use "+descriptor.optString("skill_id","native mechanism"),content,"Execute",()->{
+            try{JSONObject request=new JSONObject(descriptor.toString()),inputs=new JSONObject();
+                for(java.util.Map.Entry<String,EditText> entry:fields.entrySet())inputs.put(entry.getKey(),Long.parseLong(entry.getValue().getText().toString().strip()));
+                request.put("inputs",inputs);perform(()->new JSONObject().put("id",runtime.submit(new JSONObject().put("objective","Use "+descriptor.optString("skill_id","native mechanism")).put("request",request))),result->{toast("Native execution queued");refresh();});
+            }catch(Exception invalid){throw new IllegalArgumentException("Enter an integer for each declared input");}
+        });
+    }
+    private EditText editor(String hint,boolean multi){
+        EditText e=new EditText(this);e.setTextColor(DesignSystem.TEXT);e.setHintTextColor(DesignSystem.MUTED);e.setTextSize(15);e.setHint(hint);e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,12));e.setSingleLine(!multi);
+        if(multi){e.setMinLines(3);e.setMaxLines(9);e.setGravity(Gravity.TOP|Gravity.START);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);}e.setContentDescription(hint);return e;
+    }
+    private LinearLayout form(){LinearLayout content=DesignSystem.vertical(this);content.setPadding(dp(22),dp(10),dp(22),dp(4));return content;}
+    private AlertDialog taskDialog(String title,LinearLayout content,String action,Runnable run){
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton("Cancel",null).setPositiveButton(action,null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{try{run.run();dialog.dismiss();}catch(IllegalArgumentException invalid){toast(invalid.getMessage());}}));dialog.show();return dialog;
+    }
+    private void linearTask(){
+        LinearLayout content=form();content.addView(text("Enter one equation per line: its coefficients, then = and the right-hand value. Exact fractions are supported.",14,DesignSystem.MUTED,false));gap(content,12);
+        EditText name=editor("Task name",false);name.setText("Solve a linear system");content.addView(name);gap(content,12);EditText names=editor("Variable names, separated by spaces",false);content.addView(names);gap(content,12);EditText equations=editor("2 1 = 7\n1 -1 = 2",true);content.addView(equations);gap(content,10);
+        content.addView(text("The result includes exact residual checks and identifies inconsistent or underdetermined systems.",12,DesignSystem.MUTED,false));
+        taskDialog("System of equations",content,"Start task",()->{
+            try{
+                JSONArray matrix=new JSONArray(),rhs=new JSONArray();int columns=-1;
+                for(String line:equations.getText().toString().strip().split("\\R")){
+                    if(line.isBlank())continue;String[] halves=line.split("=",-1);if(halves.length!=2||halves[1].isBlank())throw new IllegalArgumentException("Each line needs coefficients = value.");
+                    String[] coefficients=halves[0].trim().split("[\\s,;]+");if(columns<0)columns=coefficients.length;if(columns!=coefficients.length||columns==0)throw new IllegalArgumentException("Every equation needs the same number of coefficients.");
+                    JSONArray row=new JSONArray();for(String coefficient:coefficients){if(!exactNumber(coefficient))throw new IllegalArgumentException("Use integers or fractions such as 1/3.");row.put(coefficient);}String value=halves[1].trim();if(!exactNumber(value))throw new IllegalArgumentException("Use one exact value after each = sign.");matrix.put(row);rhs.put(value);
+                }
+                if(matrix.length()==0)throw new IllegalArgumentException("Enter at least one equation.");JSONArray variables=new JSONArray();String variablesText=names.getText().toString().trim();
+                if(variablesText.isEmpty()){for(int i=0;i<columns;i++)variables.put("x"+(i+1));}else{String[] supplied=variablesText.split("[\\s,;]+");if(supplied.length!=columns)throw new IllegalArgumentException("Supply one name for each coefficient column.");for(String variable:supplied)variables.put(variable);}
+                submit(name.getText().toString().trim(),new JSONObject().put("operation","reasoning.solve_linear").put("matrix",matrix).put("rhs",rhs).put("names",variables),true);
+            }catch(org.json.JSONException impossible){throw new IllegalArgumentException("The equation task could not be constructed.");}
+        });
+    }
+    private static boolean exactNumber(String value){return value.matches("[+-]?[0-9]+(?:/[+-]?[0-9]+)?")&&!value.matches(".*/[+-]?0+");}
+    private void deductionTask(){
+        LinearLayout content=form();content.addView(text("Supply observed facts and explicit rules. A query may be supported, refuted, conflicted or unknown. Every conclusion retains its proof.",14,DesignSystem.MUTED,false));gap(content,12);
+        EditText objective=editor("Objective",false),origin=editor("Source identity or exact revision",false),facts=editor("Facts, one per line: depends(Control,Files)",true),rules=editor("Rules, one per line: needs(?x,?y) <- depends(?x,?y)",true),queries=editor("Queries, one per line: needs(Control,Files)",true);
+        for(EditText field:new EditText[]{objective,origin,facts,rules,queries}){content.addView(field);gap(content,12);}content.addView(text("Use !predicate(value) for explicit negation and ?name for rule variables. Separate multiple premises with &. A missing fact remains unknown.",12,DesignSystem.MUTED,false));
+        taskDialog("Facts, rules & proof",content,"Investigate",()->{
+            try{
+                String revision=origin.getText().toString().trim();if(revision.isBlank())throw new IllegalArgumentException("Give the facts a source identity.");JSONArray evidence=new JSONArray(),principles=new JSONArray(),questions=new JSONArray();int f=0,r=0;
+                for(String line:facts.getText().toString().split("\\R"))if(!line.isBlank())evidence.put(new JSONObject().put("id","fact-"+(++f)).put("atom",parseAtom(line.trim(),false)).put("source",new JSONObject().put("id",revision).put("kind","observation").put("revision",revision)));
+                for(String line:rules.getText().toString().split("\\R"))if(!line.isBlank()){
+                    String[] halves=line.split("<-",-1);if(halves.length!=2)throw new IllegalArgumentException("Each rule needs conclusion <- premises.");JSONArray premises=new JSONArray();for(String premise:halves[1].split("&",-1))premises.put(parseAtom(premise.trim(),true));principles.put(new JSONObject().put("id","rule-"+(++r)).put("if",premises).put("then",parseAtom(halves[0].trim(),true)));
+                }
+                for(String line:queries.getText().toString().split("\\R"))if(!line.isBlank())questions.put(parseAtom(line.trim(),false));if(evidence.length()==0||questions.length()==0)throw new IllegalArgumentException("Supply at least one fact and one query.");
+                submit(objective.getText().toString().trim().isEmpty()?"Investigate facts and rules":objective.getText().toString().trim(),new JSONObject().put("operation","reasoning.deduce").put("facts",evidence).put("rules",principles).put("queries",questions),true);
+            }catch(org.json.JSONException impossible){throw new IllegalArgumentException("The reasoning task could not be constructed.");}
+        });
+    }
+    private static JSONObject parseAtom(String source,boolean variables)throws org.json.JSONException{
+        boolean negative=source.startsWith("!");if(negative)source=source.substring(1).trim();java.util.regex.Matcher m=java.util.regex.Pattern.compile("([\\p{L}_][\\p{L}\\p{N}_.-]*)\\((.*)\\)").matcher(source);
+        if(!m.matches())throw new IllegalArgumentException("Use predicate(value, value) for each fact, premise or query.");JSONArray args=new JSONArray();String values=m.group(2).trim();
+        if(!values.isEmpty())for(String token:values.split(",",-1)){String value=token.trim();if(value.isEmpty()||value.contains("(")||value.contains(")")||(!variables&&value.startsWith("?")))throw new IllegalArgumentException("Facts and queries require concrete values; variables belong in rules.");args.put(value);}return new JSONObject().put("predicate",m.group(1)).put("args",args).put("negative",negative);
+    }
+    private void sourceTask(){
+        LinearLayout content=form();content.addView(text("Build a structural symbol, dependency and call graph. Candidate call edges remain distinct from compiler-established resolution.",14,DesignSystem.MUTED,false));gap(content,12);
+        EditText path=editor("Source path",false),language=editor("Language",false),revision=editor("Exact revision or source identity",false),source=editor("Source text",true);for(EditText field:new EditText[]{path,language,revision,source}){content.addView(field);gap(content,12);}
+        taskDialog("Source structure",content,"Analyze",()->{
+            String text=source.getText().toString();if(text.isBlank()||path.getText().toString().isBlank())throw new IllegalArgumentException("Provide a source path and its actual contents.");
+            try{JSONObject file=new JSONObject().put("path",path.getText().toString().trim()).put("language",language.getText().toString().trim()).put("source",text).put("revision",revision.getText().toString().trim());submit("Understand "+path.getText().toString().trim(),new JSONObject().put("operation","reasoning.analyze_source").put("files",new JSONArray().put(file)),true);}
+            catch(org.json.JSONException invalid){throw new IllegalArgumentException("The source task could not be constructed.");}
+        });
+    }
+    private void constructMechanism(){
+        LinearLayout content=form();content.addView(text("Construct a native executable relationship from integer examples. Supply separate, unfamiliar validation cases and the explicit input ranges where the mechanism should operate.",14,DesignSystem.MUTED,false));gap(content,12);
+        EditText skill=editor("Mechanism name",false),project=editor("Project",false),domain=editor("Inputs, one per line: name minimum maximum",true),examples=editor("Construction cases: input1, input2 -> output",true),validation=editor("Separate validation cases: input1, input2 -> output",true);
+        for(EditText field:new EditText[]{skill,project,domain,examples,validation}){content.addView(field);gap(content,12);}content.addView(text("Inputs in each case follow the order declared above. Validation inputs must differ from construction inputs. A successful result establishes only the tested mechanism and declared domain; it does not establish general intelligence.",12,DesignSystem.MUTED,false));
+        taskDialog("Construct a reusable mechanism",content,"Construct & verify",()->{
+            try{
+                String name=skill.getText().toString().trim();if(name.isBlank())throw new IllegalArgumentException("Give the mechanism a name.");ArrayList<String> variableNames=new ArrayList<>();JSONObject bounds=new JSONObject();JSONArray variables=new JSONArray();
+                for(String line:domain.getText().toString().split("\\R"))if(!line.isBlank()){
+                    String[] parts=line.trim().split("[\\s,;]+");if(parts.length!=3||!parts[0].matches("[A-Za-z_][A-Za-z0-9_]*")||variableNames.contains(parts[0]))throw new IllegalArgumentException("Declare each distinct input as name minimum maximum.");
+                    long low=safeInteger(parts[1]),high=safeInteger(parts[2]);if(low>high)throw new IllegalArgumentException("Each input minimum must be no greater than its maximum.");variableNames.add(parts[0]);variables.put(parts[0]);bounds.put(parts[0],new JSONArray().put(low).put(high));
+                }
+                if(variableNames.isEmpty())throw new IllegalArgumentException("Declare at least one input and its range.");JSONArray construction=parseCases(examples.getText().toString(),variableNames,bounds),assessment=parseCases(validation.getText().toString(),variableNames,bounds);
+                if(construction.length()==0||assessment.length()==0)throw new IllegalArgumentException("Supply construction examples and separate validation cases.");String projectName=project.getText().toString().trim();
+                submit("Construct "+name,new JSONObject().put("operation","competence.construct").put("skill_id",name).put("project",projectName.isBlank()?"General":projectName).put("variables",variables).put("examples",construction).put("validation",assessment).put("domain",bounds),false);
+            }catch(org.json.JSONException impossible){throw new IllegalArgumentException("The mechanism task could not be constructed.");}
+        });
+    }
+    private static long safeInteger(String value){try{long number=Long.parseLong(value);if(number < -9007199254740991L||number>9007199254740991L)throw new NumberFormatException();return number;}catch(NumberFormatException invalid){throw new IllegalArgumentException("Use exact integers between −9007199254740991 and 9007199254740991 for this mechanism.");}}
+    private static JSONArray parseCases(String source,ArrayList<String> names,JSONObject bounds)throws org.json.JSONException{
+        JSONArray cases=new JSONArray();for(String line:source.split("\\R"))if(!line.isBlank()){
+            String[] halves=line.split("->",-1);if(halves.length!=2)throw new IllegalArgumentException("Each case needs input values -> output.");String[] values=halves[0].trim().split("[\\s,;]+");if(values.length!=names.size())throw new IllegalArgumentException("Every case needs one value for each declared input.");JSONObject inputs=new JSONObject();
+            for(int i=0;i<values.length;i++){long number=safeInteger(values[i]);JSONArray interval=bounds.getJSONArray(names.get(i));if(number<interval.getLong(0)||number>interval.getLong(1))throw new IllegalArgumentException("Every case must lie within the declared input ranges.");inputs.put(names.get(i),number);}cases.put(new JSONObject().put("inputs",inputs).put("output",safeInteger(halves[1].trim())));
+        }return cases;
+    }
+    private void advancedTask(){
+        LinearLayout content=form();content.addView(text("For development and reproducible experiments, submit an exact typed native request. No shell command or external intelligence is invoked.",14,DesignSystem.MUTED,false));gap(content,12);EditText objective=editor("Objective",false),payload=editor("Typed request JSON",true);content.addView(objective);gap(content,12);content.addView(payload);
+        taskDialog("Typed native task",content,"Submit",()->{
+            try{JSONObject request=new JSONObject(payload.getText().toString());String operation=request.optString("operation",request.optString("op"));if(operation.isBlank())throw new IllegalArgumentException("The request needs an operation.");submit(objective.getText().toString().trim(),request,operation.startsWith("reasoning.")||"foundation.inspect".equals(operation));}
+            catch(org.json.JSONException invalid){throw new IllegalArgumentException("The request must be a JSON object.");}
+        });
+    }
+    private void submit(String objective,JSONObject request,boolean replaySafe){
+        perform(()->{JSONObject task=new JSONObject().put("objective",objective.isBlank()?operationLabel(request.optString("operation")):objective).put("request",request).put("dependencies",new JSONArray()).put("resources",new JSONArray()).put("replaySafe",replaySafe);return new JSONObject().put("id",runtime.submit(task));},result->{select("Work");toast("Task queued");refresh();});
+    }
+    private void importSource(){
+        new AlertDialog.Builder(this).setTitle("Import a source").setMessage("Select a UTF-8 text document. Its exact content and provenance will be available to Control's source acquisition. Independently retained project knowledge is managed separately from conversations.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->{Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);try{startActivityForResult(choose,IMPORT_SOURCE);}catch(RuntimeException unavailable){showNotice("No document picker is available.");}}).show();
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null){if(requestCode==EXPORT_RESULT)pendingExport=null;return;}final Uri uri=data.getData();
+        if(requestCode==IMPORT_SOURCE){
+            perform(()->{
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream input=getContentResolver().openInputStream(uri)){
+                    if(input==null)throw new IllegalArgumentException("The selected document is unavailable.");byte[] buffer=new byte[32768];int count;while((count=input.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(bytes.size()+count>8*1024*1024)throw new IllegalArgumentException("This text import has an 8 MiB staging allowance. Keep larger sources in the existing Nexus Library.");bytes.write(buffer,0,count);}
+                }
+                byte[] original=bytes.toByteArray();String source=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(original)).toString();StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(original))hash.append(String.format(Locale.ROOT,"%02x",b&255));
+                return runtime.execute(new JSONObject().put("operation","source.acquire").put("content",source).put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project"));
+            },result->{showResult("Source acquisition",result);refresh();});
+        }else if(requestCode==EXPORT_RESULT){
+            final byte[] bytes=pendingExport;pendingExport=null;if(bytes==null){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
+            perform(()->{try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IllegalStateException("The selected destination is unavailable.");output.write(bytes);output.flush();}return new JSONObject().put("written",true);},result->toast("Result exported"));
+        }
+    }
+    private void perform(RequestWork work,Response response){
+        if(!alive||runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
+        try{reads.execute(()->{
+            try{JSONObject result=work.run();ui.post(()->{if(!alive||!started)return;if(result!=null&&result.has("ok")&&!result.optBoolean("ok")){showNotice(result.optString("error","The operation did not succeed."));return;}showNotice("");response.accept(result==null?new JSONObject():result);});}
+            catch(Exception failure){String message=failure.getMessage();if(message==null||message.isBlank())message="The operation could not be completed.";final String issue=message;ui.post(()->{if(alive)showNotice(issue);});}
+        });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
+    }
+    private void showResult(String title,Object value){
+        LinearLayout content=form();TextView result=text(summary(value,50000),15,DesignSystem.TEXT,false);result.setTextIsSelectable(true);content.addView(result);gap(content,12);HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);addAction(row,"Exact evidence",()->showEvidence(title,value));addAction(row,"Export result",()->export(title,value));actions.addView(row);content.addView(actions);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create());
+    }
+    private void showEvidence(String title,Object value){
+        LinearLayout content=form();TextView exact=text(trim(pretty(value),120000),12,DesignSystem.TEXT,false);exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);gap(content,12);content.addView(button("Export complete evidence",()->export(title,value)));
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create());
+    }
+    private void track(AlertDialog dialog){evidenceDialogs.add(dialog);dialog.setOnDismissListener(d->evidenceDialogs.remove(dialog));dialog.show();}
+    private void export(String title,Object value){
+        if(pendingExport!=null){toast("Finish the current export first.");return;}pendingExport=pretty(value).getBytes(StandardCharsets.UTF_8);String name=title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+","-")+".json";Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name);
+        try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private static String pretty(Object value){try{return value instanceof JSONObject?((JSONObject)value).toString(2):value instanceof JSONArray?((JSONArray)value).toString(2):String.valueOf(value);}catch(org.json.JSONException impossible){return String.valueOf(value);}}
+    private static String trim(String value,int limit){if(value==null)return "";return value.length()<=limit?value:value.substring(0,limit)+"\n… Open or export complete evidence for the remaining content.";}
+    private static String human(String value){if(value==null||value.isBlank())return "Unknown";String result=value.replace('_',' ').replace('-',' ').replaceAll("([a-z])([A-Z])","$1 $2");return Character.toUpperCase(result.charAt(0))+result.substring(1);}
+    private static String operationLabel(String operation){
+        switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";default:return human(operation);}
+    }
+    private static String summary(Object value,int limit){String presentation=ControlCognitivePresentation.render(value,limit);if(presentation!=null)return trim(presentation,limit);StringBuilder out=new StringBuilder();describe(value,out,0,limit);return trim(out.toString().strip(),limit);}
+    private static int fieldPriority(String key){switch(key){case "status":return 0;case "reason":return 1;case "error":return 2;case "result":return 3;case "source":return 4;case "verification":return 5;default:return 20;}}
+    private static void describe(Object value,StringBuilder out,int depth,int budget){
+        if(out.length()>budget)return;if(value==null||value==JSONObject.NULL){out.append("Unavailable");return;}
+        if(value instanceof JSONObject){
+            JSONObject object=(JSONObject)value;ArrayList<String> keys=new ArrayList<>();object.keys().forEachRemaining(keys::add);keys.sort(java.util.Comparator.comparingInt(ControlCognitionActivity::fieldPriority).thenComparing(key->key));
+            for(String key:keys){if(out.length()>budget)break;if("schema".equals(key)||"trace".equals(key))continue;if(out.length()>0&&out.charAt(out.length()-1)!='\n')out.append('\n');out.append(human(key)).append(": ");Object item=object.opt(key);if(depth<4)describe(item,out,depth+1,budget);else out.append(item instanceof JSONObject?"Structured evidence":item instanceof JSONArray?((JSONArray)item).length()+" records":String.valueOf(item));out.append('\n');}
+        }else if(value instanceof JSONArray){JSONArray array=(JSONArray)value;if(array.length()==0){out.append("None");return;}for(int i=0;i<array.length()&&out.length()<=budget;i++){Object item=array.opt(i);if(i>0)out.append(item instanceof JSONObject?"\n":"; ");if(item instanceof JSONObject)out.append(i+1).append(". ");describe(item,out,depth+1,budget);}}
+        else if(value instanceof Boolean)out.append((Boolean)value?"Yes":"No");else out.append(String.valueOf(value));
+    }
+}

@@ -190,7 +190,7 @@ impl Store {
         let artifact=if self.state.current.is_empty(){Value::Null}else{self.artifact()?};
         Ok(json!({"current":self.state.current,"previous":self.state.previous,"epoch":self.state.epoch,"history":self.state.history,
             "artifact":artifact,"recoveredPreviousPointer":self.recovered,"record":record,"checkpoint":checkpoint,
-            "scope":"native bounded arithmetic executable source; host journal protected by capability separation from the candidate",
+            "scope":"native bounded arithmetic and positive-constant-divisor quotient executable source; host journal protected by capability separation from the candidate",
             "generalIntelligenceQualified":false,"hostUidTamperResistance":false,"installedApplicationModified":false}))
     }
 }

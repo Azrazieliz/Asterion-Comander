@@ -71,3 +71,42 @@ fn incomplete_observations_do_not_claim_unknown_target_correctness(){
     assert_eq!(constructed["predictions"][0]["result"],3);
     assert_ne!(constructed["predictions"][0]["result"],9);
 }
+
+#[test]
+fn unfamiliar_integer_valued_rational_source_is_constructed_evolved_and_retained(){
+    for seed in [2,4]{
+        let hidden=|x:i64,y:i64|(2*seed+1)*x*(x-1)/2+(seed+2)*y+7;
+        let mut observations=Vec::new();
+        for x in [-5,-2,0,1,3]{for y in [-3,2,5]{
+            observations.push(json!({"inputs":{"x":x,"y":y},"output":hidden(x,y)}));
+        }}
+        let constructed=dispatch(json!({"operation":"reasoning.synthesize","variables":["x","y"],
+            "examples":observations,"max_degree":2,"memory_bytes":4_194_304})).unwrap();
+        assert_eq!(constructed["status"],"candidate_constructed");
+        assert_eq!(constructed["expression"]["op"],"quot");
+        assert_eq!(constructed["expression"]["args"][1]["value"],2);
+        assert_eq!(constructed["evolution_compatible"],true);
+        let root=tempfile::tempdir().unwrap();
+        let path=root.path().join("constructed.asterion");
+        asterion_store::compiler::compile(constructed["source"].as_str().unwrap(),&path,&[]).unwrap();
+        let package=asterion_store::Package::open(path).unwrap();
+        let executor=asterion_store::executor::Environment::new(&package,&[]).unwrap();
+        let withheld=[(-17,11),(13,-9),(-1,-1),(0,7),(1,-7),(19,7)];
+        for (x,y) in withheld{
+            assert_eq!(executor.run("ControlSynth/predict",&json!({"x":x,"y":y}),0).unwrap()["result"],hidden(x,y));
+        }
+        let workspace=root.path().join("rational-skill");
+        let evolved=dispatch(json!({"operation":"evolution.optimize","workspace":workspace,"expectedCurrent":"",
+            "expression":constructed["expression"],"domain":{"x":[-20,20],"y":[-20,20]},"challengeCount":13})).unwrap();
+        assert_eq!(evolved["improved"],true);
+        assert_eq!(evolved["independentChecks"]["exactProgramEquivalence"],true);
+        assert_eq!(evolved["independentChecks"]["quotientDivisorPreserved"],true);
+        for (x,y) in withheld{
+            let actual=dispatch(json!({"operation":"evolution.invoke","workspace":workspace,"inputs":{"x":x,"y":y}})).unwrap();
+            assert_eq!(actual["receipt"]["result"],hidden(x,y));
+        }
+        let inspected=dispatch(json!({"operation":"evolution.inspect","workspace":workspace})).unwrap();
+        assert_eq!(inspected["current"],evolved["current"]);
+        assert!(inspected["record"]["source"].as_str().unwrap().contains("quot("));
+    }
+}

@@ -1,0 +1,259 @@
+{
+  "schema": "asterion.control.native-host-verification/1",
+  "recordedAtUtc": "2026-12-12T09:00:25.313170+00:00",
+  "branch": "work/control-native-intelligence-reconstruction-20261212",
+  "repositoryHeadWhenRecorded": "09f505f022ad1745159f06db42543d9e06388cfe",
+  "workingTreeHadChanges": true,
+  "foundationIntegrity": {
+    "ok": true,
+    "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+    "checkedFiles": 1666,
+    "explicitCorrections": 6,
+    "integrationManifestSha256": "bd4e9156b7449ece4c2c79a974722810bbe081e5339ca9afd15ec3df8363dd33"
+  },
+  "runtimeIdentity": {
+    "acceleration": {
+      "actualDeviceQualified": false,
+      "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
+      "sharedMachineryIncluded": true
+    },
+    "controlSourceRevision": "09f505f022ad1745159f06db42543d9e06388cfe",
+    "foundationCapabilities": [
+      "strict-portable-programs",
+      "typed-source-compiler",
+      "contract-checked-execution",
+      "immutable-neutral-package-inspection",
+      "exact-package-revision-open",
+      "native-library-composition",
+      "native-cancellation",
+      "host-resource-receipts"
+    ],
+    "generalIntelligenceQualified": false,
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    },
+    "integration": {
+      "initialCheck": {
+        "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence.",
+        "errors": 8,
+        "outcome": "failed"
+      },
+      "integrationPath": "shared/asterion-files",
+      "qualification": "No phone execution or learned intelligence qualification is implied.",
+      "referenceBranch": "upstream/asterion-files-wp09-20261212",
+      "schema": "asterion.control.wp09-integration/1",
+      "sourceCorrections": [
+        {
+          "compilerError": "E0106",
+          "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+          "integratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+          "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6",
+          "path": "native/src/native_program.rs"
+        },
+        {
+          "compilerError": "E0373",
+          "correction": "Capture the source reference by value in a returned iterator closure.",
+          "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+          "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f",
+          "path": "native/src/owned_character_reconstructed_semantics.rs"
+        },
+        {
+          "compilerError": "E0308",
+          "correction": "Retain the actual Arc task binding and its shared admission meters.",
+          "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+          "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657",
+          "path": "native/src/native_projection_cache.rs"
+        },
+        {
+          "compilerError": "E0061",
+          "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload.",
+          "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+          "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d",
+          "path": "native/src/native_learning_candidate.rs"
+        },
+        {
+          "compilerError": "E0061",
+          "correction": "Mark generated spectrogram pixels as lacking a reusable source identity.",
+          "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+          "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4",
+          "path": "native/src/neutral_view/music_detail.rs"
+        },
+        {
+          "compilerError": "E0502",
+          "correction": "Own the derivative identifier across mutation of the acquisition state.",
+          "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+          "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a",
+          "path": "native/src/native_corpus_acquisition.rs"
+        }
+      ],
+      "upstreamModified": false,
+      "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+    },
+    "languageAcquired": false,
+    "nativeAbi": 1,
+    "processMemory": {
+      "configured": false,
+      "status": 2
+    },
+    "schema": "asterion.control.kernel/1",
+    "sourceDirtyAtBuild": "true",
+    "voiceAcquired": false,
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "wp09Tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+  },
+  "nativeRuntimeSourceInventory": [
+    {
+      "path": "native/control-intelligence/Cargo.lock",
+      "sha256": "8e662e91c5335d91d0f85d0ef8abf6e7e00b8b3b42fffac5114732541f2fe111"
+    },
+    {
+      "path": "native/control-intelligence/Cargo.toml",
+      "sha256": "62daa42f2fc5aa79902b0f278cc9fe3c5db2072b419670d3b9c8641030476b30"
+    },
+    {
+      "path": "native/control-intelligence/build.rs",
+      "sha256": "f2456ab13e56f11e019b0773b12f90722a848b6b3d5dec06f83bf0a9eb6a4349"
+    },
+    {
+      "path": "native/control-intelligence/src/bin/control-kernel.rs",
+      "sha256": "57038f44ffa1ec138f9f920ce8e7fb295dab1a60ec281d243e273a8c37ae605a"
+    },
+    {
+      "path": "native/control-intelligence/src/evolution/producer.rs",
+      "sha256": "9ddc2c8a8df687e6ce2c894db9d2c17013e43aafada4bdaffd4fa54d0a577aeb"
+    },
+    {
+      "path": "native/control-intelligence/src/evolution/store.rs",
+      "sha256": "e9f6bd4d86e6a20343ee405182d03c6ab965168ed893b58671b2edc99faea136"
+    },
+    {
+      "path": "native/control-intelligence/src/evolution/verifier.rs",
+      "sha256": "1ca52115d7f6f9657db99b4b8680c483093a9fdba0438f96e39219ac9eac448f"
+    },
+    {
+      "path": "native/control-intelligence/src/evolution.rs",
+      "sha256": "a6f57b087bdeac47d41d493309562d38d4a765d20b91c6f3a75dc776765df5ee"
+    },
+    {
+      "path": "native/control-intelligence/src/foundation.rs",
+      "sha256": "c77ee986863cf9cea86e9c33522c582a49a69d37522da60a916ab4df07568ba2"
+    },
+    {
+      "path": "native/control-intelligence/src/lib.rs",
+      "sha256": "7cb44791f74b4909135780dd20a909fd6b0e79594e66b7eff3285301135b506f"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/algebra.rs",
+      "sha256": "9763a01e4356419b7d62ecc010273ae61ed1fcecac151c77ce88ae5694f8c4d5"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/experiments.rs",
+      "sha256": "11721e29b9ffb0f45f6dfd81d13ac5b7ad3fd4148e488ab752eb2d17a0dcf825"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/logic.rs",
+      "sha256": "7ab5f05f1ce7088a75bd43aeea37ba5a05e186d9f576cc2658579c2c8bb987f2"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/source.rs",
+      "sha256": "5cc8864aebf08273727ea731be4af0aec1fa56821a2302f4e5b83423d0f69b6b"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/synthesis.rs",
+      "sha256": "a100002cec4c88e25b175c8f271b32f1327abfcb44443a3adf2c29692c979f6a"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning.rs",
+      "sha256": "855498922012f313f79973a18de82778c78606ecdbf2f72ad53703833dbcbf2c"
+    },
+    {
+      "path": "native/control-intelligence/tests/evolution_source.rs",
+      "sha256": "c03be1817063bf8c1478e35051479720f0ab42ac3b84e2c8fb08dc66c734433a"
+    },
+    {
+      "path": "native/control-intelligence/tests/integrated_competence.rs",
+      "sha256": "741d0e5c00351a8e7630e4422bc6febdf8ed879ebd95b71123034c1cd352b172"
+    },
+    {
+      "path": "native/control-intelligence/tests/reasoning_integration.rs",
+      "sha256": "a3e5b36a0ff7df7dbb430de32614541382555341a1f9c723e949199257068206"
+    },
+    {
+      "path": "native/control-intelligence/tests/wp09_regression.rs",
+      "sha256": "41af932d83fbf689385bd59dacf48b5a9cefc5199f445255d22892c6498c2d0a"
+    },
+    {
+      "path": "native/control-intelligence/wp09-integration.json",
+      "sha256": "bd4e9156b7449ece4c2c79a974722810bbe081e5339ca9afd15ec3df8363dd33"
+    },
+    {
+      "path": "scripts/build_control_native.py",
+      "sha256": "9d86ee1eb97e5c3d22f0a0399a68371165607948add260e8f5acc6792418a846"
+    },
+    {
+      "path": "scripts/control_native_delivery.py",
+      "sha256": "d2bdd51114c9d2be8ae9b76816f9ea7acdc508099d65be95458f298d942ec543"
+    },
+    {
+      "path": "scripts/control_self_source.py",
+      "sha256": "128ce7f764325897ecec41a552d5cceb2439820a191c37c78b4e51b2f3f87a9c"
+    },
+    {
+      "path": "scripts/verify_control_wp09.py",
+      "sha256": "f270468d2d89eb4dac79f99bc619483f0fec07d8c092027ef5eb6e980f896ed7"
+    }
+  ],
+  "jniSourceInventory": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "sha256": "90427f4fa9b2c9254e4bad4eb6582b8763cb24a6a075401c4cab6eb032ec8b96"
+    },
+    {
+      "path": "tests/native_control/ControlNativeJniTest.java",
+      "sha256": "785f9a7ad0d5de8293f055878b16cd18a0934ca9484bd431e496209227f1c7b9"
+    },
+    {
+      "path": "scripts/run_control_native_jni.py",
+      "sha256": "d77f5442c97195387696702f3c751889107a780d9feb430c38452a9617b0087f"
+    }
+  ],
+  "hostLibrarySha256": "dcb1428283b31811a0af988b7e49580ffb18841337abb5c84600a5c3833f62ef",
+  "cargo": {
+    "command": "cargo test --tests --offline --locked --manifest-path native/control-intelligence/Cargo.toml",
+    "passed": 55,
+    "failed": 0,
+    "suiteCounts": {
+      "kernelAndVerifierUnit": 8,
+      "sourceEvolution": 8,
+      "integratedAcquisitionEvolution": 3,
+      "reasoningIntegration": 9,
+      "retainedWp09": 27
+    },
+    "fullLogSha256": "2f62623e216ce93518607358e82736a142fc9bb0e9b41969d03a87c9e0f9f328"
+  },
+  "jni": {
+    "generalIntelligenceQualified": false,
+    "checks": 52,
+    "independentlySavedRuntimeSteps": 144,
+    "phoneExecuted": false,
+    "ok": true,
+    "jniRuntimeExecuted": true
+  },
+  "limits": [
+    "Host native/JVM execution, not Android device execution.",
+    "Bounded algebra, finite rule reasoning, source indexing and typed executable construction/evolution; not general intelligence qualification.",
+    "Independent equivalence and observed runtime-step improvement are within the supported arithmetic grammar and explicit safe input domain.",
+    "No learned language, speech competence, frontier parity, installed application or phone acceleration qualification is asserted."
+  ],
+  "androidNativeBuild": {
+    "executed": false,
+    "blockers": [
+      "No installed Android NDK/phone-native compiler environment identified.",
+      "No locally licensed QAIRT/V81 SDK archive or explicit local packaging acknowledgment identified.",
+      "Vulkan shader compiler/header closure must be present for the unchanged WP09 acceleration build."
+    ]
+  }
+}

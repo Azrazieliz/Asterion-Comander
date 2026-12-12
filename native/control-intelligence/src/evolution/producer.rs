@@ -88,6 +88,7 @@ fn expand(expr: &Expr, variables: &[String], meter: &mut Meter<'_>) -> Result<Po
             }
             Ok(product)
         }
+        Expr::Quot { .. } => Err("E_UNSUPPORTED: polynomial producer requires quotient-free numerator".into()),
     }
 }
 
@@ -134,6 +135,15 @@ fn horner(poly: &Polynomial, variables: &[String], order: &[usize], meter: &mut 
 }
 
 pub(super) fn candidates(expr: &Expr, domain: &Domain, maximum: usize, meter: &mut Meter<'_>) -> Result<VecDeque<(String, Expr)>, String> {
+    if let Expr::Quot { args }=expr {
+        match args[1].as_ref(){
+            Expr::Const{value} if *value>0 && *value<=SAFE=>{},
+            _=>return Err("E_UNSUPPORTED: source evolution requires a positive constant divisor".into()),
+        }
+        let numerator=candidates(&args[0],domain,maximum,meter)?;
+        return Ok(numerator.into_iter().map(|(hypothesis,expression)|
+            (format!("preserve exact positive divisor; {hypothesis}"),Expr::Quot{args:[Box::new(expression),args[1].clone()]})).collect());
+    }
     let variables: Vec<String> = domain.keys().cloned().collect();
     let poly = expand(expr, &variables, meter)?;
     let mut result = VecDeque::new();

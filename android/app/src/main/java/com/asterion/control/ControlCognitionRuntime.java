@@ -85,6 +85,7 @@ public final class ControlCognitionRuntime {
             recordExperience(operation,result,request,android.os.SystemClock.elapsedRealtime()-began,!result.has("ok")||result.optBoolean("ok"));
             if(!result.has("ok"))result.put("ok",true);return result;
         }catch(Exception failure){
+            if(execution.cancelled())execution.checkCancelled();
             if(!execution.cancelled())recordExperience(operation,new JSONObject().put("failure_class",failure.getClass().getSimpleName()),request,
                 android.os.SystemClock.elapsedRealtime()-began,false);
             throw failure;
@@ -208,6 +209,8 @@ public final class ControlCognitionRuntime {
     }
     public JSONObject execute(JSONObject untrusted)throws Exception{
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
+        java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();
+        if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
@@ -240,6 +243,8 @@ public final class ControlCognitionRuntime {
     }
     void cancelInvocation(String id){signalNative(id);}
     private JSONObject nativeCall(JSONObject request)throws Exception{
+        java.util.function.BooleanSupplier stopped=conversationalCancellation.get();
+        if(stopped!=null&&stopped.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         String id=request.optString("requestId","");if(id.isEmpty())return NativeControlKernel.call(request);
         NativeControlKernel.call(new JSONObject().put("operation","foundation.prepare").put("requestId",id));
         try{ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
@@ -311,7 +316,7 @@ public final class ControlCognitionRuntime {
         JSONObject receipt=cognition.apply("world.observe",new JSONObject().put("subject","Elysium").put("predicate","embodiment_state").put("project","Control")
             .put("value",value).put("epistemic","observation").put("supersedes",supersedes).put("source_ids",new JSONArray().put(sourceId)),"device:control");changed();return receipt;
     }
-    private String skillKey(JSONObject request)throws Exception{return sha256(request.optString("skill_id","primary"));}
+    private String skillKey(JSONObject request)throws Exception{return sha256(request.optString("project","General")+"\n"+request.optString("skill_id","primary"));}
     private File skillWorkspace(JSONObject request)throws Exception{
         String conversation=request.optString("conversation_id","");
         File parent=new File(evolutionRoot,conversation.isEmpty()?"independent":"conversation-"+sha256(conversation));
@@ -328,7 +333,9 @@ public final class ControlCognitionRuntime {
         JSONObject evolution=checkpoint.optJSONObject("evolution");
         if(evolution==null&&synthesis.optBoolean("evolution_compatible",false)){
             execution.checkCancelled();JSONObject candidate=checkpoint.optJSONObject("evolution_request");
-            if(candidate==null){JSONObject generation=new JSONObject(request.toString()).put("source_generation",synthesis.getString("source_sha256"));
+            if(candidate==null){String generationId=sha256(synthesis.getString("source_sha256")+"\n"+canonical(request.getJSONObject("domain")));
+                checkpoint.put("source_generation",generationId);
+                JSONObject generation=new JSONObject(request.toString()).put("source_generation",generationId);
                 JSONObject inspect=NativeControlKernel.call(new JSONObject().put("operation","evolution.inspect").put("workspace",skillWorkspace(generation).getCanonicalPath()));
                 candidate=new JSONObject().put("operation","evolution.optimize").put("workspace",skillWorkspace(generation).getCanonicalPath()).put("expression",synthesis.getJSONObject("expression"))
                     .put("domain",request.getJSONObject("domain")).put("expectedCurrent",inspect.optString("current",""));checkpoint.put("evolution_request",candidate);execution.checkpoint(checkpoint);}
@@ -336,15 +343,24 @@ public final class ControlCognitionRuntime {
             checkpoint.put("stage","experiment_completed").put("evolution",evolution);execution.checkpoint(checkpoint);
         }
         String project=request.optString("project","General"),source=synthesis.getString("source"),conversation=request.optString("conversation_id","");
-        String id="constructed:"+synthesis.getString("source_sha256"),scope=conversation.isEmpty()?"task:"+execution.taskId():"conversation:"+conversation;
+        String id="constructed:"+sha256(project)+":"+synthesis.getString("source_sha256"),scope=conversation.isEmpty()?"task:"+execution.taskId():"conversation:"+conversation;
         JSONObject retained=new JSONObject().put("id",id+(conversation.isEmpty()?"":":"+conversation)).put("project",project).put("text",source)
             .put("kind",conversation.isEmpty()?"knowledge":"conversation").put("revision",synthesis.getString("package_revision"));
         if(conversation.isEmpty())retained.put("independently_retained",true).put("retention_authority","explicit-native-construction-task:"+execution.taskId());else retained.put("conversation_id",conversation);
         JSONObject receipt=cognition.apply("source.put",retained,scope);
         cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism")).put("predicate","native_executable_source")
             .put("sourceSpan",new JSONObject().put("source_id",retained.getString("id")).put("start",0).put("end",source.length())).put("epistemic","observation").put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
+        JSONObject invocation=null;
+        if(evolution!=null){
+            invocation=new JSONObject().put("operation","evolution.invoke").put("skill_id",request.optString("skill_id","primary"))
+                .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"));
+            if(!conversation.isEmpty())invocation.put("conversation_id",conversation);
+            cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism"))
+                .put("predicate","native_executable_invocation").put("value",invocation).put("epistemic","observation")
+                .put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
+        }
         return new JSONObject().put("status",evolution==null?"validated_source_only":"validated_scoped_mechanism").put("competence_acquired",evolution!=null).put("synthesis",synthesis)
-            .put("evolution",evolution==null?JSONObject.NULL:evolution).put("knowledge_receipt",receipt)
+            .put("evolution",evolution==null?JSONObject.NULL:evolution).put("knowledge_receipt",receipt).put("invocation",invocation==null?JSONObject.NULL:invocation)
             .put("scope","Example-constrained integer expression; passed withheld observations. General language, engineering and generalization remain unqualified.");
     }
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
@@ -413,5 +429,13 @@ public final class ControlCognitionRuntime {
     }
     private static String sha256(String text)throws Exception{
         StringBuilder out=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)))out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();
+    }
+    private static String canonical(Object value)throws Exception{
+        if(value instanceof JSONObject){JSONObject object=(JSONObject)value;java.util.TreeSet<String> keys=new java.util.TreeSet<>();
+            for(java.util.Iterator<String> it=object.keys();it.hasNext();)keys.add(it.next());StringBuilder out=new StringBuilder("{");
+            for(String key:keys){if(out.length()>1)out.append(',');out.append(JSONObject.quote(key)).append(':').append(canonical(object.get(key)));}return out.append('}').toString();}
+        if(value instanceof JSONArray){JSONArray array=(JSONArray)value;StringBuilder out=new StringBuilder("[");
+            for(int i=0;i<array.length();i++){if(i>0)out.append(',');out.append(canonical(array.get(i)));}return out.append(']').toString();}
+        return value instanceof String?JSONObject.quote((String)value):String.valueOf(value);
     }
 }

@@ -21,6 +21,7 @@ pub(super) enum Expr {
     Add { args: [Box<Expr>; 2] },
     Sub { args: [Box<Expr>; 2] },
     Mul { args: [Box<Expr>; 2] },
+    Quot { args: [Box<Expr>; 2] },
 }
 pub(super) type Domain = BTreeMap<String, [i64; 2]>;
 
@@ -50,7 +51,7 @@ impl Expr {
             Expr::Const { value } => {
                 if value.unsigned_abs() > SAFE as u64 { return Err("E_TYPE: constant outside WP09 safe-int-v1".into()); }
             }
-            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } => {
+            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => {
                 args[0].names(out, meter)?;
                 args[1].names(out, meter)?;
             }
@@ -64,12 +65,13 @@ impl Expr {
             Expr::Add { args } => format!("({} + {})", args[0].source(), args[1].source()),
             Expr::Sub { args } => format!("({} - {})", args[0].source(), args[1].source()),
             Expr::Mul { args } => format!("({} * {})", args[0].source(), args[1].source()),
+            Expr::Quot { args } => format!("quot({},{})", args[0].source(), args[1].source()),
         }
     }
     pub fn nodes(&self) -> u64 {
         match self {
             Expr::Input { .. } | Expr::Const { .. } => 1,
-            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } => 1 + args[0].nodes() + args[1].nodes(),
+            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } | Expr::Quot { args } => 1 + args[0].nodes() + args[1].nodes(),
         }
     }
 }
@@ -87,6 +89,7 @@ fn validate_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Resul
         }
     }
     if !names.is_subset(&domain.keys().cloned().collect()) { return Err("E_SCOPE: expression references undeclared input".into()); }
+    verifier::validate_shape(expr,meter)?;
     verifier::safe_domain(expr, domain, meter)?;
     Ok(())
 }
@@ -146,11 +149,59 @@ fn count(q: &Value, key: &str, default: usize) -> Result<usize, String> {
     q.get(key).map_or(Ok(default), |v| v.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(|| format!("E_TYPE: positive {key} required")))
 }
 
+fn memory_grant(q:&Value)->Result<u64,String>{
+    q.get("memory_bytes").map_or(Ok(asterion_store::operative::Limits::default().memory_bytes),
+        |v|v.as_u64().filter(|n|*n>0).ok_or_else(||"E_TYPE: positive native memory grant required".into()))
+}
+
+/// A conservative source-derived admission estimate, not a measured allocator
+/// peak. Dense polynomial construction can grow much faster than source text;
+/// charge its possible terms, coefficient widths, candidate ASTs and proof
+/// copies before allocating those structures. The caller can renew the grant.
+fn admit_source_memory(expr:&Expr,domain:&Domain,maximum_candidates:usize,memory:u64,meter:&mut Meter<'_>)->Result<Value,String>{
+    #[derive(Clone,Copy)]
+    struct Shape{terms:u128,degree:u128,bits:u128}
+    fn shape(expr:&Expr,meter:&mut Meter<'_>)->Result<Shape,String>{
+        meter.charge(1)?;
+        Ok(match expr{
+            Expr::Input{..}=>Shape{terms:1,degree:1,bits:1},
+            Expr::Const{value}=>Shape{terms:u128::from(*value!=0),degree:0,
+                bits:u128::from((64-value.unsigned_abs().leading_zeros()).max(1))},
+            Expr::Quot{args}=>shape(&args[0],meter)?,
+            Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
+                let a=shape(&args[0],meter)?;let b=shape(&args[1],meter)?;
+                if matches!(expr,Expr::Mul{..}){
+                    let collisions=a.terms.min(b.terms).max(1);
+                    let extra=u128::from(128-collisions.saturating_sub(1).leading_zeros());
+                    Shape{terms:a.terms.saturating_mul(b.terms),degree:a.degree.saturating_add(b.degree),
+                        bits:a.bits.saturating_add(b.bits).saturating_add(extra)}
+                }else{Shape{terms:a.terms.saturating_add(b.terms),degree:a.degree.max(b.degree),bits:a.bits.max(b.bits).saturating_add(1)}}
+            },
+        })
+    }
+    let derived=shape(expr,meter)?;
+    let variables=domain.len()as u128;
+    let longest=domain.keys().map(String::len).max().unwrap_or(0)as u128;
+    let term_bytes=192u128.saturating_add(variables.saturating_mul(160u128.saturating_add(longest)))
+        .saturating_add(derived.bits.div_ceil(8));
+    let polynomial_working=derived.terms.saturating_mul(term_bytes).saturating_mul(variables.saturating_add(16));
+    let nodes=derived.terms.max(1).saturating_mul(derived.degree.saturating_add(1)).saturating_mul(4);
+    let candidate_working=nodes.saturating_mul(384u128.saturating_add(longest.saturating_mul(2)))
+        .saturating_mul(maximum_candidates as u128).saturating_mul(3);
+    let estimate=(16u128<<20).saturating_add(polynomial_working).saturating_add(candidate_working);
+    if estimate>u128::from(memory){return Err(format!("E_RESOURCE: conservative evolution working-set estimate {estimate} bytes exceeds host memory grant {memory}; no candidate construction admitted"));}
+    Ok(json!({"kind":"conservative-source-combinatorial-admission","estimatedBytes":estimate.to_string(),"memoryGrant":memory,
+        "termUpperBound":derived.terms.to_string(),"degreeUpperBound":derived.degree.to_string(),
+        "coefficientBitsUpperBound":derived.bits.to_string(),"measuredAllocationPeak":false}))
+}
+
 pub fn execute(q: &Value) -> Result<Value, String> { execute_cancel(q, &AtomicBool::new(false)) }
 
 pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let op = q.get("operation").or_else(|| q.get("op")).and_then(Value::as_str).ok_or("E_TYPE: evolution operation")?;
     let path = q["workspace"].as_str().ok_or("E_AUTHORITY: host-bound evolution workspace required")?;
+    let memory=memory_grant(q)?;
+    if memory<16<<20{return Err("E_RESOURCE: evolution source/journal working-set admission needs at least 16 MiB under the current host implementation".into());}
     let mut store = store::Store::open(Path::new(path))?;
     match op {
         "evolution.inspect" => store.inspect(),
@@ -214,6 +265,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
          serde_json::from_value(record["domain"].clone()).map_err(|e| e.to_string())?, before.clone())
     };
     validate_domain(&baseline, &domain, &mut meter)?;
+    let memory_admission=admit_source_memory(&baseline,&domain,maximum_candidates,memory_grant(q)?,&mut meter)?;
     let trial_root = store.trial_directory()?;
     let (baseline_path,baseline_pin)=if let Some(saved)=resumed {
         let record=store.retained_record(saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline")?)?;
@@ -248,7 +300,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "expression":baseline, "domain":domain, "source":source(&baseline,&domain), "packageRevision":baseline_pin,
         "verifierRevision":verifier::revision(), "retainedInputs":retained,
         "evidence":{"kind":"baseline-compiled-and-independent-arithmetic-checked","cases":retained.len(),"runtimeSteps":baseline_steps},
-        "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+        "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
     let baseline_revision = if let Some(saved)=resumed{saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline revision")?.to_owned()}
         else if before.is_empty() { store.retain(&baseline_record, &baseline_path)? } else { before.clone() };
     let mut best = baseline.clone();
@@ -307,7 +359,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
                         "verifierRevision":verifier::revision(),"retainedInputs":retained,
                         "evidence":{"kind":"verified-nonactive-candidate","proof":report["proof"],"cases":retained.len(),
                             "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps},
-                        "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+                        "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
                     best_revision=store.retain(&retained_candidate,&best_path)?;
                 }
                 reports.push(report);
@@ -331,7 +383,7 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
             "verifierRevision":verifier::revision(),"retainedInputs":retained,
             "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
                 "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
-            "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+            "scope":"bounded safe-int polynomial or constant-divisor quotient executable","generalIntelligenceQualified":false});
         let revision = store.retain(&record, &best_path)?;
         meter.charge(1)?;
         store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
@@ -342,10 +394,12 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         "current":after,"baselineRuntimeSteps":baseline_steps,"candidateRuntimeSteps":best_steps,"improved":improved,
         "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision()}))?;
     let result = json!({"scope":"native executable source evolution","baseline":baseline_revision,"current":after,"improved":improved,
-        "experiment":experiment,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),
+        "experiment":experiment,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
         "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
         "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
-        "independentChecks":{"verifierRevision":verifier::revision(),"exactPolynomialEquivalence":true,"safeIntermediateDomain":true,
+        "independentChecks":{"verifierRevision":verifier::revision(),"exactProgramEquivalence":true,
+            "exactPolynomialEquivalence":!matches!(baseline,Expr::Quot{..}),"exactNumeratorPolynomialEquivalence":true,
+            "quotientDivisorPreserved":matches!(baseline,Expr::Quot{..}),"safeIntermediateDomain":true,
             "freshChallengeCount":challenge_count,"retainedAndBoundaryCases":retained.len(),"candidateHasVerifierImports":false},
         "trials":reports,"work":meter.spent,"source":source(&best,&domain),"expression":best,
         "generalIntelligenceQualified":false,"generalSourceEngineeringQualified":false,

@@ -36,8 +36,8 @@ public final class Editor{private final Map<String,Object> put=new HashMap<>();p
     "com/asterion/control/NativeControlKernel.java": r'''package com.asterion.control;
 import org.json.*;import java.util.*;import java.util.concurrent.*;import java.util.concurrent.atomic.*;
 public class NativeControlKernel{
- public static CountDownLatch prepared=new CountDownLatch(0),releasePrepare=new CountDownLatch(0);public static boolean block;
- public static Set<String> cancelledIds=ConcurrentHashMap.newKeySet();public static AtomicInteger longExecutions=new AtomicInteger(),deletionProbeExecutions=new AtomicInteger();
+ public static CountDownLatch prepared=new CountDownLatch(0),releasePrepare=new CountDownLatch(0),blockingStarted=new CountDownLatch(1);public static boolean block;
+ public static Set<String> cancelledIds=ConcurrentHashMap.newKeySet();public static AtomicInteger longExecutions=new AtomicInteger(),deletionProbeExecutions=new AtomicInteger(),cancellationProbeExecutions=new AtomicInteger();
  public static boolean available(){return true;}public static JSONObject availability(){return new JSONObject().put("available",true).put("fixture",true);}
  public static void blockPrepare(){block=true;prepared=new CountDownLatch(1);releasePrepare=new CountDownLatch(1);}
  public static JSONObject call(JSONObject request)throws Exception{
@@ -46,6 +46,8 @@ public class NativeControlKernel{
  if(op.equals("foundation.cancel")){cancelledIds.add(id);return new JSONObject().put("cancelled",true);}
  if(op.equals("foundation.release"))return new JSONObject().put("released",true);
  if(op.equals("reasoning.long"))longExecutions.incrementAndGet();if(op.equals("reasoning.deletion_probe"))deletionProbeExecutions.incrementAndGet();
+ if(op.equals("reasoning.cancelled_probe"))cancellationProbeExecutions.incrementAndGet();
+ if(op.equals("reasoning.blocking")){blockingStarted.countDown();long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(!cancelledIds.contains(id)&&System.nanoTime()<end)Thread.sleep(5);if(cancelledIds.contains(id))throw new IllegalStateException("E_CANCELLED");throw new AssertionError("blocking native fixture was not cancelled");}
  if(cancelledIds.contains(id))throw new InterruptedException("fixture_native_cancelled");
  return new JSONObject().put("executed_operation",op).put("observed_budget",request.optLong("memory_bytes",-1));
  }}''',

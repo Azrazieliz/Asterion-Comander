@@ -1,126 +1,460 @@
 //! Lexical repository comprehension. Call targets remain candidates until
 //! resolved by the relevant language compiler and type checker.
-use super::{array,text,cancelled};
-use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
+use super::{array, cancelled, text};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::AtomicBool,
+};
 
-#[derive(Clone,Debug)]struct Token{word:String,line:usize,byte:usize,end:usize,identifier:bool}
-fn tokens(source:&str,language:&str,cancel:&AtomicBool)->Result<Vec<Token>,String>{
-    let c=source.char_indices().collect::<Vec<_>>();let mut i=0;let mut line=1;let mut out=Vec::new();
-    while i<c.len(){
-        if i%4096==0{cancelled(cancel)?;}
-        let(byte,ch)=c[i];
-        if ch.is_whitespace(){if ch=='\n'{line+=1}i+=1;continue}
-        if(ch=='/'&&c.get(i+1).is_some_and(|x|x.1=='/'))||(ch=='#'&&language=="python"){
-            while i<c.len()&&c[i].1!='\n'{i+=1}continue
+#[derive(Clone, Debug)]
+struct Token {
+    word: String,
+    line: usize,
+    byte: usize,
+    end: usize,
+    identifier: bool,
+}
+fn tokens(source: &str, language: &str, cancel: &AtomicBool) -> Result<Vec<Token>, String> {
+    let c = source.char_indices().collect::<Vec<_>>();
+    let mut i = 0;
+    let mut line = 1;
+    let mut out = Vec::new();
+    while i < c.len() {
+        if i % 4096 == 0 {
+            cancelled(cancel)?;
         }
-        if ch=='/'&&c.get(i+1).is_some_and(|x|x.1=='*'){
-            let mut depth=1;i+=2;
-            while i<c.len()&&depth>0{
-                if c[i].1=='\n'{line+=1}
-                if c[i].1=='/'&&c.get(i+1).is_some_and(|x|x.1=='*')&&language=="rust"{depth+=1;i+=2}
-                else if c[i].1=='*'&&c.get(i+1).is_some_and(|x|x.1=='/'){depth-=1;i+=2}else{i+=1}
+        let (byte, ch) = c[i];
+        if ch.is_whitespace() {
+            if ch == '\n' {
+                line += 1
             }
-            if depth!=0{return Err(format!("E_SOURCE: unterminated comment near byte {byte}"))}continue
+            i += 1;
+            continue;
         }
-        if language=="rust"&&(ch=='r'||ch=='b'){
-            let mut j=i+1;if ch=='b'&&c.get(j).is_some_and(|x|x.1=='r'){j+=1}
-            let hash_begin=j;while c.get(j).is_some_and(|x|x.1=='#'){j+=1}
-            if c.get(j).is_some_and(|x|x.1=='"')&&(ch=='r'||j>i+1){
-                let hashes=j-hash_begin;let start_line=line;i=j+1;let mut closed=false;
-                while i<c.len(){
-                    if c[i].1=='\n'{line+=1}
-                    if c[i].1=='"'&&(0..hashes).all(|n|c.get(i+1+n).is_some_and(|x|x.1=='#')){i+=1+hashes;closed=true;break}i+=1;
+        if (ch == '/' && c.get(i + 1).is_some_and(|x| x.1 == '/'))
+            || (ch == '#' && language == "python")
+        {
+            while i < c.len() && c[i].1 != '\n' {
+                i += 1
+            }
+            continue;
+        }
+        if ch == '/' && c.get(i + 1).is_some_and(|x| x.1 == '*') {
+            let mut depth = 1;
+            i += 2;
+            while i < c.len() && depth > 0 {
+                if c[i].1 == '\n' {
+                    line += 1
                 }
-                if !closed{return Err(format!("E_SOURCE: unterminated raw literal at line {start_line}"))}
-                out.push(Token{word:"<literal>".into(),line:start_line,byte,end:c.get(i).map_or(source.len(),|x|x.0),identifier:false});continue
+                if c[i].1 == '/' && c.get(i + 1).is_some_and(|x| x.1 == '*') && language == "rust" {
+                    depth += 1;
+                    i += 2
+                } else if c[i].1 == '*' && c.get(i + 1).is_some_and(|x| x.1 == '/') {
+                    depth -= 1;
+                    i += 2
+                } else {
+                    i += 1
+                }
+            }
+            if depth != 0 {
+                return Err(format!("E_SOURCE: unterminated comment near byte {byte}"));
+            }
+            continue;
+        }
+        if language == "rust" && (ch == 'r' || ch == 'b') {
+            let mut j = i + 1;
+            if ch == 'b' && c.get(j).is_some_and(|x| x.1 == 'r') {
+                j += 1
+            }
+            let hash_begin = j;
+            while c.get(j).is_some_and(|x| x.1 == '#') {
+                j += 1
+            }
+            if c.get(j).is_some_and(|x| x.1 == '"') && (ch == 'r' || j > i + 1) {
+                let hashes = j - hash_begin;
+                let start_line = line;
+                i = j + 1;
+                let mut closed = false;
+                while i < c.len() {
+                    if c[i].1 == '\n' {
+                        line += 1
+                    }
+                    if c[i].1 == '"'
+                        && (0..hashes).all(|n| c.get(i + 1 + n).is_some_and(|x| x.1 == '#'))
+                    {
+                        i += 1 + hashes;
+                        closed = true;
+                        break;
+                    }
+                    i += 1;
+                }
+                if !closed {
+                    return Err(format!(
+                        "E_SOURCE: unterminated raw literal at line {start_line}"
+                    ));
+                }
+                out.push(Token {
+                    word: "<literal>".into(),
+                    line: start_line,
+                    byte,
+                    end: c.get(i).map_or(source.len(), |x| x.0),
+                    identifier: false,
+                });
+                continue;
             }
         }
         // A Rust lifetime must not be interpreted as a character literal.
-        let lifetime=language=="rust"&&ch=='\''&&c.get(i+1).is_some_and(|x|x.1.is_alphabetic()||x.1=='_')&&!c.get(i+2).is_some_and(|x|x.1=='\'');
-        if(ch=='\''||ch=='"'||ch=='`')&&!lifetime{
-            let start_line=line;let quote=ch;
-            let triple=matches!(language,"python"|"java"|"kotlin")&&c.get(i+1).is_some_and(|x|x.1==quote)&&c.get(i+2).is_some_and(|x|x.1==quote);
-            i+=if triple{3}else{1};let mut closed=false;
-            while i<c.len(){
-                if c[i].1=='\n'{line+=1}if c[i].1=='\\'{i+=2;continue}
-                if c[i].1==quote&&(!triple||(c.get(i+1).is_some_and(|x|x.1==quote)&&c.get(i+2).is_some_and(|x|x.1==quote))){i+=if triple{3}else{1};closed=true;break}i+=1;
+        let lifetime = language == "rust"
+            && ch == '\''
+            && c.get(i + 1)
+                .is_some_and(|x| x.1.is_alphabetic() || x.1 == '_')
+            && !c.get(i + 2).is_some_and(|x| x.1 == '\'');
+        if (ch == '\'' || ch == '"' || ch == '`') && !lifetime {
+            let start_line = line;
+            let quote = ch;
+            let triple = matches!(language, "python" | "java" | "kotlin")
+                && c.get(i + 1).is_some_and(|x| x.1 == quote)
+                && c.get(i + 2).is_some_and(|x| x.1 == quote);
+            i += if triple { 3 } else { 1 };
+            let mut closed = false;
+            while i < c.len() {
+                if c[i].1 == '\n' {
+                    line += 1
+                }
+                if c[i].1 == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if c[i].1 == quote
+                    && (!triple
+                        || (c.get(i + 1).is_some_and(|x| x.1 == quote)
+                            && c.get(i + 2).is_some_and(|x| x.1 == quote)))
+                {
+                    i += if triple { 3 } else { 1 };
+                    closed = true;
+                    break;
+                }
+                i += 1;
             }
-            if !closed{return Err(format!("E_SOURCE: unterminated literal at line {start_line}"))}
-            out.push(Token{word:"<literal>".into(),line:start_line,byte,end:c.get(i).map_or(source.len(),|x|x.0),identifier:false});continue
+            if !closed {
+                return Err(format!(
+                    "E_SOURCE: unterminated literal at line {start_line}"
+                ));
+            }
+            out.push(Token {
+                word: "<literal>".into(),
+                line: start_line,
+                byte,
+                end: c.get(i).map_or(source.len(), |x| x.0),
+                identifier: false,
+            });
+            continue;
         }
-        if ch.is_alphabetic()||ch=='_'||ch=='$'{
-            let begin=i;i+=1;while i<c.len()&&(c[i].1.is_alphanumeric()||c[i].1=='_'||c[i].1=='$'){i+=1}
-            let end=c.get(i).map_or(source.len(),|x|x.0);out.push(Token{word:source[c[begin].0..end].into(),line,byte,end,identifier:true});continue
+        if ch.is_alphabetic() || ch == '_' || ch == '$' {
+            let begin = i;
+            i += 1;
+            while i < c.len() && (c[i].1.is_alphanumeric() || c[i].1 == '_' || c[i].1 == '$') {
+                i += 1
+            }
+            let end = c.get(i).map_or(source.len(), |x| x.0);
+            out.push(Token {
+                word: source[c[begin].0..end].into(),
+                line,
+                byte,
+                end,
+                identifier: true,
+            });
+            continue;
         }
-        out.push(Token{word:ch.to_string(),line,byte,end:byte+ch.len_utf8(),identifier:false});i+=1;
-    }Ok(out)
+        out.push(Token {
+            word: ch.to_string(),
+            line,
+            byte,
+            end: byte + ch.len_utf8(),
+            identifier: false,
+        });
+        i += 1;
+    }
+    Ok(out)
 }
-fn pairs(tokens:&[Token])->Result<BTreeMap<usize,usize>,String>{
-    let mut stack=Vec::<(usize,&str)>::new();let mut result=BTreeMap::new();
-    for(i,t)in tokens.iter().enumerate(){
-        if matches!(t.word.as_str(),"("|"{"|"["){stack.push((i,t.word.as_str()));}
-        else if matches!(t.word.as_str(),")"|"}"|"]"){
-            let Some((j,open))=stack.pop()else{return Err(format!("E_SOURCE: unmatched {} at line {}",t.word,t.line))};
-            if !matches!((open,t.word.as_str()),("(",")")|("{","}")|("[","]")){return Err(format!("E_SOURCE: mismatched delimiter at line {}",t.line))}result.insert(j,i);result.insert(i,j);
+fn pairs(tokens: &[Token]) -> Result<BTreeMap<usize, usize>, String> {
+    let mut stack = Vec::<(usize, &str)>::new();
+    let mut result = BTreeMap::new();
+    for (i, t) in tokens.iter().enumerate() {
+        if matches!(t.word.as_str(), "(" | "{" | "[") {
+            stack.push((i, t.word.as_str()));
+        } else if matches!(t.word.as_str(), ")" | "}" | "]") {
+            let Some((j, open)) = stack.pop() else {
+                return Err(format!("E_SOURCE: unmatched {} at line {}", t.word, t.line));
+            };
+            if !matches!(
+                (open, t.word.as_str()),
+                ("(", ")") | ("{", "}") | ("[", "]")
+            ) {
+                return Err(format!("E_SOURCE: mismatched delimiter at line {}", t.line));
+            }
+            result.insert(j, i);
+            result.insert(i, j);
         }
     }
-    if let Some((i,_))=stack.last(){return Err(format!("E_SOURCE: unclosed delimiter at line {}",tokens[*i].line))}Ok(result)
-}
-#[derive(Clone)]struct Symbol{name:String,kind:&'static str,index:usize,start:usize,end:usize,body:Option<usize>,path:String,id:String}
-fn symbol(name:&Token,kind:&'static str,index:usize,start:usize,end:usize,body:Option<usize>,path:&str)->Symbol{
-    Symbol{name:name.word.clone(),kind,index,start,end,body,path:path.into(),id:asterion_store::persistence::hash(format!("{path}:{}:{}:{kind}",name.line,name.word).as_bytes())}
-}
-fn symbols(t:&[Token],p:&BTreeMap<usize,usize>,language:&str,path:&str,line_starts:&[usize])->Vec<Symbol>{
-    let mut out=Vec::new();let mut declared=BTreeSet::new();
-    for i in 0..t.len(){
-        let kind=match t[i].word.as_str(){"fn"|"def"=>"function","class"=>"class","interface"=>"interface","struct"=>"struct","enum"=>"enum","trait"=>"trait",_=>continue};
-        let Some(name)=t.get(i+1).filter(|x|x.identifier)else{continue};let mut end=i+1;let mut body=None;
-        if language=="python"{
-            let indent=t[i].byte-line_starts[t[i].line-1];
-            for j in i+2..t.len(){if t[j].line>name.line{let first_on_line=j==0||t[j-1].line<t[j].line;if first_on_line&&t[j].byte-line_starts[t[j].line-1]<=indent{break}}end=j;}
-        }else{
-            for j in i+2..t.len(){if t[j].word=="{"{body=Some(j);end=*p.get(&j).unwrap_or(&j);break}if t[j].word==";"{end=j;break}}
-        }
-        declared.insert(i+1);out.push(symbol(name,kind,i+1,i,end,body,path));
+    if let Some((i, _)) = stack.last() {
+        return Err(format!(
+            "E_SOURCE: unclosed delimiter at line {}",
+            tokens[*i].line
+        ));
     }
-    if matches!(language,"java"|"kotlin"|"c"|"cpp"|"csharp"|"javascript"|"typescript"){
-        let excluded=["if","for","while","switch","catch","synchronized","new","return","throw","assert","sizeof","typeof","function"];
-        for i in 1..t.len().saturating_sub(1){
-            if !t[i].identifier||t[i+1].word!="("||declared.contains(&i)||excluded.contains(&t[i].word.as_str()){continue}
-            if matches!(t[i-1].word.as_str(),"."|"="|"new"|"return"|"throw"|","|"("|":"|"!"|"&"|"|"){continue}
-            let Some(&close)=p.get(&(i+1))else{continue};let mut body=None;
-            for j in close+1..t.len(){if t[j].word=="{"{body=Some(j);break}if matches!(t[j].word.as_str(),";"|"="|"("|"}"|","){break}}
-            let Some(open)=body else{continue};
-            if out.iter().any(|s|s.kind=="function"&&s.start<i&&i<s.end){continue}
-            let end=*p.get(&open).unwrap_or(&open);declared.insert(i);out.push(symbol(&t[i],"function",i,i,end,Some(open),path));
-        }
-    }out.sort_by_key(|s|s.index);out
+    Ok(result)
 }
-pub(super) fn analyze(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let files=array(request,"files")?;let mut file_results=Vec::new();let mut all=Vec::<Symbol>::new();let mut calls=Vec::<Value>::new();let mut dependencies=Vec::new();let mut paths=BTreeSet::new();
-    for file in files{
-        cancelled(cancel)?;let path=text(file,"path")?;let language=text(file,"language")?.to_ascii_lowercase();let source=text(file,"source")?;
-        if path.is_empty()||!paths.insert(path.to_owned()){return Err("E_INPUT: distinct nonempty source paths required".into())}
-        if !matches!(language.as_str(),"rust"|"java"|"kotlin"|"python"|"c"|"cpp"|"csharp"|"javascript"|"typescript"){return Err(format!("E_LANGUAGE: unsupported structural lexer {language}"))}
-        let ts=tokens(source,&language,cancel)?;let starts=std::iter::once(0).chain(source.match_indices('\n').map(|(i,_)|i+1)).collect::<Vec<_>>();
-        let pairs=pairs(&ts)?;let ss=symbols(&ts,&pairs,&language,path,&starts);let declarations=ss.iter().map(|s|s.index).collect::<BTreeSet<_>>();
-        for i in 0..ts.len(){
-            if matches!(ts[i].word.as_str(),"use"|"import"|"include"){
-                let end=(i+1..ts.len()).find(|&j|ts[j].word==";"||ts[j].line>ts[i].line).unwrap_or(ts.len());let target=ts[i+1..end].iter().map(|t|t.word.as_str()).collect::<String>();
+#[derive(Clone)]
+struct Symbol {
+    name: String,
+    kind: &'static str,
+    index: usize,
+    start: usize,
+    end: usize,
+    body: Option<usize>,
+    path: String,
+    id: String,
+}
+fn symbol(
+    name: &Token,
+    kind: &'static str,
+    index: usize,
+    start: usize,
+    end: usize,
+    body: Option<usize>,
+    path: &str,
+) -> Symbol {
+    Symbol {
+        name: name.word.clone(),
+        kind,
+        index,
+        start,
+        end,
+        body,
+        path: path.into(),
+        id: asterion_store::persistence::hash(
+            format!("{path}:{}:{}:{kind}", name.line, name.word).as_bytes(),
+        ),
+    }
+}
+fn symbols(
+    t: &[Token],
+    p: &BTreeMap<usize, usize>,
+    language: &str,
+    path: &str,
+    line_starts: &[usize],
+) -> Vec<Symbol> {
+    let mut out = Vec::new();
+    let mut declared = BTreeSet::new();
+    for i in 0..t.len() {
+        let kind = match t[i].word.as_str() {
+            "fn" | "def" => "function",
+            "class" => "class",
+            "interface" => "interface",
+            "struct" => "struct",
+            "enum" => "enum",
+            "trait" => "trait",
+            _ => continue,
+        };
+        let Some(name) = t.get(i + 1).filter(|x| x.identifier) else {
+            continue;
+        };
+        let mut end = i + 1;
+        let mut body = None;
+        if language == "python" {
+            let indent = t[i].byte - line_starts[t[i].line - 1];
+            for j in i + 2..t.len() {
+                if t[j].line > name.line {
+                    let first_on_line = j == 0 || t[j - 1].line < t[j].line;
+                    if first_on_line && t[j].byte - line_starts[t[j].line - 1] <= indent {
+                        break;
+                    }
+                }
+                end = j;
+            }
+        } else {
+            for j in i + 2..t.len() {
+                if t[j].word == "{" {
+                    body = Some(j);
+                    end = *p.get(&j).unwrap_or(&j);
+                    break;
+                }
+                if t[j].word == ";" {
+                    end = j;
+                    break;
+                }
+            }
+        }
+        declared.insert(i + 1);
+        out.push(symbol(name, kind, i + 1, i, end, body, path));
+    }
+    if matches!(
+        language,
+        "java" | "kotlin" | "c" | "cpp" | "csharp" | "javascript" | "typescript"
+    ) {
+        let excluded = [
+            "if",
+            "for",
+            "while",
+            "switch",
+            "catch",
+            "synchronized",
+            "new",
+            "return",
+            "throw",
+            "assert",
+            "sizeof",
+            "typeof",
+            "function",
+        ];
+        for i in 1..t.len().saturating_sub(1) {
+            if !t[i].identifier
+                || t[i + 1].word != "("
+                || declared.contains(&i)
+                || excluded.contains(&t[i].word.as_str())
+            {
+                continue;
+            }
+            if matches!(
+                t[i - 1].word.as_str(),
+                "." | "=" | "new" | "return" | "throw" | "," | "(" | ":" | "!" | "&" | "|"
+            ) {
+                continue;
+            }
+            let Some(&close) = p.get(&(i + 1)) else {
+                continue;
+            };
+            let mut body = None;
+            for j in close + 1..t.len() {
+                if t[j].word == "{" {
+                    body = Some(j);
+                    break;
+                }
+                if matches!(t[j].word.as_str(), ";" | "=" | "(" | "}" | ",") {
+                    break;
+                }
+            }
+            let Some(open) = body else { continue };
+            if out
+                .iter()
+                .any(|s| s.kind == "function" && s.start < i && i < s.end)
+            {
+                continue;
+            }
+            let end = *p.get(&open).unwrap_or(&open);
+            declared.insert(i);
+            out.push(symbol(&t[i], "function", i, i, end, Some(open), path));
+        }
+    }
+    out.sort_by_key(|s| s.index);
+    out
+}
+pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let files = array(request, "files")?;
+    let mut file_results = Vec::new();
+    let mut all = Vec::<Symbol>::new();
+    let mut calls = Vec::<Value>::new();
+    let mut dependencies = Vec::new();
+    let mut paths = BTreeSet::new();
+    for file in files {
+        cancelled(cancel)?;
+        let path = text(file, "path")?;
+        let language = text(file, "language")?.to_ascii_lowercase();
+        let source = text(file, "source")?;
+        if path.is_empty() || !paths.insert(path.to_owned()) {
+            return Err("E_INPUT: distinct nonempty source paths required".into());
+        }
+        if !matches!(
+            language.as_str(),
+            "rust"
+                | "java"
+                | "kotlin"
+                | "python"
+                | "c"
+                | "cpp"
+                | "csharp"
+                | "javascript"
+                | "typescript"
+        ) {
+            return Err(format!(
+                "E_LANGUAGE: unsupported structural lexer {language}"
+            ));
+        }
+        let ts = tokens(source, &language, cancel)?;
+        let starts = std::iter::once(0)
+            .chain(source.match_indices('\n').map(|(i, _)| i + 1))
+            .collect::<Vec<_>>();
+        let pairs = pairs(&ts)?;
+        let ss = symbols(&ts, &pairs, &language, path, &starts);
+        let declarations = ss.iter().map(|s| s.index).collect::<BTreeSet<_>>();
+        for i in 0..ts.len() {
+            if matches!(ts[i].word.as_str(), "use" | "import" | "include") {
+                let end = (i + 1..ts.len())
+                    .find(|&j| ts[j].word == ";" || ts[j].line > ts[i].line)
+                    .unwrap_or(ts.len());
+                let target = ts[i + 1..end]
+                    .iter()
+                    .map(|t| t.word.as_str())
+                    .collect::<String>();
                 dependencies.push(json!({"path":path,"line":ts[i].line,"target":target,"kind":ts[i].word,"evidence":"lexical declaration"}));
             }
-            if ts[i].identifier&&ts.get(i+1).is_some_and(|t|t.word=="(")&&!declarations.contains(&i)&&!["if","for","while","switch","catch","synchronized","sizeof","typeof","with","match"].contains(&ts[i].word.as_str()){
-                let owner=ss.iter().filter(|s|s.kind=="function"&&s.start<i&&i<=s.end).min_by_key(|s|s.end-s.start);
-                if let Some(owner)=owner{let qualifier=if i>=2&&matches!(ts[i-1].word.as_str(),"."|":"){Some(ts[i-2].word.clone())}else{None};calls.push(json!({"caller":owner.id,"target":ts[i].word,"qualifier":qualifier,"path":path,"line":ts[i].line,"evidence":"observed invocation syntax","resolution":"unresolved"}));}
+            if ts[i].identifier
+                && ts.get(i + 1).is_some_and(|t| t.word == "(")
+                && !declarations.contains(&i)
+                && ![
+                    "if",
+                    "for",
+                    "while",
+                    "switch",
+                    "catch",
+                    "synchronized",
+                    "sizeof",
+                    "typeof",
+                    "with",
+                    "match",
+                ]
+                .contains(&ts[i].word.as_str())
+            {
+                let owner = ss
+                    .iter()
+                    .filter(|s| s.kind == "function" && s.start < i && i <= s.end)
+                    .min_by_key(|s| s.end - s.start);
+                if let Some(owner) = owner {
+                    let qualifier = if i >= 2 && matches!(ts[i - 1].word.as_str(), "." | ":") {
+                        Some(ts[i - 2].word.clone())
+                    } else {
+                        None
+                    };
+                    calls.push(json!({"caller":owner.id,"target":ts[i].word,"qualifier":qualifier,"path":path,"line":ts[i].line,"evidence":"observed invocation syntax","resolution":"unresolved"}));
+                }
             }
         }
         let encoded=ss.iter().map(|s|{let parent=ss.iter().filter(|p|p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
             json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":ts[s.start].line,"end_line":ts[s.end].line,"byte_start":ts[s.start].byte,"byte_end":ts[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()||language=="python"})}).collect::<Vec<_>>();
-        let digest=asterion_store::persistence::hash(source.as_bytes());
-        file_results.push(json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded}));all.extend(ss);
+        let digest = asterion_store::persistence::hash(source.as_bytes());
+        file_results.push(json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded}));
+        all.extend(ss);
     }
-    for c in &mut calls{let target=c["target"].as_str().unwrap_or("");let options=all.iter().filter(|s|s.kind=="function"&&s.name==target).map(|s|json!({"symbol":s.id,"path":s.path})).collect::<Vec<_>>();c["resolution"]=json!(if options.is_empty(){"unresolved"}else if options.len()==1{"candidate"}else{"ambiguous"});c["candidates"]=json!(options);}
-    Ok(json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
-        "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false}))
+    for c in &mut calls {
+        let target = c["target"].as_str().unwrap_or("");
+        let options = all
+            .iter()
+            .filter(|s| s.kind == "function" && s.name == target)
+            .map(|s| json!({"symbol":s.id,"path":s.path}))
+            .collect::<Vec<_>>();
+        c["resolution"] = json!(if options.is_empty() {
+            "unresolved"
+        } else if options.len() == 1 {
+            "candidate"
+        } else {
+            "ambiguous"
+        });
+        c["candidates"] = json!(options);
+    }
+    Ok(
+        json!({"schema":"asterion.control.source-structure/1","files":file_results,"calls":calls,"dependencies":dependencies,"observed":{"source_digests":true,"lexical_spans":true},
+        "limitations":["Call targets are candidates until resolved by a language compiler/type checker.","Preprocessor expansion, dynamic dispatch, reflection, macros and generated sources are not resolved.","Source structure is a bootstrap mechanism, not independently qualified software-engineering intelligence."],"external_intelligence_used":false}),
+    )
 }
