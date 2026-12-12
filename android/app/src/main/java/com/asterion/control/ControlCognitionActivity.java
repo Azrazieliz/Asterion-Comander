@@ -70,8 +70,9 @@ public final class ControlCognitionActivity extends Activity {
     private volatile String memoryProject="*";
     private String tab="Work";
     private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
-    private boolean alive,observing,started;
-    private byte[] pendingExport;
+    private volatile boolean alive;
+    private boolean observing,started;
+    private PendingExport pendingExport;
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
         if("scale".equals(key))syncPresenceSize(prefs);
@@ -321,6 +322,9 @@ public final class ControlCognitionActivity extends Activity {
                 if(binding==MemoryRead.Binding.RETRY){refresh();return;}
                 boolean samePage="Memory".equals(tab)&&memoryQuery!=null&&!invalidate&&!read.lookup()&&memoryMatches==null&&memoryRevision(captured)>=0;
                 memorySearchPending=false;
+                // Retire the bytes but reserve this picker until its callback is consumed.
+                if(pendingExport!=null&&pendingExport.owner()!=null&&!pendingExport.owner().current(captured))
+                    pendingExport=PendingExport.WITHDRAWN;
                 if(!evidenceDialogs.isEmpty())for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet())){
                     WorkEvidence work=evidenceDialogs.get(dialog);
                     if(removed||(work!=null&&previous!=captured&&!work.current(previous,captured))){
@@ -444,6 +448,13 @@ public final class ControlCognitionActivity extends Activity {
             JSONArray tasks=state.optJSONArray("tasks");
             return tasks==null?null:tasks.optJSONObject(index);
         }
+        WorkOwner exportOwner(JSONObject state){
+            if(!current(state,state))return null;
+            JSONObject task=row(state);
+            if(task.has("result")&&task.isNull("result"))return null;
+            return new WorkOwner(this,receipt(state.optJSONObject("work"),"revision"),task.optString("id"),
+                receipt(task,"createdAt"),task.optString("operation"),task.has("result"));
+        }
         boolean current(JSONObject before,JSONObject after){
             if(index<0||before==null||after==null||after.has("error"))return false;
             long loaded=receipt(before.optJSONObject("work"),"revision");
@@ -461,6 +472,30 @@ public final class ControlCognitionActivity extends Activity {
             return id!=null&&id.equals(b.opt("id"))&&created>0&&created==receipt(b,"createdAt")
                 &&a.opt("operation") instanceof String op&&!op.isBlank()&&op.equals(b.opt("operation"))
                 &&(!a.has("result")||b.has("result"));
+        }
+    }
+    // The picker can stop the Activity. Retain the selected task identity, never
+    // the workspace, a dialog, or a second copy of its private task material.
+    record WorkOwner(WorkEvidence work,long revision,String id,long created,String operation,boolean needsResult){
+        boolean current(JSONObject snapshot){
+            if(snapshot==null||snapshot.has("error")||receipt(snapshot.optJSONObject("work"),"revision")<revision)return false;
+            JSONObject row=work.row(snapshot);
+            return WorkLinks.published(row)&&id.equals(row.opt("id"))&&created==receipt(row,"createdAt")
+                &&operation.equals(row.opt("operation"))&&(!needsResult||!row.isNull("result"));
+        }
+    }
+    record PendingExport(byte[] bytes,WorkOwner owner){
+        static final PendingExport WITHDRAWN=new PendingExport(null,null);
+        boolean write(java.util.function.Supplier<JSONObject> latest,java.util.function.BooleanSupplier active,
+                      java.util.concurrent.Callable<OutputStream> open)throws Exception{
+            // Opening "wt" alone can truncate a document. Validate before opening it.
+            if(bytes==null||owner!=null&&(!active.getAsBoolean()||!owner.current(latest.get())||!active.getAsBoolean()))return false;
+            try(OutputStream output=open.call()){
+                if(output==null)throw new IllegalStateException("The selected destination is unavailable.");
+                if(owner!=null&&!active.getAsBoolean())return false;
+                output.write(bytes);output.flush();
+            }
+            return true;
         }
     }
     private static long receipt(JSONObject source,String field){
@@ -1767,12 +1802,7 @@ public final class ControlCognitionActivity extends Activity {
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
-        if(resultCode!=RESULT_OK||data==null||data.getData()==null){if(requestCode==EXPORT_RESULT)pendingExport=null;return;}final Uri uri=data.getData();
-        if(requestCode==EXPORT_RESULT){
-            final byte[] bytes=pendingExport;pendingExport=null;if(bytes==null){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
-            int byteCount=bytes.length;
-            perform(()->{try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IllegalStateException("The selected destination is unavailable.");output.write(bytes);output.flush();}return new JSONObject().put("written",true);},result->toast("JSON export: "+byteCount+" bytes written."));
-        }
+        if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
     }
     private void perform(RequestWork work,Response response){
         if(!alive||runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
@@ -1812,7 +1842,7 @@ public final class ControlCognitionActivity extends Activity {
         addAction(row,"Exact evidence",()->{
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
-        addAction(row,"Export result (JSON)",()->export(title,value));actions.addView(row);content.addView(actions);
+        addAction(row,"Export result (JSON)",()->export(title,value,sheet));actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),sheet);
@@ -1833,7 +1863,7 @@ public final class ControlCognitionActivity extends Activity {
             content.addView(text("Partial JSON preview. Export to get the complete report.",13,DesignSystem.WARNING,false));
             gap(content,8);
         }
-        content.addView(button("Export complete evidence (JSON)",()->export(title,value)));gap(content,12);
+        content.addView(button("Export complete evidence (JSON)",()->export(title,value,work)));gap(content,12);
         TextView exact=text(preview.text(),12,DesignSystem.TEXT,false);
         exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create(),work);
@@ -1847,12 +1877,30 @@ public final class ControlCognitionActivity extends Activity {
         });
         dialog.show();
     }
-    private void export(String title,Object value){
+    private void export(String title,Object value,WorkEvidence work){
         if(pendingExport!=null){toast("Finish the current export first.");return;}
-        pendingExport=pretty(value).getBytes(StandardCharsets.UTF_8);
+        if(work!=null&&(!alive||!started||!evidenceDialogs.containsValue(work)))return;
+        WorkOwner owner=work==null?null:work.exportOwner(state);
+        if(work!=null&&owner==null){showNotice("Reopen Work to check the latest result before exporting.");return;}
+        pendingExport=new PendingExport(pretty(value).getBytes(StandardCharsets.UTF_8),owner);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
-            .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport));
+            .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void receiveExport(int resultCode,Intent data){
+        final PendingExport staged=pendingExport;pendingExport=null;
+        if(resultCode!=RESULT_OK||!alive)return;
+        if(staged==null||staged==PendingExport.WITHDRAWN){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
+        final Uri uri;
+        try{uri=data==null?null:data.getData();}
+        catch(RuntimeException malformed){showNotice("The selected destination is unavailable.");return;}
+        if(uri==null){showNotice("No export destination was selected.");return;}
+        perform(()->{
+            if(!staged.write(runtime::snapshot,()->alive&&runtime==ControlCognitionRuntime.existing()&&!Thread.currentThread().isInterrupted(),
+                ()->getContentResolver().openOutputStream(uri,"wt")))
+                throw new IllegalStateException("The task could not be confirmed. Reopen Work before exporting.");
+            return new JSONObject().put("written",true);
+        },result->toast("JSON export: "+staged.bytes().length+" bytes written."));
     }
     // Picker suggestion only. Distinguish same-title reports without looking up source names or IDs.
     static String suggestedJsonName(String title,byte[] staged){

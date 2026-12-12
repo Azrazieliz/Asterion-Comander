@@ -70,6 +70,46 @@ public final class ControlWorkDocumentsTest {
             &&StandardCharsets.UTF_8.newEncoder().canEncode(longName),"Suggestion clipped a character or exceeded the byte budget");
         check(java.util.Arrays.equals(staged,full.getBytes(StandardCharsets.UTF_8)),"Naming changed the staged bytes");
     }
+    private static void workExport()throws Exception{
+        JSONObject report=new JSONObject().put("text","Synthetic only ✨");
+        JSONObject task=new JSONObject().put("id","selected").put("createdAt",99L).put("status","completed")
+            .put("operation","cognition.language.translate").put("result",report);
+        JSONObject other=new JSONObject().put("id","other");
+        JSONObject state=new JSONObject().put("tasks",new JSONArray().put(task).put(other))
+            .put("work",new JSONObject().put("revision",7L));
+        byte[] expected=report.toString(2).getBytes(StandardCharsets.UTF_8);
+        var work=new ControlCognitionActivity.WorkEvidence(0);
+        var pending=new ControlCognitionActivity.PendingExport(expected,work.exportOwner(state));
+        check(pending.owner()!=null,"No Work scope captured");
+        // A stopped picker has no dialog or visible workspace. Only the returned
+        // authoritative receipt, not the last displayed projection, can admit it.
+        state.getJSONObject("work").put("revision",8L);other.put("withheld",true);
+        var sink=new java.io.ByteArrayOutputStream();
+        check(pending.write(()->state,()->true,()->sink)&&java.util.Arrays.equals(expected,sink.toByteArray()),
+            "Unrelated withdrawal lost the selected report");
+        java.util.concurrent.Callable<java.io.OutputStream> forbidden=()->{throw new AssertionError("Opened a retired destination");};
+        for(String flag:new String[]{"deletionPending","revoked","hidden","withheld","deleted","redacted"}){
+            task.put(flag,true);
+            check(work.exportOwner(state)==null&&!pending.write(()->state,()->true,forbidden),"Withdrawal ignored: "+flag);
+            task.remove(flag);
+        }
+        task.put("createdAt",100L);
+        check(!pending.write(()->state,()->true,forbidden),"Reused task ID exported another owner's receipt");
+        task.put("createdAt",99L).put("result",JSONObject.NULL);
+        check(work.exportOwner(state)==null&&!pending.write(()->state,()->true,forbidden),"Cleared result exported");
+        task.put("result",report);
+        boolean[] live={true};
+        check(!pending.write(()->{live[0]=false;return state;},()->live[0],forbidden),"Shutdown during validation ignored");
+        sink.reset();live[0]=true;
+        check(!pending.write(()->state,()->live[0],()->{live[0]=false;return sink;})&&sink.size()==0,"Shutdown before write ignored");
+        check(!pending.write(()->null,()->true,forbidden),"Missing snapshot accepted");
+        state.getJSONObject("work").put("revision",6L);
+        check(!pending.write(()->state,()->true,forbidden),"Older Work ledger accepted");
+        check(!ControlCognitionActivity.PendingExport.WITHDRAWN.write(()->state,()->true,forbidden),"Retired picker reopened");
+        var ordinary=new ControlCognitionActivity.PendingExport(expected,null);
+        check(ordinary.write(()->{throw new AssertionError("Non-Work export consulted task data");},()->true,()->sink)
+            &&java.util.Arrays.equals(expected,sink.toByteArray()),"Non-Work export changed");
+    }
     private static void languageWork()throws Exception{
         String secret="synthetic-source-and-partial-wording";
         String op="cognition.language.translate";
@@ -185,6 +225,7 @@ public final class ControlWorkDocumentsTest {
         check(exact.equals(ControlCognitionActivity.EvidencePreview.from(result).text()),"Cancellation rewrote the receipt");
     }
     public static void main(String[] args)throws Exception{
+        workExport();
         lateCancellation();
         reviewedWork();
         rejectedWork();

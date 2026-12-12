@@ -37,7 +37,7 @@ def picker(tmp_path_factory):
     "grant_failure", "grant_expired", "revoked_while_reading", "provider_open", "provider_read",
     "provider_close", "provider_empty", "oversize", "bad_encoding", "missing_stream",
     "runtime_failure", "runtime_error", "wrong_hash", "wrong_receipt", "launch_failure",
-    "busy", "rejected", "dead", "unrelated", "destroyed_during_read", "zero_read",
+    "busy", "rejected", "dead", "unrelated", "export_dispatch", "destroyed_during_read", "zero_read",
 ])
 def test_general_picker(picker, event):
     result = subprocess.run([*picker, event], text=True, capture_output=True, timeout=10)
@@ -79,8 +79,11 @@ class Intent {
 }
 public class ControlCognitionActivity extends Activity {
     static String mode;boolean alive=true,started=true,granted=true;
-    String tab,memoryProject,notice="",preview="";byte[] pendingExport;
-    int code,launches,opened,imports,dialogs;
+    String tab,memoryProject,notice="",preview="";Object pendingExport;
+    int code,launches,opened,imports,dialogs,exports;
+    void receiveExport(int result,Intent data){
+        require(mode.equals("export_dispatch")&&result==RESULT_OK&&data!=null,"Unexpected export dispatch");exports++;
+    }
     record MemoryInput(String submitted,String draft){MemoryInput{if(draft==null)draft=submitted;}}
     MemoryInput memoryInput=new MemoryInput("",null);void rememberMemoryDraft(){}
     static class ElysiumCharacterPicker {static int REQUEST=7133;void receive(int r,Intent d){throw new AssertionError();}void destroy(){}}
@@ -169,6 +172,11 @@ CASES = r'''
     void exercise(){
         importSource();int old=code;Intent result=new Intent(1);
         require(launches==1&&old!=7132&&old!=7133,"Wrong picker launch");
+        if(mode.equals("export_dispatch")){
+            onActivityResult(7132,RESULT_OK,result);
+            require(exports==1&&opened==0&&imports==0&&reads.pending==null,"Export consumed a source selection");
+            onActivityResult(old,RESULT_OK,result);reads.drain();success();return;
+        }
         if(mode.startsWith("rotate")){
             Bundle saved=new Bundle();onSaveInstanceState(saved);
             ControlCognitionActivity next=new ControlCognitionActivity();next.onCreate(saved);
