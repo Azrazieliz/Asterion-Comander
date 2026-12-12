@@ -51,6 +51,8 @@ def test_switcher_never_opens_a_replacement_or_revives_a_dismissed_sheet(tmp_pat
         pytest.skip("JDK required")
     switcher = section("private void showTabSwitcher(boolean privateMode)", "private void showSiteInfo()")
     tap = switcher[switcher.index("Runnable open="):switcher.index("preview.setOnClickListener(")]
+    grid = switcher[switcher.index("ScrollView scroll="):switcher.index("LinearLayout grid=")]
+    close = switcher[switcher.index('TextView close=control("×"'):switcher.index("close.setTextSize(")]
     program = """
 import java.util.*;
 class CardTap {
@@ -64,6 +66,40 @@ class CardTap {
     void notice(String text){notices++;}
     void showTab(int index){opened=index;}
     void showTabSwitcher(boolean isolated){if(isolated)throw new AssertionError();refreshes++;}
+    int nextPosition=-1;
+    void showTabSwitcher(boolean mode,int y){showTabSwitcher(mode);nextPosition=y;}
+    void closeTab(int index){tabs.remove(index);}
+    record TextView(Runnable tap){}
+    TextView control(String name,Runnable tap){return new TextView(tap);}
+    static class ScrollView {
+        int position,max;
+        ScrollView(CardTap owner){}
+        int getScrollY(){return position;}
+        void scrollTo(int x,int y){position=Math.min(y,max);}
+        protected void onLayout(boolean c,int l,int t,int r,int b){max=Math.max(0,800-(b-t));}
+    }
+    ScrollView list;
+    Runnable bindClose(Object item,int returnY){
+        CardTap dialog=this;
+        boolean privateMode=false;
+""" + grid + close + """
+        list=scroll;
+        return close.tap();
+    }
+    void checkGrid(){
+        Object item=new Object();tabs.add(item);
+        Runnable close=bindClose(item,0);
+        list.onLayout(true,0,0,360,400);list.scrollTo(0,320);
+        close.run();close.run();
+        if(visible||!tabs.isEmpty()||refreshes!=1||nextPosition!=320)
+            throw new AssertionError("Closing a card lost the grid position or dispatched twice");
+        bindClose(new Object(),nextPosition);
+        list.onLayout(true,0,0,360,0);
+        list.onLayout(true,0,0,360,520);
+        if(list.position!=280)throw new AssertionError("Shortened grid did not restore and clamp");
+        list.scrollTo(0,60);list.onLayout(true,0,0,360,520);
+        if(list.position!=60)throw new AssertionError("Restored twice over a new scroll");
+    }
     Runnable bind(Object item){
         CardTap dialog=this;
         boolean privateMode=false;
@@ -80,6 +116,7 @@ class CardTap {
             throw new AssertionError("Wrong result after replacement="+replaced+", dismissed="+closed);
     }
     public static void main(String[] args){
+        new CardTap().checkGrid();
         for(boolean replaced:new boolean[]{true,false})for(boolean closed:new boolean[]{true,false})
             new CardTap().check(replaced,closed);
     }

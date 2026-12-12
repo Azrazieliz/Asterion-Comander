@@ -822,7 +822,12 @@ public final class VoiceDialogueService extends Service {
   }
   synchronized JSONObject configureVoiceSettings(JSONObject input)throws Exception{
     if(input==null)throw new IllegalArgumentException("Missing voice preferences");
-    double r=input.optDouble("rate",0.96),p=input.optDouble("pitch",1.0);
+    // The configuration API requires the pair. Defaults belong to first use,
+    // not to incomplete requests that would silently reset a saved preference.
+    Object rate=input.opt("rate"),pitch=input.opt("pitch");
+    if(!(rate instanceof Number)||!(pitch instanceof Number))
+      throw new IllegalArgumentException("Rate and pitch must both be numbers");
+    double r=((Number)rate).doubleValue(),p=((Number)pitch).doubleValue();
     if(!Double.isFinite(r)||r<0.85||r>1.15||!Double.isFinite(p)||p<0.90||p>1.10)
       throw new IllegalArgumentException("Rate must be 0.85–1.15 and pitch 0.90–1.10");
     if("speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))

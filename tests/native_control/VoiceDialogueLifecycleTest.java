@@ -33,6 +33,31 @@ public final class VoiceDialogueLifecycleTest {
             "Reported voice settings differ from requested decimals: "+wire.getDouble("rate")+", "+wire.getDouble("pitch"));
         require(TextToSpeech.queued==0&&SpeechRecognizer.starts==0,"Settings access started audio");
     }
+    private static void rejectedStyle(String mode)throws Exception{
+        styleRoundTrip(0.93,1.07,true);
+        int changes=TextToSpeech.styleChanges;
+        JSONObject request=new JSONObject().put("rate",1).put("pitch",1);
+        switch(mode){
+            case "style_reject_empty":request=new JSONObject();break;
+            case "style_reject_missing_rate":request.remove("rate");break;
+            case "style_reject_missing_pitch":request.remove("pitch");break;
+            case "style_reject_null":request.put("rate",JSONObject.NULL);break;
+            case "style_reject_boolean":request.put("pitch",true);break;
+            case "style_reject_text":request.put("rate","invalid");break;
+            case "style_reject_numeric_string":request.put("pitch","1.05");break;
+            case "style_reject_object":request.put("rate",new JSONObject());break;
+            case "style_reject_low":request.put("rate",0.849999999);break;
+            case "style_reject_high":request.put("pitch",1.100000001);break;
+            default:throw new AssertionError("Unexpected voice preference fixture");
+        }
+        boolean rejected=false;
+        try{service.configureVoiceSettings(request);}catch(IllegalArgumentException expected){rejected=true;}
+        JSONObject after=service.voiceSettings();
+        require(after.getDouble("rate")==0.93&&after.getDouble("pitch")==1.07
+            &&service.prefs.getFloat("rate",0)==0.93f&&service.prefs.getFloat("pitch",0)==1.07f,
+            "Invalid pair overwrote owner style: "+after.getDouble("rate")+", "+after.getDouble("pitch"));
+        require(rejected&&TextToSpeech.styleChanges==changes,"Invalid pair was accepted or reached the speaker");
+    }
     private static void queuedQuestion()throws Exception{
         service.ask("fixture","fr-FR","host-request");Handler.flush();
     }
@@ -60,12 +85,16 @@ public final class VoiceDialogueLifecycleTest {
     public static void main(String[] args)throws Exception{
         create(args[0].startsWith("ambient_")||args[0].equals("speaker_then_ambient")||args[0].equals("blank_ambient")||args[0].equals("wake_release_race"));
         try{
+            if(args[0].startsWith("style_reject_")){rejectedStyle(args[0]);return;}
             switch(args[0]){
                 case "style_default":styleRoundTrip(0.96,1.0,false);break;
                 case "style_low":styleRoundTrip(0.85,0.90,true);break;
                 case "style_high":styleRoundTrip(1.15,1.10,true);break;
                 case "style_custom":styleRoundTrip(0.93,1.07,true);break;
                 case "style_neutral":styleRoundTrip(1.0,1.0,true);break;
+                case "style_integer_pair":
+                    service.configureVoiceSettings(new JSONObject().put("rate",1).put("pitch",1));
+                    styleRoundTrip(1,1,false);break;
                 case "style_bounds":
                     for(double[] pair:new double[][]{{0.849999999,1},{1.150000001,1},{1,0.899999999},{1,1.100000001}}){
                         try{service.configureVoiceSettings(new JSONObject().put("rate",pair[0]).put("pitch",pair[1]));

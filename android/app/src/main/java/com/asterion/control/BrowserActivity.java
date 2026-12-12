@@ -911,6 +911,9 @@ public final class BrowserActivity extends Activity {
         showTabSwitcher(tab!=null&&tab.privateProfile!=null);
     }
     private void showTabSwitcher(boolean privateMode){
+        showTabSwitcher(privateMode,0);
+    }
+    private void showTabSwitcher(boolean privateMode,int returnY){
         boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         android.app.Dialog dialog=new android.app.Dialog(this,dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout page=DesignSystem.vertical(this);page.setBackgroundColor(DesignSystem.BG);
@@ -928,7 +931,16 @@ public final class BrowserActivity extends Activity {
         LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(46),1);left.rightMargin=dp(8);
         modes.addView(regular,left);modes.addView(isolated,new LinearLayout.LayoutParams(0,dp(46),1));
         LinearLayout.LayoutParams modeLp=new LinearLayout.LayoutParams(-1,-2);modeLp.topMargin=dp(12);modeLp.bottomMargin=dp(12);page.addView(modes,modeLp);
-        ScrollView scroll=new ScrollView(this);LinearLayout grid=DesignSystem.vertical(this);scroll.addView(grid);
+        // Closing a card rebuilds the grid. Restore its position once the
+        // new rows have a height, letting ScrollView clamp a shorter grid.
+        ScrollView scroll=new ScrollView(this){
+            private int pendingY=returnY;
+            @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+                super.onLayout(changed,left,top,right,bottom);
+                if(pendingY>0&&bottom>top){scrollTo(0,pendingY);pendingY=0;}
+            }
+        };
+        LinearLayout grid=DesignSystem.vertical(this);scroll.addView(grid);
         page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         int columns=getResources().getConfiguration().screenWidthDp>=600?3:2,shown=0;
         LinearLayout row=null;
@@ -952,7 +964,9 @@ public final class BrowserActivity extends Activity {
             titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             TextView close=control("×",()->{
                 if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
-                int index=tabs.indexOf(item);dialog.dismiss();if(index>=0)closeTab(index);showTabSwitcher(privateMode);
+                int index=tabs.indexOf(item),position=scroll.getScrollY();
+                dialog.dismiss();if(index>=0)closeTab(index);
+                showTabSwitcher(privateMode,position);
             });close.setTextSize(21);close.setPadding(0,0,0,0);close.setContentDescription("Close "+description);
             titleRow.addView(close,new LinearLayout.LayoutParams(dp(44),dp(44)));add(tile,titleRow);
             FrameLayout preview=new FrameLayout(this);preview.setBackground(DesignSystem.shape(this,DesignSystem.BG,0,9));preview.setClipToOutline(true);

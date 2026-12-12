@@ -76,6 +76,8 @@ public final class ControlCognitivePresentation {
         }
         return preview(out,budget,complete);
     }
+    // A line break inside a name can make its suffix look like a new assignment.
+    private static final Pattern NAME_LINE_BREAK=Pattern.compile("\\R");
     // The solver identifies variables by column, not by their display names.
     // If any name is ambiguous, number every column to avoid label collisions.
     private static boolean needsColumnNumbers(JSONArray names){
@@ -85,7 +87,8 @@ public final class ControlCognitivePresentation {
             String name=names.optString(i);
             // Composed and combining accents can render identically. Normalize
             // only the collision key; columnLabel preserves the receipt text.
-            if(name.isBlank()||!seen.add(Normalizer.normalize(name,Normalizer.Form.NFC)))return true;
+            if(name.isBlank()||NAME_LINE_BREAK.matcher(name).find()||
+                !seen.add(Normalizer.normalize(name,Normalizer.Form.NFC)))return true;
         }
         return false;
     }

@@ -185,7 +185,8 @@ public class TextToSpeech{
     public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
     public Set<Voice> getVoices(){return Set.of(voice);}
     public Voice getVoice(){return voice;}public int setVoice(Voice v){voice=v;return SUCCESS;}
-    public void setSpeechRate(float n){}public void setPitch(float n){}
+    public static int styleChanges;
+    public void setSpeechRate(float n){styleChanges++;}public void setPitch(float n){styleChanges++;}
     public int setOnUtteranceProgressListener(UtteranceProgressListener e){events=e;onInstall.run();return SUCCESS;}
     public int speak(String ignored,int queue,Object extras,String id){queued++;token=id;return SUCCESS;}
 }""",
@@ -313,7 +314,10 @@ def dialogue_runner(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "style_default", "style_low", "style_high", "style_custom", "style_neutral", "style_bounds",
+    "style_default", "style_low", "style_high", "style_custom", "style_neutral", "style_integer_pair", "style_bounds",
+    "style_reject_empty", "style_reject_missing_rate", "style_reject_missing_pitch", "style_reject_null",
+    "style_reject_boolean", "style_reject_text", "style_reject_numeric_string", "style_reject_object",
+    "style_reject_low", "style_reject_high",
     "speaker_then_ambient", "test_missing_locale", "stop_before_playback", "stop_before_done",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",

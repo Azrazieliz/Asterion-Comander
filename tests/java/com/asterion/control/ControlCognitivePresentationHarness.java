@@ -53,6 +53,11 @@ public final class ControlCognitivePresentationHarness {
         result.put("names",new JSONArray().put("").put("a\nb").put("z"));
         require(ControlCognitivePresentation.render(wrapped).contains("Column 1 (\"\") = 1/3\nColumn 2 (\"a\\nb\") = 0\n"),
             "A blank or multiline column name broke the assignment boundaries");
+        result.put("names",new JSONArray().put("a\nb").put("b").put("z"));
+        text=ControlCognitivePresentation.render(wrapped,1200);
+        require(text.contains("Column 1 (\"a\\nb\") = 1/3\nColumn 2 (\"b\") = 0\n")&&
+            text.contains("Direction 1: Column 1 (\"a\\nb\") = -1, Column 2 (\"b\") = 1, Column 3 (\"z\") = 0\n"),
+            "A distinct multiline name created a second assignment to b");
     }
     private static void contradictions()throws Exception{
         // x + 2y = 1/3 and 2x + 4y = 1/2 give 0 = -1/6 after elimination.
