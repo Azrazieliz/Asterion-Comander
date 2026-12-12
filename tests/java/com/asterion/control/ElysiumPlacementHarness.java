@@ -35,8 +35,35 @@ public final class ElysiumPlacementHarness {
         require(large.equals(owner.fit(800,500,96,146,48)),"viewport restoration changed the preferred frame");
         require(owner.fit(0,0,96,146,48).equals(new ElysiumPlacement.Frame(0,0,1,1)),"collapsed frame fallback");
     }
+    private static void sizeOverride(){
+        for(int p=65;p<=160;p++){
+            float requested=ElysiumPlacement.scaleAt(p);
+            require(ElysiumPlacement.percent(requested)==p,"percentage did not round-trip: "+p);
+            ElysiumPlacement choice=new ElysiumPlacement(.88,.36,requested);
+            ElysiumPlacement.Frame original=choice.fit(800,600,96,146,48);
+            choice.fit(39,44,96,146,48);
+            require(original.equals(choice.fit(800,600,96,146,48)),"viewport fit mutated requested size");
+        }
+        require(ElysiumPlacement.percent(Double.NaN)==100&&ElysiumPlacement.percent(Double.POSITIVE_INFINITY)==100,
+            "nonfinite preference did not match overlay fallback");
+        require(ElysiumPlacement.percent(-1)==65&&ElysiumPlacement.percent(2)==160,"size input bounds");
+        require(ElysiumPlacement.scaleAt(Integer.MIN_VALUE)==.65f&&ElysiumPlacement.scaleAt(Integer.MAX_VALUE)==1.6f,
+            "size control bounds");
+        require(ElysiumPlacement.percent(1.4175f)==142,"precise pinch should round only for display");
+        ElysiumPlacement.SizeEdit edit=new ElysiumPlacement.SizeEdit();
+        require(edit.written(1.03f),"keyboard or accessibility change was not reported");
+        edit.start(1.03f);
+        require(edit.tracking()&&!edit.written(1.15f)&&!edit.written(1.31f),"touch report before release");
+        require(edit.stop(1.31f)&&!edit.tracking()&&!edit.stop(1.31f),"touch release must report exactly once");
+        edit.start(1.4175f);
+        require(!edit.stop(1.4175f),"unchanged tap became an edit");
+        edit.start(1.1f);edit.written(1.3f);edit.written(1.1f);
+        require(!edit.stop(1.1f),"touch returned to original size");
+        edit.start(1.1f);edit.written(1.3f);
+        require(!edit.stop(1.4175f),"stale release misattributed a newer pinch");
+    }
     public static void main(String[] args){
-        narrowViewport();
+        narrowViewport();sizeOverride();
         Random random=new Random(0xE1751);
         for(int i=0;i<20000;i++){
             int w=1+random.nextInt(8192),h=1+random.nextInt(8192),baseW=1+random.nextInt(1024),baseH=1+random.nextInt(2048);

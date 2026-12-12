@@ -213,3 +213,84 @@ fn source_side_effect_boundaries_and_host_execution_grants_are_not_ignored() {
     memory["semanticTarget"]["challengeCount"] = json!(u64::MAX);
     assert!(dispatch(memory).unwrap_err().contains("E_RESOURCE"));
 }
+
+#[test]
+fn semantics_and_independently_acquired_guard_have_a_machine_checked_common_contract() {
+    let domain = json!({"x":[64,4_000_000]});
+    let source = semantics(method("return Math.max(8L<<20,x*8L);", domain.clone()));
+    assert_eq!(source["evolutionCompatible"], true);
+    assert_eq!(source["expression"]["threshold"], 1_048_577);
+    let observations = [64i64, 1_048_575, 1_048_577, 3_000_000]
+        .map(|x| json!({"inputs":{"x":x},"output":(8i64<<20).max(8*x)}));
+    let learned = dispatch(json!({"operation":"reasoning.refine","acquisition":{
+        "model":"piecewise_affine","max_splits":1,"examples":observations}}))
+    .unwrap();
+    assert_eq!(learned["status"], "no_informative_probe");
+    let dir = tempfile::tempdir().unwrap();
+    let retained = dispatch(
+        json!({"operation":"evolution.optimize","workspace":dir.path(),"expectedCurrent":"",
+        "expression":learned["expression"],"domain":domain}),
+    )
+    .unwrap();
+    let check = json!({"operation":"evolution.verify_current","workspace":dir.path(),
+        "expectedCurrent":retained["current"],"expression":source["expression"],"domain":domain});
+    let agreement = dispatch(check.clone()).unwrap();
+    assert_eq!(agreement["proof"]["kind"], "exact-guarded-program-identity");
+    assert_eq!(agreement["proof"]["equal"], true);
+    let mut changed = check;
+    changed["expression"] =
+        semantics(method("return Math.max(8L<<20,x*9L);", domain))["expression"].clone();
+    assert!(dispatch(changed).unwrap_err().contains("E_PROOF"));
+}
+
+#[test]
+fn derive_exact_integer_crossings_for_both_slope_directions_and_nonintegral_roots() {
+    let all = (-54..=54).map(|x| json!({"x":x})).collect::<Vec<_>>();
+    for body in [
+        "return Math.min(7*x+1, 23-5*x);",
+        "return Math.max(23-5*x, 7*x+1);",
+        "return Math.max(-13*x-6, -29);",
+        "return Math.min(3*x-8, -2*x-18);",
+        "return Math.max(10,11);",
+        "return Math.min(x+300,x+9);",
+    ] {
+        let mut req = method(body, json!({"x":[-54,54]}));
+        req["semanticTarget"]["points"] = json!(all);
+        let result = semantics(req);
+        assert_eq!(result["checks"].as_array().unwrap().len(), 109);
+        for row in result["checks"].as_array().unwrap() {
+            let x = row["inputs"]["x"].as_i64().unwrap();
+            let expected = match body {
+                "return Math.min(7*x+1, 23-5*x);" => (7 * x + 1).min(23 - 5 * x),
+                "return Math.max(23-5*x, 7*x+1);" => (23 - 5 * x).max(7 * x + 1),
+                "return Math.max(-13*x-6, -29);" => (-13 * x - 6).max(-29),
+                "return Math.min(3*x-8, -2*x-18);" => (3 * x - 8).min(-2 * x - 18),
+                "return Math.max(10,11);" => 11,
+                _ => x + 9,
+            };
+            assert_eq!(row["actual"], expected, "{body} on {x}");
+        }
+    }
+}
+
+#[test]
+fn eager_arguments_and_java_shift_width_cannot_be_optimized_away() {
+    for body in [
+        "return Math.max(2000000000, x*60000);",
+        "return Math.min(0, Math.multiplyExact(x,60000));",
+        "return Math.max(1L,x<<18L);",
+    ] {
+        let bad = dispatch(method(body, json!({"x":[1,525600]})));
+        assert!(bad.unwrap_err().contains("E_RANGE"), "{body}");
+    }
+    for body in ["return x<<32L;", "return x<<64;", "return x<<0;"] {
+        let sem = semantics(method(body, json!({"x":[-300,300]})));
+        for row in sem["checks"].as_array().unwrap() {
+            assert_eq!(row["actual"], row["inputs"]["x"]);
+        }
+    }
+    let sem = semantics(method("return 3L<<2+1;", json!({"x":[-3,3]})));
+    assert_eq!(sem["expression"], json!({"op":"const","value":24}));
+    assert!(dispatch(method("return Math.max(x*x,7);", json!({"x":[-10,10]}))).is_err());
+    assert!(dispatch(method("return 1<<x;", json!({"x":[0,7]}))).is_err());
+}

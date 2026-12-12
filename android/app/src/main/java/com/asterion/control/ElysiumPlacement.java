@@ -2,11 +2,41 @@ package com.asterion.control;
 
 /** Density-independent persistent placement. Insets and rendered size are supplied by the host. */
 public final class ElysiumPlacement {
+    static final int MIN_PERCENT=65,MAX_PERCENT=160;
+
+    private static double preferredScale(double scale) {
+        return finiteClamp(scale,MIN_PERCENT/100d,MAX_PERCENT/100d,1);
+    }
+
+    /** Display rounding is one-way. A passive bind must not overwrite
+     * the more precise fractional size chosen by a pinch gesture. */
+    static int percent(double scale) {return (int)Math.round(preferredScale(scale)*100);}
+    static float scaleAt(int percent) {return Math.max(MIN_PERCENT,Math.min(MAX_PERCENT,percent))/100f;}
+
+    /** Android sends start/stop for touch, but keyboard and accessibility
+     * changes can arrive without either. Only report an effective owner edit. */
+    static final class SizeEdit {
+        private boolean tracking;
+        private float original,lastWritten;
+        boolean tracking(){return tracking;}
+        void start(float saved){tracking=true;original=saved;lastWritten=Float.NaN;}
+        boolean written(float size){
+            if(!tracking)return true;
+            lastWritten=size;
+            return false;
+        }
+        boolean stop(float saved){
+            if(!tracking)return false;
+            tracking=false;
+            return saved==lastWritten&&saved!=original;
+        }
+    }
+
     public final double horizontal, vertical, scale;
     public ElysiumPlacement(double horizontal, double vertical, double scale) {
         this.horizontal=finiteClamp(horizontal,0,1,.88);
         this.vertical=finiteClamp(vertical,0,1,.36);
-        this.scale=finiteClamp(scale,.65,1.6,1);
+        this.scale=preferredScale(scale);
     }
     public static double finiteClamp(double value,double low,double high,double fallback) {
         return Double.isFinite(value)?Math.max(low,Math.min(high,value)):fallback;

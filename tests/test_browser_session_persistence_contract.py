@@ -83,8 +83,8 @@ def test_remove_history_confirms_the_exact_route_and_returns_to_the_existing_fil
     assert "if(!selected)next.put(old.opt(i));" in remove and "finally{refresh.run();}" in remove
 
 
-def test_history_visit_selector_uses_the_reviewed_visit_not_just_the_address(tmp_path):
-    """Run the actual Android selector with local synthetic history entries."""
+def run_json_fixture(tmp_path, name, program):
+    """Compile the selected local Browser code with an Android-compatible JSON jar."""
     import os
     import shutil
     import subprocess
@@ -94,11 +94,19 @@ def test_history_visit_selector_uses_the_reviewed_visit_not_just_the_address(tmp
     compiler, runtime = shutil.which("javac"), shutil.which("java")
     if not compiler or not runtime or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
+    fixture = tmp_path / (name + ".java")
+    fixture.write_text(program, encoding="utf-8")
+    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, "-cp", jar, fixture],
+                   check=True, timeout=30)
+    subprocess.run([runtime, "-cp", os.pathsep.join([str(tmp_path), jar]), name],
+                   check=True, timeout=15)
+
+
+def test_history_visit_selector_uses_the_reviewed_visit_not_just_the_address(tmp_path):
     source = SRC.read_text(encoding="utf-8")
     start = source.index("private static int selectedHistoryVisit(")
     selector = source[start:source.index("private void editBookmark(", start)]
-    fixture = tmp_path / "HistorySelection.java"
-    fixture.write_text("""
+    run_json_fixture(tmp_path, "HistorySelection", """
 import org.json.*;
 class HistorySelection {
 """ + selector + """
@@ -125,11 +133,69 @@ class HistorySelection {
         expect(-1,legacy,row("next",1));
     }
 }
-""", encoding="utf-8")
-    subprocess.run([compiler, "-encoding", "UTF-8", "-d", tmp_path, "-cp", jar, fixture],
-                   check=True, timeout=30)
-    subprocess.run([runtime, "-cp", os.pathsep.join([str(tmp_path), jar]), "HistorySelection"],
-                   check=True, timeout=15)
+""")
+
+
+def test_bookmark_edit_does_not_replace_another_saved_destination(tmp_path):
+    source = SRC.read_text(encoding="utf-8")
+    edit = area(source, "private void editBookmark(", "private void refreshOpenTabShields()")
+    start = edit.index('JSONArray entries=storedPages("bookmarks");')
+    assert edit.index("current().privateProfile!=null", edit.index("setOnShowListener")) < start
+    assert edit.index("String url=safeSessionUrl(raw)") < start
+    save = edit[start:edit.index('dialog.dismiss();notice("Bookmark updated")', start)]
+    run_json_fixture(tmp_path, "BookmarkSelection", """
+import org.json.*;
+class BookmarkSelection {
+    static final String A="https://reader.example.test/book?page=1",
+        B="https://reader.example.test/book?page=2", C="https://reader.example.test/book?page=3";
+    String saved, error;
+    int writes;
+    BookmarkSelection link=this, title=this, browserPrefs=this;
+    void setError(String text){error=text;}
+    void notice(String text){error=text;}
+    String getText(){return "Revised";}
+    String entryHost(String url){return "reader.example.test";}
+    String entryTitle(JSONObject row,String url){return row.optString("title");}
+    JSONArray storedPages(String key)throws Exception{return new JSONArray(saved);}
+    BookmarkSelection edit(){return this;}
+    BookmarkSelection putString(String key,String text){saved=text;return this;}
+    boolean commit(){writes++;return true;}
+    void save(String url)throws Exception{
+        String original=A, name="One";
+""" + save + """
+    }
+    void check(JSONArray rows,String destination,boolean accepted)throws Exception{
+        String before=rows.toString();saved=before;error=null;writes=0;
+        save(destination);
+        if(!accepted){
+            if(writes!=0||error==null||!before.equals(saved))throw new AssertionError("Unexpected overwrite");
+            return;
+        }
+        JSONArray result=new JSONArray(saved);
+        JSONObject edited=result.getJSONObject(0);
+        if(writes!=1||error!=null||result.length()!=rows.length()||
+           !destination.equals(edited.getString("url"))||!"Revised".equals(edited.getString("title"))||
+           !rows.getJSONObject(1).toString().equals(result.getJSONObject(1).toString()))
+            throw new AssertionError("Edited a different row");
+        if(destination.equals(A)?edited.optInt("url_format")!=1||!edited.has("icon_png"):
+            edited.optInt("url_format")!=2||edited.has("icon_png"))throw new AssertionError("Wrong link metadata");
+    }
+    public static void main(String[] args)throws Exception{
+        BookmarkSelection edit=new BookmarkSelection();
+        JSONObject first=new JSONObject().put("url",A).put("title","One").put("url_format",1).put("icon_png","icon");
+        JSONObject other=new JSONObject().put("url",B).put("title","Two");
+        JSONArray both=new JSONArray().put(first).put(other);
+        edit.check(both,B,false);
+        edit.check(new JSONArray().put(other).put(first),B,false);
+        edit.check(both,C,true);
+        edit.check(both,A,true);
+        edit.check(new JSONArray().put(other),C,false);
+        edit.check(new JSONArray().put(first).put(first),C,false);
+        first.put("title","Updated elsewhere");
+        edit.check(both,C,false);
+    }
+}
+""")
 
 
 def test_save_page_in_bookmarks_is_bound_to_the_reviewed_page_and_can_only_save_public_pages():

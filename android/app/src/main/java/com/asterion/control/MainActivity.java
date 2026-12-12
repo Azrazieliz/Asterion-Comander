@@ -3198,6 +3198,18 @@ public final class MainActivity extends Activity {
               running?750L:Math.min(10000L,1500L+attempts*250L));
             return;
           }
+          boolean retained=id.equals(prefs.getString("last_transfer_id",""));
+          String expected=retained?prefs.getString("last_transfer_direction",""):"";
+          TransferReceiptCodec.Single file=batchSummary==null?TransferReceiptCodec.single(job,id,expected):null;
+          boolean inconsistent=batchSummary==null
+            ?file==null||id.equals(prefs.getString("last_batch_id",""))
+            :!expected.isEmpty()&&!expected.equals(job.opt("direction"));
+          if(inconsistent){
+            transferStatus("completed".equals(state)?"Completion receipt incomplete: file publication not verified.":
+              "Transfer progress unconfirmed. Checking the original receipt.");
+            handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
+            return;
+          }
           boolean advanced=window.advanced(state,workerActive,job.opt("direction"),batchSummary!=null,
             job.opt("bytes_sent"),job.opt("size"));
           int next=advanced&&retainedReadAllowed(id)?0:attempts+1;
@@ -3212,38 +3224,31 @@ public final class MainActivity extends Activity {
             }
             return;
           }
-          boolean reverse="phone_to_pc".equals(job.optString("direction",""));
-          prefs.edit().putString("last_transfer_direction",reverse?"phone_to_pc":"pc_to_phone").apply();
-          long sent=job.optLong("bytes_sent",0),total=job.optLong("size",0);
-          if(state.equals("completed")){
-            JSONObject receipt=job.optJSONObject("result");
+          boolean reverse="phone_to_pc".equals(file.direction);
+          if(retained)prefs.edit().putString("last_transfer_direction",file.direction).apply();
+          long sent=file.sent,total=file.total;
+          if(file.publication!=null){
+            JSONObject receipt=file.publication;
             releaseTransferMonitor();
             if(reverse){
-              boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&total>=0&&sent==total&&
-                receipt.optLong("size",-1)==total&&"phone_to_pc".equals(receipt.optString("direction"))&&
-                receipt.optString("sha256").matches("[a-f0-9]{64}");
-              transferStatus(verified?"Windows file verified · "+receipt.optString("name")+"\nSHA-256: "+receipt.optString("sha256"):
-                "Windows receipt incomplete; publication not verified");
+              transferStatus("Windows file verified · "+receipt.optString("name")+"\nSHA-256: "+receipt.optString("sha256"));
               return;
             }
-            boolean verified=receipt!=null&&receipt.optBoolean("verified",false)&&
-              total>=0&&sent==total&&receipt.optLong("size",-1)==total&&
-              receipt.optString("location").startsWith("Downloads/Asterion Control/")&&
-              receipt.optString("android_uri").startsWith("content://")&&
-              receipt.optString("sha256").matches("[a-fA-F0-9]{64}");
-            transferStatus(verified?
-              "Verified transfer · "+receipt.optString("location")+"\\nSHA-256: "+receipt.optString("sha256"):
-              "Completion receipt incomplete: file publication not verified.");
-            if(!readOnly){
-              if(verified)offerVerifiedControlUpdate(receipt);
-            }
+            transferStatus("Verified transfer · "+receipt.optString("location")+"\nSHA-256: "+receipt.optString("sha256"));
+            if(!readOnly)offerVerifiedControlUpdate(receipt);
           }else if(state.equals("failed")||state.equals("cancelled")){
             releaseTransferMonitor();
             transferStatus("Transfer "+state+": "+job.optString("error",""));
-          }else if(state.equals("outcome_unknown")&&!job.optBoolean("worker_active",true)){
+          }else if(state.equals("outcome_unknown")){
+            if(Boolean.TRUE.equals(job.opt("cancellation_requested"))){
+              transferStatus("Cancellation not confirmed. Checking the original receipt.");
+              handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
+              return;
+            }
             releaseTransferMonitor();
-            transferStatus(reverse?"Receive interrupted or unverified. Use Send a phone file to Windows and select the same destination to resume.":
-              "Transfer outcome unknown. Original receipt retained. Use Resume retained transfer to reselect the source, if Android still has the identity.");
+            if(!file.recoveryBound)transferStatus("Transfer outcome unknown. Check the original destination before retrying.");
+            else transferStatus(reverse?"Receive unconfirmed. A resume check needs the original prepared file and Windows destination.":
+              "Transfer unconfirmed. A resume check needs the original Windows file and retained Android identity.");
           }else{
             double percent=total>0?Math.max(0,Math.min(100.0,100.0*sent/total)):0;
             transferStatus(state+" · "+sent+" / "+total+" bytes · "+

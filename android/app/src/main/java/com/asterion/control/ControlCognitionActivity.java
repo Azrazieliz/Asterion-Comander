@@ -49,6 +49,9 @@ public final class ControlCognitionActivity extends Activity {
     private LinearLayout root,body,tabs,memoryResults;
     private TextView nativeBadge,subtitle,notice;
     private ElysiumPresenceView presence;
+    private SeekBar presenceSize;
+    private ElysiumPlacement.SizeEdit sizeEdit;
+    private boolean deferredPresence;
     private JSONObject state=new JSONObject();
     private JSONArray memoryMatches;
     // Keep an explicit (even blank) lookup across coalesced observer refreshes.
@@ -60,7 +63,9 @@ public final class ControlCognitionActivity extends Activity {
     private boolean alive,observing,started;
     private byte[] pendingExport;
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
-        if(alive&&("quiet".equals(key)||"visible".equals(key))){bindPresence();if("Presence".equals(tab))renderBody();}
+        if(!alive||!started)return;
+        if("scale".equals(key))syncPresenceSize(prefs);
+        if("quiet".equals(key)||"visible".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();}
     });
     private interface RequestWork {JSONObject run() throws Exception;}
     private interface Response {void accept(JSONObject result);}
@@ -101,6 +106,7 @@ public final class ControlCognitionActivity extends Activity {
         started=false;observation.stop();memorySearchPending=false;refreshEpoch.incrementAndGet();if(memoryQuery!=null)query=memoryQuery.getText().toString();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         state=new JSONObject();memoryMatches=null;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs))dialog.dismiss();evidenceDialogs.clear();
+        releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putString("tab",tab);out.putString("query",memoryQuery==null?query:memoryQuery.getText().toString());out.putString("memoryProject",memoryProject);super.onSaveInstanceState(out);}
@@ -221,7 +227,25 @@ public final class ControlCognitionActivity extends Activity {
         if(presence!=null)presence.bindSnapshot(state,
             getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false));
     }
-    private void renderBody(){if(body==null)return;body.removeAllViews();memoryQuery=null;memoryResults=null;switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}}
+    private void releasePresenceSize(){
+        if(presenceSize!=null){
+            presenceSize.setOnSeekBarChangeListener(null);
+            presenceSize.setOnFocusChangeListener(null);
+        }
+        presenceSize=null;sizeEdit=null;deferredPresence=false;
+    }
+
+    private void renderBody(){
+        if(body==null)return;
+        // An observer refresh must not detach the active touch or keyboard target.
+        if("Presence".equals(tab)&&presenceSize!=null&&sizeControlActive(presenceSize)){
+            deferredPresence=true;
+            return;
+        }
+        releasePresenceSize();
+        body.removeAllViews();memoryQuery=null;memoryResults=null;
+        switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}
+    }
     private void renderWork(){
         LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
         body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);JSONArray tasks=tasks();
@@ -273,7 +297,7 @@ public final class ControlCognitionActivity extends Activity {
         for(int i=0;i<Math.min(scoped.length(),memoryVisible);i++){
             JSONObject memory=scoped.optJSONObject(i);if(memory==null)continue;String subject=memory.optString("subject"),predicate=memory.optString("predicate");
             String title=memory.optString("title",subject.isBlank()?memory.optString("key",memory.optString("kind","Retained knowledge")):subject+(predicate.isBlank()?"":" · "+human(predicate)));
-            String content=memory.optString("text",memory.optString("content",""));if(content.isBlank()&&memory.has("value"))content=summary(memory.opt("value"),1200);LinearLayout c=card(title,trim(content,1000));
+            LinearLayout c=card(title,memoryPreview(memory));
             String status=memory.optString("epistemic",memory.optString("status",memory.optString("kind","")));if(!status.isBlank()){gap(c,10);c.addView(DesignSystem.pill(this,(memory.optBoolean("active",true)?"":"Historical · ")+human(status),DesignSystem.MUTED));}
             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
@@ -284,6 +308,12 @@ public final class ControlCognitionActivity extends Activity {
         }
         if(scoped.length()>memoryVisible)memoryResults.addView(button("Show more knowledge ("+(scoped.length()-memoryVisible)+")",()->{memoryVisible+=40;renderBody();}));
         else if(memoryMatches!=null&&memoryMatches.length()==memoryLimit)memoryResults.addView(button("Retrieve more matches",()->{memoryLimit+=100;memoryVisible+=40;searchMemory(query);}));
+    }
+    static String memoryPreview(JSONObject memory){
+        String content=memory.optString("text",memory.optString("content",""));
+        // The exact formatter must choose complete assignments at the final row budget.
+        boolean generated=Boolean.TRUE.equals(memory.opt("textGeneratedFromValue"));
+        return memory.has("value")&&(generated||content.isBlank())?summary(memory.opt("value"),1000):trim(content,1000);
     }
     private void chooseMemoryProject(){
         java.util.TreeSet<String> projects=new java.util.TreeSet<>();projects.add("General");JSONArray memories=state.optJSONArray("memory");if(memories!=null)for(int i=0;i<memories.length();i++){JSONObject memory=memories.optJSONObject(i);if(memory!=null)projects.add(memory.optString("project","General"));}
@@ -326,13 +356,73 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject result=response.optJSONObject("result");JSONArray rows=response.optJSONArray("memories");if(rows==null)rows=response.optJSONArray("records");if(rows==null)rows=response.optJSONArray("matches");
         if(rows==null&&result!=null){rows=result.optJSONArray("memories");if(rows==null)rows=result.optJSONArray("records");if(rows==null)rows=result.optJSONArray("matches");}if(rows==null&&response.opt("result") instanceof JSONArray)rows=response.optJSONArray("result");return rows==null?new JSONArray():rows;
     }
+    private void syncPresenceSize(SharedPreferences prefs){
+        if(presenceSize==null||sizeEdit.tracking())return;
+        int progress=ElysiumPlacement.percent(prefs.getFloat("scale",1));
+        if(presenceSize.getProgress()!=progress)presenceSize.setProgress(progress);
+        describeSize(presenceSize,progress);
+    }
+
+    private static void describeSize(SeekBar bar,int percent){
+        if(android.os.Build.VERSION.SDK_INT>=30)bar.setStateDescription(percent+"%");
+        else bar.setContentDescription("Elysium presence size, "+percent+"%");
+    }
+
+    private boolean sizeControlActive(SeekBar bar){
+        return sizeEdit.tracking()||bar.hasFocus()||bar.isAccessibilityFocused();
+    }
+
+    private void finishSizeEdit(SeekBar bar){
+        if(!deferredPresence)return;
+        ui.post(()->{
+            if(alive&&started&&deferredPresence&&presenceSize==bar&&!sizeControlActive(bar))renderBody();
+        });
+    }
+
+    private SeekBar presenceSizeControl(SharedPreferences prefs){
+        SeekBar scale=new SeekBar(this){
+            @Override public void sendAccessibilityEvent(int type){
+                super.sendAccessibilityEvent(type);
+                if(type==android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    finishSizeEdit(this);
+            }
+        };
+        presenceSize=scale;sizeEdit=new ElysiumPlacement.SizeEdit();
+        scale.setMin(ElysiumPlacement.MIN_PERCENT);scale.setMax(ElysiumPlacement.MAX_PERCENT);
+        scale.setKeyProgressIncrement(1);
+        scale.setContentDescription("Elysium presence size");
+        syncPresenceSize(prefs);
+        scale.setOnFocusChangeListener((bar,focused)->{if(!focused)finishSizeEdit(scale);});
+        scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onStartTrackingTouch(SeekBar bar){
+                if(bar==presenceSize)sizeEdit.start(prefs.getFloat("scale",1));
+            }
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
+                if(bar!=presenceSize)return;
+                describeSize(bar,progress);
+                if(!user)return;
+                float requested=ElysiumPlacement.scaleAt(progress);
+                if(requested==prefs.getFloat("scale",1))return;
+                prefs.edit().putFloat("scale",requested).apply();
+                if(sizeEdit.written(requested))reportPresence("scale");
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar){
+                if(bar!=presenceSize)return;
+                if(sizeEdit.stop(prefs.getFloat("scale",1)))reportPresence("scale");
+                syncPresenceSize(prefs);
+                finishSizeEdit(bar);
+            }
+        });
+        return scale;
+    }
+
     private void renderPresence(){
         SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);LinearLayout presenceCard=card("Elysium's presence","The face and attention shown here come from Control's shared computational affect and active work.");
         gap(presenceCard,14);presenceCard.addView(button(prefs.getBoolean("quiet",false)?"Leave quiet mode":"Quiet mode",()->{prefs.edit().putBoolean("quiet",!prefs.getBoolean("quiet",false)).apply();reportPresence("quiet");bindPresence();renderBody();}));
         gap(presenceCard,8);presenceCard.addView(button(prefs.getBoolean("visible",false)?"Hide from screen":"Show over other apps",()->{if(prefs.getBoolean("visible",false)){prefs.edit().putBoolean("visible",false).apply();reportPresence("hide");stopService(new Intent(this,ElysiumOverlayService.class));renderBody();}else showOverlay();}));
         gap(presenceCard,10);presenceCard.addView(text("Drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
-        gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));SeekBar scale=new SeekBar(this);scale.setMax(95);scale.setProgress(Math.round((prefs.getFloat("scale",1)-.65f)*100));scale.setContentDescription("Elysium presence size");
-        scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user)prefs.edit().putFloat("scale",.65f+progress/100f).apply();}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){reportPresence("scale");}});presenceCard.addView(scale);card(presenceCard);
+        gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
+        presenceCard.addView(presenceSizeControl(prefs),lp(-1,48));card(presenceCard);
         LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversational voice is not yet available; you can continue by typing in the conversation.");
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
@@ -359,7 +449,17 @@ public final class ControlCognitionActivity extends Activity {
         }
         try{startForegroundService(new Intent(this,ElysiumOverlayService.class));toast("Opening Elysium presence");}catch(RuntimeException rejected){showNotice("Android could not start Elysium's presence. Keep Control open and review overlay access.");}
     }
-    private void reportPresence(String gesture){SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);perform(()->runtime.execute(new JSONObject().put("operation","presence.interaction").put("gesture",gesture).put("horizontal",prefs.getFloat("horizontal",.88f)).put("vertical",prefs.getFloat("vertical",.36f)).put("scale",prefs.getFloat("scale",1)).put("quiet",prefs.getBoolean("quiet",false)).put("visible",prefs.getBoolean("visible",false))),receipt->refresh());}
+    private void reportPresence(String gesture){
+        SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
+        // Freeze the actual change, not whatever settings happen to exist when
+        // earlier background work finishes.
+        ElysiumPlacement saved=new ElysiumPlacement(prefs.getFloat("horizontal",.88f),
+            prefs.getFloat("vertical",.36f),prefs.getFloat("scale",1));
+        boolean quiet=prefs.getBoolean("quiet",false),visible=prefs.getBoolean("visible",false);
+        perform(()->runtime.execute(new JSONObject().put("operation","presence.interaction").put("gesture",gesture)
+            .put("horizontal",saved.horizontal).put("vertical",saved.vertical).put("scale",saved.scale)
+            .put("quiet",quiet).put("visible",visible)),receipt->refresh());
+    }
     private void renderCapabilities(){
         body.addView(text("Actual capabilities",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Availability, execution and verification are separate measurements. A source implementation alone does not establish competence.",14,DesignSystem.MUTED,false));gap(body,14);JSONArray capabilities=state.optJSONArray("capabilities");
         if(capabilities==null||capabilities.length()==0)card(card("Capability discovery pending","No capability observations are currently available."));

@@ -243,7 +243,7 @@ public final class VoiceDialogueService extends Service {
   }
   private boolean allowRecognitionSlot(String id,long generation){
     if(!ownsRecognitionSlot(id,generation))return false;
-    if(microphoneGranted())return true;
+    if(microphoneGranted())return withinDeadline(id);
     recognitionPermissionLost();
     return false;
   }
@@ -290,10 +290,12 @@ public final class VoiceDialogueService extends Service {
       return;
     }
     ambientCapture=true;
+    scheduleDeadline(id,20000L);
     boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
     try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
     catch(Exception e){
-      ambientCapture=false;
+      if(!withinDeadline(id))return;
+      clearDeadline();ambientCapture=false;
       ambientErrors=Math.min(6,ambientErrors+1);
       state("ambient_retry","Recognition unavailable: "+e.getClass().getSimpleName());
       scheduleAmbient(Math.min(30000L,1000L*(1L<<Math.min(5,ambientErrors))));
@@ -392,17 +394,28 @@ public final class VoiceDialogueService extends Service {
     }
   }
   private Runnable deadline;
+  private long deadlineElapsedMs;
   private synchronized void clearDeadline(){
     if(deadline!=null){ui.removeCallbacks(deadline);deadline=null;}
+    deadlineElapsedMs=0L;
   }
   private synchronized void scheduleDeadline(String id,long delay){
     clearDeadline();
+    deadlineElapsedMs=android.os.SystemClock.elapsedRealtime()+delay;
     deadline=new Runnable(){@Override public void run(){expireTurn(id,this);}};
     ui.postDelayed(deadline,delay);
   }
+  // Handler delivery can lag elapsed time (sleep, a busy main loop, provider
+  // setup). A delayed timeout runnable must not extend consent to a later turn.
+  private synchronized boolean withinDeadline(String id){
+    if(deadline==null||active!=this||ownerStopping||!id.equals(questionId))return false;
+    if(android.os.SystemClock.elapsedRealtime()<deadlineElapsedMs)return true;
+    expireTurn(id,deadline);
+    return false;
+  }
   private synchronized void expireTurn(String id,Runnable expired){
     if(deadline!=expired||active!=this||ownerStopping||!id.equals(questionId))return;
-    deadline=null;
+    clearDeadline();
     if("answered".equals(phase)||"acknowledged".equals(phase))return;
     if((listener!=null||ambientCapture)&&!microphoneGranted()){recognitionPermissionLost();return;}
     long retired=closeRecognizer(true);
@@ -779,6 +792,7 @@ public final class VoiceDialogueService extends Service {
   }
   private void queuePlayback(String text,String locale,String id){
     String token=playback.admit();
+    scheduleDeadline(id,SPEAKER_TIMEOUT_MS);
     ui.post(()->speakAdmitted(text,locale,id,token));
   }
   private void speakNow(String text,String locale,String id){
@@ -786,7 +800,7 @@ public final class VoiceDialogueService extends Service {
     speakAdmitted(text,locale,id,playback.admit());
   }
   private boolean currentPlayback(String id,String token){
-    return active==this&&!ownerStopping&&id.equals(questionId)&&"speaking".equals(phase)&&playback.current(token);
+    return "speaking".equals(phase)&&playback.current(token)&&withinDeadline(id);
   }
   private synchronized void speechStarted(String id,String token){
     if(currentPlayback(id,token)&&playback.started(token)){
@@ -809,19 +823,18 @@ public final class VoiceDialogueService extends Service {
     audioEvent(id,"speaker_finished");
     releaseAudioFocus();
     if(speakOnly){speakOnly=false;state("ready","");}
-    else startListening(locale,id);
+    else requestListening(locale,id,false);
   }
   private void speakerUnavailableBeforeQueue(String id,String locale,String token,String reason){
     if(!currentPlayback(id,token))return;
     if(ownerCommandMode&&!speakOnly&&id.startsWith("owner-command-")&&!id.equals(testRequestId)){
       playback.invalidate();clearDeadline();
       appliedVoiceConfirmed=false;
-      startListening(locale,id);
+      requestListening(locale,id,false);
     }else speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,reason);
   }
   private synchronized void speakAdmitted(String text,String locale,String id,String token){
     if(!currentPlayback(id,token))return;
-    scheduleDeadline(id,SPEAKER_TIMEOUT_MS);
     Locale language=Locale.forLanguageTag(locale);
     try{
       speaker.setAudioAttributes(new android.media.AudioAttributes.Builder()
@@ -862,8 +875,14 @@ public final class VoiceDialogueService extends Service {
       speechEnded(id,locale,token,VoiceTransportPolicy.Playback.Event.ERROR,"Android speech playback is unavailable");
     }
   }
-  private synchronized void startListening(String locale,String id){
-    if(active!=this||ownerStopping||!id.equals(questionId))return;
+  private void requestListening(String locale,String id,boolean queue){
+    scheduleDeadline(id,ANSWER_TIMEOUT_MS);
+    Runnable exact=deadline;
+    if(queue)ui.post(()->startListening(locale,id,exact));
+    else startListening(locale,id,exact);
+  }
+  private synchronized void startListening(String locale,String id,Runnable exact){
+    if(deadline!=exact||!withinDeadline(id))return;
     if(!microphoneGranted()){recognitionPermissionLost();return;}
     boolean offline=onDeviceAvailable();
     boolean standard=systemRecognitionAllowed();
@@ -896,7 +915,7 @@ public final class VoiceDialogueService extends Service {
    * service; the app never uploads audio to Asterion servers or embeds AI.
    */
   private synchronized void beginRecognition(String locale,String id,boolean offline)throws Exception {
-    if(active!=this||ownerStopping||!id.equals(questionId))return;
+    if(!withinDeadline(id))return;
     if(Looper.myLooper()!=Looper.getMainLooper())
       throw new IllegalStateException("Recognition must start on Android main thread");
     if(!allowRecognition(offline))return;
@@ -1022,11 +1041,11 @@ public final class VoiceDialogueService extends Service {
     // publish a recognizer (or trust its callbacks) until registration succeeds.
     try{
       try{
-        if(!ownsRecognitionSlot(id,generation))return;
+        if(!allowRecognitionSlot(id,generation))return;
         source.setRecognitionListener(callbacks);
         if(!ownsRecognitionSlot(id,generation))return;
         if(!allowRecognition(offline))return;
-        if(!ownsRecognitionSlot(id,generation))return;
+        if(!ownsRecognitionSlot(id,generation)||!withinDeadline(id))return;
         listener=source;
       }finally{
         if(listener!=source)try{source.destroy();}catch(RuntimeException ignored){}
@@ -1034,14 +1053,14 @@ public final class VoiceDialogueService extends Service {
       audioTrace.admit(id,android.os.SystemClock.elapsedRealtime());
       audioEvent(id,"recognition_requested");
       recognizerBackend=offline?"on_device":"android_system";
-      scheduleDeadline(id,ambientCapture?20000L:ANSWER_TIMEOUT_MS);
       state("listening","");
       if(acceptRecognitionEvent(id,generation,source))source.startListening(request);
     }catch(RuntimeException failure){
       // A synchronous terminal callback already retired this exact session.
       // Never undo its answer, its retry or a newer owner's request.
       if(!allowRecognitionSlot(id,generation))return;
-      clearDeadline();
+      // The caller clears the turn on failure. An authorized fallback keeps
+      // the original remaining time rather than starting another full window.
       if(listener==source){
         long retired=closeRecognizer(true);
         if(!allowRecognitionSlot(id,retired))return;
@@ -1090,7 +1109,7 @@ public final class VoiceDialogueService extends Service {
         questionId="owner-command-"+UUID.randomUUID();listeningLocale=language;
         final String id=questionId;
         state("listening",microphoneOnly?"Speaker startup timed out; using the microphone without a spoken invitation.":"");
-        ui.post(()->startListening(language,id));
+        requestListening(language,id,true);
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested")
           .put("speaker_invitation",false);
       }else started=ask(invitation,language,"owner-command-"+UUID.randomUUID());

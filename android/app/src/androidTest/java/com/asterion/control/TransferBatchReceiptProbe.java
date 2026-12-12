@@ -15,7 +15,59 @@ final class TransferBatchReceiptProbe {
         try{action.run();throw new AssertionError("Invalid receipt accepted");}
         catch(Exception expected){}
     }
+    private static void singleFileProof()throws Exception{
+        String id="a".repeat(32),sha="b".repeat(64),name="sample (1).bin";
+        JSONObject file=new JSONObject().put("name",name).put("size",0).put("verified",true)
+            .put("location","Downloads/Asterion Control/"+name).put("sha256",sha);
+        JSONObject job=new JSONObject().put("id",id).put("state","completed").put("worker_active",false)
+            .put("size",0).put("bytes_sent",0).put("sha256",sha).put("android_name","sample.bin").put("result",file);
+        for(String uri:new String[]{"content://downloads/857","content://media/1","content://media/external/downloads/42",
+                                   "content://media/external_primary/downloads/42","content://media/AB12-3F45/downloads/257"}){
+            file.put("android_uri",uri);
+            require(TransferReceiptCodec.single(job,id,"pc_to_phone").publication==file,"legacy collision-renamed download");
+        }
+        require(TransferReceiptCodec.single(job,id,"phone_to_pc")==null,"retained direction conflict");
+        require(TransferReceiptCodec.single(job,"e".repeat(32),"")==null,"retained ID conflict");
+        for(String uri:new String[]{"content://","content://media/external/images/44","content://media/9223372036854775808"}){
+            file.put("android_uri",uri);
+            require(TransferReceiptCodec.single(job,id,"")==null,"not a Downloads row");
+        }
+        file.put("android_uri","content://media/1");
+        file.put("verified","true");
+        require(TransferReceiptCodec.single(job,id,"")==null,"string verification");
+        file.put("verified",true);
+        for(Object invalid:new Object[]{JSONObject.NULL,false,"0",0.5,-1,Long.MAX_VALUE}){
+            job.put("bytes_sent",invalid);
+            require(TransferReceiptCodec.single(job,id,"")==null,"coerced counter");
+        }
+        job.remove("bytes_sent");
+        require(TransferReceiptCodec.single(job,id,"")==null,"missing counter on empty file");
+        job.put("size",5).put("bytes_sent",4).put("pc_name",name).put("direction","phone_to_pc");
+        file.remove("android_uri");file.remove("location");
+        file.put("size",5).put("direction","phone_to_pc");
+        require(TransferReceiptCodec.single(job,id,"")==null,"partial completion");
+        job.put("bytes_sent",5);
+        require(TransferReceiptCodec.single(job,id,"phone_to_pc").publication==file,"Windows receipt");
+        file.put("name","other.bin");
+        require(TransferReceiptCodec.single(job,id,"")==null,"wrong Windows destination");
+        file.put("name",name).put("sha256","c".repeat(64));
+        require(TransferReceiptCodec.single(job,id,"")==null,"conflicting result hash");
+        file.put("sha256",sha);
+        job.put("expected_export_sha256","c".repeat(64));
+        require(TransferReceiptCodec.single(job,id,"")==null,"admitted digest changed");
+        job.put("state","outcome_unknown").put("bytes_sent",3).put("result",JSONObject.NULL).put("export_id","1".repeat(32));
+        require(!TransferReceiptCodec.single(job,id,"").recoveryBound,"wrong digest supports recovery");
+        job.put("expected_export_sha256",sha);
+        require(TransferReceiptCodec.single(job,id,"").recoveryBound,"retained Windows identity");
+        job.remove("export_id");
+        require(!TransferReceiptCodec.single(job,id,"").recoveryBound,"missing Windows identity");
+        job.put("direction","pc_to_phone").put("phone_transfer_id","legacy-identifier");
+        require(TransferReceiptCodec.single(job,id,"").recoveryBound,"retained Android identity");
+        job.put("cancellation_requested",true);
+        require(!TransferReceiptCodec.single(job,id,"").recoveryBound,"cancellation suggests resume");
+    }
     static void run()throws Exception{
+        singleFileProof();
         String digest="a".repeat(64),parent="f".repeat(32);
         JSONArray files=new JSONArray();
         long total=0;
@@ -47,6 +99,11 @@ final class TransferBatchReceiptProbe {
         child.put("size","100001");
         reject(()->TransferReceiptCodec.summarizeBatch(parsed));
         child.put("size",100001L);
+        child.getJSONObject("result").put("android_uri","content://media/external/images/2");
+        reject(()->TransferReceiptCodec.summarizeBatch(parsed));
+        child.getJSONObject("result").put("android_uri","content://media/2");
+        child.put("id",parent);
+        reject(()->TransferReceiptCodec.summarizeBatch(parsed));
         child.put("id",parsed.getJSONArray("children").getJSONObject(0).getString("id"));
         reject(()->TransferReceiptCodec.summarizeBatch(parsed));
         reject(()->TransferReceiptCodec.read(new ByteArrayInputStream(new byte[TransferReceiptCodec.MAX_RESPONSE+1])));

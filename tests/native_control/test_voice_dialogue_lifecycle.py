@@ -27,16 +27,17 @@ public class Looper{
 import java.util.*;
 public class Handler{
     static final ArrayDeque<Runnable> tasks=new ArrayDeque<>();
-    static final Map<Runnable,Long> delays=new LinkedHashMap<>();
+    record Delay(long delay,long due){}
+    static final Map<Runnable,Delay> delays=new LinkedHashMap<>();
     public Handler(Looper l){}
     public boolean post(Runnable r){tasks.add(r);return true;}
-    public boolean postDelayed(Runnable r,long ms){delays.put(r,ms);return true;}
+    public boolean postDelayed(Runnable r,long ms){delays.put(r,new Delay(ms,SystemClock.now+ms));return true;}
     public void removeCallbacks(Runnable r){tasks.remove(r);delays.remove(r);}
-    public static boolean waiting(long ms){return delays.containsValue(ms);}
+    public static boolean waiting(long ms){return delays.values().stream().anyMatch(d->d.delay()==ms);}
     public static void flush(){while(!tasks.isEmpty())tasks.remove().run();}
     public static void advance(long ms){
-        Runnable r=delays.keySet().stream().filter(k->delays.get(k)==ms).findFirst().orElseThrow();
-        delays.remove(r);SystemClock.now+=ms;r.run();flush();
+        Runnable r=delays.keySet().stream().filter(k->delays.get(k).delay()==ms).findFirst().orElseThrow();
+        SystemClock.now=Math.max(SystemClock.now,delays.remove(r).due());r.run();flush();
     }
 }""",
     "android.os.Bundle": """
@@ -274,6 +275,14 @@ def dialogue_runner(tmp_path_factory):
     "ambient_previous_test_engine_missing", "foreground_permission_cleanup_result",
     "foreground_permission_cleanup_stop", "foreground_permission_cleanup_error",
     "ambient_permission_cleanup_result", "ambient_permission_throw",
+    "deadline_queue_admission", "deadline_queue_expired",
+    "deadline_reply_expired", "deadline_speaker_setup",
+    "deadline_late_completion", "deadline_valid_edges",
+    "deadline_queued_microphone", "deadline_recognizer_setup",
+    "deadline_late_answer", "deadline_late_command",
+    "ambient_deadline_late_wake", "ambient_deadline_stale_setup",
+    "deadline_cancel_replacement",
+    "ambient_deadline_shared_boundary", "deadline_timer_first", "deadline_mic_timer_first",
 ])
 def test_voice_lifecycle(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner, case], text=True, capture_output=True, timeout=10)

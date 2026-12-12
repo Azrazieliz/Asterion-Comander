@@ -40,6 +40,26 @@ public final class ControlCognitiveStoreTest {
         store.apply("world.observe",row("cpu","phone","cpu","ARM64","spec-r1"),"project:Engineering");
         JSONObject detached=store.snapshot();detached.getJSONObject("records").getJSONObject("cpu").put("value","invented");
         check("ARM64".equals(store.snapshot().getJSONObject("records").getJSONObject("cpu").getString("value")),"snapshot copy");
+        JSONObject value=new JSONObject().put("schema","fixture.structured/1").put("x","123456789/2");
+        store.apply("memory.put",row("structured-result","test-solver","assignment",value,"spec-r1"),"project:Engineering");
+        JSONObject structured=store.snapshot().getJSONObject("records").getJSONObject("structured-result");
+        check(Boolean.TRUE.equals(structured.opt("textGeneratedFromValue")),"generated fallback has no provenance");
+        String originalText=structured.getString("text");
+        check(new ControlCognitiveStore(directory.toFile(),key).snapshot().getJSONObject("records").getJSONObject("structured-result")
+                .getBoolean("textGeneratedFromValue"),"synthesized text identity does not reopen");
+        check(store.recall("test-solver","Engineering",5).getJSONObject(0).getBoolean("textGeneratedFromValue"),"typed recall lost provenance");
+        store.apply("memory.put",row("exact-explicit-json","explicit-json","assignment",value,"spec-r1")
+                .put("text",originalText).put("textGeneratedFromValue",true),"project:Engineering");
+        JSONObject explicit=store.snapshot().getJSONObject("records").getJSONObject("exact-explicit-json");
+        check(!explicit.optBoolean("textGeneratedFromValue",false)&&explicit.getString("text").equals(originalText),
+                "Explicit exact text incorrectly labeled synthesized or changed");
+        store.apply("memory.put",row("corroborating-json","test-solver","assignment",value,"spec-r1").put("text",originalText),"project:Engineering");
+        JSONObject deduplicated=store.snapshot().getJSONObject("records").getJSONObject("structured-result");
+        check(!deduplicated.optBoolean("textGeneratedFromValue",false)&&deduplicated.getString("text").equals(originalText),
+                "Dedup synthesized-text attribution overwrote exact supplied text");
+        store.apply("memory.put",row("corroborating-generated","explicit-json","assignment",value,"spec-r1"),"project:Engineering");
+        check(!store.snapshot().getJSONObject("records").getJSONObject("exact-explicit-json").optBoolean("textGeneratedFromValue",false),
+                "Generated duplicate relabeled an explicit original");
         check(store.recall("ARM64","Engineering",5).length()==1,"exact retrieval");
         check(store.recall("ARM64","Other",5).length()==0,"project separation");
         store.apply("source.put",source("control-source","Control-specific native architecture evidence").put("project","Control"),"project:Control");

@@ -2,6 +2,7 @@
 //! body, including unreachable code, before specializing pure integer dataflow.
 //! Interval checks happen in Java evaluation order on reachable paths only.
 //! No input is handed to javac, a shell, reflection, or a class loader.
+mod extrema;
 use super::{text, Symbol, Token};
 use crate::{
     evolution::{lowering, Domain, Expr, Meter, SAFE},
@@ -87,6 +88,9 @@ enum Op {
     Sub,
     Mul,
     Quot,
+    Min,
+    Max,
+    ShiftLeft,
 }
 enum Form {
     Literal(i64),
@@ -112,7 +116,12 @@ impl Node {
             return Err("E_RESOURCE: arithmetic syntax nesting".into());
         }
         Ok(Self {
-            ty: a.ty.max(b.ty),
+            // A long shift distance never widens the shifted operand.
+            ty: if matches!(op, Op::ShiftLeft) {
+                a.ty
+            } else {
+                a.ty.max(b.ty)
+            },
             form: Form::Binary(op, Box::new(a), Box::new(b)),
             depth,
         })
@@ -232,6 +241,8 @@ impl<'a> Parser<'a> {
                     "addExact" => Op::Add,
                     "subtractExact" => Op::Sub,
                     "multiplyExact" => Op::Mul,
+                    "min" => Op::Min,
+                    "max" => Op::Max,
                     _ => return Err(UNSUPPORTED.into()),
                 };
                 self.need("(")?;
@@ -261,12 +272,19 @@ impl<'a> Parser<'a> {
                 "-" => (1, Op::Sub),
                 "*" => (2, Op::Mul),
                 "/" => (2, Op::Quot),
+                "<" if self
+                    .t
+                    .get(self.at + 1)
+                    .is_some_and(|t| t.word == "<" && t.byte == self.t[self.at].end) =>
+                {
+                    (0, Op::ShiftLeft)
+                }
                 _ => break,
             };
             if rank < precedence {
                 break;
             }
-            self.at += 1;
+            self.at += if matches!(op, Op::ShiftLeft) { 2 } else { 1 };
             value = Node::binary(op, value, self.expr(rank + 1, depth + 1)?)?;
         }
         Ok(value)
@@ -401,16 +419,34 @@ impl Context<'_, '_> {
             Form::Binary(op, a, b) => {
                 let a = self.eval(a)?;
                 let b = self.eval(b)?;
+                if matches!(op, Op::Min | Op::Max) {
+                    return extrema::choose(a, b, matches!(op, Op::Max), &self.domain, self.meter);
+                }
+                let b = if matches!(op, Op::ShiftLeft) {
+                    let Expr::Const { value } = b.expr else {
+                        return Err("E_UNSUPPORTED: require constant Java shift distance".into());
+                    };
+                    let distance = value & if node.ty == Ty::Long { 63 } else { 31 };
+                    if distance > 52 {
+                        return Err("E_RANGE: shift scale exceeds WP09 safe integers".into());
+                    }
+                    // Range admission below rejects shifts that would rely
+                    // on discarded Java high bits, even for long operands.
+                    Evaluated::number(1i64 << distance)
+                } else {
+                    b
+                };
                 let [al, ah] = a.extent.map(i128::from);
                 let [bl, bh] = b.extent.map(i128::from);
                 let [lo, hi] = match op {
                     Op::Add => [al + bl, ah + bh],
                     Op::Sub => [al - bh, ah - bl],
-                    Op::Mul => {
+                    Op::Mul | Op::ShiftLeft => {
                         let mut ends = [al * bl, al * bh, ah * bl, ah * bh];
                         ends.sort();
                         [ends[0], ends[3]]
                     }
+                    Op::Min | Op::Max => unreachable!("checked above"),
                     Op::Quot => {
                         if !matches!(b.expr, Expr::Const { value } if value > 0) {
                             return Err(
@@ -435,7 +471,8 @@ impl Context<'_, '_> {
                 let expr = match op {
                     Op::Add => Expr::Add { args },
                     Op::Sub => Expr::Sub { args },
-                    Op::Mul => Expr::Mul { args },
+                    Op::Mul | Op::ShiftLeft => Expr::Mul { args },
+                    Op::Min | Op::Max => unreachable!("checked above"),
                     Op::Quot => Expr::Quot { args },
                 };
                 Ok(Evaluated {

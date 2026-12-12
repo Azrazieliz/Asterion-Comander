@@ -2568,23 +2568,35 @@ public final class BrowserActivity extends Activity {
             .setNegativeButton("Cancel",(d,w)->showEntryList("bookmarks","Saved bookmarks")).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
             String raw=link.getText().toString().strip();
+            if(current()!=null&&current().privateProfile!=null){notice("Switch to a regular tab first.");return;}
             String url=safeSessionUrl(raw);
             if(START.equals(url)){link.setError("Use a valid, safely restorable public link.");return;}
             try{
-                JSONArray old=storedPages("bookmarks"),next=new JSONArray();boolean found=false;
+                JSONArray entries=storedPages("bookmarks");
+                int selected=-1;
+                // Check the whole current list before changing a single row.
+                // Editing one bookmark never grants permission to replace another.
+                for(int i=0;i<entries.length();i++){
+                    JSONObject entry=entries.optJSONObject(i);if(entry==null)continue;
+                    String saved=entry.optString("url");
+                    if(original.equals(saved)){
+                        if(selected>=0){notice("More than one bookmark has this address. Nothing was changed.");return;}
+                        selected=i;
+                    }else if(url.equals(saved)){
+                        link.setError("This address is already bookmarked. Choose a different destination.");return;
+                    }
+                }
+                if(selected<0){notice("Original bookmark no longer exists");return;}
+                JSONObject entry=entries.getJSONObject(selected);
+                if(!name.equals(entryTitle(entry,original))){notice("The bookmark changed. Reopen it before editing.");return;}
                 String newTitle=title.getText().toString().strip();
                 if(newTitle.isEmpty())newTitle=entryHost(url);
-                for(int i=0;i<old.length();i++){
-                    JSONObject entry=old.optJSONObject(i);if(entry==null)continue;
-                    String saved=entry.optString("url");
-                    if(original.equals(saved)&&!found){
-                        JSONObject edited=new JSONObject().put("url",url).put("title",newTitle).put("url_format",2);
-                        if(original.equals(url)&&entry.has("icon_png"))edited.put("icon_png",entry.optString("icon_png"));
-                        next.put(edited);found=true;
-                    }else if(!url.equals(saved)&&!original.equals(saved))next.put(entry);
-                }
-                if(!found){notice("Original bookmark no longer exists");return;}
-                if(!browserPrefs.edit().putString("bookmarks",next.toString()).commit())throw new IllegalStateException();
+                // A rename preserves the existing icon and legacy address warning.
+                // A new destination must not inherit the previous site's icon.
+                if(original.equals(url))entry.put("title",newTitle);
+                else entries.put(selected,new JSONObject().put("url",url).put("title",newTitle).put("url_format",2));
+                String encoded=entries.toString();
+                if(encoded==null||!browserPrefs.edit().putString("bookmarks",encoded).commit())throw new IllegalStateException();
                 dialog.dismiss();notice("Bookmark updated");
                 if(current()!=null&&START.equals(current().pageUrl))showTab(active);
                 showEntryList("bookmarks","Saved bookmarks");

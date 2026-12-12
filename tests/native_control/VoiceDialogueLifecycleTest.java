@@ -386,8 +386,13 @@ public final class VoiceDialogueLifecycleTest {
                     require(service.report().getBoolean("answer_pending_ack")&&"test answer".equals(service.report().getString("transcript"))
                         &&!service.report().getBoolean("background_cpu_wake_held"),"Wake suspension erased a completed answer");break;
                 case "ambient_permission_separate_playback":
+                    // Wake refresh and speaker timeout are both 90s. Start the
+                    // speaker 1ms later so this tests a valid, unrelated turn.
+                    android.os.SystemClock.now++;
                     service.sayOnly("fixture","fr-FR");Handler.flush();start();service.syntheticPermission=-1;
                     Handler.advance(90000);
+                    require(service.report().getJSONObject("audio_timing").getLong("elapsed_ms")==89999,
+                        "Wrong timer selected for CPU refresh");
                     require(service.report().getBoolean("speaker_active")&&!service.report().getBoolean("background_cpu_wake_held"),
                         "Wake suspension interrupted a speaker-only turn");
                     done();
@@ -432,6 +437,103 @@ public final class VoiceDialogueLifecycleTest {
                     requirePermissionSuspended();
                     require(SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1&&!Handler.waiting(2000),
                         "Registration exception hid permission loss");break;
+                case "deadline_queue_admission":
+                    service.ask("fixture","en-US","delayed");
+                    require(Handler.waiting(90000)&&TextToSpeech.queued==0,"Speaker window missing at request admission");break;
+                case "deadline_queue_expired":{
+                    service.ask("fixture","en-US","delayed");
+                    android.os.SystemClock.now+=90000;Handler.flush();
+                    JSONObject r=service.report();
+                    require(TextToSpeech.queued==0&&"failed".equals(r.getString("phase"))&&!r.getBoolean("bounded_cpu_wake_held")
+                        &&r.getJSONObject("audio_timing").getLong("elapsed_ms")==90000&&!Handler.waiting(90000),
+                        "Expired queued question reached speaker or leaked hold");
+                    service.ask("fixture","en-US","replacement");Handler.flush();start();done();
+                    require(TextToSpeech.queued==1&&SpeechRecognizer.starts==1,"Expiry blocked a valid replacement");break;
+                }
+                case "deadline_reply_expired":
+                    service.sayOnly("fixture","fr-FR");
+                    android.os.SystemClock.now+=120000;Handler.flush();
+                    require(TextToSpeech.queued==0&&"failed".equals(service.report().getString("phase"))
+                        &&SpeechRecognizer.starts==0&&!service.report().getBoolean("bounded_cpu_wake_held"),
+                        "Stale queued response started after a long silent interval");break;
+                case "deadline_speaker_setup":
+                    TextToSpeech.onInstall=()->android.os.SystemClock.now+=90000;
+                    queuedQuestion();
+                    require(TextToSpeech.queued==0&&!service.report().getBoolean("bounded_cpu_wake_held"),
+                        "Provider setup reset the speaker budget");break;
+                case "deadline_late_completion":
+                    service.ask("fixture","en-US","delayed");
+                    android.os.SystemClock.now+=89999;Handler.flush();start();
+                    require(TextToSpeech.queued==1&&service.report().getJSONObject("audio_timing").getLong("speaker_start_ms")==89999,
+                        "In-window queue time not measured");
+                    android.os.SystemClock.now++;done();
+                    require(SpeechRecognizer.starts==0&&!service.report().getBoolean("speaker_finished")
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Late completion opened the microphone");break;
+                case "deadline_valid_edges":{
+                    service.ask("fixture","en-US","delayed");
+                    android.os.SystemClock.now+=89997;Handler.flush();start();
+                    android.os.SystemClock.now+=2;done();
+                    android.os.SystemClock.now+=44999;SpeechRecognizer.result("valid synthetic answer");
+                    JSONObject r=service.report(),timing=r.getJSONObject("audio_timing");
+                    require(r.getBoolean("answer_pending_ack")&&r.getBoolean("speaker_finished")&&!r.getBoolean("bounded_cpu_wake_held")
+                        &&timing.getLong("speaker_start_ms")==89997&&timing.getLong("speaker_playback_ms")==2
+                        &&timing.getLong("final_recognition_ms")==134998,"Correct per-stage elapsed times rejected");break;
+                }
+                case "deadline_queued_microphone":
+                    service.beginOwnerVoiceControl("nl-NL");
+                    android.os.SystemClock.now+=45000;Handler.flush();
+                    require(SpeechRecognizer.starts==0&&"failed".equals(service.report().getString("phase"))
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Delayed microphone request started after expiration");break;
+                case "deadline_recognizer_setup":
+                    SpeechRecognizer.onInstall=()->android.os.SystemClock.now+=45000;
+                    queuedQuestion();start();done();
+                    require(SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1&&!Handler.waiting(45000)
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Delayed provider setup reopened a stale microphone");break;
+                case "deadline_late_answer":
+                    queuedQuestion();start();done();
+                    android.os.SystemClock.now+=45000;SpeechRecognizer.result("expired synthetic answer");
+                    require("failed".equals(service.report().getString("phase"))&&!service.report().getBoolean("answer_pending_ack")
+                        &&service.report().getString("transcript").isEmpty()&&SpeechRecognizer.destroys==1,
+                        "Expired answer accepted before a delayed timeout callback");break;
+                case "deadline_late_command":
+                    service.beginOwnerVoiceControl("nl-NL");Handler.flush();
+                    android.os.SystemClock.now+=45000;SpeechRecognizer.result("expired synthetic command");
+                    require(PendingVoiceStore.writes==0&&!service.report().getBoolean("voice_request_awaiting_send"),
+                        "Expired owner command reached storage");break;
+                case "ambient_deadline_late_wake":
+                    Handler.advance(500);
+                    android.os.SystemClock.now+=20000;SpeechRecognizer.result("Asterion, stale fixture");
+                    require(PendingVoiceStore.writes==0&&service.report().getInt("recognized_wake_count")==0
+                        &&Handler.waiting(2000)&&!Handler.waiting(20000),"Expired wake reached dispatch or orphaned the retry");break;
+                case "ambient_deadline_stale_setup":
+                    SpeechRecognizer.onInstall=()->android.os.SystemClock.now+=20000;
+                    Handler.advance(500);
+                    require(SpeechRecognizer.starts==0&&SpeechRecognizer.destroys==1&&Handler.waiting(2000)
+                        &&!Handler.waiting(20000),"Wake provider started outside its admitted window");break;
+                case "deadline_cancel_replacement":
+                    service.ask("fixture","en-US","cancel");
+                    android.os.SystemClock.now+=89999;service.interruptAudioFromOwner();
+                    service.ask("fixture","en-US","replacement");android.os.SystemClock.now++;Handler.flush();
+                    require(TextToSpeech.queued==1&&"replacement".equals(service.report().getString("question_id"))
+                        &&Handler.waiting(90000),"Old timeout retired a newer speaker turn");break;
+                case "ambient_deadline_shared_boundary":
+                    service.sayOnly("fixture","fr-FR");Handler.flush();start();service.syntheticPermission=-1;
+                    Handler.advance(90000);done();
+                    require(!service.report().getBoolean("speaker_finished")&&!service.report().getBoolean("background_cpu_wake_held")
+                        &&"failed".equals(service.report().getString("phase"))&&!Handler.waiting(800),
+                        "A simultaneous CPU refresh extended the speaker window");break;
+                case "deadline_timer_first":
+                    service.ask("fixture","en-US","delayed");
+                    require(Handler.waiting(90000),"No timer while the speaker request is queued");
+                    Handler.advance(90000);
+                    require("failed".equals(service.report().getString("phase"))&&TextToSpeech.queued==0
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Queued speaker survived timer-first ordering");break;
+                case "deadline_mic_timer_first":
+                    service.beginOwnerVoiceControl("nl-NL");
+                    require(Handler.waiting(45000),"No timer while the microphone request is queued");
+                    Handler.advance(45000);
+                    require("failed".equals(service.report().getString("phase"))&&SpeechRecognizer.starts==0
+                        &&!service.report().getBoolean("bounded_cpu_wake_held"),"Queued microphone survived timer-first ordering");break;
                 default:throw new AssertionError("Unknown fixture");
             }
         }finally{service.onDestroy();Handler.flush();}

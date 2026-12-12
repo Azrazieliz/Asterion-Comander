@@ -345,14 +345,15 @@ public final class ElysiumOverlayService extends Service {
         try{windows.updateViewLayout(presence,layout);return true;}
         catch(RuntimeException revoked){placement=previous;applyPlacement();hide();return false;}
     }
-    private void remember(){remember(null);}
     private void remember(String gesture){
         if(settings==null||placement==null)return;settings.edit().putFloat("horizontal",(float)placement.horizontal).putFloat("vertical",(float)placement.vertical).putFloat("scale",(float)placement.scale).apply();if(gesture!=null)reportInteraction(gesture);
     }
     private void reportInteraction(String gesture){
         if(runtime==null||placement==null)return;
         try{
-            JSONObject event=new JSONObject().put("operation","presence.interaction").put("gesture",gesture).put("horizontal",placement.horizontal).put("vertical",placement.vertical).put("scale",placement.scale)
+            ElysiumPlacement committed="hide".equals(gesture)?new ElysiumPlacement(settings.getFloat("horizontal",.88f),
+                settings.getFloat("vertical",.36f),settings.getFloat("scale",1)):placement;
+            JSONObject event=new JSONObject().put("operation","presence.interaction").put("gesture",gesture).put("horizontal",committed.horizontal).put("vertical",committed.vertical).put("scale",committed.scale)
                 .put("quiet",settings.getBoolean("quiet",false)).put("visible",settings.getBoolean("visible",false));
             String signature=event.toString();if(signature.equals(lastInteraction))return;lastInteraction=signature;
             reads.execute(()->{try{runtime.execute(event);}catch(Exception unavailable){ui.post(()->{if(alive)Toast.makeText(this,"Elysium moved; the cognitive checkpoint could not be saved.",Toast.LENGTH_LONG).show();});}});
@@ -373,7 +374,10 @@ public final class ElysiumOverlayService extends Service {
     @Override public void onDestroy(){
         alive=false;observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
-        if(registered)unregisterReceiver(screen);if(presence!=null){remember();try{windows.removeView(presence);}catch(RuntimeException alreadyDetached){}}
+        if(registered)unregisterReceiver(screen);
+        // Completed gestures are saved on release. Writing the cached frame here
+        // could undo a newer workspace override still queued for our listener.
+        if(presence!=null){try{windows.removeView(presence);}catch(RuntimeException alreadyDetached){}}
         presence=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent){return null;}

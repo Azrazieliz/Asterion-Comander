@@ -357,7 +357,14 @@ public final class ControlCognitiveStore {
                 if(row.opt("value") instanceof String&&passage.equals(row.getString("value")))row.remove("value");
             }
         }
-        String text=row.optString("text",row.opt("value")==null?"":canonical(row.opt("value")));
+        // Presentation provenance is derived here, not accepted from a caller.
+        // An exact source passage or explicitly supplied JSON/prose is not a
+        // synthesized display summary, even when its bytes match canonical JSON.
+        Object rawValue=row.opt("value");
+        boolean generatedDisplay=span==null&&!row.has("text")&&(rawValue instanceof JSONObject||rawValue instanceof JSONArray);
+        row.remove("textGeneratedFromValue");
+        if(generatedDisplay)row.put("textGeneratedFromValue",true);
+        String text=row.optString("text",rawValue==null?"":canonical(rawValue));
         String epistemic=row.optString("epistemic","world".equals(category)?"observation":"inference");
         if(!EPISTEMIC.contains(epistemic))throw new IllegalArgumentException("invalid_epistemic_status");
         row.put("category",category).put("text",text).put("epistemic",epistemic)
@@ -414,6 +421,9 @@ public final class ControlCognitiveStore {
                 JSONArray merged=old.getJSONArray("supports");
                 Set<String> known=new HashSet<>();for(int i=0;i<merged.length();i++)known.add(canonical(merged.getJSONObject(i)));
                 for(int i=0;i<support.length();i++)if(known.add(canonical(support.getJSONObject(i))))merged.put(support.getJSONObject(i));
+                // Identical explicit text takes precedence. Do not retroactively
+                // infer provenance for a legacy row whose marker is absent.
+                if(!generatedDisplay)old.remove("textGeneratedFromValue");
                 old.put("updated_ms",now);return id;
             }
         }
