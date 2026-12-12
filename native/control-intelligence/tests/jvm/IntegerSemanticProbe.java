@@ -215,6 +215,33 @@ public final class IntegerSemanticProbe {
         receipt.put("jvmGuardInputsPerPair", direct).put("jvmHelperInputs", YEAR + 1);
     }
 
+    private void casts() throws Exception {
+        JSONObject full = x(Integer.MIN_VALUE, Integer.MAX_VALUE);
+        unary("promoted", full, ScheduleMath::promoted);
+        unary("promotedExact", full, ScheduleMath::promotedExact);
+        unary("negateLong", full, ScheduleMath::negateLong);
+        unary("guardedCast", full, ScheduleMath::guardedCast);
+        overflow("delayed", x(1, YEAR), 35792, ScheduleMath::delayed);
+        overflow("delayedExact", x(1, YEAR), 35792, ScheduleMath::delayedExact);
+        overflow("negateInt", full, Integer.MIN_VALUE, ScheduleMath::negateInt);
+        JSONObject pair = analyze(same, changed, "placement", x(-4000, 4000), new JSONObject());
+        int point = pair.getJSONObject("witness").getJSONObject("inputs").getInt("x");
+        JSONObject w = discrepancy(pair, "x", point, Equivalent.placement(point), BoundaryChange.placement(point));
+        JSONObject replay = w.getJSONObject("sourceReplay");
+        JSONArray before = replay.getJSONObject("reference").getJSONArray("events");
+        JSONArray after = replay.getJSONObject("candidate").getJSONArray("events");
+        require(before.getJSONObject(0).getString("event").equals("cast")
+                && before.getJSONObject(1).getString("type").equals("long")
+                && after.getJSONObject(0).getString("type").equals("int")
+                && after.getJSONObject(1).getString("event").equals("cast"), "cast site/order");
+        int direct = 0;
+        for (int n = -4000; n <= 4000; ++n) {
+            require(Equivalent.placement(n) == n * 4294967296L && BoundaryChange.placement(n) == n, "JVM cast");
+            direct++;
+        }
+        receipt.put("jvmShiftCastPairs", direct).put("castShiftWitness", point);
+    }
+
     private void rejects(String name, IntToLongFunction oracle) throws Exception {
         try {
             analyze(original, null, name, x(1, YEAR), new JSONObject());
@@ -351,6 +378,7 @@ public final class IntegerSemanticProbe {
         probe.ticks();
         probe.guards();
         probe.widths();
+        probe.casts();
         probe.proposals();
         System.out.println(probe.receipt.put("status", "CONTROL_INTEGER_JNI_PASS")
                 .put("controlSourceRevision", revision).put("sourceDirtyAtBuild", dirty)

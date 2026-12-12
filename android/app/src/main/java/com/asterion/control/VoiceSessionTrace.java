@@ -7,12 +7,24 @@ import org.json.JSONObject;
 final class VoiceSessionTrace {
     private String id="";
     private long admitted=-1,ready=-1,began=-1,ended=-1,recognized=-1,speakerStart=-1,speakerEnd=-1;
-    private long startHandled=-1,endHandled=-1;
+    private long startHandled=-1,endHandled=-1,finished=-1;
+    private boolean interrupted;
     synchronized void admit(String exchange,long now){
-        if(!id.equals(exchange)){
+        if(exchange==null||exchange.isEmpty()||now<0)return;
+        // A caller may legitimately re-use an ID after interruption. During
+        // an active turn, speaker-to-microphone handoff and fallback share it.
+        if(!id.equals(exchange)||finished>=0){
             id=exchange;admitted=now;ready=began=ended=recognized=speakerStart=speakerEnd=-1;
-            startHandled=endHandled=-1;
+            startHandled=endHandled=finished=-1;interrupted=false;
         }
+    }
+    synchronized void finish(String exchange,long now,boolean cancelled){
+        if(!id.equals(exchange)||admitted<0||now<admitted||finished>=0)return;
+        finished=now;interrupted=cancelled;
+    }
+    synchronized JSONObject interruption()throws Exception{
+        // No secondary history: the next real admission retires this evidence.
+        return interrupted?report(id,finished):new JSONObject().put("observed",false);
     }
     void observe(String exchange,String event,long now){
         observe(exchange,event,now,-1);
@@ -20,7 +32,7 @@ final class VoiceSessionTrace {
     // TTS callbacks may be queued together. Keep the provider interval
     // separate from the delay before each callback was accepted by the UI.
     synchronized void observe(String exchange,String event,long now,long handled){
-        if(!id.equals(exchange)||admitted<0||now<admitted||(handled>=0&&handled<now))return;
+        if(!id.equals(exchange)||admitted<0||finished>=0||now<admitted||(handled>=0&&handled<now))return;
         switch(event){
             case "recognition_requested":ready=began=ended=recognized=-1;break;
             case "microphone_ready":if(ready<0)ready=now;break;
@@ -42,7 +54,8 @@ final class VoiceSessionTrace {
     synchronized JSONObject report(String exchange,long now)throws Exception{
         if(!id.equals(exchange)||admitted<0)return new JSONObject().put("observed",false);
         return new JSONObject().put("observed",true).put("exchange_id",id)
-            .put("elapsed_ms",duration(admitted,now))
+            .put("terminal",finished>=0).put("interrupted",interrupted)
+            .put("elapsed_ms",duration(admitted,finished>=0?finished:now))
             .put("speaker_start_ms",duration(admitted,speakerStart))
             .put("speaker_playback_ms",duration(speakerStart,speakerEnd))
             .put("speaker_start_handling_lag_ms",duration(speakerStart,startHandled))

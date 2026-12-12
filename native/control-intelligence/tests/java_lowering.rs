@@ -709,3 +709,135 @@ fn read_only_candidate_cannot_relax_existing_source_pins_or_execution_grants() {
     q["maximumWork"] = json!(spent + 3);
     assert!(dispatch(q).unwrap_err().contains("E_RESOURCE"));
 }
+
+#[test]
+fn explicit_long_cast_promotes_only_the_selected_operand() {
+    let domain = json!({"x":[-525600,525600]});
+    for body in [
+        "return (long)x * 60000;",
+        "return 60000 * (long)(x);",
+        "return Math.multiplyExact((long) x, 60000);",
+        "return Math.multiplyExact(x, (long) 60000);",
+        "long y = (long)(long)x; return y * 60000;",
+    ] {
+        let sem = semantics(method(body, domain.clone()));
+        for row in sem["checks"].as_array().unwrap() {
+            let x = row["inputs"]["x"].as_i64().unwrap();
+            assert_eq!(row["actual"], x * 60000, "{body}");
+            assert_eq!(row["sourceInterpreter"], row["actual"]);
+        }
+    }
+    for (body, effect) in [
+        ("return (long)(x * 60000);", "wrapped_int"),
+        (
+            "return (long)Math.multiplyExact(x,60000);",
+            "ArithmeticException",
+        ),
+        ("return (long)(x * 60000) * 1;", "wrapped_int"),
+    ] {
+        let q = method(body, json!({"x":[1,525600]}));
+        assert!(dispatch(q.clone()).unwrap_err().starts_with("E_RANGE"));
+        let sem = repair(q);
+        assert_eq!(sem["overflow"]["witness"]["effect"], effect);
+        assert_eq!(sem["overflow"]["witness"]["inputs"]["x"], 35792);
+        assert_eq!(
+            sem["overflow"]["witness"]["safeNeighbor"]["inputs"]["x"],
+            35791
+        );
+        assert_eq!(sem["widening"]["status"], "not_applicable");
+    }
+}
+
+#[test]
+fn explicit_long_cast_respects_unary_order_and_integer_shift_width() {
+    let domain = json!({"x":[i32::MIN,i32::MAX]});
+    let sem = semantics(method("return -(long)x;", domain.clone()));
+    assert!(sem["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["inputs"]["x"] == i32::MIN && r["actual"] == 2_147_483_648i64));
+    let late = diagnose(method("return (long)-x;", domain));
+    assert_eq!(late["overflow"]["witness"]["inputs"]["x"], i32::MIN);
+    assert_eq!(late["overflow"]["witness"]["wrappedValue"], i32::MIN);
+    for (body, scale) in [
+        ("return (long)x << 32;", 1i64 << 32),
+        ("return (long)(x << 32);", 1),
+        ("return x << (long)32;", 1),
+        ("return (long)(x << 32) << 32;", 1i64 << 32),
+    ] {
+        let sem = semantics(method(body, json!({"x":[-4000,4000]})));
+        for row in sem["checks"].as_array().unwrap() {
+            assert_eq!(row["actual"], row["inputs"]["x"].as_i64().unwrap() * scale);
+            assert_eq!(row["sourceInterpreter"], row["actual"]);
+        }
+    }
+}
+
+#[test]
+fn explicit_long_cast_participates_in_guards_and_typed_helper_calls() {
+    let src = "class Time {static long compute(int x) {
+        if ((long)x * 60000 > 2147483647) return ticks((long)x);
+        return (long)(x * 60000);
+    }
+    private static long ticks(long x){return x*60000;}}";
+    let mut q = target(src, "compute", json!({"x":[1,525600]}), json!({}));
+    q["semanticTarget"]["points"] = json!([{"x":35791},{"x":35792}]);
+    let sem = semantics(q);
+    assert_eq!(sem["expression"]["threshold"], 35792);
+    for row in sem["checks"].as_array().unwrap() {
+        assert_eq!(row["actual"], row["inputs"]["x"].as_i64().unwrap() * 60000);
+    }
+    let narrow = src.replace("ticks(long x)", "ticks(int x)");
+    assert!(dispatch(target(
+        &narrow,
+        "compute",
+        json!({"x":[1,525600]}),
+        json!({})
+    ))
+    .unwrap_err()
+    .starts_with("E_TYPE"));
+    for body in [
+        "return (int)(x*60000L);",
+        "return (Long)x;",
+        "return (long)++x;",
+        "int z = (long)x; return z;",
+        "return (long)(missing(x));",
+        "if (x<0) return (byte)x; return 0;",
+    ] {
+        assert!(
+            dispatch(method(body, json!({"x":[1,525600]}))).is_err(),
+            "{body}"
+        );
+    }
+    let deep = format!("return {}x;", "(long)".repeat(45));
+    assert!(dispatch(method(&deep, json!({"x":[1,5]})))
+        .unwrap_err()
+        .starts_with("E_RESOURCE"));
+}
+
+#[test]
+fn explicit_long_cast_source_replay_distinguishes_cast_before_and_after_shift() {
+    let mut q = method("return (long)x << 32;", json!({"x":[-4000,4000]}));
+    q["semanticTarget"]["comparePath"] = json!("Late.java");
+    q["files"].as_array_mut().unwrap().push(json!({
+        "path":"Late.java","language":"java",
+        "source":"class Late{static long compute(int x){return (long)(x << 32);}}"
+    }));
+    let sem = semantics(q);
+    let w = &sem["comparison"]["witness"];
+    let x = w["inputs"]["x"].as_i64().unwrap();
+    assert_ne!(x, 0);
+    assert_eq!(w["reference"], x << 32);
+    assert_eq!(w["candidate"], x);
+    for (side, cast, operation, width) in [("reference", 0, 1, "long"), ("candidate", 1, 0, "int")]
+    {
+        let trace = &w["sourceReplay"][side]["events"];
+        assert_eq!(trace[cast]["event"], "cast");
+        assert_eq!(trace[cast]["from"], "int");
+        assert_eq!(trace[cast]["to"], "long");
+        assert_eq!(trace[cast]["value"], x);
+        assert_eq!(trace[operation]["operator"], "shl");
+        assert_eq!(trace[operation]["type"], width);
+    }
+}

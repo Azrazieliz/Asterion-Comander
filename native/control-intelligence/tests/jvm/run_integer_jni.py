@@ -23,10 +23,10 @@ BRIDGE = HERE.parents[3] / "android/app/src/main/java/com/asterion/control/Nativ
 # the JNI wrapper. Normalize only Git's platform newline conversion.
 PINS = {
     "NativeControlKernel.java": "90427f4fa9b2c9254e4bad4eb6582b8763cb24a6a075401c4cab6eb032ec8b96",
-    "ScheduleMath.java": "912b504403a76e0d09b8bce8e9ea70429c75348a717c762706943bb0d3396309",
-    "Equivalent.java": "0e17635720abf3ae6722028097c858e33982980f9a28cd573fff058fa2e2c4f5",
-    "BoundaryChange.java": "d4fd4bc3a63efe9a51df8ff3df6138afea712bcf2e540ea3c25749b702324340",
-    "IntegerSemanticProbe.java": "022486225c302cc8745045ba0a5b37f0b22a9cc1e49f5c858b5ca050d85b4edb",
+    "ScheduleMath.java": "adffcab212e3bc4af7e6836ef727997a0d93855b3defe8c2b20ce35cf67cdc19",
+    "Equivalent.java": "6f00bc262dfc82e11ee2579865ecadc69918d4620e353f39ce26dc5fe8bbbcd2",
+    "BoundaryChange.java": "a3ceddef4817dd45a7985cf656b3b7000e67aff0ab6639bfeb2e9e4e3e345b1f",
+    "IntegerSemanticProbe.java": "56c38225709a66afa410780ba06f43c47d351aaecf6f6acaf1bec2cd726c825b",
 }
 
 

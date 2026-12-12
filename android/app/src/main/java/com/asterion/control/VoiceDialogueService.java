@@ -75,6 +75,12 @@ public final class VoiceDialogueService extends Service {
   private boolean recognitionAvailable(){
     return VoiceTransportPolicy.canRecognize(onDeviceAvailable(),systemSpeechAllowed(this),SpeechRecognizer.isRecognitionAvailable(this));
   }
+  // Admit only an actual speaker, microphone or authorized wake turn.
+  // Recognition setup, fallback, cancellation tokens and status changes
+  // must not open another trace or restart the clock.
+  private void admitAudioTiming(){
+    if(!ownerStopping)audioTrace.admit(questionId,android.os.SystemClock.elapsedRealtime());
+  }
   private void audioEvent(String id,String event){
     audioTrace.observe(id,event,android.os.SystemClock.elapsedRealtime());
   }
@@ -306,6 +312,7 @@ public final class VoiceDialogueService extends Service {
       return;
     }
     ambientCapture=true;
+    admitAudioTiming();
     scheduleDeadline(id,20000L);
     boolean offline=onDeviceAvailable()&&(!preferSystemRecognizer||!systemRecognitionAllowed());
     try{beginRecognition(VoiceLanguageSettings.locale(this),id,offline);}
@@ -393,6 +400,7 @@ public final class VoiceDialogueService extends Service {
       }else{
         resetAudioEvidence();
         question=prompt;questionId=id;transcript="";consumed=true;listeningLocale=locale;
+        admitAudioTiming();
         state("speaking","");
         scheduleDeadline(id,SPEAKER_TIMEOUT_MS);
         speakNow(prompt,locale,id);
@@ -463,7 +471,9 @@ public final class VoiceDialogueService extends Service {
     speechAudioRequest=null;
   }
   private synchronized void state(String value,String message){
-    audioTrace.admit(questionId,android.os.SystemClock.elapsedRealtime());
+    if("answered".equals(value)||"failed".equals(value)||"ready".equals(value)||
+        "permission_required".equals(value)||"ambient_ready".equals(value)||"ambient_retry".equals(value))
+      audioTrace.finish(questionId,android.os.SystemClock.elapsedRealtime(),false);
     phase=value;error=message;updatedAt=System.currentTimeMillis();
     if(testOpen&&questionId.equals(testRequestId))testReceipt(questionId,value,message);
     if("answered".equals(value)||"failed".equals(value)||"acknowledged".equals(value)
@@ -666,6 +676,8 @@ public final class VoiceDialogueService extends Service {
   // another speaker/recognizer or retain a late recognition result.
   private void requestAudioStop(){
     ownerStopping=true;
+    // Worker-thread Stop is effective now, not when main-thread cleanup runs.
+    audioTrace.finish(questionId,android.os.SystemClock.elapsedRealtime(),true);
     if(Looper.myLooper()==Looper.getMainLooper())retireAudio();
     else ui.post(this::retireAudio);
   }
@@ -743,6 +755,7 @@ public final class VoiceDialogueService extends Service {
     resetAudioEvidence();
     questionId=requestId==null||requestId.isEmpty()?UUID.randomUUID().toString():requestId;
     listeningLocale=languageTag;
+    admitAudioTiming();
     state("speaking","");
     final String id=questionId;
     queuePlayback(text,languageTag,id);
@@ -830,6 +843,7 @@ public final class VoiceDialogueService extends Service {
   // wake, tests and automatic readback have separate evidence and cannot erase it.
   private void finishExplicitPlayback(String result,String problem){
     if(!explicitSpeakerTurn())return;
+    audioTrace.finish(questionId,android.os.SystemClock.elapsedRealtime(),false);
     try{lastPlaybackReceipt=playbackReceipt(result,problem).toString();}
     catch(Exception unavailable){lastPlaybackReceipt="{}";}
   }
@@ -1066,6 +1080,9 @@ public final class VoiceDialogueService extends Service {
           if(!transcript.isEmpty()){
             localeRecognitionObserved=true;audioEvent(id,"recognized");
           }
+          // A command may continue into storage or dispatch. Neither the
+          // operation nor waiting for a later acknowledgement is audio time.
+          audioTrace.finish(id,android.os.SystemClock.elapsedRealtime(),false);
           if(ambientCapture){
             ambientCapture=false;ambientErrors=0;
             String detected=transcript;
@@ -1115,7 +1132,6 @@ public final class VoiceDialogueService extends Service {
       }finally{
         if(listener!=source)try{source.destroy();}catch(RuntimeException ignored){}
       }
-      audioTrace.admit(id,android.os.SystemClock.elapsedRealtime());
       audioEvent(id,"recognition_requested");
       recognizerBackend=offline?"on_device":"android_system";
       state("listening","");
@@ -1173,6 +1189,7 @@ public final class VoiceDialogueService extends Service {
         resetAudioEvidence();
         questionId="owner-command-"+UUID.randomUUID();listeningLocale=language;
         final String id=questionId;
+        admitAudioTiming();
         state("listening",microphoneOnly?"Speaker startup timed out; using the microphone without a spoken invitation.":"");
         requestListening(language,id,true);
         started=new JSONObject().put("ok",true).put("question_id",id).put("phase","listening_requested")
@@ -1202,6 +1219,7 @@ public final class VoiceDialogueService extends Service {
     resetAudioEvidence();
     String id="spoken-reply-"+UUID.randomUUID();
     questionId=id;question=text;transcript="";listeningLocale=languageTag;
+    admitAudioTiming();
     state("speaking","");
     queuePlayback(text,languageTag,id);
     return new JSONObject().put("ok",true).put("phase","speaking").put("speech_id",id);
@@ -1576,6 +1594,7 @@ public final class VoiceDialogueService extends Service {
       throw new IllegalStateException("Interrupt audio from the active phone interface");
     if(!canInterruptCurrentAudio())
       throw new IllegalStateException("No foreground audio to interrupt. Pending answers and requests are retained.");
+    audioTrace.finish(questionId,android.os.SystemClock.elapsedRealtime(),true);
     if(speakerOnlyControl()){
       // Stop only this explicit utterance. Do not touch the recognizer, a
       // protected submission, its dispatch status, or a retained owner request.
@@ -1666,6 +1685,7 @@ public final class VoiceDialogueService extends Service {
       .put("high_quality_offline_voice",appliedVoiceConfirmed&&!appliedVoiceNeedsNetwork&&chosenVoiceQuality>=Voice.QUALITY_HIGH)
       .put("microphone_permission",granted)
       .put("audio_timing",audioTrace.report(questionId,android.os.SystemClock.elapsedRealtime()))
+      .put("interrupted_audio_timing",audioTrace.interruption())
       .put("local_test_receipt",new JSONObject(testReceiptJson))
       .put("playback_receipt",explicitSpeakerTurn()?playbackReceipt(speakerPlaybackStarted?"started":"queued",""):
         new JSONObject(lastPlaybackReceipt))

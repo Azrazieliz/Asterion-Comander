@@ -15,6 +15,7 @@ final class BoundaryChange {
         return n * 60000;
     }
 
+    static long placement(int x) { return (long)(x << 32); }
     static long quotient(long x) { return (x + 1) / 31536000000L; }
     static long reserve(long x) { return Math.max(8 * x, 8L << 20); }
 

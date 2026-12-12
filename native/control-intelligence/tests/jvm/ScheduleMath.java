@@ -127,6 +127,18 @@ final class ScheduleMath {
     static long wrap(int x) { return x * 60000; }
     static long exact(int x) { return Math.multiplyExact(x, 60000); }
 
+    static long promoted(int x) { return (long)x * 60000; }
+    static long promotedExact(int x) { return Math.multiplyExact((long)x, 60000); }
+    static long delayed(int x) { return (long)(x * 60000); }
+    static long delayedExact(int x) { return (long)Math.multiplyExact(x, 60000); }
+    static long negateLong(int x) { return -(long)x; }
+    static long negateInt(int x) { return (long)-x; }
+
+    static long guardedCast(int x) {
+        if ((long)x * 60000 > 2147483647 || (long)x * 60000 < -2147483647) return (long)x * 60000;
+        return (long)(x * 60000);
+    }
+
     // Independent JVM oracles, compiled before any request is sent.
     static long wideNested(long now, int x) { return now + x * 60000L; }
     static long wideWrap(int x) { return x * 60000L; }

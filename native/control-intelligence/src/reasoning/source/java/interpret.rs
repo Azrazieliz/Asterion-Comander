@@ -81,6 +81,14 @@ impl<'a, 'b> Interpreter<'a, 'b> {
         self.meter.charge(1)?;
         match &node.form {
             Form::Literal(n, _) => Ok(*n),
+            Form::Widen(site, operand) => {
+                let value = self.value(operand, frame)?;
+                self.record(
+                    site,
+                    || json!({"event":"cast","from":operand.ty.name(),"to":"long","value":value}),
+                );
+                Ok(value)
+            }
             Form::Name(name) => frame
                 .get(name)
                 .copied()

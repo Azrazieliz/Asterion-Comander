@@ -124,6 +124,7 @@ impl Site {
 enum Form {
     Literal(i64, Option<usize>),
     Name(String),
+    Widen(Site, Box<Node>),
     Binary(Op, Site, Box<Node>, Box<Node>),
     Call(std::rc::Rc<helpers::Helper>, Site, Vec<Node>),
 }
@@ -262,6 +263,21 @@ impl<'a> Parser<'a, '_> {
         }
         let first = self.take()?;
         let mut value = match first.word.as_str() {
+            "(" if self.eat("long") => {
+                self.need(")")?;
+                // A primitive cast consumes a unary expression, not a whole
+                // product. Keep the operand's original type until evaluation:
+                // (long)x * y and (long)(x * y) can behave differently.
+                let inner = self.expr(3, depth + 1)?;
+                if inner.depth >= MAX_DEPTH {
+                    return Err("E_RESOURCE: nested Java cast".into());
+                }
+                Node {
+                    ty: Ty::Long,
+                    depth: inner.depth + 1,
+                    form: Form::Widen(Site::from(first), Box::new(inner)),
+                }
+            }
             "(" => {
                 let v = self.expr(0, depth + 1)?;
                 self.need(")")?;
@@ -449,6 +465,9 @@ impl Context<'_, '_> {
         self.reserve(1)?;
         match &node.form {
             Form::Literal(n, _) => Ok(Evaluated::number(*n)),
+            // A signed int (or an already admitted long) is represented
+            // exactly. Check all inner operations before erasing the cast.
+            Form::Widen(_, operand) => self.eval(operand),
             Form::Name(name) => {
                 let size = self
                     .values

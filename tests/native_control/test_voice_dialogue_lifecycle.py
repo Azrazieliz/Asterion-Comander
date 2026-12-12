@@ -291,7 +291,8 @@ def dialogue_runner(tmp_path_factory):
     sources.extend(str(Path(__file__).with_name(name)) for name in
                    ("VoiceDialogueLifecycleTest.java", "VoiceQuietModeTest.java", "VoicePlaybackReceiptTest.java",
                     "VoiceSelfTestIsolationTest.java", "VoiceWakeAfterReplyTest.java",
-                    "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java"))
+                    "VoiceNativeTerminalTest.java", "VoiceCallbackTimingTest.java",
+                    "VoiceTerminalTimingTest.java"))
     cp = os.pathsep.join([json, android])
     subprocess.run([javac, "-cp", cp, "-d", str(temp), *sources], check=True, timeout=60)
     return [java, "-cp", str(temp) + os.pathsep + cp, "com.asterion.control.VoiceDialogueLifecycleTest"]
@@ -417,5 +418,19 @@ def test_native_response_terminal(dialogue_runner, case):
 ])
 def test_speaker_callback_timing(dialogue_runner, case):
     result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceCallbackTimingTest", case],
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "question_answered", "question_acknowledged", "question_stop_after_answer", "question_live",
+    "question_failed", "question_timeout", "question_interrupt", "question_interrupt_listening",
+    "question_reuse", "manual_completed", "manual_failed", "manual_interrupt", "manual_worker_stop",
+    "test_answered", "test_permission", "test_interrupt", "startup_interrupt",
+    "ambient_denied", "ambient_unavailable", "ambient_setup", "ambient_pause",
+    "ambient_error", "ambient_completed", "direct_mic", "talk_unavailable_speaker",
+])
+def test_terminal_audio_timing(dialogue_runner, case):
+    result = subprocess.run([*dialogue_runner[:-1], "com.asterion.control.VoiceTerminalTimingTest", case],
                             text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
