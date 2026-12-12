@@ -1,0 +1,87 @@
+name: Isolated Pro01 and Dot79 independent host regressions
+on:
+  push:
+    branches:
+      - integration/pro01-dot79-ci-20261212
+    paths:
+      - .github/workflows/control-pro01-dot79-host.yml
+permissions:
+  contents: read
+jobs:
+  host-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4bc8b1897d083db13902fe9e99870b0b0244e702
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Pin source and dependencies
+        run: |
+          set -eux
+          test "$(git rev-parse HEAD)" = "4bc8b1897d083db13902fe9e99870b0b0244e702"
+          git rev-parse HEAD HEAD^{tree}
+          echo "CONTROL_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          echo "ASTERION_JSON_JAR=$RUNNER_TEMP/control-json.jar" >> "$GITHUB_ENV"
+          curl --retry 2 --retry-delay 4 --fail --location --silent --show-error https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar --output "$RUNNER_TEMP/control-json.jar"
+          sha256sum "$RUNNER_TEMP/control-json.jar"
+          python -m pip install pytest
+      - name: Execute combined encrypted memory, task, runtime and character host suites independently of native build
+        run: |
+          python -m pytest -ra tests/native_control/test_ControlRuntimeIntegration.py tests/native_control/test_cognitive_store.py tests/native_control/test_cognitive_store_paging.py tests/native_control/test_cognitive_tasks.py tests/native_control/test_elysium_character.py
+      - name: Verify combined cognitive quantum scheduling (host kernel double)
+        if: always()
+        run: |
+          set -eux
+          cat > "$RUNNER_TEMP/CombinedQuantumHost.java" <<'JAVA'
+          package com.asterion.control;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.util.*;
+          import org.json.*;
+          public final class CombinedQuantumHost {
+            public static void main(String[] args)throws Exception{
+              List<String> order=Collections.synchronizedList(new ArrayList<>());
+              try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(Files.createTempDirectory("combined-quantum").toFile(),(req,execution)->{
+                String id=req.getString("id");order.add(id);
+                if(id.equals("ordinary"))return new JSONObject().put("ok",true).put("value",2);
+                JSONObject saved=execution.checkpoint();
+                int prior=saved.optInt("quanta",0);
+                if(prior<3){
+                  JSONObject cursor=new JSONObject().put("checkpoint",new JSONObject().put("step",prior+1));
+                  execution.checkpointCompletedQuantum(new JSONObject().put("quanta",prior+1).put("nativeComputation",cursor));
+                  execution.yieldNativeQuantum();
+                  return new JSONObject().put("ok",true).put("objectiveComplete",false);
+                }
+                return new JSONObject().put("ok",true).put("objectiveComplete",true).put("value",prior);
+              },ControlCognitiveTasksTest.codec())){
+                tasks.setWorkerLimit(1);tasks.updateHealth(ControlCognitiveTasksTest.health());
+                tasks.submit(new JSONObject().put("id","cognitive").put("objective","native quantum fixture").put("priority",100)
+                  .put("request",new JSONObject().put("id","cognitive").put("operation","cognition.program.run")).put("replaySafe",true).put("memoryBytes",1L<<20));
+                tasks.submit(new JSONObject().put("id","ordinary").put("objective","ordinary fixture")
+                  .put("request",new JSONObject().put("id","ordinary").put("operation","reasoning.linear")).put("replaySafe",true).put("memoryBytes",1L<<20));
+                tasks.setExecutionAvailable(true);tasks.start();
+                JSONObject finished=ControlCognitiveTasksTest.awaitState(tasks,"cognitive","completed");
+                ControlCognitiveTasksTest.awaitState(tasks,"ordinary","completed");
+                if(!finished.getBoolean("objectiveComplete")||finished.getLong("attempts")!=4||finished.getJSONObject("result").getInt("value")!=3)
+                  throw new AssertionError("Cursor or objective state was not preserved: "+finished);
+                if(order.indexOf("ordinary")>=order.lastIndexOf("cognitive"))
+                  throw new AssertionError("Cognition monopolized the sole worker: "+order);
+                System.out.println("Combined quantum host assertions passed; scheduler order="+order+"; kernel double, not JNI.");
+              }
+            }
+          }
+          JAVA
+          p=android/app/src/main/java/com/asterion/control
+          mkdir -p "$RUNNER_TEMP/quantum-classes"
+          javac --release 17 -encoding UTF-8 -cp "$CONTROL_JSON_JAR" -d "$RUNNER_TEMP/quantum-classes" "$p/ControlCognitiveTasks.java" "$p/ControlAttentionPolicy.java" tests/native_control/ControlCognitiveTasksTest.java tests/native_control/ControlReasoningContinuationTest.java "$RUNNER_TEMP/CombinedQuantumHost.java"
+          java -cp "$RUNNER_TEMP/quantum-classes:$CONTROL_JSON_JAR" com.asterion.control.CombinedQuantumHost
+      - name: Source unchanged
+        if: always()
+        run: |
+          git rev-parse HEAD HEAD^{tree}
+          git diff --exit-code
