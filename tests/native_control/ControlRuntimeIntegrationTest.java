@@ -93,6 +93,12 @@ public final class ControlRuntimeIntegrationTest {
         JSONObject evidenceBlocked=awaitState(runtime,"unqualified-objective","blocked");
         check(!evidenceBlocked.getBoolean("objectiveComplete")&&evidenceBlocked.getString("blockKind").equals("independent_evidence"),"Runtime returned a completed objective from construction lacking independent qualification");
         check(evidenceBlocked.getJSONObject("result").getString("status").equals("qualification_blocked")&&!evidenceBlocked.has("completedAt"),"Runtime lost construction evidence or fabricated objective completion");
+        JSONObject cognitiveRecords=runtime.snapshot().getJSONObject("records");boolean blockedExperienceObserved=false;
+        for(java.util.Iterator<String> it=cognitiveRecords.keys();it.hasNext();){JSONObject experience=cognitiveRecords.getJSONObject(it.next());
+            if(experience.optString("category").equals("experience")&&experience.optString("value").equals("competence.construct")){
+                blockedExperienceObserved=true;check(!experience.optBoolean("objective_completion_observed")&&experience.getJSONObject("appraisal").getDouble("progress")==0,
+                    "Blocked qualification appraised as successful objective completion");}}
+        check(blockedExperienceObserved,"Construction outcome was not connected to actual cognitive experience");
         runtime.detach();
         System.out.println(checks+" runtime integration assertions passed with explicit Android/native doubles; real cognition and scheduler executed; no device/intelligence qualification");
     }

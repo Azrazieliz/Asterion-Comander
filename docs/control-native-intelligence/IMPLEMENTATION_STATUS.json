@@ -1059,5 +1059,14 @@
     "Extend native cognition and acquisition beyond the present formal/numerical/bootstrap mechanisms.",
     "Build and qualify phone-native perception, language, conversational voice and Elysium rigged embodiment.",
     "Extend persistent storage to paged project-scale cognition and perform full target-device workflows."
-  ]
+  ],
+  "verificationArtifacts": [
+    "reports/control-native-intelligence/native-host-verification.json",
+    "reports/control-native-intelligence/native-jni-result.json",
+    "reports/control-native-intelligence/application-runtime-jni-result.json",
+    "reports/control-native-intelligence/application-java-source-check.json",
+    "docs/control-native-intelligence/evidence/WORK01_APPLIED_SOURCE_STRUCTURE.json"
+  ],
+  "sourceCheckpointPolicy": "Follow current designated branch HEAD; per-artifact hashes identify exact observed source and binaries.",
+  "androidBuildBlocker": "Full Gradle build reached Android SDK dependency installation but requires accepted SDK Platform37.0/Build-Tools36 licenses and correctly installed packages; no license acceptance fabricated. Native payload additionally requires the licensed QAIRT/V81 and Android NDK/Vulkan toolchain."
 }

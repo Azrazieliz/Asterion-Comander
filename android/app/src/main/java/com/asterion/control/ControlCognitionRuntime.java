@@ -384,9 +384,10 @@ public final class ControlCognitionRuntime {
                 .put("text","Executed "+operation+"; output SHA-256 "+digest+"; returned successfully: "+completed);
             if(!conversation.isEmpty())source.put("conversation_id",conversation);cognition.apply("source.put",source,scope);
             boolean verified=result.optBoolean("verified",false)||result.optBoolean("proof_verified",false);
+            boolean objectiveComplete=completed&&result.optBoolean("objectiveComplete",true);
             cognition.apply("experience",new JSONObject().put("id",event).put("project",project).put("subject","Control").put("predicate","computation_executed").put("value",operation)
-                .put("source_ids",new JSONArray().put(id)).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed)
-                .put("appraisal",new JSONObject().put("progress",completed?1:-1).put("uncertainty",verified?0:1)
+                .put("source_ids",new JSONArray().put(id)).put("epistemic","observation").put("elapsed_ms",elapsed).put("completion_observed",completed).put("objective_completion_observed",objectiveComplete)
+                .put("appraisal",new JSONObject().put("progress",objectiveComplete?1:completed?0:-1).put("uncertainty",verified?0:1)
                     .put("effort",Math.min(1,Math.log1p(Math.max(0,elapsed))/Math.log1p(3600000))).put("agency",1)),scope);
         }catch(Exception unavailable){persistenceIssue="A computational result could not be linked to durable experience";}
     }

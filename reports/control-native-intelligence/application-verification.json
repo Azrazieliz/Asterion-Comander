@@ -1,0 +1,78 @@
+{
+  "schema": "asterion.control.application-verification/1",
+  "javaSourceCompiled": true,
+  "javaSourceCount": 161,
+  "androidApi": 37,
+  "javaRelease": 17,
+  "runtimeWithActualJni": {
+    "androidDeviceExecuted": false,
+    "generalIntelligenceQualified": false,
+    "checks": 32,
+    "platformServices": "explicit host doubles",
+    "actualNativeKernel": true,
+    "ok": true,
+    "applicationRuntimeExecuted": true
+  },
+  "pytestResult": "4 passed",
+  "pytestScope": [
+    "encrypted cognition",
+    "host orchestration with explicit doubles",
+    "presence placement",
+    "typed result presentation"
+  ],
+  "workerOutput": "74 durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed",
+  "sourceInventory": [
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "sha256": "66f7b9a20bc8ce5fa724f8dd8ff956a715e17b586804d2691b503b98b7c47844"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveStore.java",
+      "sha256": "e068341b1a2d80ec6451327515e664979a1479773e76a067b9e474f0d580abb1"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAffect.java",
+      "sha256": "7aa977c75d982533ba92658bffd1407b20ecd635887f531afd247a683f80aeff"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "sha256": "d2dadf0483713959a22957f5fc02d3152882e12575b9087a65499aa81403b835"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java",
+      "sha256": "ff5835761092014e3bc9dee62d9a0f81a20ea870585b6d810b6f3332a7929cd6"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "sha256": "90427f4fa9b2c9254e4bad4eb6582b8763cb24a6a075401c4cab6eb032ec8b96"
+    },
+    {
+      "path": "tests/native_control/ControlRuntimeNativeJniTest.java",
+      "sha256": "732d7bf7fc66e262e9b5d823c2e800f4b63dad602c119ea809beb56b6ae84d52"
+    },
+    {
+      "path": "tests/native_control/ControlRuntimeIntegrationTest.java",
+      "sha256": "f9e78965bf93b3d9fc5533a439329e7fe355b9ebc7d08a16714ff2a0b731a341"
+    },
+    {
+      "path": "scripts/run_control_runtime_jni.py",
+      "sha256": "8258be5e44e34c45d52fe66d4e0766033c8db7eb433110a452eda31fdf021c1b"
+    }
+  ],
+  "apkBuilt": false,
+  "deviceExecuted": false,
+  "generalIntelligenceQualified": false,
+  "androidGradleBlocker": {
+    "stage": "SDK package installation",
+    "packages": [
+      "build-tools;36.0.0",
+      "platforms;android-37.0"
+    ],
+    "cause": "SDK licenses not accepted in isolated environment; no acceptance fabricated"
+  },
+  "nativePhonePayloadBlockers": [
+    "Android NDK",
+    "locally licensed QAIRT/V81",
+    "Vulkan shader compiler and headers"
+  ]
+}
