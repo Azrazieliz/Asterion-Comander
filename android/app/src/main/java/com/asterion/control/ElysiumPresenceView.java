@@ -1,0 +1,85 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
+import android.os.SystemClock;
+import android.view.View;
+import org.json.JSONObject;
+
+/** Native procedural expression surface for the shared cognitive state. No dialogue or sensor inference lives here. */
+public final class ElysiumPresenceView extends View {
+    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path=new Path();
+    private float valence,arousal=.2f,curiosity=.4f,confidence=.5f,attention;
+    private float targetValence,targetArousal=.2f,targetCuriosity=.4f,targetConfidence=.5f,targetAttention;
+    private boolean quiet;
+    private long lastFrame,settleBy;
+    private int frames;
+    private long drawNanos;
+    public ElysiumPresenceView(Context context) {
+        super(context);
+        setMinimumWidth(DesignSystem.dp(context,64));setMinimumHeight(DesignSystem.dp(context,96));
+        setContentDescription("Elysium, Control's native presence");
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);setFocusable(true);
+    }
+    private static float field(JSONObject state,String key,float fallback,float low,float high) {
+        double n=state==null?fallback:state.optDouble(key,fallback);
+        return (float)ElysiumPlacement.finiteClamp(n,low,high,fallback);
+    }
+    public void bind(JSONObject affect,boolean active,boolean quiet) {
+        float nextValence=field(affect,"valence",0,-1,1),nextArousal=field(affect,"arousal",.2f,0,1);
+        float nextCuriosity=field(affect,"curiosity",.4f,0,1),nextConfidence=field(affect,"confidence",.5f,0,1);
+        if(targetValence==nextValence&&targetArousal==nextArousal&&targetCuriosity==nextCuriosity&&targetConfidence==nextConfidence&&targetAttention==(active?1:0)&&this.quiet==quiet)return;
+        targetValence=nextValence;targetArousal=nextArousal;targetCuriosity=nextCuriosity;targetConfidence=nextConfidence;
+        targetAttention=active?1:0;this.quiet=quiet;settleBy=SystemClock.uptimeMillis()+600;lastFrame=0;
+        setContentDescription("Elysium"+(quiet?", quiet":active?", attending to active work":", available")+". Tap to open Control.");invalidate();
+    }
+    public JSONObject renderingMeasurements() {
+        JSONObject result=new JSONObject();
+        try {result.put("drawnFrames",frames).put("drawNanos",drawNanos).put("measurement","view CPU draw only; device composition unmeasured");}
+        catch(org.json.JSONException impossible){throw new IllegalStateException(impossible);}return result;
+    }
+    private void fill(int color) {p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.FILL);}
+    private void stroke(int color,float width) {p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
+    private void curve(Canvas c,float x1,float y1,float x2,float y2,float x3,float y3) {path.reset();path.moveTo(x1,y1);path.quadTo(x2,y2,x3,y3);c.drawPath(path,p);}
+    @Override protected void onDraw(Canvas c) {
+        long start=System.nanoTime();super.onDraw(c);long now=SystemClock.uptimeMillis();
+        float dt=lastFrame==0?.04f:Math.min(.1f,(now-lastFrame)/1000f);lastFrame=now;float blend=quiet?1f:Math.min(1,dt*11);
+        valence+=(targetValence-valence)*blend;arousal+=(targetArousal-arousal)*blend;curiosity+=(targetCuriosity-curiosity)*blend;
+        confidence+=(targetConfidence-confidence)*blend;attention+=(targetAttention-attention)*blend;
+        float s=Math.min(getWidth()/112f,getHeight()/160f);c.save();c.translate((getWidth()-112*s)/2f,(getHeight()-160*s)/2f);c.scale(s,s);
+        fill(Color.WHITE);p.setShader(new RadialGradient(56,76,58,new int[]{0x276B8BFF,0x126F5DCF,0x006F5DCF},null,Shader.TileMode.CLAMP));
+        c.drawOval(0,9,112,155,p);p.setShader(null);
+        // Original procedural figure; independently acquired Character/Animation material remains a separate qualification obligation.
+        c.save();c.rotate((curiosity-.5f)*5,56,86);
+        fill(0x887B6EE5);path.reset();path.moveTo(36,83);path.cubicTo(25,94,34,120,21,140);path.quadTo(54,159,90,140);path.cubicTo(78,123,86,99,75,84);path.close();c.drawPath(path,p);
+        fill(0xFFCBC4FF);c.drawRoundRect(49,72,63,92,5,5,p);
+        fill(0xFFE6E2FF);path.reset();path.moveTo(40,84);path.quadTo(55,94,72,84);path.quadTo(82,102,77,118);path.quadTo(57,128,34,117);path.quadTo(31,96,40,84);path.close();c.drawPath(path,p);
+        p.setShader(new LinearGradient(36,107,76,147,new int[]{0xFFE1DFFF,0xFF8F8AE5,0x889EA7FA},null,Shader.TileMode.CLAMP));
+        path.reset();path.moveTo(36,111);path.quadTo(54,118,76,111);path.cubicTo(78,123,78,138,88,144);path.quadTo(54,155,25,142);path.cubicTo(34,133,33,119,36,111);path.close();c.drawPath(path,p);p.setShader(null);
+        stroke(0xFF8BF0F1,1.25f);curve(c,36,114,55,123,76,114);curve(c,29,141,55,151,84,143);
+        fill(0xFFEEE9FF);c.drawRoundRect(42,145,49,156,3,3,p);c.drawRoundRect(64,146,71,157,3,3,p);
+        stroke(0xFFD8D0FA,7);curve(c,37,93,26,103,23,116);curve(c,74,93,83,100,89+attention*4,106-attention*6);
+        fill(0xFFF4E5F4);c.drawCircle(23,117,4,p);c.drawCircle(90+attention*4,106-attention*6,4,p);
+        fill(0xFF9B96DC);path.reset();path.moveTo(30,48);path.cubicTo(31,14,78,10,85,41);path.cubicTo(92,59,80,74,86,99);path.quadTo(68,95,71,67);path.lineTo(39,66);path.quadTo(40,90,27,98);path.cubicTo(32,81,22,65,30,48);c.drawPath(path,p);
+        p.setShader(new LinearGradient(34,32,74,78,new int[]{0xFFFFF1F4,0xFFEBD8ED},null,Shader.TileMode.CLAMP));c.drawOval(34,30,78,80,p);p.setShader(null);
+        fill(0xFFDBD7FF);path.reset();path.moveTo(29,48);path.cubicTo(27,18,73,9,82,39);path.lineTo(78,61);path.quadTo(69,51,65,33);path.quadTo(59,48,38,53);path.lineTo(36,64);path.close();c.drawPath(path,p);
+        stroke(0xFFB2AAEF,1.1f);curve(c,42,26,55,20,70,30);curve(c,39,33,50,29,58,25);
+        float eyeY=58-arousal*1.6f,gaze=attention*(.6f+.6f*confidence)+(curiosity-.5f)*(2-confidence);
+        fill(0xFF574C9F);c.drawOval(41+gaze,eyeY-3.1f,47+gaze,eyeY+3.4f,p);c.drawOval(62+gaze,eyeY-3.1f,68+gaze,eyeY+3.4f,p);
+        fill(0xFFB7FFF2);c.drawCircle(44.2f+gaze,eyeY+1,.95f,p);c.drawCircle(65.2f+gaze,eyeY+1,.95f,p);
+        fill(Color.WHITE);c.drawCircle(43.2f+gaze,eyeY-1.6f,.9f,p);c.drawCircle(64.2f+gaze,eyeY-1.6f,.9f,p);
+        stroke(0xFF8477B5,1.2f);curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2,48,eyeY-6);curve(c,61,eyeY-6,65,eyeY-7-arousal*2,69,eyeY-6-curiosity*2);
+        stroke(0xFFAC7F9D,1.35f);curve(c,50,69,56,69+valence*3,61,69);fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
+        fill(0xFF9CEDE8);path.reset();path.moveTo(77,34);path.lineTo(84,39);path.lineTo(78,46);path.lineTo(75,41);path.close();c.drawPath(path,p);
+        stroke(quiet?0xFF9593B1:0xFF83E7E1,1.3f);c.drawArc(44,150,70,160,20,140,false,p);c.restore();c.restore();frames++;drawNanos+=System.nanoTime()-start;
+        // Finite easing after actual state changes; no permanent animation loop.
+        if(!quiet&&now<settleBy&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
+    }
+}

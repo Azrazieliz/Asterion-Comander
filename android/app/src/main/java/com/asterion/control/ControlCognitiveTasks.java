@@ -1,0 +1,445 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+
+/** Durable dependency-aware parallel execution for typed Control mechanisms.
+ * The trusted host supplies computation, grants and encryption. There is no
+ * shell launcher, wall-clock task timeout or invented progress. A requested
+ * pause/cancel is distinct from acknowledgement by the actual running worker.
+ * Uncertain effects require independent reconciliation before any replay.
+ */
+public final class ControlCognitiveTasks implements AutoCloseable {
+    public interface Codec{byte[] seal(byte[] plaintext)throws Exception;byte[] open(byte[] ciphertext)throws Exception;}
+    public interface Handler{JSONObject execute(JSONObject request,Execution execution)throws Exception;}
+    public interface ReceiptVerifier{boolean verify(JSONObject request,JSONObject receipt)throws Exception;}
+    public interface RetentionVerifier{boolean mayRetain(JSONObject task,String deletedConversation)throws Exception;}
+    public interface MemoryEstimator{/** Upper reservation, or -1 when unknown. */long estimate(JSONObject request)throws Exception;}
+    private interface Change{void apply()throws Exception;}
+    private static final String SCHEMA="asterion.control.cognitive-tasks/1";
+    private final File directory,stateFile;
+    private final Handler handler;
+    private final Codec codec;
+    private final ExecutorService workers;
+    private final FileChannel leaseChannel;
+    private final FileLock lease;
+    private final LinkedHashMap<String,JSONObject> tasks=new LinkedHashMap<>();
+    private final Map<String,Execution> active=new HashMap<>();
+    private final Set<String> revokedConversations=new HashSet<>();
+    private JSONObject health=new JSONObject();
+    private int workerLimit=Math.max(1,Runtime.getRuntime().availableProcessors()-1);
+    private long revision;
+    private boolean closed,leaseReleased,executionAvailable;
+    private String persistenceProblem="";
+    private volatile Runnable observer;
+    private volatile ReceiptVerifier receiptVerifier;
+    private volatile RetentionVerifier retentionVerifier;
+    private volatile MemoryEstimator memoryEstimator;
+
+    public ControlCognitiveTasks(File directory,Handler handler,Codec codec)throws Exception{
+        if(directory==null||handler==null||codec==null)throw new IllegalArgumentException("directory_handler_codec_required");
+        this.directory=directory.getCanonicalFile();this.handler=handler;this.codec=codec;
+        if(!this.directory.isDirectory()&&!this.directory.mkdirs())throw new IOException("task_directory_unavailable");
+        stateFile=new File(this.directory,"cognitive-tasks.sealed");
+        leaseChannel=FileChannel.open(new File(this.directory,"cognitive-tasks.lock").toPath(),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+        FileLock acquired=null;
+        try{acquired=leaseChannel.tryLock();}catch(OverlappingFileLockException held){leaseChannel.close();throw new IOException("task_store_already_open",held);}
+        if(acquired==null){leaseChannel.close();throw new IOException("task_store_already_open");}lease=acquired;
+        ThreadFactory factory=work->{Thread thread=new Thread(work,"ControlCognitiveWorker");thread.setDaemon(true);return thread;};
+        workers=Executors.newCachedThreadPool(factory);
+        try{
+            if(stateFile.exists())readState(Files.readAllBytes(stateFile.toPath()));
+            File pending=new File(this.directory,"cognitive-tasks.pending");
+            if(pending.exists()&&!pending.delete())throw new IOException("stale_task_transaction_unremovable");
+            boolean recovered=false;
+            for(java.util.Iterator<JSONObject> iterator=tasks.values().iterator();iterator.hasNext();){
+                JSONObject task=iterator.next();
+                if(task.optBoolean("deletionPending",false)){iterator.remove();recovered=true;continue;}
+                if("running".equals(task.optString("status"))){recoverInterrupted(task,"process_interrupted");recovered=true;}
+            }
+            if(recovered)persistLocked();
+        }catch(Exception failure){workers.shutdownNow();lease.release();leaseChannel.close();throw failure;}
+        // Opening private state is not authority to start recovered work.
+    }
+    public void setObserver(Runnable observer){this.observer=observer;}
+    public void setReceiptVerifier(ReceiptVerifier verifier){receiptVerifier=verifier;}
+    public void setRetentionVerifier(RetentionVerifier verifier){retentionVerifier=verifier;}
+    public void setMemoryEstimator(MemoryEstimator estimator){memoryEstimator=estimator;}
+    public void start()throws Exception{synchronized(this){ensureOpen();scheduleLocked();}changed();}
+    public void setExecutionAvailable(boolean available)throws Exception{
+        synchronized(this){
+            ensureOpen();executionAvailable=available;
+            for(JSONObject task:tasks.values()){
+                String id=task.getString("id");
+                if(!available&&active.containsKey(id)&&task.optBoolean("replaySafe",false)&&task.optString("requestedControl","").isEmpty())
+                    mutateLocked(()->task.put("requestedControl","suspend").put("reason","host_suspension_requested"));
+                if(available&&"paused".equals(task.optString("status"))&&"host_suspended".equals(task.optString("reason")))
+                    mutateLocked(()->task.put("status","queued").put("reason","host_available"));
+            }
+            scheduleLocked();
+        }changed();
+    }
+    public JSONObject submit(JSONObject specification)throws Exception{
+        JSONObject result;
+        synchronized(this){
+            ensureOpen();if(specification==null)throw new IllegalArgumentException("task_specification_required");
+            JSONObject spec=copy(specification);String id=spec.optString("id",UUID.randomUUID().toString());requireIdentifier(id);
+            if(tasks.containsKey(id))throw new IllegalArgumentException("task_id_already_exists");
+            String objective=spec.optString("objective","").trim();JSONObject request=spec.optJSONObject("request");
+            if(objective.isEmpty()||request==null)throw new IllegalArgumentException("objective_and_typed_request_required");
+            String operation=request.optString("operation",request.optString("op","")).trim();
+            if(operation.isEmpty())throw new IllegalArgumentException("typed_operation_required");
+            JSONArray dependencies=stringSet(spec.optJSONArray("dependencies"),"dependency");
+            for(int i=0;i<dependencies.length();i++){String dependency=dependencies.getString(i);
+                if(dependency.equals(id)||!tasks.containsKey(dependency))throw new IllegalArgumentException("unknown_or_cyclic_dependency");}
+            JSONArray resources=stringSet(spec.optJSONArray("resources"),"resource");
+            long memory=spec.has("memoryBytes")?spec.getLong("memoryBytes"):-1;
+            if(memory<0&&spec.has("memoryBytes"))throw new IllegalArgumentException("negative_memory_reservation");
+            JSONArray conversations=conversationSources(spec,request);
+            for(int i=0;i<conversations.length();i++)if(revokedConversations.contains(conversations.getString(i)))throw new IllegalArgumentException("conversation_was_deleted");
+            long now=System.currentTimeMillis();
+            JSONObject task=new JSONObject().put("id",id).put("objective",objective).put("request",request).put("operation",operation)
+                .put("dependencies",dependencies).put("resources",resources).put("replaySafe",spec.optBoolean("replaySafe",false))
+                .put("priority",spec.optInt("priority",0)).put("memoryBytes",memory).put("memoryKnown",memory>=0)
+                .put("foreground",spec.optBoolean("foreground",false)).put("difficulty",spec.optDouble("difficulty",1))
+                .put("uncertainty",spec.optDouble("uncertainty",1)).put("consequence",spec.optDouble("consequence",1))
+                .put("status","queued").put("reason","ready").put("createdAt",now).put("updatedAt",now)
+                .put("checkpoint",new JSONObject()).put("attempts",0).put("requestedControl","").put("conversationSources",conversations);
+            if(spec.has("effort"))task.put("effort",spec.getString("effort"));
+            if(spec.has("conversationId"))task.put("conversationId",spec.getString("conversationId"));
+            if(!spec.optString("retentionAuthority","").isBlank())task.put("retentionAuthority",spec.getString("retentionAuthority"));
+            mutateLocked(()->tasks.put(id,task));scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    public JSONObject pause(String id)throws Exception{return requestControl(id,"pause");}
+    public JSONObject cancel(String id)throws Exception{return requestControl(id,"cancel");}
+    private JSONObject requestControl(String id,String control)throws Exception{
+        JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
+            if(!terminal(task))mutateLocked(()->{
+                if(active.containsKey(id)){
+                    if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
+                }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");
+                task.put("updatedAt",System.currentTimeMillis());
+            });scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    public JSONObject resume(String id)throws Exception{
+        JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
+            if("paused".equals(task.optString("status")))mutateLocked(()->task.put("status","queued").put("requestedControl","").put("reason","resumed").put("updatedAt",System.currentTimeMillis()));
+            else if(active.containsKey(id)&&"pause".equals(task.optString("requestedControl")))mutateLocked(()->task.put("requestedControl","").put("reason","running"));
+            scheduleLocked();result=publicTask(tasks.get(id));
+        }changed();return result;
+    }
+    /** A candidate's retention string alone cannot defeat conversation deletion.
+     * The injected verifier must establish separate authority for every exception.
+     * Active private data is scrubbed now; acknowledgement remains explicit. */
+    public JSONObject discardConversation(String conversationId)throws Exception{
+        if(conversationId==null||conversationId.isBlank())throw new IllegalArgumentException("conversation_id_required");
+        List<JSONObject> candidates=new ArrayList<>();synchronized(this){ensureOpen();for(JSONObject task:tasks.values())candidates.add(copy(task));}
+        Set<String> retained=new HashSet<>();RetentionVerifier verifier=retentionVerifier;
+        if(verifier!=null)for(JSONObject task:candidates)if(!task.optString("retentionAuthority","").isBlank()&&verifier.mayRetain(copy(task),conversationId))retained.add(task.getString("id"));
+        JSONObject receipt;synchronized(this){
+            ensureOpen();Set<String> removed=new HashSet<>(),associated=new HashSet<>();
+            for(JSONObject task:tasks.values())if(hasConversation(task,conversationId))associated.add(task.getString("id"));
+            for(String id:associated)if(!retained.contains(id))removed.add(id);
+            boolean expanded;
+            do{expanded=false;for(JSONObject task:tasks.values()){
+                String id=task.getString("id");if(removed.contains(id)||retained.contains(id))continue;
+                JSONArray dependencies=task.getJSONArray("dependencies");
+                for(int i=0;i<dependencies.length();i++)if(removed.contains(dependencies.getString(i))){removed.add(id);associated.add(id);expanded=true;break;}
+            }}while(expanded);
+            JSONArray deleted=new JSONArray(),awaiting=new JSONArray(),exceptions=new JSONArray();
+            mutateLocked(()->{
+                revokedConversations.add(conversationId);
+                for(String id:retained){
+                    JSONObject task=tasks.get(id);if(task==null)continue;JSONArray dependencies=task.getJSONArray("dependencies"),kept=new JSONArray();
+                    JSONArray inputs=task.optJSONArray("retainedInputs");if(inputs==null)inputs=new JSONArray();boolean touched=associated.contains(id);
+                    for(int i=0;i<dependencies.length();i++){
+                        String dependency=dependencies.getString(i);
+                        if(removed.contains(dependency)){
+                            touched=true;JSONObject source=tasks.get(dependency);
+                            JSONObject input=new JSONObject().put("id",dependency).put("retentionAuthority",task.getString("retentionAuthority"));
+                            if(source!=null&&source.optJSONObject("result")!=null)input.put("result",copy(source.getJSONObject("result")));inputs.put(input);
+                        }else kept.put(dependency);
+                    }
+                    if(touched){task.put("dependencies",kept).put("retainedInputs",inputs).put("retainedAfterConversationDeletion",true);
+                        exceptions.put(new JSONObject().put("id",id).put("authority",task.getString("retentionAuthority")));}
+                }
+                for(String id:removed){JSONObject task=tasks.get(id);if(task==null)continue;
+                    if(active.containsKey(id)){
+                        task.put("deletionPending",true).put("requestedControl","cancel").put("reason","conversation_deletion_waiting_worker")
+                            .put("objective","Deleted conversation task").put("request",new JSONObject()).put("checkpoint",new JSONObject())
+                            .put("operation","revoked").put("dependencies",new JSONArray());
+                        task.remove("result");task.remove("error");task.remove("retainedInputs");awaiting.put(id);
+                    }else{tasks.remove(id);deleted.put(id);}
+                }
+            });
+            receipt=new JSONObject().put("ok",true).put("conversationId",conversationId).put("deletedTasks",deleted)
+                .put("awaitingWorkers",awaiting).put("retained",exceptions).put("complete",awaiting.length()==0).put("tombstoneCommitted",true);
+            scheduleLocked();
+        }changed();return receipt;
+    }
+    /** No uncertain external effect is replayed on an unsupported self-report. */
+    public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
+        ReceiptVerifier verifier=receiptVerifier;JSONObject request;
+        synchronized(this){ensureOpen();JSONObject task=requireTask(id);
+            if(active.containsKey(id)||!"blocked".equals(task.optString("status"))||!"reconciliation_required".equals(task.optString("reason")))throw new IllegalStateException("task_does_not_require_reconciliation");
+            request=copy(task.getJSONObject("request"));
+        }
+        if(verifier==null||receipt==null||!verifier.verify(request,copy(receipt)))throw new IllegalArgumentException("independent_receipt_verification_required");
+        JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
+            if(active.containsKey(id)||!"reconciliation_required".equals(task.optString("reason")))throw new IllegalStateException("reconciliation_state_changed");
+            mutateLocked(()->{
+                task.put("reconciliation",copy(receipt)).put("updatedAt",System.currentTimeMillis());
+                if(receipt.optBoolean("completed",false))task.put("status","completed").put("reason","independently_reconciled").put("result",copy(receipt)).put("completedAt",System.currentTimeMillis());
+                else if(rerunAuthorized&&receipt.optBoolean("safeToRetry",false))task.put("status","queued").put("reason","verified_retry_authorized");
+                else task.put("reason","reconciliation_required");
+            });scheduleLocked();result=publicTask(task);
+        }changed();return result;
+    }
+    public void updateHealth(JSONObject telemetry)throws Exception{
+        synchronized(this){ensureOpen();health=telemetry==null?new JSONObject():copy(telemetry);
+            for(String id:active.keySet()){
+                JSONObject task=tasks.get(id);
+                if(task==null||!task.optBoolean("replaySafe",false)||!task.optString("requestedControl","").isEmpty())continue;
+                ControlAttentionPolicy.Decision state=ControlAttentionPolicy.assess(health,task,0,0,workerLimit,System.currentTimeMillis());
+                if(!state.admitted&&!"worker_capacity".equals(state.reason))mutateLocked(()->task.put("requestedControl","suspend").put("reason","device_suspension_requested").put("suspensionReason",state.reason));
+            }scheduleLocked();
+        }changed();
+    }
+    public void setWorkerLimit(int maximum)throws Exception{
+        if(maximum<1)throw new IllegalArgumentException("positive_worker_limit_required");
+        synchronized(this){ensureOpen();workerLimit=maximum;scheduleLocked();}changed();
+    }
+    public synchronized JSONObject snapshot()throws Exception{
+        JSONArray rows=new JSONArray();int queued=0,blocked=0,completed=0;
+        for(JSONObject task:tasks.values()){
+            JSONObject row=publicTask(task);rows.put(row);
+            if("queued".equals(row.optString("status")))queued++;if("blocked".equals(row.optString("status")))blocked++;if("completed".equals(row.optString("status")))completed++;
+        }
+        return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("running",active.size())
+            .put("queued",queued).put("blocked",blocked).put("completed",completed).put("workerLimit",workerLimit)
+            .put("closed",closed).put("executionAvailable",executionAvailable).put("health",copy(health)).put("persistenceProblem",persistenceProblem);
+    }
+    public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    public void retryPersistence()throws Exception{
+        synchronized(this){
+            if(closed)throw new IllegalStateException("task_scheduler_closed");
+            for(JSONObject task:tasks.values())if("running".equals(task.optString("status"))&&!active.containsKey(task.getString("id")))recoverInterrupted(task,"durability_interrupted");
+            persistLocked();persistenceProblem="";scheduleLocked();
+        }changed();
+    }
+    public final class Execution{
+        private final String id;private final long attempt;private boolean invoked;
+        private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
+        public String taskId(){return id;}public long attempt(){return attempt;}
+        public JSONObject checkpoint()throws Exception{synchronized(ControlCognitiveTasks.this){checkCancelled();return copy(requireTask(id).getJSONObject("checkpoint"));}}
+        public JSONArray dependencies()throws Exception{
+            synchronized(ControlCognitiveTasks.this){
+                JSONArray result=new JSONArray();JSONArray ids=requireTask(id).getJSONArray("dependencies");checkCancelled();
+                for(int i=0;i<ids.length();i++){JSONObject dependency=requireTask(ids.getString(i));result.put(new JSONObject().put("id",dependency.getString("id")).put("result",copy(dependency.getJSONObject("result"))));}
+                JSONArray retained=requireTask(id).optJSONArray("retainedInputs");if(retained!=null)for(int i=0;i<retained.length();i++)result.put(copy(retained.getJSONObject(i)));return result;
+            }
+        }
+        public void checkpoint(JSONObject value)throws Exception{
+            synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();JSONObject detached=value==null?new JSONObject():copy(value);
+                mutateLocked(()->task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis()));
+            }changed();checkCancelled();
+        }
+        public boolean cancelled(){synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);return task==null||!task.optString("requestedControl","").isEmpty()||closed;}}
+        public void checkCancelled()throws InterruptedException{
+            synchronized(ControlCognitiveTasks.this){JSONObject task=tasks.get(id);
+                if(task==null||task.optBoolean("deletionPending",false)||"cancel".equals(task.optString("requestedControl")))throw new Cancelled();
+                if(closed||"suspend".equals(task.optString("requestedControl")))throw new Paused(true);
+                if("pause".equals(task.optString("requestedControl")))throw new Paused(false);
+                if(!persistenceProblem.isEmpty())throw new InterruptedException("task_store_unavailable");
+            }
+        }
+    }
+    private static final class Paused extends InterruptedException{final boolean host;Paused(boolean host){super("task_paused");this.host=host;}}
+    private static final class Cancelled extends InterruptedException{Cancelled(){super("task_cancelled");}}
+    private static final class ComputationFailed extends Exception{final JSONObject result;ComputationFailed(JSONObject result){super("native_computation_failed");this.result=result;}}
+    private void scheduleLocked()throws Exception{
+        if(closed||!executionAvailable||!persistenceProblem.isEmpty())return;
+        List<JSONObject> eligible=new ArrayList<>();
+        for(JSONObject task:tasks.values()){
+            String state=task.optString("status");
+            if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
+            if("queued".equals(state)||("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))eligible.add(task);
+        }
+        long now=System.currentTimeMillis();eligible.sort(Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed());
+        for(JSONObject task:eligible){
+            if(task.optBoolean("deletionPending",false))continue;
+            String dependency=dependencyBlock(task);
+            if(!dependency.isEmpty()){
+                if(dependency.startsWith("failed:"))mutateLocked(()->task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",dependency.substring(7)));
+                else task.put("reason","waiting_dependencies");continue;
+            }
+            if(conflicts(task)){task.put("reason","waiting_ownership");continue;}
+            long reserved=0;for(String running:active.keySet()){
+                long need=tasks.get(running).optLong("memoryBytes",0);if(Long.MAX_VALUE-reserved<need){reserved=Long.MAX_VALUE;break;}reserved+=need;
+            }
+            if(!task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0)){
+                MemoryEstimator estimator=memoryEstimator;long estimate=-1;
+                if(estimator!=null)try{estimate=estimator.estimate(copy(task.getJSONObject("request")));}catch(Exception unavailable){}
+                if(estimate>=0){final long allocation=estimate;mutateLocked(()->task.put("memoryBytes",allocation).put("memoryKnown",true));}
+                else{if(!"memory_estimate_required".equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason","memory_estimate_required"));continue;}
+            }
+            ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
+            if(!admission.admitted){
+                if(!"worker_capacity".equals(admission.reason)&&!admission.reason.equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason",admission.reason));
+                else if("worker_capacity".equals(admission.reason))task.put("reason","waiting_worker");continue;
+            }
+            String id=task.getString("id");long attempt=task.optLong("attempts",0)+1;Execution execution=new Execution(id,attempt);
+            mutateLocked(()->task.put("status","running").put("reason","running").put("attempts",attempt).put("requestedControl","")
+                .put("startedAt",System.currentTimeMillis()).put("updatedAt",System.currentTimeMillis()).put("effort",admission.effort));
+            active.put(id,execution);
+            try{workers.execute(()->run(execution));}catch(RuntimeException rejected){active.remove(id);mutateLocked(()->task.put("status","queued").put("reason","worker_launch_failed"));throw rejected;}
+        }
+    }
+    private void run(Execution execution){
+        JSONObject result=null;Throwable failure=null;
+        try{
+            execution.checkCancelled();JSONObject request;
+            synchronized(this){JSONObject task=requireTask(execution.id);requireActive(task,execution);execution.checkCancelled();request=copy(task.getJSONObject("request"));execution.invoked=true;}
+            result=handler.execute(request,execution);
+            if(result==null)throw new IllegalStateException("handler_returned_no_result");if(!result.optBoolean("ok",false))throw new ComputationFailed(copy(result));
+        }catch(Throwable error){failure=error;}
+        final JSONObject outcome=result;final Throwable error=failure;
+        synchronized(this){JSONObject task=tasks.get(execution.id);if(task==null||active.get(execution.id)!=execution)return;
+            try{mutateLocked(()->{
+                long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
+                if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);return;}
+                if(error==null){task.put("status","completed").put("reason","computation_returned").put("result",copy(outcome)).put("completedAt",now);if(!requested.isEmpty())task.put("controlTooLate",requested);}
+                else if(error instanceof Paused){
+                    if(task.optBoolean("replaySafe",false)||!execution.invoked)task.put("status","paused").put("reason",((Paused)error).host?"host_suspended":"checkpoint_paused");
+                    else task.put("status","blocked").put("reason","reconciliation_required");
+                }else if(error instanceof Cancelled){
+                    if(task.optBoolean("replaySafe",false)||!execution.invoked)task.put("status","cancelled").put("reason","cancellation_acknowledged");
+                    else task.put("status","blocked").put("reason","reconciliation_required");
+                }else if(execution.invoked&&!task.optBoolean("replaySafe",false))task.put("status","blocked").put("reason","reconciliation_required").put("error",error.getClass().getSimpleName());
+                else{task.put("status","failed").put("reason","computation_failed").put("error",error.getClass().getSimpleName());if(error instanceof ComputationFailed)task.put("result",((ComputationFailed)error).result);}
+                task.put("requestedControl","").put("updatedAt",now);
+            });}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}finally{active.remove(execution.id);}
+            try{scheduleLocked();}catch(Exception durableFailure){persistenceProblem="task_transition_not_durable";}if(closed&&active.isEmpty())releaseLease();
+        }changed();
+    }
+    private boolean conflicts(JSONObject candidate)throws Exception{
+        JSONArray wanted=candidate.getJSONArray("resources");for(String id:active.keySet()){
+            JSONArray held=tasks.get(id).getJSONArray("resources");
+            for(int a=0;a<wanted.length();a++)for(int b=0;b<held.length();b++)if(overlap(wanted.getString(a),held.getString(b)))return true;
+        }return false;
+    }
+    private static boolean overlap(String a,String b){return a.equals(b)||a.startsWith(b.endsWith("/")?b:b+"/")||b.startsWith(a.endsWith("/")?a:a+"/");}
+    private String dependencyBlock(JSONObject task)throws Exception{
+        JSONArray dependencies=task.getJSONArray("dependencies");String waiting="";
+        for(int i=0;i<dependencies.length();i++){
+            String id=dependencies.getString(i);JSONObject dependency=requireTask(id);String status=dependency.optString("status");
+            if("failed".equals(status)||"cancelled".equals(status))return "failed:"+id;if(!"completed".equals(status))waiting=id;
+        }return waiting;
+    }
+    private JSONObject publicTask(JSONObject task)throws Exception{
+        JSONObject value=copy(task);String id=value.getString("id");value.put("workerActive",active.containsKey(id));
+        if("running".equals(value.optString("status"))&&!active.containsKey(id)&&!persistenceProblem.isEmpty())value.put("status","blocked").put("reason","durability_uncertain");
+        return value.put("qualification","not_established_by_scheduler");
+    }
+    private static void recoverInterrupted(JSONObject task,String reason)throws Exception{
+        String requested=task.optString("requestedControl","");task.put("recoveredFrom",reason).put("requestedControl","").put("updatedAt",System.currentTimeMillis());
+        if(task.optBoolean("replaySafe",false))task.put("status","cancel".equals(requested)?"cancelled":"pause".equals(requested)?"paused":"queued").put("reason","checkpoint_recovered");
+        else task.put("status","blocked").put("reason","reconciliation_required");
+    }
+    private void mutateLocked(Change change)throws Exception{
+        if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");JSONObject before=state();long priorRevision=revision;
+        try{change.apply();persistLocked();}catch(Exception failure){restoreState(before);revision=priorRevision;persistenceProblem="task_transition_not_durable";throw failure;}
+    }
+    private void persistLocked()throws Exception{
+        long next=revision+1;JSONObject content=state();content.put("revision",next);byte[] plain=content.toString().getBytes(StandardCharsets.UTF_8);
+        JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
+        byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
+        File pending=new File(directory,"cognitive-tasks.pending");try(FileOutputStream output=new FileOutputStream(pending)){output.write(sealed);output.getFD().sync();}
+        try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+        catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
+        try(FileChannel parent=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){parent.force(true);}catch(IOException unsupportedDirectorySync){}
+        revision=next;
+    }
+    private JSONObject state()throws Exception{
+        JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations));
+    }
+    private void readState(byte[] ciphertext)throws Exception{
+        byte[] plain=codec.open(ciphertext);if(plain==null)throw new IOException("task_decryption_failed");
+        JSONObject envelope=new JSONObject(new String(plain,StandardCharsets.UTF_8));String encoded=envelope.getString("content");
+        String digest=hex(MessageDigest.getInstance("SHA-256").digest(encoded.getBytes(StandardCharsets.UTF_8)));
+        if(!digest.equals(envelope.getString("sha256")))throw new IOException("task_integrity_check_failed");restoreState(new JSONObject(encoded));
+    }
+    private void restoreState(JSONObject content)throws Exception{
+        if(!SCHEMA.equals(content.optString("schema")))throw new IOException("unsupported_task_schema");
+        LinkedHashMap<String,JSONObject> loaded=new LinkedHashMap<>();JSONArray rows=content.getJSONArray("tasks");
+        for(int i=0;i<rows.length();i++){
+            JSONObject task=copy(rows.getJSONObject(i));String id=task.getString("id");requireIdentifier(id);
+            if(loaded.put(id,task)!=null)throw new IOException("duplicate_persistent_task_id");
+            if(!Set.of("queued","running","paused","blocked","completed","failed","cancelled").contains(task.getString("status")))throw new IOException("unknown_persistent_task_status");
+            task.getJSONObject("request");task.getJSONObject("checkpoint");task.getJSONArray("dependencies");task.getJSONArray("resources");
+        }
+        Set<String> visited=new HashSet<>(),visiting=new HashSet<>();for(String id:loaded.keySet())checkGraph(id,loaded,visited,visiting);
+        tasks.clear();tasks.putAll(loaded);revision=content.getLong("revision");revokedConversations.clear();
+        JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
+    }
+    private static JSONArray conversationSources(JSONObject spec,JSONObject request)throws Exception{
+        Set<String> sources=new HashSet<>();JSONArray declared=spec.optJSONArray("conversationSources");if(declared!=null)for(int i=0;i<declared.length();i++)sources.add(declared.getString(i));
+        for(JSONObject value:new JSONObject[]{spec,request})for(String name:new String[]{"conversationId","conversation_id"}){String id=value.optString(name,"");if(!id.isBlank())sources.add(id);}
+        sources.remove("");return new JSONArray(sources);
+    }
+    private static boolean hasConversation(JSONObject task,String id)throws Exception{
+        if(id.equals(task.optString("conversationId")))return true;JSONArray sources=task.optJSONArray("conversationSources");if(sources!=null)for(int i=0;i<sources.length();i++)if(id.equals(sources.getString(i)))return true;
+        JSONObject request=task.optJSONObject("request");return request!=null&&(id.equals(request.optString("conversationId"))||id.equals(request.optString("conversation_id")));
+    }
+    private static void checkGraph(String id,Map<String,JSONObject> all,Set<String> visited,Set<String> visiting)throws Exception{
+        if(visited.contains(id))return;JSONObject task=all.get(id);if(task==null||!visiting.add(id))throw new IOException("invalid_persistent_dependency_graph");
+        JSONArray dependencies=task.getJSONArray("dependencies");for(int i=0;i<dependencies.length();i++)checkGraph(dependencies.getString(i),all,visited,visiting);visiting.remove(id);visited.add(id);
+    }
+    private static JSONArray stringSet(JSONArray source,String kind)throws Exception{
+        JSONArray result=new JSONArray();Set<String> seen=new HashSet<>();if(source==null)return result;
+        for(int i=0;i<source.length();i++){
+            Object raw=source.get(i);if(!(raw instanceof String))throw new IllegalArgumentException(kind+"_must_be_string");String value=((String)raw).trim();
+            if(value.isEmpty()||value.indexOf('\u0000')>=0||value.contains("/../")||value.endsWith("/..")||value.contains("/./"))throw new IllegalArgumentException("invalid_"+kind);
+            if(!seen.add(value))throw new IllegalArgumentException("duplicate_"+kind);result.put(value);
+        }return result;
+    }
+    private void requireActive(JSONObject task,Execution execution){if(active.get(execution.id)!=execution||task.optLong("attempts")!=execution.attempt)throw new IllegalStateException("stale_worker_checkpoint");}
+    private JSONObject requireTask(String id){JSONObject task=tasks.get(id);if(task==null)throw new IllegalArgumentException("task_not_found");return task;}
+    private static void requireIdentifier(String value){if(value==null||value.isEmpty()||value.length()>200||!value.matches("[A-Za-z0-9._:-]+"))throw new IllegalArgumentException("invalid_task_id");}
+    private static boolean terminal(JSONObject task){String state=task.optString("status");return "completed".equals(state)||"failed".equals(state)||"cancelled".equals(state);}
+    private static JSONObject copy(JSONObject value)throws Exception{return new JSONObject(value.toString());}
+    private static String hex(byte[] value){StringBuilder text=new StringBuilder();for(byte b:value)text.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return text.toString();}
+    private void ensureOpen()throws IOException{if(closed)throw new IllegalStateException("task_scheduler_closed");if(!persistenceProblem.isEmpty())throw new IOException("task_store_unavailable");}
+    private void changed(){Runnable listener=observer;if(listener!=null)try{listener.run();}catch(RuntimeException ignored){}}
+    @Override public void close(){synchronized(this){
+        if(closed)return;closed=true;for(JSONObject task:tasks.values())if(active.containsKey(task.optString("id")))try{if(task.optString("requestedControl","").isEmpty())task.put("requestedControl","suspend");}catch(Exception ignored){}
+        try{persistLocked();}catch(Exception failure){persistenceProblem="task_shutdown_not_durable";}workers.shutdown();if(active.isEmpty())releaseLease();
+    }changed();}
+    private void releaseLease(){if(leaseReleased)return;leaseReleased=true;try{lease.release();}catch(IOException ignored){}try{leaseChannel.close();}catch(IOException ignored){}}
+}

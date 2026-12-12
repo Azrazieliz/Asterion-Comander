@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <!-- Explicitly user-started, dismissible Elysium presence; no sensor or capture grant. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -32,11 +35,17 @@
         </intent>
     </queries>
     <application android:name=".ControlApplication" android:allowBackup="false" android:label="Asterion Control" android:icon="@drawable/ic_asterion" android:roundIcon="@drawable/ic_asterion" android:usesCleartextTraffic="true" android:theme="@style/AsterionTheme" android:supportsRtl="true">
+      <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
+      <uses-native-library android:name="libadsprpc.so" android:required="false"/>
       <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="unspecified">
         <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       </activity>
       <activity android:name=".WindowsRemoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <activity android:name=".AssistantActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+      <activity android:name=".ControlCognitionActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+      <service android:name=".ElysiumOverlayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+        <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible, explicitly granted draggable Elysium presence with notification dismissal; no microphone, camera, screen capture or intelligence host"/>
+      </service>
       <activity android:name=".BrowserResearchActivity" android:exported="false"/>
       <service android:name=".AssistantPdfExtractionService" android:exported="false"
           android:process=":assistant_pdf" android:isolatedProcess="true"/>

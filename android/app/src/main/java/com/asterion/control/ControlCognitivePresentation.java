@@ -1,0 +1,65 @@
+package com.asterion.control;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Human presentation of typed native results. Does not infer execution, proof or competence absent from a receipt. */
+public final class ControlCognitivePresentation {
+    private ControlCognitivePresentation(){}
+    public static String render(Object value){return render(value,50000);}
+    /** Returns null when the caller's general structured presentation is needed. */
+    public static String render(Object value,int maxChars){
+        if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
+        if(result.has("ok")&&result.optJSONObject("result")!=null)result=result.optJSONObject("result");
+        String schema=result.optString("schema");int budget=Math.max(256,maxChars);
+        if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
+        if(schema.equals("asterion.control.grounded-reasoning/1"))return reasoning(result,budget);
+        if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
+    }
+    private static String linear(JSONObject result,int budget){
+        String status=result.optString("status");StringBuilder out=new StringBuilder();
+        if("inconsistent".equals(status))out.append("No solution satisfies all equations.\n");
+        else if("unique".equals(status))out.append("Unique exact solution\n");
+        else if("underdetermined".equals(status))out.append("A family of solutions exists. One exact solution is:\n");
+        else out.append("Linear system: ").append(status).append('\n');
+        JSONArray names=result.optJSONArray("names"),values=result.optJSONArray("particular");
+        if(names!=null&&values!=null&&names.length()==values.length())for(int i=0;i<names.length()&&out.length()<budget;i++)out.append(names.optString(i)).append(" = ").append(String.valueOf(values.opt(i))).append('\n');
+        JSONArray basis=result.optJSONArray("nullspace");if(basis!=null&&basis.length()>0){
+            out.append("\nAdd any combination of these solution directions:\n");
+            for(int i=0;i<basis.length()&&out.length()<budget;i++){
+                JSONArray direction=basis.optJSONArray(i);if(direction==null)continue;out.append("Direction ").append(i+1).append(": ");
+                for(int j=0;j<direction.length();j++){if(j>0)out.append(", ");out.append(names!=null?names.optString(j):"x"+j).append(" = ").append(String.valueOf(direction.opt(j)));}out.append('\n');
+            }
+        }
+        JSONObject verification=result.optJSONObject("verification");if(verification!=null&&verification.optBoolean("certificate_recomputed")){
+            out.append("\nThe elimination certificate was independently recomputed.");
+            if(verification.has("original_residuals"))out.append(" Exact residuals: ").append(join(verification.optJSONArray("original_residuals"))).append('.');
+            if(verification.optBoolean("nullspace_recomputed")&&basis!=null&&basis.length()>0)out.append(" Every solution direction was independently checked.");
+        }return out.toString();
+    }
+    private static String reasoning(JSONObject result,int budget){
+        StringBuilder out=new StringBuilder();JSONArray queries=result.optJSONArray("queries");
+        if("checkpointed".equals(result.optString("status")))out.append("Investigation paused at a saved checkpoint; closure is unfinished.\n\n");
+        if(queries!=null)for(int i=0;i<queries.length()&&out.length()<budget;i++){
+            JSONObject row=queries.optJSONObject(i);if(row==null)continue;String status=row.optString("status","unknown");
+            String label="both".equals(status)?"Conflicting evidence":"supported".equals(status)?"Supported":"refuted".equals(status)?"Refuted":"Unknown";
+            out.append(atom(row.optJSONObject("query"))).append(" — ").append(label).append('\n');
+        }
+        JSONArray conflicts=result.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0)out.append("\n").append(conflicts.length()).append(" explicit evidence conflicts retained.\n");
+        JSONObject verification=result.optJSONObject("verification");if(verification!=null&&verification.optBoolean("proof_replayed"))out.append("\nConclusion proofs were independently replayed. Missing facts remain unknown.");
+        if(out.length()==0)out.append("No query result was recorded.");return out.toString();
+    }
+    private static String source(JSONObject result,int budget){
+        StringBuilder out=new StringBuilder();JSONArray files=result.optJSONArray("files");
+        if(files!=null)for(int i=0;i<files.length()&&out.length()<budget;i++){
+            JSONObject file=files.optJSONObject(i);if(file==null)continue;out.append(file.optString("path","Source")).append(" · ").append(file.optInt("lines")).append(" lines\n");
+            JSONArray symbols=file.optJSONArray("symbols");if(symbols!=null)for(int j=0;j<symbols.length()&&out.length()<budget;j++){
+                JSONObject symbol=symbols.optJSONObject(j);if(symbol==null)continue;out.append("  ").append(symbol.optString("kind")).append(' ').append(symbol.optString("name")).append(" · line ").append(symbol.optInt("line")).append('\n');
+            }out.append("Source SHA-256: ").append(file.optString("source_sha256","unavailable")).append("\n\n");
+        }
+        JSONArray calls=result.optJSONArray("calls"),dependencies=result.optJSONArray("dependencies");
+        if(calls!=null)out.append(calls.length()).append(" observed call sites. ");if(dependencies!=null)out.append(dependencies.length()).append(" dependency references.\n");
+        out.append("Call targets remain candidate or unresolved until checked by the language compiler. Exact spans and limitations are retained in the evidence.");return out.toString();
+    }
+    private static String atom(JSONObject atom){if(atom==null)return "Query";return (atom.optBoolean("negative")?"!":"")+atom.optString("predicate")+"("+join(atom.optJSONArray("args"))+")";}
+    private static String join(JSONArray items){if(items==null)return "";StringBuilder out=new StringBuilder();for(int i=0;i<items.length();i++){if(i>0)out.append(", ");out.append(String.valueOf(items.opt(i)));}return out.toString();}
+}

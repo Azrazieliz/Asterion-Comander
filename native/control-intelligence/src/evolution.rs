@@ -1,0 +1,351 @@
+//! Scoped native source evolution. The producer edits arithmetic Executable
+//! source; the host verifier and succession journal are outside that source's
+//! import graph. This does not claim general autonomous source engineering.
+mod producer;
+mod store;
+mod verifier;
+
+use asterion_store::{compiler, executor::Environment, execution_budget::ExecutionBudget, Package};
+use num_traits::ToPrimitive;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path, sync::atomic::{AtomicBool, Ordering}};
+
+pub(super) const SAFE: i64 = 9_007_199_254_740_991;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Expr {
+    Input { name: String },
+    Const { value: i64 },
+    Add { args: [Box<Expr>; 2] },
+    Sub { args: [Box<Expr>; 2] },
+    Mul { args: [Box<Expr>; 2] },
+}
+pub(super) type Domain = BTreeMap<String, [i64; 2]>;
+
+pub(super) struct Meter<'a> {
+    remaining: u64,
+    pub spent: u64,
+    cancel: &'a AtomicBool,
+}
+impl<'a> Meter<'a> {
+    fn new(work: u64, cancel: &'a AtomicBool) -> Result<Self, String> {
+        if work == 0 { return Err("E_RESOURCE: positive work grant required".into()); }
+        Ok(Self { remaining: work, spent: 0, cancel })
+    }
+    pub fn charge(&mut self, work: u64) -> Result<(), String> {
+        if self.cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: native source experiment".into()); }
+        self.remaining = self.remaining.checked_sub(work).ok_or("E_RESOURCE: evolution work grant exhausted; retained revision unchanged")?;
+        self.spent += work;
+        Ok(())
+    }
+}
+
+impl Expr {
+    pub fn names(&self, out: &mut BTreeSet<String>, meter: &mut Meter<'_>) -> Result<(), String> {
+        meter.charge(1)?;
+        match self {
+            Expr::Input { name } => { out.insert(name.clone()); }
+            Expr::Const { value } => {
+                if value.unsigned_abs() > SAFE as u64 { return Err("E_TYPE: constant outside WP09 safe-int-v1".into()); }
+            }
+            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } => {
+                args[0].names(out, meter)?;
+                args[1].names(out, meter)?;
+            }
+        }
+        Ok(())
+    }
+    pub fn source(&self) -> String {
+        match self {
+            Expr::Input { name } => name.clone(),
+            Expr::Const { value } => value.to_string(),
+            Expr::Add { args } => format!("({} + {})", args[0].source(), args[1].source()),
+            Expr::Sub { args } => format!("({} - {})", args[0].source(), args[1].source()),
+            Expr::Mul { args } => format!("({} * {})", args[0].source(), args[1].source()),
+        }
+    }
+    pub fn nodes(&self) -> u64 {
+        match self {
+            Expr::Input { .. } | Expr::Const { .. } => 1,
+            Expr::Add { args } | Expr::Sub { args } | Expr::Mul { args } => 1 + args[0].nodes() + args[1].nodes(),
+        }
+    }
+}
+
+fn validate_domain(expr: &Expr, domain: &Domain, meter: &mut Meter<'_>) -> Result<(), String> {
+    if domain.is_empty() { return Err("E_TYPE: nonempty bounded input domain required".into()); }
+    let mut names = BTreeSet::new();
+    expr.names(&mut names, meter)?;
+    for (name, [lo, hi]) in domain {
+        if name.is_empty() || !name.as_bytes()[0].is_ascii_alphabetic()
+            || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || ["if", "then", "else", "true", "false", "null", "not", "and", "or", "result"].contains(&name.as_str())
+            || lo > hi || lo.unsigned_abs() > SAFE as u64 || hi.unsigned_abs() > SAFE as u64 {
+            return Err("E_TYPE: invalid source input name or safe integer interval".into());
+        }
+    }
+    if !names.is_subset(&domain.keys().cloned().collect()) { return Err("E_SCOPE: expression references undeclared input".into()); }
+    verifier::safe_domain(expr, domain, meter)?;
+    Ok(())
+}
+
+fn source(expr: &Expr, domain: &Domain) -> String {
+    let signature = domain.keys().map(|name| format!("{name}:int")).collect::<Vec<_>>().join(",");
+    let guards = domain.iter().map(|(name, [lo, hi])| format!("requires not({name} < {lo}) requires not({hi} < {name})")).collect::<Vec<_>>().join(" ");
+    format!("asterion 2; package ControlCandidate intelligence; export fn apply({signature}) -> int {guards} = {};\n", expr.source())
+}
+
+fn compile_candidate(expr: &Expr, domain: &Domain, path: &Path) -> Result<String, String> {
+    compiler::compile(&source(expr, domain), path, &[]).map_err(|e| format!("E_COMPILER: actual WP09 source rejected: {e}"))
+}
+
+fn run_candidate(package: &Package, inputs: &Value, execution: &ExecutionBudget, cancel: &AtomicBool) -> Result<Value, String> {
+    Environment::new(package, &[]).and_then(|env| env.run_budget("ControlCandidate/apply", inputs, 0, false, cancel, execution))
+        .map_err(|e| format!("E_EXECUTION: WP09 candidate failed: {e}"))
+}
+
+/// Fresh values are made only after candidate source is frozen. A candidate has
+/// no randomness, process, filesystem, network or verifier API in its grammar.
+fn independent_inputs(domain: &Domain, count: usize, meter: &mut Meter<'_>) -> Result<Vec<Value>, String> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(|e| format!("E_ENTROPY: independent challenge generation: {e}"))?;
+    let mut stream = u64::from_le_bytes(seed[..8].try_into().map_err(|_| "E_INVARIANT")?) | 1;
+    let mut next = || { stream ^= stream << 13; stream ^= stream >> 7; stream ^= stream << 17; stream };
+    let mut rows = Vec::new();
+    for edge in 0..3 {
+        let mut row = Map::new();
+        for (name, [lo, hi]) in domain {
+            meter.charge(1)?;
+            let value = match edge { 0 => *lo, 1 => *hi, _ => 0i64.max(*lo).min(*hi) };
+            row.insert(name.clone(), json!(value));
+        }
+        rows.push(Value::Object(row));
+    }
+    for _ in 0..count {
+        let mut row = Map::new();
+        for (name, [lo, hi]) in domain {
+            meter.charge(1)?;
+            let width = i128::from(*hi) - i128::from(*lo) + 1;
+            let value = i128::from(*lo) + i128::from(next()) % width;
+            row.insert(name.clone(), json!(i64::try_from(value).map_err(|_| "E_INVARIANT: generated interval")?));
+        }
+        rows.push(Value::Object(row));
+    }
+    Ok(rows)
+}
+
+fn execution_budget(q: &Value) -> Result<ExecutionBudget, String> {
+    ExecutionBudget::from_request(q.get("executionBudget")).map_err(|e| e.to_string())
+}
+fn work_grant(q: &Value) -> Result<u64, String> {
+    q.get("maximumWork").map_or(Ok(5_000_000), |v| v.as_u64().ok_or_else(|| "E_TYPE: maximumWork".into()))
+}
+fn count(q: &Value, key: &str, default: usize) -> Result<usize, String> {
+    q.get(key).map_or(Ok(default), |v| v.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(|| format!("E_TYPE: positive {key} required")))
+}
+
+pub fn execute(q: &Value) -> Result<Value, String> { execute_cancel(q, &AtomicBool::new(false)) }
+
+pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    let op = q.get("operation").or_else(|| q.get("op")).and_then(Value::as_str).ok_or("E_TYPE: evolution operation")?;
+    let path = q["workspace"].as_str().ok_or("E_AUTHORITY: host-bound evolution workspace required")?;
+    let mut store = store::Store::open(Path::new(path))?;
+    match op {
+        "evolution.inspect" => store.inspect(),
+        "evolution.optimize" => optimize(q, &mut store, cancel),
+        "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
+        "evolution.invoke" => {
+            let record = store.current_record()?;
+            let expr: Expr = serde_json::from_value(record["expression"].clone()).map_err(|e| e.to_string())?;
+            let domain: Domain = serde_json::from_value(record["domain"].clone()).map_err(|e| e.to_string())?;
+            let mut meter = Meter::new(work_grant(q)?, cancel)?;
+            validate_domain(&expr, &domain, &mut meter)?;
+            verifier::validate_inputs(&q["inputs"], &domain)?;
+            let package = store.open_package(&record)?;
+            let receipt = run_candidate(&package, &q["inputs"], &execution_budget(q)?, cancel)?;
+            let expected = verifier::evaluate(&expr, &q["inputs"], &mut meter)?;
+            if receipt["result"].as_i64() != expected.to_i64() { return Err("E_VERIFICATION: retained program disagrees with host arithmetic".into()); }
+            Ok(json!({"revision": store.current()?, "receipt": receipt, "verified": true,
+                "scope": "qualified bounded arithmetic executable", "generalIntelligenceQualified": false}))
+        }
+        _ => Err(format!("E_UNSUPPORTED: evolution operation {op}")),
+    }
+}
+
+fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<Value, String> {
+    let mut meter = Meter::new(work_grant(q)?, cancel)?;
+    meter.charge(1)?;
+    let execution = execution_budget(q)?;
+    let challenge_count = count(q, "challengeCount", 24)?;
+    let maximum_candidates = count(q, "maximumCandidates", 64)?;
+    let plan_digest = store::hash(&asterion_store::operative::canonical(&json!({"operation":"evolution.optimize",
+        "expectedCurrent":q["expectedCurrent"].as_str().unwrap_or(""),"expression":q["expression"],"domain":q["domain"],
+        "challengeCount":challenge_count,"maximumCandidates":maximum_candidates,"executionBudget":execution.describe(),
+        "verifierRevision":verifier::revision()})).map_err(|e|e.to_string())?);
+    let checkpoint = store.read_checkpoint()?.filter(|v|v["planDigest"]==plan_digest);
+    let before = store.current()?;
+    if let Some(done)=checkpoint.as_ref().filter(|v|v["state"]=="complete"){
+        let mut result=done["result"].clone();
+        if result["current"]!=before{return Err("E_CONFLICT: this request already completed, but its effect is no longer current; no promotion replayed".into());}
+        result["replayedReceipt"]=json!(true);
+        return Ok(result);
+    }
+    let resumed=checkpoint.as_ref().filter(|v|["candidate-experiment","promotion-ready"].contains(&v["state"].as_str().unwrap_or("")));
+    if let Some(saved)=resumed {
+        if saved["baseline"]!=before && saved["target"]!=before && !(before.is_empty() && saved["initialCurrent"]=="") {
+            return Err("E_CONFLICT: retained source changed while experiment was interrupted; automatic replay prohibited".into());
+        }
+    }else if q["expectedCurrent"].as_str().unwrap_or("") != before {
+        return Err("E_CONFLICT: expectedCurrent must match retained executable; no live source mutated".into());
+    }
+    let (baseline, domain, parent): (Expr, Domain, String) = if let Some(saved)=resumed {
+        (serde_json::from_value(saved["baselineExpression"].clone()).map_err(|e|e.to_string())?,
+            serde_json::from_value(saved["domain"].clone()).map_err(|e|e.to_string())?,saved["baselineParent"].as_str().unwrap_or("").to_owned())
+    }else if before.is_empty() {
+        (serde_json::from_value(q["expression"].clone()).map_err(|e| format!("E_TYPE: bounded polynomial expression: {e}"))?,
+         serde_json::from_value(q["domain"].clone()).map_err(|e| format!("E_TYPE: domain: {e}"))?, String::new())
+    } else {
+        let record = store.current_record()?;
+        if q.get("expression").is_some() && q["expression"] != record["expression"] { return Err("E_CONFLICT: supplied baseline differs from current source".into()); }
+        if q.get("domain").is_some() && q["domain"] != record["domain"] { return Err("E_CONFLICT: experiment cannot silently change retained domain".into()); }
+        (serde_json::from_value(record["expression"].clone()).map_err(|e| e.to_string())?,
+         serde_json::from_value(record["domain"].clone()).map_err(|e| e.to_string())?, before.clone())
+    };
+    validate_domain(&baseline, &domain, &mut meter)?;
+    let trial_root = store.trial_directory()?;
+    let (baseline_path,baseline_pin)=if let Some(saved)=resumed {
+        let record=store.retained_record(saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline")?)?;
+        (store.package_path(&record)?,record["packageRevision"].as_str().ok_or("E_INTEGRITY: baseline package revision")?.to_owned())
+    }else{
+        let path=trial_root.path().join("baseline.asterion");
+        let pin=compile_candidate(&baseline,&domain,&path)?;
+        (path,pin)
+    };
+    let baseline_package = Package::open(&baseline_path).map_err(|e| e.to_string())?;
+    meter.charge(u64::try_from(challenge_count).map_err(|_| "E_RESOURCE: challenge extent")?)?;
+    let mut retained = Vec::new();
+    if let Some(saved)=resumed {
+        retained=saved["independentInputs"].as_array().cloned().ok_or("E_INTEGRITY: checkpoint independent inputs")?;
+    }else if !before.is_empty() {
+        retained = store.current_record()?["retainedInputs"].as_array().cloned().unwrap_or_default();
+    }
+    // Producer sees the source and domain, never these generated values.
+    let mut candidates = producer::candidates(&baseline, &domain, maximum_candidates, &mut meter)?;
+    if resumed.is_none(){retained.extend(independent_inputs(&domain, challenge_count, &mut meter)?);}
+    let mut unique = BTreeSet::new();
+    retained.retain(|v| unique.insert(v.to_string()));
+    let mut baseline_steps = resumed.and_then(|v|v["baselineRuntimeSteps"].as_u64()).unwrap_or(0);
+    if resumed.is_none(){for row in &retained {
+        meter.charge(baseline.nodes())?;
+        verifier::validate_inputs(row, &domain)?;
+        let result = run_candidate(&baseline_package, row, &execution, cancel)?;
+        if result["result"].as_i64() != verifier::evaluate(&baseline, row, &mut meter)?.to_i64() { return Err("E_VERIFICATION: baseline compiler/runtime disagreement".into()); }
+        baseline_steps = baseline_steps.checked_add(result["steps"].as_u64().ok_or("E_RECEIPT: actual WP09 steps missing")?).ok_or("E_RESOURCE: step accounting overflow")?;
+    }}
+    let baseline_record = json!({"schema":"asterion.control.executable-revision/1", "parent":parent,
+        "expression":baseline, "domain":domain, "source":source(&baseline,&domain), "packageRevision":baseline_pin,
+        "verifierRevision":verifier::revision(), "retainedInputs":retained,
+        "evidence":{"kind":"baseline-compiled-and-independent-arithmetic-checked","cases":retained.len(),"runtimeSteps":baseline_steps},
+        "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+    let baseline_revision = if let Some(saved)=resumed{saved["baseline"].as_str().ok_or("E_INTEGRITY: checkpoint baseline revision")?.to_owned()}
+        else if before.is_empty() { store.retain(&baseline_record, &baseline_path)? } else { before.clone() };
+    let mut best = baseline.clone();
+    let mut best_steps = baseline_steps;
+    let mut best_path = baseline_path;
+    let mut best_pin = baseline_pin;
+    let mut best_revision=baseline_revision.clone();
+    let mut reports = resumed.and_then(|v|v["trials"].as_array()).cloned().unwrap_or_default();
+    if let Some(saved)=resumed{
+        best_revision=saved["bestRevision"].as_str().ok_or("E_INTEGRITY: checkpoint best revision")?.to_owned();
+        let best_record=store.retained_record(&best_revision)?;
+        best=serde_json::from_value(best_record["expression"].clone()).map_err(|e|e.to_string())?;
+        best_steps=saved["bestRuntimeSteps"].as_u64().ok_or("E_INTEGRITY: checkpoint measured work")?;
+        best_path=store.package_path(&best_record)?;
+        best_pin=best_record["packageRevision"].as_str().ok_or("E_INTEGRITY: checkpoint package revision")?.to_owned();
+        if reports.len()>candidates.len(){return Err("E_INTEGRITY: checkpoint completed more candidates than constructed".into());}
+        candidates.drain(..reports.len());
+    }
+    let checkpoint_body=|state:&str, reports:&[Value], best_revision:&str,best_steps:u64,target:&str,work:u64|json!({
+        "state":state,"planDigest":plan_digest,"initialCurrent":q["expectedCurrent"].as_str().unwrap_or(""),
+        "baseline":baseline_revision,"baselineExpression":baseline,"baselineParent":parent,"domain":domain,
+        "independentInputs":retained,"baselineRuntimeSteps":baseline_steps,"bestRevision":best_revision,
+        "bestRuntimeSteps":best_steps,"completedCandidates":reports.len(),"trials":reports,"target":target,"work":work});
+    // Both source identity and independent cases survive a process stop. The
+    // active pointer is exposed only after this complete baseline checkpoint.
+    let retained_target=resumed.filter(|v|v["state"]=="promotion-ready").and_then(|v|v["target"].as_str()).unwrap_or("");
+    store.checkpoint(&checkpoint_body(if retained_target.is_empty(){"candidate-experiment"}else{"promotion-ready"},
+        &reports,&best_revision,best_steps,retained_target,meter.spent))?;
+    if before.is_empty() { store.activate("", &baseline_revision, "bootstrap-baseline")?; }
+    while let Some((hypothesis, candidate)) = candidates.pop_front() {
+        meter.charge(candidate.nodes())?;
+        let assessment = (|| -> Result<(Value, std::path::PathBuf, String), String> {
+            let proof = verifier::equivalent(&baseline, &candidate, &domain, &mut meter)?;
+            let candidate_path = trial_root.path().join(format!("candidate-{}.asterion", reports.len()));
+            let pin = compile_candidate(&candidate, &domain, &candidate_path)?;
+            let package = Package::open(&candidate_path).map_err(|e| e.to_string())?;
+            let mut steps = 0u64;
+            for row in &retained {
+                meter.charge(candidate.nodes())?;
+                let receipt = run_candidate(&package, row, &execution, cancel)?;
+                let expected = verifier::evaluate(&baseline, row, &mut meter)?;
+                if receipt["result"].as_i64() != expected.to_i64() { return Err("E_COUNTEREXAMPLE: compiled candidate result changed an independent input".into()); }
+                let measured = receipt["steps"].as_u64().ok_or("E_RECEIPT: candidate runtime steps missing")?;
+                steps = steps.checked_add(measured).ok_or("E_RESOURCE: candidate step accounting overflow")?;
+            }
+            Ok((json!({"hypothesis":hypothesis,"sourceSha256":store::hash(source(&candidate,&domain).as_bytes()),
+                "expression":candidate,"proof":proof,"cases":retained.len(),"runtimeSteps":steps,"packageRevision":pin}),candidate_path,pin))
+        })();
+        match assessment {
+            Ok((report, path, pin)) => {
+                let steps = report["runtimeSteps"].as_u64().ok_or("E_RECEIPT")?;
+                if steps < best_steps {
+                    best = candidate; best_steps = steps; best_path = path; best_pin = pin;
+                    let retained_candidate=json!({"schema":"asterion.control.executable-revision/1","parent":baseline_revision,
+                        "expression":best,"domain":domain,"source":source(&best,&domain),"packageRevision":best_pin,
+                        "verifierRevision":verifier::revision(),"retainedInputs":retained,
+                        "evidence":{"kind":"verified-nonactive-candidate","proof":report["proof"],"cases":retained.len(),
+                            "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps},
+                        "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+                    best_revision=store.retain(&retained_candidate,&best_path)?;
+                }
+                reports.push(report);
+            }
+            Err(error) => {
+                if cancel.load(Ordering::Acquire) { return Err(error); }
+                reports.push(json!({"hypothesis":hypothesis,"expression":candidate,
+                    "source":source(&candidate,&domain),"rejected":true,"error":error}));
+            }
+        }
+        store.checkpoint(&checkpoint_body("candidate-experiment",&reports,&best_revision,best_steps,"",meter.spent))?;
+    }
+    let improved = best_steps < baseline_steps;
+    let after = if improved {
+        let record = json!({"schema":"asterion.control.executable-revision/1","parent":baseline_revision,
+            "expression":best,"domain":domain,"source":source(&best,&domain),"packageRevision":best_pin,
+            "verifierRevision":verifier::revision(),"retainedInputs":retained,
+            "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
+                "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
+            "scope":"bounded safe-int polynomial executable","generalIntelligenceQualified":false});
+        let revision = store.retain(&record, &best_path)?;
+        meter.charge(1)?;
+        store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
+        if store.current()?!=revision{store.activate(&baseline_revision, &revision, "verified-source-optimization")?;}
+        revision
+    } else { baseline_revision.clone() };
+    let experiment = store.experiment(&json!({"schema":"asterion.control.source-experiment/1","baseline":baseline_revision,
+        "current":after,"baselineRuntimeSteps":baseline_steps,"candidateRuntimeSteps":best_steps,"improved":improved,
+        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision()}))?;
+    let result = json!({"scope":"native executable source evolution","baseline":baseline_revision,"current":after,"improved":improved,
+        "experiment":experiment,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),
+        "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
+        "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
+        "independentChecks":{"verifierRevision":verifier::revision(),"exactPolynomialEquivalence":true,"safeIntermediateDomain":true,
+            "freshChallengeCount":challenge_count,"retainedAndBoundaryCases":retained.len(),"candidateHasVerifierImports":false},
+        "trials":reports,"work":meter.spent,"source":source(&best,&domain),"expression":best,
+        "generalIntelligenceQualified":false,"generalSourceEngineeringQualified":false,
+        "isolation":"WP09 pure typed expression runtime; no candidate filesystem/network/process/clock imports; host verifier and journal outside candidate scope"});
+    store.checkpoint(&json!({"state":"complete","planDigest":plan_digest,"result":result}))?;
+    Ok(result)
+}

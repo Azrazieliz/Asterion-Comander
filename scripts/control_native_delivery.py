@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Verify native reconstruction build artifacts without asserting competence."""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import zipfile
+from verify_control_wp09 import verify as verify_foundation
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
+REQUIRED_QAIRT={"libQnnHtp.so","libQnnHtpPrepare.so","libQnnSystem.so","libQnnHtpV81Stub.so","libQnnHtpV81CalculatorStub.so"}
+MANIFEST="native-delivery.json"
+def load_json(path):
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            if key in value:raise ValueError("Duplicate native manifest field: "+key)
+            value[key]=item
+        return value
+    return json.loads(path.read_text(),object_pairs_hook=unique)
+def sha(path):
+    if path.is_symlink() or not path.is_file():raise ValueError("Missing regular native artifact: "+str(path))
+    with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
+def source_inventory():
+    paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
+    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","verify_control_wp09.py","control_self_source.py")]
+    return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
+def inspect_elf(path,abi,tool):
+    header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
+    symbols=subprocess.check_output([str(tool),"--dyn-syms","--wide",str(path)],text=True)
+    machine={"arm64-v8a":"AArch64","x86_64":"Advanced Micro Devices X86-64"}.get(abi)
+    if machine is None or not re.search(r"Machine:\s*"+re.escape(machine),header,re.I):raise ValueError("Native ELF ABI mismatch: "+str(path))
+    if path.name=="libcontrol_intelligence.so":
+        for symbol in ("Java_com_asterion_control_NativeControlKernel_invoke","ast_abi_version","Java_org_asterion_runtime_NativePackage_open0","Java_org_asterion_runtime_NativePackage_request0","Java_org_asterion_runtime_NativeAcceleration_initialize0"):
+            if not any(symbol in line and " UND " not in line for line in symbols.splitlines()):raise ValueError("Missing actual native runtime export: "+symbol)
+    for runpath in re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^]]+)\]",dynamic):
+        if runpath!="$ORIGIN":raise ValueError("Nonportable native library search path: "+str(path))
+    return re.findall(r"\(NEEDED\).*?\[([^]]+)\]",dynamic)
+def verify_stage(directory,readelf=None):
+    directory=pathlib.Path(directory).resolve();foundation=verify_foundation();manifest_path=directory/MANIFEST;manifest=load_json(manifest_path)
+    if manifest.get("schema")!="asterion.control.native-delivery/1":raise ValueError("Wrong native delivery schema")
+    if manifest.get("foundation")!=foundation or manifest.get("sources")!=source_inventory():raise ValueError("Native delivery was built from different source or integration corrections")
+    if manifest.get("generalIntelligenceQualified") is not False or manifest.get("deviceQualified") is not False:raise ValueError("Build receipt must not impersonate independent competence qualification")
+    if manifest.get("sourceBuilt") is not True:raise ValueError("An actual native build receipt is required")
+    expected={p["path"]:p for p in manifest["files"]}
+    if len(expected)!=len(manifest["files"]):raise ValueError("Duplicate delivery file")
+    actual={p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
+    if actual!=set(expected)|{MANIFEST}:raise ValueError("Unrecorded or missing native delivery files")
+    sdk=ROOT/"shared/asterion-files/native/android/src";expected_java={"java/"+p.relative_to(sdk).as_posix():p for p in sdk.rglob("*.java")}
+    if {p for p in expected if p.startswith("java/")}!=set(expected_java):raise ValueError("Native Java host SDK source closure differs")
+    for relative,source in expected_java.items():
+        if (directory/relative).read_text()!=source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'):raise ValueError("Native Java SDK differs from its single-runtime adaptation: "+relative)
+    for relative,item in expected.items():
+        if pathlib.PurePosixPath(relative).is_absolute() or ".." in pathlib.PurePosixPath(relative).parts:raise ValueError("Invalid delivery path")
+        path=directory/relative
+        if path.stat().st_size!=item["bytes"] or sha(path)!=item["sha256"]:raise ValueError("Changed compiled delivery: "+relative)
+        if path.suffix.lower() in (".gguf",".tflite",".onnx") or re.search(r"lib(asterion_llm|llama|ggml)",path.name):raise ValueError("Legacy neural payload is not a native reconstruction delivery")
+    tool=readelf or shutil.which("llvm-readelf") or shutil.which("readelf")
+    if not tool:raise ValueError("ELF dependency verification needs installed readelf")
+    abis=manifest.get("abis")
+    if not isinstance(abis,list) or not abis or len(set(abis))!=len(abis):raise ValueError("Actual native ABIs required")
+    for abi in abis:
+        libraries={p.name for p in (directory/"jniLibs"/abi).glob("*.so")}
+        if not {"libcontrol_intelligence.so","libasterion_accel.so"}<=libraries or "libasterion_store.so" in libraries:raise ValueError("Native runtime must use one unified WP09/Control registry")
+        if abi=="arm64-v8a" and not REQUIRED_QAIRT<=libraries:raise ValueError("Incomplete pinned WP09 V81 dependency closure")
+        allowed={"libcontrol_intelligence.so","libasterion_accel.so","libc++_shared.so"}
+        if abi=="arm64-v8a":allowed|=REQUIRED_QAIRT
+        if libraries-allowed:raise ValueError("Unexpected native code in delivery: "+str(sorted(libraries-allowed)))
+        for library in libraries:
+            for needed in inspect_elf(directory/"jniLibs"/abi/library,abi,tool):
+                if needed not in libraries|PUBLIC:raise ValueError("Unpackaged or nonpublic native dependency: "+needed)
+    if "arm64-v8a" in abis:
+        dsp_path=directory/"assets/asterion/qairt/v81/manifest.json";dsp=load_json(dsp_path)
+        if dsp.get("schema")!="asterion.qairt-dsp-assets/1" or dsp.get("architecture")!="hexagon-v81":raise ValueError("Missing digest-governed phone V81 DSP assets")
+        for entry in dsp["files"]:
+            path=dsp_path.parent/entry["name"]
+            if pathlib.PurePosixPath(entry["name"]).name!=entry["name"] or path.stat().st_size!=entry["bytes"] or sha(path)!=entry["sha256"]:raise ValueError("DSP asset identity differs from pinned QAIRT packaging")
+    return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"deliverySha256":sha(manifest_path),"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
+def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
+    report=verify_stage(directory,readelf)
+    from control_ai_release_pack import _verify_owner_apk_identity
+    certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name);manifest=load_json(pathlib.Path(directory)/MANIFEST)
+    with zipfile.ZipFile(apk) as archive:
+        for item in manifest["files"]:
+            source=item["path"]
+            if source.startswith("jniLibs/"):target="lib/"+source[len("jniLibs/"):]
+            elif source.startswith("assets/"):target=source
+            else:continue
+            with archive.open(target) as stream:
+                if hashlib.file_digest(stream,"sha256").hexdigest()!=item["sha256"]:raise ValueError("APK differs from verified native delivery: "+target)
+        if any(re.search(r"(^|/)(libasterion_llm\.so|.*\.gguf)$",name) for name in archive.namelist()):raise ValueError("APK retained a conventional-model fallback")
+    return dict(report,signerSha256=certificate,apkSha256=sha(pathlib.Path(apk)),apkVerified=True)
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
+    stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")
+    apk=sub.add_parser("verify-apk");apk.add_argument("apk",type=pathlib.Path);apk.add_argument("root",type=pathlib.Path)
+    apk.add_argument("--apksigner",required=True);apk.add_argument("--aapt",required=True);apk.add_argument("--version-code",type=int,required=True);apk.add_argument("--version-name",required=True);apk.add_argument("--readelf")
+    args=parser.parse_args()
+    result=verify_stage(args.root,args.readelf) if args.command=="verify-stage" else verify_apk(args.apk,args.root,args.apksigner,args.aapt,args.version_code,args.version_name,args.readelf)
+    print(json.dumps(result,sort_keys=True))

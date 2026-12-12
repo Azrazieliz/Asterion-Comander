@@ -1,0 +1,52 @@
+//! Control-specific bootstrap competencies composed with the shared Asterion runtime.
+//! These are executable, evidence-producing mechanisms, not a natural-language
+//! model or a claim of general intelligence.
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod algebra;
+mod logic;
+mod source;
+mod synthesis;
+mod experiments;
+
+pub fn execute(request: &Value) -> Result<Value, String> {
+    crate::foundation::with_work(request, |cancel| execute_cancelable(request, cancel))
+}
+pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    cancelled(cancel)?;
+    match request.get("operation").or_else(||request.get("op")).and_then(Value::as_str).unwrap_or("") {
+        "reasoning.solve_linear" => algebra::solve(request,cancel),
+        "reasoning.deduce" => logic::deduce(request,cancel),
+        "reasoning.counterfactual" => logic::counterfactual(request,cancel),
+        "reasoning.verify_proof" => logic::verify(request,cancel),
+        "reasoning.analyze_source" => source::analyze(request,cancel),
+        "reasoning.synthesize" => synthesis::synthesize(request,cancel),
+        "reasoning.discriminate" => experiments::discriminate(request,cancel),
+        "reasoning.inspect" => Ok(json!({
+            "schema":"asterion.control.reasoning.capabilities/1",
+            "mechanisms":[
+                {"operation":"reasoning.solve_linear","domain":"exact rational linear systems","evidence":"independently recomputed residuals or inconsistency witness"},
+                {"operation":"reasoning.deduce","domain":"range-restricted first-order Horn rules with explicit negation","evidence":"replayable grounded proof DAG and source provenance"},
+                {"operation":"reasoning.counterfactual","domain":"source retraction and hypothetical additions","evidence":"isolated recomputation, explicit hypothetical provenance"},
+                {"operation":"reasoning.verify_proof","domain":"independent Horn proof replay","evidence":"rechecks every substitution and premise"},
+                {"operation":"reasoning.analyze_source","domain":"lexical source structure and candidate dependency graph","evidence":"exact source digests and line spans; call resolution remains inferred"},
+                {"operation":"reasoning.synthesize","domain":"example-constrained integer expression construction","evidence":"actual shared Asterion compilation and execution; finite observations do not prove generality"},
+                {"operation":"reasoning.discriminate","domain":"active experiment selection between executable hypotheses","evidence":"actual shared executions at proposed input points; predicted outcomes remain hypothetical"}
+            ],"natural_language_competence":false,"frontier_qualified":false
+        })),
+        _=>Err("E_OPERATION: unknown reasoning operation".into())
+    }
+}
+fn cancelled(cancel:&AtomicBool)->Result<(),String>{
+    if cancel.load(Ordering::Relaxed){Err("E_CANCELLED: native computation interrupted".into())}else{Ok(())}
+}
+fn field<'a>(v:&'a Value,name:&str)->Result<&'a Value,String>{
+    v.get(name).ok_or_else(||format!("E_INPUT: missing {name}"))
+}
+fn array<'a>(v:&'a Value,name:&str)->Result<&'a Vec<Value>,String>{
+    field(v,name)?.as_array().ok_or_else(||format!("E_INPUT: {name} must be an array"))
+}
+fn text<'a>(v:&'a Value,name:&str)->Result<&'a str,String>{
+    field(v,name)?.as_str().ok_or_else(||format!("E_INPUT: {name} must be a string"))
+}

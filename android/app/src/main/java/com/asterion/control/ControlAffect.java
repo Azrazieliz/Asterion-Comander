@@ -1,0 +1,87 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Quantitative appraisal of grounded experience, shared by every Elysium surface.
+ * This state may guide expression and attention proposals, never fact checking,
+ * permission decisions or evaluation. No subjective experience is asserted.
+ * Deriving from surviving evidence makes conversation deletion reversible in
+ * personality as well as in retrieval. New dimensions remain representable. */
+public final class ControlAffect {
+    private ControlAffect() {}
+
+    public static JSONObject derive(JSONArray records,long nowMs) throws Exception {
+        List<JSONObject> experience=new ArrayList<>();
+        for(int i=0;i<records.length();i++) {
+            JSONObject row=records.getJSONObject(i);
+            if("experience".equals(row.optString("category"))&&row.optBoolean("active",true))
+                experience.add(row);
+        }
+        experience.sort(Comparator.comparingLong(r->r.optLong("created_ms")));
+        Map<String,Double> state=new LinkedHashMap<>(),traits=new LinkedHashMap<>(),topics=new LinkedHashMap<>();
+        for(String k:new String[]{"valence","activation","curiosity","confidence","focus"})state.put(k,0.0);
+        // Neutral priors express lack of individual experience, not a scripted persona.
+        for(String k:new String[]{"curiosity","warmth","expressiveness","patience","precision"})traits.put(k,0.5);
+        double mass=0;
+        for(JSONObject row:experience) {
+            JSONObject a=row.optJSONObject("appraisal");
+            if(a==null)continue;
+            double progress=value(a,"progress",-1,1),feedback=value(a,"feedback",-1,1);
+            double novelty=value(a,"novelty",0,1),uncertainty=value(a,"uncertainty",0,1);
+            double effort=value(a,"effort",0,1),agency=value(a,"agency",0,1),surprise=value(a,"surprise",0,1);
+            double importance=clamp(row.optDouble("importance",0.5),0,1);
+            double strength=0.25+0.75*importance;
+            double elapsed=Math.max(0,nowMs-row.optLong("created_ms",nowMs));
+            // Continuous time decay: no fixed sequence of moods or text triggers.
+            double quick=Math.exp(-Math.log(2)*elapsed/1_800_000.0);
+            accumulate(state,"valence",strength*quick*(0.55*progress+0.35*feedback+0.10*agency-0.15*effort));
+            accumulate(state,"activation",strength*quick*(0.50*novelty+0.35*surprise+0.15*effort));
+            accumulate(state,"curiosity",strength*quick*novelty*(0.4+0.6*uncertainty));
+            accumulate(state,"confidence",strength*quick*(0.5*progress+0.3*agency-0.4*uncertainty));
+            accumulate(state,"focus",strength*quick*effort*(1-0.5*novelty));
+            JSONObject extra=a.optJSONObject("dimensions");
+            if(extra!=null)for(Iterator<String> it=extra.keys();it.hasNext();) {
+                String key=it.next();
+                if(key.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}"))
+                    accumulate(state,"extension."+key,strength*quick*value(extra,key,-1,1));
+            }
+            double rate=0.04*strength/(1+0.02*mass);
+            adapt(traits,"curiosity",0.5+0.5*novelty*(1-0.5*Math.max(0,-progress)),rate);
+            adapt(traits,"warmth",0.5+0.5*feedback,rate);
+            adapt(traits,"expressiveness",0.5+0.3*surprise+0.2*feedback,rate);
+            adapt(traits,"patience",0.5+0.35*effort*Math.max(0,progress),rate);
+            adapt(traits,"precision",0.5+0.4*uncertainty*effort+0.1*Math.max(0,progress),rate);
+            String topic=row.optString("topic","");
+            if(!topic.isBlank())topics.put(topic,topics.getOrDefault(topic,0.0)+strength*(novelty+Math.max(0,feedback)+Math.max(0,progress)));
+            mass+=strength;
+        }
+        JSONObject dimensions=new JSONObject(),personality=new JSONObject(),interests=new JSONObject();
+        for(Map.Entry<String,Double> entry:state.entrySet())dimensions.put(entry.getKey(),Math.tanh(entry.getValue()));
+        for(Map.Entry<String,Double> entry:traits.entrySet())personality.put(entry.getKey(),entry.getValue());
+        double total=topics.values().stream().mapToDouble(Double::doubleValue).sum();
+        for(Map.Entry<String,Double> entry:topics.entrySet())interests.put(entry.getKey(),entry.getValue()/Math.max(1,total));
+        JSONObject expression=new JSONObject()
+            .put("valence",dimensions.optDouble("valence"))
+            .put("energy",clamp(0.35+0.45*dimensions.optDouble("activation"),0,1))
+            .put("openness",clamp(personality.optDouble("expressiveness")+0.2*dimensions.optDouble("curiosity"),0,1))
+            .put("attention",clamp(0.5+0.5*dimensions.optDouble("focus"),0,1));
+        return new JSONObject().put("computed_at_ms",nowMs).put("evidence_count",experience.size())
+            .put("dimensions",dimensions).put("personality",personality).put("interests",interests)
+            .put("expression",expression).put("subjective_consciousness_claimed",false);
+    }
+
+    static double value(JSONObject object,String key,double min,double max) {
+        double v=object.optDouble(key,0);
+        return Double.isFinite(v)?clamp(v,min,max):0;
+    }
+    private static double clamp(double value,double min,double max){return Math.max(min,Math.min(max,value));}
+    private static void accumulate(Map<String,Double> state,String key,double value){state.put(key,state.getOrDefault(key,0.0)+value);}
+    private static void adapt(Map<String,Double> traits,String key,double target,double rate){traits.put(key,clamp(traits.get(key)+(clamp(target,0,1)-traits.get(key))*rate,0,1));}
+}

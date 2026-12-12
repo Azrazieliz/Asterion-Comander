@@ -1,0 +1,58 @@
+{
+  "schema": "asterion.control.wp09-integration/1",
+  "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+  "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+  "integrationPath": "shared/asterion-files",
+  "referenceBranch": "upstream/asterion-files-wp09-20261212",
+  "upstreamModified": false,
+  "sourceCorrections": [
+    {
+      "path": "native/src/native_program.rs",
+      "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6",
+      "integratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+      "compilerError": "E0106",
+      "correction": "Explicit returned predicate lifetime follows the borrowed error."
+    },
+    {
+      "path": "native/src/owned_character_reconstructed_semantics.rs",
+      "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f",
+      "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+      "compilerError": "E0373",
+      "correction": "Capture the source reference by value in a returned iterator closure."
+    },
+    {
+      "path": "native/src/native_projection_cache.rs",
+      "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657",
+      "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+      "compilerError": "E0308",
+      "correction": "Retain the actual Arc task binding and its shared admission meters."
+    },
+    {
+      "path": "native/src/native_learning_candidate.rs",
+      "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d",
+      "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+      "compilerError": "E0061",
+      "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload."
+    },
+    {
+      "path": "native/src/neutral_view/music_detail.rs",
+      "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4",
+      "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+      "compilerError": "E0061",
+      "correction": "Mark generated spectrogram pixels as lacking a reusable source identity."
+    },
+    {
+      "path": "native/src/native_corpus_acquisition.rs",
+      "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a",
+      "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+      "compilerError": "E0502",
+      "correction": "Own the derivative identifier across mutation of the acquisition state."
+    }
+  ],
+  "initialCheck": {
+    "outcome": "failed",
+    "errors": 8,
+    "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence."
+  },
+  "qualification": "No phone execution or learned intelligence qualification is implied."
+}
