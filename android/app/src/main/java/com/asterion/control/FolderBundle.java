@@ -408,6 +408,9 @@ final class FolderBundle {
                 if(actual==null||actual.directory||!actual.name.equals(node.name)||
                    (actual.size>=0&&actual.size!=entry.size))throw invalid("Restored file identity changed");
                 try(InputStream input=dest.read(node.id)){checked+=copy(input,entry.size,entry.sha,null,progress,"checking restored bytes",checked);}
+                // Creation metadata predates the write. Keep the verified extent
+                // and the timestamp observed at readback for the final inventory.
+                nodes.put(entry.path,new Node(node.id,node.name,false,entry.size,actual.modified));
             }
             for(Map.Entry<String,Set<String>> expectedDir:expected.entrySet()){
                 Node node=nodes.get(expectedDir.getKey()),actual=dest.stat(node.id);
@@ -418,6 +421,9 @@ final class FolderBundle {
                     Node expectedChild=nodes.get(childPath);
                     if(expectedChild==null||!expectedChild.id.equals(child.id)||expectedChild.directory!=child.directory||
                        actualNames.put(child.name,child.id)!=null)throw invalid("Restored directory differs from manifest");
+                    if(!child.directory&&((child.size>=0&&child.size!=expectedChild.size)||
+                       (child.modified>=0&&expectedChild.modified>=0&&child.modified!=expectedChild.modified)))
+                        throw invalid("Restored file changed before completion");
                 }
                 if(!actualNames.keySet().equals(expectedDir.getValue()))throw invalid("Restored directory differs from manifest");
             }

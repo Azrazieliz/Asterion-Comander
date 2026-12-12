@@ -609,6 +609,13 @@ def restore(bundle, parent, safe_path, cancel=None, progress=None):
                     actual = {child.name for child in iterator}
                 if actual != names:
                     raise FolderError("Restored directory differs from manifest")
+            # An earlier file can be edited while later files are still being
+            # hashed. Directory names alone do not prove those bytes remained.
+            for _, dest, sig in restored_files:
+                _checkpoint(cancel)
+                _resolved(dest, safe_path)
+                if _signature(_safe_info(dest, False)) != sig:
+                    raise FolderError("Restored file changed before completion")
             if _signature(os.fstat(file.fileno())) != signature or _signature(_safe_info(bundle, False)) != signature:
                 raise FolderError("Bundle changed during restore")
     return dict(summary, restored_path=str(root), verified=True)

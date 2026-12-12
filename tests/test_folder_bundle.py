@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import zipfile
 from pathlib import Path
@@ -179,6 +180,34 @@ def test_pack_refuses_target_inside_source_and_does_not_replace(tmp_path):
     target=staging/("existing"+b.SUFFIX);target.write_bytes(b"owner")
     with pytest.raises(b.FolderError):b.prepare(source,target,safe)
     assert target.read_bytes()==b"owner"
+
+
+@pytest.mark.parametrize("change", [b"edit", b"locally updated"])
+def test_restore_does_not_certify_an_earlier_file_edited_during_later_readback(tmp_path, change):
+    source, staging, destination, safe = tree(tmp_path)
+    archive = staging / ("edited" + b.SUFFIX)
+    prepared = b.prepare(source, archive, safe)
+    restored = destination / source.name
+    note = restored / "same.bin"
+    edited = False
+
+    def progress(phase, checked):
+        nonlocal edited
+        # The small root files were read back before the large nested copy.
+        if phase == "checking_restored_bytes" and checked > b.BLOCK and not edited:
+            assert note.read_bytes() == b"root"
+            before = note.stat()
+            note.write_bytes(change)
+            # Make the same-size save deterministic on coarse timestamp filesystems.
+            os.utime(note, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+            edited = True
+
+    with pytest.raises(b.FolderError, match="Restored file changed"):
+        b.restore(archive, destination, safe, progress=progress)
+    assert edited and note.read_bytes() == change
+    assert (source / "same.bin").read_bytes() == b"root"
+    assert (restored / "nested" / "same.bin").read_bytes() == (source / "nested" / "same.bin").read_bytes()
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == prepared["bundle_sha256"]
 
 
 def test_cancelled_restore_keeps_original_and_never_merges_partial_tree(tmp_path):

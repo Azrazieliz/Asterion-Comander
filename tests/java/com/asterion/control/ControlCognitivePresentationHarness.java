@@ -161,6 +161,40 @@ public final class ControlCognitivePresentationHarness {
         return new JSONObject().put("query",atom).put("status","unknown")
             .put("support",JSONObject.NULL).put("opposition",JSONObject.NULL);
     }
+    private static void incompleteGroundedEvidence()throws Exception{
+        JSONObject partial=new JSONObject().put("schema","asterion.control.grounded-reasoning/1")
+            .put("status","checkpointed").put("queries",new JSONArray().put(query("ready",false,"task")))
+            .put("checkpoint",new JSONObject().put("input_digest","synthetic").put("derivations",new JSONArray()))
+            .put("verification",new JSONObject().put("proof_replayed",true));
+        String direct=ControlCognitivePresentation.render(partial);
+        require(direct.contains("Reasoning is unfinished")&&direct.contains("Unknown so far")&&
+            direct.contains("does not establish closure")&&!direct.contains("saved"),
+            "An unsaved partial proof was presented as durable or closed: "+direct);
+        JSONObject blocked=new JSONObject().put("ok",true).put("blocked",true)
+            .put("objectiveComplete",false).put("result",partial);
+        require(direct.equals(ControlCognitivePresentation.render(blocked)),
+            "A wrapped partial objective lost its evidence or changed its qualification");
+        JSONObject sliceComplete=new JSONObject(partial.toString()).put("status","complete");
+        String outerIncomplete=ControlCognitivePresentation.render(blocked.put("result",sliceComplete));
+        require(outerIncomplete.contains("Reasoning is unfinished")&&outerIncomplete.contains("Unknown so far"),
+            "Compute completion overrode the unfinished objective");
+        JSONObject accepted=new JSONObject(partial.toString()).put("objectiveComplete",false)
+            .put("continuationSaved",true).put("blockKind","reasoning_checkpoint").put("reason","reasoning_checkpointed");
+        require(ControlCognitivePresentation.render(accepted).contains("A verified step is saved."),
+            "The typed task checkpoint was not distinguished from a direct result");
+        accepted.put("continuationSaved","true");
+        require(!ControlCognitivePresentation.render(accepted).contains("saved"),
+            "A string was treated as durable acknowledgement");
+        accepted.put("reason","reasoning_no_progress").put("continuationSaved",false);
+        require(ControlCognitivePresentation.render(accepted).contains("did not advance"),
+            "A no-progress stop was presented as an automatic retry");
+        for(int budget=0;budget<=direct.length()+2;budget++){
+            String limited=ControlCognitivePresentation.render(partial,budget);
+            require(limited.length()<=budget&&(!limited.contains("ready(task)")||
+                limited.contains("Reasoning is unfinished")&&limited.contains("Unknown so far")),
+                "A clipped preview lost its partial qualification");
+        }
+    }
     private static void distinctQueries()throws Exception{
         JSONObject city=query("location",false,"Paris, France").put("status","supported")
             .put("support",new JSONArray().put(new JSONObject().put("proof","place").put("hypothetical",false)));
@@ -278,6 +312,7 @@ public final class ControlCognitivePresentationHarness {
         distinctQueries();
         blockedResults();
         hypothesisLabels();
+        incompleteGroundedEvidence();
         JSONObject unique=new JSONObject().put("schema","asterion.control.exact-linear-result/1").put("status","unique").put("names",new JSONArray().put("voltage").put("current")).put("particular",new JSONArray().put("31/7").put("-2/9"));
         String text=ControlCognitivePresentation.render(unique);require(text.contains("voltage = 31/7")&&text.contains("current = -2/9"),"Exact values lost their variable identity");require(!text.contains("independently"),"Absent verification was invented");
         unique.put("verification",new JSONObject().put("certificate_recomputed",true).put("original_residuals",new JSONArray().put("0").put("0")));require(ControlCognitivePresentation.render(unique).contains("independently recomputed"),"Actual certificate receipt was not shown");

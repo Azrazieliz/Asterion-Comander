@@ -8,21 +8,31 @@ import org.json.JSONObject;
 /** Human presentation of typed native results. Does not infer execution, proof or competence absent from a receipt. */
 public final class ControlCognitivePresentation {
     private static final String MORE="… Open or export complete evidence for omitted results.";
+    private static final String GROUNDED="asterion.control.grounded-reasoning/1";
     private ControlCognitivePresentation(){}
     public static String render(Object value){return render(value,50000);}
     /** Returns null when the caller's general structured presentation is needed. */
     public static String render(Object value,int maxChars){
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
+        int budget=Math.max(0,maxChars);
+        JSONObject nested=result.optJSONObject("result");
+        boolean incomplete=Boolean.FALSE.equals(result.opt("objectiveComplete"));
+        if(nested!=null&&GROUNDED.equals(nested.opt("schema"))&&
+            (incomplete||Boolean.TRUE.equals(result.opt("ok"))&&"checkpointed".equals(nested.opt("status")))){
+            // The outer task outcome can stay unfinished even when the last
+            // computation returned. Render its evidence with that qualification.
+            return reasoning(nested,budget,result);
+        }
         // A task can return successfully while its objective remains blocked.
         // Do not unwrap a partial payload ahead of the task's own receipt.
         if(Boolean.TRUE.equals(result.opt("ok"))&&!Boolean.TRUE.equals(result.opt("blocked"))&&
             result.optJSONObject("result")!=null)result=result.optJSONObject("result");
-        String schema=result.optString("schema");int budget=Math.max(0,maxChars);
+        String schema=result.optString("schema");
         boolean objective=Boolean.TRUE.equals(result.opt("blocked"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
             Boolean.FALSE.equals(result.opt("competence_acquired"))&&"independent_evidence".equals(result.opt("blockKind"));
         if(objective||resourceBlocked(result))return blocked(result,objective,budget);
         if(schema.equals("asterion.control.exact-linear-result/1"))return linear(result,budget);
-        if(schema.equals("asterion.control.grounded-reasoning/1"))return reasoning(result,budget);
+        if(schema.equals(GROUNDED))return reasoning(result,budget,result);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
     }
     private static String preview(StringBuilder out,int budget,int complete){
@@ -174,7 +184,7 @@ public final class ControlCognitivePresentation {
         if(hypothetical>0)return "includes hypothetical evidence"+(unknown>0?"; some provenance unknown":"");
         return unknown>0?"provenance unknown":"";
     }
-    private static String queryLabel(JSONObject row){
+    private static String queryLabel(JSONObject row,boolean incomplete){
         String label,scope;
         switch(row.optString("status","unknown")){
             case "supported":label="Supported";scope=evidenceScope(row.optJSONArray("support"));break;
@@ -186,23 +196,42 @@ public final class ControlCognitivePresentation {
                 scope=support.isEmpty()?"":"support: "+support;
                 if(!opposition.isEmpty())scope+=(scope.isEmpty()?"":"; ")+"opposition: "+opposition;
                 break;
-            default:return "Unknown";
+            default:return incomplete?"Unknown so far":"Unknown";
         }
         return scope.isEmpty()?label:label+" ("+scope+")";
     }
-    private static String reasoning(JSONObject result,int budget){
+    private static String reasoning(JSONObject result,int budget,JSONObject outcome){
         StringBuilder out=new StringBuilder();JSONArray queries=result.optJSONArray("queries");
+        boolean unfinished="checkpointed".equals(result.opt("status"))||
+            Boolean.FALSE.equals(outcome.opt("objectiveComplete"))||Boolean.FALSE.equals(result.opt("objectiveComplete"));
+        if(unfinished){
+            out.append("Reasoning is unfinished. Conclusions below are partial.\n");
+            JSONObject state=outcome.has("reason")?outcome:result;
+            String detail=switch(state.optString("reason")){
+                case "reasoning_checkpointed" -> Boolean.FALSE.equals(state.opt("objectiveComplete"))&&
+                    Boolean.TRUE.equals(state.opt("continuationSaved"))&&"reasoning_checkpoint".equals(state.opt("blockKind"))
+                    ?"A verified step is saved.":null;
+                case "reasoning_no_progress" -> "The next step did not advance, so it was not retried.";
+                case "reasoning_checkpoint_invalid" -> "The continuation could not be verified.";
+                case "reasoning_resource_exhausted" -> "This computation could not advance with the available grant.";
+                case "counterfactual_resume_unsupported" -> "This version cannot resume this counterfactual.";
+                default -> null;
+            };
+            if(detail!=null)out.append(detail).append('\n');
+            out.append('\n');
+        }
         if(result.optJSONObject("counterfactual")!=null)out.append("Counterfactual scenario\n\n");
-        if("checkpointed".equals(result.optString("status")))out.append("Investigation paused at a saved checkpoint; closure is unfinished.\n\n");
         // A clipped query must never lose just its hypothetical qualifier.
         int complete=out.length()<=budget-MORE.length()?out.length():0;
         if(queries!=null)for(int i=0;i<queries.length()&&out.length()<=budget;i++){
             JSONObject row=queries.optJSONObject(i);if(row==null)continue;
-            out.append(atom(row.optJSONObject("query"))).append(" — ").append(queryLabel(row)).append('\n');
+            out.append(atom(row.optJSONObject("query"))).append(" — ").append(queryLabel(row,unfinished)).append('\n');
             if(out.length()<=budget-MORE.length())complete=out.length();
         }
         JSONArray conflicts=result.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0)out.append("\n").append(conflicts.length()).append(" explicit evidence conflicts retained.\n");
-        JSONObject verification=result.optJSONObject("verification");if(verification!=null&&Boolean.TRUE.equals(verification.opt("proof_replayed")))out.append("\nConclusion proofs were independently replayed. Missing facts remain unknown.");
+        JSONObject verification=result.optJSONObject("verification");if(verification!=null&&Boolean.TRUE.equals(verification.opt("proof_replayed")))
+            out.append(unfinished?"\nAvailable proofs were replayed. That does not establish closure.":
+                "\nConclusion proofs were independently replayed. Missing facts remain unknown.");
         if(out.length()==0)out.append("No query result was recorded.");return preview(out,budget,complete);
     }
     private static String source(JSONObject result,int budget){

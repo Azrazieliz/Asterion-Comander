@@ -39,11 +39,14 @@ class Peer:
         self.started=[];self.finished=[];self.received={};self.plans={}
         self.reads=[];self.list_calls=0;self.lose_start=False;self.change_export=False
         self.exports={}
+        self.export_bytes={}
         for i,(name,data) in enumerate(DATA.items()):
-            ident=str(i+1)*32
-            self.exports[ident]={"id":ident,"name":name,"size":len(data),
-                "sha256":hashlib.sha256(data).hexdigest(),"state":"ready",
-                "expires_at_ms":9_000_000_000_000,"chunk_max":512*1024}
+            self.offer(str(i+1)*32,name,data)
+    def offer(self,ident,name,data):
+        self.export_bytes[ident]=data
+        self.exports[ident]={"id":ident,"name":name,"size":len(data),
+            "sha256":hashlib.sha256(data).hexdigest(),"state":"ready",
+            "expires_at_ms":9_000_000_000_000,"chunk_max":512*1024}
     def __call__(self,req):
         assert req.headers["authorization"]=="Bearer "+self.pair["token"]
         if req.url.host=="127.0.0.1" or req.url.path.startswith("/transfer/export/"):
@@ -61,7 +64,7 @@ class Peer:
                 ident=args["export_id"];meta=self.exports[ident]
                 offset,length=args["offset"],args["length"]
                 self.reads.append((ident,offset))
-                data=DATA[meta["name"]][offset:offset+length]
+                data=self.export_bytes[ident][offset:offset+length]
                 assert len(data)==length
                 value={**meta,"offset":offset,"length":length,
                     "chunk_sha256":hashlib.sha256(data).hexdigest(),
