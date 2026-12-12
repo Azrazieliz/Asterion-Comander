@@ -549,23 +549,25 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(closed||!executionAvailable||!persistenceProblem.isEmpty())return;
         long now=System.currentTimeMillis();
         List<JSONObject> eligible=new ArrayList<>();
+        Map<String,String> stoppedBy=new LinkedHashMap<>();
         for(JSONObject task:tasks.values()){
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
             boolean objectiveIncomplete=!pending(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             if(objectiveIncomplete||task.optBoolean("deletionPending",false))continue;
             if(!"queued".equals(state)&&!("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))continue;
-            String dependency=dependencyBlock(task);
-            if(!dependency.isEmpty()){
-                if(dependency.startsWith("failed:"))mutateLocked(()->{
-                    task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",dependency.substring(7));
-                    task.remove("blockKind");task.remove("readySinceTurn");
-                });
-                else task.put("reason","waiting_dependencies");
-                continue;
-            }
-            if(prepareAdmissionLocked(task,now))eligible.add(task);
+            if(dependenciesReady(task,stoppedBy)&&prepareAdmissionLocked(task,now))eligible.add(task);
         }
+        // Submission only permits existing parents. Propagate stopped work
+        // through the ordered graph, then seal all affected descendants once.
+        if(!stoppedBy.isEmpty())mutateLocked(()->{
+            for(Map.Entry<String,String> edge:stoppedBy.entrySet()){
+                JSONObject task=requireTask(edge.getKey());
+                task.put("status","blocked").put("reason","dependency_unsatisfied").put("blockedBy",edge.getValue())
+                    .put("objectiveComplete",false).put("updatedAt",now);
+                task.remove("blockKind");task.remove("readySinceTurn");task.remove("continuationPending");
+            }
+        });
         eligible.sort(Comparator.comparingLong(this::readyTurn).thenComparing(
             Comparator.comparingDouble((JSONObject value)->ControlAttentionPolicy.priority(value,now)).reversed()));
         for(JSONObject task:eligible){
@@ -711,12 +713,22 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }return false;
     }
     private static boolean overlap(String a,String b){return a.equals(b)||a.startsWith(b.endsWith("/")?b:b+"/")||b.startsWith(a.endsWith("/")?a:a+"/");}
-    private String dependencyBlock(JSONObject task)throws Exception{
-        JSONArray dependencies=task.getJSONArray("dependencies");String waiting="";
+    private boolean dependenciesReady(JSONObject task,Map<String,String> stoppedBy)throws Exception{
+        JSONArray dependencies=task.getJSONArray("dependencies");boolean ready=true;
         for(int i=0;i<dependencies.length();i++){
-            String id=dependencies.getString(i);JSONObject dependency=requireTask(id);String status=dependency.optString("status");
-            if("failed".equals(status)||"cancelled".equals(status))return "failed:"+id;if(!"completed".equals(status))waiting=id;
-        }return waiting;
+            String id=dependencies.getString(i);JSONObject parent=requireTask(id);
+            String status=parent.optString("status"),reason=parent.optString("reason");
+            // An ID (including one starting with "failed:") is not a state.
+            // Admission, running slices and pending reconciliation can recover.
+            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!pending(parent)
+                &&(Boolean.FALSE.equals(parent.opt("objectiveComplete"))||"dependency_unsatisfied".equals(reason));
+            if(stoppedBy.containsKey(id)||stopped||"failed".equals(status)||"cancelled".equals(status)){
+                stoppedBy.put(task.getString("id"),id);return false;
+            }
+            if(!"completed".equals(status))ready=false;
+        }
+        if(!ready)task.put("reason","waiting_dependencies");
+        return ready;
     }
     private JSONObject publicTask(JSONObject task)throws Exception{
         JSONObject value=copy(task);String id=value.getString("id");value.put("workerActive",active.containsKey(id));

@@ -1368,7 +1368,7 @@ public final class ControlCognitionActivity extends Activity {
         perform(()->{JSONObject task=new JSONObject().put("objective",objective.isBlank()?operationLabel(request.optString("operation")):objective).put("request",request).put("dependencies",new JSONArray()).put("resources",new JSONArray()).put("replaySafe",replaySafe);return new JSONObject().put("id",runtime.submit(task));},result->{select("Work");toast("Task queued");refresh();});
     }
     private void importSource(){
-        new AlertDialog.Builder(this).setTitle("Import a source").setMessage("Select a UTF-8 text document. Its exact content and provenance will be available to Control's source acquisition. Independently retained project knowledge is managed separately from conversations.")
+        new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.")
             .setNegativeButton("Cancel",null).setPositiveButton("Select document",(d,w)->{Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);try{startActivityForResult(choose,IMPORT_SOURCE);}catch(RuntimeException unavailable){showNotice("No document picker is available.");}}).show();
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
@@ -1382,10 +1382,11 @@ public final class ControlCognitionActivity extends Activity {
                 }
                 byte[] original=bytes.toByteArray();String source=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(original)).toString();StringBuilder hash=new StringBuilder();for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(original))hash.append(String.format(Locale.ROOT,"%02x",b&255));
                 return runtime.execute(new JSONObject().put("operation","source.acquire").put("content",source).put("title",uri.getLastPathSegment()).put("uri",uri.toString()).put("sha256",hash.toString()).put("retention","project"));
-            },result->{showResult("Source acquisition",result);refresh();});
+            },result->{showResult("Source acquisition",result,null,importPreview(result));refresh();});
         }else if(requestCode==EXPORT_RESULT){
             final byte[] bytes=pendingExport;pendingExport=null;if(bytes==null){showNotice("The export was interrupted. Open the result and choose Export again.");return;}
-            perform(()->{try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IllegalStateException("The selected destination is unavailable.");output.write(bytes);output.flush();}return new JSONObject().put("written",true);},result->toast("Result exported"));
+            int byteCount=bytes.length;
+            perform(()->{try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")){if(output==null)throw new IllegalStateException("The selected destination is unavailable.");output.write(bytes);output.flush();}return new JSONObject().put("written",true);},result->toast("JSON export: "+byteCount+" bytes written."));
         }
     }
     private void perform(RequestWork work,Response response){
@@ -1395,20 +1396,43 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception failure){String message=failure.getMessage();if(message==null||message.isBlank())message="The operation could not be completed.";final String issue=message;ui.post(()->{if(alive)showNotice(issue);});}
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){}
     }
+    // This picker requests project retention without a project override (General).
+    // Keep its receipt ahead of potentially thousands of structure-analysis rows.
+    static String importPreview(JSONObject report){
+        JSONObject receipt=report.optJSONObject("receipt");
+        JSONArray affected=receipt==null?null:receipt.optJSONArray("affected");
+        if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!Boolean.TRUE.equals(receipt.opt("committed"))
+            ||!"source.put".equals(receipt.opt("kind"))||!"project".equals(report.opt("retention"))
+            ||!(report.opt("source_id") instanceof String id)||id.isBlank()||id.length()>200
+            ||affected==null||affected.length()!=1||!id.equals(affected.opt(0))
+            ||!(report.opt("sha256") instanceof String digest)||!digest.matches("[0-9a-f]{64}"))
+            return "Text import not confirmed. Open Exact evidence to review the report.";
+        String lead="Text saved in the General project. Deleting a conversation won’t remove this copy.\n"
+            +"The JSON export saves the import report, not the original file.\n\nSource ID: "+id+"\nSHA-256: "+digest+"\n\n";
+        JSONObject analysis=report.optJSONObject("analysis");
+        if("unavailable_for_this_source".equals(report.opt("analysis_status"))){
+            if(analysis==null)return lead+"Structure analysis unavailable for this source.";
+            lead+="Control flagged the analysis as unavailable despite returning these details.\n";
+        }
+        return lead+(analysis==null?"No structure analysis was returned.":summary(analysis,50000-lead.length()));
+    }
     private void showResult(String title,Object value){showResult(title,value,null);}
     private void showResult(String title,Object value,WorkEvidence work){
-        LinearLayout content=form();TextView result=text(summary(value,50000),15,DesignSystem.TEXT,false);
+        showResult(title,value,work,summary(value,50000));
+    }
+    private void showResult(String title,Object value,WorkEvidence work,String preview){
+        LinearLayout content=form();TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);gap(content,12);
         HorizontalScrollView actions=new HorizontalScrollView(this);LinearLayout row=DesignSystem.horizontal(this);
         addAction(row,"Exact evidence",()->{
             if(work==null||evidenceDialogs.containsValue(work))showEvidence(title,value,work);
         });
-        addAction(row,"Export result",()->export(title,value));actions.addView(row);content.addView(actions);
+        addAction(row,"Export result (JSON)",()->export(title,value));actions.addView(row);content.addView(actions);
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).create(),work);
     }
     private void showEvidence(String title,Object value){showEvidence(title,value,null);}
     private void showEvidence(String title,Object value,WorkEvidence work){
-        LinearLayout content=form();TextView exact=text(trim(pretty(value),120000),12,DesignSystem.TEXT,false);exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);gap(content,12);content.addView(button("Export complete evidence",()->export(title,value)));
+        LinearLayout content=form();TextView exact=text(trim(pretty(value),120000),12,DesignSystem.TEXT,false);exact.setTypeface(android.graphics.Typeface.MONOSPACE);exact.setTextIsSelectable(true);content.addView(exact);gap(content,12);content.addView(button("Export complete evidence (JSON)",()->export(title,value)));
         ScrollView scroll=new ScrollView(this);scroll.addView(content);track(new AlertDialog.Builder(this).setTitle(title+" · evidence").setView(scroll).setPositiveButton("Close",null).create(),work);
     }
     private void track(AlertDialog dialog){track(dialog,null);}

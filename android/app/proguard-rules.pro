@@ -9,6 +9,13 @@
 # R8 must not rename these entry points in owner-signed release APKs.
 -keep class com.asterion.control.OnDeviceLlm { *; }
 -keep class com.asterion.control.NativeControlKernel { *; }
+
+# Default native-method rules preserve reachable names, not the constructor
+# looked up only by character.rs. Retain its exact wire ABI.
+-keep class com.asterion.control.ElysiumCharacter$Frame {
+    <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,int,int,int,int,int[],double[],int,int,double,int,java.lang.String);
+}
+
 # The embedded WP09 SDK is a binary JNI/host callback contract. Native code
 # resolves these exact class and callback names, including non-native methods.
 -keep class org.asterion.runtime.** { *; }

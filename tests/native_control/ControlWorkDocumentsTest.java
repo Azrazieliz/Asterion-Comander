@@ -1,0 +1,59 @@
+package com.asterion.control;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Host presentation only. No picker, storage, analyzer, or Activity is started. */
+public final class ControlWorkDocumentsTest {
+    private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    private static String hash(String content)throws Exception{
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)));
+    }
+    private static JSONObject imported(int count)throws Exception{
+        StringBuilder text=new StringBuilder();JSONArray symbols=new JSONArray();
+        for(int i=1;i<=count;i++){
+            text.append("def transform_").append(i).append("():\n    return ").append(i).append('\n');
+            symbols.put(new JSONObject().put("kind","function").put("name","transform_"+i).put("line",2*i-1));
+        }
+        String digest=hash(text.toString()),id="acquired:"+hash(new JSONArray().put("General").put("")
+            .put("content://synthetic/functions").put(digest).put(digest).toString());
+        JSONObject file=new JSONObject().put("path","fonctions été.py").put("lines",2*count)
+            .put("source_sha256",digest).put("symbols",symbols);
+        JSONObject analysis=new JSONObject().put("schema","asterion.control.source-structure/1")
+            .put("files",new JSONArray().put(file)).put("calls",new JSONArray()).put("dependencies",new JSONArray());
+        JSONObject receipt=new JSONObject().put("ok",true).put("committed",true).put("kind","source.put")
+            .put("revision",7).put("event_id","8eaf4023-3a15-4f4c-88cb-860ede4e36df").put("affected",new JSONArray().put(id));
+        return new JSONObject().put("source_id",id).put("sha256",digest).put("retention","project").put("receipt",receipt)
+            .put("understanding","exact source retained; inferred semantics require separate evidence").put("analysis",analysis);
+    }
+    public static void main(String[] args)throws Exception{
+        JSONObject report=imported(2000);String full=report.toString(2);
+        check(full.length()>120000,"Fixture must exceed both Work previews");
+        String shown=ControlCognitionActivity.importPreview(report);
+        String lead=shown.substring(0,Math.min(500,shown.length()));
+        check(lead.contains("project")&&lead.contains(report.getString("source_id"))&&lead.contains(report.getString("sha256")),
+            "Import receipt displaced by analysis: "+shown.substring(0,Math.min(100,shown.length())));
+        check(lead.contains("JSON")&&lead.contains("not the original file"),"Export confused with a document backup");
+        check(shown.length()<=50000&&shown.contains("transform_1 · line 1")&&shown.contains("complete evidence")
+            &&shown.contains("compiler"),"Preview lost its boundary, first symbol or limits");
+        check(full.equals(report.toString(2))&&full.contains("transform_2000")&&full.contains("fonctions été.py"),
+            "Preview altered the complete export");
+        JSONObject small=imported(1);
+        check(ControlCognitionActivity.importPreview(small).contains("transform_1 · line 1"),"Short import lost its analysis");
+        small.remove("analysis");
+        check(ControlCognitionActivity.importPreview(small).contains("No structure analysis"),"Invented an analysis");
+        small.put("analysis_status","unavailable_for_this_source");
+        String unavailable=ControlCognitionActivity.importPreview(small);
+        check(unavailable.contains("Text saved")&&unavailable.contains("unavailable"),"Conflated analysis availability with retention");
+        // A real source can have an analysis result even if the separate analysis record did not persist.
+        small.put("analysis",imported(1).getJSONObject("analysis"));
+        String partial=ControlCognitionActivity.importPreview(small);
+        check(partial.contains("unavailable")&&partial.contains("transform_1 · line 1"),"Lost the analysis or its limitation");
+        small.put("receipt",report.getJSONObject("receipt"));
+        check(ControlCognitionActivity.importPreview(small).contains("not confirmed"),"Another source's receipt confirmed this document");
+        System.out.println("Manual text import: short, large, absent, unavailable, partial and cross-receipt cases; full JSON preserved");
+    }
+}

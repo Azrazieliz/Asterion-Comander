@@ -33,7 +33,8 @@ def test_history_metadata_never_recreates_an_erased_or_other_tabs_visit():
 def test_tab_and_bookmark_titles_are_bound_to_the_exact_query_not_the_last_title_callback():
     source = SRC.read_text(encoding="utf-8")
     callback = area(source, "public void onReceivedTitle(", "view.setDownloadListener")
-    assert callback.index("web!=tab.web") < callback.index("tab.title.observe(web.getUrl(),title,web.getTitle())")
+    assert callback.index("web!=tab.web") < callback.index("location=web.getUrl()") < callback.index("live=web.getTitle()")
+    assert callback.index("live=web.getTitle()") < callback.index("tab.title.observe(location,title,live)")
     assert callback.index("tab.title.observe(") < callback.index("updateExistingVisitTitle(tab,tab.title.forPage(")
     assert "tab.title.clear();" in area(source, "public void onPageStarted(", "public boolean onRenderProcessGone(")
     assert "tab.title.forPage(url,entryHost(url))" in area(source, "private void bookmarkCurrent()", "private boolean saveBookmark(")
@@ -576,12 +577,17 @@ class PageFinish {
     static class WebView {
         WebView getSettings(){return this;}
         String getUserAgentString(){return "fixture";}
-        String getUrl(){return PAGE;}
-        String mode="normal";
-        int snapshots;
+        String mode="normal",title="Chapter";
+        int snapshots,urlReads;
+        String getUrl(){
+            urlReads++;
+            if(mode.equals("liveUrl")||mode.equals("recheck")&&urlReads==2)
+                throw new IllegalStateException("Current location unavailable");
+            return PAGE;
+        }
         String getTitle(){
             if(mode.equals("liveTitle"))throw new IllegalStateException("Page title unavailable");
-            return "Chapter";
+            return title;
         }
         android.webkit.WebBackForwardList copyBackForwardList(){
             snapshots++;
@@ -619,6 +625,36 @@ class PageFinish {
     void refreshToolbar(){toolbar++;}
     void rememberBookmarkIcon(BrowserTab ignored){icons++;}
 """ + tabs + commit + failure + session + history + flushing + visual + title + finish + """
+    void checkLateTitle(String mode,String scenario)throws Exception{
+        CookieManager.mode="normal";
+        tab=current=new BrowserTab(new WebView(),null);tabs.add(tab);
+        onPageCommitVisible(tab.web,PAGE);onPageFinished(tab.web,PAGE);
+        String key=tab.historyVisitKey;
+        if(key==null||!"Chapter".equals(tab.title.forPage(PAGE,null)))throw new AssertionError("initial visit missing");
+        // Another visit is newer. A title callback must not reorder the list,
+        // rewrite its timestamp or resurrect an erased/other tab's entry.
+        if(scenario.equals("erased"))prefs.put("history","[]");
+        if(scenario.equals("replaced"))rememberPage(PAGE,"A later visit");
+        rememberPage(PRIOR,"Contents");
+        Map<String,String> before=Map.copyOf(prefs);
+        tab.web.mode=mode;tab.web.urlReads=0;
+        tab.web.title=scenario.equals("clear")?null:"Revised chapter";
+        onReceivedTitle(tab.web,mode.equals("mismatch")?"Older caption":tab.web.title);
+        if(!prefs.equals(before)||!key.equals(tab.historyVisitKey))
+            throw new AssertionError("unverified title changed saved evidence");
+        // The tab itself can use a matching live observation. The persisted
+        // item still requires its own document recheck and exact visit key.
+        String visible=mode.equals("recheck")?tab.web.title:"Chapter";
+        if(!Objects.equals(visible,tab.title.forPage(PAGE,null)))
+            throw new AssertionError("incorrect live title after unavailable saved metadata");
+        tab.web.mode="normal";
+        onReceivedTitle(tab.web,tab.web.title);
+        JSONArray expected=new JSONArray(before.get("history"));
+        if(scenario.equals("update")||scenario.equals("clear"))
+            expected.getJSONObject(1).put("title",tab.web.title==null?PAGE:tab.web.title);
+        if(!expected.toString().equals(getString("history",""))||!key.equals(tab.historyVisitKey))
+            throw new AssertionError("late title changed the wrong visit");
+    }
     void checkHistoryMove(String mode){
         tab=current=new BrowserTab(new WebView(),null);tabs.add(tab);
         tab.pageUrl=tab.committedUrl=tab.completedRestoreUrl=PRIOR;
@@ -694,6 +730,10 @@ class PageFinish {
     }
     public static void main(String[] args)throws Exception{
         List<String> failures=new ArrayList<>();
+        for(String mode:List.of("liveUrl","liveTitle","recheck","mismatch"))
+            for(String scenario:List.of("update","clear","erased","replaced"))
+                try{new PageFinish().checkLateTitle(mode,scenario);}
+                catch(IllegalStateException|AssertionError problem){failures.add(mode+" "+scenario+": "+problem.getMessage());}
         for(String mode:List.of("snapshot","cursor","address","empty","absent","mismatch"))
             try{new PageFinish().checkHistoryMove(mode);}
             catch(IllegalStateException|AssertionError problem){failures.add(mode+" history: "+problem.getMessage());}

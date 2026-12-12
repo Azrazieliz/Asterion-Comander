@@ -1,12 +1,17 @@
 """Exercise the actual foreground K01 picker and state machine; Android calls are doubles only.
 
 The Rust JNI integration test pipes a real signed fixture to this runner.
+For the optional host R8 replay set JAVA_HOME, CONTROL_CHARACTER_TEST_R8 to
+the AGP builder JAR, and CONTROL_CHARACTER_TEST_R8_DEFAULTS to that plugin's
+proguard-android-optimize.txt. Nothing is downloaded or deployed.
 """
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "android/app/src/main/java/com/asterion/control"
@@ -173,6 +178,32 @@ final class ElysiumCharacterSheetHost {
 """ + activity[start:end] + "}"
 
 
+def run_shrunk(out, library, r8, defaults):
+    # Optional integration proof, not an APK or a replacement for Android QA.
+    # Include the real production class tree, but NOT the normal test classes:
+    # their explicit Frame constructor calls would hide a missing JNI keep rule.
+    java_home = os.environ.get("JAVA_HOME")
+    if not java_home or not defaults:
+        raise RuntimeError("Set JAVA_HOME and CONTROL_CHARACTER_TEST_R8_DEFAULTS for the R8 check")
+    source = out / "character-input.jar"
+    shrunk = out / "character-shrunk.jar"
+    package = out / "com/asterion/control"
+    with zipfile.ZipFile(source, "w") as archive:
+        for cls in [package / "ElysiumCharacter.class", *package.glob("ElysiumCharacter$*.class"),
+                    package / "ElysiumCharacterShrinkHost.class"]:
+            archive.write(cls, cls.relative_to(out))
+    harness = out / "harness.pro"
+    harness.write_text(
+        "-keep class com.asterion.control.ElysiumCharacterShrinkHost { public static void main(java.lang.String[]); }\n",
+        encoding="utf-8")
+    subprocess.run(["java", "-Xmx512m", "-cp", r8, "com.android.tools.r8.R8", "--release", "--classfile",
+                    "--lib", java_home, "--pg-conf", defaults, "--pg-conf", ROOT / "android/app/proguard-rules.pro",
+                    "--pg-conf", harness, "--output", shrunk, source],
+                   stdin=subprocess.DEVNULL, check=True, timeout=90)
+    subprocess.run(["java", "-cp", shrunk, "com.asterion.control.ElysiumCharacterShrinkHost", library],
+                   check=True, timeout=60)
+
+
 def run_host(out, library=None):
     files = []
     doubles = dict(DOUBLES)
@@ -184,13 +215,16 @@ def run_host(out, library=None):
         files.append(path)
     subprocess.run(["javac", "--release", "17", "-d", str(out), *files,
                     SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java",
-                    HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java"],
+                    HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
+                    HERE / "ElysiumCharacterShrinkHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
     for cls in ["ElysiumCharacterHost", "ElysiumCharacterPickerHost"]:
         command = ["java", "-cp", str(out), "com.asterion.control." + cls]
         if library:
             command.append(library)
         subprocess.run(command, check=True, timeout=60)
+    if library and (r8 := os.environ.get("CONTROL_CHARACTER_TEST_R8")):
+        run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"))
 
 
 def test_k01_selection_and_picker(tmp_path):

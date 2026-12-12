@@ -582,8 +582,12 @@ public final class BrowserActivity extends Activity {
                 if(tabs.contains(tab)&&tab.privateProfile==null&&icon!=null&&BrowserNavigationPolicy.sameDocument(tab.committedUrl,web.getUrl()))rememberBookmarkIcon(tab);
             }
             @Override public void onReceivedTitle(WebView web, String title) {
-                if(!tabs.contains(tab)||web!=tab.web||tab.failure!=null||
-                    !tab.title.observe(web.getUrl(),title,web.getTitle()))return;
+                if(!tabs.contains(tab)||web!=tab.web||tab.failure!=null)return;
+                // An unavailable title is not a confirmed title removal.
+                String location,live;
+                try{location=web.getUrl();live=web.getTitle();}
+                catch(RuntimeException unavailable){return;}
+                if(!tab.title.observe(location,title,live))return;
                 // A confirmed cleared title must also remove the old search
                 // label from History. Use the same fallback as a first visit.
                 updateExistingVisitTitle(tab,tab.title.forPage(tab.committedUrl,tab.committedUrl));
@@ -2565,8 +2569,12 @@ public final class BrowserActivity extends Activity {
      * but must never recreate a removed visit, reorder it or make it newer. */
     private void updateExistingVisitTitle(BrowserTab tab,String title){
         String visitKey=tab.historyVisitKey;
-        if(tab.privateProfile!=null||visitKey==null||title==null||title.isBlank()||
-            !BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl()))return;
+        if(tab.privateProfile!=null||visitKey==null||title==null||title.isBlank())return;
+        // Reconfirm the document before editing a saved visit, even when
+        // a matching live callback has independently refreshed the tab.
+        String current;
+        try{current=tab.web.getUrl();}catch(RuntimeException unavailable){return;}
+        if(!BrowserNavigationPolicy.sameDocument(tab.committedUrl,current))return;
         String url=safeSessionUrl(tab.committedUrl);
         if(START.equals(url))return;
         try{

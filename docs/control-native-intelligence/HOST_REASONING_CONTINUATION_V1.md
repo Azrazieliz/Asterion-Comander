@@ -45,6 +45,15 @@ receipts. If an earlier slice was already sealed, its proof remains visible
 and bound to the task. Control exposes Pause and Resume for genuine pending
 continuations, not for returned results that have no resumable state.
 
+An explicit durable Java `maximumWork` or `memory_bytes` is a per-slice
+input, not a lifetime ceiling. The host accepts only exact positive JSON
+integers representable by both supported JSON implementations (through
+`Long.MAX_VALUE`), and rejects any value changed by copying the request.
+The host reserves physical working memory independently, passing no more
+than that reservation and no more than an explicit smaller native memory
+grant. Further verified slices reuse the same pinned request and are not
+charged against a lifetime quota.
+
 Only a replay-verified fixed point, with no pending checkpoint and no
 incomplete-round flag, can close this supported deduction objective. Progress
 may not receive successful affective appraisal. A direct, unscheduled

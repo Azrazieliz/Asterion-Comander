@@ -277,6 +277,58 @@ public final class ControlReasoningContinuationTest {
             check(calls.get()==2,"Control replayed an uncertain effect");
         }
     }
+    private static void dependencyOutcome(File directory,String mode)throws Exception{
+        String root=mode.equals("namespace")?"failed:still-waiting":"clock";
+        AtomicInteger dependents=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            if(!e.taskId().equals(root)){
+                dependents.incrementAndGet();
+                if(e.dependencies().length()!=1)throw new AssertionError("Missing complete dependency");
+                return fixture(1,true);
+            }
+            if(mode.equals("failed")||mode.equals("uncertain"))throw new IllegalStateException("fixture_stopped");
+            if(mode.equals("resource"))return new JSONObject().put("ok",true).put("objectiveComplete",false)
+                .put("blocked",true).put("blockKind","reasoning_resource").put("reason","reasoning_resource_exhausted");
+            return fixture(1,true);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            tasks.submit(specification(root).put("replaySafe",!mode.equals("uncertain")));
+            tasks.submit(specification("middle").put("dependencies",new JSONArray().put(root)));
+            tasks.submit(specification("leaf").put("dependencies",new JSONArray().put("middle")));
+            if(mode.equals("namespace"))tasks.pause(root);
+            if(mode.equals("cancelled"))tasks.cancel(root);
+            long revision=tasks.snapshot().getLong("revision");
+            start(tasks);awaitNoWorkers(tasks);
+            if(mode.equals("cancelled"))check(tasks.snapshot().getLong("revision")==revision+1,
+                "Stopped descendants were not persisted as one dependency transition");
+            if(mode.equals("namespace")||mode.equals("uncertain")){
+                check("queued".equals(tasks.task("middle").getString("status"))&&dependents.get()==0,
+                    "An unresolved parent was mistaken for a permanent failure: "+mode);
+                if(mode.equals("namespace"))tasks.resume(root);
+                else{
+                    tasks.setReceiptVerifier((r,receipt)->"checked".equals(receipt.opt("independent")));
+                    tasks.reconcile(root,new JSONObject().put("completed",true).put("independent","checked"),false);
+                }
+                awaitState(tasks,"leaf","completed");
+                check(dependents.get()==2&&tasks.task(root).getLong("attempts")==1,
+                    "Resolving a temporary gate did not release each dependent exactly once");
+                return;
+            }
+            for(String id:new String[]{"middle","leaf"}){
+                JSONObject row=tasks.task(id);
+                check("blocked".equals(row.opt("status"))&&"dependency_unsatisfied".equals(row.opt("reason"))
+                    &&(id.equals("middle")?root:"middle").equals(row.opt("blockedBy")),
+                    "Permanent dependency not propagated: "+mode+" "+id);
+                check(row.getLong("attempts")==0&&!row.has("completedAt")&&!row.has("result"),"Invented dependent work");
+                tasks.pause(id);tasks.resume(id);
+            }
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,handler,codec())){
+            start(tasks);tasks.start();awaitNoWorkers(tasks);
+            check(dependents.get()==0&&"blocked".equals(tasks.task("leaf").opt("status"))
+                &&tasks.snapshot().getInt("queued")==0,"A permanently stopped dependency returned to the runnable queue");
+        }
+    }
     private static void dependentsAndDeletion(File directory)throws Exception{
         CountDownLatch second=new CountDownLatch(1),release=new CountDownLatch(1);
         AtomicInteger dependents=new AtomicInteger();
@@ -443,7 +495,8 @@ public final class ControlReasoningContinuationTest {
             check(tasks.snapshot().getInt("completed")==1&&tasks.task("closed").getLong("completedAt")==200,
                 "Genuine completion was changed by upgrade");
             start(tasks);tasks.pause("legacy");tasks.resume("legacy");tasks.updateHealth(health());awaitNoWorkers(tasks);
-            check(calls.get()==0&&"queued".equals(tasks.task("waiting").getString("status")),"Historic partial replayed or released dependent");
+            check(calls.get()==0&&"blocked".equals(tasks.task("waiting").getString("status"))
+                &&"legacy".equals(tasks.task("waiting").opt("blockedBy")),"Historic partial replayed or released dependent");
         }
     }
 
@@ -703,6 +756,8 @@ public final class ControlReasoningContinuationTest {
     public static void main(String[] args)throws Exception{
         if(args.length==2&&args[0].equals("crash")){crashChild(new File(args[1]));return;}
         File base=Files.createTempDirectory("control-typed-scheduler-").toFile();
+        for(String mode:new String[]{"namespace","failed","cancelled","resource","uncertain"})
+            dependencyOutcome(new File(base,"dependency-"+mode),mode);
         for(String mode:new String[]{"exact","missing","changed","rebound","duplicate","foreign","malformed"})
             seededClosure(new File(base,"seed-"+mode),mode);
         workerIdentity(new File(base,"worker-identity"));
