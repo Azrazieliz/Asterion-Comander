@@ -199,15 +199,22 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let rows=engineering::observations(&q["observations"],true)?;
             // A completed independent assessment is not convertible into fitting data.
             let scoped=s.construction_strategy=="scope-directed-construction";
+            let newly_staged=!scoped&&rows.iter().any(|row|row.execution_input.is_some());
+            // Validate new uncertainty even when selecting a different engine;
+            // the old behavioral cursor remains an immutable historical prefix.
+            induction::tolerances(q,&rows)?;
             let request=json!({"operation":"cognition.engineering.refine","checkpoint":if scoped{&s.scoped_cursor}else{&s.induction_cursor},
                 "observations":rows,"absoluteTolerances":q.get("absoluteTolerances").cloned().unwrap_or(json!({}))});
-            let revised=if scoped{engineering::execute_cancelable(&request,cancel)?}else{induction::refine(&request)?};
+            let revised=if newly_staged{None}else{Some(if scoped{engineering::execute_cancelable(&request,cancel)?}else{induction::refine(&request)?})};
             s.investigations.push(json!({"kind":"acquired-observations","observations":rows,
                 "provenance":"newly supplied attributed observations; distinct from prior model predictions",
                 "priorCandidateDigests":s.previous_candidates.iter().chain(std::iter::once(&s.candidate)).filter(|c|!c.is_null()).map(|c|c["programDigest"].clone()).collect::<Vec<_>>() }));
             if let Some(values)=q["absoluteTolerances"].as_object(){s.absolute_tolerances.as_object_mut().ok_or("E_CHECKPOINT: observation tolerances")?.extend(values.clone());}
-            if scoped{s.scoped_cursor=Some(revised["checkpoint"].clone());}else{s.induction_cursor=Some(revised["checkpoint"].clone());}
             s.observations.as_array_mut().ok_or("E_CHECKPOINT: observation inventory")?.extend(rows.iter().map(|r|json!(r)));
+            if newly_staged{prepare_constructor(&mut s,cancel)?;}
+            else if let Some(revised)=revised{
+                if scoped{s.scoped_cursor=Some(revised["checkpoint"].clone());}else{s.induction_cursor=Some(revised["checkpoint"].clone());}
+            }
             s.source_roots.extend(rows.iter().map(|r|r.source_root.clone()));s.candidate=Value::Null;s.previous_candidates.clear();s.assessment=Value::Null;s.probe_cursor=None;s.gap=Value::Null;s.phase="construct".into();
             report(&s,"suspended",Value::Null)
         },

@@ -1,0 +1,2302 @@
+{
+  "schema": "asterion.control.complete-yield-generation-qualification/1",
+  "kernelSha256": "222a56afccfa06db955a0137059834d7fc50020477fb77fc42ae4a00abc64efc",
+  "nativeBuild": {
+    "controlSourceRevision": "345e4719c269c56445b2f0f00473d7a265fd62c8",
+    "sourceDirtyAtBuild": "true",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "priorDiagnosticSha256": "f6d6a4ce9febe302db87b237c20128bf7a4b686d7606990879b90a4c667ad2de",
+  "scope": "generation from supplied dependency meanings; not acquisition of heldout labels or world semantics",
+  "originalCases": [
+    {
+      "originalText": "by the way,",
+      "suppliedMeaning": {
+        "head": "way",
+        "relations": {
+          "case#0": {
+            "head": "by",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "the",
+            "relations": {}
+          },
+          "punct#0": {
+            "head": ",",
+            "relations": {}
+          }
+        }
+      },
+      "generation": {
+        "ok": true,
+        "result": {
+          "alternatives": [
+            {
+              "cost": 24263,
+              "evidence": [
+                "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+              ],
+              "meaning": {
+                "head": "way",
+                "relations": {
+                  "case#0": {
+                    "head": "by",
+                    "relations": {}
+                  },
+                  "det#0": {
+                    "head": "the",
+                    "relations": {}
+                  },
+                  "punct#0": {
+                    "head": ",",
+                    "relations": {}
+                  }
+                }
+              },
+              "nativeRealization": {
+                "acquiredGrammarProfile": {
+                  "maximumCombinations": 1000000,
+                  "maximumNodes": 1024,
+                  "maximumSegments": 32,
+                  "maximumStatesPerNode": 4096,
+                  "maximumTextBytes": 65536
+                },
+                "acquiredGrammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "canonicalWrite": false,
+                "chartStates": 7,
+                "completeFiniteChart": true,
+                "controlPhysicalAdmission": {
+                  "memoryBytes": 527565460,
+                  "observedWork": 16253,
+                  "outputBytes": 527565460,
+                  "readBytes": 527565460,
+                  "retainedEstimateBytes": 9305452,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "cost": 24263,
+                "derivation": [
+                  {
+                    "cost": 24263,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-6",
+                    "rule": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                    "segments": [
+                      12
+                    ]
+                  },
+                  {
+                    "cost": 16572,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-4",
+                    "rule": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                    "segments": [
+                      1,
+                      6
+                    ]
+                  },
+                  {
+                    "cost": 11279,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-2",
+                    "rule": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                    "segments": [
+                      6
+                    ]
+                  },
+                  {
+                    "cost": 5293,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                      "language": "en"
+                    },
+                    "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                    "node": "node-0",
+                    "rule": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                    "segments": [
+                      3
+                    ]
+                  },
+                  {
+                    "cost": 693,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "en"
+                    },
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "node": "node-1",
+                    "rule": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "segments": [
+                      2
+                    ]
+                  },
+                  {
+                    "cost": 0,
+                    "features": {
+                      "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                      "language": "en"
+                    },
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "node": "node-3",
+                    "rule": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                    "segments": [
+                      1
+                    ]
+                  },
+                  {
+                    "cost": 2398,
+                    "features": {
+                      "Definite": "Def",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                      "language": "en"
+                    },
+                    "form": "3e670cffb9d459a410be30b9dc8eff5b5de417935c29e1a44300fae30c01da94",
+                    "node": "node-5",
+                    "rule": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                    "segments": [
+                      3
+                    ]
+                  }
+                ],
+                "epistemic": "native-grammar-surface-candidate",
+                "examinedCombinations": 28,
+                "grammarRevision": "0927c08a5a28647ea44361f7512608529fa08d6a89af8630ceea7b9ae0ce1f8f",
+                "lexicalFormReplay": [],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 7,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "semanticAnchorCount": 0,
+                "semanticCorrespondencesPinned": true,
+                "state": "realized",
+                "text": ", The by way"
+              },
+              "text": ", The by way",
+              "tree": {
+                "nodes": [
+                  {
+                    "category": "NOUN",
+                    "children": [],
+                    "controlLexicalMeaning": "way",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                      "language": "en"
+                    },
+                    "id": "node-0",
+                    "lexeme": "en:NOUN:way"
+                  },
+                  {
+                    "category": "ADP",
+                    "children": [],
+                    "controlLexicalMeaning": "by",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "en"
+                    },
+                    "id": "node-1",
+                    "lexeme": "en:ADP:by"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-0",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-1",
+                        "role": "case#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                      "language": "en"
+                    },
+                    "id": "node-2",
+                    "lexeme": null
+                  },
+                  {
+                    "category": "PUNCT",
+                    "children": [],
+                    "controlLexicalMeaning": ",",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                      "language": "en"
+                    },
+                    "id": "node-3",
+                    "lexeme": "en:PUNCT:,"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-2",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-3",
+                        "role": "punct#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                      "language": "en"
+                    },
+                    "id": "node-4",
+                    "lexeme": null
+                  },
+                  {
+                    "category": "DET",
+                    "children": [],
+                    "controlLexicalMeaning": "the",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Definite": "Def",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                      "language": "en"
+                    },
+                    "id": "node-5",
+                    "lexeme": "en:DET:the"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-4",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-5",
+                        "role": "det#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 1,
+                    "event": null,
+                    "features": {
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                      "language": "en"
+                    },
+                    "id": "node-6",
+                    "lexeme": null
+                  }
+                ],
+                "root": "node-6"
+              }
+            },
+            {
+              "cost": 24263,
+              "evidence": [
+                "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+                "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+              ],
+              "meaning": {
+                "head": "way",
+                "relations": {
+                  "case#0": {
+                    "head": "by",
+                    "relations": {}
+                  },
+                  "det#0": {
+                    "head": "the",
+                    "relations": {}
+                  },
+                  "punct#0": {
+                    "head": ",",
+                    "relations": {}
+                  }
+                }
+              },
+              "nativeRealization": {
+                "acquiredGrammarProfile": {
+                  "maximumCombinations": 1000000,
+                  "maximumNodes": 1024,
+                  "maximumSegments": 32,
+                  "maximumStatesPerNode": 4096,
+                  "maximumTextBytes": 65536
+                },
+                "acquiredGrammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "canonicalWrite": false,
+                "chartStates": 7,
+                "completeFiniteChart": true,
+                "controlPhysicalAdmission": {
+                  "memoryBytes": 527589104,
+                  "observedWork": 16257,
+                  "outputBytes": 527589104,
+                  "readBytes": 527589104,
+                  "retainedEstimateBytes": 9281808,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "cost": 24263,
+                "derivation": [
+                  {
+                    "cost": 24263,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-6",
+                    "rule": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                    "segments": [
+                      13
+                    ]
+                  },
+                  {
+                    "cost": 16572,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-4",
+                    "rule": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                    "segments": [
+                      1,
+                      7
+                    ]
+                  },
+                  {
+                    "cost": 11279,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                      "language": "en"
+                    },
+                    "form": null,
+                    "node": "node-2",
+                    "rule": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                    "segments": [
+                      7
+                    ]
+                  },
+                  {
+                    "cost": 5293,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                      "language": "en"
+                    },
+                    "form": "0a875461cfe52452c11d9a05068d1b1eb31494702a72136646ce2de84eaada01",
+                    "node": "node-0",
+                    "rule": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                    "segments": [
+                      4
+                    ]
+                  },
+                  {
+                    "cost": 693,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "en"
+                    },
+                    "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                    "node": "node-1",
+                    "rule": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "segments": [
+                      2
+                    ]
+                  },
+                  {
+                    "cost": 0,
+                    "features": {
+                      "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                      "language": "en"
+                    },
+                    "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                    "node": "node-3",
+                    "rule": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                    "segments": [
+                      1
+                    ]
+                  },
+                  {
+                    "cost": 2398,
+                    "features": {
+                      "Definite": "Def",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                      "language": "en"
+                    },
+                    "form": "3e670cffb9d459a410be30b9dc8eff5b5de417935c29e1a44300fae30c01da94",
+                    "node": "node-5",
+                    "rule": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                    "segments": [
+                      3
+                    ]
+                  }
+                ],
+                "epistemic": "native-grammar-surface-candidate",
+                "examinedCombinations": 28,
+                "grammarRevision": "0927c08a5a28647ea44361f7512608529fa08d6a89af8630ceea7b9ae0ce1f8f",
+                "lexicalFormReplay": [],
+                "meaning": {
+                  "head": "way",
+                  "relations": {
+                    "case#0": {
+                      "head": "by",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "the",
+                      "relations": {}
+                    },
+                    "punct#0": {
+                      "head": ",",
+                      "relations": {}
+                    }
+                  }
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 4,
+                  "retainedRules": 7,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "semanticAnchorCount": 0,
+                "semanticCorrespondencesPinned": true,
+                "state": "realized",
+                "text": ", The by ways"
+              },
+              "text": ", The by ways",
+              "tree": {
+                "nodes": [
+                  {
+                    "category": "NOUN",
+                    "children": [],
+                    "controlLexicalMeaning": "way",
+                    "controlRecipe": 1,
+                    "event": null,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                      "language": "en"
+                    },
+                    "id": "node-0",
+                    "lexeme": "en:NOUN:way"
+                  },
+                  {
+                    "category": "ADP",
+                    "children": [],
+                    "controlLexicalMeaning": "by",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "en"
+                    },
+                    "id": "node-1",
+                    "lexeme": "en:ADP:by"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-0",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-1",
+                        "role": "case#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 1,
+                    "event": null,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                      "language": "en"
+                    },
+                    "id": "node-2",
+                    "lexeme": null
+                  },
+                  {
+                    "category": "PUNCT",
+                    "children": [],
+                    "controlLexicalMeaning": ",",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                      "language": "en"
+                    },
+                    "id": "node-3",
+                    "lexeme": "en:PUNCT:,"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-2",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-3",
+                        "role": "punct#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 1,
+                    "event": null,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                      "language": "en"
+                    },
+                    "id": "node-4",
+                    "lexeme": null
+                  },
+                  {
+                    "category": "DET",
+                    "children": [],
+                    "controlLexicalMeaning": "the",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Definite": "Def",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                      "language": "en"
+                    },
+                    "id": "node-5",
+                    "lexeme": "en:DET:the"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-4",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-5",
+                        "role": "det#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Number": "Plur",
+                      "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                      "language": "en"
+                    },
+                    "id": "node-6",
+                    "lexeme": null
+                  }
+                ],
+                "root": "node-6"
+              }
+            }
+          ],
+          "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+          "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+          "generalLanguageQualified": false,
+          "generationCheckpoint": null,
+          "meaning": {
+            "head": "way",
+            "relations": {
+              "case#0": {
+                "head": "by",
+                "relations": {}
+              },
+              "det#0": {
+                "head": "the",
+                "relations": {}
+              },
+              "punct#0": {
+                "head": ",",
+                "relations": {}
+              }
+            }
+          },
+          "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+          "policyBoundary": null,
+          "progress": {
+            "candidatePlans": 660,
+            "grantWork": 99000,
+            "pendingTransitions": 0,
+            "realizationCursor": 4,
+            "semanticGoals": 13,
+            "totalWork": 99000
+          },
+          "selected": {
+            "cost": 24263,
+            "evidence": [
+              "66ce506185890a6671d028383d9478b6599a29ed36b9af84a6947b62c223e51a",
+              "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-dev.conllu"
+            ],
+            "meaning": {
+              "head": "way",
+              "relations": {
+                "case#0": {
+                  "head": "by",
+                  "relations": {}
+                },
+                "det#0": {
+                  "head": "the",
+                  "relations": {}
+                },
+                "punct#0": {
+                  "head": ",",
+                  "relations": {}
+                }
+              }
+            },
+            "nativeRealization": {
+              "acquiredGrammarProfile": {
+                "maximumCombinations": 1000000,
+                "maximumNodes": 1024,
+                "maximumSegments": 32,
+                "maximumStatesPerNode": 4096,
+                "maximumTextBytes": 65536
+              },
+              "acquiredGrammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+              "canonicalWrite": false,
+              "chartStates": 7,
+              "completeFiniteChart": true,
+              "controlPhysicalAdmission": {
+                "memoryBytes": 527565460,
+                "observedWork": 16253,
+                "outputBytes": 527565460,
+                "readBytes": 527565460,
+                "retainedEstimateBytes": 9305452,
+                "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                "work": 50000000
+              },
+              "cost": 24263,
+              "derivation": [
+                {
+                  "cost": 24263,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                    "language": "en"
+                  },
+                  "form": null,
+                  "node": "node-6",
+                  "rule": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                  "segments": [
+                    12
+                  ]
+                },
+                {
+                  "cost": 16572,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                    "language": "en"
+                  },
+                  "form": null,
+                  "node": "node-4",
+                  "rule": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                  "segments": [
+                    1,
+                    6
+                  ]
+                },
+                {
+                  "cost": 11279,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                    "language": "en"
+                  },
+                  "form": null,
+                  "node": "node-2",
+                  "rule": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                  "segments": [
+                    6
+                  ]
+                },
+                {
+                  "cost": 5293,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                    "language": "en"
+                  },
+                  "form": "483a3f542dca1a2cd0f65d5fa5af51ab3593f9618f4480857e4c0feebfd2217a",
+                  "node": "node-0",
+                  "rule": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                  "segments": [
+                    3
+                  ]
+                },
+                {
+                  "cost": 693,
+                  "features": {
+                    "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "language": "en"
+                  },
+                  "form": "dcb5102a3dff54fe87243e550570b6684eab9c58a7d2f7c0507a66514a6a76fe",
+                  "node": "node-1",
+                  "rule": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                  "segments": [
+                    2
+                  ]
+                },
+                {
+                  "cost": 0,
+                  "features": {
+                    "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                    "language": "en"
+                  },
+                  "form": "c84c9694a41d107fba9c0dd54ece2e844b2423c22aa543c9ab04ff6fe4a4d1e0",
+                  "node": "node-3",
+                  "rule": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                  "segments": [
+                    1
+                  ]
+                },
+                {
+                  "cost": 2398,
+                  "features": {
+                    "Definite": "Def",
+                    "PronType": "Art",
+                    "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                    "language": "en"
+                  },
+                  "form": "3e670cffb9d459a410be30b9dc8eff5b5de417935c29e1a44300fae30c01da94",
+                  "node": "node-5",
+                  "rule": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                  "segments": [
+                    3
+                  ]
+                }
+              ],
+              "epistemic": "native-grammar-surface-candidate",
+              "examinedCombinations": 28,
+              "grammarRevision": "0927c08a5a28647ea44361f7512608529fa08d6a89af8630ceea7b9ae0ce1f8f",
+              "lexicalFormReplay": [],
+              "meaning": {
+                "head": "way",
+                "relations": {
+                  "case#0": {
+                    "head": "by",
+                    "relations": {}
+                  },
+                  "det#0": {
+                    "head": "the",
+                    "relations": {}
+                  },
+                  "punct#0": {
+                    "head": ",",
+                    "relations": {}
+                  }
+                }
+              },
+              "proofGrammarView": {
+                "acquiredLexemes": 690,
+                "acquiredRules": 668,
+                "retainedLexemes": 4,
+                "retainedRules": 7,
+                "scope": "exact-verified-tree-dependencies"
+              },
+              "semanticAnchorCount": 0,
+              "semanticCorrespondencesPinned": true,
+              "state": "realized",
+              "text": ", The by way"
+            },
+            "text": ", The by way",
+            "tree": {
+              "nodes": [
+                {
+                  "category": "NOUN",
+                  "children": [],
+                  "controlLexicalMeaning": "way",
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "f6b3f9de833448d561f2122ca50a9a1ac05eebd0f9470ae812f8abf37ebbfe12",
+                    "language": "en"
+                  },
+                  "id": "node-0",
+                  "lexeme": "en:NOUN:way"
+                },
+                {
+                  "category": "ADP",
+                  "children": [],
+                  "controlLexicalMeaning": "by",
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "language": "en"
+                  },
+                  "id": "node-1",
+                  "lexeme": "en:ADP:by"
+                },
+                {
+                  "category": "NOUN",
+                  "children": [
+                    {
+                      "id": "node-0",
+                      "role": "base"
+                    },
+                    {
+                      "id": "node-1",
+                      "role": "case#0"
+                    }
+                  ],
+                  "controlLexicalMeaning": null,
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "d8edfaa59c5d595efe23e683d47cf8c868a375f2155df07fa0462dec0bc00506",
+                    "language": "en"
+                  },
+                  "id": "node-2",
+                  "lexeme": null
+                },
+                {
+                  "category": "PUNCT",
+                  "children": [],
+                  "controlLexicalMeaning": ",",
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "controlSemanticCorrespondence": "71c155267feeef06a846a1647d65166fc5b9444e20d7b63d85946b1859fcb857",
+                    "language": "en"
+                  },
+                  "id": "node-3",
+                  "lexeme": "en:PUNCT:,"
+                },
+                {
+                  "category": "NOUN",
+                  "children": [
+                    {
+                      "id": "node-2",
+                      "role": "base"
+                    },
+                    {
+                      "id": "node-3",
+                      "role": "punct#0"
+                    }
+                  ],
+                  "controlLexicalMeaning": null,
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "e22a6c121d972fc01053b9f825cfbe816331ac32906b863075c84a608793ddd8",
+                    "language": "en"
+                  },
+                  "id": "node-4",
+                  "lexeme": null
+                },
+                {
+                  "category": "DET",
+                  "children": [],
+                  "controlLexicalMeaning": "the",
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Definite": "Def",
+                    "PronType": "Art",
+                    "controlSemanticCorrespondence": "5dfd0a0c29693b56277df2cfdc3952106edf4ce1785414a5f23c0ed4a52e2842",
+                    "language": "en"
+                  },
+                  "id": "node-5",
+                  "lexeme": "en:DET:the"
+                },
+                {
+                  "category": "NOUN",
+                  "children": [
+                    {
+                      "id": "node-4",
+                      "role": "base"
+                    },
+                    {
+                      "id": "node-5",
+                      "role": "det#0"
+                    }
+                  ],
+                  "controlLexicalMeaning": null,
+                  "controlRecipe": 1,
+                  "event": null,
+                  "features": {
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "3ae564398ab1ba9c7ea0fc3bc722642bd4a6aa3dd7901cd6bf056f32a83414df",
+                    "language": "en"
+                  },
+                  "id": "node-6",
+                  "lexeme": null
+                }
+              ],
+              "root": "node-6"
+            }
+          },
+          "state": "realized",
+          "suspension": null,
+          "text": ", The by way",
+          "verificationDiagnostic": null,
+          "worldFactsAsserted": false
+        }
+      },
+      "grants": [
+        {
+          "candidatePlans": 660,
+          "grantWork": 99000,
+          "pendingTransitions": 0,
+          "realizationCursor": 4,
+          "semanticGoals": 13,
+          "totalWork": 99000
+        }
+      ],
+      "producedText": ", The by way",
+      "matchesOriginalSurface": false,
+      "naturalLanguageCorrectnessQualified": false,
+      "qualification": "all selected child yields survive independent native proof; source-exact natural-language generation remains unqualified"
+    },
+    {
+      "originalText": "de la vie",
+      "suppliedMeaning": {
+        "head": "vie",
+        "relations": {
+          "case#0": {
+            "head": "de",
+            "relations": {}
+          },
+          "det#0": {
+            "head": "le",
+            "relations": {}
+          }
+        }
+      },
+      "generation": {
+        "ok": true,
+        "result": {
+          "alternatives": [
+            {
+              "cost": 18970,
+              "evidence": [
+                "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+                "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+              ],
+              "meaning": {
+                "head": "vie",
+                "relations": {
+                  "case#0": {
+                    "head": "de",
+                    "relations": {}
+                  },
+                  "det#0": {
+                    "head": "le",
+                    "relations": {}
+                  }
+                }
+              },
+              "nativeRealization": {
+                "acquiredGrammarProfile": {
+                  "maximumCombinations": 1000000,
+                  "maximumNodes": 1024,
+                  "maximumSegments": 32,
+                  "maximumStatesPerNode": 4096,
+                  "maximumTextBytes": 65536
+                },
+                "acquiredGrammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+                "canonicalWrite": false,
+                "chartStates": 5,
+                "completeFiniteChart": true,
+                "controlPhysicalAdmission": {
+                  "memoryBytes": 527809472,
+                  "observedWork": 14623,
+                  "outputBytes": 527809472,
+                  "readBytes": 527809472,
+                  "retainedEstimateBytes": 9061440,
+                  "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                  "work": 50000000
+                },
+                "cost": 18970,
+                "derivation": [
+                  {
+                    "cost": 18970,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                      "language": "fr"
+                    },
+                    "form": null,
+                    "node": "node-4",
+                    "rule": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                    "segments": [
+                      9
+                    ]
+                  },
+                  {
+                    "cost": 11279,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                      "language": "fr"
+                    },
+                    "form": null,
+                    "node": "node-2",
+                    "rule": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                    "segments": [
+                      6
+                    ]
+                  },
+                  {
+                    "cost": 5293,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                      "language": "fr"
+                    },
+                    "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                    "node": "node-0",
+                    "rule": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                    "segments": [
+                      3
+                    ]
+                  },
+                  {
+                    "cost": 693,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "fr"
+                    },
+                    "form": "ffe5b445e3fa8848e4f3e6e76b758c68eb2be8de775921e29b3c67ebd9d79370",
+                    "node": "node-1",
+                    "rule": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "segments": [
+                      2
+                    ]
+                  },
+                  {
+                    "cost": 2398,
+                    "features": {
+                      "Definite": "Def",
+                      "Number": "Sing",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                      "language": "fr"
+                    },
+                    "form": "1a2e927c3bc06339303f36185f878b79bc9ccd26c4c613487e619a647b794a2d",
+                    "node": "node-3",
+                    "rule": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                    "segments": [
+                      2
+                    ]
+                  }
+                ],
+                "epistemic": "native-grammar-surface-candidate",
+                "examinedCombinations": 25,
+                "grammarRevision": "cbdf600354ee9bd7c076011bfe70dd6f4d35602734ed6dc7556fbb3cf9d9b339",
+                "lexicalFormReplay": [],
+                "meaning": {
+                  "head": "vie",
+                  "relations": {
+                    "case#0": {
+                      "head": "de",
+                      "relations": {}
+                    },
+                    "det#0": {
+                      "head": "le",
+                      "relations": {}
+                    }
+                  }
+                },
+                "proofGrammarView": {
+                  "acquiredLexemes": 690,
+                  "acquiredRules": 668,
+                  "retainedLexemes": 3,
+                  "retainedRules": 5,
+                  "scope": "exact-verified-tree-dependencies"
+                },
+                "semanticAnchorCount": 0,
+                "semanticCorrespondencesPinned": true,
+                "state": "realized",
+                "text": "L' d' vie"
+              },
+              "text": "L' d' vie",
+              "tree": {
+                "nodes": [
+                  {
+                    "category": "NOUN",
+                    "children": [],
+                    "controlLexicalMeaning": "vie",
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                      "language": "fr"
+                    },
+                    "id": "node-0",
+                    "lexeme": "fr:NOUN:vie"
+                  },
+                  {
+                    "category": "ADP",
+                    "children": [],
+                    "controlLexicalMeaning": "de",
+                    "controlRecipe": 2,
+                    "event": null,
+                    "features": {
+                      "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                      "language": "fr"
+                    },
+                    "id": "node-1",
+                    "lexeme": "fr:ADP:de"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-0",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-1",
+                        "role": "case#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 0,
+                    "event": null,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                      "language": "fr"
+                    },
+                    "id": "node-2",
+                    "lexeme": null
+                  },
+                  {
+                    "category": "DET",
+                    "children": [],
+                    "controlLexicalMeaning": "le",
+                    "controlRecipe": 3,
+                    "event": null,
+                    "features": {
+                      "Definite": "Def",
+                      "Number": "Sing",
+                      "PronType": "Art",
+                      "controlSemanticCorrespondence": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                      "language": "fr"
+                    },
+                    "id": "node-3",
+                    "lexeme": "fr:DET:le"
+                  },
+                  {
+                    "category": "NOUN",
+                    "children": [
+                      {
+                        "id": "node-2",
+                        "role": "base"
+                      },
+                      {
+                        "id": "node-3",
+                        "role": "det#0"
+                      }
+                    ],
+                    "controlLexicalMeaning": null,
+                    "controlRecipe": 2,
+                    "event": null,
+                    "features": {
+                      "Gender": "Fem",
+                      "Number": "Sing",
+                      "controlSemanticCorrespondence": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                      "language": "fr"
+                    },
+                    "id": "node-4",
+                    "lexeme": null
+                  }
+                ],
+                "root": "node-4"
+              }
+            }
+          ],
+          "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+          "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+          "generalLanguageQualified": false,
+          "generationCheckpoint": null,
+          "meaning": {
+            "head": "vie",
+            "relations": {
+              "case#0": {
+                "head": "de",
+                "relations": {}
+              },
+              "det#0": {
+                "head": "le",
+                "relations": {}
+              }
+            }
+          },
+          "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+          "policyBoundary": null,
+          "progress": {
+            "candidatePlans": 791,
+            "grantWork": 57835,
+            "pendingTransitions": 0,
+            "realizationCursor": 2,
+            "semanticGoals": 8,
+            "totalWork": 57835
+          },
+          "selected": {
+            "cost": 18970,
+            "evidence": [
+              "6825ec2af450fc0cf70f233c1bcbcf5f6a6fb12313cdf75753b0074bfd1f972d",
+              "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-dev.conllu"
+            ],
+            "meaning": {
+              "head": "vie",
+              "relations": {
+                "case#0": {
+                  "head": "de",
+                  "relations": {}
+                },
+                "det#0": {
+                  "head": "le",
+                  "relations": {}
+                }
+              }
+            },
+            "nativeRealization": {
+              "acquiredGrammarProfile": {
+                "maximumCombinations": 1000000,
+                "maximumNodes": 1024,
+                "maximumSegments": 32,
+                "maximumStatesPerNode": 4096,
+                "maximumTextBytes": 65536
+              },
+              "acquiredGrammarRevision": "ce05471848329742eb7b58c1e2b44a94a3be6fbbf58c2447f60c59f84bdbc54c",
+              "canonicalWrite": false,
+              "chartStates": 5,
+              "completeFiniteChart": true,
+              "controlPhysicalAdmission": {
+                "memoryBytes": 527809472,
+                "observedWork": 14623,
+                "outputBytes": 527809472,
+                "readBytes": 527809472,
+                "retainedEstimateBytes": 9061440,
+                "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+                "work": 50000000
+              },
+              "cost": 18970,
+              "derivation": [
+                {
+                  "cost": 18970,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                    "language": "fr"
+                  },
+                  "form": null,
+                  "node": "node-4",
+                  "rule": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                  "segments": [
+                    9
+                  ]
+                },
+                {
+                  "cost": 11279,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                    "language": "fr"
+                  },
+                  "form": null,
+                  "node": "node-2",
+                  "rule": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                  "segments": [
+                    6
+                  ]
+                },
+                {
+                  "cost": 5293,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                    "language": "fr"
+                  },
+                  "form": "af1999103a2ce2cc75e2b5769002f23614f100f4d6cf9c3e5cca19bce2be7f04",
+                  "node": "node-0",
+                  "rule": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                  "segments": [
+                    3
+                  ]
+                },
+                {
+                  "cost": 693,
+                  "features": {
+                    "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "language": "fr"
+                  },
+                  "form": "ffe5b445e3fa8848e4f3e6e76b758c68eb2be8de775921e29b3c67ebd9d79370",
+                  "node": "node-1",
+                  "rule": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                  "segments": [
+                    2
+                  ]
+                },
+                {
+                  "cost": 2398,
+                  "features": {
+                    "Definite": "Def",
+                    "Number": "Sing",
+                    "PronType": "Art",
+                    "controlSemanticCorrespondence": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                    "language": "fr"
+                  },
+                  "form": "1a2e927c3bc06339303f36185f878b79bc9ccd26c4c613487e619a647b794a2d",
+                  "node": "node-3",
+                  "rule": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                  "segments": [
+                    2
+                  ]
+                }
+              ],
+              "epistemic": "native-grammar-surface-candidate",
+              "examinedCombinations": 25,
+              "grammarRevision": "cbdf600354ee9bd7c076011bfe70dd6f4d35602734ed6dc7556fbb3cf9d9b339",
+              "lexicalFormReplay": [],
+              "meaning": {
+                "head": "vie",
+                "relations": {
+                  "case#0": {
+                    "head": "de",
+                    "relations": {}
+                  },
+                  "det#0": {
+                    "head": "le",
+                    "relations": {}
+                  }
+                }
+              },
+              "proofGrammarView": {
+                "acquiredLexemes": 690,
+                "acquiredRules": 668,
+                "retainedLexemes": 3,
+                "retainedRules": 5,
+                "scope": "exact-verified-tree-dependencies"
+              },
+              "semanticAnchorCount": 0,
+              "semanticCorrespondencesPinned": true,
+              "state": "realized",
+              "text": "L' d' vie"
+            },
+            "text": "L' d' vie",
+            "tree": {
+              "nodes": [
+                {
+                  "category": "NOUN",
+                  "children": [],
+                  "controlLexicalMeaning": "vie",
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "5640521b0352b813a2432aea3be9a316e4a9a4ce12d0b9642415b3fba73cda72",
+                    "language": "fr"
+                  },
+                  "id": "node-0",
+                  "lexeme": "fr:NOUN:vie"
+                },
+                {
+                  "category": "ADP",
+                  "children": [],
+                  "controlLexicalMeaning": "de",
+                  "controlRecipe": 2,
+                  "event": null,
+                  "features": {
+                    "controlSemanticCorrespondence": "5c37359285c4cdeb8dc3c22594478b34c7b33882905ebe89fdeba6eecfb7ed87",
+                    "language": "fr"
+                  },
+                  "id": "node-1",
+                  "lexeme": "fr:ADP:de"
+                },
+                {
+                  "category": "NOUN",
+                  "children": [
+                    {
+                      "id": "node-0",
+                      "role": "base"
+                    },
+                    {
+                      "id": "node-1",
+                      "role": "case#0"
+                    }
+                  ],
+                  "controlLexicalMeaning": null,
+                  "controlRecipe": 0,
+                  "event": null,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "ff7d6c2af7746b9a3afaac22a693ab2c21c8692ed722485301d3913f34b573db",
+                    "language": "fr"
+                  },
+                  "id": "node-2",
+                  "lexeme": null
+                },
+                {
+                  "category": "DET",
+                  "children": [],
+                  "controlLexicalMeaning": "le",
+                  "controlRecipe": 3,
+                  "event": null,
+                  "features": {
+                    "Definite": "Def",
+                    "Number": "Sing",
+                    "PronType": "Art",
+                    "controlSemanticCorrespondence": "f89c8291d742401448419cc8985eb7d920eea7add5621ee1b30d44d3d93c85e2",
+                    "language": "fr"
+                  },
+                  "id": "node-3",
+                  "lexeme": "fr:DET:le"
+                },
+                {
+                  "category": "NOUN",
+                  "children": [
+                    {
+                      "id": "node-2",
+                      "role": "base"
+                    },
+                    {
+                      "id": "node-3",
+                      "role": "det#0"
+                    }
+                  ],
+                  "controlLexicalMeaning": null,
+                  "controlRecipe": 2,
+                  "event": null,
+                  "features": {
+                    "Gender": "Fem",
+                    "Number": "Sing",
+                    "controlSemanticCorrespondence": "9ea66fdfe1f0072b1edab9dc822e695318542ead34c1c63022d514dfe4f1a0cf",
+                    "language": "fr"
+                  },
+                  "id": "node-4",
+                  "lexeme": null
+                }
+              ],
+              "root": "node-4"
+            }
+          },
+          "state": "realized",
+          "suspension": null,
+          "text": "L' d' vie",
+          "verificationDiagnostic": null,
+          "worldFactsAsserted": false
+        }
+      },
+      "grants": [
+        {
+          "candidatePlans": 791,
+          "grantWork": 57835,
+          "pendingTransitions": 0,
+          "realizationCursor": 2,
+          "semanticGoals": 8,
+          "totalWork": 57835
+        }
+      ],
+      "producedText": "L' d' vie",
+      "matchesOriginalSurface": false,
+      "naturalLanguageCorrectnessQualified": false,
+      "qualification": "all selected child yields survive independent native proof; source-exact natural-language generation remains unqualified"
+    }
+  ],
+  "independentMechanismRegression": {
+    "beforeEvidence": "reports/control-native-intelligence/pro02-language-incomplete-yield-before-host.json",
+    "beforeEvidenceSha256": "63f59a6cd8ce8e075d0357bd6b863ac9f2ede9d1bdfac6c064b02b43d4574cb1",
+    "generation": {
+      "alternatives": [
+        {
+          "cost": 1099,
+          "evidence": [
+            "developer-yield-original:a",
+            "developer-yield-original:b",
+            "developer-yield-original:c",
+            "developer-yield-work:a",
+            "developer-yield-work:b",
+            "developer-yield-work:c"
+          ],
+          "meaning": {
+            "arguments": [
+              "nexus",
+              "knowledge"
+            ],
+            "negative": false,
+            "predicate": "pick-up"
+          },
+          "nativeRealization": {
+            "acquiredGrammarProfile": {
+              "maximumCombinations": 1000000,
+              "maximumNodes": 512,
+              "maximumSegments": 8,
+              "maximumStatesPerNode": 1000,
+              "maximumTextBytes": 65536
+            },
+            "acquiredGrammarRevision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+            "canonicalWrite": false,
+            "chartStates": 4,
+            "completeFiniteChart": true,
+            "controlPhysicalAdmission": {
+              "memoryBytes": 134157620,
+              "observedWork": 8510,
+              "outputBytes": 134157620,
+              "readBytes": 134157620,
+              "retainedEstimateBytes": 60108,
+              "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+              "work": 1000000
+            },
+            "cost": 1099,
+            "derivation": [
+              {
+                "cost": 1099,
+                "features": {
+                  "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                  "language": "en"
+                },
+                "form": null,
+                "node": "node-3",
+                "rule": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                "segments": [
+                  26
+                ]
+              },
+              {
+                "cost": 0,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "form": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+                "node": "node-2",
+                "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "segments": [
+                  9
+                ]
+              },
+              {
+                "cost": 1099,
+                "features": {
+                  "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                  "language": "en"
+                },
+                "form": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                "node": "node-1",
+                "rule": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                "segments": [
+                  9
+                ]
+              },
+              {
+                "cost": 0,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                "node": "node-0",
+                "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "segments": [
+                  5
+                ]
+              }
+            ],
+            "epistemic": "native-grammar-surface-candidate",
+            "examinedCombinations": 8,
+            "grammarRevision": "017daa5cb8bbcf63937816f73a80541befafe38f4cd184edbffbc13edbd405a1",
+            "lexicalFormReplay": [],
+            "meaning": {
+              "arguments": [
+                "nexus",
+                "knowledge"
+              ],
+              "negative": false,
+              "predicate": "pick-up"
+            },
+            "proofGrammarView": {
+              "acquiredLexemes": 6,
+              "acquiredRules": 5,
+              "retainedLexemes": 3,
+              "retainedRules": 3,
+              "scope": "exact-verified-tree-dependencies"
+            },
+            "semanticAnchorCount": 0,
+            "semanticCorrespondencesPinned": true,
+            "state": "realized",
+            "text": "Nexus picked up Knowledge."
+          },
+          "text": "Nexus picked up Knowledge.",
+          "tree": {
+            "nodes": [
+              {
+                "category": "entity",
+                "children": [],
+                "controlLexicalMeaning": "nexus",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "id": "node-0",
+                "lexeme": "en:entity:Nexus"
+              },
+              {
+                "category": "predicate",
+                "children": [],
+                "controlLexicalMeaning": "pick-up",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                  "language": "en"
+                },
+                "id": "node-1",
+                "lexeme": "en:predicate:picked"
+              },
+              {
+                "category": "entity",
+                "children": [],
+                "controlLexicalMeaning": "knowledge",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "id": "node-2",
+                "lexeme": "en:entity:Knowledge"
+              },
+              {
+                "category": "utterance",
+                "children": [
+                  {
+                    "id": "node-0",
+                    "role": "subject"
+                  },
+                  {
+                    "id": "node-1",
+                    "role": "predicate"
+                  },
+                  {
+                    "id": "node-2",
+                    "role": "object"
+                  }
+                ],
+                "controlLexicalMeaning": null,
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                  "language": "en"
+                },
+                "id": "node-3",
+                "lexeme": null
+              }
+            ],
+            "root": "node-3"
+          }
+        }
+      ],
+      "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+      "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+      "generalLanguageQualified": false,
+      "generationCheckpoint": null,
+      "meaning": {
+        "arguments": [
+          "nexus",
+          "knowledge"
+        ],
+        "negative": false,
+        "predicate": "pick-up"
+      },
+      "modelRevision": "87a46835901f0a664f7b541b3fdab0a1c68ff69e7cbc2ad3ba59329cc219d73a",
+      "policyBoundary": null,
+      "progress": {
+        "candidatePlans": 5,
+        "grantWork": 3,
+        "pendingTransitions": 0,
+        "realizationCursor": 1,
+        "semanticGoals": 4,
+        "totalWork": 80
+      },
+      "selected": {
+        "cost": 1099,
+        "evidence": [
+          "developer-yield-original:a",
+          "developer-yield-original:b",
+          "developer-yield-original:c",
+          "developer-yield-work:a",
+          "developer-yield-work:b",
+          "developer-yield-work:c"
+        ],
+        "meaning": {
+          "arguments": [
+            "nexus",
+            "knowledge"
+          ],
+          "negative": false,
+          "predicate": "pick-up"
+        },
+        "nativeRealization": {
+          "acquiredGrammarProfile": {
+            "maximumCombinations": 1000000,
+            "maximumNodes": 512,
+            "maximumSegments": 8,
+            "maximumStatesPerNode": 1000,
+            "maximumTextBytes": 65536
+          },
+          "acquiredGrammarRevision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+          "canonicalWrite": false,
+          "chartStates": 4,
+          "completeFiniteChart": true,
+          "controlPhysicalAdmission": {
+            "memoryBytes": 134157620,
+            "observedWork": 8510,
+            "outputBytes": 134157620,
+            "readBytes": 134157620,
+            "retainedEstimateBytes": 60108,
+            "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+            "work": 1000000
+          },
+          "cost": 1099,
+          "derivation": [
+            {
+              "cost": 1099,
+              "features": {
+                "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                "language": "en"
+              },
+              "form": null,
+              "node": "node-3",
+              "rule": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+              "segments": [
+                26
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "form": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+              "node": "node-2",
+              "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+              "segments": [
+                9
+              ]
+            },
+            {
+              "cost": 1099,
+              "features": {
+                "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                "language": "en"
+              },
+              "form": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+              "node": "node-1",
+              "rule": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+              "segments": [
+                9
+              ]
+            },
+            {
+              "cost": 0,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+              "node": "node-0",
+              "rule": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+              "segments": [
+                5
+              ]
+            }
+          ],
+          "epistemic": "native-grammar-surface-candidate",
+          "examinedCombinations": 8,
+          "grammarRevision": "017daa5cb8bbcf63937816f73a80541befafe38f4cd184edbffbc13edbd405a1",
+          "lexicalFormReplay": [],
+          "meaning": {
+            "arguments": [
+              "nexus",
+              "knowledge"
+            ],
+            "negative": false,
+            "predicate": "pick-up"
+          },
+          "proofGrammarView": {
+            "acquiredLexemes": 6,
+            "acquiredRules": 5,
+            "retainedLexemes": 3,
+            "retainedRules": 3,
+            "scope": "exact-verified-tree-dependencies"
+          },
+          "semanticAnchorCount": 0,
+          "semanticCorrespondencesPinned": true,
+          "state": "realized",
+          "text": "Nexus picked up Knowledge."
+        },
+        "text": "Nexus picked up Knowledge.",
+        "tree": {
+          "nodes": [
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalMeaning": "nexus",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-0",
+              "lexeme": "en:entity:Nexus"
+            },
+            {
+              "category": "predicate",
+              "children": [],
+              "controlLexicalMeaning": "pick-up",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                "language": "en"
+              },
+              "id": "node-1",
+              "lexeme": "en:predicate:picked"
+            },
+            {
+              "category": "entity",
+              "children": [],
+              "controlLexicalMeaning": "knowledge",
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                "language": "en"
+              },
+              "id": "node-2",
+              "lexeme": "en:entity:Knowledge"
+            },
+            {
+              "category": "utterance",
+              "children": [
+                {
+                  "id": "node-0",
+                  "role": "subject"
+                },
+                {
+                  "id": "node-1",
+                  "role": "predicate"
+                },
+                {
+                  "id": "node-2",
+                  "role": "object"
+                }
+              ],
+              "controlLexicalMeaning": null,
+              "controlRecipe": 0,
+              "event": null,
+              "features": {
+                "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                "language": "en"
+              },
+              "id": "node-3",
+              "lexeme": null
+            }
+          ],
+          "root": "node-3"
+        }
+      },
+      "state": "realized",
+      "suspension": null,
+      "text": "Nexus picked up Knowledge.",
+      "verificationDiagnostic": null,
+      "worldFactsAsserted": false
+    },
+    "generationGrants": [
+      {
+        "candidatePlans": 1,
+        "grantWork": 11,
+        "pendingTransitions": 4,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 11
+      },
+      {
+        "candidatePlans": 1,
+        "grantWork": 11,
+        "pendingTransitions": 6,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 22
+      },
+      {
+        "candidatePlans": 3,
+        "grantWork": 11,
+        "pendingTransitions": 9,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 33
+      },
+      {
+        "candidatePlans": 3,
+        "grantWork": 11,
+        "pendingTransitions": 7,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 44
+      },
+      {
+        "candidatePlans": 3,
+        "grantWork": 11,
+        "pendingTransitions": 6,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 55
+      },
+      {
+        "candidatePlans": 5,
+        "grantWork": 11,
+        "pendingTransitions": 3,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 66
+      },
+      {
+        "candidatePlans": 5,
+        "grantWork": 11,
+        "pendingTransitions": 1,
+        "realizationCursor": 0,
+        "semanticGoals": 4,
+        "totalWork": 77
+      },
+      {
+        "candidatePlans": 5,
+        "grantWork": 3,
+        "pendingTransitions": 0,
+        "realizationCursor": 1,
+        "semanticGoals": 4,
+        "totalWork": 80
+      }
+    ],
+    "roundtrip": {
+      "checkpoint": null,
+      "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+      "completeSearch": true,
+      "generalLanguageQualified": false,
+      "inputDigest": "3231b5b5b4c29fb5c8eb42fcb6a3b06403a3f6c1e7df513b6cfc095e64305300",
+      "interpretations": [
+        {
+          "cost": 1099,
+          "epistemic": "interpreted-source-assertion-not-world-fact",
+          "evidence": [
+            "developer-yield-original:a",
+            "developer-yield-original:b",
+            "developer-yield-original:c",
+            "developer-yield-work:a",
+            "developer-yield-work:b",
+            "developer-yield-work:c"
+          ],
+          "grammarRevision": "2ddc5fd6870512864c9150c5252872ba4b714f108083aa8dbfdd764f5f9b08cd",
+          "lexicalFormReplay": [
+            {
+              "form": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+              "nativeMorphology": null,
+              "node": "node-0",
+              "sourceLexeme": "en:entity:Knowledge",
+              "surface": "Knowledge"
+            },
+            {
+              "form": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+              "nativeMorphology": null,
+              "node": "node-1",
+              "sourceLexeme": "en:predicate:picked",
+              "surface": "picked"
+            },
+            {
+              "form": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+              "nativeMorphology": null,
+              "node": "node-2",
+              "sourceLexeme": "en:entity:Nexus",
+              "surface": "Nexus"
+            }
+          ],
+          "meaning": {
+            "arguments": [
+              "nexus",
+              "knowledge"
+            ],
+            "negative": false,
+            "predicate": "pick-up"
+          },
+          "nativeAdmission": {
+            "memoryBytes": 66965840,
+            "observedWork": 9246,
+            "outputBytes": 16777216,
+            "readBytes": 66965840,
+            "retainedEstimateBytes": 143024,
+            "source": "explicit renewable host grant where supplied; retained state reserve precedes native admission",
+            "work": 1000000
+          },
+          "proofGrammarView": {
+            "acquiredLexemes": 6,
+            "acquiredRules": 5,
+            "retainedLexemes": 3,
+            "retainedRules": 3,
+            "scope": "exact-verified-tree-dependencies"
+          },
+          "surfaceReplayed": true,
+          "tree": {
+            "nodes": [
+              {
+                "category": "entity",
+                "children": [],
+                "controlLexicalForm": {
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "7858577548122ea09a9edd8cb2d1ea2023fff5ef107026c718f219607c87fe3e",
+                  "text": "Knowledge"
+                },
+                "controlLexicalMeaning": "knowledge",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "id": "node-0",
+                "lexeme": "en:entity:Knowledge"
+              },
+              {
+                "category": "predicate",
+                "children": [],
+                "controlLexicalForm": {
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "debf40d14b1857740d954e5e830f4c9d133d766b695ddb7f70c4a3a5ed5e986f",
+                  "text": "picked"
+                },
+                "controlLexicalMeaning": "pick-up",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "ab65023036c56e52cbea94354d6a521bc10dedb50385b6aa15e3f2890b49fdcd",
+                  "language": "en"
+                },
+                "id": "node-1",
+                "lexeme": "en:predicate:picked"
+              },
+              {
+                "category": "entity",
+                "children": [],
+                "controlLexicalForm": {
+                  "features": {
+                    "language": "en"
+                  },
+                  "id": "16e53d0effa7e2b084414a9fec4be84776a62db3aeebab825def5ff61e62f990",
+                  "text": "Nexus"
+                },
+                "controlLexicalMeaning": "nexus",
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "8928b09816ba278cc72033b032831ddeaf6a47fab5683954f09d5b89732a1212",
+                  "language": "en"
+                },
+                "id": "node-2",
+                "lexeme": "en:entity:Nexus"
+              },
+              {
+                "category": "utterance",
+                "children": [
+                  {
+                    "id": "node-0",
+                    "role": "object"
+                  },
+                  {
+                    "id": "node-1",
+                    "role": "predicate"
+                  },
+                  {
+                    "id": "node-2",
+                    "role": "subject"
+                  }
+                ],
+                "controlLexicalForm": null,
+                "controlLexicalMeaning": null,
+                "controlRecipe": 0,
+                "event": null,
+                "features": {
+                  "controlSemanticCorrespondence": "3f2c72bec01df7b86345b059907776fc125709b2b7f48318ecc81f779803a214",
+                  "language": "en"
+                },
+                "id": "node-3",
+                "lexeme": null
+              }
+            ],
+            "root": "node-3"
+          }
+        }
+      ],
+      "inverseProfile": "ordered-linear-multisegment; discontinuous child identity retained",
+      "modelRevision": "87a46835901f0a664f7b541b3fdab0a1c68ff69e7cbc2ad3ba59329cc219d73a",
+      "policyBoundary": null,
+      "progress": {
+        "chartEntries": 5,
+        "grantWork": 147,
+        "pendingTransitions": 0,
+        "residentEstimateBytes": 155408,
+        "totalWork": 147,
+        "verificationCursor": 5
+      },
+      "scanStrategy": "exact-category-and-surface-index",
+      "state": "understood",
+      "suspension": null,
+      "unsupportedDiscontinuousRules": [],
+      "verificationDiagnostic": null,
+      "worldFactsAsserted": false
+    },
+    "nativeProcessStarts": 8,
+    "modelOrigin": "the unchanged native-acquired model retained in beforeEvidence; acquisition receives the declared developer-annotated fit and independent selection examples",
+    "externalDevelopment": [
+      "fixture annotations",
+      "learning/generation algorithms",
+      "evaluation harness"
+    ],
+    "nativeAchievement": [
+      "source-induced mixed-arity grammar",
+      "complete-yield construction on a withheld composition",
+      "physical restart continuation",
+      "independent inverse semantic roundtrip"
+    ]
+  },
+  "preCorrectionUnverifiedFrontierReplay": {
+    "checkpointDigest": "d4f6a4ed067ba92aed6f0aa4060dbf74d52f09ca08763f46ae8d6522091ee086",
+    "priorTotalWork": 100000,
+    "result": {
+      "ok": true,
+      "result": {
+        "alternatives": [],
+        "checkpointAuthority": "host-owned durable cognition; digest detects corruption, not an authorization signature",
+        "derivationSelection": "cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+        "generalLanguageQualified": false,
+        "generationCheckpoint": null,
+        "meaning": {
+          "head": "way",
+          "relations": {
+            "case#0": {
+              "head": "by",
+              "relations": {}
+            },
+            "det#0": {
+              "head": "the",
+              "relations": {}
+            },
+            "punct#0": {
+              "head": ",",
+              "relations": {}
+            }
+          }
+        },
+        "modelRevision": "9757f11a7290818b13a0c762059a499cf2a894cb962a304f46f8f0b49f381b9c",
+        "policyBoundary": null,
+        "progress": {
+          "candidatePlans": 660,
+          "grantWork": 303,
+          "pendingTransitions": 0,
+          "realizationCursor": 6,
+          "semanticGoals": 13,
+          "totalWork": 100303
+        },
+        "selected": null,
+        "state": "unresolved",
+        "suspension": null,
+        "text": null,
+        "verificationDiagnostic": null,
+        "worldFactsAsserted": false
+      }
+    },
+    "scope": "a retained frontier already pruned under the defective old generator; distinct from interruption of corrected generation",
+    "limitation": "pre-correction pruning discarded valid alternatives and retained invalid best candidates; the corrected generator does not automatically reconstruct that already-pruned frontier. Fresh corrected generation and its own interrupted continuations are independently exercised above."
+  }
+}

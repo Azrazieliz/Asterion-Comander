@@ -138,6 +138,30 @@ fn staged_constructor_observations_select_the_existing_operational_search() {
 }
 
 #[test]
+fn newly_observed_staged_behavior_switches_strategy_with_the_same_original_source() {
+    let body=json!({"op":"input","path":"/value"});
+    let source=original("source:existing-constructor",json!({"op":"const","value":body}));
+    let first=acquire(json!({"operation":"cognition.acquire.start","corpus":[source],
+        "observations":[observation("first-direct",json!({}),body,"fit")]}));
+    assert_eq!(first["phase"],"awaiting-assessment");
+    assert_eq!(first["constructionStrategy"],"behavioral-composition");
+    let old_cursor=first["checkpoint"]["state"]["inductionCursor"].clone();
+    let mut staged=observation("later-staged",json!({}),json!(7),"fit");
+    staged["executionInput"]=json!({"value":7});
+    let next=dispatch_host(json!({"operation":"cognition.acquire.observe","checkpoint":first["checkpoint"],"observations":[staged]})).unwrap();
+    assert_eq!(next["constructionStrategy"],"scope-directed-construction");
+    assert_eq!(next["checkpoint"]["state"]["inductionCursor"],old_cursor);
+    assert_eq!(next["checkpoint"]["state"]["observations"].as_array().unwrap().len(),2);
+    let candidate=acquire(json!({"operation":"cognition.acquire.resume","checkpoint":next["checkpoint"]}));
+    assert_eq!(candidate["phase"],"awaiting-assessment");
+    let mut held=observation("later-independent",json!({}),json!([false,"λ",null]),"evaluation");
+    held["executionInput"]=json!({"value":[false,"λ",null]});
+    let assessed=acquire(json!({"operation":"cognition.acquire.assess","checkpoint":candidate["checkpoint"],"cases":[held]}));
+    assert_eq!(assessed["assessment"]["passed"],true);
+    assert_eq!(assessed["checkpoint"]["state"]["inductionCursor"],old_cursor);
+}
+
+#[test]
 fn legacy_frontier_migration_preserves_every_retained_node_and_execution() {
     let g=grammar(json!([original("source:add",json!({"op":"integer","operator":"add","args":[{"op":"input","path":"/x"},{"op":"input","path":"/y"}]}))]),None);
     let first=dispatch_host(json!({"operation":"cognition.engineering.construct","grammar":g,

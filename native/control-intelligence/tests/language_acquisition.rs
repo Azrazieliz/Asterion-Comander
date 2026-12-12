@@ -333,6 +333,30 @@ fn acquired_discontinuous_yields_preserve_semantics_child_identity_and_renewable
 }
 
 #[test]
+fn generation_consumes_every_child_segment_before_selecting_a_derivation(){
+    fn continuous(id:&str,subject:&str,verb:&str,predicate:&str,object:&str,partition:&str)->Value{
+        let mut row=discontinuous_example(id,"en",subject,verb,predicate,object,partition);
+        let text=format!("{subject} {verb} up {object}.");let a=subject.chars().count()+1;let z=a+verb.chars().count();
+        let oa=z+4;let oz=oa+object.chars().count();
+        row["text"]=json!(text);row["tree"]["nodes"][1]["spans"]=json!([[a,z+3]]);
+        row["tree"]["nodes"][2]["spans"]=json!([[oa,oz]]);row["tree"]["nodes"][2]["lexicalSpan"]=json!([oa,oz]);
+        row["tree"]["nodes"][3]["spans"]=json!([[0,text.chars().count()]]);row
+    }
+    let mut first=discontinuous_example("segment-a","en","Control","picked","pick-up","Knowledge","fit");
+    let mut second=discontinuous_example("segment-b","en","Nexus","lifted","lift-up","memory","fit");
+    first["tree"]["nodes"][3]["category"]=json!("demonstration");second["tree"]["nodes"][3]["category"]=json!("demonstration");
+    // Independent demonstration frames make a two-segment child cheaper.
+    // The acquired utterance parent nevertheless requires its complete yield.
+    let model=acquire(vec![first,second,continuous("segment-c","Control","picked","pick-up","Knowledge","fit"),
+        continuous("segment-selection","Nexus","picked","pick-up","memory","selection")]);
+    let meaning=atom("pick-up","nexus","knowledge",false);
+    let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":"en","rootCategories":["utterance"],"meaning":meaning})).unwrap();
+    assert_eq!(generated["state"],"realized","{generated}");assert_eq!(generated["text"],"Nexus picked up Knowledge.");
+    let parsed=parse(&model,generated["text"].as_str().unwrap(),"en");
+    assert_eq!(parsed["state"],"understood","{parsed}");assert_eq!(parsed["interpretations"][0]["meaning"],meaning);
+}
+
+#[test]
 fn predecessor_continuous_checkpoint_migrates_without_replaying_committed_work(){
     let model=acquire(fixture());let mut request=json!({"operation":"cognition.language.parse","model":model,"language":"en","text":"Nexus reads Knowledge.","grant":{"work":17,"memoryBytes":67108864}});
     let pending=dispatch(request.clone()).unwrap();assert_eq!(pending["state"],"suspended");

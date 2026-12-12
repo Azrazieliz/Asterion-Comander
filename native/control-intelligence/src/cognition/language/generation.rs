@@ -168,6 +168,25 @@ fn preview_segments(state:&State,plan:&Plan,selection:&[usize],rule:&Value)->Res
     Ok(Some(result))
 }
 
+/// A candidate with an omitted child segment is not a competing surface. It
+/// cannot be allowed to displace a complete derivation before WP09 rejects it.
+/// Old checkpoints without yield previews still receive independent replay.
+fn complete_child_yields(state:&State,plan:&Plan,selection:&[usize],rule:&Value)->Result<bool,String>{
+    for((role,goal),index)in plan.children.iter().zip(selection){
+        let Some(parts)=state.goals[*goal].derivations[*index].segments.as_ref()else{continue;};
+        let mut used=BTreeSet::new();
+        for segment in array(rule,"segments")?{
+            for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: generation yield")?{
+                if atom["child"]!=*role{continue;}
+                let index=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: generation child segment")? as usize;
+                if index>=parts.len()||!used.insert(index){return Ok(false);}
+            }
+        }
+        if used.len()!=parts.len(){return Ok(false);}
+    }
+    Ok(true)
+}
+
 fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],requested:&Features)->Result<(),String>{
     let rules=array(&model.grammar,"rules")?;
     match task{
@@ -238,6 +257,7 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(());}
             let meanings=construction.children.iter().map(|(role,goal)|(role.clone(),state.goals[*goal].meaning.clone())).collect::<BTreeMap<_,_>>();
             if !ordering::allows(model,text(rule,"category")?,&features,&correspondence.value,&meanings){return Ok(());}
+            if !complete_child_yields(state,construction,&choices,rule)?{return Ok(());}
             let derivation=assemble(state,construction,&choices,features.clone(),rule,correspondence)?;
             let key=digest("control-language-generation-features",&json!({"features":features,"yieldArity":derivation.segments.as_ref().map(Vec::len)}))?;let goal=construction.goal;
             if let Some(previous)=state.goals[goal].best.get(&key){
