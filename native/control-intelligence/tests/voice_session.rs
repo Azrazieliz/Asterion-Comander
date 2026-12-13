@@ -154,3 +154,44 @@ fn french_and_explicitly_undetermined_mixed_recordings_share_the_pcm_engine(){
         assert_eq!(finished["input"]["acceptedSourceSamples"],pcm.len());close(&s);
     }
 }
+
+#[test]
+fn native_rate_conversion_admits_real_recording_and_keeps_source_and_analysis_clocks_separate(){
+    use control_intelligence::voice::recognition::decode_pcm16_wav;
+    let original=decode_pcm16_wav(include_bytes!("fixtures/voice/en-us-hello-44100.wav"),44100).unwrap();
+    assert_eq!(original.sample_rate,44100);
+    let s=host(json!({"operation":"voice.open","sampleRate":44100,"targetSampleRate":16000,
+        "language":"en","includeFeatures":true})).unwrap();
+    assert_eq!(s["inputClock"],"resampled-mono-analysis-clock");
+    for (index,chunk) in original.interleaved.chunks(257).enumerate(){
+        let mut q=request(&s,"voice.input");q["firstSample"]=json!(index*257);q["pcm"]=json!(chunk);
+        let r=host(q).unwrap();assert_eq!(r["sourceSampleRate"],44100);assert_eq!(r["analysisSampleRate"],16000);
+        assert!(r["transcript"].is_null());
+    }
+    let done=host(request(&s,"voice.finish")).unwrap();let converted=&done["resampling"];
+    assert_eq!(converted["acceptedSourceSamples"],original.frames());
+    assert_eq!(converted["emittedTargetSamples"],done["input"]["acceptedSourceSamples"]);
+    assert!(converted["omittedStartTargetSamples"].as_u64().unwrap()>0);
+    assert!(converted["omittedTailTargetSamples"].as_u64().unwrap()>0);
+    assert_eq!(converted["zeroPadding"],false);assert_eq!(done["recognitionAcquired"],false);close(&s);
+}
+
+#[test]
+fn resample_gap_without_supported_output_still_retires_activity_and_stop_clears_filter(){
+    let s=host(json!({"operation":"voice.open","sampleRate":48000,"targetSampleRate":16000,"language":"en"})).unwrap();
+    let signal:Vec<i16>=(0..4800).map(|i|((i as f64*2.0*std::f64::consts::PI*300.0/48000.0).sin()*12000.0)as i16).collect();
+    let mut q=request(&s,"voice.input");q["firstSample"]=json!(0);q["pcm"]=json!(signal);
+    assert!(host(q.clone()).unwrap()["input"]["activitySegments"].as_u64().unwrap()>0);
+    q["firstSample"]=json!(9600);q["pcm"]=json!([0]);let gap=host(q).unwrap();
+    assert_eq!(gap["resampleGap"]["expectedSourceSample"],4800);
+    assert!(gap["audio"]["events"].as_array().unwrap().iter().any(|e|e["kind"]=="activity_ended"&&e["reason"]=="gap"));
+    let ended=host(request(&s,"voice.stop")).unwrap();assert_eq!(ended["resampling"]["cancelled"],true);close(&s);
+}
+
+#[test]
+fn oversized_resampled_output_is_rejected_before_source_consumption(){
+    let s=host(json!({"operation":"voice.open","sampleRate":8000,"targetSampleRate":48000,"language":"en"})).unwrap();
+    let mut q=request(&s,"voice.input");q["firstSample"]=json!(0);q["pcm"]=json!(vec![0;10000]);
+    assert!(host(q).unwrap_err().starts_with("E_AUDIO_LIMIT"));
+    assert_eq!(host(request(&s,"voice.status")).unwrap()["resampling"]["acceptedSourceSamples"],0);close(&s);
+}

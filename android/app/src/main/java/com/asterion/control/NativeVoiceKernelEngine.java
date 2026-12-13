@@ -21,7 +21,9 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     }
     @Override public NativeVoiceRuntime.NativeId open(int rate, int channels, String language) throws Exception {
         JSONObject result = call(request("voice.open", null).put("sampleRate", rate)
-            .put("channels", channels).put("language", language));
+            // Device PCM retains its original source clock at input(). Native
+            // anti-alias conversion supplies the common 16 kHz analysis clock.
+            .put("targetSampleRate", 16000).put("channels", channels).put("language", language));
         return new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
     }
     @Override public void input(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {

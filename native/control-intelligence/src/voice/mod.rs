@@ -5,6 +5,7 @@ pub mod input;
 pub mod decoder;
 pub mod pronunciation;
 pub mod recognition;
+pub mod resample;
 pub mod synthesis;
 mod session;
 

@@ -103,6 +103,24 @@ impl PcmStream {
     pub fn config(&self) -> &InputConfig { &self.config }
     pub fn stats(&self) -> InputStats { self.stats.clone() }
     pub fn pending_samples(&self) -> usize { self.pending.len() }
+    /// A separately observed transport/filter discontinuity may arrive before
+    /// the next supported output sample. Retire the current activity now, not
+    /// later at EOF, and never materialize the missing interval as silence.
+    pub fn discontinuity(&mut self, next_sample: u64) -> Result<InputBatch, String> {
+        self.check(self.stats.expected_source_sample, 0)?;
+        if next_sample < self.stats.expected_source_sample {
+            return Err("E_AUDIO_CLOCK: discontinuity cannot move source time backwards".into());
+        }
+        let mut batch = InputBatch::default();
+        if next_sample > self.stats.expected_source_sample {
+            self.end(EndpointReason::Gap, &mut batch.events);
+            batch.events.push(EndpointEvent::Gap { expected_sample:self.stats.expected_source_sample,
+                actual_sample:next_sample, discarded_samples:self.pending.len() as u64 });
+            self.stats.missing_source_samples += next_sample-self.stats.expected_source_sample;
+            self.discard_pending();self.reset_activity();self.stats.expected_source_sample=next_sample;
+        }
+        Ok(batch)
+    }
     fn check(&self, first_sample: u64, length: usize) -> Result<u64, String> {
         if self.stats.cancelled { return Err("E_CANCELLED: PCM stream retired".into()); }
         if self.stats.finished { return Err("E_AUDIO_CLOSED: PCM stream already finished".into()); }

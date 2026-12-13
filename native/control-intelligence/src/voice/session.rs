@@ -1,6 +1,7 @@
 //! Transient native audio sessions with cancellation published before acquiring
 //! a worker lock. A retired handle is never reopened or silently restarted.
 use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunciation, synthesis, recognition::{SpectralConfig,SpectralFrontend}};
+use super::resample::{RationalResampler,ResampleConfig};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
 
@@ -12,6 +13,9 @@ struct Slot { epoch: u64, stopped: AtomicBool, state: Mutex<State> }
 struct State {
     input: PcmStream,
     spectral: Option<SpectralFrontend>,
+    source_rate: u32,
+    source_channels: u16,
+    resampler: Option<RationalResampler>,
     synth: Option<synthesis::Synthesizer>,
     phase: &'static str,
     language: String,
@@ -49,6 +53,16 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
         "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,
         "stopped":slot.stopped.load(Ordering::Acquire),"stopReason":s.stop_reason,
+        "sourceSampleRate":s.source_rate,"sourceChannels":s.source_channels,
+        "analysisSampleRate":s.input.config().sample_rate,
+        "inputClock":if s.resampler.is_some(){"resampled-mono-analysis-clock"}else{"original-per-channel-source-clock"},
+        "resampling":s.resampler.as_ref().map(|r|{
+            let t=r.stats();json!({"expectedSourceSample":t.expected_source_sample,"acceptedSourceSamples":t.accepted_source_samples,
+                "missingSourceSamples":t.missing_source_samples,"emittedTargetSamples":t.emitted_target_samples,
+                "omittedStartTargetSamples":t.omitted_start_target_samples,"omittedTailTargetSamples":t.omitted_tail_target_samples,
+                "clippedOutputSamples":t.clipped_output_samples,"discardedCancelledOutputSamples":t.discarded_cancelled_output_samples,
+                "peakPendingSourceSamples":t.peak_pending_source_samples,"finished":t.finished,"truncated":t.truncated,"cancelled":t.cancelled,
+                "filterDelaySourceSamples":r.delay_source_samples(),"cutoffHz":r.cutoff_hz(),"zeroPadding":false})}),
         "input":{"expectedSourceSample":st.expected_source_sample,"acceptedSourceSamples":st.accepted_source_samples,
             "missingSourceSamples":st.missing_source_samples,"emittedFrames":st.emitted_frames,
             "discardedSamples":st.discarded_samples,"activitySegments":st.activity_segments,
@@ -77,8 +91,13 @@ fn batch_json(batch:InputBatch,spectral:Option<&SpectralFrontend>,slot:&Slot)->R
 pub(super) fn execute(q:&Value)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or("") {
         "voice.open"=>{
-            let config=InputConfig{sample_rate:bounded(q,"sampleRate",16000,8000,96000)? as u32,
-                channels:bounded(q,"channels",1,1,2)? as u16,
+            let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
+            let source_channels=bounded(q,"channels",1,1,2)? as u16;
+            let target_rate=if q.get("targetSampleRate").is_some(){bounded(q,"targetSampleRate",16000,8000,48000)? as u32}else{source_rate};
+            let resampler=if source_rate!=target_rate {Some(RationalResampler::new(ResampleConfig{
+                source_rate,target_rate,channels:source_channels,..ResampleConfig::default()})?)}else{None};
+            let config=InputConfig{sample_rate:target_rate,
+                channels:if resampler.is_some(){1}else{source_channels},
                 frame_ms:bounded(q,"frameMs",20,5,100)? as u16,
                 maximum_chunk_samples:32768,..InputConfig::default()};
             let language=language(q)?;
@@ -90,7 +109,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,source_rate,source_channels,resampler,synth:None,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
             let receipt={let state=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;summary(id,&slot,&state)};
@@ -104,7 +123,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let close=q["operation"]=="voice.close";
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
-            s.input.cancel();s.synth=None;
+            s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
             s.stop_reason=Some(q["reason"].as_str().unwrap_or(if close{"closed"}else{"owner_stop"}).chars().take(128).collect());
             let mut out=summary(handle,&slot,&s);out["closed"]=json!(close);Ok(out)
@@ -118,15 +137,30 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let pcm:Vec<i16>=raw.iter().map(|v|v.as_i64().and_then(|n|i16::try_from(n).ok()).ok_or("E_TYPE: PCM sample outside signed 16-bit range".into())).collect::<Result<_,String>>()?;
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
             if s.synth.is_some(){return Err("E_STATE: microphone PCM cannot share a synthesis turn without verified echo rejection; use a new authorized turn".into());}
-            let batch=s.input.push_i16(first,&pcm)?;
+            let mut resample_gap=Value::Null;
+            let batch=if let Some(r)=&mut s.resampler{
+                let converted=r.push_i16(first,&pcm,&slot.stopped)?;
+                let mut batch=InputBatch::default();
+                if let Some(gap)=converted.gap{
+                    resample_gap=json!({"expectedSourceSample":gap.expected_source_sample,"actualSourceSample":gap.actual_source_sample,
+                        "discardedHistorySamples":gap.discarded_history_samples});
+                    batch=s.input.discontinuity(converted.first_target_sample)?;
+                }
+                if !converted.samples.is_empty(){let next=s.input.push_f32(converted.first_target_sample,&converted.samples)?;
+                    batch.frames.extend(next.frames);batch.events.extend(next.events);}
+                batch
+            }else{s.input.push_i16(first,&pcm)?};
             if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
             check(&slot)?;
-            let mut out=summary(handle,&slot,&s);out["audio"]=batch_json(batch,s.spectral.as_ref(),&slot)?;Ok(out)
+            let mut out=summary(handle,&slot,&s);out["audio"]=batch_json(batch,s.spectral.as_ref(),&slot)?;
+            out["resampleGap"]=resample_gap;Ok(out)
         },
         "voice.finish"=>{
             let(handle,slot)=lookup(q)?;check(&slot)?;
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
-            let batch=s.input.finish(q["truncated"].as_bool().unwrap_or(false))?;s.phase="input_finished";
+            let truncated=match q.get("truncated"){None=>false,Some(v)=>v.as_bool().ok_or("E_TYPE: truncated must be boolean")?};
+            if let Some(r)=&mut s.resampler{r.finish(truncated)?;}
+            let batch=s.input.finish(truncated)?;s.phase="input_finished";
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=batch_json(batch,s.spectral.as_ref(),&slot)?;
             out["recognitionStatus"]=json!(if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});Ok(out)
         },
@@ -159,7 +193,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let total_samples=synth.total_samples();
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
-    s.input.cancel();s.synth=Some(synth);s.language=lang;s.phase="generating";
+    s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=Some(synth);s.language=lang;s.phase="generating";
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
     let mut out=summary(handle,&slot,&s);out["voiceId"]=json!("asterion.experimental.formant");
     out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);

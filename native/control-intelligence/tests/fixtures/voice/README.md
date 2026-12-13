@@ -46,3 +46,8 @@ transport chunk size and run silence/truncation/gap negatives. Any mixed-languag
 stream is explicitly labeled a test concatenation of the two recordings with
 silence; it is not an independently recorded bilingual utterance. No speaker
 identity is inferred or copied into the experimental native synthesizer.
+
+`en-us-hello-44100.wav` preserves the recording's 44,100 Hz source clock in mono
+PCM16. It was decoded with the same command using `-ar 44100`; native session
+tests then perform the actual 44,100-to-16,000 Hz conversion with the new
+bounded anti-aliasing filter, including its explicitly omitted boundary support.
