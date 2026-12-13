@@ -7,6 +7,7 @@
 //! claimed. No raw image or descriptor is retained in process-global state.
 
 mod document;
+mod scene;
 pub mod raster;
 
 use raster::{Geometry, Region, MAX_PIXELS, MAX_REGIONS};
@@ -407,6 +408,7 @@ pub fn invoke_host(request: &Value) -> Result<Value, String> {
 
 pub fn invoke_host_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     raster::checkpoint(cancel)?;
+    if request["operation"].as_str()==Some("perception.scene.tile"){return scene::invoke(request,cancel);}
     if !request.is_object() || request["operation"].as_str() != Some("perception.layout") {
         return Err("E_UNSUPPORTED: transient perception.layout operation required".into());
     }

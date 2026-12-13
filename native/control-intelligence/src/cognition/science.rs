@@ -3,7 +3,7 @@
 use super::continuation;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, sync::atomic::{AtomicBool, Ordering}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}};
 
 const SCHEMA:&str="asterion.control.investigation/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -35,6 +35,7 @@ struct Investigation{
     measurement_index:usize, hypothesis_index:usize, experiment_index:usize,
     predictions:Vec<Vec<Option<f64>>>, observed_predictions:Vec<Vec<Option<f64>>>,
     phase:String, pending:Option<Value>, revision:u64, model_runs:u64, vm_steps:u64, evidence_generation:u64,
+    #[serde(default)] cached_predictions_reused:u64,
 }
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 fn digest(v:&Value)->Result<String,String>{asterion_store::operative::digest("control.scientific-investigation",v).map_err(|e|e.to_string())}
@@ -90,7 +91,7 @@ pub fn start(q:&Value)->Result<Value,String>{
     let n=models.len();let scores:Vec<_>=models.iter().map(|m|m.prior.ln()).collect();let failures=vec![None;n];let posterior=normalized(&scores,&failures);
     let s=Investigation{schema:SCHEMA.into(),hypotheses:models,predictions:vec![],
         observed_predictions:vec![],measurements,experiments,log_scores:scores,failed_models:failures,
-        posterior,measurement_index:0,hypothesis_index:0,experiment_index:0,phase:"measurements".into(),pending:None,revision:0,model_runs:0,vm_steps:0,evidence_generation:0};
+        posterior,measurement_index:0,hypothesis_index:0,experiment_index:0,phase:"measurements".into(),pending:None,revision:0,model_runs:0,vm_steps:0,evidence_generation:0,cached_predictions_reused:0};
     Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"objectiveComplete":false}))
 }
 /// Approximate expected posterior entropy under explicit Gaussian error.
@@ -148,7 +149,7 @@ pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let steps=grant.get("steps").map(|v|v.as_u64().ok_or("E_TYPE: investigation step grant")).transpose()?.unwrap_or(4096);
     let memory=grant.get("memoryBytes").map(|v|v.as_u64().ok_or("E_TYPE: investigation memory grant")).transpose()?.unwrap_or(64<<20);
     if turns==0||steps==0||memory==0{return Err("E_RESOURCE: positive renewable investigation grants".into());}
-    let before=s.model_runs;let before_steps=s.vm_steps;let mut suspended_reason=Value::Null;let mut blocked=false;
+    let before=s.model_runs;let before_steps=s.vm_steps;let before_cached=s.cached_predictions_reused;let mut suspended_reason=Value::Null;let mut blocked=false;
     for _ in 0..turns{
         if cancel.load(Ordering::Acquire){suspended_reason=json!({"kind":"interrupted"});break;}
         if s.phase=="assessed"{break;}
@@ -167,7 +168,21 @@ pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let reserve=retained_bytes(&s).saturating_add(new_row).saturating_mul(4);
         if reserve>=memory{suspended_reason=json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1),"scope":"investigation retained state"});break;}
         if new_row>0{if observed{s.observed_predictions.push(vec![None;s.hypotheses.len()]);}else{s.predictions.push(vec![None;s.hypotheses.len()]);}}
-        if !observed && s.posterior[h]==0.0{s.hypothesis_index+=1;}
+        // A reused prediction is tied to exact program and input bytes by
+        // revise(). Corrections change likelihoods, not an already executed
+        // program's output. No observation label is ever a program input.
+        let cached=if observed{s.observed_predictions[row_index][h]}else{s.predictions[row_index][h]};
+        if let Some(prediction)=cached {
+            if observed {
+                let row=&s.measurements[row_index];let z=(row.value-prediction)/row.standard_deviation;
+                let contribution=-0.5*z*z-row.standard_deviation.ln();
+                if !contribution.is_finite()||!(s.log_scores[h]+contribution).is_finite(){blocked=true;suspended_reason=json!({"kind":"numerical-range","hypothesis":s.hypotheses[h].id});break;}
+                s.log_scores[h]+=contribution;
+            }
+            s.cached_predictions_reused=s.cached_predictions_reused.checked_add(1).ok_or("E_RESOURCE: cached prediction count")?;
+            s.hypothesis_index+=1;
+        }
+        else if !observed && s.posterior[h]==0.0{s.hypothesis_index+=1;}
         else{
             let input=if observed{&s.measurements[s.measurement_index].input}else{&s.experiments[s.experiment_index].input};
             if s.pending.is_none(){s.pending=Some(continuation::start(&s.hypotheses[h].program,input)?);}
@@ -208,6 +223,7 @@ pub fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     Ok(json!({"state":if assessed{"awaiting-evidence"}else if blocked{"blocked"}else{"suspended"},"objectiveComplete":false,
         "computationComplete":assessed,"checkpoint":seal(&s)?,"assessment":report(&s),"blocker":suspended_reason,
         "receipt":{"modelRunsThisGrant":s.model_runs-before,"totalModelRuns":s.model_runs,
+            "cachedPredictionsReusedThisGrant":s.cached_predictions_reused-before_cached,"cachedPredictionsReusedTotal":s.cached_predictions_reused,
             "vmStepsThisGrant":s.vm_steps-before_steps,"totalVmSteps":s.vm_steps,"revision":s.revision,
             "vmStepsGranted":steps,"memoryGrantBytes":memory,"retainedBytesEstimate":retained_bytes(&s),
             "memoryAccounting":"conservative retained-state admission plus separate native VM grant; not allocator peak measurement",
@@ -225,9 +241,73 @@ pub fn extend(q:&Value)->Result<Value,String>{
     s.evidence_generation=s.evidence_generation.checked_add(1).ok_or("E_RESOURCE: exact evidence generation")?;
     Ok(json!({"state":"suspended","checkpoint":seal(&s)?,"previousMeasurementsRetained":old,"objectiveComplete":false}))
 }
+
+/// Revise an investigation after source retraction, a corrected measurement,
+/// or acquisition of an additional explanation. Recompute the actual evidence
+/// scores from retained independent measurements; never subtract rounded
+/// posterior probabilities or make a failed execution negative evidence.
+pub fn revise(q:&Value)->Result<Value,String>{
+    let old=open(&q["checkpoint"])?;
+    if old.phase!="assessed"||old.pending.is_some(){return Err("E_CONFLICT: finish or retain the active execution before revising scientific evidence".into());}
+    let removed:BTreeSet<String>=serde_json::from_value(q.get("removeSources").cloned().unwrap_or(json!([]))).map_err(|e|format!("E_TYPE: scientific source retraction: {e}"))?;
+    let corrections:Vec<Measurement>=serde_json::from_value(q.get("replaceMeasurements").cloned().unwrap_or(json!([]))).map_err(|e|e.to_string())?;
+    let additions:Vec<Measurement>=serde_json::from_value(q.get("measurements").cloned().unwrap_or(json!([]))).map_err(|e|e.to_string())?;
+    let models:Vec<Hypothesis>=serde_json::from_value(q.get("hypotheses").cloned().unwrap_or(json!([]))).map_err(|e|e.to_string())?;
+    if removed.is_empty()&&corrections.is_empty()&&additions.is_empty()&&models.is_empty()&&q.get("experiments").is_none(){return Err("E_INPUT: an actual evidence, model or experiment revision is required".into());}
+    let mut measurements:Vec<_>=old.measurements.iter().filter(|m|!removed.contains(&m.source_root)).cloned().collect();
+    let mut corrected=BTreeSet::new();
+    for row in corrections{
+        if !corrected.insert(row.id.clone()){return Err("E_EVIDENCE: duplicate measurement correction".into());}
+        let target=measurements.iter_mut().find(|m|m.id==row.id).ok_or("E_EVIDENCE: corrected measurement absent or retracted")?;
+        *target=row;
+    }
+    measurements.extend(additions);
+    let mut hypotheses:Vec<_>=old.hypotheses.iter().filter(|h|h.source_roots.iter().all(|r|!removed.contains(r))).cloned().collect();
+    // IDs cannot silently change meaning. A revised mechanism is a distinct
+    // hypothesis; both explanations remain available for independent evidence.
+    for model in models{
+        if hypotheses.iter().any(|h|h.id==model.id){return Err("E_REVISION: acquired hypothesis needs a new immutable identity".into());}
+        hypotheses.push(model);
+    }
+    if measurements.iter().any(|m|removed.contains(&m.source_root))||hypotheses.iter().any(|h|h.source_roots.iter().any(|r|removed.contains(r))){return Err("E_SCOPE: retracted evidence cannot be reintroduced by the same revision".into());}
+    if hypotheses.is_empty(){return Ok(json!({"state":"needs-reacquisition","checkpoint":null,"objectiveComplete":false,
+        "reason":"all explanatory mechanisms lost source authority","retainedMeasurements":measurements,
+        "activationAuthorized":false,"predictionsAreObservations":false}));}
+    let experiments=q.get("experiments").cloned().unwrap_or(encode(&old.experiments)?);
+    let fresh=start(&json!({"hypotheses":hypotheses,"measurements":measurements,"experiments":experiments}))?;
+    let mut next=open(&fresh["checkpoint"])?;
+    // Key by executable semantics AND actual input. Provenance is checked
+    // separately by start(); IDs alone do not authenticate cached computation.
+    let mut cache=BTreeMap::new();
+    for (i,h) in old.hypotheses.iter().enumerate(){
+        if h.source_roots.iter().any(|r|removed.contains(r)){continue;}
+        for (row,predictions) in old.measurements.iter().zip(&old.observed_predictions){
+            if removed.contains(&row.source_root){continue;}
+            if let Some(value)=predictions[i]{cache.insert(digest(&json!({"program":h.program,"input":row.input}))?,value);}
+        }
+        for (row,predictions) in old.experiments.iter().zip(&old.predictions){
+            if let Some(value)=predictions[i]{cache.insert(digest(&json!({"program":h.program,"input":row.input}))?,value);}
+        }
+    }
+    let mut reusable=0usize;
+    for row in &next.measurements{
+        let values=next.hypotheses.iter().map(|h|Ok(cache.get(&digest(&json!({"program":h.program,"input":row.input}))?).copied())).collect::<Result<Vec<_>,String>>()?;
+        reusable+=values.iter().filter(|v|v.is_some()).count();next.observed_predictions.push(values);
+    }
+    for row in &next.experiments{
+        let values=next.hypotheses.iter().map(|h|Ok(cache.get(&digest(&json!({"program":h.program,"input":row.input}))?).copied())).collect::<Result<Vec<_>,String>>()?;
+        reusable+=values.iter().filter(|v|v.is_some()).count();next.predictions.push(values);
+    }
+    next.evidence_generation=old.evidence_generation.checked_add(1).ok_or("E_RESOURCE: scientific evidence generation")?;
+    next.revision=old.revision.checked_add(1).ok_or("E_RESOURCE: scientific revision")?;
+    next.model_runs=old.model_runs;next.vm_steps=old.vm_steps;next.cached_predictions_reused=old.cached_predictions_reused;
+    Ok(json!({"state":"suspended","checkpoint":seal(&next)?,"objectiveComplete":false,"predictionsAvailableForReuse":reusable,
+        "scoreRevision":"recompute from retained measurements and priors","retractedSources":removed,
+        "independentQualification":false,"activationAuthorized":false}))
+}
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or(""){
-        "cognition.science.start"=>start(q),"cognition.science.resume"=>resume(q,cancel),"cognition.science.extend"=>extend(q),
+        "cognition.science.start"=>start(q),"cognition.science.resume"=>resume(q,cancel),"cognition.science.extend"=>extend(q),"cognition.science.revise"=>revise(q),
         "cognition.science.inspect"=>Ok(report(&open(&q["checkpoint"])?)),
         _=>Err("E_UNSUPPORTED: native scientific investigation".into()),
     }
