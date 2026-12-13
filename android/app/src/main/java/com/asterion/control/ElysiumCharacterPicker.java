@@ -34,6 +34,10 @@ final class ElysiumCharacterPicker {
     private Viewpoint focused=new Viewpoint(new ElysiumCharacter()),other,projecting;
     private boolean editingB;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService authorityChecks=Executors.newSingleThreadScheduledExecutor(r->{
+        Thread thread=new Thread(r,"Control Character source authority");thread.setDaemon(true);return thread;
+    });
+    private volatile SourceWatch sourceWatch;
     private Uri source;
     private boolean active,picking,libraryPicking,offeredPersistence;
     private volatile Uri scopedSource;
@@ -66,6 +70,42 @@ final class ElysiumCharacterPicker {
     void playPresence(){if(presenceActions!=null){try{presenceActions.play();}catch(RuntimeException failure){notice.accept("Choose an accessible authored model clip first.");}changed.run();}}
     void stopPresenceMotion(){if(presenceActions!=null){presenceActions.stop();changed.run();}}
     private CancellationSignal opening;
+    /** A settled preview is still source-dependent output. Nexus can revoke a
+     * scope without changing Control's local grant cache, so reopen that exact
+     * URI periodically while visible. This reads no bytes and preserves no file
+     * handle; ordinary document sources only need their current URI grant. */
+    private final class SourceWatch implements AutoCloseable {
+        final Uri uri;final boolean scoped;final CancellationSignal signal=new CancellationSignal();
+        volatile ScheduledFuture<?> pending;
+        SourceWatch(Uri uri){this.uri=uri;scoped=uri.equals(scopedSource);}
+        boolean current(){return sourceWatch==this&&!signal.isCanceled();}
+        void schedule(){
+            if(!current())return;
+            try{pending=authorityChecks.schedule(this::probe,1000,TimeUnit.MILLISECONDS);}
+            catch(RuntimeException stopped){deny();}
+        }
+        void probe(){
+            if(!current())return;boolean allowed=readable(uri);
+            if(allowed&&scoped)try(ParcelFileDescriptor file=screen.getContentResolver().openFileDescriptor(uri,"r",signal)){
+                allowed=file!=null&&file.getStatSize()>0&&file.getFd()>=0&&readable(uri);
+            }catch(RuntimeException|IOException ended){allowed=false;}
+            if(!current())return;if(allowed)schedule();else deny();
+        }
+        void deny(){
+            if(!current())return;
+            screen.runOnUiThread(()->{
+                if(!active||!current()||!uri.equals(source))return;
+                retire();notice.accept("Character source access ended. Select it again.");changed.run();
+            });
+        }
+        public void close(){signal.cancel();ScheduledFuture<?> task=pending;if(task!=null)task.cancel(true);}
+    }
+    private void watchSource(){
+        if(!active||source==null)return;SourceWatch old=sourceWatch;
+        if(old!=null&&old.uri.equals(source)&&old.current())return;
+        if(old!=null)old.close();SourceWatch next=new SourceWatch(source);sourceWatch=next;next.schedule();
+    }
+    private void unwatchSource(){SourceWatch prior=sourceWatch;sourceWatch=null;if(prior!=null)prior.close();}
     interface MotionScheduler extends AutoCloseable {
         long now();
         void after(Runnable callback,long delayMillis);
@@ -122,7 +162,7 @@ final class ElysiumCharacterPicker {
         // gesture only, never any previous URI, content, or pending projection.
         retire();
     }
-    void destroy(){stop();picking=false;worker.shutdownNow();motionScheduler.close();}
+    void destroy(){stop();picking=false;worker.shutdownNow();authorityChecks.shutdownNow();motionScheduler.close();}
     ElysiumCharacter.Selected selected(){return focused.state.selected();}
     Bitmap image(){return focused.image;}
     ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
@@ -360,6 +400,7 @@ final class ElysiumCharacterPicker {
         if(active)changed.run();
     }
     private void retire(){
+        unwatchSource();
         stopMotionWork();
         focused.clear();
         if(other!=null)other.clear();
@@ -424,7 +465,7 @@ final class ElysiumCharacterPicker {
                         else{other=focused;editingB=true;}
                         focused=target;
                     }
-                    source=uri;focused.image=rendered;
+                    source=uri;focused.image=rendered;watchSource();
                     if(restored)notice.accept("That angle couldn’t be shown. The previous view was rendered again.");
                 }else{
                     // A failed revision or source check invalidates both cursors.

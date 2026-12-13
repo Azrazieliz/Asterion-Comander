@@ -62,7 +62,7 @@ public class DocumentsContract {public static boolean isDocumentUri(android.app.
 public class ContentResolver {
     public static final String SCHEME_CONTENT="content";
     public volatile int opens,closed;public volatile String mode;public volatile boolean throwOnOpen,badDescriptor;
-    public android.os.ParcelFileDescriptor openFileDescriptor(android.net.Uri uri,String mode,android.os.CancellationSignal signal){
+    public android.os.ParcelFileDescriptor openFileDescriptor(android.net.Uri uri,String mode,android.os.CancellationSignal signal)throws java.io.FileNotFoundException{
         this.mode=mode;opens++;
         if(throwOnOpen)throw new IllegalStateException("PRIVATE provider diagnostic");
         return new android.os.ParcelFileDescriptor(()->closed++,badDescriptor);
@@ -75,7 +75,7 @@ public class CancellationSignal {
     private Runnable callback;
     public void setOnCancelListener(Runnable listener){callback=listener;}
     public boolean isCanceled(){return cancelled;}
-    public void cancel(){cancelled=true;callback.run();}
+    public void cancel(){cancelled=true;if(callback!=null)callback.run();}
 }""",
     "android/os/ParcelFileDescriptor.java": """package android.os;
 public class ParcelFileDescriptor implements AutoCloseable {
@@ -480,10 +480,10 @@ def run_host(out, library=None, *options):
                     SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java", SRC / "ElysiumCharacterMotion.java",
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
                     HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java",
-                    HERE / "ElysiumCharacterMotionHost.java"],
+                    HERE / "ElysiumCharacterMotionHost.java", HERE / "ElysiumCharacterAuthorityHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
     primary = "ElysiumCharacterShrinkHost" if options else "ElysiumCharacterHost"
-    classes = [primary, "ElysiumCharacterPickerHost"]
+    classes = [primary, "ElysiumCharacterPickerHost", "ElysiumCharacterAuthorityHost"]
     if not library or options == ("glb-channels",):
         classes.append("ElysiumCharacterMotionHost")
     if options == ("multipart",):
