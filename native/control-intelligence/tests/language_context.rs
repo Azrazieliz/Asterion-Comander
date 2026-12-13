@@ -145,6 +145,27 @@ fn contextual_translation_reserves_its_source_proof_before_target_search(){
 }
 
 #[test]
+fn acquired_scoped_speech_acts_cannot_be_flattened_by_the_operational_workspace(){
+    let mut rows=vec![row("scope-one","Iris","observes","Beacon","fit"),row("scope-two","Rowan","measures","Astrolabe","fit"),row("scope-selection","Iris","measures","Astrolabe","selection")];
+    for row in &mut rows{let atom=row["tree"]["nodes"][2]["meaning"].clone();row["tree"]["nodes"][2]["meaning"]=json!({"act":"assert","kind":"modal","mode":"possible","atoms":[atom]});}
+    let policy=json!({"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.,
+        "grammarLimits":{"maximumNodes":100,"maximumStatesPerNode":1000,"maximumCombinations":100000,"maximumSegments":8,"maximumTextBytes":4096}});
+    let acquired=dispatch(json!({"operation":"cognition.language.acquire","observations":rows,"policy":policy})).unwrap();assert_eq!(acquired["state"],"fitted");
+    let model=&acquired["model"];let input="Rowan observes Astrolabe";
+    let interpreted=dispatch(json!({"operation":"cognition.language.interpret","model":model,"language":"en","text":input})).unwrap();
+    assert_eq!(interpreted["state"],"scope-required");assert_eq!(interpreted["sourceInterpretation"]["state"],"understood");assert_eq!(interpreted["contextCommitted"],false);
+    assert_eq!(interpreted["interpretations"][0]["operationalObligations"][0]["scopePreserved"],true);
+    let result=dispatch(json!({"operation":"cognition.interact","model":model,"language":"en","text":input,"sourceId":"source:scoped-act","grant":{"work":100000,"transitions":32,"memoryBytes":67108864}})).unwrap();
+    assert_eq!(result["objectiveComplete"],false);assert_eq!(result["blocker"]["detail"]["state"],"scope-required");
+    assert!(result["context"]["knowledge"]["bases"].as_array().unwrap().is_empty());
+    assert!(result["context"]["discourseContext"]["assertions"].as_array().unwrap().is_empty());
+    let translated=dispatch(json!({"operation":"cognition.language.translate","model":model,"language":"en","targetLanguage":"en","text":input,
+        "context":interpreted["context"]})).unwrap();
+    assert_eq!(translated["state"],"realized","{translated}");assert_eq!(translated["translation"]["meaning"],interpreted["interpretations"][0]["meaning"]);
+    assert_eq!(translated["worldFactsAsserted"],false);
+}
+
+#[test]
 fn ordinary_paraphrase_teaches_an_unfamiliar_word_that_composes_in_a_new_clause(){
     let model=model();let input=json!({"operation":"cognition.language.learn_paraphrase","model":model,"text":"Iris glimpses Beacon","paraphrase":"Iris observes Beacon",
         "language":"en","partition":"fit","sourceWork":"owner-paraphrase-note","sourceRoots":["owner-original-note"]});

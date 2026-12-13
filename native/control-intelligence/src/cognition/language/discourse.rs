@@ -274,6 +274,13 @@ fn finish_resolution(mut resolution:Resolution,context:&Context,cancel:&AtomicBo
     let check=assessment(&resolution.meaning,context,&BTreeMap::new(),cancel)?;
     let mut result=resolution.original.clone();result["sourceMeaning"]=result["meaning"].clone();result["meaning"]=resolution.meaning;
     result["referenceProofs"]=json!(resolution.proofs);result["contextObligations"]=json!(resolution.obligations);result["contextComplete"]=json!(resolution.obligations.is_empty());
+    // The operational workspace currently consumes a flat speech-act record.
+    // A scoped act must not reach it as unconditional atoms merely because
+    // its acquired meaning also contains that field. Keep the whole meaning
+    // for generation/translation and request a scope-aware semantic executor.
+    let scoped_act=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"|"query"|"goal"))&&result["meaning"].get("kind").is_some();
+    result["operationalScopeComplete"]=json!(!scoped_act);
+    result["operationalObligations"]=if scoped_act{json!([{"kind":"scoped-speech-act-execution-required","act":result["meaning"]["act"],"operator":result["meaning"]["kind"],"scopePreserved":true}])}else{json!([])};
     result["localEntities"]=json!(resolution.inventory.entities);result["scope"]=json!({"operators":scope,"freeVariables":free,"bindingsPreserved":true});
     result["assessment"]=json!({"supported":check.yes,"refuted":check.no,"state":match(check.yes,check.no){(true,true)=>"conflicted",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"},
         "evidence":check.evidence,"obligations":check.obligations,"scope":"relative to attributed context only; source truth is not established by linguistic interpretation"});
@@ -428,7 +435,8 @@ pub(super) fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>
     let complete=state.parsed.is_some()&&state.agenda.is_empty()&&suspension.is_none();
     let parsed=state.parsed.as_ref();
     let status=if !complete{"suspended"}else if state.alternatives.is_empty(){parsed.and_then(|p|p["state"].as_str()).unwrap_or("unresolved")}
-        else if state.alternatives.len()>1{"ambiguous"}else if state.alternatives[0]["contextComplete"]!=true{"context-required"}else{"understood"};
+        else if state.alternatives.len()>1{"ambiguous"}else if state.alternatives[0]["contextComplete"]!=true{"context-required"}
+        else if state.alternatives[0]["operationalScopeComplete"]==false{"scope-required"}else{"understood"};
     let status=status.to_owned();
     if status=="understood"{retain_context(&mut context,&state.alternatives[0],request,&model)?;}
     let checkpoint=if !complete{seal_state(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};

@@ -32,6 +32,10 @@ fn stage_request(request:&Value)->Value{
 fn retained_bytes(state:&State)->Result<u64,String>{
     Ok((serde_json::to_vec(state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))
 }
+fn unique_source(source:&Value)->bool{
+    matches!(source["state"].as_str(),Some("understood"|"scope-required"))&&source["completeSearch"]==true
+        &&source["interpretations"].as_array().is_some_and(|rows|rows.len()==1)
+}
 
 fn response(mut state:State,status:&str,source:Value,translation:Value,suspended:bool,reason:Value,grant_work:u64,reused:bool)->Result<Value,String>{
     let total=state.source_work.checked_add(state.generation_work).ok_or("E_LANGUAGE_RESOURCE: translation progress overflow")?;
@@ -66,7 +70,7 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
             return Err("E_LANGUAGE_TRANSLATION_CHECKPOINT: changed source, target language or acquired model".into());
         }
         let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_TRANSLATION_CHECKPOINT: corrupted serialized computation".into());}
-        if !matches!(state.phase.as_str(),"parse"|"generate")||state.phase=="generate"&&state.source.as_ref().is_none_or(|v|v["state"]!="understood"||v["interpretations"].as_array().is_none_or(|v|v.len()!=1)){
+        if !matches!(state.phase.as_str(),"parse"|"generate")||state.phase=="generate"&&state.source.as_ref().is_none_or(|v|!unique_source(v)){
             return Err("E_LANGUAGE_TRANSLATION_CHECKPOINT: unsupported stage or missing unique interpretation".into());
         }
         state
@@ -90,7 +94,10 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
             state.source_checkpoint=Some(parsed.get("checkpoint").filter(|v|!v.is_null()).cloned().ok_or("E_LANGUAGE_TRANSLATION: source suspension lost continuation")?);
             let reason=parsed["suspension"].clone();return response(state,"suspended",without_checkpoint(parsed),Value::Null,true,reason,consumed,false);
         }
-        if parsed["state"]!="understood"{
+        // Faithful realization of an acquired scoped meaning does not execute
+        // its speech act. Preserve modality/quantifiers in the source value;
+        // the generator must replay that entire value through acquired syntax.
+        if !unique_source(&parsed){
             let status=parsed["state"].as_str().ok_or("E_LANGUAGE_TRANSLATION: source result state")?.to_owned();
             return response(state,&status,without_checkpoint(parsed),Value::Null,false,json!("unique supported interpretation required"),consumed,false);
         }
