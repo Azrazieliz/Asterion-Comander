@@ -3,6 +3,7 @@ package com.asterion.control;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Display state for a single foreground workspace, not a second identity or a
@@ -256,11 +257,26 @@ final class ElysiumCharacter {
     }
 
     static Frame project(int descriptor,Request request){
-        float yaw=(float)(request.turn()*Math.PI/12.);
-        return renderSelected(descriptor,request.mode(),request.revision(),yaw,request.token(),
-            request.representation(),request.clip(),request.phase(),request.key());
+        try(Projection projection=new Projection()){return projection.project(descriptor,request);}
+    }
+    /** Reserved before work is queued or a cancellation callback is exposed.
+     * The native handle is independent of every view's Java request epoch. */
+    static final class Projection implements AutoCloseable {
+        private final long token=reserveProjection();
+        private final AtomicBoolean closed=new AtomicBoolean();
+        Projection(){if(token<=0)throw new IllegalStateException("Character projection reservation unavailable.");}
+        Frame project(int descriptor,Request request){
+            if(closed.get())throw new IllegalStateException("Character display cancelled.");
+            float yaw=(float)(request.turn()*Math.PI/12.);
+            return renderSelected(descriptor,request.mode(),request.revision(),yaw,token,
+                request.representation(),request.clip(),request.phase(),request.key());
+        }
+        void cancel(){ElysiumCharacter.cancel(token);}
+        public void close(){if(closed.compareAndSet(false,true))releaseProjection(token);}
     }
     private static native Frame renderSelected(int descriptor,int mode,String revision,float yaw,long token,
                                          String representation,int clip,int phase,int key);
-    static native void cancel(long token);
+    private static native void cancel(long token);
+    private static native long reserveProjection();
+    private static native void releaseProjection(long token);
 }

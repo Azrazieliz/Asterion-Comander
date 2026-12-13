@@ -1545,7 +1545,7 @@ public final class ControlCognitionActivity extends Activity {
                         gap(panel,8);panel.addView(button("Select source key",()->chooseCharacterSample(selected,true)));
                     }
                     if(sampled!=null){
-                        gap(panel,8);panel.addView(button("Play authored clip from start",()->characters.play(selected)));
+                        gap(panel,8);panel.addView(button("Play motion",()->characters.play(selected)));
                         gap(panel,8);panel.addView(button("Return to base view",()->characters.sample(selected,-1,0)));
                     }
                 }
@@ -1554,7 +1554,7 @@ public final class ControlCognitionActivity extends Activity {
         }
         gap(panel,10);
         if(characters.busy()){
-            panel.addView(text(characters.playing()?"Playing the selected authored motion…":"Rendering the selected document…",14,DesignSystem.MUTED,false));
+            panel.addView(text(characters.playing()?"Playing motion…":"Rendering the selected document…",14,DesignSystem.MUTED,false));
             if(characters.playing()){gap(panel,8);panel.addView(button("Stop motion",characters::stopMotion));}
             gap(panel,8);panel.addView(button("Cancel and clear",characters::clear));
         }else{

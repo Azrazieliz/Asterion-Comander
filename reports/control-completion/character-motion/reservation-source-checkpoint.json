@@ -1,0 +1,30 @@
+{
+  "schema": "asterion.control.character-reservation-correction/1",
+  "sourceParent": "68ee8e64e4218ecf27c7126added50cdb86045e0",
+  "sourceHashes": {
+    "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java": "7a47b62767d6c5e9964eea2caf4f3a64712ada0c9151a8260b62131837f8a193",
+    "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java": "7677723e699c9f462a63a3e1e73c5b11b77dc2018911d66cc0a9bc93994e9d35",
+    "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java": "cd3b70ae2a66f85ecfba96763f6c1b1a2097b0553f9be2c0eeda1039a1ff378e",
+    "native/control-intelligence/src/character.rs": "2a723babacbfeb43fd4ef2536e9dc37ec2690f06272f764f52b390984dfe0f78",
+    "native/control-intelligence/src/character/tests.rs": "26bd0b41d21a9bce28ebd24bedd7333926c9374790b8421800c2e09a264855bd",
+    "tests/native_control/ElysiumCharacterMotionHost.java": "c9db72f2b328de0e7d0fa9a139f7d2f77fed45ac3cb8f5f29f31e4a7cfd74422",
+    "tests/native_control/ElysiumCharacterShrinkHost.java": "033e9098e43fa0892285ec7ae3cf51cec951914fd04f293cd3752f82f717eda9"
+  },
+  "red": {
+    "review": "Stop between Java cancellation check and native registration could fail to cancel a not-yet-active projection; a global retirement floor would also interfere with an independent older request.",
+    "reproduction": "Code-review counterexample, not a measured physical-device failure."
+  },
+  "change": "Bounded exact native reservations allocated before work publication, private native handle independent of view epoch, explicit release, monotonic no-reuse, existing single-flight rendering retained. Timer and worker rejection retire work explicitly.",
+  "green": {
+    "command": "python tests/native_control/test_elysium_character.py",
+    "result": "PASS existing Java state/picker checks and 11 motion clock checks; Android services doubled; no native library in this run."
+  },
+  "addedPendingQualification": [
+    "4 native exact-reservation tests",
+    "actual Java/JNI canceled-before-start and unrelated older reservation",
+    "controlled pre-entry retirement barrier",
+    "signed GLB authored motion and paired-view atomic publish",
+    "timer rejection preserves last pose"
+  ],
+  "qualification": "Native rebuild and signed GLB actual JNI remain pending; actual Elysium Character asset absent. No Android compile/device acceptance."
+}

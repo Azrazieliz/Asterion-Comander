@@ -45,21 +45,39 @@ impl Signal{
         if id!=0{host::cancel(id);}
     }
 }
-// The display allocation is single-flight, independent of Control's cognition queue.
-// Cancellation never accepts a caller-selected host handle.
-static ACTIVE:Mutex<Option<(i64,Arc<Signal>)>>=Mutex::new(None);
-struct Active(Arc<Signal>);
+// Rendering stays single-flight, but foreground callers may reserve independent
+// future reads. Register before publishing cancellable Java work: cancelling a
+// reservation must also win before native rendering begins. Exact handles avoid
+// a global token floor that would invalidate an unrelated older manifestation.
+struct Reservations{next:i64,entries:BTreeMap<i64,Arc<Signal>>,active:Option<i64>}
+impl Reservations{
+    const fn new()->Self{Self{next:1,entries:BTreeMap::new(),active:None}}
+    fn reserve(&mut self)->Result<i64>{
+        require(self.entries.len()<64,"Too many pending Character projections.")?;
+        let next=self.next.checked_add(1).ok_or(INVALID)?;
+        let token=self.next;self.next=next;
+        self.entries.insert(token,Arc::new(Signal::default()));Ok(token)
+    }
+    fn start(&mut self,token:i64)->Result<Arc<Signal>>{
+        let signal=self.entries.get(&token).ok_or(CANCELLED)?;
+        signal.check()?;
+        require(self.active.is_none(),"A Character projection is already in progress.")?;
+        self.active=Some(token);Ok(Arc::clone(signal))
+    }
+    fn cancel(&self,token:i64){if let Some(signal)=self.entries.get(&token){signal.stop();}}
+    fn release(&mut self,token:i64){if let Some(signal)=self.entries.remove(&token){signal.stop();}}
+    fn finish(&mut self,token:i64){if self.active==Some(token){self.active=None;}}
+}
+static ACTIVE:Mutex<Reservations>=Mutex::new(Reservations::new());
+struct Active(Arc<Signal>,i64);
 impl Active{
     fn start(token:i64)->Result<Self>{
         let mut active=ACTIVE.lock().map_err(|_|INVALID)?;
-        require(token>0&&active.is_none(),"A Character projection is already in progress.")?;
-        let signal=Arc::new(Signal::default());
-        *active=Some((token,Arc::clone(&signal)));
-        Ok(Self(signal))
+        Ok(Self(active.start(token)?,token))
     }
 }
 impl Drop for Active{
-    fn drop(&mut self){if let Ok(mut active)=ACTIVE.lock(){*active=None;}}
+    fn drop(&mut self){if let Ok(mut active)=ACTIVE.lock(){active.finish(self.1);}}
 }
 
 struct Document<'a>{id:u64,signal:&'a Signal,namespace:String,revision:String}
@@ -542,11 +560,23 @@ pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_renderSelected
 pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_cancel(
     _env:jni::JNIEnv,_class:jni::objects::JClass,token:jni::sys::jlong
 ){
-    if let Ok(active)=ACTIVE.lock(){
-        if let Some((id,signal))=&*active{
-            if *id==token{signal.stop();}
-        }
+    if let Ok(active)=ACTIVE.lock(){active.cancel(token);}
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_reserveProjection(
+    mut env:jni::JNIEnv,_class:jni::objects::JClass,
+)->jni::sys::jlong{
+    match ACTIVE.lock().map_err(|_|INVALID).and_then(|mut registry|registry.reserve()){
+        Ok(token)=>token,
+        Err(message)=>{let _=env.throw_new("java/lang/IllegalStateException",message);0},
     }
+}
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_ElysiumCharacter_releaseProjection(
+    _env:jni::JNIEnv,_class:jni::objects::JClass,token:jni::sys::jlong,
+){
+    if let Ok(mut active)=ACTIVE.lock(){active.release(token);}
 }
 
 #[cfg(test)]

@@ -5,6 +5,98 @@ use ed25519_dalek::SigningKey;
 use std::{fs, path::PathBuf, process::{Command, Stdio}};
 
 const NS:&str="b57fe368-412d-44a7-93d8-68a5ba303486";
+
+#[test]
+fn projection_reservation_cancel_before_start_is_sticky_and_exact(){
+    let mut registry=Reservations::new();
+    let older=registry.reserve().unwrap();
+    let newer=registry.reserve().unwrap();
+    registry.cancel(newer);
+    assert!(matches!(registry.start(newer),Err(CANCELLED)));
+    // Canceling the newer request never advances a global retirement floor.
+    let signal=registry.start(older).unwrap();
+    assert!(signal.check().is_ok());
+    registry.finish(older);
+    registry.release(newer);
+    registry.release(older);
+    assert!(registry.entries.is_empty());
+}
+
+#[test]
+fn projection_reservation_release_prevents_reuse_and_retains_single_flight(){
+    let mut registry=Reservations::new();
+    let first=registry.reserve().unwrap();
+    let other=registry.reserve().unwrap();
+    let signal=registry.start(first).unwrap();
+    registry.release(first);
+    assert_eq!(signal.check(),Err(CANCELLED));
+    assert!(matches!(registry.start(first),Err(CANCELLED)));
+    // Retirement cancels the work but does not permit concurrent allocation
+    // before its existing render guard has actually left.
+    assert!(registry.start(other).is_err());
+    registry.finish(other);
+    assert!(registry.start(other).is_err());
+    registry.finish(first);
+    assert!(registry.start(other).unwrap().check().is_ok());
+    registry.finish(other);
+    registry.release(other);
+    let fresh=registry.reserve().unwrap();
+    assert!(fresh>other&&fresh!=first);
+    assert!(matches!(registry.start(first),Err(CANCELLED)));
+    registry.release(first); // A late duplicate close cannot retire the new work.
+    assert!(registry.start(fresh).unwrap().check().is_ok());
+}
+
+#[test]
+fn projection_reservation_storage_is_bounded_and_released(){
+    let mut registry=Reservations::new();
+    let pending:Vec<_>=(0..64).map(|_|registry.reserve().unwrap()).collect();
+    assert!(registry.reserve().is_err());
+    for token in &pending{registry.cancel(*token);}
+    assert!(registry.reserve().is_err()); // Cancellation does not pretend a ticket was released.
+    for token in &pending{registry.release(*token);}
+    assert!(registry.entries.is_empty());
+    let fresh=registry.reserve().unwrap();
+    assert!(fresh>*pending.last().unwrap());
+    registry.release(fresh);
+    registry.next=i64::MAX;
+    assert!(registry.reserve().is_err());
+    assert!(registry.entries.is_empty());
+}
+
+#[test]
+fn projection_reservation_stop_does_not_wait_for_active_work(){
+    use std::{sync::{mpsc,Barrier},thread,time::{Duration,Instant}};
+    let registry=Arc::new(Mutex::new(Reservations::new()));
+    let token=registry.lock().unwrap().reserve().unwrap();
+    let signal=registry.lock().unwrap().start(token).unwrap();
+    let entered=Arc::new(Barrier::new(2));
+    let (release_work,wait_release)=mpsc::channel();
+    let worker_registry=Arc::clone(&registry);
+    let worker_entered=Arc::clone(&entered);
+    let worker=thread::spawn(move||{
+        worker_entered.wait();
+        wait_release.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(signal.check(),Err(CANCELLED));
+        worker_registry.lock().unwrap().finish(token);
+    });
+    entered.wait();
+    let (stopped,wait_stop)=mpsc::channel();
+    let stop_registry=Arc::clone(&registry);
+    let stopper=thread::spawn(move||{
+        let started=Instant::now();
+        stop_registry.lock().unwrap().release(token);
+        stopped.send(started.elapsed()).unwrap();
+    });
+    // The active worker is deliberately still held at the barrier. Release is
+    // an immediate signal, not a join on parsing, drawing or callback delivery.
+    let elapsed=wait_stop.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(registry.lock().unwrap().active,Some(token));
+    release_work.send(()).unwrap();stopper.join().unwrap();worker.join().unwrap();
+    assert!(registry.lock().unwrap().entries.is_empty());
+    eprintln!("projection reservation stop with active worker held: {} ns (host signal only)",elapsed.as_nanos());
+}
+
 fn object(n:usize)->String{format!("{NS}:9f33a981-de1f-48f5-8970-{n:012x}")}
 fn fixture(path:&Path,change:impl FnOnce(&mut Value)){
     let key=SigningKey::from_bytes(&[0x5c;32]);

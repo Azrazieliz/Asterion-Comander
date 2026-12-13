@@ -13,7 +13,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -67,13 +66,15 @@ final class ElysiumCharacterPicker {
         final Viewpoint[] targets;
         final ElysiumCharacter.Request[] requests;
         final CancellationSignal signal=new CancellationSignal();
-        final AtomicLong nativeToken=new AtomicLong();
+        final ElysiumCharacter.Projection projection;
         MotionBatch(Viewpoint[] targets,int clip,int phase){
             this.targets=targets;requests=new ElysiumCharacter.Request[targets.length];
-            for(int i=0;i<targets.length;i++)requests[i]=targets[i].state.sample(clip,phase);
-            signal.setOnCancelListener(()->{
-                try{ElysiumCharacter.cancel(nativeToken.get());}catch(LinkageError unavailable){}
-            });
+            projection=new ElysiumCharacter.Projection();
+            try{for(int i=0;i<targets.length;i++)requests[i]=targets[i].state.sample(clip,phase);}
+            catch(RuntimeException failure){
+                projection.close();for(int i=0;i<targets.length;i++)targets[i].state.cancelPending(requests[i]);throw failure;
+            }
+            signal.setOnCancelListener(projection::close);
         }
         void cancel(){signal.cancel();for(int i=0;i<targets.length;i++)targets[i].state.cancelPending(requests[i]);}
     }
@@ -111,7 +112,7 @@ final class ElysiumCharacterPicker {
         }
         motion=clock;displayedPhase=-1;long epoch=++motionEpoch;
         notice.accept("");changed.run();
-        motionScheduler.after(()->advanceMotion(epoch),0);
+        scheduleMotion(epoch,0);
     }
     void stopMotion(){
         if(motion==null)return;
@@ -126,6 +127,12 @@ final class ElysiumCharacterPicker {
             motionBatch.cancel();motionBatch=null;opening=null;projecting=null;
         }
     }
+    private void scheduleMotion(long epoch,long delay){
+        try{motionScheduler.after(()->advanceMotion(epoch),delay);}
+        catch(RuntimeException unavailable){
+            stopMotionWork();notice.accept("Motion playback is unavailable. The last pose was kept.");changed.run();
+        }
+    }
     private void advanceMotion(long epoch){
         if(epoch!=motionEpoch||motion==null||!active||motionBatch!=null)return;
         if(source==null||!readable(source)){
@@ -137,21 +144,27 @@ final class ElysiumCharacterPicker {
         ElysiumCharacterMotion.Sample sample;
         try{sample=motion.sample(motionScheduler.now());}
         catch(IllegalStateException invalid){stopMotionWork();notice.accept(invalid.getMessage());changed.run();return;}
-        if(sample.phase()==displayedPhase){motionScheduler.after(()->advanceMotion(epoch),33);return;}
+        if(sample.phase()==displayedPhase){scheduleMotion(epoch,33);return;}
         Viewpoint[] targets=other==null?new Viewpoint[]{focused}:new Viewpoint[]{focused,other};
-        MotionBatch batch=new MotionBatch(targets,motion.clip(),sample.phase());
+        MotionBatch batch;
+        try{batch=new MotionBatch(targets,motion.clip(),sample.phase());}
+        catch(RuntimeException|LinkageError unavailable){
+            stopMotionWork();notice.accept("Motion playback is unavailable. The last pose was kept.");changed.run();return;
+        }
         motionBatch=batch;opening=batch.signal;projecting=focused;
         Uri uri=source;
-        worker.execute(()->{
+        try{worker.execute(()->{
             ElysiumCharacter.Frame[] frames=new ElysiumCharacter.Frame[targets.length];
             Bitmap[] images=new Bitmap[targets.length];
             String error="Could not render the authored motion. Select the Character again.";
-            try(ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",batch.signal):null){
+            try(ElysiumCharacter.Projection projection=batch.projection;
+                ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",batch.signal):null){
                 if(file==null||file.getStatSize()<=0||file.getFd()<0)throw new IOException();
                 for(int i=0;i<targets.length;i++){
                     if(batch.signal.isCanceled()||!readable(uri))throw new IOException();
-                    batch.nativeToken.set(batch.requests[i].token());
-                    frames[i]=ElysiumCharacter.project(file.getFd(),batch.requests[i]);
+                    // The reservation predates publication of this batch. Stop
+                    // retires it even between this check and native entry.
+                    frames[i]=projection.project(file.getFd(),batch.requests[i]);
                     if(batch.signal.isCanceled())return;
                     images[i]=Bitmap.createBitmap(frames[i].argb(),frames[i].width(),frames[i].height(),Bitmap.Config.ARGB_8888);
                 }
@@ -179,9 +192,11 @@ final class ElysiumCharacterPicker {
                 motionBatch=null;opening=null;projecting=null;displayedPhase=sample.phase();
                 if(sample.complete()){motion.stop();motion=null;motionScheduler.cancel();}
                 changed.run();
-                if(motion!=null)motionScheduler.after(()->advanceMotion(epoch),33);
+                if(motion!=null)scheduleMotion(epoch,33);
             });
-        });
+        });}catch(RuntimeException unavailable){
+            stopMotionWork();notice.accept("Motion playback is unavailable. The last pose was kept.");changed.run();
+        }
     }
 
     void choose(){
@@ -296,25 +311,26 @@ final class ElysiumCharacterPicker {
 
     private void load(Uri uri,Viewpoint target,ElysiumCharacter.Request request){
         ElysiumCharacter.Request previous=target.state.previousView(request);
+        ElysiumCharacter.Projection projection;
+        try{projection=new ElysiumCharacter.Projection();}
+        catch(RuntimeException|LinkageError unavailable){retire();notice.accept(FAILED);changed.run();return;}
         CancellationSignal signal=new CancellationSignal();
         opening=signal;projecting=target;
-        signal.setOnCancelListener(()->{
-            try{ElysiumCharacter.cancel(request.token());}
-            catch(LinkageError unavailable){/* No native work can be signalled in this build. */}
-        });
+        signal.setOnCancelListener(projection::close);
         notice.accept("");changed.run();
-        worker.execute(()->{
-            if(signal.isCanceled())return;
+        try{worker.execute(()->{
+            if(signal.isCanceled()){projection.close();return;}
             ElysiumCharacter.Frame frame=null;
             Bitmap bitmap=null;
             boolean recovered=false;
             String error=FAILED;
-            try(ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",signal):null){
+            try(ElysiumCharacter.Projection reserved=projection;
+                ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",signal):null){
                 if(file==null||file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
                 int descriptor=file.getFd();
                 if(descriptor<0)throw new IOException();
-                try{frame=ElysiumCharacter.project(descriptor,request);}
+                try{frame=reserved.project(descriptor,request);}
                 catch(IllegalStateException failure){
                     // An edge-on mesh can have no visible face. Only on a turn,
                     // make at most one independent projection of the last exact
@@ -323,7 +339,7 @@ final class ElysiumCharacterPicker {
                     error=failure.getMessage();
                     if(previous==null||signal.isCanceled()||!readable(uri))throw new IOException();
                     if(signal.isCanceled())return;
-                    frame=ElysiumCharacter.project(descriptor,previous);
+                    frame=reserved.project(descriptor,previous);
                     recovered=true;
                 }
                 if(signal.isCanceled())return;
@@ -358,6 +374,6 @@ final class ElysiumCharacterPicker {
                 }
                 changed.run();
             });
-        });
+        });}catch(RuntimeException unavailable){projection.close();retire();notice.accept(FAILED);changed.run();}
     }
 }

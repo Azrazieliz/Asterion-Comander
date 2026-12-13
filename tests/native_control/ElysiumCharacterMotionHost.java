@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -13,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * asset or a claim that Elysium's expressive behavior is acquired. */
 public final class ElysiumCharacterMotionHost {
     private static int checks;
+    private static long preEntryCloseNanos;
     private static void check(boolean yes,String message){checks++;if(!yes)throw new AssertionError(message);}
     private static void rejected(Runnable operation,String message){
         try{operation.run();throw new AssertionError(message);}catch(IllegalArgumentException|IllegalStateException expected){checks++;}
@@ -49,12 +51,44 @@ public final class ElysiumCharacterMotionHost {
     private static final class Clock implements ElysiumCharacterPicker.MotionScheduler {
         long now;
         Runnable task;
-        boolean closed;
+        boolean closed,fail;
         public long now(){return now;}
-        public void after(Runnable callback,long ignored){check(!closed,"scheduled after close");task=callback;}
+        public void after(Runnable callback,long ignored){
+            check(!closed,"scheduled after close");
+            if(fail)throw new java.util.concurrent.RejectedExecutionException("controlled timer rejection");
+            task=callback;
+        }
         public void cancel(){task=null;}
         public void close(){closed=true;cancel();}
         void advance(long instant){now=instant;Runnable next=task;task=null;check(next!=null,"missing motion tick");next.run();}
+    }
+    private static void nativeReservations()throws Exception{
+        var state=new ElysiumCharacter();var request=state.choose();
+        try(var older=new ElysiumCharacter.Projection();var newer=new ElysiumCharacter.Projection()){
+            newer.cancel();
+            rejected(()->newer.project(0,request),"canceled-before-entry reservation started a native projection");
+            check(older.project(0,request).mode()==ElysiumCharacter.MODEL,
+                "newer cancellation stopped an independent older reservation");
+            var entered=new CountDownLatch(1);var enterNative=new CountDownLatch(1);
+            var result=new AtomicReference<Throwable>();
+            var queued=new ElysiumCharacter.Projection();
+            var waiting=new Thread(()->{
+                entered.countDown();
+                try{
+                    if(!enterNative.await(5,TimeUnit.SECONDS))throw new AssertionError("missing entry release");
+                    queued.project(0,request);result.set(new AssertionError("retired queued projection returned pixels"));
+                }catch(Throwable failure){result.set(failure);}
+            },"controlled projection entry");
+            waiting.start();check(entered.await(5,TimeUnit.SECONDS),"worker did not reach controlled entry barrier");
+            long start=System.nanoTime();queued.close();preEntryCloseNanos=System.nanoTime()-start;
+            enterNative.countDown();waiting.join(5000);
+            check(!waiting.isAlive()&&result.get() instanceof IllegalStateException,
+                "Stop before native entry did not retire the queued work");
+            rejected(()->queued.project(0,request),"a released projection handle was reused");
+            queued.close();
+            check(older.project(0,request).mode()==ElysiumCharacter.MODEL,
+                "retired reservation affected unrelated work");
+        }
     }
     private final Activity screen=new Activity();
     private final Clock clock=new Clock();
@@ -86,6 +120,9 @@ public final class ElysiumCharacterMotionHost {
             picker.start();open();
             picker.play(picker.selected());check(!picker.playing(),"played without explicitly selected source clip");
             preparePair();var stable=picker.selected();
+            clock.fail=true;picker.play(stable);clock.fail=false;
+            check(!picker.playing()&&!picker.busy()&&picker.selected()==stable&&notice.get().contains("unavailable"),
+                "timer rejection left active playback or discarded the last pose");
             clock.now=0;picker.play(stable);check(picker.playing()&&picker.busy(),"authored playback not active");
             clock.advance(0);settle();atomicPose(0);
             int[] startA=picker.image().argb.clone(),startB=picker.companionImage().argb.clone();
@@ -122,8 +159,9 @@ public final class ElysiumCharacterMotionHost {
     }
     public static void main(String[] args)throws Exception{
         clocks();
-        if(args.length>0){System.load(args[0]);new ElysiumCharacterMotionHost().nativePlayback();}
+        if(args.length>0){System.load(args[0]);nativeReservations();new ElysiumCharacterMotionHost().nativePlayback();}
         System.out.println("{\"schema\":\"asterion.control.character-motion-host/1\",\"ok\":true,\"checks\":"+checks+
-            ",\"nativeJni\":"+(args.length>0)+",\"androidServices\":\"doubles\",\"fixture\":\"synthetic signed geometry, not an Elysium asset\"}");
+            ",\"nativeJni\":"+(args.length>0)+",\"preEntryReservationCloseNanos\":"+preEntryCloseNanos+
+            ",\"androidServices\":\"doubles\",\"fixture\":\"synthetic signed geometry, not an Elysium asset\"}");
     }
 }

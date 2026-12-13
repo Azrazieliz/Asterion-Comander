@@ -109,7 +109,11 @@ public final class ElysiumCharacterShrinkHost {
         if(!selection.accept(resume,resumed)||selection.selected().turn()!=23||resumed.timeline().key()!=1
                 ||!java.util.Arrays.equals(resumed.argb(),changed.argb()))
             throw new AssertionError("Optimized host lost the explicit angle and source key");
-        ElysiumCharacter.cancel(resume.token());
+        try(var pending=new ElysiumCharacter.Projection()){
+            pending.cancel();
+            try{pending.project(0,resume);throw new AssertionError("Optimized host started a canceled projection");}
+            catch(IllegalStateException expected){/* A canceled reservation cannot start native work. */}
+        }
         System.out.println("K01 R8 classfile + actual JNI: signed geometry, exact key, changed pixels, revalidated view, resumed pose, cancellation symbol PASS");
     }
 }
