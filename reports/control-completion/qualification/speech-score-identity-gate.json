@@ -5,17 +5,19 @@
   "passed": 6,
   "failed": 0,
   "sourceSha256": {
-    "scripts/score_control_speech_jni.py": "95d39ece55d24526ff16506fedb8c273aa34cd7034ea90f55e849e8af93af69e",
-    "tests/native_control/test_control_speech_score_identity.py": "ac702651aa68946edd74b35c38a4acca4416894c8270bf18e308a0b3689a24ac"
+    "scripts/score_control_speech_jni.py": "c2bb58329f5965e518692ea37ca3ad5879067c8f2da2a9887131be3bdcde0e3b",
+    "tests/native_control/test_control_speech_score_identity.py": "164259deb32afe531bd08452e0ebcf417df21370cad8ec55d832c8b4fc27e784"
   },
   "inputs": "independently authored synthetic metadata only; no audio, reference or acoustic hypotheses",
   "requires": [
     "verified clean native source revision and tree",
     "exact native input SHA256/schema/file count",
     "frozen clean Java/harness source",
-    "reference-free no-fitting qualification fence"
+    "reference-free no-fitting qualification fence",
+    "explicit native build source pins, not an unqualified raw Cargo stamp"
   ],
   "retainedOriginalFreezeSha256": "9e0ddb45a1bf2cc7ddf78b2e23a1d965d7021e3f5a5c60df19327c5f4c0f4e03",
   "originalHeldOutObservationsUnscored": true,
-  "modelDecoderAndThresholdsChanged": false
+  "modelDecoderAndThresholdsChanged": false,
+  "followup": "Require explicit source identity pins after independent cache repro demonstrated compile-time CARGO_MANIFEST_DIR alone was insufficient"
 }

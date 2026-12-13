@@ -17,6 +17,7 @@ def identities():
         "controlSourceTree": "2" * 40,
         "controlSharedTree": "3" * 40,
         "sourceDirtyAtBuild": "false",
+        "explicitSourceIdentityPin": True,
         "controlNativeInputs": {"schema": "asterion.control.native-inputs/1", "sha256": "4" * 64, "files": 17},
     }
     java = {"synthetic-only.java": "5" * 64}
@@ -55,6 +56,10 @@ class FrozenIdentityTests(unittest.TestCase):
         observation, freeze = identities()
         del freeze["nativeBuildIdentity"]
         with self.assertRaisesRegex(ValueError, "no-audio-verified"):
+            SCORE.verify_execution_identity(observation, freeze)
+        observation, freeze = identities()
+        observation["nativeBuild"]["explicitSourceIdentityPin"] = False
+        with self.assertRaisesRegex(ValueError, "explicit source identity pins"):
             SCORE.verify_execution_identity(observation, freeze)
 
     def test_java_harness_changes_cannot_hide_behind_native_identity(self):

@@ -46,6 +46,8 @@ def verify_execution_identity(observed, freeze):
         raise ValueError("A no-audio-verified native build identity must be frozen before inference")
     if native.get("sourceDirtyAtBuild") != "false" or expected.get("sourceDirtyAtBuild") != "false":
         raise ValueError("Human scoring requires a verified clean native source build")
+    if native.get("explicitSourceIdentityPin") is not True or expected.get("explicitSourceIdentityPin") is not True:
+        raise ValueError("Human scoring requires explicit source identity pins in the build cache")
     for field in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "controlNativeInputs"):
         if expected.get(field) is None or native.get(field) != expected[field]:
             raise ValueError("Actual JNI native provenance differs from frozen identity: " + field)
