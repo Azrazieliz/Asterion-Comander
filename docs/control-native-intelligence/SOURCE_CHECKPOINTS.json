@@ -1,0 +1,656 @@
+{
+  "schema": "asterion.control.published-source-checkpoints/1",
+  "branch": "pro/control-completion-20261213",
+  "preservedParent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "ownerAddendum": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+  "cataloguedThrough": "f3169e8a5ed5609014c987c25953b7040afddd0c",
+  "cataloguedThroughLocal": "3d985eb8fce7763acfa882a65bf2602abd20c350",
+  "cataloguedThroughTree": "66a09c0c89c0be88e834d930fc4510d2a2c22803",
+  "catalogCommitPolicy": "The commit containing this catalog follows these entries and changes documentation/evidence only. Its exact SHA is the reviewed integration handoff; git log from preservedParent through HEAD includes it.",
+  "publishedTreesVerifiedFromFetchedGitObjects": true,
+  "sourceIdentityCorrection": {
+    "local": "f1a0b0aaa981e2d45186da936944422686533f7b",
+    "published": "488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3",
+    "tree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+    "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+    "nativeInputs": {
+      "schema": "asterion.control.native-inputs/1",
+      "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+      "files": 103
+    }
+  },
+  "sourceIdentityPolicy": "GitHub object creation produced different commit metadata from local compilation/cherry-pick commits. Exact equal trees, complete file hashes, and ordered parent mapping are retained. Historical unpinned binaries are not retroactively associated with the corrected build. Agent-only evaluation revisions remain execution identifiers; exercised file hashes are checked against the integrated source.",
+  "entries": [
+    {
+      "local": "03ad68649000a03da4d0801d7484c71010d3b14f",
+      "published": "1822604e2a9814641e6bf6f83beb808613c2f887",
+      "tree": "cb1037ee23dd36b023f1299f3de72923f7ce17d6",
+      "parent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+      "order": 1,
+      "localParent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+      "publishedSubject": "Implement hash-bound native acoustic symbol scorer and unqualified session admission [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "6fcd66b369cb4c7e88844d903ff3932d59651647",
+      "published": "adf9c7b7f451ba90f985611efcf9540bb2546a9e",
+      "tree": "74904ed13fbceb58c485df63c0c186f11689acfb",
+      "parent": "1822604e2a9814641e6bf6f83beb808613c2f887",
+      "order": 2,
+      "localParent": "03ad68649000a03da4d0801d7484c71010d3b14f",
+      "publishedSubject": "Reproduce independent voice termination and recognition admission defects [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "808d2c28b33854b392bbedc21a258a8d579d676e",
+      "published": "a599a3db2a630c7ee1711f051b3895b131455211",
+      "tree": "15a9992491058128aa4404bbab973c500607ee2a",
+      "parent": "adf9c7b7f451ba90f985611efcf9540bb2546a9e",
+      "order": 3,
+      "localParent": "6fcd66b369cb4c7e88844d903ff3932d59651647",
+      "publishedSubject": "Verify acoustic artifact admission and refusal with independent signal fixtures [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ad11b23e11e5db70fcb8f95b52c2397cd7f4f796",
+      "published": "04628e1290a23239547879d3692d1d716af70ac6",
+      "tree": "c7c2cee6f8ffcc3473003cde5bfca718f1f55fed",
+      "parent": "a599a3db2a630c7ee1711f051b3895b131455211",
+      "order": 4,
+      "localParent": "808d2c28b33854b392bbedc21a258a8d579d676e",
+      "publishedSubject": "Interpret pixel-ruled document cells with grounded annotations [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "e8b762db8bb5057b769a41753f629ffaf53b66db",
+      "published": "c3100e295c24f69b34bba440a9f9dc22123981ab",
+      "tree": "f00b6a484247b21f8234960b0e9733cf6af786cb",
+      "parent": "04628e1290a23239547879d3692d1d716af70ac6",
+      "order": 5,
+      "localParent": "ad11b23e11e5db70fcb8f95b52c2397cd7f4f796",
+      "publishedSubject": "Exercise document annotations through actual Java JNI with isolated expectations [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "cd5bf07c46a53d2d13bff6d15709300e5558af81",
+      "published": "fae22bc837900e47ccf8c239dcc9857d2ea89dd8",
+      "tree": "cec9e08fdac797cc6e7ded57101cb0ac6e555dba",
+      "parent": "c3100e295c24f69b34bba440a9f9dc22123981ab",
+      "order": 6,
+      "localParent": "e8b762db8bb5057b769a41753f629ffaf53b66db",
+      "publishedSubject": "Retain exact document interpretation development evidence and handoff [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "142a2bfab19de7f02563ebd47de4b71a8b84e33e",
+      "published": "0031e2280d9842f7d63ca3d5c52b087c07c8f323",
+      "tree": "116cb8bec848e2cd602e79c48be021cf3bb9a9ea",
+      "parent": "fae22bc837900e47ccf8c239dcc9857d2ea89dd8",
+      "order": 7,
+      "localParent": "cd5bf07c46a53d2d13bff6d15709300e5558af81",
+      "publishedSubject": "Add bounded native PNG artifact interchange with exact sample roundtrips [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "83716bb727919183338894571379a51d2b5f4382",
+      "published": "a46eed39ea5d0bb19b2d6290df7760aef19c93a6",
+      "tree": "a9305eb1cf3118028eb0c397b524187dc59dfd8f",
+      "parent": "0031e2280d9842f7d63ca3d5c52b087c07c8f323",
+      "order": 8,
+      "localParent": "142a2bfab19de7f02563ebd47de4b71a8b84e33e",
+      "publishedSubject": "Guarantee voice teardown when callbacks reject and validate recognition before dialogue [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+      "published": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+      "tree": "611becafdf86fe3f55c936e152b4c39f65cb44ef",
+      "parent": "a46eed39ea5d0bb19b2d6290df7760aef19c93a6",
+      "externalOwnerAddendum": true,
+      "order": 9,
+      "localParent": "a46eed39ea5d0bb19b2d6290df7760aef19c93a6",
+      "publishedSubject": "Supply owner-authorized paired speech data for the real ASR gate [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "9f6fe8452b918745a952e9bd9cb640640e59a7d6",
+      "published": "4c8d6f9b83052f482d9efd73444d65f2ac07d58a",
+      "tree": "2c5c45d2797f37ae9f95f5407d27d0f4ec8836de",
+      "parent": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+      "order": 10,
+      "localParent": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+      "publishedSubject": "Add independently authored ruled-document evaluation layouts [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "982c13beec01c83988a62265d97da70c95d339d7",
+      "published": "531765c8d461bc179e10d8752fe7c5fd1b48ae88",
+      "tree": "d831421c60c7cb2bfb30b9e4a2440c82d782b515",
+      "parent": "4c8d6f9b83052f482d9efd73444d65f2ac07d58a",
+      "order": 11,
+      "localParent": "9f6fe8452b918745a952e9bd9cb640640e59a7d6",
+      "publishedSubject": "Record exact native Android preflight and installed host prerequisites [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ae939e6d7bd9eac5ef0a2d2fdcc9fefbda739891",
+      "published": "ba285364780f5838c54065a3c4ab34c4c425277c",
+      "tree": "1fa916f682c24b68cc8fbabb327d638fdec14d7e",
+      "parent": "531765c8d461bc179e10d8752fe7c5fd1b48ae88",
+      "order": 12,
+      "localParent": "982c13beec01c83988a62265d97da70c95d339d7",
+      "publishedSubject": "Qualify independently withheld ruled documents against frozen native detector [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "6d22dbaa127eda027dcafac1522af2763c2e2170",
+      "published": "573bfb1cadd91a3c34df40807c58bb6f69d159f6",
+      "tree": "987bca11c73b7efda85ad2bee685a9095af4ae7e",
+      "parent": "ba285364780f5838c54065a3c4ab34c4c425277c",
+      "order": 13,
+      "localParent": "ae939e6d7bd9eac5ef0a2d2fdcc9fefbda739891",
+      "publishedSubject": "Bind current speech evidence gap to actual contracts and sample inventory [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "5cd4a97d3e1512f36e791f2a50c31ce5eb7d73a0",
+      "published": "8ba86fd20171d155047f8bdeda6966c90cc34706",
+      "tree": "a480ed974efecb981330abc4d7f7eee6201867c2",
+      "parent": "573bfb1cadd91a3c34df40807c58bb6f69d159f6",
+      "order": 14,
+      "localParent": "6d22dbaa127eda027dcafac1522af2763c2e2170",
+      "publishedSubject": "Verify withheld document layouts through exact compiled native JNI [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "dfd453f1a477d8d40ebfeebbde9d4745b0b52170",
+      "published": "408ab99ee866637023a73d31391b02f345fbb4be",
+      "tree": "cdc8d8b491a2b5983aa0a55b25a660b3cf8c8456",
+      "parent": "8ba86fd20171d155047f8bdeda6966c90cc34706",
+      "order": 15,
+      "localParent": "5cd4a97d3e1512f36e791f2a50c31ce5eb7d73a0",
+      "publishedSubject": "Record actual JNI PNG interoperability and independent pixel roundtrips [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "286c665873c2b2d49d4cc83fa318e18c8d9043b5",
+      "published": "50e2e4ec5198f3714ade5571b6d23414c560bc21",
+      "tree": "730c0b34c38d956a6538c2ace1c92cce833c7f6a",
+      "parent": "408ab99ee866637023a73d31391b02f345fbb4be",
+      "order": 16,
+      "localParent": "dfd453f1a477d8d40ebfeebbde9d4745b0b52170",
+      "publishedSubject": "Bind acoustic candidates to actual Java JNI with PCM evidence and publication fences [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "c6b9402281897c92413c0d3f1ec6640297297973",
+      "published": "b97a6e34b18227a1c7ca718ffcd70a230545c16c",
+      "tree": "bb54856115ffe8022aeccb932266b062a71ef53f",
+      "parent": "50e2e4ec5198f3714ade5571b6d23414c560bc21",
+      "order": 17,
+      "localParent": "286c665873c2b2d49d4cc83fa318e18c8d9043b5",
+      "publishedSubject": "Play selected signed Character motion with atomic paired views and cancellable clocks [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "f6bcf57edaa244f2ea6e27c136a457cafe595bf9",
+      "published": "736b18892a0f6aea35fd8a13f8b853d9e6981dd4",
+      "tree": "4636b3b737d3e255b325e9ba2365b7e1e2e71179",
+      "parent": "b97a6e34b18227a1c7ca718ffcd70a230545c16c",
+      "order": 18,
+      "localParent": "c6b9402281897c92413c0d3f1ec6640297297973",
+      "publishedSubject": "test: expose capture success after callback rejection [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ff1af6d6d6b4d69d85cc8b31fb9c86fe49a7cfc9",
+      "published": "7268bd10b319874498436bb729a0c6a38b558a56",
+      "tree": "d881f95bfea59cf9a640d55bd563a008c098e35e",
+      "parent": "736b18892a0f6aea35fd8a13f8b853d9e6981dd4",
+      "order": 19,
+      "localParent": "f6bcf57edaa244f2ea6e27c136a457cafe595bf9",
+      "publishedSubject": "test: record capture recovery and audio evaluator limit [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "d7dcde22b42ba2aa7456b88cd977248c5e2f0578",
+      "published": "98eff1a3c5a0aa2134d9fc91b95f288d30183a0d",
+      "tree": "45c3e478166c5deb7a4bc149d27c7ed049ed894d",
+      "parent": "7268bd10b319874498436bb729a0c6a38b558a56",
+      "order": 20,
+      "localParent": "ff1af6d6d6b4d69d85cc8b31fb9c86fe49a7cfc9",
+      "publishedSubject": "test: fence late recognition after microphone mute [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "70fe01f69d23ee5022a6646d4d4b58849ea8ac9a",
+      "published": "9a8e844aa6d5e90000c2aeebcd859d9dd0e0bc1c",
+      "tree": "42bb9fc2a3c59a68aee744cb39e5b2820322a150",
+      "parent": "98eff1a3c5a0aa2134d9fc91b95f288d30183a0d",
+      "order": 21,
+      "localParent": "d7dcde22b42ba2aa7456b88cd977248c5e2f0578",
+      "publishedSubject": "Add explicit evidence-bound native acoustic fitting and independent evaluation CLI [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "48814f970e23e2e29d5cadce8c19c5d3b28868f2",
+      "published": "09a27be1e0ca0b5ef41db21c6a10df9d55d5f159",
+      "tree": "4c7f5860de2c77e549ab45f41e26aed7b48d5cd2",
+      "parent": "9a8e844aa6d5e90000c2aeebcd859d9dd0e0bc1c",
+      "order": 22,
+      "localParent": "70fe01f69d23ee5022a6646d4d4b58849ea8ac9a",
+      "publishedSubject": "Keep acoustic language metrics separate and bound failed native pipe writes [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "9365c90e12d2301acceb3ede7db12678c7c79701",
+      "published": "ce7c262b7ecd0cfe99323d21010bee86fc0a76e1",
+      "tree": "928936b79fa470dde2cfe477f831d4d775f923eb",
+      "parent": "09a27be1e0ca0b5ef41db21c6a10df9d55d5f159",
+      "order": 23,
+      "localParent": "48814f970e23e2e29d5cadce8c19c5d3b28868f2",
+      "publishedSubject": "Reserve exact Character projection handles before cancellation can race [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "c660473267708a6ef4f139871f2e3e630d973136",
+      "published": "14ad36c94fc04c640a346ec7b1ee5de97eae53c7",
+      "tree": "2ebe4164f5bddbea54483b229323e56e62ccf9f5",
+      "parent": "ce7c262b7ecd0cfe99323d21010bee86fc0a76e1",
+      "order": 24,
+      "localParent": "9365c90e12d2301acceb3ede7db12678c7c79701",
+      "publishedSubject": "Expose qualified ruled-document topology discovery without OCR claims [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "1d2dd78f88c97d3ae3edbb465fb40dc4057003cf",
+      "published": "223d6a7d1653103bb1673cc9593cf0ed06dad19d",
+      "tree": "d78933db527d9e58a1fef284d7928837c40ffa66",
+      "parent": "14ad36c94fc04c640a346ec7b1ee5de97eae53c7",
+      "order": 25,
+      "localParent": "c660473267708a6ef4f139871f2e3e630d973136",
+      "publishedSubject": "Retain exact signed synthetic Character JNI fixture provenance [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "8786b1ff579b7230fc80aa622d85a29d3c12097b",
+      "published": "c5c0c2be05e8774c867f04d5046a865bec37f542",
+      "tree": "991f2df146494a000b508f82a8adf84fd1d0ee9e",
+      "parent": "223d6a7d1653103bb1673cc9593cf0ed06dad19d",
+      "order": 26,
+      "localParent": "1d2dd78f88c97d3ae3edbb465fb40dc4057003cf",
+      "publishedSubject": "Preserve real native acoustic evidence CLI receipts and runnable aligned-data handoff [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ac49acd83c9c1d6e372c8c1acd8c36ae9278a73e",
+      "published": "96ddd5162b23638f770b6d83666466510879434d",
+      "tree": "481d44662847e52389fa1b74e8ab089650624eb3",
+      "parent": "c5c0c2be05e8774c867f04d5046a865bec37f542",
+      "order": 27,
+      "localParent": "8786b1ff579b7230fc80aa622d85a29d3c12097b",
+      "publishedSubject": "test: keep acoustic evidence metrics language-specific [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "1e7d883fc3e53eda610236b11507665922653ead",
+      "published": "9860a4e5fdc4587f4ef94dffba9466f77ccabfbd",
+      "tree": "aac12601b3c4438e28cf8d67def76b5e29a154b2",
+      "parent": "96ddd5162b23638f770b6d83666466510879434d",
+      "order": 28,
+      "localParent": "ac49acd83c9c1d6e372c8c1acd8c36ae9278a73e",
+      "publishedSubject": "test: seal owner-authorized human speech evaluation pilot [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "81992c4be40fcf81c7aa69fdeb4c85e97dbdfc60",
+      "published": "5d3010ded4a1d1903bf72b2d5c9e0b29bdfbb557",
+      "tree": "aca75049caa7f0e38388f2ad0a04b4d2e1f7903a",
+      "parent": "9860a4e5fdc4587f4ef94dffba9466f77ccabfbd",
+      "order": 29,
+      "localParent": "1e7d883fc3e53eda610236b11507665922653ead",
+      "publishedSubject": "Fit original native acoustic CTC directly from authorized utterance labels [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "030d827392d4d6b787bbf6aff7b5c145e6c3372b",
+      "published": "61b0d2c774bcb34f404f1f951250106a712c264d",
+      "tree": "4b6c572d6ec37e479ef3e88802eec77113b837b0",
+      "parent": "5d3010ded4a1d1903bf72b2d5c9e0b29bdfbb557",
+      "order": 30,
+      "localParent": "81992c4be40fcf81c7aa69fdeb4c85e97dbdfc60",
+      "publishedSubject": "Qualify signed clip playback and exact cancellation through real JNI [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "e4930195e639594418c207aa2b168800a8791e31",
+      "published": "fb7f3c39f3756d17271263c26c8986cba156a10c",
+      "tree": "9721730f4da44776c5b00c52363d42dede8768fe",
+      "parent": "61b0d2c774bcb34f404f1f951250106a712c264d",
+      "order": 31,
+      "localParent": "030d827392d4d6b787bbf6aff7b5c145e6c3372b",
+      "publishedSubject": "Acquire bounded owner-authorized human utterances with sealed partition and lossless source pins [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "402e844f92e05a790a0c0bf442ba30b9f0090463",
+      "published": "ea224fc2d62fc6f31aece78128dc9147d98005a6",
+      "tree": "50d112d04c0c09b34de03c90320f54abe9b051fb",
+      "parent": "fb7f3c39f3756d17271263c26c8986cba156a10c",
+      "order": 32,
+      "localParent": "e4930195e639594418c207aa2b168800a8791e31",
+      "publishedSubject": "test: independently enumerate native CTC alignment math [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "7ca7b01102d9e98d6280d92fbba44387c442d9df",
+      "published": "3504ef79d61f35fd1a89a2d94a27e8e9f013da2b",
+      "tree": "5cbb0d73e9e8558fd99fdee8effa6ef61ab5403f",
+      "parent": "ea224fc2d62fc6f31aece78128dc9147d98005a6",
+      "order": 33,
+      "localParent": "402e844f92e05a790a0c0bf442ba30b9f0090463",
+      "publishedSubject": "Fence offline sequence fitting from live audio and unrelated work [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "46b8d29b139bbeef2d21cfeff364c4ea6678255f",
+      "published": "af263e946ba3f2eeb5cc79a0625995d34f4e17d0",
+      "tree": "1bda9757bb74df3290318edc690fbb6782768a97",
+      "parent": "3504ef79d61f35fd1a89a2d94a27e8e9f013da2b",
+      "order": 34,
+      "localParent": "7ca7b01102d9e98d6280d92fbba44387c442d9df",
+      "publishedSubject": "Bind public speech assets to exact selected publisher rows [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "55be592a5c80f8216dd15ca8523ece7d991aa085",
+      "published": "3cd054db1a9ff4e109ba405d5550f30074b8bf1d",
+      "tree": "a694f2b54f96c6bea38b2e21baed7bc8fafd86d7",
+      "parent": "af263e946ba3f2eeb5cc79a0625995d34f4e17d0",
+      "order": 35,
+      "localParent": "46b8d29b139bbeef2d21cfeff364c4ea6678255f",
+      "publishedSubject": "test: seal PCM-only human evaluation and explicit negatives [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "f6ce91ccc0d0af1c46e4181309e0c0a57fd47bef",
+      "published": "fdf35f255a8eded7550fad99b4c625bf36709be6",
+      "tree": "c615b674ff429fdf0e4f952d38ed438080c4a9e2",
+      "parent": "3cd054db1a9ff4e109ba405d5550f30074b8bf1d",
+      "order": 36,
+      "localParent": "55be592a5c80f8216dd15ca8523ece7d991aa085",
+      "publishedSubject": "Record full native CTC math admission and voice retention gates [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ef93fda83ac063cbecc26b476ba209c6535f4272",
+      "published": "9d7fd80921d11ae144b162183b9068e53a5de625",
+      "tree": "dff00a8987f01a83d300327b532962e1934fc93d",
+      "parent": "fdf35f255a8eded7550fad99b4c625bf36709be6",
+      "order": 37,
+      "localParent": "f6ce91ccc0d0af1c46e4181309e0c0a57fd47bef",
+      "publishedSubject": "Fit hash-bound whole utterances with native CTC and preserve independent PCM-only evaluation [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "53e5f7f9b6615d040302d505d3f32ab2e9ac3ec7",
+      "published": "65b6cd6c85f883d9078d273d86fdcd65d2de7141",
+      "tree": "7f99d5ef185fea6f6e0ca6b4835a346d704ed613",
+      "parent": "9d7fd80921d11ae144b162183b9068e53a5de625",
+      "order": 38,
+      "localParent": "ef93fda83ac063cbecc26b476ba209c6535f4272",
+      "publishedSubject": "Add input-only original PCM evaluation through actual Java JNI [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "dd42ae303a103f645f8d1054730b5e9044c62753",
+      "published": "1a527a923ad4283a1d95c4b3088be19d923481c2",
+      "tree": "2e3aaaf1cd65742128698543046ad8206af956f1",
+      "parent": "65b6cd6c85f883d9078d273d86fdcd65d2de7141",
+      "order": 39,
+      "localParent": "53e5f7f9b6615d040302d505d3f32ab2e9ac3ec7",
+      "publishedSubject": "Verify new Java native contracts independently before Dot packaging [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ab52116f444ca10ff9810773493571859f9ef047",
+      "published": "cb25580b88c6d03a0e6566aebd627a82a6ec011f",
+      "tree": "2b7deafe80608d463e7c27afff2abff2740c234b",
+      "parent": "1a527a923ad4283a1d95c4b3088be19d923481c2",
+      "order": 40,
+      "localParent": "dd42ae303a103f645f8d1054730b5e9044c62753",
+      "publishedSubject": "Qualify strict PCM-only JNI evaluator and fail closed on host invariants [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "dc5c34d5b7309e2c8bc52a1a2bfea1748156a31c",
+      "published": "364136b6f18e265663a555733097c6eaf21c053f",
+      "tree": "3c0e10fa4f6fd21761b8e5dc10e53999672c8db1",
+      "parent": "cb25580b88c6d03a0e6566aebd627a82a6ec011f",
+      "order": 41,
+      "localParent": "ab52116f444ca10ff9810773493571859f9ef047",
+      "publishedSubject": "Keep human corpus and literal evaluation outputs outside every source checkout [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "58d2533c246fb7e521eb9a4fe98a9c38f0b831ba",
+      "published": "d51aa12d93f1cd79a4b5402f1ce8032bedfc25c3",
+      "tree": "01ea3e6544e8c328fc0f2a3165a336b0469d2b94",
+      "parent": "364136b6f18e265663a555733097c6eaf21c053f",
+      "order": 42,
+      "localParent": "dc5c34d5b7309e2c8bc52a1a2bfea1748156a31c",
+      "publishedSubject": "Require an exact integer origin for whole utterance evidence [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "7ba964a7f953213d8752e8f4cf0d45e3e50c76c2",
+      "published": "46d30a4b7a2f22168b9de9537ce7d6e3292d6838",
+      "tree": "616816796c158eeb39869a8ee80dc598e2042ae9",
+      "parent": "d51aa12d93f1cd79a4b5402f1ce8032bedfc25c3",
+      "order": 43,
+      "localParent": "58d2533c246fb7e521eb9a4fe98a9c38f0b831ba",
+      "publishedSubject": "Checkpoint real human CTC fit, exact abstention results, source provenance and runnable handoff [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "359887dfe069fa96bc106605bf7ff5f48a59e7df",
+      "published": "4dd51ea0c4e055891e88971258ab74c74f25c0da",
+      "tree": "c305bae84242a75b5a5a257b5df619ed106ffed7",
+      "parent": "46d30a4b7a2f22168b9de9537ce7d6e3292d6838",
+      "order": 44,
+      "localParent": "7ba964a7f953213d8752e8f4cf0d45e3e50c76c2",
+      "publishedSubject": "test: freeze human candidate before sealed JNI evaluation [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "19f1fd0f72339f55efd6d0497687c0d7e4cf8ebf",
+      "published": "1492c36a834e2d3e87c1c10f22ed4e3c67cc1f01",
+      "tree": "05f382c4864e6b25e9a55ca396aa4b0ea7ab8a16",
+      "parent": "4dd51ea0c4e055891e88971258ab74c74f25c0da",
+      "order": 45,
+      "localParent": "359887dfe069fa96bc106605bf7ff5f48a59e7df",
+      "publishedSubject": "test: reject stale native provenance before human scoring [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "3324a9d92bdee861206e0f2b114c6e2254bf4b39",
+      "published": "6024a783b3c0a2b69d5a8329de959c9d553cc10e",
+      "tree": "fd7102afa95331be02bdd11b4599bc7cb2dd3ae8",
+      "parent": "1492c36a834e2d3e87c1c10f22ed4e3c67cc1f01",
+      "order": 46,
+      "localParent": "19f1fd0f72339f55efd6d0497687c0d7e4cf8ebf",
+      "publishedSubject": "Preserve frozen fit bytes and independently audit committed corpus publication [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "ec934c8d03805a94953cfb9612fcb090308d4a5b",
+      "published": "7dd153d8c3ca56b26d49aedf1ebb33d4d8df7755",
+      "tree": "1866c84b5e18993942ba733c709498fdd4a39a04",
+      "parent": "6024a783b3c0a2b69d5a8329de959c9d553cc10e",
+      "order": 47,
+      "localParent": "3324a9d92bdee861206e0f2b114c6e2254bf4b39",
+      "publishedSubject": "Bind compiled native identity to actual checkout and input bytes [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "f1a0b0aaa981e2d45186da936944422686533f7b",
+      "published": "488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3",
+      "tree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+      "parent": "7dd153d8c3ca56b26d49aedf1ebb33d4d8df7755",
+      "order": 48,
+      "localParent": "ec934c8d03805a94953cfb9612fcb090308d4a5b",
+      "publishedSubject": "Require externally watched complete source pins for native qualification [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "901a5104d9c7665bd77e72d75dcb9d22147b22b6",
+      "published": "3a2b6764d21b554e4e1893df8d5f268f09549a86",
+      "tree": "f234ed5a56511313b01d79a0780cb124f5ae911c",
+      "parent": "488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3",
+      "order": 49,
+      "localParent": "f1a0b0aaa981e2d45186da936944422686533f7b",
+      "publishedSubject": "test: require verified native and Java identities for human scoring [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "86025b770ae09d9bebd80c67a2a90589d6baf355",
+      "published": "7c00daa304e3f6793bec3b3162ea87b4d479d10a",
+      "tree": "b307adbb2670925b25b83da0dd6e93c8419bedca",
+      "parent": "3a2b6764d21b554e4e1893df8d5f268f09549a86",
+      "order": 50,
+      "localParent": "901a5104d9c7665bd77e72d75dcb9d22147b22b6",
+      "publishedSubject": "test: require explicit source pins for held-out inference [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "9ca38211b4ca65ae0f211b1391cef19e2cf21200",
+      "published": "3292301cebbbd0313cbe40c1deeef52551d36284",
+      "tree": "7b61342a1c03421b67f31043568dec052ccf10f4",
+      "parent": "7c00daa304e3f6793bec3b3162ea87b4d479d10a",
+      "order": 51,
+      "localParent": "86025b770ae09d9bebd80c67a2a90589d6baf355",
+      "publishedSubject": "test: freeze verified native identity before corrective human replay [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "51c360a87db65c5b8374d6ef478dddd5839eec15",
+      "published": "eac1ce7c99ddd7d4978ac6b0b2b277fd619088bf",
+      "tree": "cab8c8621ade40912f4b5f446df9d7637c8b3c93",
+      "parent": "3292301cebbbd0313cbe40c1deeef52551d36284",
+      "order": 52,
+      "localParent": "9ca38211b4ca65ae0f211b1391cef19e2cf21200",
+      "publishedSubject": "test: retain failed independent human JNI qualification and exact errors [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "3af2892f647565be118028388e6cae34b3c501f1",
+      "published": "6f5ca60c89c807fbb24cb42f0c5aeee1c8ed45f0",
+      "tree": "fcabdaa08c69b83c0103af597d7be4b11ee43e48",
+      "parent": "eac1ce7c99ddd7d4978ac6b0b2b277fd619088bf",
+      "order": 53,
+      "localParent": "51c360a87db65c5b8374d6ef478dddd5839eec15",
+      "publishedSubject": "Reproduce stale Cargo worktree stamps and qualify watched source pins [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "4dc5539633ce97c42ea72493ba81fdd2baea7bdc",
+      "published": "0817a0198ee67e21444a6b6889fee314111c2da9",
+      "tree": "c8c94b45576d0b2c7f41432e6a9fdfda80e42e72",
+      "parent": "6f5ca60c89c807fbb24cb42f0c5aeee1c8ed45f0",
+      "order": 54,
+      "localParent": "3af2892f647565be118028388e6cae34b3c501f1",
+      "publishedSubject": "Retain exact native CLI JNI identity and provenance correction boundaries [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "66941da706ad9063e33a145588e6bf5f7303bf48",
+      "published": "42b9aed17a5e86f8ede93afe758d96f9ed929277",
+      "tree": "2360ad9f6abe9db169ef28b85d55e39036a0130b",
+      "parent": "0817a0198ee67e21444a6b6889fee314111c2da9",
+      "order": 55,
+      "localParent": "4dc5539633ce97c42ea72493ba81fdd2baea7bdc",
+      "publishedSubject": "Bind signed motion acceptance to corrected actual JNI source identity [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "0942cad4b89059f01f6a5aa7d0b7d74aa67f4411",
+      "published": "e4cd03b195b8728949f9262e0f5cf189892b6431",
+      "tree": "5a1717b86b1c8dfe8a906f4e7aa6fc54265ad9c6",
+      "parent": "42b9aed17a5e86f8ede93afe758d96f9ed929277",
+      "order": 56,
+      "localParent": "66941da706ad9063e33a145588e6bf5f7303bf48",
+      "publishedSubject": "Record failed human gate, exact host capabilities and runnable integration contracts [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "82f58cac6930418c8555a527f0c68e632297a9b6",
+      "published": "d6c2d0d824d61f9876265ac236093fabecc2a730",
+      "tree": "d9c2f2f963d8c426a9d8886122f2b63918e67b8d",
+      "parent": "e4cd03b195b8728949f9262e0f5cf189892b6431",
+      "order": 57,
+      "localParent": "0942cad4b89059f01f6a5aa7d0b7d74aa67f4411",
+      "publishedSubject": "Record independent final production-contract and source-equivalence audit [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "64244b5788273f827ed40811abdfad51201aa745",
+      "published": "f066a1bea09d234064bfc0eca79ff7912bde3891",
+      "tree": "66e3eae7ebf708345d47e787176ab2409972653c",
+      "parent": "d6c2d0d824d61f9876265ac236093fabecc2a730",
+      "order": 58,
+      "localParent": "82f58cac6930418c8555a527f0c68e632297a9b6",
+      "publishedSubject": "test: preserve table checker false-green evidence baseline [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "bbeb1358356c31cfe34100dd1674e2f0197dc297",
+      "published": "0c0cb24290dcc690b75b66de013c4c65e24005ad",
+      "tree": "51383d50278c82998debe0eaed6989210f13ac58",
+      "parent": "f066a1bea09d234064bfc0eca79ff7912bde3891",
+      "order": 59,
+      "localParent": "64244b5788273f827ed40811abdfad51201aa745",
+      "publishedSubject": "fix: refuse unsealed or incomplete independent table evidence [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "8cf2fe00dacf184c0f63899bf1f21d678d8143c6",
+      "published": "d2ad2a92d4f094b812d9d60e476bc1a647d5cb46",
+      "tree": "20bb48008b2d03a5fcfc639498b7607b904fa4dc",
+      "parent": "0c0cb24290dcc690b75b66de013c4c65e24005ad",
+      "order": 60,
+      "localParent": "bbeb1358356c31cfe34100dd1674e2f0197dc297",
+      "publishedSubject": "Bind unchanged document JNI gate to verified native source and sealed comparison [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "6bde5ee05faa957de3f3e67385687b5071313732",
+      "published": "1aa4f83222b66e70dbc1a968084163099752dfa1",
+      "tree": "b1298307181e9200211c6b26193e93acce54a908",
+      "parent": "d2ad2a92d4f094b812d9d60e476bc1a647d5cb46",
+      "order": 61,
+      "localParent": "8cf2fe00dacf184c0f63899bf1f21d678d8143c6",
+      "publishedSubject": "Specify sealed layout reruns and nonadditive corrected-source qualification [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "12b72bd52965657d17cb3fcddb410c6d2fe79ffd",
+      "published": "2bbeff0ea46aeafe2aed8a7fdecce05fa4bca86a",
+      "tree": "c38a6f535f0440c61b782e442ff5697197cfbd34",
+      "parent": "1aa4f83222b66e70dbc1a968084163099752dfa1",
+      "order": 62,
+      "localParent": "6bde5ee05faa957de3f3e67385687b5071313732",
+      "publishedSubject": "Qualify unchanged PNG JNI gate against exact pinned native identity [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "3d985eb8fce7763acfa882a65bf2602abd20c350",
+      "published": "f3169e8a5ed5609014c987c25953b7040afddd0c",
+      "tree": "66a09c0c89c0be88e834d930fc4510d2a2c22803",
+      "parent": "2bbeff0ea46aeafe2aed8a7fdecce05fa4bca86a",
+      "order": 63,
+      "localParent": "12b72bd52965657d17cb3fcddb410c6d2fe79ffd",
+      "publishedSubject": "Index corrected exact-source PNG acceptance without changing historical evidence [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
+    }
+  ]
+}

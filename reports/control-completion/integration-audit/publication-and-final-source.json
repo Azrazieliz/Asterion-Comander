@@ -1,0 +1,65 @@
+{
+  "schema": "asterion.control.final-publication-source-verification/1",
+  "scope": "Fetched published Git objects, local source bytes and retained receipts; no new fit, native build, human evaluation, Android or device action",
+  "verifiedLocalSource": "3d985eb8fce7763acfa882a65bf2602abd20c350",
+  "verifiedPublishedSource": "f3169e8a5ed5609014c987c25953b7040afddd0c",
+  "verifiedTree": "66a09c0c89c0be88e834d930fc4510d2a2c22803",
+  "orderedCheckpointCount": 63,
+  "includesOwnerAddendum": true,
+  "allMappedTreesAndParentsVerified": true,
+  "preservedVoiceAndOwnerAncestry": true,
+  "immutableWp09Unchanged": true,
+  "ownerInstructionsUnchanged": true,
+  "productionInputsUnchangedSinceExactNativeBuild": true,
+  "nativeInputDigest": {
+    "schema": "asterion.control.native-inputs/1",
+    "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+    "files": 103
+  },
+  "workingTreeCleanBeforeCatalog": true,
+  "exactNativeSource": "f1a0b0aaa981e2d45186da936944422686533f7b",
+  "exactNativePublishedEquivalent": "488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3",
+  "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+  "acousticArtifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "latestRemoteRefObservation": {
+    "dot/control-integration-20261212": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+    "dot/control-language-training-experiment-20261212": "e70ca7809ae140da9951aef3d1ee856645c266fa",
+    "pro/control-native-voice-20261213": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+    "upstream/asterion-files-wp09-20261212": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+  },
+  "observedPushWorkflowRuns": {
+    "head": "f3169e8a5ed5609014c987c25953b7040afddd0c",
+    "runs": [],
+    "explicitCiDispatches": 0
+  },
+  "actualJniQualifiedSourceReceipts": [
+    "reports/control-completion/qualification/human-speech-jni-score.json",
+    "reports/control-completion/character-motion/identity-corrected-jni.json",
+    "reports/control-completion/png/identity-corrected-jni.json",
+    "reports/control-completion/document-identity/source-association.json"
+  ],
+  "acceptance": {
+    "humanTranscriptionGate": "FAILED; two abstentions and one incorrect candidate on three held-out originals",
+    "englishHeldoutWer": {
+      "errors": 31,
+      "referenceUnits": 31
+    },
+    "englishHeldoutCer": {
+      "errors": 161,
+      "referenceUnits": 168
+    },
+    "recognitionEnabledByDefault": false,
+    "characterVoiceQualified": false,
+    "synthesisIntelligibilityQualified": false,
+    "frenchHumanRecognitionExecuted": false,
+    "androidCompiled": false,
+    "physicalDeviceAccepted": false
+  },
+  "catalogCommitBoundary": "The following commit adds only this verification record and the ordered catalog. It does not change compiled inputs, Java, fixtures, model or evaluator code. The final fetched branch/tree check must verify those documentation additions before handoff.",
+  "reproductionCommands": [
+    "git diff --exit-code f1a0b0aaa981e2d45186da936944422686533f7b HEAD -- native/control-intelligence android/app/src/main/java docs/control-native-intelligence/OWNER_REQUIREMENTS.md docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+    "git diff --exit-code c252be5c2d1b2ea899e6fccc714f4a948f25b64d HEAD -- shared/asterion-files",
+    "git diff --exit-code 002701ec12f24a37ae6bcbccf5bfd87094381eb6 HEAD -- AGENTS.md",
+    "git log --reverse --format='%H %s' c252be5c2d1b2ea899e6fccc714f4a948f25b64d..HEAD"
+  ]
+}
