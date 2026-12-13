@@ -1483,7 +1483,8 @@
       "reports/control-completion/png/actual-jni.json",
       "reports/control-completion/qualification/host-capabilities.json",
       "reports/control-completion/document-identity/source-association.json",
-      "reports/control-completion/qualification/TABLE_CHECKER_ADMISSION.md"
+      "reports/control-completion/qualification/TABLE_CHECKER_ADMISSION.md",
+      "reports/control-completion/png/identity-corrected-jni.json"
     ],
     "countPolicy": "Per-suite evidence, no summed completion metric; extracted, synthetic, host JNI, Android and physical boundaries remain separate",
     "tableCheckerAdmission": {
