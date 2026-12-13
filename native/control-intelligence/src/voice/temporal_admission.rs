@@ -134,6 +134,9 @@ impl Registry{
     /// Installs exact signed bytes, does not select or enable capture.
     pub fn install(&mut self,bytes:&[u8],record:Acceptance,signature:[u8;64])->Result<String,String>{
         let clock=self.current()?;
+        if env!("CONTROL_BUILD_DIRTY")!="false"||env!("CONTROL_BUILD_EXPLICIT_PIN")!="true"{
+            return Err("E_ACCEPTANCE_BUILD: independently pinned clean native build required".into());
+        }
         if record.schema!=ACCEPTANCE||record.evaluation_policy_sha256!=self.policy.policy_sha256||record.scope!=self.policy.scope
             ||record.audio_profile!=AUDIO_PROFILE||record.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256")
             ||record.issued_at>clock||record.valid_until<=clock||record.valid_until<=record.issued_at

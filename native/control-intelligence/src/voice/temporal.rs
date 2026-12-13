@@ -375,7 +375,7 @@ impl Stream{
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
         let text=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
         let margin=obs.margin();
-        let refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty(){Some("no_nonblank_symbols")}
+        let refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty()||text(&best.tokens).trim().is_empty(){Some("no_nonblank_symbols")}
             else if margin.is_none_or(|m|m<self.model.spec.minimum_sequence_margin){Some("sequence_ambiguity")}else{None};
         let spans:Vec<_>=best.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect();
         Ok(json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,

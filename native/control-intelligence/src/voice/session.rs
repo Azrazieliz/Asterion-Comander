@@ -65,7 +65,7 @@ fn micros(start:Instant)->u64{u64::try_from(start.elapsed().as_micros()).unwrap_
 fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     let st=s.input.stats();
     json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
-        "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,
+        "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,"confirmationPending":false,
         "scoringAvailable":s.scorer.is_some()||s.accepted.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
         "acceptedModel":s.accepted_binding.as_ref().map(|(id,artifact)|json!({"acceptanceId":id,"artifactSha256":artifact,"audioProfile":AUDIO_PROFILE})),
         "firstPartialMicros":s.first_partial_us,"finalSegment":false,
@@ -231,11 +231,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 s.pending_recognition=temporal_admission::with_host_registry(|registry|accepted.finish_interruptible(registry,truncated,&slot.stopped))?;
             }
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
-            // Return only an exact, revalidated signed model result. Java must
-            // also consume the one-use confirmation after checking its epoch.
+            // Preliminary finish is never a product recognition. Do not expose
+            // the text, finality or acquired flag until the single-use confirmation.
             if let Some(recognition)=&s.pending_recognition{
-                let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
-                check(&slot)?;out["recognitionAcquired"]=json!(true);out["transcript"]=json!(text);out["finalSegment"]=json!(true);
+                temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
+                check(&slot)?;out["confirmationPending"]=json!(true);
                 out["recognitionStatus"]=json!("accepted_recognition_pending_confirmation");
             }else{out["recognitionStatus"]=json!(if s.accepted_binding.is_some(){"accepted_model_abstained"}else if s.scorer.is_some(){"acoustic_candidate_unqualified"}
                 else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});}
@@ -249,7 +249,8 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 return Err("E_ACCEPTANCE_SCOPE: confirmation binding differs".into());
             }
             let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
-            check(&slot)?;let mut out=summary(handle,&slot,&s);out["transcript"]=json!(text);
+            check(&slot)?;let mut out=summary(handle,&slot,&s);
+            out["transcriptSha256"]=json!(scorer::sha256(text.as_bytes()));out["transcript"]=json!(text);
             out["recognitionAcquired"]=json!(true);out["finalSegment"]=json!(true);out["recognitionStatus"]=json!("accepted_recognition");
             s.confirmed_recognition=Some(recognition);Ok(out)
         },
@@ -260,8 +261,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if q["acceptanceId"].as_str()!=Some(recognition.acceptance_id())||q["artifactSha256"].as_str()!=Some(recognition.artifact_sha256()){
                 return Err("E_ACCEPTANCE_SCOPE: dispatch binding differs".into());
             }
-            temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
-            check(&slot)?;let mut out=summary(handle,&slot,&s);out["recognitionCurrent"]=json!(true);Ok(out)
+            let digest=temporal_admission::with_host_registry(|registry|Ok(scorer::sha256(recognition.authorize_use(registry)?.as_bytes())))?;
+            if q["transcriptSha256"].as_str()!=Some(digest.as_str()){
+                return Err("E_ACCEPTANCE_SCOPE: dispatch transcript differs from confirmed recognition".into());
+            }
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["recognitionCurrent"]=json!(true);out["transcriptSha256"]=json!(digest);Ok(out)
         },
         "voice.synthesis.start"=>start_synthesis(q),
         "voice.synthesis.read"=>read_synthesis(q),

@@ -63,6 +63,18 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                 || !"pcm-s16le-mono-16000/1".equals(binding.getString("audioProfile")))
             throw new IllegalStateException("E_PROTOCOL: accepted acoustic binding changed");
     }
+    private static String textDigest(String text) throws Exception {
+        byte[] raw = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder out = new StringBuilder(64);
+        for (byte value : raw) out.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+        return out.toString();
+    }
+    private static boolean exactBoolean(JSONObject result, String key) throws Exception {
+        Object value = result.get(key);
+        if (!(value instanceof Boolean)) throw new IllegalStateException("E_PROTOCOL: native " + key + " must be boolean");
+        return (Boolean) value;
+    }
     private JSONObject request(String operation, NativeVoiceRuntime.NativeId id) throws Exception {
         JSONObject value = new JSONObject().put("operation", operation);
         if (id != null) value.put("handle", id.handle()).put("epoch", id.epoch());
@@ -112,41 +124,49 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     @Override public NativeVoiceRuntime.Recognition finish(NativeVoiceRuntime.NativeId id, boolean truncated) throws Exception {
         JSONObject result = call(request("voice.finish", id).put("truncated", truncated));
         observeCandidate(id, result);
-        boolean acquired = result.optBoolean("recognitionAcquired", false);
+        boolean acquired = exactBoolean(result, "recognitionAcquired");
+        boolean finalSegment = exactBoolean(result, "finalSegment");
+        boolean pending = exactBoolean(result, "confirmationPending");
+        if (acquired || finalSegment || !result.isNull("transcript"))
+            throw new IllegalStateException("E_PROTOCOL: preliminary finish must not expose recognition");
         if (acceptedBinding == null) {
-            if (acquired || !result.isNull("transcript") || result.optBoolean("finalSegment", false))
-                throw new IllegalStateException("E_PROTOCOL: unbound or development path cannot acquire recognition");
+            if (pending) throw new IllegalStateException("E_PROTOCOL: unbound or development path cannot confirm recognition");
             return new NativeVoiceRuntime.Recognition(null, result.optString("language", "und"), false, false,
                 result.optString("recognitionStatus", "recognition_unavailable"));
         }
         verifyAccepted(id, result);
-        if (!acquired) {
-            if (!result.isNull("transcript") || result.optBoolean("finalSegment", false))
-                throw new IllegalStateException("E_PROTOCOL: abstention must not carry a transcript");
+        if (!pending) {
             synchronized (this) { acceptedSessions.remove(id); }
             return new NativeVoiceRuntime.Recognition(null, acceptedBinding.language(), false, false,
                 result.optString("recognitionStatus", "accepted_model_abstained"));
         }
-        if (truncated || !result.getBoolean("finalSegment") || result.isNull("transcript"))
-            throw new IllegalStateException("E_PROTOCOL: accepted recognition must be final and nontruncated");
-        String preliminary = result.getString("transcript");
+        if (truncated || !"accepted_recognition_pending_confirmation".equals(result.getString("recognitionStatus")))
+            throw new IllegalStateException("E_PROTOCOL: truncated or invalid pending recognition");
         synchronized (this) { if (!acceptedSessions.contains(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
         JSONObject confirmed = call(request("voice.confirmRecognition", id).put("acceptanceId", acceptedBinding.id())
                 .put("artifactSha256", acceptedBinding.artifact()));
         verifyAccepted(id, confirmed);
-        if (!confirmed.getBoolean("recognitionAcquired") || !confirmed.getBoolean("finalSegment")
-                || !preliminary.equals(confirmed.getString("transcript")) || preliminary.trim().isEmpty())
+        if (!exactBoolean(confirmed, "recognitionAcquired") || !exactBoolean(confirmed, "finalSegment")
+                || exactBoolean(confirmed, "confirmationPending") || confirmed.isNull("transcript")
+                || !"accepted_recognition".equals(confirmed.getString("recognitionStatus")))
             throw new IllegalStateException("E_PROTOCOL: accepted final confirmation changed");
+        String text = confirmed.getString("transcript");
+        if (text.isBlank() || !textDigest(text).equals(confirmed.getString("transcriptSha256")))
+            throw new IllegalStateException("E_PROTOCOL: confirmed transcript identity changed");
         synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
-        return new NativeVoiceRuntime.Recognition(preliminary, acceptedBinding.language(), true, true, "accepted_recognition");
+        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition");
     }
     @Override public void validateRecognitionForDispatch(NativeVoiceRuntime.NativeId id, NativeVoiceRuntime.Recognition recognition) throws Exception {
         if (!recognition.acquired()) return;
-        if (acceptedBinding == null) throw new IllegalStateException("E_ACCEPTANCE_SCOPE: unbound dispatch");
+        if (acceptedBinding == null || !recognition.finalSegment() || recognition.transcript() == null
+                || recognition.transcript().isBlank() || !acceptedBinding.language().equals(recognition.language()))
+            throw new IllegalStateException("E_ACCEPTANCE_SCOPE: invalid accepted dispatch");
+        String digest = textDigest(recognition.transcript());
         JSONObject validated = call(request("voice.validateRecognition", id).put("acceptanceId", acceptedBinding.id())
-                .put("artifactSha256", acceptedBinding.artifact()));
+                .put("artifactSha256", acceptedBinding.artifact()).put("transcriptSha256", digest));
         verifyAccepted(id, validated);
-        if (!validated.getBoolean("recognitionCurrent")) throw new IllegalStateException("E_ACCEPTANCE_STALE: recognition retired");
+        if (!exactBoolean(validated, "recognitionCurrent") || !digest.equals(validated.getString("transcriptSha256")))
+            throw new IllegalStateException("E_ACCEPTANCE_STALE: recognition retired or altered");
     }
     @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
             String language, String voiceId, boolean allowed) throws Exception {
