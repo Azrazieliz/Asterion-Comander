@@ -16,6 +16,7 @@ struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Interaction{
     schema:String,id:String,text:String,language:String,source:String,model:Value,
+    #[serde(default)] discourse_context:Value,
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     pending:Option<Value>,meaning:Value,interpretations:Value,answers:Value,
     response_meanings:Vec<Value>,response_index:usize,responses:Vec<Value>,
@@ -36,7 +37,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourseContext"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -45,6 +46,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let language=q.get("language").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: language")).transpose()?.unwrap_or_else(||"en".into());
     let time=q.get("time").map(|v|if v.is_null(){Ok(None)}else{v.as_i64().map(Some).ok_or("E_TYPE: exact interaction time")}).transpose()?.flatten();
     let model=if let Some(model)=q.get("model"){model.clone()}else{language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),cancel)?["model"].clone()};
+    let discourse_context=language::execute_cancelable(&json!({"operation":"cognition.language.context.acquire","context":q.get("discourseContext").unwrap_or(&Value::Null)}),cancel)?["context"].clone();
     let knowledge=if let Some(k)=q.get("knowledge"){let s:ReasonState=decode(k,"host-owned semantic context")?;s.validate_resume()?;s}
         else{ReasonState::new(decode(q.get("facts").unwrap_or(&json!([])),"facts")?,decode(q.get("rules").unwrap_or(&json!([])),"rules")?)?};
     let operators:Vec<planning::Operator>=decode(q.get("operators").unwrap_or(&json!([])),"acquired transitions")?;
@@ -53,9 +55,9 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let id=q.get("objectiveId").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: objectiveId")).transpose()?
         .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
     let initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
-        "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences});
+        "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourseContext":discourse_context});
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
-    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,input_bindings,time,revision_receipt:Value::Null,
+    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,discourse_context,knowledge,operators,input_bindings,time,revision_receipt:Value::Null,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
 }
@@ -64,7 +66,15 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     if !s.source.is_empty(){sources.insert(s.source.clone());}
     for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
-    for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
+    for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}
+    for key in ["referents","assertions"]{for row in s.discourse_context[key].as_array().into_iter().flatten(){
+        if let Some(source)=row["sourceWork"].as_str(){sources.insert(source.into());}
+        sources.extend(row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        for path in row["justifications"].as_array().into_iter().flatten(){
+            if let Some(source)=path["sourceWork"].as_str(){sources.insert(source.into());}
+            sources.extend(path["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        }
+    }}sources
 }
 fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if q.get("removeSources").is_none()&&q.get("removeRules").is_none(){return Ok(());}
@@ -73,15 +83,19 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if removed.is_empty()&&rules.is_empty(){return Ok(());}
     let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
     let language=if s.model.is_null(){json!({"invalidated":true,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
+    let discourse=language::execute_cancelable(&json!({"operation":"cognition.language.context.retract","context":s.discourse_context,"removeSources":removed}),&AtomicBool::new(false))?;
+    s.discourse_context=discourse["context"].clone();
+    let reference_invalidated=discourse["predecessorRevision"]!=discourse["context"]["revision"];
     s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    for key in ["model","knowledge","facts","rules","operators","selfModel"]{s.input_bindings.remove(key);}
+    for key in ["model","knowledge","facts","rules","operators","selfModel","discourseContext"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
+    else if reference_invalidated{s.meaning=Value::Null;s.phase="parse".into();}
     else if s.meaning.is_null(){s.phase="parse".into();}else{s.phase="reason".into();}
-    s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())
+    s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len(),"discourseReferencesRevised":reference_invalidated});Ok(())
 }
 
 /// This input is admitted only by the out-of-payload authenticated host entry.
@@ -98,21 +112,40 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     let knowledge:ReasonState=decode(&context["knowledge"],"latest host-owned knowledge")?;knowledge.validate_resume()?;
     let experiences:BTreeMap<String,CapabilityExperience>=context.get("selfModel").map(|v|decode(v,"latest capability observations")).transpose()?.unwrap_or_default();
     let operators=if let Some(value)=context.get("operators"){let values:Vec<planning::Operator>=decode(value,"latest acquired transitions")?;for op in &values{planning::validate_operator(op)?;}values}else{s.operators.clone()};
-    let previous=s.knowledge.revision.clone();let phase=s.phase.clone();s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
+    let previous=s.knowledge.revision.clone();let phase=s.phase.clone();
+    let mut discourse_changed=false;
+    if let Some(discourse)=context.get("discourseContext"){
+        let admitted=language::execute_cancelable(&json!({"operation":"cognition.language.context.acquire","context":discourse}),&AtomicBool::new(false))?["context"].clone();
+        discourse_changed=admitted!=s.discourse_context;s.discourse_context=admitted;
+    }
+    s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     let parsed=!s.meaning.is_null();
-    if parsed&&s.meaning["act"]!="formal-computation"{
+    if discourse_changed{
+        // A changed antecedent can change the utterance's meaning. Preserve
+        // previous work accounting but never reuse an old resolved reference.
+        s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
+        s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
+        s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.phase="parse".into();
+    }
+    else if parsed&&s.meaning["act"]!="formal-computation"{
         s.pending=None;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
         // Reattach the original attributed assertion or rule to the latest roots.
         // The normal identity check prevents duplicate facts already retained there.
         s.phase=if s.meaning["act"]=="assert"||s.meaning["act"]=="rule"{"interpret"}else{"reason"}.into();
     }
     s.revision_receipt=json!({"kind":"context-rebase","previousKnowledgeRevision":previous,"knowledgeRevision":s.knowledge.revision,"contextRevision":revision,
-        "previousPhase":phase,"languageInterpretationPreserved":parsed,"parseCursorPreserved":s.phase=="parse","priorObjectiveWorkPreserved":s.total_work,
+        "previousPhase":phase,"languageInterpretationPreserved":parsed&&!discourse_changed,"discourseRevisionChanged":discourse_changed,"parseCursorPreserved":s.phase=="parse","priorObjectiveWorkPreserved":s.total_work,
         "experienceStatisticsFromLatestContext":true,"previousLanguageWorkReplayed":0});
     experience(s,"context.rebase",0,Some(true),Value::Null);Ok(())
 }
 
+fn utterance_sources(s:&Interaction)->Vec<String>{
+    let mut sources=BTreeSet::from([s.source.clone()]);
+    if let Some(interpretation)=s.interpretations.as_array().and_then(|rows|rows.first()){
+        sources.extend(interpretation["evidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }sources.into_iter().collect()
+}
 fn atoms(value:&Value)->Result<Vec<Atom>,String>{
     let rows=value.get("atoms").ok_or("E_SEMANTIC_GAP: acquired speech act lacks compositional atoms")?;
     let a:Vec<Atom>=decode(rows,"interpreted atoms")?;if a.is_empty(){return Err("E_SEMANTIC_GAP: no interpreted proposition".into());}
@@ -130,11 +163,21 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "parse"=>{
             let mut request=json!({"model":s.model,"text":s.text,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
-            let result=language::parse(&request,cancel)?;s.interpretations=result["interpretations"].clone();
+            let legacy_cursor=s.pending.as_ref().is_some_and(|cp|cp["schema"]!="asterion.control.language.interpret/1");
+            let result=if legacy_cursor{
+                // Finish an existing parser cursor in its original engine. A
+                // native upgrade must not replay already committed language work.
+                language::parse(&request,cancel)?
+            }else{
+                request["context"]=s.discourse_context.clone();request["sourceWork"]=json!(s.source);request["sourceRoots"]=json!([s.source]);
+                language::interpret(&request,cancel)?
+            };
+            s.interpretations=result["interpretations"].clone();
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="understood"{
+                if result["contextCommitted"]==true{s.discourse_context=result["context"].clone();}
                 let interpretation=&result["interpretations"][0];
                 if s.language=="auto"{
                     let tree=&interpretation["tree"];let language=tree["nodes"].as_array().and_then(|nodes|nodes.iter().find(|node|node["id"]==tree["root"])).and_then(|node|node["features"]["language"].as_str());
@@ -179,14 +222,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     let mut facts=Vec::new();for atom in atoms(&s.meaning)?{
                         if let Err(e)=atom.validate(true){reject(s,"reference-resolution",json!({"detail":e,"atom":atom}));return Ok(());}
                         let id=digest("control.utterance.fact",&json!({"source":s.source,"atom":atom}))?;
-                        if !s.knowledge.bases.iter().any(|f|f.id==id){facts.push(Fact{id,atom,epistemic:Epistemic::Trusted,sources:vec![s.source.clone()],valid:Interval::default()});}
+                        if !s.knowledge.bases.iter().any(|f|f.id==id){facts.push(Fact{id,atom,epistemic:Epistemic::Trusted,sources:utterance_sources(s),valid:Interval::default()});}
                     }
                     s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),facts,vec![])?;s.phase="reason".into();
                 },
                 "rule"=>{
                     let r=Rule{id:digest("control.utterance.rule",&json!({"source":s.source,"meaning":s.meaning}))?,
                         premises:decode(&s.meaning["premises"],"acquired conditional premises")?,conclusion:decode(&s.meaning["conclusion"],"acquired conditional conclusion")?,
-                        sources:vec![s.source.clone()],epistemic:Epistemic::Trusted};
+                        sources:utterance_sources(s),epistemic:Epistemic::Trusted};
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
@@ -329,7 +372,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
-        "context":{"knowledge":s.knowledge,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
+        "context":{"knowledge":s.knowledge,"selfModel":s.experiences,"discourseContext":s.discourse_context,"modelRevision":s.model["revision"],"sourceDependencies":sources},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},

@@ -36,11 +36,11 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     while s.index<s.validation.len()&&s.work-start<grant{
         if cancel.load(Ordering::Acquire){reason="cancelled";break;}if admitted>memory{reason="memory-grant";break;}
         let t=&s.validation[s.index];let world=&t.before;let mut outcome=None;
-        if !s.started{let mut b=Bindings::new();if unify(&s.operator.action,&t.action,&mut b)?{s.stack.push(MatchFrame{premise:0,candidate:0,bindings:b});}s.started=true;}
+        if !s.started{let mut b=Bindings::new();if unify(&s.operator.action,&t.action,&mut b)?{s.stack.push(MatchFrame{premise:0,candidate:0,bindings:b,candidates:None});}s.started=true;}
         else if let Some(mut f)=s.stack.pop(){
             if f.premise==s.operator.preconditions.len(){if let Some((after,_))=apply_operator(world,&s.operator,&f.bindings)?{if after==t.after{outcome=Some(true);}}}
             else if let Some(candidate)=world.get(f.candidate){f.candidate+=1;s.stack.push(f.clone());let mut b=f.bindings;
-                if unify_atom(&s.operator.preconditions[f.premise],candidate,&mut b)?{s.stack.push(MatchFrame{premise:f.premise+1,candidate:0,bindings:b});}
+                if unify_atom(&s.operator.preconditions[f.premise],candidate,&mut b)?{s.stack.push(MatchFrame{premise:f.premise+1,candidate:0,bindings:b,candidates:None});}
             }
         }else{outcome=Some(false);}
         if let Some(passed)=outcome{s.outcomes.push(json!({"id":t.id,"source":t.source,"predictedTransitionMatches":passed}));s.index+=1;s.started=false;s.stack.clear();}
