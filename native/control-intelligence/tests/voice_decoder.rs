@@ -96,3 +96,18 @@ fn stream(symbols:&[usize])->Vec<Vec<f64>>{symbols.iter().map(|s|score(*s)).coll
     let mut d=decoder();d.push(0,&stream(&[1])).unwrap();let out=d.finish(false).unwrap();
     assert!(d.push(1,&stream(&[2])).is_err());assert!(d.finish(false).is_err());assert_eq!(d.hypothesis(),out);
 }
+#[test]fn a_later_strong_blank_cannot_launder_an_uncertain_sound_into_final_text(){
+    let mut d=decoder();let mut uncertain=vec![-10.0;7];uncertain[1]=0.1;uncertain[2]=0.0;
+    d.push(0,&[score(1),uncertain,score(0),score(2),score(0)]).unwrap();
+    let out=d.finish(false).unwrap();assert_eq!(out.text,"ab");assert_eq!(out.uncertain_frames,1);
+    assert!(out.spans.iter().all(|s|s.stable));assert_eq!(out.state,HypothesisState::Uncertain);assert!(out.final_text.is_none());
+}
+#[test]fn exact_threshold_and_adjacent_float_margins_have_explicit_acceptance(){
+    let threshold=0.5_f64;
+    for (margin,accepted) in [(f64::from_bits(threshold.to_bits()-1),false),(threshold,false),(f64::from_bits(threshold.to_bits()+1),true)]{
+        let mut d=decoder();let mut row=vec![-10.0;7];row[0]=0.0;row[1]=margin;
+        d.push(0,&[row,score(0)]).unwrap();let out=d.finish(false).unwrap();
+        assert_eq!(out.final_text.is_some(),accepted);assert_eq!(out.uncertain_frames,if accepted{0}else{1});
+        if accepted{assert_eq!(out.final_text.as_deref(),Some("a"));}
+    }
+}
