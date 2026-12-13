@@ -121,8 +121,11 @@ are not silently relabeled as corrected builds.
 
 An additive independent freeze preceded one necessary replay of the same model
 and eight inputs. It added zero independent samples. The entire voice subtree
-and all exercised Java/harness files were unchanged. The signed Character motion
-gate also repeated only to repair source association, with the same 79 checks.
+and all exercised Java/harness files were unchanged. The signed Character motion,
+PNG and document gates also repeated only to repair source association, with the
+same fixtures and nonadditive counts. Document comparison now additionally
+requires the original fixture-manifest hash and complete, unchanged case sets;
+its former empty-directory false pass is fixed with inert regression evidence.
 See `reports/control-completion/build-identity/` and `build-identity-probe/`.
 Later integration changes retain the exact exercised production input hashes;
 the final audit records that comparison. New builds must generate their own
@@ -135,7 +138,7 @@ identity receipt, not reuse this historical freeze.
 | Voice session and cancellation | Default unbound recognition; explicit development artifact binding; callback rejection cannot skip Stop/revoke/route cleanup; mute retires an in-flight turn; stale/wrong-language/null/truncated finals refuse | 11 independent controlled Java lifecycle cases; retained 117 host checks and 80 actual voice-JNI checks. Controlled text replies and synthetic score fixtures are not human speech acceptance. |
 | Acoustic producer and fitting | Native aligned producer plus whole-utterance CTC producer, exact artifact/clock/evidence admission, bounded fitting route, separate input-only JNI evaluator | 46 full-native CTC/scorer/session tests including independent path enumeration and gradient checks; 59 synthetic actual-JNI scorer checks; failed real human qualification above. No outside pretrained intelligence. |
 | Pixel document structure | Fresh source-linked ruled tables, rows/columns, rectangular merged cells, occupancy, native-coordinate cell query and annotation; stale/revoked/ambiguous inputs refuse | 7 independently authored layouts: 4 positives with 5 tables/29 cells, 3 abstentions; 48 actual-JNI transport checks. No OCR, header/label inference or accessibility-derived text in pixel results. |
-| PNG interoperability | Real bounded PNG decode/encode/transcode, preserved supported metadata, exact straight RGBA samples, native hash and corruption/refusal checks | 19 native tests; 31 actual-JNI calls; 8 images matched independent Pillow and round trips; 11 negative cases. Unsupported 16-bit, interlaced, animated or color-profile inputs refuse. |
+| PNG interoperability | Real bounded PNG decode/encode/transcode, preserved supported metadata, exact straight RGBA samples, native hash and corruption/refusal checks | 19 extracted native codec tests; 31 actual-JNI calls; 8 images matched independent Pillow and round trips; 11 negative cases. Unsupported 16-bit, interlaced, animated or color-profile inputs refuse. |
 | Signed Character motion | Plays the selected authored GLB clip on its source clock; atomically pairs 2D/3D views with same individual/revision/pose/time; Stop retains accepted pose; revoke/background clears; exact reserved handles close the pre-entry cancellation race | Corrected actual JNI passes retained signed synthetic fixture and same 79 motion/clock/lifecycle checks; 4 focused native reservation tests at the original stage. No actual Elysium asset, Character voice or signed contextual behavior policy was available. |
 | Build identity and compatibility | Complete source pins plus independent CLI/JNI check; supplemental readelf gate for 9 required exported JNI contracts | Reproduced three stale-cache alternatives, then watched-pin green; wrong pins/dirty source refuse. Old voice library fails the new ABI surface. Host evidence only. |
 
@@ -220,6 +223,7 @@ python -B scripts/run_independent_voice_lifecycle.py \
 python -B tests/native_control/test_control_speech_score_identity.py -v
 python -B tests/native_control/test_control_speech_acquisition.py -v
 python -B tests/native_control/test_control_sequence_evidence.py -v
+python -B tests/native_control/test_independent_table_checker.py
 python -B scripts/check_control_completion_abi.py \
   --library /absolute/target/debug/libcontrol_intelligence.so \
   --sha256 ACTUAL_BUILT_LIBRARY_SHA256 --abi x86_64 \
@@ -236,11 +240,43 @@ python -B tests/native_control/test_elysium_character.py \
 Replace path placeholders and the library hash with the actual new build;
 do not reuse a historical binary hash. Native target defaults to
 `native/control-intelligence/target` unless `CARGO_TARGET_DIR` is set. The exact
-campaign environment paths are in the host-capability receipt. Document fixture
-generation/independent comparison, the corpus-free cache regression and the
-strict PCM-only human evaluator have their own runnable handoffs/receipts.
+campaign environment paths are in the host-capability receipt. The corpus-free
+cache regression and strict PCM-only human evaluator have their own runnable
+handoffs/receipts.
 No human reference is admitted by the JNI runner. A deliberate reproducibility
 replay retains the same sample denominator and must use fresh output paths.
+
+For document layout, regenerate the unchanged independent fixtures into a fresh
+directory, pass only `inputs.json` to Java, then compare against the original
+manifest pin. The manifest and all 14 sealed request/expected files reproduce
+byte-for-byte. The generated wrapper has identical parsed values but a different
+serialization from the historical wrapper; the checker verifies those values
+and records the exact wrapper hash actually exercised.
+
+```bash
+python -B tests/native_control/author_table_evaluation.py \
+  --output /absolute/external-output/table-fixtures
+python -B scripts/run_control_document_jni.py \
+  --library /absolute/target/debug/libcontrol_intelligence.so \
+  --json-jar /absolute/deps/json-20240303.jar \
+  --inputs /absolute/external-output/table-fixtures/inputs.json \
+  --report /absolute/external-output/table-jni.json
+python -B scripts/check_independent_table_evaluation.py \
+  --fixtures /absolute/external-output/table-fixtures \
+  --fixture-manifest-sha256 b562031efe62099df4ffa40478d4d6437bc1d4fed75bbc668fff18a78a62233f \
+  --observations /absolute/external-output/table-jni.json \
+  --report /absolute/external-output/table-comparison.json \
+  --source-revision ACTUAL_VERIFIED_NATIVE_SOURCE_SHA \
+  --scope 'Actual Java/JNI, inert sealed layout fixtures; no physical capture'
+```
+
+The corrected exact-source document run is retained in
+`reports/control-completion/document-identity/`; its seven cases and 48 transport
+checks are the same original checks, not additions to the accuracy denominator.
+The checker itself has 12 inert admission regression methods, separate from
+detector accuracy. PNG's exact-source replay is retained beside its unchanged
+historical receipt. No new native build, model fitting or human replay was done
+for either image/document correction.
 
 ## Android/product blockers and exact next build
 

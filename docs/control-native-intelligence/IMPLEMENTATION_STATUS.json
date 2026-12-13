@@ -1451,8 +1451,8 @@
     "slices": {
       "voiceLifecycle": "11 independent controlled host cases green; no physical acoustics",
       "nativeSpeechMathAndAdmission": "46 full-native CTC/scorer/session tests; engineering evidence only",
-      "pixelDocuments": "7 independently authored layouts accepted/abstained as specified;48 actual JNI transport checks; no OCR",
-      "pngInteroperability": "19 native tests;31 JNI calls;8 exact independent image round trips;11 negative cases",
+      "pixelDocuments": "7 independently authored layouts accepted/abstained as specified;48 actual JNI transport checks; exact-source replay with sealed checker nonadditive; no OCR",
+      "pngInteroperability": "19 extracted native codec tests;31 JNI calls;8 exact independent image round trips;11 negative cases; exact-source replay nonadditive",
       "signedCharacterMotion": "same79 corrected-identity JNI assertions; synthetic signed GLB mechanism, no Elysium asset"
     },
     "synthesisIntelligibilityVerified": false,
@@ -1481,8 +1481,17 @@
       "reports/control-completion/character-motion/identity-corrected-jni.json",
       "reports/control-completion/qualification/table-actual-jni-comparison.json",
       "reports/control-completion/png/actual-jni.json",
-      "reports/control-completion/qualification/host-capabilities.json"
+      "reports/control-completion/qualification/host-capabilities.json",
+      "reports/control-completion/document-identity/source-association.json",
+      "reports/control-completion/qualification/TABLE_CHECKER_ADMISSION.md"
     ],
-    "countPolicy": "Per-suite evidence, no summed completion metric; extracted, synthetic, host JNI, Android and physical boundaries remain separate"
+    "countPolicy": "Per-suite evidence, no summed completion metric; extracted, synthetic, host JNI, Android and physical boundaries remain separate",
+    "tableCheckerAdmission": {
+      "emptyDirectoryFalsePassCorrected": true,
+      "requiresSealedManifestHash": true,
+      "exactCaseSetsAndInputBytesVerified": true,
+      "inertRegressionMethods": 12,
+      "detectorAccuracyCasesAdded": 0
+    }
   }
 }

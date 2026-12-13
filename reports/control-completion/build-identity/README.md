@@ -81,9 +81,14 @@ eight inputs. It added zero independent samples. The resulting three-original
 English score failed: WER 31/31; CER 161/168; two abstentions and one incorrect
 candidate. The failure is retained, and ordinary recognition stays unavailable.
 
-The signed GLB motion gate was also repeated only to repair source association.
-Its original receipt remains intact; the repeated 79 checks are nonadditive.
-PNG and document receipts were not relabeled or repeated for larger counts.
+The signed GLB motion, PNG and document gates were also repeated only to repair
+source association. All original receipts remain intact. The same 79 motion
+checks, 31 PNG calls/eight images and seven document layouts/48 transport checks
+are nonadditive. No new native build, model fitting or human replay was done for
+the image/document correction. Document comparison also verifies the original
+manifest seal and exact complete case sets after its empty-directory false pass
+was corrected. These are bounded source-association repairs, not larger
+accuracy denominators.
 
 ## Reproduce the build and identity gate
 
