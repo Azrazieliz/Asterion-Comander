@@ -374,6 +374,16 @@ pub(super) fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>
     let before=state.total_work;let mut consumed=0u64;let mut suspension:Option<String>=None;
     let retained=bytes(&context)?.saturating_add(bytes(&state)?);
     if retained>=memory{suspension=Some("memory".into());}
+    // The acquired grammar and source are pinned by the continuation binding.
+    // A grant cannot repair their admitted profile. Rebuilding the same chart
+    // only replaces its diagnostic receipt, without advancing its proof; retain
+    // that exact checkpoint until a compatible model starts a new interpretation.
+    if state.parsed.is_none()&&state.parse_checkpoint.is_some()&&suspension.is_none(){
+        if let Some(diagnostic)=state.parse_diagnostic.as_ref().filter(|d|d["policyBoundary"]["kind"]=="acquired-grammar-profile"
+            &&d["policyBoundary"]["renewableByPrimitiveGrant"]==false&&d["policyBoundary"]["requiresCompatibleGrammarProfile"]==true){
+            suspension=Some(if cancel.load(Ordering::Acquire){"cancelled"}else{diagnostic["suspension"].as_str().unwrap_or("native-verification-resource")}.into());
+        }
+    }
     if state.parsed.is_none()&&suspension.is_none(){
         let mut inner=request.clone();let object=inner.as_object_mut().unwrap();object.remove("checkpoint");object.remove("context");
         if let Some(checkpoint)=&state.parse_checkpoint{inner["checkpoint"]=checkpoint.clone();}
