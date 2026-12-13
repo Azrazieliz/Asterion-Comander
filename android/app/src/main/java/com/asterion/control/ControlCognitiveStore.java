@@ -19,6 +19,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -561,27 +562,48 @@ public final class ControlCognitiveStore {
         }
     }
 
+    private static final class SupportPath {
+        final String record;int missing;
+        SupportPath(String record,int missing){this.record=record;this.missing=missing;}
+    }
+    /** Least fixed point over alternative conjunctive proof paths. A reverse
+     * dependency agenda touches each evidence edge once; unsupported cycles
+     * cannot bootstrap their own truth or survive deletion. */
+    private static Set<String> groundedRecords(JSONObject sources,JSONObject records,long now,boolean current)throws Exception{
+        Map<String,List<SupportPath>> dependants=new HashMap<>();
+        Set<String> grounded=new HashSet<>();ArrayDeque<String> ready=new ArrayDeque<>();
+        for(String id:keys(records)){
+            JSONObject row=records.getJSONObject(id);
+            if(expired(row,now)||current&&row.has("superseded_by"))continue;
+            JSONArray alternatives=row.getJSONArray("supports");
+            for(int i=0;i<alternatives.length();i++){
+                JSONObject evidence=alternatives.getJSONObject(i);boolean available=true;
+                JSONArray roots=evidence.getJSONArray("source_ids"),parents=evidence.getJSONArray("record_ids");
+                for(int j=0;j<roots.length();j++)if(!sources.has(roots.getString(j)))available=false;
+                Set<String> prerequisites=new HashSet<>();
+                for(int j=0;j<parents.length();j++){
+                    String parent=parents.getString(j);JSONObject source=records.optJSONObject(parent);
+                    if(source==null||expired(source,now)||current&&source.has("superseded_by"))available=false;
+                    prerequisites.add(parent);
+                }
+                if(!available)continue;
+                SupportPath path=new SupportPath(id,prerequisites.size());
+                if(path.missing==0){if(grounded.add(id))ready.addLast(id);}
+                else for(String parent:prerequisites)dependants.computeIfAbsent(parent,unused->new ArrayList<>()).add(path);
+            }
+        }
+        while(!ready.isEmpty()){
+            String evidence=ready.removeFirst();
+            for(SupportPath path:dependants.getOrDefault(evidence,List.of())){
+                if(--path.missing==0&&grounded.add(path.record))ready.addLast(path.record);
+            }
+        }
+        return grounded;
+    }
     private static void pruneUnsupported(JSONObject next,long now) throws Exception {
         JSONObject sources=next.getJSONObject("sources"),records=next.getJSONObject("records");
         for(String id:new ArrayList<>(keys(sources)))if(expired(sources.getJSONObject(id),now))sources.remove(id);
-        // Least grounded fixed point, not just pointer existence: mutually
-        // dependent records cannot preserve deleted information in a cycle.
-        Set<String> grounded=new HashSet<>();boolean changed;
-        do{
-            changed=false;
-            for(String id:keys(records)){
-                if(grounded.contains(id))continue;
-                JSONObject row=records.getJSONObject(id);if(expired(row,now))continue;
-                JSONArray old=row.getJSONArray("supports");
-                for(int i=0;i<old.length();i++){
-                    JSONObject path=old.getJSONObject(i);boolean exists=true;
-                    JSONArray s=path.getJSONArray("source_ids"),r=path.getJSONArray("record_ids");
-                    for(int j=0;j<s.length();j++)if(!sources.has(s.getString(j)))exists=false;
-                    for(int j=0;j<r.length();j++)if(!grounded.contains(r.getString(j)))exists=false;
-                    if(exists){grounded.add(id);changed=true;break;}
-                }
-            }
-        }while(changed);
+        Set<String> grounded=groundedRecords(sources,records,now,false);
         for(String id:new ArrayList<>(keys(records))){
             if(!grounded.contains(id)){records.remove(id);continue;}
             JSONObject row=records.getJSONObject(id);JSONArray old=row.getJSONArray("supports"),valid=new JSONArray();
@@ -624,20 +646,7 @@ public final class ControlCognitiveStore {
         }
         // Historical premises remain inspectable but cannot silently retain
         // current authority in their derived conclusions after supersession.
-        Set<String> current=new HashSet<>();boolean changed;
-        do{
-            changed=false;
-            for(String id:keys(records)){
-                JSONObject row=records.getJSONObject(id);
-                if(current.contains(id)||row.has("superseded_by"))continue;
-                JSONArray supports=row.getJSONArray("supports");
-                for(int i=0;i<supports.length();i++){
-                    JSONArray dependencies=supports.getJSONObject(i).getJSONArray("record_ids");boolean allCurrent=true;
-                    for(int j=0;j<dependencies.length();j++)if(!current.contains(dependencies.getString(j)))allCurrent=false;
-                    if(allCurrent){current.add(id);changed=true;break;}
-                }
-            }
-        }while(changed);
+        Set<String> current=groundedRecords(next.getJSONObject("sources"),records,System.currentTimeMillis(),true);
         for(String id:keys(records))if(!current.contains(id)){
             JSONObject row=records.getJSONObject(id);row.put("active",false)
                 .put("inactive_reason",row.has("superseded_by")?"superseded":"superseded_evidence");
