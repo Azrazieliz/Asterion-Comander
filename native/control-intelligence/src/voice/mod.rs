@@ -1,0 +1,43 @@
+//! CI-040 native audio execution. Hardware capture/playback is owned by the
+//! permission-aware host. Neither acoustic activity nor emitted PCM establishes
+//! recognized words, understandable speech, or a Character voice identity.
+pub mod input;
+pub mod decoder;
+pub mod pronunciation;
+pub mod recognition;
+pub mod synthesis;
+mod session;
+
+use serde_json::{json, Value};
+
+pub fn inspect() -> Value {
+    json!({
+        "schema":"asterion.control.native-voice/1",
+        "input":"bounded-native-pcm-framing-and-acoustic-activity",
+        "recognitionAcquired":false,
+        "recognitionBlocker":"No authorized acquired acoustic-to-phoneme/transcript artifact with independent recording evidence is installed in this source.",
+        "synthesis":"experimental-original-source-filter",
+        "synthesisIntelligibilityVerified":false,
+        "characterVoiceAvailable":false,
+        "characterVoiceBlocker":"No authorized compatible Character Voice Knowledge is bound.",
+        "languages":["en","fr"],
+        "automaticLanguageDetection":false,
+        "wakeWordAcquired":false,
+        "echoCancellationVerified":false,
+        "physicalBargeInVerified":false,
+        "thirdPartySpeechFallback":false,
+        "capturesMicrophone":false,
+        "retainsAudio":false,
+        "targetDeviceTested":false
+    })
+}
+
+/// Stateful operations are reachable only through the dedicated trusted host
+/// entry. A JSON field cannot authorize capture, synthesis, or continuation.
+pub fn execute(q: &Value, trusted_host: bool) -> Result<Value, String> {
+    let operation = q["operation"].as_str().ok_or("E_TYPE: voice operation required")?;
+    if operation == "voice.inspect" { return Ok(inspect()); }
+    if !operation.starts_with("voice.") { return Err("E_PERMISSION: voice host accepts voice operations only".into()); }
+    if !trusted_host { return Err("E_PERMISSION: voice work requires the dedicated audio host boundary".into()); }
+    session::execute(q)
+}

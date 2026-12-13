@@ -15,6 +15,7 @@ public final class NativeControlKernel {
     private NativeControlKernel(){}
     private static native String invoke(String request);
     private static native String invokeAuthenticatedContinuation(String request);
+    private static native String invokeVoiceHost(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){
         try{return new JSONObject().put("available",AVAILABLE).put("reason",AVAILABLE?"loaded":"native_runtime_not_packaged_or_linked:"+FAILURE)
@@ -29,6 +30,12 @@ public final class NativeControlKernel {
     static JSONObject callAuthenticatedContinuation(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
         return result(invokeAuthenticatedContinuation(request.toString()));
+    }
+    /** Transient audio work for the permission-aware native voice host only.
+     * The native engine never starts capture or grants microphone permission. */
+    static JSONObject callVoiceHost(JSONObject request)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
+        return result(invokeVoiceHost(request.toString()));
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);
