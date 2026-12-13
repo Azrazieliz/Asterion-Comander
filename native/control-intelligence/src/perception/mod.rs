@@ -6,6 +6,7 @@
 //! Native OCR, general visual semantics, speaker identity, and actions are not
 //! claimed. No raw image or descriptor is retained in process-global state.
 
+mod document;
 pub mod raster;
 
 use raster::{Geometry, Region, MAX_PIXELS, MAX_REGIONS};
@@ -447,8 +448,16 @@ pub fn invoke_host_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Va
         }
     }
     let geometry = raster::analyze(s.width, s.height, &rgb.0, cancel)?;
+    let document = document::analyze(s.width, &rgb.0, &geometry, cancel)?;
     drop(rgb);
-    let answer = query(&s, &geometry, request.get("query"))?;
+    let answer = if request["query"]["kind"]
+        .as_str()
+        .is_some_and(document::is_query)
+    {
+        document::query(&s, &document, &request["query"])?
+    } else {
+        query(&s, &geometry, request.get("query"))?
+    };
     let comparison = changes(&s, &geometry, request.get("previous"), cancel)?;
     let regions: Vec<Value> = geometry
         .regions
@@ -479,7 +488,7 @@ pub fn invoke_host_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Va
         "regions":regions,"relations":relations,
         "layout":{"occupiedRowBands":geometry.occupied_row_bands,"occupiedColumnBands":geometry.occupied_column_bands,
             "bandMeaning":"projection_of_component_bounds_not_semantic_text_rows_or_columns"},
-        "query":answer,"changes":comparison,"descriptor":descriptor,
+        "query":answer,"changes":comparison,"descriptor":descriptor,"document":document::describe(&s,&document),
         "uncertainties":["Requires a predominantly uniform border background.",
             "Regions are contrast components; content and control identity are not inferred.",
             "Bounds and relationships refer to sampled pixels, not unobserved detail.",

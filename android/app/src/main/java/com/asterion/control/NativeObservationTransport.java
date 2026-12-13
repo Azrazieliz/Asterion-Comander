@@ -117,10 +117,21 @@ final class NativeObservationTransport {
         Object raw = input.get("kind");
         if (!(raw instanceof String)) throw new IllegalArgumentException("Observation query kind must be text");
         String kind = (String) raw;
-        if (!java.util.Set.of("summary", "at", "above", "below", "left", "right").contains(kind))
+        if (!java.util.Set.of("summary", "at", "above", "below", "left", "right", "table_summary", "cell", "cell_at").contains(kind))
             throw new IllegalArgumentException("Unsupported native observation query");
         JSONObject out = new JSONObject().put("kind", kind);
-        if (!kind.equals("summary")) out.put("x", integer(input, "x")).put("y", integer(input, "y"));
+        if (kind.equals("cell")) {
+            long row = integer(input, "row"), column = integer(input, "column");
+            if (row <= 0 || column <= 0) throw new IllegalArgumentException("Document cells use one-based row and column");
+            out.put("row", row).put("column", column);
+            if (input.has("tableIndex")) {
+                long table = integer(input, "tableIndex");
+                if (table < 0) throw new IllegalArgumentException("Document table index must be nonnegative");
+                out.put("tableIndex", table);
+            }
+        } else if (!kind.equals("summary") && !kind.equals("table_summary")) {
+            out.put("x", integer(input, "x")).put("y", integer(input, "y"));
+        }
         return out;
     }
 
