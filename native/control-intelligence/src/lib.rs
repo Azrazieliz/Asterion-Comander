@@ -30,9 +30,11 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         "perception" if operation == "perception.inspect" => Ok(json!({
             "schema":"asterion.control.native-perception/1", "nativePixelGeometry":true,
             "nativeOcr":false, "generalVisualUnderstanding":false, "capturesSensors":false,
+            "nativeRuledDocumentStructure":true,
+            "supportedDocumentQueries":["table_summary","cell","cell_at"],
             "retainsRawFrames":false, "targetDeviceTested":false,
             "hostBoundary":"dedicated fresh transient raster; authorization outside request JSON",
-            "scope":"contrast-supported regions, spatial relationships, derived layout changes"
+            "scope":"contrast-supported regions, spatial relationships, derived layout changes and bounded ruled-table cell topology"
         })),
         "perception" => Err("E_PERMISSION: transient pixels require the dedicated perception host boundary".into()),
         "artifact" if operation == "artifact.inspect" => Ok(compatibility::inspect()),
