@@ -271,9 +271,11 @@ fn finish_resolution(mut resolution:Resolution,context:&Context,cancel:&AtomicBo
     result["localEntities"]=json!(resolution.inventory.entities);result["scope"]=json!({"operators":scope,"freeVariables":free,"bindingsPreserved":true});
     result["assessment"]=json!({"supported":check.yes,"refuted":check.no,"state":match(check.yes,check.no){(true,true)=>"conflicted",(true,false)=>"supported",(false,true)=>"refuted",_=>"unknown"},
         "evidence":check.evidence,"obligations":check.obligations,"scope":"relative to attributed context only; source truth is not established by linguistic interpretation"});
-    let evidence=result["evidence"].as_array().cloned().unwrap_or_default();let mut combined=evidence;
-    for proof in &resolution.proofs{for source in proof["sourceRoots"].as_array().into_iter().flatten(){if !combined.contains(source){combined.push(source.clone());}}
-        if !proof["sourceWork"].is_null()&&!combined.contains(&proof["sourceWork"]){combined.push(proof["sourceWork"].clone());}}
+    let evidence=result["evidence"].as_array().cloned().unwrap_or_default();let mut combined=evidence.clone();let mut contextual=Vec::new();
+    for proof in &resolution.proofs{for source in proof["sourceRoots"].as_array().into_iter().flatten(){if !contextual.contains(source){contextual.push(source.clone());}}
+        if !proof["sourceWork"].is_null()&&!contextual.contains(&proof["sourceWork"]){contextual.push(proof["sourceWork"].clone());}}
+    for source in &contextual{if !combined.contains(source){combined.push(source.clone());}}
+    result["linguisticEvidence"]=json!(evidence);result["contextEvidence"]=json!(contextual);
     result["evidence"]=json!(combined);Ok(result)
 }
 fn transition(task:Task,context:&Context,cancel:&AtomicBool)->Result<(Vec<Task>,Option<Value>),String>{
@@ -334,6 +336,22 @@ fn retain_context(context:&mut Context,interpretation:&Value,request:&Value,mode
         }
         let mut atoms=Vec::new();positive_atoms(meaning,&mut atoms);
         for atom in atoms{
+            // Existing acquired grammars commonly emit ordinary Atom arguments.
+            // Retain actual lexical mentions as referents without requiring a
+            // second entity-marker dialect or inferring unobserved properties.
+            for argument in atom["arguments"].as_array().into_iter().flatten(){
+                let forms=interpretation["tree"]["nodes"].as_array().into_iter().flatten()
+                    .filter(|node|node["controlLexicalMeaning"]==*argument)
+                    .filter_map(|node|node["controlLexicalForm"]["features"].as_object()).collect::<Vec<_>>();
+                let Some(first)=forms.first()else{continue;};let mut features=(*first).clone();
+                features.retain(|key,value|key!="language"&&forms.iter().all(|f|f.get(key)==Some(value)));
+                let features=Value::Object(features);
+                let record=json!({"id":format!("mentioned:{}",digest("control-discourse-mentioned-meaning",argument)?),"value":argument,"features":features,
+                    "sourceWork":source,"sourceRoots":support});
+                if let Some(previous)=context.referents.iter_mut().find(|r|r["value"]==*argument){
+                    if previous["features"]==features{add_justification(previous,&record)?;}
+                }else{context.referents.push(record);}
+            }
             let record=json!({"id":digest("control-discourse-source-assertion",&json!({"source":source,"atom":atom,"support":support}))?,
                 "atom":atom,"sourceWork":source,"sourceRoots":support});
             if !context.assertions.contains(&record){context.assertions.push(record);}
@@ -353,9 +371,9 @@ pub(super) fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>
         let pin=state.state_digest.clone();seal_state(&mut state)?;if pin!=state.state_digest{return Err("E_LANGUAGE_CONTEXT_CHECKPOINT: corrupted retained interpretation".into());}state
     }else{State{schema:"asterion.control.language.interpret/1".into(),binding,parse_checkpoint:None,parsed:None,parse_diagnostic:None,agenda:VecDeque::new(),alternatives:Vec::new(),total_work:0,state_digest:String::new()}};
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let before=state.total_work;let mut consumed=0u64;let mut suspension=None;
+    let before=state.total_work;let mut consumed=0u64;let mut suspension:Option<String>=None;
     let retained=bytes(&context)?.saturating_add(bytes(&state)?);
-    if retained>=memory{suspension=Some("memory");}
+    if retained>=memory{suspension=Some("memory".into());}
     if state.parsed.is_none()&&suspension.is_none(){
         let mut inner=request.clone();let object=inner.as_object_mut().unwrap();object.remove("checkpoint");object.remove("context");
         if let Some(checkpoint)=&state.parse_checkpoint{inner["checkpoint"]=checkpoint.clone();}
@@ -364,7 +382,7 @@ pub(super) fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>
         consumed=parsed["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_CONTEXT: source parser work receipt")?;
         state.total_work=state.total_work.checked_add(consumed).ok_or("E_LANGUAGE_RESOURCE: interpretation progress overflow")?;
         if parsed["state"]=="suspended"{
-            state.parse_checkpoint=Some(parsed["checkpoint"].clone());parsed.as_object_mut().unwrap().remove("checkpoint");state.parse_diagnostic=Some(parsed);suspension=Some("source-parse");
+            state.parse_checkpoint=Some(parsed["checkpoint"].clone());parsed.as_object_mut().unwrap().remove("checkpoint");suspension=Some(parsed["suspension"].as_str().unwrap_or("source-parse").to_owned());state.parse_diagnostic=Some(parsed);
         }else{
             if matches!(parsed["state"].as_str(),Some("understood"|"ambiguous"))&&parsed["completeSearch"]==true{
                 for interpretation in array(&parsed,"interpretations")?{
@@ -376,18 +394,18 @@ pub(super) fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>
     }
     let mut resident=bytes(&state)?.saturating_add(bytes(&context)?).saturating_add(bytes(&model)?);
     while suspension.is_none()&&!state.agenda.is_empty(){
-        if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
-        if consumed>=work{suspension=Some("work");break;}
+        if cancel.load(Ordering::Acquire){suspension=Some("cancelled".into());break;}
+        if consumed>=work{suspension=Some("work".into());break;}
         let task=state.agenda.front().unwrap();
-        if resident.saturating_add(bytes(task)?.saturating_mul(3))>memory{suspension=Some("memory");break;}
+        if resident.saturating_add(bytes(task)?.saturating_mul(3))>memory{suspension=Some("memory".into());break;}
         let (tasks,complete)=match transition(task.clone(),&context,cancel){
             Ok(result)=>result,
-            Err(error) if error.starts_with("E_CANCELLED")=>{suspension=Some("cancelled");break;},
+            Err(error) if error.starts_with("E_CANCELLED")=>{suspension=Some("cancelled".into());break;},
             Err(error)=>return Err(error),
         };
         let mut added=0u64;for task in &tasks{added=added.saturating_add(bytes(task)?);}if let Some(value)=&complete{added=added.saturating_add(bytes(value)?);}
         let next=resident.saturating_sub(bytes(task)?).saturating_add(added);
-        if next>memory{suspension=Some("memory");break;}
+        if next>memory{suspension=Some("memory".into());break;}
         state.agenda.pop_front();state.agenda.extend(tasks);if let Some(value)=complete{state.alternatives.push(value);}
         resident=next;consumed+=1;state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: interpretation progress overflow")?;
     }

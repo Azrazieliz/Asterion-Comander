@@ -60,7 +60,13 @@ fn contextual_continuation_is_exact_and_rejects_retracted_context(){
     let mut calls=0;
     loop{
         let result=dispatch(request.clone()).unwrap();assert!(result["progress"]["grantWork"].as_u64().unwrap()<=7);calls+=1;
-        if result["state"]!="suspended"{assert_eq!(result["state"],baseline["state"]);assert_eq!(result["interpretations"],baseline["interpretations"]);break;}
+        if result["state"]!="suspended"{assert_eq!(result["state"],baseline["state"]);let invariant=|value:&Value|{let mut result=value["interpretations"].clone();for interpretation in result.as_array_mut().unwrap(){
+                // Grant admission sizes vary with physical slicing; proof work,
+                // semantic results, trees and every provenance field must agree.
+                for field in ["memoryBytes","readBytes","outputBytes","retainedEstimateBytes"]{
+                    interpretation["nativeAdmission"].as_object_mut().unwrap().remove(field);
+                }
+            }result};assert_eq!(invariant(&result),invariant(&baseline));break;}
         request["checkpoint"]=result["checkpoint"].clone();
         if calls==1{
             let changed=dispatch(json!({"operation":"cognition.language.context.retract","context":context,"removeSources":["scene-a"]})).unwrap();
@@ -104,6 +110,57 @@ fn completion_join_index_preserves_ambiguity_and_resumes_original_linear_cursors
         let result=dispatch(linear_request.clone()).unwrap();
         if result["state"]!="suspended"{assert_eq!(meanings(&result),meanings(&linear));return;}
         linear_request["checkpoint"]=result["checkpoint"].clone();
+    }
+    panic!("test watchdog only");
+}
+
+#[test]
+fn ordinary_acquired_argument_mentions_feed_future_discourse_without_new_marker_templates(){
+    let model=model();let result=dispatch(json!({"operation":"cognition.language.interpret","model":model,"text":"Rowan observes Beacon","language":"en",
+        "sourceWork":"ordinary-utterance","sourceRoots":["ordinary-original"]})).unwrap();
+    assert_eq!(result["state"],"understood");let referents=result["context"]["referents"].as_array().unwrap();
+    assert!(referents.iter().any(|r|r["value"]=="Rowan"));assert!(referents.iter().any(|r|r["value"]=="Beacon"));
+    assert!(referents.iter().all(|r|r["sourceRoots"].as_array().unwrap().contains(&json!("ordinary-original"))));
+    assert!(referents.iter().all(|r|r["features"].get("number").is_none()),"unobserved properties must not be invented");
+    let retracted=dispatch(json!({"operation":"cognition.language.context.retract","context":result["context"],"removeSources":["ordinary-original"]})).unwrap();
+    assert!(retracted["context"]["referents"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn ordinary_paraphrase_teaches_an_unfamiliar_word_that_composes_in_a_new_clause(){
+    let model=model();let input=json!({"operation":"cognition.language.learn_paraphrase","model":model,"text":"Iris glimpses Beacon","paraphrase":"Iris observes Beacon",
+        "language":"en","partition":"fit","sourceWork":"owner-paraphrase-note","sourceRoots":["owner-original-note"]});
+    let acquired=dispatch(input).unwrap();assert_eq!(acquired["state"],"lexical-correspondence-acquired","{acquired}");
+    assert_eq!(acquired["acquiredLexicalEvidence"].as_array().unwrap().len(),1);assert_eq!(acquired["acquiredLexicalEvidence"][0]["meaning"],"observes");
+    let unseen=dispatch(json!({"operation":"cognition.language.parse","model":acquired["model"],"text":"Rowan glimpses Astrolabe","language":"en"})).unwrap();
+    assert_eq!(unseen["state"],"understood","{unseen}");assert_eq!(unseen["interpretations"][0]["meaning"],json!({"predicate":"observes","arguments":["Rowan","Astrolabe"],"negative":false}));
+    let retracted=dispatch(json!({"operation":"cognition.language.retract","model":acquired["model"],"removeSources":["owner-original-note"]})).unwrap();
+    assert_eq!(retracted["invalidated"],true);assert_eq!(retracted["model"],Value::Null);
+}
+
+#[test]
+fn paraphrase_acquisition_does_not_rewrite_known_meaning_or_consume_selection_partitions(){
+    let model=model();let q=json!({"operation":"cognition.language.learn_paraphrase","model":model,"text":"Iris observes Beacon","paraphrase":"Iris measures Beacon",
+        "language":"en","partition":"fit","sourceWork":"contrast-note","sourceRoots":["contrast-original"]});
+    let result=dispatch(q.clone()).unwrap();assert_eq!(result["state"],"no-supported-lexical-projection");assert_eq!(result["modelChanged"],false);
+    let mut heldout=q.clone();heldout["partition"]=json!("selection");assert!(dispatch(heldout).unwrap_err().contains("only explicit acquisition/fit"));
+    let mut correction=q;correction["operation"]=json!("cognition.language.learn_correction");let corrected=dispatch(correction).unwrap();
+    assert_eq!(corrected["state"],"lexical-correspondence-acquired","{corrected}");assert_eq!(corrected["priorReadingsRetained"],true);
+    let result=dispatch(json!({"operation":"cognition.language.parse","model":corrected["model"],"text":"Rowan observes Astrolabe","language":"en"})).unwrap();
+    assert_eq!(result["state"],"ambiguous");assert_eq!(result["interpretations"].as_array().unwrap().len(),2);
+}
+
+#[test]
+fn lexical_credit_assignment_survives_separate_parse_and_projection_grants(){
+    let model=model();let mut q=json!({"operation":"cognition.language.learn_paraphrase","model":model,"text":"Iris inspects Beacon","paraphrase":"Iris measures Beacon",
+        "language":"en","partition":"fit","sourceWork":"correspondence-note","sourceRoots":["correspondence-original"]});
+    let full=dispatch(q.clone()).unwrap();assert_eq!(full["state"],"lexical-correspondence-acquired","{full}");
+    q["grant"]=json!({"work":11,"memoryBytes":67108864});
+    for turn in 0..1000{
+        let result=dispatch(q.clone()).unwrap();assert!(result["progress"]["grantWork"].as_u64().unwrap()<=11);
+        if result["state"]!="suspended"{assert_eq!(result["state"],full["state"]);assert_eq!(result["model"],full["model"]);assert_eq!(result["acquiredLexicalEvidence"],full["acquiredLexicalEvidence"]);assert!(turn>1);return;}
+        q["checkpoint"]=result["checkpoint"].clone();
+        if turn==0{let mut changed=q.clone();changed["paraphrase"]=json!("Iris observes Beacon");assert!(dispatch(changed).is_err());}
     }
     panic!("test watchdog only");
 }

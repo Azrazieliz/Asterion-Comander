@@ -16,6 +16,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/factorization.rs"] mod factorization;
 #[path="language/forms.rs"] mod forms;
 #[path="language/discourse.rs"] mod discourse;
+#[path="language/corrections.rs"] mod corrections;
 #[path="language/ordering.rs"] mod ordering;
 #[path="language/investigation.rs"] mod investigation;
 #[path="language/bootstrap.rs"] mod bootstrap;
@@ -85,6 +86,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.investigate" => investigation::investigate(request,cancel),
         "cognition.language.apply_grounded" => grounding::apply(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
+        "cognition.language.learn_paraphrase"|"cognition.language.learn_correction" => corrections::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
         "cognition.language.interpret" => interpret(request,cancel),
@@ -108,8 +110,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             "mechanisms":["WP09-aligned-syntax-induction","compositional-semantic-correspondence-induction",
                 "incremental-inverse-feature-chart","explicit-lexical-and-structural-ambiguity",
                 "semantic-to-tree-construction","WP09-grounded-surface-realization",
-                "cross-language-semantic-transfer","source-bound-lexical-extension","WP09-productive-morphology","renewable-original-source-and-selection-acquisition"],
-            "scope":"acquired annotated linguistic constructions; unknown words and unsupported structures remain unresolved",
+                "cross-language-semantic-transfer","source-bound-lexical-extension","WP09-productive-morphology","renewable-original-source-and-selection-acquisition",
+                "productive-inverse-morphology","exact-completion-joins","source-bound-discourse-reference-resolution",
+                "open-world-scoped-context-assessment","compositional-paraphrase-lexical-acquisition"],
+            "scope":"acquired linguistic constructions, lexical correspondences and attributed context; unsupported structures and unknown meanings remain unresolved",
             "pretrainedModel":false,"generalLanguageQualified":false,"worldFactsAsserted":false,
             "externalEffectsAuthorized":false,"continuationSchema":"asterion.control.language.parse/2","acceptedPredecessorContinuationSchema":"asterion.control.language.parse/1",
             "translationContinuationSchema":"asterion.control.language.translate/1","acquisitionContinuationSchema":"asterion.control.language.learn/1",

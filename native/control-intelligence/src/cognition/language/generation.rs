@@ -29,7 +29,7 @@ enum Task{
 struct State{schema:String,input_digest:String,model_revision:String,goals:Vec<Goal>,goal_keys:BTreeMap<String,usize>,plans:Vec<Plan>,
     agenda:VecDeque<Task>,tested:BTreeSet<String>,roots:Vec<usize>,total_work:u64,realization_cursor:usize,realized:Vec<Value>,state_digest:String}
 
-fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value>,lexical:&mut Option<Value>)->Result<bool,String>{
+pub(super) fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value>,lexical:&mut Option<Value>)->Result<bool,String>{
     if let Some(object)=recipe.as_object(){
         if object.len()==1{
             if let Some(role)=object.get("$child"){
