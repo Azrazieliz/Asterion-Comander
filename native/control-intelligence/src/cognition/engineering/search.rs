@@ -49,6 +49,19 @@ struct Search {
     revisions: u64,
     #[serde(default)] absolute_tolerances: BTreeMap<String,f64>,
     #[serde(default)] priority_profile:u8,
+    #[serde(default)] type_index:BTreeMap<String,Vec<usize>>,
+    #[serde(default)] type_mismatches_skipped:u64,
+}
+fn production_index(grammar:&Grammar)->BTreeMap<String,Vec<usize>>{
+    let mut index:BTreeMap<String,Vec<usize>>=BTreeMap::new();
+    for(i,p)in grammar.productions.iter().enumerate(){index.entry(p.result_type.clone()).or_default().push(i);}index
+}
+fn next_compatible(state:&Search,kind:&str,cursor:usize)->Option<usize>{
+    if kind=="any"{return (cursor<state.grammar.productions.len()).then_some(cursor);}
+    [Some(kind),Some("any"),(kind=="number").then_some("integer")].into_iter().flatten().filter_map(|kind|{
+        let rows=state.type_index.get(kind)?;
+        rows.get(rows.partition_point(|&i|i<cursor)).copied()
+    }).min()
 }
 
 fn seal(state: &Search) -> Result<Value, String> {
@@ -62,6 +75,9 @@ fn open(value: &Value) -> Result<Search, String> {
     let mut state: Search = serde_json::from_value(value["state"].clone()).map_err(|e| format!("E_CHECKPOINT: engineering search: {e}"))?;
     if state.schema != SCHEMA { return Err("E_SCHEMA: engineering search version".into()); }
     state.grammar.validate()?;
+    let expected_index=production_index(&state.grammar);
+    if state.type_index.is_empty(){state.type_index=expected_index;}
+    else if state.type_index!=expected_index{return Err("E_CHECKPOINT: engineering production index changed".into());}
     if state.expanding.as_ref().is_some_and(|e|e.next_production > state.grammar.productions.len()) ||
         state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
         return Err("E_CHECKPOINT: engineering search cursor".into());
@@ -232,7 +248,9 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
         expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1};
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1,
+        type_index:BTreeMap::new(),type_mismatches_skipped:0};
+    state.type_index=production_index(&state.grammar);
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;
@@ -351,9 +369,15 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             let observation=&state.observations[trial.next_case];
             let source=trial.generated.clone().unwrap_or_else(||emitted_program(&state,trial.node.body.clone()));
             if trial.vm.is_none(){
-                match analysis::pure_closed(&source){
-                    Ok(())=>{},
-                    Err(error)=>{state.invalid+=1;if trial.baseline{return Err(error);}continue;}
+                let semantics=analysis::analyze_program(&source,None)?;
+                if semantics["pure"]!=true||semantics["freeVariables"].as_array().is_none_or(|v|!v.is_empty()){
+                    state.invalid+=1;if trial.baseline{return Err("E_EFFECT: original source is not pure and lexically closed".into());}continue;
+                }
+                if semantics["missingFunctions"].as_array().is_some_and(|v|!v.is_empty()){
+                    let blocker=json!({"kind":"missing-source-dependency","functions":semantics["missingFunctions"],"scientificCounterevidence":false});
+                    state.deferred.push(json!({"trial":trial,"blocker":blocker}));
+                    if state.source.is_some()&&state.baseline.is_none(){status="blocked";reason=blocker;break;}
+                    continue;
                 }
                 let input=if trial.generated.is_some(){observation.execution_input.as_ref().ok_or("E_CHECKPOINT: constructed program context")?}else{&observation.input};
                 trial.vm=Some(continuation::start(&source,input)?);
@@ -414,13 +438,16 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
             continue;
         }
         if let Some(mut expansion)=state.expanding.take(){
-            if expansion.next_production==state.grammar.productions.len(){
+            let Some(production_index)=next_compatible(&state,&expansion.kind,expansion.next_production)else{
+                state.type_mismatches_skipped=state.type_mismatches_skipped.saturating_add((state.grammar.productions.len()-expansion.next_production)as u64);
                 state.expanded+=1;
                 if !state.expanded_nodes.iter().any(|n|n.body==expansion.node.body){state.expanded_nodes.push(expansion.node);}
                 continue;
-            }
-            let production=&state.grammar.productions[expansion.next_production];
-            if !analysis::compatible(&expansion.kind,&production.result_type)||production.requires.iter().any(|(name,kind)|
+            };
+            state.type_mismatches_skipped=state.type_mismatches_skipped.saturating_add((production_index-expansion.next_production)as u64);
+            expansion.next_production=production_index;
+            let production=&state.grammar.productions[production_index];
+            if production.requires.iter().any(|(name,kind)|
                 expansion.scope.get(name).is_none_or(|bound|!analysis::compatible(kind,bound))){
                 expansion.next_production+=1;state.expanding=Some(expansion);continue;
             }
@@ -453,9 +480,11 @@ pub fn resume_search(checkpoint:&Value,grant:&Value,cancel:&AtomicBool)->Result<
         "receipt":{"schedulingStepsThisGrant":used,"expandedThisGrant":state.expanded-before,"expandedTotal":state.expanded,
             "executedThisGrant":state.executed-before_tested,"executedTotal":state.executed,"rejected":state.rejected,"invalid":state.invalid,
             "nativeStepsThisGrant":state.native_steps-before_native,"nativeStepsTotal":state.native_steps,"frontierSize":count,
+            "incompatibleProductionVisitsAvoided":state.type_mismatches_skipped,
             "deferred":state.deferred.len(),"revision":state.revisions,"lifetimeAllowance":Value::Null},
         "objectiveComplete":false,"independentQualification":false,"canonicalWrite":false});
-    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false});
+    result["searchOrdering"]=json!({"profile":"production-cost-plus-unfilled-holes/1","admissibleCompletionLowerBound":true,"frontierPrunedByHeuristic":false,
+        "dispatch":"exact compatible-result-type postings; lexical requirements remain explicit","legacyProductionCursorsRetained":true});
     if let Some(candidate)=found{result["candidate"]=candidate;}
     Ok(result)
 }
@@ -493,6 +522,7 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
             }
         }
         state.grammar=next;
+        state.type_index=production_index(&state.grammar);
         // Newly acquired complete procedures are directly testable. Existing
         // function identities are immutable; appended dependencies cannot
         // silently alter the behavior of a retained earlier candidate.
@@ -505,7 +535,9 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
             }
         }
     }
-    if !source_extended&&!evidence_added{return Err("E_EVIDENCE: refinement requires actual source extension or new observations".into());}
+    if !source_extended&&!evidence_added&&!(request["retryBlocked"]==true&&!state.deferred.is_empty()){
+        return Err("E_EVIDENCE: refinement requires actual source extension, new observations or an explicitly blocked runtime retry".into());
+    }
     let previous_fits=state.candidates.len();
     // Grammar growth does not require executing any unchanged fitting row.
     // Existing frozen candidates keep their original program and provenance;
@@ -519,14 +551,69 @@ pub(crate) fn refine(request:&Value)->Result<Value,String>{
         let outputs=candidate["fit"]["outputs"].as_array().filter(|v|v.len()==old_len).ok_or("E_CHECKPOINT: retained fit observations")?.clone();
         state.retest.push_back(Trial{node,next_case:old_len,vm:None,outputs,baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
     }
-    if request["retryBlocked"]==true{
-        for deferred in state.deferred.drain(..){
+    if request["retryBlocked"]==true||source_extended{
+        let mut retained=Vec::new();
+        for deferred in std::mem::take(&mut state.deferred){
+            let dependency_ready=deferred["blocker"]["kind"]=="missing-source-dependency"&&deferred["blocker"]["functions"].as_array()
+                .is_some_and(|names|names.iter().all(|name|name.as_str().is_some_and(|name|state.grammar.functions.contains_key(name))));
+            if request["retryBlocked"]!=true&&!dependency_ready{retained.push(deferred);continue;}
             let trial:Trial=serde_json::from_value(deferred["trial"].clone()).map_err(|e|e.to_string())?;
-            if state.trial.is_none(){state.trial=Some(trial);}else{state.frontier.entry(completion_priority(&trial.node)?).or_default().push_back(trial.node);}
+            // A second blocked worker must keep its exact VM, completed case
+            // outputs and generated-program stage. Requeuing only its syntax
+            // used to replay prior execution and discard its continuation.
+            if state.trial.is_none(){state.trial=Some(trial);}else{state.retest.push_back(trial);}
         }
+        state.deferred=retained;
     }
     Ok(json!({"state":"suspended","checkpoint":seal(&state)?,"oldObservations":old_len,"observations":state.observations.len(),
         "previousFitsRequireNewEvidence":evidence_added,"previousFitsRetainedWithoutExecution":if evidence_added{0}else{previous_fits},
         "previousFitObservationsReplayed":0,"sourceExtended":source_extended,
         "previousRejectedTrialsRevisited":false,"independentQualification":false}))
+}
+
+#[cfg(test)]
+mod productive_tests {
+    use super::*;
+    fn request()->Value{
+        json!({"grammar":{"schema":"asterion.control.program-productions/1","start":"integer","productions":[
+            {"id":"integer","resultType":"integer","template":{"op":"input","path":"/x"},"sourceRoots":["source:input"]}]},
+            "observations":[{"id":"f","sourceRoot":"fit:source","input":{"x":7},"output":7,"partition":"fit"}]})
+    }
+    #[test]
+    fn type_postings_preserve_compatible_alternatives_and_original_production_cursors(){
+        let mut q=request();let rows=q["grammar"]["productions"].as_array_mut().unwrap();
+        for i in 0..80{rows.push(json!({"id":format!("string-{i}"),"resultType":"string","template":{"op":"const","value":i.to_string()},"sourceRoots":[format!("source:{i}")]}));}
+        rows.push(json!({"id":"unknown","resultType":"any","template":{"op":"input","path":"/x"},"sourceRoots":["source:unknown"]}));
+        let cp=start_search(&q,false).unwrap();let state=open(&cp).unwrap();
+        assert_eq!(next_compatible(&state,"integer",0),Some(0));assert_eq!(next_compatible(&state,"number",1),Some(81));
+        assert_eq!(next_compatible(&state,"integer",1),Some(81));assert_eq!(next_compatible(&state,"integer",82),None);
+        assert_eq!(next_compatible(&state,"any",40),Some(40));
+        let outcome=resume_search(&cp,&json!({"steps":1000,"memoryBytes":134217728}),&AtomicBool::new(false)).unwrap();
+        assert_eq!(outcome["state"],"candidate");assert_eq!(outcome["receipt"]["incompatibleProductionVisitsAvoided"],80);
+        assert!(outcome["receipt"]["schedulingStepsThisGrant"].as_u64().unwrap()<20);
+    }
+    #[test]
+    fn missing_original_dependencies_remain_deferred_and_resume_on_source_extension(){
+        let mut q=request();q["grammar"]["productions"][0]["template"]=json!({"op":"call","name":"original_helper","args":[{"op":"input","path":"/x"}]});
+        let before=resume_search(&start_search(&q,false).unwrap(),&json!({"steps":100}),&AtomicBool::new(false)).unwrap();
+        assert_eq!(before["state"],"blocked");assert_eq!(before["receipt"]["rejected"],0);assert_eq!(before["receipt"]["deferred"],1);
+        let mut next=q["grammar"].clone();next["functions"]=json!({"original_helper":{"parameters":["value"],"body":{"op":"var","name":"value"}}});
+        next["sourceDigests"]=json!({"source:helper":"original-source-pin"});
+        let revised=refine(&json!({"checkpoint":before["checkpoint"],"grammar":next})).unwrap();
+        let after=resume_search(&revised["checkpoint"],&json!({"steps":100}),&AtomicBool::new(false)).unwrap();
+        assert_eq!(after["state"],"candidate");assert_eq!(after["candidate"]["fit"]["outputs"][0]["actual"],7);
+        assert_eq!(after["receipt"]["rejected"],0);
+    }
+    #[test]
+    fn retrying_multiple_blocked_trials_keeps_exact_partial_execution(){
+        let mut state=open(&start_search(&request(),false).unwrap()).unwrap();
+        let node=state.frontier.first_key_value().unwrap().1.front().unwrap().clone();
+        let trial=Trial{node,next_case:0,vm:Some(json!({"host-owned":"opaque-paused-execution"})),outputs:vec![],baseline:false,
+            generated:Some(json!({"retained":"generated-stage"})),construction_receipt:Some(json!({"step":17})),generated_semantics:None};
+        for i in 0..3{let mut t=trial.clone();t.node.derivation=vec![format!("blocked-{i}")];state.deferred.push(json!({"trial":t,"blocker":{"kind":"runtime-capability-gap"}}));}
+        let original=state.deferred.clone();let result=refine(&json!({"checkpoint":seal(&state).unwrap(),"retryBlocked":true})).unwrap();
+        let retained=open(&result["checkpoint"]).unwrap();assert!(retained.deferred.is_empty());assert_eq!(retained.retest.len(),2);
+        assert_eq!(encode(retained.trial.as_ref().unwrap()).unwrap(),original[0]["trial"]);
+        for(i,t)in retained.retest.iter().enumerate(){assert_eq!(encode(t).unwrap(),original[i+1]["trial"]);}
+    }
 }

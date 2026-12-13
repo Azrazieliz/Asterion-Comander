@@ -52,7 +52,17 @@ impl Belief{
     fn key(&self)->Result<String,String>{digest("control.semantic.belief",&json!({"atom":self.atom,"sources":self.sources,"bases":self.bases,"rules":self.rules_used,"conditional":self.epistemic.conditional(),"valid":self.valid}))}
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Join {rule:usize,premise:usize,candidate:usize,anchor:Option<usize>,bindings:Bindings,support:Vec<usize>}
+struct Join {
+    rule:usize,premise:usize,candidate:usize,anchor:Option<usize>,bindings:Bindings,support:Vec<usize>,
+    // Older continuations count rows in the predicate posting. New scans use
+    // stable belief slots, so a more selective argument posting can be chosen
+    // after each yield without replaying or skipping a possible witness.
+    #[serde(default)] slot_cursor:Option<usize>,
+    // Every support tuple has one greatest slot and one first occurrence of
+    // that slot. Only that delta seed constructs the tuple. This is exact
+    // semi-naive enumeration, not a heuristic on plausibility or confidence.
+    #[serde(default)] delta_bound:Option<usize>,
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Seed {fact:usize,rule:usize,premise:usize}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -61,6 +71,15 @@ pub struct ReasonState {
     pub beliefs:Vec<Option<Belief>>,index:BTreeMap<String,Vec<usize>>,keys:BTreeMap<String,usize>,
     deltas:VecDeque<usize>,seed:Option<Seed>,joins:VecDeque<Join>,
     pub work:u64,pub revision_number:u64,
+    #[serde(default)] rule_index:BTreeMap<String,Vec<(usize,usize)>>,
+    #[serde(default)] argument_index:BTreeMap<String,Vec<usize>>,
+    #[serde(default)] index_profile:u8,
+    #[serde(default)] rule_matches:u64,
+    #[serde(default)] candidate_matches:u64,
+    #[serde(default)] duplicate_proofs:u64,
+}
+fn argument_key(atom:&Atom,position:usize)->Result<String,String>{
+    serde_json::to_string(&(atom.index_key(),position,&atom.arguments[position])).map_err(|e|e.to_string())
 }
 fn validate_sources(sources:&[String])->Result<(),String>{
     if sources.is_empty()||sources.iter().any(String::is_empty){Err("E_PROVENANCE: explicit nonempty source dependencies required".into())}else{Ok(())}
@@ -83,16 +102,55 @@ impl ReasonState{
         let mut ids=BTreeSet::new();for r in &rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: duplicate rule".into());}}
         let revision=digest("control.semantic.inputs",&json!({"facts":facts,"rules":rules}))?;
         let mut s=Self{schema:"asterion.control.semantic-continuation/1".into(),revision,bases:facts.clone(),rules,
-            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0};
+            beliefs:vec![],index:BTreeMap::new(),keys:BTreeMap::new(),deltas:VecDeque::new(),seed:None,joins:VecDeque::new(),work:0,revision_number:0,
+            rule_index:BTreeMap::new(),argument_index:BTreeMap::new(),index_profile:1,rule_matches:0,candidate_matches:0,duplicate_proofs:0};
+        s.rebuild_rule_index();
         for f in facts{s.insert(Self::from_fact(&f))?;}
-        for (i,r)in s.rules.iter().enumerate(){if r.premises.is_empty(){s.joins.push_back(Join{rule:i,premise:0,candidate:0,anchor:None,bindings:Bindings::new(),support:vec![]});}}
+        for (i,r)in s.rules.iter().enumerate(){if r.premises.is_empty(){s.joins.push_back(Join{rule:i,premise:0,candidate:0,anchor:None,bindings:Bindings::new(),support:vec![],slot_cursor:Some(0),delta_bound:None});}}
         Ok(s)
+    }
+    fn rebuild_rule_index(&mut self){
+        self.rule_index.clear();
+        for (r,rule) in self.rules.iter().enumerate(){for(p,atom)in rule.premises.iter().enumerate(){
+            self.rule_index.entry(atom.index_key()).or_default().push((r,p));
+        }}
+    }
+    fn ensure_indexes(&mut self)->Result<(),String>{
+        if self.index_profile==0{
+            self.rebuild_rule_index();self.argument_index.clear();
+            for(slot,belief)in self.beliefs.iter().enumerate(){if let Some(b)=belief{
+                for position in 0..b.atom.arguments.len(){self.argument_index.entry(argument_key(&b.atom,position)?).or_default().push(slot);}
+            }}
+            // Legacy joins keep their exact original row cursors. No agenda,
+            // proof or witness is deleted during the index migration.
+            self.index_profile=1;
+        }
+        if self.index_profile!=1{return Err("E_VERSION: semantic index profile".into());}Ok(())
+    }
+    fn candidates<'a>(&'a self,pattern:&Atom,bindings:&Bindings)->Result<&'a [usize],String>{
+        let grounded=substitute_atom(pattern,bindings)?;
+        let mut rows=self.index.get(&pattern.index_key()).map(Vec::as_slice).unwrap_or(&[]);
+        for (position,arg)in grounded.arguments.iter().enumerate(){if variables(arg).is_empty(){
+            let posting=self.argument_index.get(&argument_key(&grounded,position)?).map(Vec::as_slice).unwrap_or(&[]);
+            if posting.len()<rows.len(){rows=posting;}
+        }}Ok(rows)
+    }
+    /// Necessary-condition witnesses for reasoning and authorized memory
+    /// retrieval. Callers still unify each returned belief and apply time,
+    /// epistemic and permission filters. Original continuations safely fall
+    /// back to the full predicate posting until their next indexed transition.
+    pub fn candidate_slots(&self,query:&Atom,bindings:&Bindings)->Result<&[usize],String>{
+        query.validate(false)?;
+        if self.index_profile==0{return Ok(self.index.get(&query.index_key()).map(Vec::as_slice).unwrap_or(&[]));}
+        if self.index_profile!=1{return Err("E_VERSION: semantic index profile".into());}
+        self.candidates(query,bindings)
     }
     fn from_fact(f:&Fact)->Belief{Belief{id:f.id.clone(),atom:f.atom.clone(),epistemic:f.epistemic.clone(),sources:f.sources.iter().cloned().collect(),bases:BTreeSet::from([f.id.clone()]),rules_used:BTreeSet::new(),valid:f.valid.clone(),rule:None,parents:vec![],bindings:Bindings::new()}}
     fn insert(&mut self,mut belief:Belief)->Result<bool,String>{
-        let key=belief.key()?;if self.keys.contains_key(&key){return Ok(false);}
+        let key=belief.key()?;if self.keys.contains_key(&key){self.duplicate_proofs=self.duplicate_proofs.saturating_add(1);return Ok(false);}
         if belief.rule.is_some(){belief.id=key.clone();}
         let slot=self.beliefs.len();self.index.entry(belief.atom.index_key()).or_default().push(slot);
+        if self.index_profile==1{for position in 0..belief.atom.arguments.len(){self.argument_index.entry(argument_key(&belief.atom,position)?).or_default().push(slot);}}
         self.keys.insert(key,slot);self.beliefs.push(Some(belief));self.deltas.push_back(slot);Ok(true)
     }
     pub fn complete(&self)->bool{self.deltas.is_empty()&&self.seed.is_none()&&self.joins.is_empty()}
@@ -111,19 +169,28 @@ impl ReasonState{
     /// A step consumes one agenda transition or one indexed candidate match.
     /// No earlier join is replayed when a resource grant is renewed.
     pub fn step(&mut self)->Result<bool,String>{
+        self.ensure_indexes()?;
         let next_work=self.work.checked_add(1).ok_or("E_RESOURCE: semantic progress counter representation")?;
         if let Some(mut job)=self.joins.front().cloned(){
             let rule=self.rules.get(job.rule).ok_or("E_CONTINUATION: rule cursor")?;let mut next=Vec::new();
             if job.premise==rule.premises.len(){self.derive(job)?;}
-            else if job.anchor==Some(job.premise){job.premise+=1;job.candidate=0;next.push(job);}
+            else if job.anchor==Some(job.premise){job.premise+=1;job.candidate=0;if job.slot_cursor.is_some(){job.slot_cursor=Some(0);}next.push(job);}
             else{
                 let pattern=&rule.premises[job.premise];
-                let candidate=self.index.get(&pattern.index_key()).and_then(|v|v.get(job.candidate)).copied();
+                let candidate=if let Some(cursor)=job.slot_cursor{
+                    let rows=self.candidates(pattern,&job.bindings)?;
+                    rows.get(rows.partition_point(|&slot|slot<cursor)).copied().filter(|slot|job.delta_bound.is_none_or(|bound|*slot<=bound))
+                }else{self.index.get(&pattern.index_key()).and_then(|v|v.get(job.candidate)).copied()};
                 if let Some(slot)=candidate{
-                    job.candidate+=1;next.push(job.clone());
+                    if job.slot_cursor.is_some(){job.slot_cursor=Some(slot.checked_add(1).ok_or("E_RESOURCE: semantic slot cursor")?);}
+                    job.candidate=job.candidate.checked_add(1).ok_or("E_RESOURCE: semantic candidate cursor")?;
+                    next.push(job.clone());
+                    self.candidate_matches=self.candidate_matches.saturating_add(1);
                     if let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref){let mut bindings=job.bindings.clone();
-                        if unify_atom(pattern,&b.atom,&mut bindings)?{
-                            job.bindings=bindings;job.support[job.premise]=slot;job.premise+=1;job.candidate=0;next.push(job);
+                        let canonical_delta=job.delta_bound.is_none_or(|bound|slot!=bound||job.anchor.is_none_or(|anchor|job.premise>anchor));
+                        let temporal_overlap=job.support.iter().filter(|&&s|s!=usize::MAX).try_fold(b.valid.clone(),|interval,&s|self.beliefs.get(s).and_then(Option::as_ref).and_then(|prior|interval.intersect(&prior.valid))).is_some();
+                        if canonical_delta&&temporal_overlap&&unify_atom(pattern,&b.atom,&mut bindings)?{
+                            job.bindings=bindings;job.support[job.premise]=slot;job.premise+=1;job.candidate=0;if job.slot_cursor.is_some(){job.slot_cursor=Some(0);}next.push(job);
                         }
                     }
                 }
@@ -131,14 +198,15 @@ impl ReasonState{
             self.joins.pop_front();self.joins.extend(next);
         }else if let Some(mut seed)=self.seed.clone(){
             if let Some(b)=self.beliefs.get(seed.fact).and_then(Option::as_ref){
-                if let Some(rule)=self.rules.get(seed.rule){
-                    if let Some(pattern)=rule.premises.get(seed.premise){let mut bindings=Bindings::new();
+                let entry=self.rule_index.get(&b.atom.index_key()).and_then(|entries|entries.get(entries.partition_point(|entry|*entry<(seed.rule,seed.premise)))).copied();
+                if let Some((rule_index,premise))=entry{
+                    let rule=&self.rules[rule_index];let pattern=&rule.premises[premise];let mut bindings=Bindings::new();
+                        self.rule_matches=self.rule_matches.saturating_add(1);
                         if unify_atom(pattern,&b.atom,&mut bindings)?{
-                            let mut support=vec![usize::MAX;rule.premises.len()];support[seed.premise]=seed.fact;
-                            self.joins.push_back(Join{rule:seed.rule,premise:0,candidate:0,anchor:Some(seed.premise),bindings,support});
+                            let mut support=vec![usize::MAX;rule.premises.len()];support[premise]=seed.fact;
+                            self.joins.push_back(Join{rule:rule_index,premise:0,candidate:0,anchor:Some(premise),bindings,support,slot_cursor:Some(0),delta_bound:Some(seed.fact)});
                         }
-                        seed.premise+=1;
-                    }else{seed.rule+=1;seed.premise=0;}
+                        seed.rule=rule_index;seed.premise=premise+1;
                     self.seed=Some(seed);
                 }else{self.seed=None;}
             }else{self.seed=None;}
@@ -148,9 +216,18 @@ impl ReasonState{
     }
     pub fn query(&self,query:&Atom,time:Option<i64>)->Result<Value,String>{
         query.validate(false)?;let mut answers=Vec::new();let mut negative=Vec::new();let mut conditional=Vec::new();
-        for b in self.beliefs.iter().flatten(){if !b.valid.contains(time){continue;}
+        let opposite_query=query.opposite();let empty=Bindings::new();
+        let positive_slots=self.candidate_slots(query,&empty)?;let negative_slots=self.candidate_slots(&opposite_query,&empty)?;
+        let(mut positive_cursor,mut negative_cursor)=(0,0);
+        // Merge stable slot postings to preserve the original evidence order,
+        // including interleaved positive and negative conditional alternatives.
+        while positive_cursor<positive_slots.len()||negative_cursor<negative_slots.len(){
+            let slot=if negative_cursor==negative_slots.len()||(positive_cursor<positive_slots.len()&&positive_slots[positive_cursor]<negative_slots[negative_cursor]){
+                let slot=positive_slots[positive_cursor];positive_cursor+=1;slot
+            }else{let slot=negative_slots[negative_cursor];negative_cursor+=1;slot};
+            let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref)else{continue};if !b.valid.contains(time){continue;}
             let mut bindings=Bindings::new();let same=unify_atom(query,&b.atom,&mut bindings)?;
-            let mut opposite_bindings=Bindings::new();let opposite=unify_atom(&query.opposite(),&b.atom,&mut opposite_bindings)?;
+            let mut opposite_bindings=Bindings::new();let opposite=unify_atom(&opposite_query,&b.atom,&mut opposite_bindings)?;
             if same||opposite{let row=json!({"belief":b.id,"atom":b.atom,"bindings":if same{bindings}else{opposite_bindings},"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
                 if b.epistemic.conditional(){conditional.push(row);}else if same{answers.push(row);}else{negative.push(row);}
             }
@@ -168,6 +245,7 @@ impl ReasonState{
         for f in &facts{if !fact_ids.insert(f.id.clone()){return Err("E_ID: replacement fact needs explicit source retraction or a new identity".into());}}
         let mut rule_ids=self.rules.iter().filter(|r|!remove_rules.contains(&r.id)&&!r.sources.iter().any(|s|remove_sources.contains(s))).map(|r|r.id.clone()).collect::<BTreeSet<_>>();
         for r in &rules{if !rule_ids.insert(r.id.clone()){return Err("E_ID: replacement rule requires explicit retraction".into());}}
+        self.ensure_indexes()?;
         let mut removals=Vec::new();
         self.bases.retain(|f|!f.sources.iter().any(|s|remove_sources.contains(s)));
         for (i,b)in self.beliefs.iter_mut().enumerate(){if b.as_ref().is_some_and(|v|!v.sources.is_disjoint(remove_sources)||!v.rules_used.is_disjoint(remove_rules)){
@@ -177,27 +255,33 @@ impl ReasonState{
         let old_to_new=old_rules.iter().map(|r|self.rules.iter().position(|v|v.id==r.id)).collect::<Vec<_>>();
         self.joins.retain_mut(|j|{let Some(next)=old_to_new.get(j.rule).copied().flatten()else{return false};
             // Rebase a paused scan after earlier indexed candidates are deleted.
-            if let Some(pattern)=old_rules[j.rule].premises.get(j.premise){if let Some(previous)=self.index.get(&pattern.index_key()){
+            if j.slot_cursor.is_none(){if let Some(pattern)=old_rules[j.rule].premises.get(j.premise){if let Some(previous)=self.index.get(&pattern.index_key()){
                 j.candidate=previous.iter().take(j.candidate).filter(|&&slot|self.beliefs.get(slot).is_some_and(Option::is_some)).count();
-            }}j.rule=next;
+            }}}j.rule=next;
             j.support.iter().filter(|&&i|i!=usize::MAX).all(|&i|self.beliefs.get(i).is_some_and(Option::is_some))});
         if let Some(mut seed)=self.seed.take(){if let Some(next)=old_to_new.get(seed.rule).copied().flatten(){seed.rule=next;self.seed=Some(seed);}else if self.beliefs.get(seed.fact).is_some_and(Option::is_some){self.deltas.push_front(seed.fact);}}
         self.deltas.retain(|&i|self.beliefs.get(i).is_some_and(Option::is_some));
-        self.index.clear();self.keys.clear();
-        for (i,b)in self.beliefs.iter().enumerate(){if let Some(b)=b{self.index.entry(b.atom.index_key()).or_default().push(i);self.keys.insert(b.key()?,i);}}
+        self.index.clear();self.keys.clear();self.argument_index.clear();
+        for (i,b)in self.beliefs.iter().enumerate(){if let Some(b)=b{
+            self.index.entry(b.atom.index_key()).or_default().push(i);self.keys.insert(b.key()?,i);
+            for position in 0..b.atom.arguments.len(){self.argument_index.entry(argument_key(&b.atom,position)?).or_default().push(i);}
+        }}
         for f in facts{if self.bases.iter().any(|b|b.id==f.id){return Err("E_ID: replacement fact needs explicit source retraction or a new identity".into());}
             self.insert(Self::from_fact(&f))?;self.bases.push(f);
         }
         let first_new_rule=self.rules.len();
         for r in rules{if self.rules.iter().any(|old|old.id==r.id){return Err("E_ID: replacement rule requires explicit retraction".into());}self.rules.push(r);}
+        self.rebuild_rule_index();
         // Only new rules require reseeding all surviving observations. No surviving
         // conclusion is recomputed or discarded solely because a revision arrived.
         for rule_index in first_new_rule..self.rules.len(){let rule=&self.rules[rule_index];
-            if rule.premises.is_empty(){self.joins.push_back(Join{rule:rule_index,premise:0,candidate:0,anchor:None,bindings:Bindings::new(),support:vec![]});}
-            for (slot,b)in self.beliefs.iter().enumerate(){let Some(b)=b else{continue};
-                for (p,pattern)in rule.premises.iter().enumerate(){let mut bindings=Bindings::new();if unify_atom(pattern,&b.atom,&mut bindings)?{
-                    let mut support=vec![usize::MAX;rule.premises.len()];support[p]=slot;self.joins.push_back(Join{rule:rule_index,premise:0,candidate:0,anchor:Some(p),bindings,support});
-                }}
+            if rule.premises.is_empty(){self.joins.push_back(Join{rule:rule_index,premise:0,candidate:0,anchor:None,bindings:Bindings::new(),support:vec![],slot_cursor:Some(0),delta_bound:None});}
+            for (p,pattern)in rule.premises.iter().enumerate(){
+                for &slot in self.index.get(&pattern.index_key()).into_iter().flatten(){let Some(b)=self.beliefs[slot].as_ref()else{continue};
+                    let mut bindings=Bindings::new();if unify_atom(pattern,&b.atom,&mut bindings)?{
+                        let mut support=vec![usize::MAX;rule.premises.len()];support[p]=slot;self.joins.push_back(Join{rule:rule_index,premise:0,candidate:0,anchor:Some(p),bindings,support,slot_cursor:Some(0),delta_bound:Some(slot)});
+                    }
+                }
             }
         }
         self.revision=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?;
@@ -205,15 +289,23 @@ impl ReasonState{
     }
     pub fn validate_resume(&self)->Result<(),String>{
         if self.schema!="asterion.control.semantic-continuation/1"{return Err("E_VERSION: semantic continuation".into());}
+        if self.index_profile>1{return Err("E_VERSION: semantic index profile".into());}
         if self.revision!=digest("control.semantic.inputs",&json!({"facts":self.bases,"rules":self.rules}))?{return Err("E_REVISION: semantic source identity changed".into());}
         let mut ids=BTreeSet::new();for f in &self.bases{validate_fact(f)?;if !ids.insert(&f.id){return Err("E_ID: checkpoint duplicate source fact".into());}}
         let mut ids=BTreeSet::new();for r in &self.rules{validate_rule(r)?;if !ids.insert(&r.id){return Err("E_ID: checkpoint duplicate rule".into());}}
+        let mut expected_arguments:BTreeMap<String,Vec<usize>>=BTreeMap::new();
         for (slot,b) in self.beliefs.iter().enumerate(){if let Some(b)=b{
             b.atom.validate(true)?;b.valid.validate()?;
             if b.sources.is_empty()||b.sources.iter().any(String::is_empty){return Err("E_PROVENANCE: checkpoint belief source dependencies".into());}
             if b.parents.iter().any(|&p|p>=slot||!self.beliefs.get(p).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint proof dependency".into());}
             if self.keys.get(&b.key()?)!=Some(&slot)||!self.index.get(&b.atom.index_key()).is_some_and(|rows|rows.contains(&slot)){return Err("E_CONTINUATION: checkpoint belief index".into());}
+            if self.index_profile==1{for position in 0..b.atom.arguments.len(){expected_arguments.entry(argument_key(&b.atom,position)?).or_default().push(slot);}}
         }}
+        if self.index_profile==1{
+            let mut expected_rules:BTreeMap<String,Vec<(usize,usize)>>=BTreeMap::new();
+            for(r,rule)in self.rules.iter().enumerate(){for(p,atom)in rule.premises.iter().enumerate(){expected_rules.entry(atom.index_key()).or_default().push((r,p));}}
+            if self.rule_index!=expected_rules||self.argument_index!=expected_arguments{return Err("E_CONTINUATION: semantic dependency index mismatch".into());}
+        }
         if self.index.values().flatten().any(|&slot|!self.beliefs.get(slot).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint stale index".into());}
         if self.seed.as_ref().is_some_and(|s|s.fact>=self.beliefs.len())||self.deltas.iter().any(|&i|i>=self.beliefs.len()){
             return Err("E_CONTINUATION: fact cursor".into());
@@ -221,6 +313,9 @@ impl ReasonState{
         for j in &self.joins{let r=self.rules.get(j.rule).ok_or("E_CONTINUATION: rule cursor")?;
             if j.premise>r.premises.len()||j.support.len()!=r.premises.len()||j.anchor.is_some_and(|a|a>=r.premises.len()){
                 return Err("E_CONTINUATION: join cursor".into());
+            }
+            if j.delta_bound.is_some_and(|bound|j.slot_cursor.is_none()||j.anchor.is_none_or(|anchor|j.support[anchor]!=bound)){
+                return Err("E_CONTINUATION: semantic delta anchor".into());
             }
         }
         Ok(())
@@ -276,7 +371,7 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let maximum=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: positive memoryBytes"))?;
     let initial=serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64;
-    let start=state.work;let mut reason="work-grant".to_owned();let mut blocked=false;
+    let start=state.work;let matches_before=state.candidate_matches;let rules_before=state.rule_matches;let mut reason="work-grant".to_owned();let mut blocked=false;
     // Serialized bytes are charged conservatively for tree, indexes and temporary
     // substitutions. Host paging owns checkpoint persistence and admission.
     let mut admission=initial.saturating_mul(8);
@@ -291,7 +386,11 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let query=if let Some(v)=q.get("query"){state.query(&decode(v,"query")?,q["time"].as_i64())?}else{Value::Null};
     let complete=state.complete();let used=state.work-start;
     Ok(json!({"state":if complete{"complete"}else if blocked{"blocked"}else{"suspended"},"complete":complete,"objectiveComplete":false,"suspensionReason":if complete{Value::Null}else{json!(reason)},
-        "progress":{"workThisGrant":used,"workTotal":state.work,"beliefs":state.keys.len(),"pending":state.pending(),"previousWorkReplayed":0},
+        "progress":{"workThisGrant":used,"workTotal":state.work,"beliefs":state.keys.len(),"pending":state.pending(),"previousWorkReplayed":0,
+            "ruleMatchesThisGrant":state.rule_matches-rules_before,"candidateMatchesThisGrant":state.candidate_matches-matches_before,
+            "ruleMatchesTotal":state.rule_matches,"candidateMatchesTotal":state.candidate_matches,"equivalentProofsConsolidated":state.duplicate_proofs},
+        "searchMechanism":{"ruleDispatch":"predicate-polarity-arity-index","joinLookup":"smallest-bound-argument-posting","deltaEnumeration":"greatest-support-slot-first-occurrence",
+            "semanticPruning":"only exact signature, unification, temporal intersection and duplicate support tuples","legacyCursorsRetained":true},
         "query":query,"revision":revision_receipt,"checkpoint":state,"independentQualification":false,"continuationAuthority":"trusted-host-owned-checkpoint; untrusted imports require independent proof replay"}))
 }
 
@@ -327,5 +426,102 @@ pub fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         assert_eq!(s.query(&atom("ready",json!(["device"])),Some(4)).unwrap()["status"],"unknown");
         assert_eq!(s.query(&atom("unrelated",json!(["device"])),None).unwrap()["status"],"unknown");
         assert_eq!(s.query(&atom("imagined",json!(["device"])),None).unwrap()["status"],"conditional");
+    }
+}
+
+#[cfg(test)]
+mod productive_tests {
+    use super::*;
+
+    fn atom(name:&str,args:Value)->Atom { serde_json::from_value(json!({"predicate":name,"arguments":args})).unwrap() }
+    fn fact(id:&str,predicate:&str,args:Value)->Fact {
+        Fact{id:id.into(),atom:atom(predicate,args),epistemic:Epistemic::Observed,sources:vec![format!("observed/{id}")],valid:Interval::default()}
+    }
+    fn rule(id:&str,premises:Vec<Atom>,conclusion:Atom)->Rule {
+        Rule{id:id.into(),premises,conclusion,sources:vec![format!("source/{id}")],epistemic:Epistemic::Trusted}
+    }
+    fn finish(mut state:ReasonState)->ReasonState {
+        for _ in 0..100_000 {
+            if !state.step().unwrap(){state.validate_resume().unwrap();return state;}
+            // Every transition must be independently serializable, including
+            // partially scanned joins and the position in indexed rule dispatch.
+            state=serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        }
+        panic!("finite regression watchdog");
+    }
+    // Independent exhaustive join enumeration is small enough for this fixture.
+    // It does not use delta seeds, predicate/argument indexes or scan cursors.
+    fn reference(mut state:ReasonState)->ReasonState {
+        fn tuples(rule:&Rule,rows:&[Option<Belief>],p:usize,bindings:Bindings,support:Vec<usize>,out:&mut Vec<(Bindings,Vec<usize>)>) {
+            if p==rule.premises.len(){out.push((bindings,support));return;}
+            for(slot,row)in rows.iter().enumerate(){if let Some(row)=row{
+                let mut next=bindings.clone();
+                if unify_atom(&rule.premises[p],&row.atom,&mut next).unwrap(){
+                    let mut parents=support.clone();parents.push(slot);tuples(rule,rows,p+1,next,parents,out);
+                }
+            }}
+        }
+        for _ in 0..20 {
+            let before=state.beliefs.len();let rows=state.beliefs.clone();
+            for(r,rule)in state.rules.clone().iter().enumerate(){
+                let mut matches=vec![];tuples(rule,&rows,0,Bindings::new(),vec![],&mut matches);
+                for(bindings,support)in matches{state.derive(Join{rule:r,premise:rule.premises.len(),candidate:0,anchor:None,bindings,support,slot_cursor:None,delta_bound:None}).unwrap();}
+            }
+            if state.beliefs.len()==before{return state;}
+        }
+        panic!("finite reference closure watchdog");
+    }
+    #[test]
+    fn indexed_delta_join_preserves_all_provenance_and_repeated_premise_witnesses(){
+        let facts=vec![fact("a","edge",json!(["a","b"])),fact("a-independent","edge",json!(["a","b"])),
+            fact("b","edge",json!(["b","c"])),fact("c","edge",json!(["c","d"]))];
+        let rules=vec![rule("path",vec![atom("edge",json!([{"var":"x"},{"var":"y"}])),atom("edge",json!([{"var":"y"},{"var":"z"}]))],atom("path",json!([{"var":"x"},{"var":"z"}]))),
+            rule("duplicate-premise",vec![atom("edge",json!([{"var":"x"},{"var":"y"}])),atom("edge",json!([{"var":"x"},{"var":"y"}]))],atom("confirmed",json!([{"var":"x"},{"var":"y"}]))),
+            rule("three-premises",vec![atom("edge",json!([{"var":"x"},{"var":"y"}])),atom("path",json!([{"var":"y"},{"var":"z"}])),atom("edge",json!([{"var":"x"},{"var":"y"}]))],atom("reach",json!([{"var":"x"},{"var":"z"}])))];
+        let initial=ReasonState::new(facts.clone(),rules.clone()).unwrap();
+        let expected=reference(initial.clone());let actual=finish(initial);
+        assert_eq!(actual.keys.keys().collect::<Vec<_>>(),expected.keys.keys().collect::<Vec<_>>());
+        assert_eq!(verify(&facts,&rules,&actual.beliefs,&AtomicBool::new(false)).unwrap()["verified"],true);
+        let rows=actual.query(&atom("path",json!(["a","c"])),None).unwrap();
+        assert_eq!(rows["positive"].as_array().unwrap().len(),2,"independent observations must not be collapsed into one authority");
+    }
+    #[test]
+    fn unrelated_rules_and_bound_argument_mismatches_do_not_consume_match_work(){
+        let mut facts=vec![fact("selected","left",json!(["needle"]))];
+        for i in 0..96{facts.push(fact(&format!("right-{i}"),"right",json!([i])));}
+        facts.push(fact("matching","right",json!(["needle"])));
+        let mut rules=vec![rule("join",vec![atom("left",json!([{"var":"x"}])),atom("right",json!([{"var":"x"}]))],atom("matched",json!([{"var":"x"}])) )];
+        for i in 0..96{rules.push(rule(&format!("unrelated-{i}"),vec![atom(&format!("unseen-{i}"),json!([{"var":"x"}]))],atom("irrelevant",json!([{"var":"x"}]))));}
+        let state=finish(ReasonState::new(facts,rules).unwrap());
+        assert_eq!(state.query(&atom("matched",json!(["needle"])),None).unwrap()["status"],"supported");
+        assert_eq!(state.rule_matches,98);
+        assert!(state.candidate_matches<=2,"bound argument posting must avoid unrelated candidates: {}",state.candidate_matches);
+        assert!(state.work<900,"rule dispatch must not scan 97 rule definitions per fact: {}",state.work);
+    }
+    #[test]
+    fn indexed_continuation_survives_revision_and_removes_argument_index_bytes(){
+        let facts=vec![fact("left","left",json!(["a"])),fact("gone","right",json!(["a"])),fact("other","right",json!(["b"]))];
+        let rules=vec![rule("join",vec![atom("left",json!([{"var":"x"}])),atom("right",json!([{"var":"x"}]))],atom("joined",json!([{"var":"x"}])) )];
+        let mut state=ReasonState::new(facts,rules).unwrap();
+        for _ in 0..7{state.step().unwrap();}
+        state.revise(&BTreeSet::from(["observed/gone".into()]),&BTreeSet::new(),vec![fact("replacement","right",json!(["a"]))],vec![]).unwrap();
+        let state=finish(state);
+        assert_eq!(state.query(&atom("joined",json!(["a"])),None).unwrap()["status"],"supported");
+        assert!(!serde_json::to_string(&state).unwrap().contains("observed/gone"));
+        verify(&state.bases,&state.rules,&state.beliefs,&AtomicBool::new(false)).unwrap();
+    }
+    #[test]
+    fn legacy_checkpoint_index_migration_preserves_existing_agenda(){
+        let facts=vec![fact("one","p",json!([1])),fact("two","p",json!([2]))];
+        let rules=vec![rule("copy",vec![atom("p",json!([{"var":"x"}]))],atom("q",json!([{"var":"x"}])))];
+        let expected=finish(ReasonState::new(facts.clone(),rules.clone()).unwrap());
+        let mut state=ReasonState::new(facts,rules).unwrap();
+        state.step().unwrap();
+        let mut legacy=serde_json::to_value(state).unwrap();
+        for key in ["rule_index","argument_index","index_profile","rule_matches","candidate_matches","duplicate_proofs"]{legacy.as_object_mut().unwrap().remove(key);}
+        let restored:ReasonState=serde_json::from_value(legacy).unwrap();restored.validate_resume().unwrap();
+        let actual=finish(restored);
+        assert_eq!(actual.keys.keys().collect::<Vec<_>>(),expected.keys.keys().collect::<Vec<_>>());
+        assert_eq!(actual.work,expected.work);
     }
 }

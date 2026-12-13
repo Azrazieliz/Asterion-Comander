@@ -10,6 +10,7 @@ use num_rational::BigRational;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, BTreeSet}, str::FromStr, sync::atomic::{AtomicBool, Ordering}};
+use std::ops::Bound::{Excluded,Unbounded};
 
 const SCHEMA: &str = "asterion.control.behavioral-induction/1";
 const DOMAIN: &str = "control.behavioral-induction.checkpoint";
@@ -20,10 +21,25 @@ struct Term {
     // Domain errors remain available to a later conditional guard. Missing
     // execution competence is handled separately, never as observed falsity.
     outcomes: Vec<Value>, syntax: String,
+    #[serde(default)] composition:Option<Composition>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
-struct Product { holes: Vec<String>, choices: Vec<Vec<usize>>, positions: Vec<usize>, finished: bool }
+struct Composition { production:usize, operands:BTreeMap<String,usize> }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct CostGroup { cost:u64, positions:Vec<usize> }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct ExactProduct {
+    target:u64,groups:Vec<Vec<CostGroup>>,suffix:Vec<BTreeSet<u64>>,
+    build_depth:usize,build_group:usize,build_after:Option<u64>,
+    depth:usize,seek_group:usize,best:Option<usize>,ready:bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all="camelCase", deny_unknown_fields)]
+struct Product { holes: Vec<String>, choices: Vec<Vec<usize>>, positions: Vec<usize>, finished: bool,
+    #[serde(default)] exact:Option<ExactProduct> }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 struct Trial { term: Term, vm: Option<Value>, replacing: Option<usize> }
@@ -38,6 +54,10 @@ struct State {
     phase: String, refine_index: usize, generation: u64, transitions: u64,
     native_steps: u64, observation_runs: u64, equivalent_alternatives: u64,
     invalid_terms: u64, revision: u64,
+    #[serde(default)] cost_index_steps:u64,
+    #[serde(default)] productive_combinations:u64,
+    #[serde(default)] legacy_wrong_cost:u64,
+    #[serde(default)] cached_operand_evaluations:u64,
 }
 fn digest(domain: &str, value: &Value) -> Result<String, String> { engineering::digest(domain, value) }
 fn encode<T: Serialize>(v: &T) -> Result<Value, String> { engineering::encode(v) }
@@ -52,15 +72,29 @@ fn open(cp: &Value) -> Result<State, String> {
         || s.refine_index > s.archive.len() || !matches!(s.phase.as_str(),"construct"|"refine"|"saturated")
         || s.eligible.iter().any(|i|*i>=s.grammar.productions.len())
         || s.representatives.values().any(|i|*i>=s.archive.len())
-        || s.archive.iter().any(|t|t.cost==0||t.outcomes.len()>s.observations.len())
+        || s.archive.iter().enumerate().any(|(slot,t)|t.cost==0||t.outcomes.len()>s.observations.len()
+            ||t.composition.as_ref().is_some_and(|c|c.production>=s.grammar.productions.len()||c.operands.values().any(|&i|i>=slot)))
         || s.pending.as_ref().is_some_and(|t|t.term.outcomes.len()>s.observations.len()||t.replacing.is_some_and(|i|i>=s.archive.len())) {
         return Err("E_REVISION: behavioral induction schema or cursors".into());
     }
     if let Some(p)=&s.product {
         if p.choices.len()!=p.holes.len()||p.positions.len()!=p.holes.len()
             || p.choices.iter().flatten().any(|i|*i>=s.archive.len())
-            || (!p.finished && p.choices.iter().zip(&p.positions).any(|(c,i)|*i>=c.len())) {
+            || (p.exact.is_none()&&!p.finished && p.choices.iter().zip(&p.positions).any(|(c,i)|*i>=c.len())) {
             return Err("E_REVISION: induction Cartesian cursor".into());
+        }
+        if let Some(exact)=&p.exact{
+            if exact.target!=s.complexity-1||exact.groups.len()!=p.holes.len()||exact.suffix.len()!=p.holes.len()+1
+                ||exact.build_depth>p.holes.len()||exact.depth>p.holes.len()
+                ||exact.suffix.last()!=Some(&BTreeSet::from([0]))
+                ||p.positions.iter().enumerate().any(|(hole,&pos)|pos>p.choices[hole].len()||((hole<exact.depth||exact.ready)&&pos>=p.choices[hole].len()))
+                ||exact.build_depth.checked_sub(1).is_some_and(|depth|exact.build_group>exact.groups[depth].len())
+                ||(exact.depth<p.holes.len()&&exact.seek_group>exact.groups[exact.depth].len())
+                ||exact.groups.iter().enumerate().any(|(hole,groups)|groups.iter().any(|group|group.positions.is_empty()
+                    ||group.positions.windows(2).any(|p|p[0]>=p[1])
+                    ||group.positions.iter().any(|&i|p.choices[hole].get(i).is_none_or(|&term|s.archive[term].cost!=group.cost)))){
+                return Err("E_REVISION: induction exact-cost index".into());
+            }
         }
     }
     Ok(s)
@@ -157,19 +191,92 @@ pub fn start(q: &Value) -> Result<Value,String> {
     seal(&State{schema:SCHEMA.into(),objective,grammar,observations,source_roots,absolute_tolerances,
         archive:vec![],representatives:BTreeMap::new(),seen:BTreeSet::new(),eligible,excluded,
         complexity:1,production:0,product:None,pending:None,phase:"construct".into(),refine_index:0,
-        generation:0,transitions:0,native_steps:0,observation_runs:0,equivalent_alternatives:0,invalid_terms:0,revision:0})
+        generation:0,transitions:0,native_steps:0,observation_runs:0,equivalent_alternatives:0,invalid_terms:0,revision:0,
+        cost_index_steps:0,productive_combinations:0,legacy_wrong_cost:0,cached_operand_evaluations:0})
 }
 fn product(s: &State, p: &Production) -> Result<Product,String> {
     let mut h=BTreeMap::new(); holes(&p.template,&mut h,0)?;
     let choices:Vec<Vec<usize>>=h.values().map(|kind|s.representatives.values().copied()
         .filter(|&i|s.archive[i].cost<s.complexity && compatible(kind,&s.archive[i].result_type)).collect()).collect();
     let finished=choices.iter().any(Vec::is_empty)||(choices.is_empty()&&s.complexity!=1);
-    Ok(Product{holes:h.keys().cloned().collect(),positions:vec![0;choices.len()],choices,finished})
+    let groups=choices.iter().map(|options|{
+        let mut by_cost:BTreeMap<u64,Vec<usize>>=BTreeMap::new();
+        for(position,&index)in options.iter().enumerate(){by_cost.entry(s.archive[index].cost).or_default().push(position);}
+        by_cost.into_iter().map(|(cost,positions)|CostGroup{cost,positions}).collect()
+    }).collect();
+    let mut suffix=vec![BTreeSet::new();choices.len()+1];suffix[choices.len()].insert(0);
+    let exact=ExactProduct{target:s.complexity-1,groups,suffix,build_depth:choices.len(),build_group:0,build_after:None,depth:0,seek_group:0,best:None,ready:choices.is_empty()};
+    Ok(Product{holes:h.keys().cloned().collect(),positions:vec![0;choices.len()],choices,finished,exact:Some(exact)})
 }
 fn advance(p: &mut Product) {
+    if let Some(exact)=&mut p.exact{
+        exact.ready=false;exact.seek_group=0;exact.best=None;
+        if p.positions.is_empty(){p.finished=true;}else{exact.depth=p.positions.len()-1;p.positions[exact.depth]+=1;}
+        return;
+    }
     for i in (0..p.positions.len()).rev() {
         p.positions[i]+=1; if p.positions[i]<p.choices[i].len() { return; } p.positions[i]=0;
     } p.finished=true;
+}
+/// A scheduling transition builds one reachable cost or examines one distinct
+/// operand cost, never an entire Cartesian block. All operands remain present
+/// in their original deterministic order. The suffix index is an exact sum
+/// constraint; it cannot reject a tuple of the requested structural complexity.
+fn product_step(p:&mut Product,archive:&[Term])->Result<(bool,u64),String>{
+    let Some(exact)=&mut p.exact else{return Ok((true,0));};
+    if p.finished{return Ok((false,0));}
+    if exact.ready{return Ok((true,0));}
+    if exact.build_depth>0{
+        let depth=exact.build_depth-1;
+        if exact.build_group==exact.groups[depth].len(){
+            exact.build_depth-=1;exact.build_group=0;exact.build_after=None;
+            if exact.build_depth==0&&!exact.suffix[0].contains(&exact.target){p.finished=true;}
+            return Ok((false,0));
+        }
+        let tail=match exact.build_after{
+            Some(after)=>exact.suffix[depth+1].range((Excluded(after),Unbounded)).next().copied(),
+            None=>exact.suffix[depth+1].first().copied(),
+        };
+        let Some(tail)=tail else{exact.build_group+=1;exact.build_after=None;return Ok((false,0));};
+        exact.build_after=Some(tail);
+        let cost=exact.groups[depth][exact.build_group].cost;
+        let added=cost.checked_add(tail).filter(|&sum|sum<=exact.target).is_some_and(|sum|exact.suffix[depth].insert(sum));
+        return Ok((false,if added{96}else{0}));
+    }
+    let depth=exact.depth;
+    if depth==p.holes.len(){exact.ready=true;return Ok((true,0));}
+    let spent=p.choices.iter().zip(&p.positions).take(depth).try_fold(0u64,|sum,(rows,&pos)|{
+        sum.checked_add(archive[rows[pos]].cost).ok_or("E_RESOURCE: induction prefix cost")
+    })?;
+    let remaining=exact.target.checked_sub(spent).ok_or("E_INVARIANT: induction exact-cost prefix")?;
+    if depth+1==p.holes.len(){
+        // The last operand has one exact required cost. Binary lookup avoids
+        // rescanning every cost group for each member of a large equivalence
+        // class. Posting positions still impose the original alternative order.
+        let next=exact.groups[depth].binary_search_by_key(&remaining,|group|group.cost).ok().and_then(|i|{
+            let positions=&exact.groups[depth][i].positions;
+            positions.get(positions.partition_point(|&pos|pos<p.positions[depth])).copied()
+        });
+        if let Some(next)=next{p.positions[depth]=next;exact.depth+=1;exact.ready=true;return Ok((true,0));}
+        if depth==0{p.finished=true;}else{p.positions[depth]=0;exact.depth-=1;p.positions[exact.depth]+=1;}
+        return Ok((false,0));
+    }
+    if let Some(group)=exact.groups[depth].get(exact.seek_group){
+        exact.seek_group+=1;
+        if remaining.checked_sub(group.cost).is_some_and(|rest|exact.suffix[depth+1].contains(&rest)){
+            if let Some(&next)=group.positions.get(group.positions.partition_point(|&pos|pos<p.positions[depth])){
+                exact.best=Some(exact.best.map_or(next,|prior|prior.min(next)));
+            }
+        }
+        return Ok((false,0));
+    }
+    exact.seek_group=0;
+    if let Some(next)=exact.best.take(){
+        p.positions[depth]=next;exact.depth+=1;
+        if exact.depth<p.holes.len(){p.positions[exact.depth]=0;}
+    }else if depth==0{p.finished=true;}
+    else{p.positions[depth]=0;exact.depth-=1;p.positions[exact.depth]+=1;}
+    Ok((false,0))
 }
 fn fitted(t: &Term, rows: &[Observation],tolerances:&BTreeMap<String,f64>) -> bool {
     t.outcomes.len()==rows.len() && t.outcomes.iter().zip(rows).all(|(o,r)|o["state"]=="observed-execution"&&
@@ -182,13 +289,30 @@ pub(crate) fn observed_matches(actual:&Value,expected:&Value,tolerance:Option<f6
         .zip(decimal_ratio(&t.to_string())).is_some_and(|((a,b),t)|if a>=b{a-b<=t}else{b-a<=t}))
 }
 fn as_program(s: &State, t: &Term) -> Value { engineering::program(t.body.clone(),&s.grammar.functions) }
+fn observation_program(s:&State,t:&Term,observation:usize)->Result<(Value,u64),String>{
+    let Some(composition)=&t.composition else{return Ok((as_program(s,t),0));};
+    let production=s.grammar.productions.get(composition.production).ok_or("E_REVISION: composed source production")?;
+    let mut operands=BTreeMap::new();let mut cached=0;
+    for(name,&index)in &composition.operands{
+        let term=s.archive.get(index).ok_or("E_REVISION: composed operand dependency")?;
+        let value=term.outcomes.get(observation).filter(|v|v["state"]=="observed-execution").and_then(|v|v.get("value"));
+        // Only actual successful native values are substitutable. In particular
+        // an error in an unused conditional branch must retain its lazy source
+        // expression. Expected outputs, tolerance intervals and errors are
+        // never inserted as values or used as execution input.
+        let operand=if let Some(value)=value{cached+=1;json!({"op":"const","value":value})}else{term.body.clone()};
+        operands.insert(name.clone(),operand);
+    }
+    Ok((engineering::program(instantiate(&production.template,&operands)?,&s.grammar.functions),cached))
+}
 fn candidate(s: &State, t: &Term) -> Result<Value,String> {
     let program=as_program(s,t); let analysis=engineering::analyze_program(&program,None)?;
     Ok(json!({"schema":"asterion.control.constructed-procedure/1","program":program,
         "programDigest":digest("control.engineering.source",&program)?,
         "constructedBy":"native-behavioral-compositional-induction","productionDerivation":t.derivation,
         "trainingRoots":s.source_roots,"fit":{"allObservedCasesMatched":true,"observations":s.observations.iter().map(|r|r.id.clone()).collect::<Vec<_>>(),"outputs":t.outcomes,
-            "criterion":"exact values unless explicit original measurement tolerances supplied","absoluteTolerances":s.absolute_tolerances},
+            "criterion":"exact values unless explicit original measurement tolerances supplied","absoluteTolerances":s.absolute_tolerances,
+            "execution":"pure closed source composition with same-input native operand memoization; independent assessment executes the complete original candidate"},
         "concept":{"operationalRepresentation":"asterion.program/1","sourceSemantics":analysis,"complexity":t.cost},
         "attribution":{"external":"generic induction/search/runtime mechanisms, source availability and actual observations","native":"typed composition, behavior discrimination and resulting procedure",
             "suppliedTargetProgram":null,"programNoveltyQualified":false,"noveltyRequiresOriginalArtifactComparison":true},
@@ -236,7 +360,9 @@ pub fn resume(cp: &Value, grant: &Value, cancel: &AtomicBool) -> Result<Value,St
                     if trial.replacing.is_some(){return Err("E_REVISION: source refinement changed retained term closure or purity".into());}
                     s.invalid_terms+=1;continue;
                 }
-                trial.vm=Some(continuation::start(&p,&observation.input)?);
+                let (execution,cached)=observation_program(&s,&trial.term,trial.term.outcomes.len())?;
+                trial.vm=Some(continuation::start(&execution,&observation.input)?);
+                s.cached_operand_evaluations=s.cached_operand_evaluations.checked_add(cached).ok_or("E_RESOURCE: induction memoization counter")?;
             }
             let pending_size=engineering::resident_bytes(&encode(&trial)?)?.saturating_mul(2);
             if resident.saturating_add(pending_size)>=memory {
@@ -274,25 +400,33 @@ pub fn resume(cp: &Value, grant: &Value, cancel: &AtomicBool) -> Result<Value,St
             s.production=0;s.product=None;continue;
         }
         let p=&s.grammar.productions[s.eligible[s.production]];
-        if s.product.is_none() { s.product=Some(product(&s,p)?); }
+        if s.product.is_none() {
+            let index=product(&s,p)?;
+            resident=resident.saturating_add(engineering::resident_bytes(&encode(&index)?)?.saturating_mul(2));
+            s.product=Some(index);
+            if resident>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)});break;}
+        }
         let mut combinations=s.product.take().unwrap();
         if combinations.finished {s.production+=1;continue;}
-        let prior_combinations=combinations.clone();
+        let (ready,added_bytes)=product_step(&mut combinations,&s.archive)?;
+        resident=resident.saturating_add(added_bytes);
+        if !ready{s.cost_index_steps=s.cost_index_steps.saturating_add(1);s.product=Some(combinations);continue;}
         let indices:Vec<_>=combinations.choices.iter().zip(&combinations.positions).map(|(c,i)|c[*i]).collect();
         let cost=indices.iter().try_fold(1u64,|n,&i|n.checked_add(s.archive[i].cost).ok_or("E_RESOURCE: induction term cost"))?;
-        advance(&mut combinations);
-        if cost!=s.complexity {s.product=Some(combinations);continue;}
+        if cost!=s.complexity {s.legacy_wrong_cost=s.legacy_wrong_cost.saturating_add(1);advance(&mut combinations);s.product=Some(combinations);continue;}
         let replacements:BTreeMap<_,_>=combinations.holes.iter().zip(&indices).map(|(h,&i)|(h.clone(),s.archive[i].body.clone())).collect();
         let body=instantiate(&p.template,&replacements)?;let syntax=digest("control.induction.syntax",&body)?;
-        if s.seen.contains(&syntax) {s.product=Some(combinations);continue;}
+        if s.seen.contains(&syntax) {advance(&mut combinations);s.product=Some(combinations);continue;}
+        let composition=Composition{production:s.eligible[s.production],operands:combinations.holes.iter().cloned().zip(indices.iter().copied()).collect()};
         let mut derivation=vec![p.id.clone()];for i in indices {derivation.extend(s.archive[i].derivation.iter().cloned());}
-        let term=Term{body,result_type:p.result_type.clone(),cost,derivation,outcomes:vec![],syntax:syntax.clone()};
+        let term=Term{body,result_type:p.result_type.clone(),cost,derivation,outcomes:vec![],syntax:syntax.clone(),composition:Some(composition)};
         let projected=engineering::resident_bytes(&encode(&term)?)?.saturating_mul(4).saturating_add(512);
         if resident.saturating_add(projected)>=memory {
-            s.product=Some(prior_combinations);
+            s.product=Some(combinations);
             blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(projected).saturating_add(1)});break;
         }
-        s.product=Some(combinations);s.seen.insert(syntax);resident=resident.saturating_add(projected);
+        advance(&mut combinations);s.product=Some(combinations);s.seen.insert(syntax);resident=resident.saturating_add(projected);
+        s.productive_combinations=s.productive_combinations.saturating_add(1);
         s.pending=Some(Trial{term,vm:None,replacing:None});
     }
     s.revision=s.revision.checked_add(1).ok_or("E_RESOURCE: induction revision")?;
@@ -300,10 +434,13 @@ pub fn resume(cp: &Value, grant: &Value, cancel: &AtomicBool) -> Result<Value,St
         "progress":{"transitionsThisGrant":s.transitions-before,"transitionsTotal":s.transitions,"observationRunsThisGrant":s.observation_runs-before_runs,
             "observationRunsTotal":s.observation_runs,"nativeStepsThisGrant":s.native_steps-before_native,"nativeStepsTotal":s.native_steps,
             "structuresEvaluated":s.archive.len(),"behaviorClasses":s.representatives.len(),"equivalentAlternativesRetained":s.equivalent_alternatives,
+            "exactCostIndexTransitions":s.cost_index_steps,"productiveCombinations":s.productive_combinations,"legacyWrongCostTuples":s.legacy_wrong_cost,
+            "cachedOperandEvaluations":s.cached_operand_evaluations,
             "complexity":s.complexity,"evidenceGeneration":s.generation,"refinementCursor":s.refine_index,"phase":s.phase,"revision":s.revision},
         "sourceRoots":s.source_roots,"excludedProductions":s.excluded,"independentQualification":false,"activationAuthorized":false,
         "searchScope":"closed source-acquired compositions; observational equivalence, not universal equivalence; scope-binding productions use existing engineering search",
-        "lifetimeAllowance":null});
+        "searchMechanism":{"composition":"resumable exact-cost suffix index with original alternative order","intermediateReuse":"actual successful pure operand values on identical observation input",
+            "preservation":"all observed-equivalence aliases retained; legacy Cartesian cursors resume unchanged; no beam or plausibility pruning"},"lifetimeAllowance":null});
     if let Some(c)=found {response["candidate"]=c;} Ok(response)
 }
 pub fn refine(q: &Value) -> Result<Value,String> {
@@ -362,5 +499,72 @@ pub fn execute_cancelable(q: &Value, cancel: &AtomicBool) -> Result<Value,String
             else{Ok(json!({"state":"unchanged","invalidated":false,"checkpoint":q["checkpoint"]}))}
         },
         _=>Err("E_OPERATION: unknown behavioral induction operation".into())
+    }
+}
+
+#[cfg(test)]
+mod productive_tests {
+    use super::*;
+
+    fn state(costs:&[u64],arity:usize,target:u64)->State {
+        let template=json!({"op":"array","items":(0..arity).map(|i|json!({"$hole":format!("h{i}"),"type":"integer"})).collect::<Vec<_>>()});
+        let checkpoint=start(&json!({"grammar":{"schema":"asterion.control.program-productions/1","start":"array","productions":[{
+            "id":"composition","resultType":"array","template":template,"sourceRoots":["original/source"]}]},
+            "observations":[{"id":"fit","sourceRoot":"fit/source","input":{},"output":[],"partition":"fit"}]})).unwrap();
+        let mut s=open(&checkpoint).unwrap();s.complexity=target+1;
+        for(i,&cost)in costs.iter().enumerate(){
+            s.archive.push(Term{body:json!({"op":"const","value":i}),result_type:"integer".into(),cost,derivation:vec![format!("leaf-{i}")],
+                outcomes:vec![json!({"state":"observed-execution","value":i})],syntax:format!("syntax-{i}"),composition:None});
+            s.representatives.insert(format!("{:06}",i),i);
+        }
+        s
+    }
+    fn collect(mut p:Product,s:&State)->(Vec<Vec<usize>>,usize){
+        let mut out=vec![];
+        for steps in 0..1_000_000 {
+            if p.finished{return(out,steps);}
+            let(ready,_)=product_step(&mut p,&s.archive).unwrap();
+            if ready{
+                let selected=p.choices.iter().zip(&p.positions).map(|(rows,&pos)|rows[pos]).collect::<Vec<_>>();
+                if selected.iter().map(|&i|s.archive[i].cost).sum::<u64>()==s.complexity-1{out.push(selected);}
+                advance(&mut p);
+            }
+            // Exercise every intermediate DP, prefix and posting cursor.
+            p=serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        }
+        panic!("finite product regression watchdog");
+    }
+    #[test]
+    fn indexed_product_matches_exhaustive_cartesian_order_and_restarts(){
+        for arity in 0..=4{for target in 1..=12{
+            let s=state(&[1,2,2,4,7],arity,target);let exact=product(&s,&s.grammar.productions[0]).unwrap();
+            let mut legacy=exact.clone();legacy.exact=None;
+            let(expected,_)=collect(legacy,&s);let(actual,_)=collect(exact,&s);
+            assert_eq!(actual,expected,"arity {arity}, target {target}");
+        }}
+    }
+    #[test]
+    fn suffix_cost_index_avoids_complete_wrong_cost_cartesian_regions(){
+        let costs=(2..=11).flat_map(|cost|std::iter::repeat_n(cost,8)).collect::<Vec<_>>();
+        let s=state(&costs,2,22);let exact=product(&s,&s.grammar.productions[0]).unwrap();let mut legacy=exact.clone();legacy.exact=None;
+        let(expected,old_steps)=collect(legacy,&s);let(actual,new_steps)=collect(exact,&s);
+        assert_eq!(actual,expected);assert_eq!(actual.len(),64);
+        assert!(new_steps*5<old_steps,"exact index {new_steps} versus Cartesian {old_steps}");
+    }
+    #[test]
+    fn memoization_uses_actual_values_and_preserves_lazy_error_operands(){
+        let mut s=state(&[1,1],2,2);
+        s.grammar.productions[0].template=json!({"op":"if","condition":{"op":"const","value":true},"then":{"$hole":"h0","type":"integer"},"else":{"$hole":"h1","type":"integer"}});
+        s.archive[0].outcomes[0]=json!({"state":"observed-execution","value":17});
+        s.archive[1].body=json!({"op":"get","value":{"op":"const","value":{}},"path":"/missing"});
+        s.archive[1].outcomes[0]=json!({"state":"domain-error","error":{"detail":"unavailable property"}});
+        let composition=Composition{production:0,operands:BTreeMap::from([("h0".into(),0),("h1".into(),1)])};
+        let replacements=composition.operands.iter().map(|(name,&i)|(name.clone(),s.archive[i].body.clone())).collect();
+        let body=instantiate(&s.grammar.productions[0].template,&replacements).unwrap();
+        let term=Term{body,result_type:"integer".into(),cost:3,derivation:vec![],outcomes:vec![],syntax:"new".into(),composition:Some(composition)};
+        let(program,cached)=observation_program(&s,&term,0).unwrap();
+        assert_eq!(cached,1);assert_eq!(program["body"]["then"],json!({"op":"const","value":17}));
+        assert_eq!(program["body"]["else"],s.archive[1].body);
+        assert_ne!(program["body"]["then"]["value"],s.observations[0].output,"expected values must not enter candidate execution");
     }
 }
