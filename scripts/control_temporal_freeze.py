@@ -5,12 +5,14 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 import math
+import tempfile
 import subprocess
 import sys
 import json
 import control_acoustic_evidence as common
 from acquire_control_speech_evidence import ensure_outside_checkout
-from control_temporal_evidence import exact_fresh_exclusions, invoke, read_json, scan, PARTITION_FIELDS, evidence_matches, make_spec, extension_base
+from control_temporal_evidence import exact_fresh_exclusions, invoke, read_json, scan, PARTITION_FIELDS, evidence_matches, make_spec, extension_base, ShardReader, develop
+from control_temporal_calibrate import collect_and_bind
 
 SCHEMA = "asterion.control.temporal-frozen-candidate/1"
 POLICY = "asterion.control.speech-evaluation-policy/1"
@@ -31,6 +33,8 @@ def check_policy(policy, language):
             common.fail("Invalid frozen policy rate: " + field)
     for field in ("minimumSpeechCases", "minimumSpeakers", "minimumWorks", "minimumNegativeCases"):
         common.integer(policy[field], field, 1, 100000)
+    if policy["developmentMaxWer"]>=1 or policy["developmentMinCoverage"]<=0 or policy["maximumWer"]>=1 or policy["maximumCer"]>=1 or policy["minimumCoverage"]<=0:
+        common.fail("All-abstention or no-competence targets cannot qualify")
     if not isinstance(policy["requiredNegativeCategories"], list) or not policy["requiredNegativeCategories"] or any(
             x not in common.CATEGORIES or x == "speech" for x in policy["requiredNegativeCategories"]):
         common.fail("Explicit negative-category requirements required")
@@ -49,7 +53,7 @@ def freeze(a):
     exclusions_path = common.local_path(base, plan["exclusions"])
     work_map = common.local_path(base, plan["workMap"])
     exclusions = exact_fresh_exclusions(exclusions_path, plan["exclusionsSha256"])
-    metadata, _, vocabulary = scan(plan, base, exclusions_path, work_map)
+    metadata, shards, vocabulary = scan(plan, base, exclusions_path, work_map)
     profile = invoke(a.learner, ["profile"], a.timeout)
     spec = make_spec(plan, vocabulary)
     _, _, _, plan_start_updates, plan_start_visits = extension_base(plan, base, metadata, spec, profile, a)
@@ -85,37 +89,59 @@ def freeze(a):
     fits = {row["id"]: row for row in metadata["fit"]}
     if not evidence or not evidence_matches(evidence, fits):
         common.fail("Freeze requires complete exact fitting-plan evidence, including inherited sources")
-    inference = common.read_pinned(a.checkpoint / "inference.bin", manifest["inferenceSha256"], {}, 1024 * 1024)
+    base_inference = common.read_pinned(a.checkpoint / "inference.bin", manifest["inferenceSha256"], {}, 1024 * 1024)
     identities = {purpose: [{field: row[field] for field in IDENTITIES} for row in rows] for purpose, rows in metadata.items()}
-    a.output_dir.mkdir(parents=True, exist_ok=False)
-    identity_pin = common.write_new(a.output_dir / "fit-development-identities.json", identities)
-    common.write_new(a.output_dir / "inference.bin", inference, raw=True)
-    common.write_new(a.output_dir / "evidence.json", evidence_raw, raw=True)
-    common.write_new(a.output_dir / "policy.json", policy_raw, raw=True)
-    common.write_new(a.output_dir / "checkpoint-manifest.json", manifest_raw, raw=True)
-    common.write_new(a.output_dir / "exclusions.json", common.read_pinned(exclusions_path, plan["exclusionsSha256"], {}, 1024*1024), raw=True)
-    record = {"schema": SCHEMA, "frozenAtUtc": datetime.now(timezone.utc).isoformat(),
-              "candidate": description, "nativeProfile": profile, "learnerSha256": plan["learnerSha256"],
-              "planSha256": a.plan_sha256, "checkpointManifestSha256": a.manifest_sha256,
-              "developmentReportSha256": a.development_report_sha256, "policySha256": a.policy_sha256,
-              "fitDevelopmentIdentitySha256": identity_pin, "exclusionsSha256": plan["exclusionsSha256"],
-              "sealedEvaluationManifestSha256": exclusions["sealedManifestSha256"],
-              "recognitionAcquired": False, "state": "frozen_evaluation_candidate",
-              "independentHumanQualification": False, "productionActivation": False}
-    pin = common.write_new(a.output_dir / "frozen.json", record)
-    return {"frozenSha256": pin, "record": record}
+    with tempfile.TemporaryDirectory(dir=a.output_dir.parent) as temp:
+        private = Path(temp)
+        identity_pin = common.write_new(private / "fit-development-identities.json", identities)
+        artifact_dir, candidate_pin = collect_and_bind(a, plan, metadata, manifest, profile, exclusions_path, work_map, private, identity_pin)
+        candidate = invoke(a.learner, ["describe", artifact_dir/"inference.bin", candidate_pin], a.timeout)
+        replay_manifest = {**manifest, "inferenceSha256":candidate_pin}
+        reader = ShardReader(plan, shards, exclusions_path, work_map)
+        try:
+            calibrated_report = develop(a.learner, artifact_dir, replay_manifest, metadata["development"], reader, private, a.timeout)
+        finally:
+            reader.close()
+        if (calibrated_report["word"]["rate"] is None or calibrated_report["word"]["rate"] > policy["developmentMaxWer"]
+                or calibrated_report["coverage"] < policy["developmentMinCoverage"]):
+            common.fail("Calibrated artifact no longer meets the prespecified development readiness gate")
+        inference = common.read_pinned(artifact_dir/"inference.bin", candidate_pin, {}, 1024*1024)
+        a.output_dir.mkdir(parents=False, exist_ok=False)
+        common.write_new(a.output_dir / "base-inference.bin", base_inference, raw=True)
+        common.write_new(a.output_dir / "inference.bin", inference, raw=True)
+        common.write_new(a.output_dir / "evidence.json", evidence_raw, raw=True)
+        common.write_new(a.output_dir / "policy.json", policy_raw, raw=True)
+        common.write_new(a.output_dir / "checkpoint-manifest.json", manifest_raw, raw=True)
+        common.write_new(a.output_dir / "exclusions.json", common.read_pinned(exclusions_path, plan["exclusionsSha256"], {}, 1024*1024), raw=True)
+        calibrated_development_pin = common.write_new(a.output_dir / "calibrated-development.json", calibrated_report)
+        pins = {}
+        for name in ("fit-development-identities.json","calibration-identities.json","calibration-evidence.json","calibration-policy.json",
+                     "gate.json","selection.json","calibration-replay.json"):
+            pins[name] = common.write_new(a.output_dir/name, (private/name).read_bytes(), raw=True)
+        record = {"schema": SCHEMA, "frozenAtUtc": datetime.now(timezone.utc).isoformat(),
+                  "candidate": candidate, "nativeProfile": profile, "learnerSha256": plan["learnerSha256"],
+                  "baseArtifactSha256":manifest["inferenceSha256"], "planSha256": a.plan_sha256,
+                  "checkpointManifestSha256": a.manifest_sha256,
+                  "developmentReportSha256": a.development_report_sha256, "calibratedDevelopmentSha256":calibrated_development_pin,
+                  "policySha256": a.policy_sha256, "calibrationPins":pins,
+                  "fitDevelopmentIdentitySha256": identity_pin, "exclusionsSha256": plan["exclusionsSha256"],
+                  "sealedEvaluationManifestSha256": exclusions["sealedManifestSha256"],
+                  "recognitionAcquired": False, "state": "frozen_evaluation_candidate",
+                  "independentHumanQualification": False, "productionActivation": False}
+        pin = common.write_new(a.output_dir / "frozen.json", record)
+        return {"frozenSha256": pin, "record": record}
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("plan", "checkpoint", "learner", "policy", "development-report", "output-dir"):
+    for name in ("plan", "checkpoint", "learner", "policy", "development-report", "calibration-plan", "calibration-policy", "output-dir"):
         p.add_argument("--" + name, required=True, type=Path)
-    for name in ("plan-sha256", "manifest-sha256", "policy-sha256", "development-report-sha256"):
+    for name in ("plan-sha256", "manifest-sha256", "policy-sha256", "development-report-sha256", "calibration-plan-sha256", "calibration-policy-sha256"):
         p.add_argument("--" + name, required=True)
     p.add_argument("--timeout", type=float, default=1800)
     try:
         a = p.parse_args(); a.learner = a.learner.resolve(strict=True); print(json.dumps(freeze(a)))
-    except (common.EvidenceError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": str(error), "recognitionAcquired": False}), file=sys.stderr); return 2
     return 0
 

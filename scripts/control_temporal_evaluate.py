@@ -18,6 +18,7 @@ from acquire_control_speech_evidence import ensure_outside_checkout
 from control_sequence_evidence import prepare
 from control_temporal_evidence import exact_fresh_exclusions, invoke, read_json, OLD_EXCLUSIONS, OLD_EXCLUSION_PIN, PARTITION_FIELDS
 from control_temporal_freeze import SCHEMA, check_policy, IDENTITIES
+import control_temporal_confidence as confidence
 
 SEAL = "asterion.control.temporal-evaluator-seal/1"
 CASE_FIELDS = (*IDENTITIES, "audioSha256", "permissionId", "labelKind", "category", "spokenLanguage", "expectedDisposition", "truncated")
@@ -53,6 +54,27 @@ def evaluate(a):
     inference = a.freeze_dir / "inference.bin"
     if invoke(a.learner, ["describe", inference, candidate["artifactSha256"]], a.timeout) != candidate:
         common.fail("Frozen inference, vocabulary, evidence or mechanism changed")
+    verified = invoke(a.learner, ["verify-calibration", a.freeze_dir/"base-inference.bin", frozen["baseArtifactSha256"],
+                                  inference, candidate["artifactSha256"]], a.timeout)
+    pins = frozen["calibrationPins"]
+    for name in ("fit-development-identities.json","calibration-identities.json","calibration-evidence.json","calibration-policy.json",
+                 "gate.json","selection.json","calibration-replay.json"):
+        common.read_pinned(a.freeze_dir/name, pins[name], {}, 64*1024*1024)
+    cal_receipt = read_json(a.freeze_dir/"calibration-evidence.json", pins["calibration-evidence.json"], 16*1024*1024)
+    cal_policy = read_json(a.freeze_dir/"calibration-policy.json", pins["calibration-policy.json"])
+    selection = confidence.select(cal_receipt, cal_policy, pins["calibration-evidence.json"], pins["calibration-policy.json"])
+    if (verified.get("gate") != selection["gate"] or selection != read_json(a.freeze_dir/"selection.json", pins["selection.json"], 16*1024*1024)
+            or selection["gate"] != read_json(a.freeze_dir/"gate.json", pins["gate.json"])
+            or cal_receipt["fitDevelopmentIdentitySha256"] != frozen["fitDevelopmentIdentitySha256"]
+            or cal_receipt["exclusionsSha256"] != frozen["exclusionsSha256"]
+            or cal_receipt["nativeInputsSha256"] != profile["nativeInputsSha256"]
+            or cal_receipt["artifactSha256"] != frozen["baseArtifactSha256"]):
+        common.fail("Frozen development gate or receipt cannot be reproduced")
+    replay = read_json(a.freeze_dir/"calibration-replay.json", pins["calibration-replay.json"])
+    if (replay["artifactSha256"] != candidate["artifactSha256"] or replay["matchesSelection"] is not True
+            or set(replay["actualAcceptedCaseIds"]) != set(selection["acceptedCaseIds"])):
+        common.fail("Frozen native calibration replay missing or inconsistent")
+    common.read_pinned(a.freeze_dir/"calibrated-development.json", frozen["calibratedDevelopmentSha256"], {}, 64*1024*1024)
     common.read_pinned(a.freeze_dir / "evidence.json", candidate["evidenceSha256"], {}, 64 * 1024 * 1024)
     common.read_pinned(a.freeze_dir / "checkpoint-manifest.json", frozen["checkpointManifestSha256"], {}, 64 * 1024)
     policy = read_json(a.freeze_dir / "policy.json", frozen["policySha256"]); check_policy(policy, candidate["language"])
@@ -60,6 +82,14 @@ def evaluate(a):
     old = read_json(OLD_EXCLUSIONS, OLD_EXCLUSION_PIN)
     partitions = read_json(a.freeze_dir / "fit-development-identities.json", frozen["fitDevelopmentIdentitySha256"], 64 * 1024 * 1024)
     disallowed = {field: {row[field] for purpose in ("fit", "development") for row in partitions[purpose]} for field in PARTITION_FIELDS}
+    calibrated = read_json(a.freeze_dir/"calibration-identities.json", pins["calibration-identities.json"], 64*1024*1024)
+    if ({r["id"] for r in calibrated} != {r["id"] for r in cal_receipt["cases"]} or len(calibrated)!=len(cal_receipt["cases"])):
+        common.fail("Calibration identity coverage changed")
+    for row in calibrated:
+        if any(row[field] in disallowed[field] for field in PARTITION_FIELDS):
+            common.fail("Frozen calibration overlaps fit/development")
+    for field in PARTITION_FIELDS:
+        disallowed[field].update(r[field] for r in calibrated)
     plan = read_json(a.evaluator_plan, a.evaluator_plan_sha256)
     common.keys(plan, {"schema", "frozenSha256", "sealedIdentityManifest", "sealedIdentityManifestSha256", "shards"})
     if (plan["schema"] != "asterion.control.temporal-evaluator-plan/1" or plan["frozenSha256"] != a.frozen_sha256
@@ -98,6 +128,8 @@ def evaluate(a):
             common.fail("Evaluator source, permission or seal differs")
         for case in prepared.cases:
             row = case.item
+            if row["category"] == "unsupported_speech":
+                common.fail("The English-only source adapter cannot attest genuine unsupported-language human speech; separate source admission required")
             if row["id"] in seen or row["id"] not in expected or {field: row[field] for field in CASE_FIELDS} != expected[row["id"]]:
                 common.fail("Evaluator input differs from pre-fit sealed identity")
             seen.add(row["id"])
@@ -145,12 +177,14 @@ def evaluate(a):
                     and aggregate["word"]["rate"] is not None and aggregate["word"]["rate"] <= policy["maximumWer"]
                     and aggregate["character"]["rate"] is not None and aggregate["character"]["rate"] <= policy["maximumCer"]
                     and aggregate["coverage"] >= policy["minimumCoverage"] and len(negative) >= policy["minimumNegativeCases"]
-                    and negative_rate is not None and negative_rate <= policy["maximumNegativeFalseAcceptance"] and not missing)
+                    and negative_rate is not None and negative_rate <= policy["maximumNegativeFalseAcceptance"] and not missing
+                    and any(c["category"]=="unsupported_speech" for c in negative))
     report = {"schema": "asterion.control.temporal-evaluation-receipt/1", "frozenSha256": a.frozen_sha256,
               "artifactSha256": candidate["artifactSha256"], "policySha256": frozen["policySha256"],
               "sealedEvaluationManifestSha256": frozen["sealedEvaluationManifestSha256"], "language": candidate["language"],
               "cases": cases, "ordinarySpeech": aggregate, "bySpeaker": groups, "negativeCases": len(negative),
-              "negativeFalseAcceptanceRate": negative_rate, "missingNegativeCategories": missing, "prespecifiedTargetsPassed": targets_pass,
+              "negativeFalseAcceptanceRate": negative_rate, "missingNegativeCategories": missing, "genuineUnsupportedHumanSpeechAvailable":False,
+              "prespecifiedTargetsPassed": targets_pass,
               "scope": "standalone native PCM executable; no JNI, physical device, first partial latency or peak memory qualification",
               "independence": "exact identity disjointness checked; separate evaluator custody and authority must be attested externally",
               "state": "evaluated_unaccepted", "recognitionAcquired": False, "productionActivation": False}
@@ -166,7 +200,7 @@ def main():
     p.add_argument("--timeout", type=float, default=1800)
     try:
         a = p.parse_args(); a.learner = a.learner.resolve(strict=True); print(json.dumps(evaluate(a)))
-    except (common.EvidenceError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": str(error), "recognitionAcquired": False}), file=sys.stderr); return 2
     return 0
 
