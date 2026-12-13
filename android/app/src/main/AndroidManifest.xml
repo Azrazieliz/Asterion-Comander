@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <queries>
         <package android:name="com.openai.chatgpt"/>
+        <package android:name="com.asterion.nexus"/>
         <package android:name="org.torproject.torbrowser"/>
         <package android:name="org.torproject.vpn"/>
         <intent>
@@ -43,6 +44,7 @@
       <activity android:name=".WindowsRemoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <activity android:name=".AssistantActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <activity android:name=".ControlCognitionActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+      <activity android:name=".NexusLibraryActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
       <service android:name=".ElysiumOverlayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
         <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible, explicitly granted draggable Elysium presence with notification dismissal; no microphone, camera, screen capture or intelligence host"/>
       </service>
