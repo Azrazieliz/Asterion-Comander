@@ -110,7 +110,7 @@ def prepare(manifest_path: Path, permissions_path: Path, purpose: str, exclusion
         if item["id"] in seen_ids or item["sourceSha256"] in seen_source or item["pcmSha256"] in seen_pcm:
             common.fail("Duplicate utterance, original source, or decoded PCM is forbidden")
         seen_ids.add(item["id"]); seen_source.add(item["sourceSha256"]); seen_pcm.add(item["pcmSha256"])
-        if item["startSample"] != 0 or item["labelKind"] != "utterance_text":
+        if type(item["startSample"]) is not int or item["startSample"] != 0 or item["labelKind"] != "utterance_text":
             common.fail("Only the full original utterance starting at sample zero is admitted")
         if exclusions is not None:
             dimensions = {"speakerIds": "speakerId", "chapterIds": "chapterId", "librivoxProjectIds": "librivoxProjectId",

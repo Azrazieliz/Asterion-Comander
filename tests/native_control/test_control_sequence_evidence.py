@@ -73,6 +73,12 @@ class SequenceEvidenceTests(unittest.TestCase):
         with self.assertRaises(common.EvidenceError):
             self.prepared()
 
+    def test_boolean_cannot_impersonate_original_sample_zero(self):
+        self.manifest["cases"][0]["startSample"] = False
+        self.permissions["grants"][0]["startSample"] = False
+        with self.assertRaises(common.EvidenceError):
+            self.prepared()
+
     def test_changed_text_cannot_fit(self):
         (self.root / "transcript.txt").write_bytes(b"BA")
         with self.assertRaises(common.EvidenceError):
