@@ -46,6 +46,7 @@ public final class ControlCognitivePresentation {
         if(Boolean.TRUE.equals(result.opt("ok"))&&!Boolean.TRUE.equals(result.opt("blocked"))&&
             result.optJSONObject("result")!=null)result=result.optJSONObject("result");
         String schema=result.optString("schema");
+        String development=development(result,budget);if(development!=null)return development;
         boolean objective=Boolean.TRUE.equals(result.opt("blocked"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
             Boolean.FALSE.equals(result.opt("competence_acquired"))&&"independent_evidence".equals(result.opt("blockKind"));
         if(objective||resourceBlocked(result))return blocked(result,objective,budget);
@@ -54,6 +55,69 @@ public final class ControlCognitivePresentation {
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
     }
     private static final String INTERACTION="asterion.control.interaction-result/1";
+    /** Present measured developmental state without relabeling it competence. */
+    private static String development(JSONObject result,int budget){
+        String schema=result.optString("schema"),state=result.optString("state");StringBuilder out=new StringBuilder();
+        if(schema.equals("asterion.control.cumulative-discovery-result/1")){
+            out.append(switch(state){case "candidate"->"An executable candidate fits the admitted observations.";
+                case "reusable-candidate"->"The discovered computation is available to later searches in this investigation.";
+                case "hypotheses"->"Alternative executable hypotheses are available.";
+                case "suspended"->"Mechanism discovery is saved and waiting for another computation grant.";
+                case "needs-reacquisition"->"Withdrawn source evidence invalidated dependent computation.";
+                default->"Mechanism investigation: "+state+".";});
+            JSONArray retained=result.optJSONArray("retainedMechanisms");
+            if(retained!=null)out.append("\nReusable experimental mechanisms: ").append(retained.length()).append('.');
+            JSONObject progress=result.optJSONObject("progress");
+            if(progress!=null&&progress.has("observationRunsTotal"))out.append("\nActual observation executions: ").append(progress.optLong("observationRunsTotal")).append('.');
+            out.append("\nIndependent qualification and activation remain separate.");
+        }else if(schema.equals("asterion.control.development-comparison-result/1")){
+            boolean complete=Boolean.TRUE.equals(result.opt("complete"));
+            out.append(complete?"The frozen output comparison is complete.":"The output comparison is incomplete; its exact computation is saved.");
+            JSONObject assessment=result.optJSONObject("assessment");
+            if(assessment!=null){
+                String capability=assessment.optString("capability");if(!capability.isBlank())out.append("\nCapability: ").append(capability).append('.');
+                JSONArray alternatives=assessment.optJSONArray("alternatives");
+                if(alternatives!=null)for(int i=0;i<alternatives.length();i++){
+                    JSONObject row=alternatives.optJSONObject(i),comparison=row==null?null:row.optJSONObject("comparison");if(comparison==null)continue;
+                    JSONArray gains=comparison.optJSONArray("observedImprovements"),losses=comparison.optJSONArray("observedRegressions");
+                    out.append("\n").append(row.optString("id","Candidate")).append(": ").append(gains==null?0:gains.length()).append(" observed improvements, ")
+                        .append(losses==null?0:losses.length()).append(" regressions; required checks ")
+                        .append(Boolean.TRUE.equals(comparison.opt("allHardRequirementsPassed"))?"passed":"not all passed").append('.');
+                }
+            }
+            out.append("\nThese are developmental measurements. No mechanism has been activated.");
+        }else if(schema.equals("asterion.control.interaction-comparison-result/1")){
+            boolean complete=Boolean.TRUE.equals(result.opt("complete"));
+            out.append(complete?"The matched producer and consumer comparison is complete.":"The matched producer and consumer comparison is saved and incomplete.");
+            JSONObject summary=result.optJSONObject("summary");
+            if(summary!=null){
+                out.append("\nMeasured combinations: ").append(summary.optLong("cellsObserved")).append(" of ").append(summary.optLong("cellsRequired")).append('.');
+                JSONArray combinations=summary.optJSONArray("combinations");
+                if(combinations!=null)for(int i=0;i<combinations.length();i++){
+                    JSONObject row=combinations.optJSONObject(i);if(row==null)continue;
+                    out.append("\n").append(row.optString("producer")).append(" with ").append(row.optString("consumer")).append(": ");
+                    out.append(Boolean.TRUE.equals(row.opt("observedBenefitOnlyInJointPair"))?"improvement was observed only when both components changed.":
+                        Boolean.TRUE.equals(row.opt("producerBenefitWithUnchangedConsumer"))?"the producer improved outputs with the retained consumer.":"no producer-only improvement was established.");
+                }
+            }
+            out.append("\nObserved interactions do not establish causal necessity or authorize activation.");
+        }else if(schema.equals("asterion.control.mechanism-observation/1")){
+            out.append(Boolean.TRUE.equals(result.opt("complete"))?"The pinned mechanism was executed.":"Mechanism execution is saved and incomplete.");
+            if(result.has("outputTypeSatisfied"))out.append("\nOutput contract: ").append(Boolean.TRUE.equals(result.opt("outputTypeSatisfied"))?"type satisfied":"not established").append('.');
+            JSONObject execution=result.optJSONObject("execution");JSONArray reached=execution==null?null:execution.optJSONArray("reachedFunctions");
+            if(reached!=null)out.append("\nActual function bodies reached: ").append(reached.length()).append('.');
+            out.append("\nExecution alone does not establish a dependency's causal contribution.");
+        }else{
+            JSONObject proposal=result.optJSONObject("proposal");
+            if(proposal==null||!"asterion.control.mechanism-review-proposal/1".equals(proposal.optString("schema")))return null;
+            out.append("A concrete successor proposal is prepared, with its exact predecessor available for rollback.")
+                .append("\nCapability: ").append(proposal.optString("capability","declared scope")).append('.')
+                .append("\nFresh independent qualification, host compatibility checks and scoped activation authority are still required.");
+        }
+        if(out.length()<=budget)return out.toString();
+        String brief="Open the complete development result for measured outcomes and remaining requirements.";
+        return brief.length()<=budget?brief:budget==0?"":"…";
+    }
     record Reply(String text,String state){
         // A stop can race the UI post after the calculation has returned.
         // Suppress delivery without asserting that the calculation was undone.

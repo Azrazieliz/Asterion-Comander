@@ -23,7 +23,7 @@ final class ControlNativeCognition {
     }
     private static JSONObject copy(JSONObject value)throws Exception{return new JSONObject(value.toString());}
     private static boolean differentGrant(Object value)throws Exception{
-        if(value instanceof String)return java.util.Set.of("memory","memory-grant","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
+        if(value instanceof String)return java.util.Set.of("memory","memory-grant","primitive-grant","measurement-work","diagnostic-work","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;
             for(String key:new String[]{"kind","detail","suspension","suspensionReason","reason","blocker"})if(object.has(key)&&differentGrant(object.get(key)))return true;}
         return false;
@@ -31,6 +31,7 @@ final class ControlNativeCognition {
     private static JSONObject policyBoundary(Object value)throws Exception{
         if(!(value instanceof JSONObject))return null;JSONObject object=(JSONObject)value,boundary=object.optJSONObject("policyBoundary");
         if(boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant")))return boundary;
+        if("frozen-comparison-memory".equals(object.optString("kind")))return object;
         for(String key:new String[]{"blocker","detail","source","translation"}){JSONObject found=policyBoundary(object.opt(key));if(found!=null)return found;}
         return null;
     }
@@ -130,7 +131,7 @@ final class ControlNativeCognition {
     }
     private static void collectEvidence(Object value,TreeSet<String> ids)throws Exception{
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;for(java.util.Iterator<String> it=object.keys();it.hasNext();){String key=it.next();Object item=object.get(key);
-            if(java.util.Set.of("sourceId","source_id","source","sourceRoot","sources","source_ids","sourceRoots","sourceDependencies","sourceWork","sourceWorks","source_roots","source_works","evidence","utteranceSource","native_evidence_records","priorRecord","contextRecordId","predecessorContextRecord","record_ids","recordIds").contains(key)){
+            if(java.util.Set.of("sourceId","source_id","source","sourceRoot","sources","source_ids","sourceRoots","sourceDependencies","sourceWork","sourceWorks","source_roots","source_works","trainingRoots","sourceLineage","evidence","utteranceSource","native_evidence_records","priorRecord","contextRecordId","predecessorContextRecord","record_ids","recordIds").contains(key)){
                 if(item instanceof String)ids.add((String)item);else if(item instanceof JSONArray){JSONArray array=(JSONArray)item;for(int i=0;i<array.length();i++)if(array.get(i) instanceof String)ids.add(array.getString(i));}}
             collectEvidence(item,ids);
         }}else if(value instanceof JSONArray){JSONArray array=(JSONArray)value;for(int i=0;i<array.length();i++)collectEvidence(array.get(i),ids);}
@@ -226,6 +227,20 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");
                 if(operation.equals("cognition.engineering.evaluate"))next.put("operation","cognition.engineering.evaluate.resume");
                 if(operation.equals("cognition.engineering.compare"))next.put("operation","cognition.engineering.compare.resume");
+                if(java.util.Set.of("cognition.development.discover","cognition.development.discover.next","cognition.development.discover.refine").contains(operation)
+                    &&!Boolean.FALSE.equals(result.opt("transitionApplied")))
+                    next.put("operation","cognition.development.discover.resume");
+                if(operation.equals("cognition.development.compare"))next.put("operation","cognition.development.compare.resume");
+                if(operation.equals("cognition.development.interaction.compare"))next.put("operation","cognition.development.interaction.resume");
+                if(operation.equals("cognition.development.mechanism.execute"))next.put("operation","cognition.development.mechanism.resume");
+                if(next.optString("operation").equals("cognition.development.compare.resume"))
+                    for(String fresh:new String[]{"baseline","mechanisms","cases","qualityContract","downstream","contrasts"})next.remove(fresh);
+                if(next.optString("operation").equals("cognition.development.interaction.resume"))
+                    for(String fresh:new String[]{"baseline","mechanisms","consumers","baselineConsumer","cases","qualityContract","inputSlot","withoutValue","executionGrant"})next.remove(fresh);
+                if(next.optString("operation").equals("cognition.development.mechanism.resume"))
+                    for(String fresh:new String[]{"mechanism","input"})next.remove(fresh);
+                if(next.optString("operation").equals("cognition.development.discover.resume"))
+                    for(String fresh:new String[]{"grammar","observations","contract","absoluteTolerances","reuseRevisions"})next.remove(fresh);
                 if(operation.equals("cognition.engineering.repository.graph")||operation.equals("cognition.engineering.repository.graph.resume")){
                     next.put("operation","cognition.engineering.repository.graph.resume");
                     for(String fresh:new String[]{"files","changes","links","traces","prior"})next.remove(fresh);
@@ -239,7 +254,9 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.acquire.scientific_models"))next.put("operation","cognition.science.resume");
                 if(operation.equals("cognition.acquire.reuse"))next.put("operation","cognition.engineering.acquire");
             }
-            boolean advanced=checkpoint!=null&&!differentGrant(result)&&policyBoundary(result)==null&&!String.valueOf(request.opt(field)).equals(checkpoint.toString());
+            JSONObject progress=result.optJSONObject("progress");
+            boolean advanced=checkpoint!=null&&!differentGrant(result)&&policyBoundary(result)==null
+                &&!(progress!=null&&Boolean.TRUE.equals(progress.opt("zeroProgress")))&&!String.valueOf(request.opt(field)).equals(checkpoint.toString());
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));
             execution.checkpointCompletedQuantum(envelope);
             if(!unfinished||!advanced){
@@ -247,7 +264,7 @@ final class ControlNativeCognition {
                 if(!result.optBoolean("objectiveComplete",false))result.put("blocked",true)
                     .put("blockKind",result.optString("blockKind",unfinished?"resource-admission":"independent-evidence-or-competence"));
                 if(unfinished&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile");
-                result.remove(field);return result.put("continuationInTaskCheckpoint",checkpoint!=null).put("hostSchema",SCHEMA);
+                result.remove(field);return result.put("continuationInTaskCheckpoint",next.optJSONObject(field)!=null).put("hostSchema",SCHEMA);
             }
             execution.yieldNativeQuantum();
             result.remove(field);

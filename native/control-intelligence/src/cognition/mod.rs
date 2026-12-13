@@ -10,6 +10,7 @@ pub mod semantic;
 pub mod planning;
 pub mod workspace;
 pub mod visual;
+pub mod development;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -34,6 +35,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.semantic."){return semantic::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.visual."){return visual::execute_cancelable(request,cancel);}
+    if op.starts_with("cognition.development."){return development::execute_cancelable(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))
 }

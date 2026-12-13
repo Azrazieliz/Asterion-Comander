@@ -1,0 +1,219 @@
+package com.asterion.control;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import org.json.*;
+
+/** Host boundaries only; inserted methods are the unchanged Activity source. */
+public final class ControlCognitionActivity {
+    private interface RequestWork {JSONObject run() throws Exception;}
+    private interface Response {void accept(JSONObject result);}
+    boolean alive=true,started=true;
+    String tab="Work",notice="",lastToast="";
+    int refreshes;
+    final ManualExecutor reads=new ManualExecutor();
+    final UiQueue ui=new UiQueue();
+    RuntimeBoundary runtime=new RuntimeBoundary();
+    WorkRows workRows=new WorkRows();
+    final Map<String,Runnable> actions=new LinkedHashMap<>();
+    final Map<String,EditText> editors=new LinkedHashMap<>();
+    AlertDialog latestDialog;
+    static final class WorkRows {}
+    static final class DesignSystem {static final int MUTED=1;}
+    void showNotice(String message){if(alive)notice=message;}
+    void toast(String message){if(alive)lastToast=message;}
+    void refresh(){refreshes++;}
+    LinearLayout form(){return new LinearLayout();}
+    TextView text(String value,int size,int color,boolean bold){return new TextView(value);}
+    void gap(LinearLayout view,int height){}
+    EditText editor(String hint,boolean multi){EditText field=new EditText();editors.put(hint,field);return field;}
+    void addAction(LinearLayout row,String title,Runnable run){actions.put(title,run);}
+    static class View {}
+    static class TextView extends View {String value;TextView(String value){this.value=value;}}
+    static final class EditText extends View {String value="";CharSequence getText(){return value;}}
+    static class LinearLayout extends View {final List<View> children=new ArrayList<>();void addView(View value){children.add(value);}}
+    static final class ScrollView extends LinearLayout {ScrollView(Object owner){}}
+    static final class Button extends View {
+        Consumer<View> click;
+        void setOnClickListener(Consumer<View> value){click=value;}
+        void performClick(){if(click!=null)click.accept(this);}
+    }
+    static final class AlertDialog {
+        static final int BUTTON_POSITIVE=1;
+        final ControlCognitionActivity owner;
+        final Button positive=new Button();
+        Consumer<Object> onShow;
+        BiConsumer<Object,Integer> choose;
+        String[] choices;
+        boolean showing;
+        AlertDialog(ControlCognitionActivity owner){this.owner=owner;}
+        void setOnShowListener(Consumer<Object> listener){onShow=listener;}
+        Button getButton(int ignored){return positive;}
+        void show(){owner.latestDialog=this;showing=true;if(onShow!=null)onShow.accept(this);}
+        void dismiss(){showing=false;}
+        void select(int which){if(choose!=null)choose.accept(this,which);}
+        static final class Builder {
+            final AlertDialog dialog;
+            Builder(ControlCognitionActivity owner){dialog=new AlertDialog(owner);}
+            Builder setTitle(String value){return this;}
+            Builder setView(View value){return this;}
+            Builder setNegativeButton(String value,BiConsumer<Object,Integer> callback){return this;}
+            Builder setPositiveButton(String value,BiConsumer<Object,Integer> callback){return this;}
+            Builder setItems(String[] choices,BiConsumer<Object,Integer> callback){dialog.choices=choices;dialog.choose=callback;return this;}
+            AlertDialog create(){return dialog;}
+            AlertDialog show(){dialog.show();return dialog;}
+        }
+    }
+    static final class ManualExecutor {
+        final Queue<Runnable> queued=new ArrayDeque<>();boolean stopped;
+        void execute(Runnable run){if(stopped)throw new RejectedExecutionException();queued.add(run);}
+        void flush(){Runnable run;while((run=queued.poll())!=null)run.run();}
+    }
+    static final class UiQueue {
+        final Queue<Runnable> queued=new ArrayDeque<>();
+        void post(Runnable run){queued.add(run);}
+        void flush(){Runnable run;while((run=queued.poll())!=null)run.run();}
+    }
+    static final class RuntimeBoundary {
+        final List<JSONObject> attempts=new ArrayList<>();JSONObject reply;Exception failure;
+        JSONObject execute(JSONObject request)throws Exception{
+            attempts.add(new JSONObject(request.toString()));if(failure!=null)throw failure;
+            return reply==null?new JSONObject().put("accepted",true):new JSONObject(reply.toString());
+        }
+    }
+
+/* ACTUAL_ACTIONS */
+/* ACTUAL_DIALOG */
+/* ACTUAL_PERFORM */
+
+    static int checks;
+    static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
+    static JSONObject task(JSONObject cursor)throws Exception{
+        return new JSONObject().put("id","retained-investigation").put("status","blocked").put("replaySafe",true)
+            .put("operation","cognition.development.discover").put("checkpoint",new JSONObject().put("nativeComputation",
+                new JSONObject().put("checkpoint",new JSONObject().put("state",cursor))));
+    }
+    static JSONObject discovered()throws Exception{
+        return task(new JSONObject().put("schema","asterion.control.cumulative-discovery/1")
+            .put("selected",new JSONObject().put("programDigest","exact-candidate-program"))
+            .put("induction",new JSONObject()).put("fragments",new JSONObject().put("retained-revision",new JSONObject()))
+            .put("contract",new JSONObject().put("inputTypes",new JSONObject().put("/x","integer")).put("outputType","integer")));
+    }
+    static JSONObject cursor(JSONObject task)throws Exception{
+        return task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint").getJSONObject("state");
+    }
+    static ControlCognitionActivity display(JSONObject task){
+        ControlCognitionActivity activity=new ControlCognitionActivity();activity.developmentWorkActions(new LinearLayout(),task,activity.workRows);return activity;
+    }
+    void click(String action){Runnable run=actions.get(action);check(run!=null,"Missing expected action: "+action);run.run();}
+    void finish(){reads.flush();ui.flush();}
+    static void eligibility()throws Exception{
+        ControlCognitionActivity eligible=display(discovered());
+        check(eligible.actions.keySet().equals(Set.of("Reuse discovered computation","Inspect alternatives","Continue discovery")),"Constructed mechanism actions absent");
+        for(String status:List.of("queued","running","completed","succeeded","paused","cancelled")){
+            JSONObject row=discovered().put("status",status);check(display(row).actions.isEmpty(),"Actions advertised outside a stable retained boundary: "+status);
+        }
+        for(String flag:List.of("workerActive","deletionPending"))check(display(discovered().put(flag,true)).actions.isEmpty(),"Active/withdrawing task advertised advancement");
+        check(display(discovered().put("requestedControl","cancel")).actions.isEmpty(),"Pending Stop advertised advancement");
+        check(display(discovered().put("operation","reasoning.solve_linear")).actions.isEmpty(),"Unrelated task gained development controls");
+        check(display(discovered().put("replaySafe",false)).actions.isEmpty(),"Nonresumable task advertised an always-rejected transition");
+        check(display(discovered().put("blockKind","dependency_input_deleted")).actions.isEmpty(),"Deleted source advertised an always-rejected transition");
+        JSONObject empty=discovered();empty.remove("checkpoint");check(display(empty).actions.isEmpty(),"Missing checkpoint advertised continuation");
+    }
+    static void exactReuseAndAlternatives()throws Exception{
+        ControlCognitionActivity activity=display(discovered());activity.click("Reuse discovered computation");
+        check(activity.runtime.attempts.isEmpty(),"Mutation ran on the UI thread");activity.finish();
+        JSONObject request=activity.runtime.attempts.get(0),advance=request.getJSONObject("advance");
+        check(request.getString("operation").equals("work.development.advance"),"Existing Work transition path not used");
+        check(request.getString("id").equals("retained-investigation"),"Task identity changed");
+        check(advance.length()==2&&advance.getString("action").equals("reuse")&&advance.getString("candidateProgramDigest").equals("exact-candidate-program"),"Reuse replaced source or authority");
+        check(activity.refreshes==1&&activity.lastToast.equals("Investigation continued"),"Successful continuation was not presented");
+        activity.click("Inspect alternatives");activity.finish();
+        check(activity.runtime.attempts.get(1).getJSONObject("advance").toString().equals(new JSONObject().put("action","hypotheses").toString()),"Hypothesis inspection imported a replacement checkpoint");
+        JSONObject broken=discovered();cursor(broken).getJSONObject("selected").remove("programDigest");
+        ControlCognitionActivity stale=display(broken);stale.click("Reuse discovered computation");stale.finish();
+        check(stale.runtime.attempts.isEmpty()&&stale.notice.contains("no longer available"),"Malformed selected mechanism was dispatched or crashed");
+    }
+    static void staleAndLifecycle()throws Exception{
+        for(String boundary:List.of("snapshot","tab","stop","destroy")){
+            ControlCognitionActivity activity=display(discovered());
+            switch(boundary){case "snapshot"->activity.workRows=new WorkRows();case "tab"->activity.tab="Memory";
+                case "stop"->activity.started=false;case "destroy"->activity.alive=false;}
+            activity.click("Reuse discovered computation");activity.finish();
+            check(activity.runtime.attempts.isEmpty(),"Stale action submitted after "+boundary);
+            activity.click("Continue discovery");check(activity.latestDialog==null,"Stale action opened a discovery dialog after "+boundary);
+        }
+        ControlCognitionActivity delivery=display(discovered());delivery.click("Reuse discovered computation");delivery.reads.flush();delivery.started=false;delivery.ui.flush();
+        check(delivery.refreshes==0&&delivery.lastToast.isEmpty(),"Late success changed a stopped Activity");
+        ControlCognitionActivity rejected=display(discovered());rejected.reads.stopped=true;rejected.click("Reuse discovered computation");
+        check(rejected.runtime.attempts.isEmpty(),"Rejected executor still dispatched work");
+    }
+    static void freshObservationDialog()throws Exception{
+        ControlCognitionActivity activity=display(discovered());activity.click("Continue discovery");AlertDialog dialog=activity.latestDialog;
+        check(dialog!=null&&dialog.showing,"Discovery editor did not open");
+        dialog.positive.performClick();check(dialog.showing&&activity.lastToast.contains("identity"),"Empty identity bypassed validation");
+        activity.editors.get("Investigation identity").value="fresh-investigation";activity.editors.get("Fit observations JSON array").value="{not an array}";
+        dialog.positive.performClick();check(dialog.showing&&activity.lastToast.contains("array of attributed"),"Malformed JSON escaped checked exception handling");
+        activity.editors.get("Fit observations JSON array").value="[{\"id\":\"case\",\"sourceRoot\":\"fresh-source\",\"input\":{\"x\":7},\"output\":49,\"partition\":\"fit\"}]";
+        dialog.positive.performClick();check(!dialog.showing,"Valid submitted editor remained open");activity.finish();
+        JSONObject advance=activity.runtime.attempts.get(0).getJSONObject("advance");
+        check(advance.getString("action").equals("next")&&advance.getString("objectiveId").equals("fresh-investigation"),"Fresh objective lost");
+        check(advance.getJSONArray("observations").getJSONObject(0).getString("sourceRoot").equals("fresh-source"),"Observation attribution changed");
+        check(advance.getJSONObject("contract").getString("outputType").equals("integer"),"Frozen inherited contract lost");
+        check(!advance.has("checkpoint")&&!advance.has("grant")&&!advance.has("activationAuthorized"),"Editor supplied computation or activation authority");
+        ControlCognitionActivity stale=display(discovered());stale.click("Continue discovery");
+        stale.editors.get("Investigation identity").value="late";stale.editors.get("Fit observations JSON array").value="[]";
+        stale.workRows=new WorkRows();stale.latestDialog.positive.performClick();stale.finish();check(stale.runtime.attempts.isEmpty(),"Old open editor resumed a replaced snapshot");
+    }
+    static JSONObject compared()throws Exception{
+        JSONObject baseline=new JSONObject().put("id","baseline").put("revision","frozen-base");
+        JSONObject assessment=new JSONObject().put("alternatives",new JSONArray()
+            .put(new JSONObject().put("id","good").put("candidateReviewRecommended",true))
+            .put(new JSONObject().put("id","regressed").put("candidateReviewRecommended",false)));
+        JSONObject state=new JSONObject().put("schema","asterion.control.development-comparison/1").put("assessment",assessment)
+            .put("scope",new JSONObject().put("baseline","baseline").put("mechanisms",new JSONArray().put(baseline)));
+        return task(state).put("operation","cognition.development.compare");
+    }
+    static void exactReview()throws Exception{
+        ControlCognitionActivity activity=display(compared());activity.click("Investigate comparison");activity.finish();
+        check(activity.runtime.attempts.get(0).getJSONObject("advance").getString("action").equals("diagnose"),"Comparison inspection did not use retained computation");
+        activity.click("Prepare successor review");check(Arrays.equals(activity.latestDialog.choices,new String[]{"good"}),"Regression candidate was offered for review");
+        activity.latestDialog.select(0);activity.finish();JSONObject advance=activity.runtime.attempts.get(1).getJSONObject("advance");
+        check(advance.getString("candidateId").equals("good")&&advance.getJSONObject("currentBaseline").getString("revision").equals("frozen-base"),"Exact review identity changed");
+        check(!advance.has("activationAuthorized"),"Review acquired activation authority");
+        ControlCognitionActivity stale=display(compared());stale.tab="Memory";stale.click("Prepare successor review");check(stale.latestDialog==null,"Review picker opened on a different tab");
+    }
+    static void asyncFailure()throws Exception{
+        ControlCognitionActivity denied=display(discovered());denied.runtime.reply=new JSONObject().put("ok",false).put("error","source withdrawn");
+        denied.click("Reuse discovered computation");denied.finish();check(denied.notice.equals("source withdrawn")&&denied.refreshes==0,"Denied host transition was presented as success");
+        ControlCognitionActivity failed=display(discovered());failed.runtime.failure=new IllegalStateException("retained boundary changed");
+        failed.click("Reuse discovered computation");failed.finish();check(failed.notice.equals("retained boundary changed")&&failed.refreshes==0,"Execution exception was lost");
+        ControlCognitionActivity absent=display(discovered());absent.runtime=null;absent.click("Reuse discovered computation");check(absent.notice.contains("unavailable"),"Missing runtime did not report unavailability");
+    }
+    static void interactionInvestigation()throws Exception{
+        JSONObject evidence=task(new JSONObject().put("schema","asterion.control.interaction-comparison/1").put("summary",new JSONObject()))
+            .put("operation","cognition.development.interaction.compare");
+        ControlCognitionActivity activity=display(evidence);check(activity.actions.size()==1,"Interaction checkpoint exposed unrelated controls");
+        activity.click("Investigate component interaction");activity.finish();
+        JSONObject advance=activity.runtime.attempts.get(0).getJSONObject("advance");
+        check(advance.length()==1&&advance.getString("action").equals("investigate-interaction"),"Interaction action changed frozen combinations or supplied a verdict");
+        ControlCognitionActivity stale=display(evidence);stale.workRows=new WorkRows();stale.click("Investigate component interaction");stale.finish();
+        check(stale.runtime.attempts.isEmpty(),"Stale matched-comparison action submitted an investigation");
+    }
+    static void continueSavedSearch()throws Exception{
+        for(String reason:List.of("no-candidate","hypotheses","failed-evidence")){
+            JSONObject row=discovered();
+            switch(reason){case "no-candidate"->cursor(row).remove("selected");
+                case "hypotheses"->row.put("operation","cognition.development.discover.hypotheses");
+                case "failed-evidence"->row.put("status","failed");}
+            ControlCognitionActivity activity=display(row);activity.click("Continue saved search");activity.finish();
+            JSONObject advance=activity.runtime.attempts.get(0).getJSONObject("advance");
+            check(advance.length()==1&&advance.getString("action").equals("continue"),"Saved-search recovery changed its frozen computation after "+reason);
+        }
+    }
+    public static void main(String[] args)throws Exception{
+        eligibility();exactReuseAndAlternatives();staleAndLifecycle();freshObservationDialog();exactReview();asyncFailure();interactionInvestigation();continueSavedSearch();
+        System.out.println("development Work action fixtures passed: "+checks);
+    }
+}

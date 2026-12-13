@@ -328,6 +328,9 @@ public final class ControlCognitionRuntime {
             case "work.acquire.advance":{
                 JSONObject evidence=request.getJSONObject("advance");
                 return tasks.advanceAcquisition(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),evidence));}
+            case "work.development.advance":{
+                JSONObject evidence=request.getJSONObject("advance");
+                return tasks.advanceDevelopment(request.getString("id"),evidence,ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),evidence));}
             case "conversation.delete":return deleteConversation(app,request.getString("conversation_id"));
             case "source.delete":return forgetSource(request.getString("id"));
             case "memory.forget":return forgetMemory(request.getString("id"));
@@ -836,6 +839,13 @@ public final class ControlCognitionRuntime {
             {"cognition.plan.replan","Replan from observed outcomes without replaying completed actions"},
             {"cognition.engineering.repository.graph","Source-pinned dependencies, change impact and defect hypotheses"},
             {"cognition.engineering.compare","Compare implementations against independent cases and retained baselines"},
+            {"cognition.development.discover","Discover and reuse executable mechanisms"},
+            {"cognition.development.mechanism.execute","Inspect actual computational dependencies"},
+            {"cognition.development.architecture.transform","Construct preservation-aware executable architectures"},
+            {"cognition.development.representation.deficiency","Investigate missing observable distinctions"},
+            {"cognition.development.compare","Compare actual output quality and downstream usefulness"},
+            {"cognition.development.interaction.compare","Measure producer and consumer interactions"},
+            {"cognition.development.review.prepare","Prepare an evidence-bound successor review"},
             {"reasoning.analyze_binary","Byte-grounded binary symbols, relocations and dependencies"},
             {"cognition.science.start","Hypotheses and experimental discrimination"},
             {"cognition.science.revise","Revise scientific evidence and reuse exact model predictions"},
@@ -872,7 +882,7 @@ public final class ControlCognitionRuntime {
     private JSONArray evolutionResults(JSONObject work)throws Exception{
         JSONArray out=new JSONArray(),all=work.optJSONArray("tasks");if(all==null)return out;
         for(int i=0;i<all.length();i++){JSONObject task=all.optJSONObject(i);if(task==null)continue;JSONObject req=task.optJSONObject("request");
-            if(req!=null&&(operation(req).startsWith("evolution.")||operation(req).equals("competence.construct")))out.put(task);}return out;
+            if(req!=null&&(operation(req).startsWith("evolution.")||operation(req).startsWith("cognition.development.")||operation(req).equals("competence.construct")))out.put(task);}return out;
     }
     private static String sha256(String text)throws Exception{
         StringBuilder out=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)))out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();

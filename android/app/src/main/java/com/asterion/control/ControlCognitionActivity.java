@@ -754,6 +754,7 @@ public final class ControlCognitionActivity extends Activity {
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
         visualWorkActions(actions,index,snapshot);
+        developmentWorkActions(actions,task,snapshot);
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -761,6 +762,63 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void addAction(LinearLayout row,String title,Runnable action){LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(8);row.addView(button(title,action),p);}
     private void taskAction(String id,String action){perform(()->{runtime.taskAction(id,action);return new JSONObject().put("accepted",true);},r->{toast(human(action)+" requested");refresh();});}
+    private void developmentAdvance(String id,JSONObject advance,WorkRows snapshot){
+        if(!alive||!started||!"Work".equals(tab)||snapshot!=workRows)return;
+        perform(()->runtime.execute(new JSONObject().put("operation","work.development.advance").put("id",id).put("advance",advance)),
+            result->{toast("Investigation continued");refresh();});
+    }
+    private void developmentWorkActions(LinearLayout actions,JSONObject task,WorkRows snapshot){
+        if(task.optBoolean("workerActive")||task.optBoolean("deletionPending")||!task.optString("requestedControl").isEmpty()
+            ||!task.optBoolean("replaySafe",false)||"dependency_input_deleted".equals(task.optString("blockKind"))
+            ||!java.util.Set.of("blocked","failed").contains(task.optString("status"))||!task.optString("operation").startsWith("cognition.development."))return;
+        JSONObject envelope=task.optJSONObject("checkpoint"),saved=envelope==null?null:envelope.optJSONObject("nativeComputation");
+        JSONObject cp=saved==null?null:saved.optJSONObject("checkpoint"),cursor=cp==null?null:cp.optJSONObject("state");
+        if(cursor==null)return;String id=task.optString("id"),schema=cursor.optString("schema");
+        if(schema.equals("asterion.control.cumulative-discovery/1")){
+            if(cursor.optJSONObject("selected")!=null)addAction(actions,"Reuse discovered computation",()->{
+                try{developmentAdvance(id,new JSONObject().put("action","reuse").put("candidateProgramDigest",cursor.getJSONObject("selected").getString("programDigest")),snapshot);}
+                catch(Exception unavailable){showNotice("The selected computation is no longer available.");}
+            });
+            if(cursor.optJSONObject("induction")!=null)addAction(actions,"Inspect alternatives",()->{
+                try{developmentAdvance(id,new JSONObject().put("action","hypotheses"),snapshot);}catch(Exception unavailable){showNotice("The investigation is no longer available.");}
+            });
+            if(cursor.optJSONObject("induction")!=null&&(cursor.optJSONObject("selected")==null||"failed".equals(task.optString("status"))
+                ||task.optString("operation").endsWith(".hypotheses")))addAction(actions,"Continue saved search",()->{
+                try{developmentAdvance(id,new JSONObject().put("action","continue"),snapshot);}catch(Exception unavailable){showNotice("The saved computation is no longer available.");}
+            });
+            JSONObject fragments=cursor.optJSONObject("fragments");
+            if(fragments!=null&&fragments.length()>0)addAction(actions,"Continue discovery",()->{
+                if(snapshot!=workRows||!alive||!started||!"Work".equals(tab))return;
+                LinearLayout content=form();content.addView(text("Supply fresh fit observations for the next investigation. Existing executable mechanisms remain available under this task's original source and resource scope.",14,DesignSystem.MUTED,false));
+                EditText objective=editor("Investigation identity",false),observations=editor("Fit observations JSON array",true);
+                gap(content,12);content.addView(objective);gap(content,12);content.addView(observations);
+                taskDialog("Continue mechanism discovery",content,"Continue",()->{
+                    try{String next=objective.getText().toString().trim();if(next.isEmpty())throw new IllegalArgumentException("An investigation identity is required.");
+                        developmentAdvance(id,new JSONObject().put("action","next").put("objectiveId",next)
+                            .put("observations",new JSONArray(observations.getText().toString())).put("contract",cursor.getJSONObject("contract")),snapshot);}
+                    catch(org.json.JSONException invalid){throw new IllegalArgumentException("Provide an array of attributed fit observations.");}
+                });
+            });
+        }else if(schema.equals("asterion.control.development-comparison/1")&&cursor.optJSONObject("assessment")!=null){
+            addAction(actions,"Investigate comparison",()->{try{developmentAdvance(id,new JSONObject().put("action","diagnose"),snapshot);}catch(Exception unavailable){showNotice("The comparison is no longer available.");}});
+            JSONObject assessment=cursor.optJSONObject("assessment"),scope=cursor.optJSONObject("scope");
+            JSONArray alternatives=assessment.optJSONArray("alternatives"),mechanisms=scope==null?null:scope.optJSONArray("mechanisms");
+            if(alternatives==null||mechanisms==null)return;
+            JSONObject baseline=null;for(int i=0;i<mechanisms.length();i++){JSONObject m=mechanisms.optJSONObject(i);if(m!=null&&m.optString("id").equals(scope.optString("baseline")))baseline=m;}
+            if(baseline==null)return;final JSONObject frozenBaseline=baseline;
+            java.util.ArrayList<String> ids=new java.util.ArrayList<>();for(int i=0;i<alternatives.length();i++){JSONObject row=alternatives.optJSONObject(i);if(row!=null&&Boolean.TRUE.equals(row.opt("candidateReviewRecommended")))ids.add(row.optString("id"));}
+            if(!ids.isEmpty())addAction(actions,"Prepare successor review",()->{
+                if(snapshot!=workRows||!alive||!started||!"Work".equals(tab))return;
+                new AlertDialog.Builder(this).setTitle("Prepare a candidate review").setItems(ids.toArray(new String[0]),(dialog,which)->{
+                    try{developmentAdvance(id,new JSONObject().put("action","review").put("candidateId",ids.get(which)).put("currentBaseline",frozenBaseline),snapshot);}
+                    catch(Exception unavailable){showNotice("The frozen review inputs are no longer available.");}
+                }).setNegativeButton("Cancel",null).show();
+            });
+        }else if(schema.equals("asterion.control.interaction-comparison/1")&&cursor.optJSONObject("summary")!=null){
+            addAction(actions,"Investigate component interaction",()->{try{developmentAdvance(id,new JSONObject().put("action","investigate-interaction"),snapshot);}
+                catch(Exception unavailable){showNotice("The matched comparison is no longer available.");}});
+        }
+    }
     private void dependencyAction(LinearLayout actions,JSONObject task){
         WorkRows snapshot=workRows;
         if(snapshot==null||!(task.opt("id") instanceof String id)||snapshot.links.resolved(id)==null)return;

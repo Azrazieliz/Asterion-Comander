@@ -482,6 +482,19 @@ pub fn refine(q: &Value) -> Result<Value,String> {
         "previousObservationExecutionsInvalidated":invalidated,
         "refinement":"execute new observations and source-affected cached observations only, then reopen composition with newly distinguished behaviors"}))
 }
+/// Recover a fitted operational alternative from the original authenticated
+/// discovery state. A later reuse request cannot replace its body or shorten
+/// its transitive acquisition lineage with a detached candidate description.
+pub(crate) fn recover_candidate(cp:&Value,program_digest:&str)->Result<Value,String>{
+    let s=open(cp)?;
+    for term in &s.archive{
+        if fitted(term,&s.observations,&s.absolute_tolerances)&&compatible(&s.grammar.start,&term.result_type){
+            let result=candidate(&s,term)?;
+            if result["programDigest"]==program_digest{return Ok(result);}
+        }
+    }
+    Err("E_REVISION: requested fitted candidate is absent from the retained induction state".into())
+}
 pub fn execute_cancelable(q: &Value, cancel: &AtomicBool) -> Result<Value,String> {
     match q["operation"].as_str().unwrap_or("") {
         "cognition.induction.start"=>resume(&start(q)?,q.get("grant").unwrap_or(&Value::Null),cancel),
