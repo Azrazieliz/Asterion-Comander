@@ -43,6 +43,10 @@ public final class ControlCognitionActivity extends Activity {
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
     private final AtomicBoolean refreshing=new AtomicBoolean();
     private final ElysiumOverlayService.Observation observation=new ElysiumOverlayService.Observation();
+    private final java.util.concurrent.atomic.AtomicReference<VisualTrial> visualTrial=new java.util.concurrent.atomic.AtomicReference<>();
+    private AlertDialog visualDialog;
+    private LinearLayout visualContent;
+    private Runnable visualLeaseCheck;
     private final java.util.concurrent.atomic.AtomicLong refreshEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final Runnable observer=this::refresh;
     private final java.util.LinkedHashMap<AlertDialog,WorkEvidence> evidenceDialogs=new java.util.LinkedHashMap<>();
@@ -73,7 +77,7 @@ public final class ControlCognitionActivity extends Activity {
     private String tab="Work";
     private int memoryVisible=MemoryPage.VISIBLE,tasksVisible=40,memoryLimit=MemoryPage.BATCH;
     private volatile boolean alive;
-    private boolean observing,started;
+    private boolean observing,started,resumed;
     private PendingExport pendingExport;
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
@@ -152,10 +156,10 @@ public final class ControlCognitionActivity extends Activity {
             pendingForeground=-1;refresh();
         });
     }
-    @Override protected void onResume(){super.onResume();observation.start();bindPresence();if(workRows!=null)refresh();}
-    @Override protected void onPause(){observation.stop();super.onPause();}
+    @Override protected void onResume(){super.onResume();resumed=true;observation.start();bindPresence();if(workRows!=null)refresh();}
+    @Override protected void onPause(){resumed=false;stopVisualInterpretation();observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;pendingForeground=-1;observation.stop();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
+        started=false;resumed=false;stopVisualInterpretation();pendingForeground=-1;observation.stop();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
@@ -171,7 +175,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onDestroy(){
         readingImport=false;
-        alive=false;observation.stop();characters.destroy();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.close();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
+        alive=false;resumed=false;stopVisualInterpretation();observation.stop();characters.destroy();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.close();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
     }
@@ -197,6 +201,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
     private void select(String selection){
+        if(!"Work".equals(selection))stopVisualInterpretation();
         // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
         if(characterTransform!=null&&!"Presence".equals(selection)){
@@ -330,6 +335,9 @@ public final class ControlCognitionActivity extends Activity {
             final boolean memoryChanged=memoryRevision(previous)!=memoryRevision(captured);
             ui.post(()->{
                 refreshing.set(false);
+                // This is an already-read snapshot, not another full-state
+                // read in the native cancellation or display lease monitor.
+                if(!searchOnly)invalidateVisualWork(captured);
                 boolean invalidate=removed||memoryChanged||memoryFailed||memoryUnavailable||workRows==null;
                 MemoryRead.Binding binding=read.binding(memoryRead(),alive&&started,
                     memoryQuery!=null&&memoryQuery.hasFocus(),invalidate);
@@ -498,6 +506,49 @@ public final class ControlCognitionActivity extends Activity {
             JSONObject row=work.row(snapshot);
             return WorkLinks.published(row)&&id.equals(row.opt("id"))&&created==receipt(row,"createdAt")
                 &&operation.equals(row.opt("operation"))&&(!needsResult||!row.isNull("result"));
+        }
+    }
+    /** A transient use belongs to one acquired task result. Keep identity and
+     * revision only; fetch the sealed model again from the current Work row. */
+    record VisualWork(WorkOwner owner,String revision,long generation,int examples){
+        static VisualWork from(WorkEvidence work,JSONObject snapshot){
+            WorkOwner owner=work.exportOwner(snapshot);
+            if(owner==null||!owner.needsResult())return null;
+            JSONObject row=work.row(snapshot);
+            JSONObject model=ControlVisualWorkPreview.acquiredModel(owner.operation(),row.optJSONObject("result"));
+            if(model==null)return null;
+            JSONObject state=model.optJSONObject("state");
+            return new VisualWork(owner,model.optString("revision"),receipt(state,"generation"),state.optJSONArray("examples").length());
+        }
+        JSONObject model(JSONObject snapshot){
+            if(!owner.current(snapshot))return null;
+            JSONObject row=owner.work().row(snapshot);
+            JSONObject model=ControlVisualWorkPreview.acquiredModel(owner.operation(),row.optJSONObject("result"));
+            if(model==null||!revision.equals(model.opt("revision")))return null;
+            JSONObject state=model.optJSONObject("state");
+            return generation==receipt(state,"generation")&&examples==state.optJSONArray("examples").length()?model:null;
+        }
+        boolean same(VisualWork other){
+            return other!=null&&owner.id().equals(other.owner.id())&&owner.created()==other.owner.created()
+                &&owner.operation().equals(other.owner.operation())&&revision.equals(other.revision);
+        }
+    }
+    /** A Stop remains set even when it races ahead of native prepare. This
+     * object owns no acquired examples, screen contents or durable task. */
+    static final class VisualTrial implements java.util.function.BooleanSupplier {
+        final VisualWork work;
+        final ControlCognitionRuntime host;
+        final String invocation="visual-work-"+java.util.UUID.randomUUID();
+        private final AtomicBoolean stopped=new AtomicBoolean(),returned=new AtomicBoolean();
+        VisualTrial(VisualWork work,ControlCognitionRuntime host){this.work=work;this.host=host;}
+        @Override public boolean getAsBoolean(){return stopped.get();}
+        void returned(){returned.set(true);}
+        void stop(){
+            // The persistent flag must precede the signal: prepare may not
+            // have happened yet, and a late prepare cannot grant a new run.
+            if(stopped.compareAndSet(false,true)&&!returned.get()){
+                try{host.cancelInvocation(invocation);}catch(RuntimeException|LinkageError unavailable){/* The persistent stop still wins. */}
+            }
         }
     }
     record PendingExport(byte[] bytes,WorkOwner owner){
@@ -702,6 +753,7 @@ public final class ControlCognitionActivity extends Activity {
         if(result!=null&&result!=JSONObject.NULL)addAction(actions,"Open result",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showResult(objective,result,new WorkEvidence(index),workResultPreview(operation,task,50000));
         });
+        visualWorkActions(actions,index,snapshot);
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -1610,9 +1662,132 @@ public final class ControlCognitionActivity extends Activity {
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
     }
+    private void visualWorkActions(LinearLayout actions,int index,WorkRows snapshot){
+        VisualWork selected=VisualWork.from(new WorkEvidence(index),state);
+        if(selected==null)return;
+        addAction(actions,"Interpret current screen",()->{
+            if(alive&&started&&resumed&&"Work".equals(tab)&&snapshot==workRows)interpretScreen(selected);
+        });
+        VisualTrial running=visualTrial.get();
+        if(running!=null&&running.work.same(selected))addAction(actions,"Stop screen interpretation",()->{
+            if(visualTrial.get()!=running)return;
+            stopVisualInterpretation();showNotice("Screen interpretation stopped.");renderBody();
+        });
+    }
+    private boolean visualActive(VisualTrial trial){
+        return trial!=null&&!trial.getAsBoolean()&&visualTrial.get()==trial&&alive&&started&&resumed
+            &&"Work".equals(tab)&&runtime==trial.host&&runtime==ControlCognitionRuntime.existing();
+    }
+    private void invalidateVisualWork(JSONObject snapshot){
+        VisualTrial trial=visualTrial.get();
+        if(trial!=null&&trial.work.model(snapshot)==null){
+            stopVisualInterpretation();showNotice("The selected visual learning result is no longer available. Reopen its current result before interpreting another screen.");
+        }
+    }
+    private void stopVisualInterpretation(){
+        VisualTrial trial=visualTrial.getAndSet(null);
+        if(trial!=null)trial.stop();
+        if(trial!=null||visualDialog!=null){
+            observation.stop();
+            if(alive&&started&&resumed)observation.start();
+        }
+        if(visualLeaseCheck!=null){ui.removeCallbacks(visualLeaseCheck);visualLeaseCheck=null;}
+        // Drop the pending receipt and visible text synchronously; Android may
+        // deliver onDismiss after a replacement request has already started.
+        LinearLayout content=visualContent;visualContent=null;if(content!=null)content.removeAllViews();
+        AlertDialog dialog=visualDialog;visualDialog=null;if(dialog!=null)dialog.dismiss();
+    }
+    private void interpretScreen(VisualWork selected){
+        if(!alive||!started||!resumed||!"Work".equals(tab)||runtime==null)return;
+        stopVisualInterpretation();
+        VisualTrial trial=new VisualTrial(selected,runtime);visualTrial.set(trial);
+        showNotice("Interpreting one fresh sample from the authorized screen-sharing session with this task's acquired examples. Stop releases the transient result.");
+        renderBody();
+        observation.request(reads,ui::post,()->{
+            try{
+                if(!visualActive(trial))return null;
+                // Validate the selected owner immediately before using any
+                // acquired material; never submit a durable sampling task.
+                JSONObject model=trial.work.model(trial.host.snapshot());
+                if(model==null||!visualActive(trial))return null;
+                JSONObject request=new JSONObject().put("operation","perception.screen.interpret")
+                    .put("model",model).put("requestId",trial.invocation);
+                JSONObject result=trial.host.executeCancellable(request,trial);
+                if(!visualActive(trial)||trial.work.model(trial.host.snapshot())==null)return null;
+                // Retain the actual host-issued receipt object through initial
+                // delivery. A JSON round-trip cannot mint capture authority.
+                return result;
+            }finally{trial.returned();}
+        },result->{
+            if(!visualActive(trial))return;
+            // Build the bounded presentation before the final owner and
+            // fresh-capture checks, so formatting cannot extend authority.
+            String preview=ControlVisualWorkPreview.render(result,trial.work.revision());
+            JSONObject latest=trial.host.snapshot();
+            if(!visualActive(trial)||trial.work.model(latest)==null){
+                stopVisualInterpretation();showNotice("The selected visual learning result changed or was withdrawn before delivery.");renderBody();return;
+            }
+            if(!ControlVisualObservation.current(result)||!ControlVisualWorkPreview.presentable(result,trial.work.revision())){
+                stopVisualInterpretation();showNotice("No fresh screen interpretation was delivered. Check the current sharing session and the selected visual learning result.");renderBody();return;
+            }
+            showNotice("");showVisualInterpretation(trial,result,preview);renderBody();
+        });
+    }
+    private void showVisualInterpretation(VisualTrial trial,JSONObject result,String summaryText){
+        if(!visualActive(trial))return;
+        // Initial delivery was fresh. This is now a timestamped single sample,
+        // never a claim about a changing live screen or permission for an action.
+        LinearLayout content=form();visualContent=content;content.setSaveEnabled(false);
+        TextView interpretation=text(summaryText,15,DesignSystem.TEXT,false);
+        interpretation.setTextIsSelectable(true);interpretation.setSaveEnabled(false);
+        AtomicBoolean details=new AtomicBoolean();
+        TextView toggle=actionButton("Read-only details",clicked->{
+            if(!visualActive(trial)||!ControlVisualObservation.authorized(result)){
+                stopVisualInterpretation();showNotice("This screen interpretation is no longer authorized.");renderBody();return;
+            }
+            boolean exact=!details.get();String display;
+            if(exact){
+                EvidencePreview preview=EvidencePreview.from(result);
+                display=(preview.partial()?"Partial read-only JSON preview. The full result is not exported or saved.\n\n":"Read-only captured observation and candidate evidence.\n\n")+preview.text();
+            }else display=summaryText;
+            if(!visualActive(trial)||trial.work.model(trial.host.snapshot())==null||!ControlVisualObservation.authorized(result)){
+                stopVisualInterpretation();showNotice("This screen interpretation is no longer authorized.");renderBody();return;
+            }
+            details.set(exact);interpretation.setText(display);
+            ((TextView)clicked).setText(exact?"Interpretation summary":"Read-only details");
+            clicked.setContentDescription(exact?"Interpretation summary":"Read-only details");
+        });
+        toggle.setSaveEnabled(false);content.addView(toggle);gap(content,12);content.addView(interpretation);
+        ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(content);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Captured screen interpretation").setView(scroll)
+            .setNegativeButton("Stop",(d,w)->{stopVisualInterpretation();showNotice("Screen interpretation stopped.");renderBody();})
+            .setPositiveButton("Close",null).create();
+        visualDialog=dialog;
+        dialog.setOnDismissListener(d->{
+            if(visualDialog!=dialog)return;
+            stopVisualInterpretation();if(alive&&started&&"Work".equals(tab))renderBody();
+        });
+        if(!visualActive(trial)||!ControlVisualObservation.current(result)){
+            stopVisualInterpretation();showNotice("The screen observation expired before it could be shown.");return;
+        }
+        dialog.show();
+        // Age expiry alone does not erase an already delivered sample. Actual
+        // capture/accessibility revocation and Stop still retire its contents.
+        // No runtime snapshot or model copy is taken by this cheap lease check.
+        visualLeaseCheck=new Runnable(){@Override public void run(){
+            if(visualDialog!=dialog||visualTrial.get()!=trial)return;
+            if(!visualActive(trial)||!ControlVisualObservation.authorized(result)){
+                stopVisualInterpretation();showNotice("The screen observation is no longer authorized.");
+                if(alive&&started&&"Work".equals(tab))renderBody();return;
+            }
+            ui.postDelayed(this,250);
+        }};
+        ui.postDelayed(visualLeaseCheck,250);
+    }
     private void observeScreen(){
         if(!alive||!started)return;
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
+        stopVisualInterpretation();
         observation.request(reads,ui::post,
             ()->runtime.execute(new JSONObject().put("operation","perception.screen.sample")),result->{
                 if(!alive||!started)return;

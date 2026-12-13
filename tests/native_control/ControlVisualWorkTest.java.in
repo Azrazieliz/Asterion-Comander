@@ -1,0 +1,370 @@
+package com.asterion.control;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.function.*;
+import org.json.*;
+
+/** Host-only UI/runtime doubles around production blocks inserted by the test. */
+public final class ControlCognitionActivity extends ActivityLifecycleDouble {
+    final ManualExecutor reads=new ManualExecutor();
+    final UiQueue ui=new UiQueue();
+    final ElysiumOverlayService.Observation observation=new ElysiumOverlayService.Observation();
+    final AtomicReference<VisualTrial> visualTrial=new AtomicReference<>();
+    AlertDialog visualDialog;LinearLayout visualContent;Runnable visualLeaseCheck;
+    final AtomicLong refreshEpoch=new AtomicLong();
+    ControlCognitionRuntime runtime;
+    JSONObject state;
+    boolean alive=true,started=true,resumed=true,observing,memorySearchPending,memoryUnavailable,readingImport;
+    String tab="Work",notice="";
+    WorkRows workRows=new WorkRows();
+    AlertDialog characterTransform;
+    final Map<AlertDialog,WorkEvidence> evidenceDialogs=new LinkedHashMap<>();
+    final Map<String,TextView> actions=new LinkedHashMap<>();
+    final Characters characters=new Characters();final Embodiment embodiment=new Embodiment();
+    final Object characterPresence=new Object(),observer=new Object(),presencePreference=new Object();
+    long pendingForeground=-1;
+    LinearLayout body=new LinearLayout(),memoryResults;
+    TextView subtitle=new TextView(""),memoryQuery;
+    JSONArray memoryMatches;
+    Object pendingExport;
+    ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
+    static final int MODE_PRIVATE=0;
+    static final class WorkRows {}
+    static final class Characters {void stop(){}void destroy(){}}
+    static final class Embodiment {void stop(){}void close(){}}
+    static final class Preferences {void unregisterOnSharedPreferenceChangeListener(Object value){}}
+    Preferences getSharedPreferences(String name,int mode){return new Preferences();}
+    void bindPresence(){}void syncCharacterHero(){}void rememberMemoryDraft(){}void closeDependencies(){}
+    void bindNativeStatus(){}void releasePresenceSize(){}void refresh(){}void renderTabs(){}
+    void renderBody(){
+        actions.clear();
+        JSONArray tasks=state==null?null:state.optJSONArray("tasks");
+        if(!alive||!started||!"Work".equals(tab)||tasks==null||workRows==null)return;
+        for(int i=0;i<tasks.length();i++)visualWorkActions(new LinearLayout(),i,workRows);
+    }
+    void showNotice(String message){if(alive)notice=message;}
+    LinearLayout form(){return new LinearLayout();}
+    void gap(LinearLayout content,int size){}
+    TextView text(String value,int sp,int color,boolean bold){return new TextView(value);}
+    TextView actionButton(String title,Consumer<View> action){TextView view=new TextView(title);view.action=action;return view;}
+    void addAction(LinearLayout row,String title,Runnable run){actions.put(title,actionButton(title,v->run.run()));}
+    static final class DesignSystem {static final int TEXT=1;}
+    static class View {
+        boolean saveEnabled=true;Consumer<View> action;String description="";
+        void setSaveEnabled(boolean yes){saveEnabled=yes;}void setContentDescription(CharSequence text){description=text.toString();}
+        void click(){if(action!=null)action.accept(this);}
+    }
+    static final class TextView extends View {
+        String text;boolean selectable;TextView(String text){this.text=text;}
+        void setText(CharSequence value){text=value.toString();}void setTextIsSelectable(boolean yes){selectable=yes;}
+    }
+    static class LinearLayout extends View {
+        final List<View> children=new ArrayList<>();void addView(View child){children.add(child);}
+        void removeAllViews(){children.clear();}
+    }
+    static final class ScrollView extends LinearLayout {ScrollView(Object owner){}}
+    static final class AlertDialog {
+        boolean showing,deferDismiss;Consumer<Object> dismissed;BiConsumer<Object,Integer> negative;
+        final List<Runnable> late=new ArrayList<>();View view;
+        void setOnDismissListener(Consumer<Object> listener){dismissed=listener;}
+        void show(){showing=true;}
+        void dismiss(){
+            if(!showing)return;showing=false;
+            if(dismissed!=null){Runnable callback=()->dismissed.accept(this);if(deferDismiss)late.add(callback);else callback.run();}
+        }
+        void flushDismiss(){for(Runnable callback:List.copyOf(late))callback.run();late.clear();}
+        static final class Builder {
+            final AlertDialog dialog=new AlertDialog();Builder(Object owner){}
+            Builder setTitle(String value){return this;}Builder setView(View value){dialog.view=value;return this;}
+            Builder setNegativeButton(String value,BiConsumer<Object,Integer> action){dialog.negative=action;return this;}
+            Builder setPositiveButton(String value,BiConsumer<Object,Integer> action){return this;}
+            AlertDialog create(){return dialog;}
+        }
+    }
+    static final class ManualExecutor extends AbstractExecutorService {
+        final Queue<Runnable> queued=new ConcurrentLinkedQueue<>();boolean stopped;
+        public void execute(Runnable next){if(stopped)throw new RejectedExecutionException();queued.add(next);}
+        void runNext(){Runnable next=queued.poll();if(next!=null)next.run();}
+        public void shutdown(){stopped=true;}public List<Runnable> shutdownNow(){stopped=true;List<Runnable> work=new ArrayList<>(queued);queued.clear();return work;}
+        public boolean isShutdown(){return stopped;}public boolean isTerminated(){return stopped&&queued.isEmpty();}
+        public boolean awaitTermination(long time,TimeUnit unit){return isTerminated();}
+    }
+    static final class UiQueue {
+        final Queue<Runnable> immediate=new ConcurrentLinkedQueue<>();final List<Runnable> delayed=new ArrayList<>();
+        boolean post(Runnable action){immediate.add(action);return true;}
+        boolean postDelayed(Runnable action,long delay){delayed.add(action);return true;}
+        void removeCallbacks(Runnable action){immediate.remove(action);delayed.removeIf(row->row==action);}
+        void removeCallbacksAndMessages(Object unused){immediate.clear();delayed.clear();}
+        void flush(){Runnable next;while((next=immediate.poll())!=null)next.run();}
+        void tick(){List<Runnable> due=List.copyOf(delayed);delayed.clear();for(Runnable next:due)next.run();}
+    }
+
+/* ACTUAL_OWNERS */
+/* ACTUAL_RECEIPT */
+/* ACTUAL_ACTION */
+/* ACTUAL_LIFECYCLE */
+/* ACTUAL_SELECT */
+/* ACTUAL_PREVIEW */
+/* ACTUAL_PRETTY */
+
+    static int checks;
+    static final String REV="a".repeat(64),OTHER="b".repeat(64);
+    static void check(boolean yes,String message){checks++;if(!yes)throw new AssertionError(message);}
+    static JSONObject copy(JSONObject value){return new JSONObject(value.toString());}
+    static JSONObject acquired(){
+        return new JSONObject().put("state","acquired").put("ok",true)
+            .put("model",new JSONObject().put("revision",REV).put("state",new JSONObject()
+                .put("schema","asterion.control.visual-memory/1").put("generation",1).put("examples",new JSONArray())))
+            .put("independentQualification",false).put("activationAuthorized",false).put("rawPixelsRetained",false);
+    }
+    static JSONObject snapshot(){
+        return new JSONObject().put("work",new JSONObject().put("revision",9)).put("tasks",new JSONArray().put(new JSONObject()
+            .put("id","visual-acquisition").put("createdAt",1234L).put("operation","cognition.visual.learn")
+            .put("status","blocked").put("result",acquired())));
+    }
+    static JSONObject row(JSONObject snapshot){return snapshot.getJSONArray("tasks").getJSONObject(0);}
+    static JSONObject model(JSONObject snapshot){return row(snapshot).getJSONObject("result").getJSONObject("model");}
+    static VisualWork pin(JSONObject snapshot){return VisualWork.from(new WorkEvidence(0),snapshot);}
+    static ControlCognitionActivity activity(){
+        ControlCognitionActivity host=new ControlCognitionActivity();host.runtime=new ControlCognitionRuntime();
+        ControlCognitionRuntime.latest=host.runtime;host.runtime.state=snapshot();host.state=copy(host.runtime.state);
+        host.observation.start();host.renderBody();return host;
+    }
+    void startInterpretation(){
+        TextView action=actions.get("Interpret current screen");check(action!=null,"Eligible Work result must offer screen interpretation");action.click();
+    }
+    void finishRead(){reads.runNext();ui.flush();}
+    String displayed(){
+        if(visualContent==null)return "";StringBuilder text=new StringBuilder();
+        for(View child:visualContent.children)if(child instanceof TextView value)text.append(value.text).append('\n');
+        return text.toString();
+    }
+    TextView details(){return (TextView)visualContent.children.get(0);}
+    static JSONObject interpreted(String revision){
+        JSONArray regions=new JSONArray();
+        for(String state:new String[]{"acquired-match","ambiguous","incomplete-tile-shape","unacquired"}){
+            JSONObject row=new JSONObject().put("state",state).put("candidateLabel","é")
+                .put("nativeBounds",new JSONArray().put(1).put(2).put(3).put(4));
+            JSONArray alternatives=new JSONArray();
+            for(String label:new String[]{"é","e"})alternatives.put(new JSONObject().put("label",label).put("withinAcquiredEnvelope",true));
+            row.put("alternatives",alternatives);regions.put(row);
+        }
+        return new JSONObject().put("ok",true).put("pixels",new JSONObject().put("available",true))
+            .put("native_observation",new JSONObject().put("original","preserved"))
+            .put("visualInterpretation",new JSONObject().put("state","interpreted")
+                .put("schema","asterion.control.visual-interpretation/1").put("modelRevision",revision)
+                .put("source",new JSONObject().put("capturedElapsedMs",1000L)).put("regions",regions)
+                .put("coverage",new JSONObject().put("complete",false).put("processedPixels",64).put("requiredPixels",128)));
+    }
+    static void ownership(){
+        JSONObject source=snapshot();String original=source.toString();VisualWork selected=pin(source);
+        check(selected!=null&&selected.model(source)==model(source),"Owner must recover the exact current model without cloning it");
+        JSONObject next=copy(source);next.getJSONObject("work").put("revision",10);
+        check(selected.model(next)!=null,"Unrelated Work revision advance must preserve an unchanged model");
+        for(String field:new String[]{"id","createdAt","operation","modelRevision","generation","examples","workRollback","result",
+                "deletionPending","withheld","redacted","deleted","hidden","revoked","unknownDisclosure"}){
+            next=copy(source);JSONObject task=row(next);
+            switch(field){
+                case "id"->task.put(field,"reused");case "createdAt"->task.put(field,1235L);
+                case "operation"->task.put(field,"cognition.visual.retract");
+                case "modelRevision"->model(next).put("revision",OTHER);
+                case "generation"->model(next).getJSONObject("state").put("generation",2);
+                case "examples"->model(next).getJSONObject("state").getJSONArray("examples").put(new JSONObject());
+                case "workRollback"->next.getJSONObject("work").put("revision",8);
+                case "result"->task.put("result",JSONObject.NULL);
+                case "unknownDisclosure"->task.put("withheld","false");
+                default->task.put(field,true);
+            }
+            check(selected.model(next)==null,"Owner accepted changed or withdrawn "+field);
+        }
+        for(String operation:new String[]{"cognition.visual.learn","cognition.visual.retract"}){
+            next=copy(source);row(next).put("operation",operation);check(pin(next)!=null,"Eligible acquired operation hidden: "+operation);
+        }
+        next=copy(source);row(next).put("operation","source.analysis").put("request",new JSONObject().put("operation","cognition.visual.learn"));
+        check(pin(next)==null,"A nested request must not relabel an unrelated task as visual acquisition");
+        for(String field:new String[]{"schema","revision","uppercase","generation","fraction","examples","extraModel","extraState","state","rejected","failed"}){
+            next=copy(source);JSONObject result=row(next).getJSONObject("result"),model=model(next),state=model.getJSONObject("state");
+            switch(field){
+                case "schema"->state.put(field,"other");case "revision"->model.put(field,"unsealed");
+                case "uppercase"->model.put("revision",REV.toUpperCase(Locale.ROOT));
+                case "generation"->state.put(field,"1");case "fraction"->state.put("generation",1.0);
+                case "examples"->state.put(field,new JSONObject());case "extraModel"->model.put("authority",true);
+                case "extraState"->state.put("scene",new JSONObject());case "state"->result.put(field,"suspended");
+                case "rejected"->result.put("hostRejectedResult",new JSONObject());case "failed"->result.put("ok",false);
+            }
+            check(pin(next)==null,"Invalid acquired envelope offered interpretation: "+field);
+        }
+        check(original.equals(source.toString()),"Owner validation mutated original Work evidence");
+        ControlCognitionActivity host=activity();TextView stale=host.actions.get("Interpret current screen");host.workRows=new WorkRows();stale.click();
+        check(host.visualTrial.get()==null,"An obsolete rendered Work action retained selection authority");
+    }
+    static void delivery(){
+        ControlCognitionActivity host=activity();String original=host.state.toString();host.startInterpretation();VisualTrial trial=host.visualTrial.get();
+        check(trial!=null&&trial.invocation.startsWith("visual-work-"),"Each transient computation must have a cancellable invocation");
+        host.finishRead();
+        check(host.runtime.executions==1&&host.runtime.snapshots==3,"Owner must be re-read before, after and at delivery");
+        check(host.visualDialog!=null&&host.visualDialog.showing,"Authorized same-owner sample was not delivered");
+        check(ControlVisualObservation.lastCurrent==host.runtime.output,"Delivery replaced the actual capture receipt with JSON");
+        check(original.equals(host.state.toString()),"Transient use changed durable Work state");
+        check(host.runtime.originalOutput.equals(host.runtime.output.toString()),"Presentation mutated original observation or candidate evidence");
+        check(host.displayed().contains("uncertain")&&host.displayed().contains("Unobserved areas remain unknown"),"Candidate uncertainty or incomplete coverage hidden");
+        check(host.displayed().contains("1 regions with an acquired candidate; 1 ambiguous; 1 incomplete")&&host.displayed().contains("“é”, “e”"),"Competing candidate kinds were lost");
+        check(host.displayed().contains("device uptime 1000 ms")&&host.displayed().contains("does not update"),"Delivered sample mislabeled as live screen");
+        check(!host.visualContent.saveEnabled&&host.visualContent.children.stream().allMatch(v->!v.saveEnabled),"Transient result opted into Android view saving");
+        check(host.actions.containsKey("Stop screen interpretation"),"Work must expose Stop while a transient trial exists");
+        int snapshots=host.runtime.snapshots;host.ui.tick();
+        check(host.runtime.snapshots==snapshots,"Capture lease monitor repeatedly snapshots the whole runtime");
+        ((ControlVisualObservation.Receipt)host.runtime.output).fresh=false;host.ui.tick();
+        check(host.visualDialog!=null,"A delivered timestamped sample was erased solely by age expiry");
+        host.details().click();
+        check(host.displayed().contains("Read-only captured observation")&&host.displayed().contains("\"original\": \"preserved\""),"Already delivered read-only evidence is unavailable after age expiry");
+        check(host.runtime.snapshots==snapshots+1,"A new detail disclosure skipped the current model owner");
+        check(!host.displayed().contains("Export result")&&!host.displayed().contains("Export complete"),"Transient details exposed implicit export actions");
+        host.details().click();check(host.displayed().contains("Candidate labels"),"Summary toggle lost original interpretation");
+        LinearLayout content=host.visualContent;host.visualDialog.dismiss();
+        check(host.visualTrial.get()==null&&host.visualDialog==null&&content.children.isEmpty()&&host.ui.delayed.isEmpty(),"Dismissal retained transient contents or polling");
+        check(trial.getAsBoolean()&&host.runtime.cancelled.isEmpty(),"Completed trial should retire without signalling a released native invocation");
+        check(host.runtime.originalOutput.equals(host.runtime.output.toString()),"Read-only details changed the observation");
+    }
+    static void withdrawnAtEveryBoundary(){
+        for(String boundary:new String[]{"before","after","delivery"}){
+            ControlCognitionActivity host=activity();host.startInterpretation();
+            if(boundary.equals("before"))row(host.runtime.state).put("withheld",true);
+            if(boundary.equals("after"))host.runtime.call=(request,stopped)->{
+                JSONObject result=ControlVisualObservation.receipt(interpreted(REV),stopped);
+                model(host.runtime.state).put("revision",OTHER);return result;
+            };
+            host.reads.runNext();
+            if(boundary.equals("delivery"))row(host.runtime.state).put("createdAt",1235L);
+            host.ui.flush();
+            check(host.visualDialog==null&&host.visualTrial.get()==null,"Withdrawn/reused model leaked at "+boundary);
+            check(host.runtime.executions==(boundary.equals("before")?0:1),"Wrong pre-computation owner check at "+boundary);
+        }
+        for(String boundary:new String[]{"stale","revoked","copied","wrongRevision"}){
+            ControlCognitionActivity host=activity();
+            if(boundary.equals("copied"))host.runtime.call=(request,stopped)->copy(interpreted(REV));
+            if(boundary.equals("wrongRevision"))host.runtime.call=(request,stopped)->ControlVisualObservation.receipt(interpreted(OTHER),stopped);
+            host.startInterpretation();host.reads.runNext();
+            if(boundary.equals("stale"))((ControlVisualObservation.Receipt)host.runtime.output).fresh=false;
+            if(boundary.equals("revoked"))((ControlVisualObservation.Receipt)host.runtime.output).authorized=false;
+            host.ui.flush();check(host.visualDialog==null&&host.visualTrial.get()==null,"Unauthorized initial receipt shown: "+boundary);
+        }
+        ControlCognitionActivity host=activity();host.startInterpretation();host.finishRead();
+        JSONObject withdrawn=copy(host.runtime.state);row(withdrawn).put("deleted",true);int snapshots=host.runtime.snapshots;
+        host.invalidateVisualWork(withdrawn);
+        check(host.visualDialog==null&&host.visualTrial.get()==null&&host.runtime.snapshots==snapshots,"Already-received withdrawal was not applied directly");
+        host=activity();host.startInterpretation();host.finishRead();row(host.runtime.state).put("revoked",true);host.details().click();
+        check(host.visualDialog==null,"Detail disclosure leaked a withdrawn model result");
+        host=activity();host.startInterpretation();host.finishRead();((ControlVisualObservation.Receipt)host.runtime.output).authorized=false;
+        host.ui.tick();check(host.visualDialog==null&&host.visualTrial.get()==null,"Actual capture revocation retained a delivered view");
+    }
+    static void stopAndLifecycle()throws Exception{
+        ControlCognitionActivity host=activity();host.startInterpretation();VisualTrial pending=host.visualTrial.get();
+        final VisualTrial queued=pending;
+        host.runtime.onCancel=id->check(queued.getAsBoolean(),"Native cancellation ran before the persistent Stop flag");
+        host.actions.get("Stop screen interpretation").click();host.finishRead();
+        check(host.runtime.executions==0&&host.runtime.snapshots==0&&pending.getAsBoolean(),"Queued Stop admitted a late execution or owner read");
+        check(host.runtime.cancelled.equals(List.of(pending.invocation)),"Stop missed its exact native invocation");
+        for(String lifecycle:new String[]{"pause","stop","destroy","leave"}){
+            host=activity();host.startInterpretation();pending=host.visualTrial.get();host.reads.runNext();
+            switch(lifecycle){case "pause"->host.onPause();case "stop"->host.onStop();case "destroy"->host.onDestroy();default->host.select("Memory");}
+            host.ui.flush();check(pending.getAsBoolean()&&host.visualDialog==null&&host.visualTrial.get()==null,"Late delivery survived "+lifecycle);
+        }
+        final ControlCognitionActivity running=activity();CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        running.runtime.call=(request,stopped)->{entered.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("Fixture release timed out");
+            check(stopped.getAsBoolean(),"Late native prepare did not see the persistent stopped supplier");return ControlVisualObservation.receipt(interpreted(REV),stopped);};
+        running.startInterpretation();VisualTrial active=running.visualTrial.get();
+        running.runtime.onCancel=id->check(active.getAsBoolean(),"In-flight cancellation preceded persistent Stop");
+        AtomicReference<Throwable> failure=new AtomicReference<>();Thread worker=new Thread(()->{try{running.reads.runNext();}catch(Throwable problem){failure.set(problem);}});
+        worker.start();check(entered.await(10,TimeUnit.SECONDS),"Fixture computation did not start");running.onPause();release.countDown();worker.join(10000);
+        check(!worker.isAlive()&&failure.get()==null,"In-flight Stop fixture failed: "+failure.get());running.ui.flush();
+        check(active.getAsBoolean()&&running.runtime.cancelled.equals(List.of(active.invocation))&&running.visualDialog==null,"In-flight pause failed to stop native work or late delivery");
+        final ControlCognitionActivity invalidated=activity();invalidated.startInterpretation();VisualTrial selected=invalidated.visualTrial.get();
+        JSONObject changed=copy(invalidated.runtime.state);model(changed).put("revision",OTHER);invalidated.invalidateVisualWork(changed);invalidated.finishRead();
+        check(selected.getAsBoolean()&&invalidated.runtime.executions==0,"Model invalidation failed to cancel a queued use");
+    }
+    static void replacement(){
+        ControlCognitionActivity host=activity();host.startInterpretation();VisualTrial first=host.visualTrial.get();host.reads.runNext();
+        host.interpretScreen(pin(host.state));VisualTrial second=host.visualTrial.get();host.ui.flush();
+        check(first.getAsBoolean()&&host.visualDialog==null&&!first.invocation.equals(second.invocation),"Replacement reused authority or showed the old queued reply");
+        host.finishRead();check(host.visualDialog!=null&&host.visualTrial.get()==second,"Replacement did not deliver the current trial");
+        AlertDialog old=host.visualDialog;old.deferDismiss=true;host.interpretScreen(pin(host.state));VisualTrial third=host.visualTrial.get();host.finishRead();old.flushDismiss();
+        check(host.visualDialog!=null&&host.visualTrial.get()==third&&!third.getAsBoolean(),"An old deferred dismissal cancelled its replacement");
+        host.onPause();host.onResume();host.renderBody();host.startInterpretation();host.finishRead();
+        check(host.visualDialog!=null&&host.visualTrial.get()!=third,"Explicit new use did not recover after lifecycle Stop");host.stopVisualInterpretation();
+    }
+    static void presentation(){
+        JSONObject result=interpreted(REV);String original=result.toString();String text=ControlVisualWorkPreview.render(result,REV);
+        check(text.contains("Partial")&&text.contains("64 of 128")&&!text.contains("100%"),"Partial coverage presented as complete confidence");
+        JSONObject coverage=result.getJSONObject("visualInterpretation").getJSONObject("coverage");coverage.put("complete",true);
+        check(ControlVisualWorkPreview.render(result,REV).contains("Partial"),"Contradictory coverage flag concealed missing pixels");
+        coverage.put("processedPixels",128);
+        check(ControlVisualWorkPreview.render(result,REV).contains("recognition can still be incomplete"),"Complete pixel coverage became visual qualification");
+        JSONArray regions=result.getJSONObject("visualInterpretation").getJSONArray("regions");
+        while(regions.length()<15)regions.put(copy(regions.getJSONObject(1)));
+        JSONArray alternatives=regions.getJSONObject(0).getJSONArray("alternatives");
+        for(int i=0;i<8;i++)alternatives.put(new JSONObject().put("label","other-"+i).put("withinAcquiredEnvelope",true));
+        String large=result.toString();text=ControlVisualWorkPreview.render(result,REV);
+        check(text.contains("Showing 12 of 15 regions")&&text.contains("4 more in the read-only details"),"Bounded UI failed to disclose additional preserved alternatives");
+        check(large.equals(result.toString()),"Summary pruned the actual candidate receipt");
+        regions.getJSONObject(0).put("candidateLabel","safe\u202eevil");
+        check(!ControlVisualWorkPreview.render(result,REV).contains("\u202e"),"Source label could reorder interpretation qualifiers");
+        ControlCognitionActivity host=activity();host.runtime.call=(request,stopped)->{
+            JSONObject unavailable=interpreted(REV);unavailable.put("visualInterpretation",new JSONObject().put("state","unavailable")
+                .put("modelRevision",REV).put("reason","E_RESOURCE: visual comparison budget"));
+            return ControlVisualObservation.receipt(unavailable,stopped);
+        };
+        host.startInterpretation();host.finishRead();
+        check(host.displayed().contains("Interpretation unavailable")&&host.displayed().contains("resource grant"),"Native resource refusal became fabricated visual candidates");
+        host.stopVisualInterpretation();
+        check(original.equals(interpreted(REV).toString()),"Fixture source unintentionally changed");
+    }
+    public static void main(String[] args)throws Exception{
+        ownership();delivery();withdrawnAtEveryBoundary();stopAndLifecycle();replacement();presentation();
+        System.out.println("visual work fixtures passed: "+checks+" assertions");
+    }
+}
+
+class ActivityLifecycleDouble {
+    protected void onResume(){}protected void onPause(){}protected void onStop(){}protected void onDestroy(){}
+}
+final class ElysiumManifestation {
+    private static final ElysiumManifestation INSTANCE=new ElysiumManifestation();
+    static ElysiumManifestation get(Object owner){return INSTANCE;}void detach(Object listener){}
+}
+final class ElysiumPresenceView {
+    record Frame(String headline){}static Frame project(Object value){return new Frame("Host fixture");}
+}
+final class ElysiumOverlayService {
+    static final String PREFERENCES="fixture";
+/* ACTUAL_OBSERVATION */
+}
+final class ControlCognitionRuntime {
+    static ControlCognitionRuntime latest;static ControlCognitionRuntime existing(){return latest;}
+    JSONObject state,lastSnapshot,output;String originalOutput="";int snapshots,executions;
+    final List<String> cancelled=new ArrayList<>();Consumer<String> onCancel;
+    interface Call {JSONObject run(JSONObject request,BooleanSupplier stopped)throws Exception;}
+    Call call=(request,stopped)->ControlVisualObservation.receipt(ControlCognitionActivity.interpreted(request.getJSONObject("model").getString("revision")),stopped);
+    JSONObject snapshot(){snapshots++;lastSnapshot=new JSONObject(state.toString());return lastSnapshot;}
+    JSONObject executeCancellable(JSONObject request,BooleanSupplier stopped)throws Exception{
+        executions++;
+        ControlCognitionActivity.check(request.length()==3&&"perception.screen.interpret".equals(request.opt("operation")),"Unexpected durable task or extra source/authority fields");
+        ControlCognitionActivity.check(request.getJSONObject("model")==ControlCognitionActivity.model(lastSnapshot),"Execution used a stale copied or implicitly selected model");
+        ControlCognitionActivity.check(request.getString("requestId").startsWith("visual-work-"),"Native invocation is not bound to the transient trial");
+        output=call.run(request,stopped);originalOutput=output==null?"":output.toString();return output;
+    }
+    void cancelInvocation(String id){if(onCancel!=null)onCancel.accept(id);cancelled.add(id);}
+    void removeObserver(Object observer){}void detach(){}
+}
+final class ControlVisualObservation {
+    static JSONObject lastCurrent;
+    static final class Receipt extends JSONObject {
+        boolean fresh=true,authorized=true;final BooleanSupplier stopped;
+        Receipt(JSONObject data,BooleanSupplier stopped){super(data.toString());this.stopped=stopped;}
+    }
+    static JSONObject receipt(JSONObject data,BooleanSupplier stopped){return new Receipt(data,stopped);}
+    static boolean current(JSONObject value){lastCurrent=value;return value instanceof Receipt row&&row.fresh&&authorized(value);}
+    static boolean authorized(JSONObject value){return value instanceof Receipt row&&row.authorized&&!row.stopped.getAsBoolean();}
+}
