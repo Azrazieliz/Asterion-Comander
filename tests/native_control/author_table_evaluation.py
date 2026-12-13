@@ -144,12 +144,14 @@ def main():
     inputs.mkdir()
     expected.mkdir()
     entries = []
+    probe_inputs = []
     for index, (name, page, truth) in enumerate(cases()):
         source = dict(sourceId='independent-ruled-document-' + name, generation=71 + index,
                       capturedElapsedMs=8000, nowElapsedMs=8125, width=page.width,
                       height=page.height, nativeWidth=page.width, nativeHeight=page.height)
         request = dict(operation='perception.layout', source=source, rgb=page.rgb,
                        query=dict(kind='table_summary'))
+        probe_inputs.append(dict(id=name, request=request))
         request_bytes, truth_bytes = encoded(request), encoded(truth)
         (inputs / (name + '.json')).write_bytes(request_bytes)
         (expected / (name + '.json')).write_bytes(truth_bytes)
@@ -162,6 +164,10 @@ def main():
                     intendedUse='evaluation only; not detector fitting; no OCR or semantic text claim',
                     fixtureCount=len(entries), fixtures=entries)
     (args.output / 'manifest.json').write_bytes(encoded(manifest))
+    # The probe receives only this file, never the independent expected folder.
+    (args.output / 'inputs.json').write_bytes(encoded(dict(
+        schema='asterion.control.independent-table-inputs/1',
+        cases=sorted(probe_inputs, key=lambda row: row['id']))))
     print(json.dumps(manifest, indent=2))
 
 
