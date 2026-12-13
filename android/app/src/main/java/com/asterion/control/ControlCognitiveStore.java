@@ -85,7 +85,15 @@ public final class ControlCognitiveStore {
                 removeAbandonedStages();
                 // Never delete an extent until a valid authenticated root has
                 // proved that no committed source refers to it.
-                Image image=load();collectUnreferencedPages(image.pages.values());
+                Image image=load();
+                // Establish a rollback root before the first incremental
+                // transaction can name an external source extent. A power loss
+                // during that first transaction then has an authenticated
+                // empty root, rather than an ambiguous missing manifest.
+                if(incrementalPages&&Files.notExists(snapshotFile,LinkOption.NOFOLLOW_LINKS)){
+                    persist(image,copy(image.data));image=load();
+                }
+                if(Files.exists(snapshotFile,LinkOption.NOFOLLOW_LINKS))collectUnreferencedPages(image.pages.values());
             }
         }
     }
@@ -798,8 +806,17 @@ public final class ControlCognitiveStore {
         ByteBuffer buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())output.write(buffer);
     }
     private Image load() throws Exception {
-        if(Files.notExists(snapshotFile))return new Image(initial());
-        try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+        if(Files.notExists(snapshotFile,LinkOption.NOFOLLOW_LINKS)){
+            // Existing sealed extents may belong to a lost committed root.
+            // Their absence from an invented empty state is no deletion proof.
+            try(java.nio.file.DirectoryStream<Path> files=Files.newDirectoryStream(directory,PAGE_PREFIX+"*.sealed")){
+                for(Path retained:files)if(retained.getFileName().toString().matches("cognition-page-[0-9a-f]{64}\\.sealed"))
+                    throw new IOException("missing_cognition_manifest_with_retained_pages");
+            }
+            return new Image(initial());
+        }
+        if(!Files.isRegularFile(snapshotFile,LinkOption.NOFOLLOW_LINKS))throw new IOException("invalid_cognition_snapshot_file");
+        try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
             long size=input.size();byte[] magic=read(input,0,8);
             if(Arrays.equals(magic,MAGIC))return new Image(decode(read(input,8,Math.toIntExact(size-8)),AAD));
             if(Arrays.equals(magic,INCREMENTAL)){

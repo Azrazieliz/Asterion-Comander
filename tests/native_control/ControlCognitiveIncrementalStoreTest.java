@@ -55,7 +55,11 @@ public final class ControlCognitiveIncrementalStoreTest {
         check(pages(root).size()==2&&Files.getLastModifiedTime(first).equals(marker),"adding one source recopied existing pages");
         Path other=pages(root).stream().filter(p->!p.equals(first)).findFirst().orElseThrow();
         Path orphan=root.resolve("cognition-page-"+"0".repeat(64)+".sealed");Files.write(orphan,new byte[]{1,2,3});
-        byte[] intact=Files.readAllBytes(snapshot),damaged=intact.clone();damaged[damaged.length-1]^=1;Files.write(snapshot,damaged);
+        byte[] intact=Files.readAllBytes(snapshot);Files.delete(snapshot);
+        rejects(()->open(root,true),"missing root silently initialized an empty store over retained originals");
+        rejects(()->incremental.apply("preferences",new JSONObject().put("quiet",true),"owner"),"existing instance replaced a lost root with empty state");
+        check(Files.exists(orphan)&&Files.exists(first)&&Files.exists(other)&&!Files.exists(snapshot),"missing root authorized ciphertext deletion or replacement");
+        Files.write(snapshot,intact);byte[] damaged=intact.clone();damaged[damaged.length-1]^=1;Files.write(snapshot,damaged);
         rejects(()->open(root,true),"bad manifest accepted");
         check(Files.exists(orphan)&&Files.exists(first)&&Files.exists(other),"unauthenticated root authorized garbage collection");
         Files.write(snapshot,intact);open(root,true);check(!Files.exists(orphan),"crash orphan was retained after authenticated recovery");
@@ -76,6 +80,10 @@ public final class ControlCognitiveIncrementalStoreTest {
         check(Files.exists(snapshot),"missing page removed root");Files.write(other,otherIntact);
         open(root,true).deleteConversation("independent");check(pages(root).isEmpty(),"last deletion retained encrypted originals");
         check(open(root,true).metadataSnapshot().getJSONObject("sources").isEmpty(),"restart resurrected removed originals");
+        Path fresh=root.resolve("first-transaction");ControlCognitiveStore initialized=open(fresh,true);
+        check(Files.readAllBytes(fresh.resolve("cognition.v1.sealed"))[5]=='3'&&initialized.metadataSnapshot().getLong("revision")==0,"first source transaction has no authenticated rollback root");
+        Path uncommitted=fresh.resolve("cognition-page-"+"9".repeat(64)+".sealed");Files.write(uncommitted,new byte[]{1,2,3});
+        check(open(fresh,true).metadataSnapshot().getJSONObject("sources").isEmpty()&&!Files.exists(uncommitted),"authenticated first-transaction rollback did not remove only its orphan");
         System.out.println("incremental encrypted source persistence assertions passed: "+assertions);
     }
 }
