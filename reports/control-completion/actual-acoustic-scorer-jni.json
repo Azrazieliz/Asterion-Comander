@@ -1,0 +1,567 @@
+{
+  "schema": "asterion.control.acoustic-scorer-jni/1",
+  "nativeBuild": {
+    "schema": "asterion.control.kernel/1",
+    "foundationCapabilities": [
+      "strict-portable-programs",
+      "typed-source-compiler",
+      "contract-checked-execution",
+      "immutable-neutral-package-inspection",
+      "exact-package-revision-open",
+      "native-library-composition",
+      "native-cancellation",
+      "host-resource-receipts"
+    ],
+    "languageAcquired": false,
+    "processMemory": {
+      "configured": false,
+      "status": 2
+    },
+    "voiceAcquired": false,
+    "sourceDirtyAtBuild": "false",
+    "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "acceleration": {
+      "sharedMachineryIncluded": true,
+      "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
+      "actualDeviceQualified": false
+    },
+    "generalIntelligenceQualified": false,
+    "nativeAbi": 1,
+    "host": {
+      "os": "linux",
+      "architecture": "x86_64"
+    },
+    "integration": {
+      "schema": "asterion.control.wp09-integration/1",
+      "candidateCorrectionsUnderRefinement": [
+        {
+          "withdrawnCandidateRemainsApplied": false,
+          "path": "asterion/owned/resolver_native.py",
+          "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
+          "applied": false,
+          "successorApplied": true,
+          "successorSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+          "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application.",
+          "candidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+          "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
+          "successorEvidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json"
+        }
+      ],
+      "integrationPath": "shared/asterion-files",
+      "initialCheck": {
+        "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence.",
+        "errors": 8,
+        "outcome": "failed"
+      },
+      "upstreamModified": false,
+      "upstreamAuthority": "The immutable upstream reference and original .asterion repository are unchanged; corrections apply only to this Control integration copy.",
+      "pro01BaseRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+      "pro02Integration": {
+        "priorCombinedReconciliationIsHistorical": true,
+        "qualification": "334 ordinary native tests passed with stable source digests, including shared runtime default-stack, continuation, original-source and language gates. Five actual application/JNI harnesses pass against one pinned library. Independent original corpus and runtime comparison outcomes remain separately scoped; no Android device or release qualification.",
+        "upstreamReferenceUnchanged": true,
+        "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+        "baseTree": "c937dc9a82f22cd4ddc5dea42909d5777a06fdb8",
+        "addedFiles": [
+          {
+            "mode": "100644",
+            "path": "native/src/native_program_continuation.rs",
+            "integratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
+            "producer": "External generic mechanism development",
+            "originalSha256": null
+          },
+          {
+            "mode": "100644",
+            "path": "native/src/native_linguistic_fitting.rs",
+            "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+            "producer": "External generic mechanism development",
+            "originalSha256": null
+          }
+        ],
+        "branch": "pro/control-native-intelligence-02-20261212"
+      },
+      "qualification": "No phone execution or learned intelligence qualification is implied.",
+      "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+      "combinedIntegrationReconciliation": {
+        "correctedFileDigests": [
+          {
+            "actual": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+            "path": "native/src/native_program.rs",
+            "expected": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+            "match": true
+          },
+          {
+            "actual": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+            "path": "native/src/owned_character_reconstructed_semantics.rs",
+            "expected": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+            "match": true
+          },
+          {
+            "actual": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+            "path": "native/src/native_projection_cache.rs",
+            "expected": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+            "match": true
+          },
+          {
+            "actual": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+            "path": "native/src/native_learning_candidate.rs",
+            "expected": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+            "match": true
+          },
+          {
+            "actual": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+            "path": "native/src/neutral_view/music_detail.rs",
+            "expected": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+            "match": true
+          },
+          {
+            "actual": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+            "path": "native/src/native_corpus_acquisition.rs",
+            "expected": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+            "match": true
+          },
+          {
+            "actual": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+            "path": "native/src/native_linguistic_acquisition.rs",
+            "expected": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+            "match": true
+          },
+          {
+            "actual": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "path": "asterion/owned/resolver_native.py",
+            "expected": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "match": true
+          }
+        ],
+        "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+        "qualification": "Static source integrity only; no new native execution or device qualification.",
+        "dotInput": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+        "method": "Recursive Git tree path/blob comparison; independently computed SHA-256 over all eight corrected source texts at Pro input. Combined tree must retain the identical shared/asterion-files subtree.",
+        "correctedFileCount": 8,
+        "upstreamFileCount": 1666,
+        "unchangedUpstreamFileCount": 1658,
+        "additionalOrMissingFiles": 0
+      },
+      "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "referenceBranch": "upstream/asterion-files-wp09-20261212",
+      "sourceCorrections": [
+        {
+          "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+          "path": "native/src/native_program.rs",
+          "pro02Correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+          "integrationHistory": [
+            {
+              "qualification": "Source implementation checkpoint; execution verification pending.",
+              "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+              "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+              "campaign": "pro02",
+              "correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+              "priorIntegratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea"
+            }
+          ],
+          "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+          "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+          "compilerError": "E0106",
+          "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6"
+        },
+        {
+          "path": "native/src/owned_character_reconstructed_semantics.rs",
+          "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+          "correction": "Capture the source reference by value in a returned iterator closure.",
+          "compilerError": "E0373",
+          "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f"
+        },
+        {
+          "path": "native/src/native_projection_cache.rs",
+          "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+          "correction": "Retain the actual Arc task binding and its shared admission meters.",
+          "compilerError": "E0308",
+          "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657"
+        },
+        {
+          "path": "native/src/native_learning_candidate.rs",
+          "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+          "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload.",
+          "compilerError": "E0061",
+          "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d"
+        },
+        {
+          "path": "native/src/neutral_view/music_detail.rs",
+          "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+          "correction": "Mark generated spectrogram pixels as lacking a reusable source identity.",
+          "compilerError": "E0061",
+          "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4"
+        },
+        {
+          "path": "native/src/native_corpus_acquisition.rs",
+          "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+          "correction": "Own the derivative identifier across mutation of the acquisition state.",
+          "compilerError": "E0502",
+          "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a"
+        },
+        {
+          "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+          "path": "native/src/native_linguistic_acquisition.rs",
+          "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
+          "pro02Correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+          "integrationHistory": [
+            {
+              "qualification": "Source implementation checkpoint; execution verification pending.",
+              "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+              "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+              "campaign": "pro02",
+              "correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+              "priorIntegratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929"
+            }
+          ],
+          "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+          "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship.",
+          "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9"
+        },
+        {
+          "path": "asterion/owned/resolver_native.py",
+          "defect": "Collection constructors could bind both actual item and enumeration ordinal as index; the first repaired candidate then captured a caller's free ordinal-name variable.",
+          "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+          "integratedSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+          "correctionProducer": "Exact artifact emitted by native Control after retained search refinement. Generic hygiene/compiler mechanisms and runtime boilerplate were externally developed; corpus selection, counterexamples and independent acceptance were external. No autonomous discovery of the hygiene algorithm is claimed.",
+          "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified.",
+          "correction": "Native source transfer and retained refinement produced constructors that preserve item selection and derive a fresh ordinal name against actual variable reads and sibling bindings, with literals and match patterns opaque.",
+          "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine.",
+          "nativeArtifact": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+          "originalSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+        },
+        {
+          "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+          "path": "native/Cargo.toml",
+          "pro02Correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+          "integrationHistory": [
+            {
+              "qualification": "Source implementation checkpoint; execution verification pending.",
+              "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+              "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+              "campaign": "pro02",
+              "correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+              "priorIntegratedSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64"
+            }
+          ],
+          "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+          "originalSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64"
+        },
+        {
+          "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+          "path": "asterion/owned/perceptual_native.py",
+          "pro02Correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+          "integrationHistory": [
+            {
+              "qualification": "Source implementation checkpoint; execution verification pending.",
+              "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+              "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+              "campaign": "pro02",
+              "correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+              "priorIntegratedSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4"
+            }
+          ],
+          "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+          "originalSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4"
+        }
+      ]
+    },
+    "wp09Tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+    "controlSourceRevision": "83716bb727919183338894571379a51d2b5f4382"
+  },
+  "androidExecuted": false,
+  "checks": 57,
+  "audioTextAudioMilestonePassed": false,
+  "ok": true,
+  "fixtureBoundary": "synthetic oscillator fitting and fresh symbol orders; no human speech",
+  "measurements": [
+    {
+      "firstPartialMicros": 32219,
+      "candidate": {
+        "schema": "asterion.control.acoustic-candidate/1",
+        "abstention": null,
+        "spans": [
+          {
+            "stable": true,
+            "endSample": 1600,
+            "startSample": 640,
+            "minimumMargin": 112.5137348449595,
+            "token": 3
+          },
+          {
+            "stable": true,
+            "endSample": 3200,
+            "startSample": 2240,
+            "minimumMargin": 102.62239760620169,
+            "token": 2
+          },
+          {
+            "stable": true,
+            "endSample": 4800,
+            "startSample": 3840,
+            "minimumMargin": 102.62239760620169,
+            "token": 1
+          }
+        ],
+        "recognitionAcquired": false,
+        "samplesPerFrame": 320,
+        "purpose": "development_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "observedFrames": 17,
+        "finished": true,
+        "language": "en",
+        "sampleRate": 16000,
+        "unsupportedFrames": 0,
+        "evidenceSha256": "13ce63ebe55b970a79390b56ef59d69b05a8838395b8944caae3aeebd420fcb1",
+        "artifactSha256": "a1dd80efbcdd24f4aced40c15e245a87c0308479c188c9b4eaf9848aa6b56fa1",
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96",
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "partialHypothesis": "éba",
+        "confidenceCalibrated": false,
+        "finalHypothesis": "éba",
+        "uncertainFrames": 0
+      },
+      "physicalAudio": false,
+      "sourceSamples": 5440,
+      "processingRealTimeFactor": 0.19206422352941177,
+      "language": "en",
+      "engineeringExpected": "éba",
+      "elapsedSeconds": 0.065301836
+    },
+    {
+      "firstPartialMicros": 6019,
+      "candidate": {
+        "schema": "asterion.control.acoustic-candidate/1",
+        "abstention": null,
+        "spans": [
+          {
+            "stable": true,
+            "endSample": 1600,
+            "startSample": 640,
+            "minimumMargin": 102.62239760620169,
+            "token": 2
+          },
+          {
+            "stable": true,
+            "endSample": 3200,
+            "startSample": 2240,
+            "minimumMargin": 102.62239760620169,
+            "token": 1
+          },
+          {
+            "stable": true,
+            "endSample": 4800,
+            "startSample": 3840,
+            "minimumMargin": 102.62239760620169,
+            "token": 1
+          }
+        ],
+        "recognitionAcquired": false,
+        "samplesPerFrame": 320,
+        "purpose": "development_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "observedFrames": 17,
+        "finished": true,
+        "language": "en",
+        "sampleRate": 16000,
+        "unsupportedFrames": 0,
+        "evidenceSha256": "13ce63ebe55b970a79390b56ef59d69b05a8838395b8944caae3aeebd420fcb1",
+        "artifactSha256": "a1dd80efbcdd24f4aced40c15e245a87c0308479c188c9b4eaf9848aa6b56fa1",
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96",
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "partialHypothesis": "baa",
+        "confidenceCalibrated": false,
+        "finalHypothesis": "baa",
+        "uncertainFrames": 0
+      },
+      "physicalAudio": false,
+      "sourceSamples": 5440,
+      "processingRealTimeFactor": 0.059967441176470584,
+      "language": "en",
+      "engineeringExpected": "baa",
+      "elapsedSeconds": 0.02038893
+    },
+    {
+      "firstPartialMicros": 5880,
+      "candidate": {
+        "schema": "asterion.control.acoustic-candidate/1",
+        "abstention": null,
+        "spans": [
+          {
+            "stable": true,
+            "endSample": 1600,
+            "startSample": 640,
+            "minimumMargin": 102.62239760620169,
+            "token": 2
+          },
+          {
+            "stable": true,
+            "endSample": 3200,
+            "startSample": 2240,
+            "minimumMargin": 112.5137348449595,
+            "token": 3
+          },
+          {
+            "stable": true,
+            "endSample": 4800,
+            "startSample": 3840,
+            "minimumMargin": 102.62239760620169,
+            "token": 1
+          }
+        ],
+        "recognitionAcquired": false,
+        "samplesPerFrame": 320,
+        "purpose": "development_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "observedFrames": 17,
+        "finished": true,
+        "language": "fr",
+        "sampleRate": 16000,
+        "unsupportedFrames": 0,
+        "evidenceSha256": "ed7bc18e5716358cce6d8b421d9aa62a1436aa4c98de28a30a8806da4a0c98d1",
+        "artifactSha256": "17dc46dea948555e6dacc8dd34d87059ceb9ef01f86edd75a3ec0fdc3a9aadbf",
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96",
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "partialHypothesis": "béa",
+        "confidenceCalibrated": false,
+        "finalHypothesis": "béa",
+        "uncertainFrames": 0
+      },
+      "physicalAudio": false,
+      "sourceSamples": 5440,
+      "processingRealTimeFactor": 0.06532297352941176,
+      "language": "fr",
+      "engineeringExpected": "béa",
+      "elapsedSeconds": 0.022209811
+    },
+    {
+      "firstPartialMicros": null,
+      "candidate": {
+        "schema": "asterion.control.acoustic-candidate/1",
+        "abstention": "no_acoustic_activity",
+        "spans": [],
+        "recognitionAcquired": false,
+        "samplesPerFrame": 320,
+        "purpose": "development_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "observedFrames": 4,
+        "finished": true,
+        "language": "en",
+        "sampleRate": 16000,
+        "unsupportedFrames": 0,
+        "evidenceSha256": "13ce63ebe55b970a79390b56ef59d69b05a8838395b8944caae3aeebd420fcb1",
+        "artifactSha256": "a1dd80efbcdd24f4aced40c15e245a87c0308479c188c9b4eaf9848aa6b56fa1",
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96",
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "partialHypothesis": null,
+        "confidenceCalibrated": false,
+        "finalHypothesis": null,
+        "uncertainFrames": 0
+      },
+      "physicalAudio": false,
+      "sourceSamples": 1280,
+      "processingRealTimeFactor": 0.0679007875,
+      "language": "en",
+      "engineeringExpected": null,
+      "elapsedSeconds": 0.005432063
+    },
+    {
+      "firstPartialMicros": 2273,
+      "candidate": {
+        "schema": "asterion.control.acoustic-candidate/1",
+        "abstention": "truncated_input",
+        "spans": [],
+        "recognitionAcquired": false,
+        "samplesPerFrame": 320,
+        "purpose": "development_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "observedFrames": 3,
+        "finished": true,
+        "language": "fr",
+        "sampleRate": 16000,
+        "unsupportedFrames": 0,
+        "evidenceSha256": "ed7bc18e5716358cce6d8b421d9aa62a1436aa4c98de28a30a8806da4a0c98d1",
+        "artifactSha256": "17dc46dea948555e6dacc8dd34d87059ceb9ef01f86edd75a3ec0fdc3a9aadbf",
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96",
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "partialHypothesis": null,
+        "confidenceCalibrated": false,
+        "finalHypothesis": null,
+        "uncertainFrames": 0
+      },
+      "physicalAudio": false,
+      "sourceSamples": 960,
+      "processingRealTimeFactor": 0.07050763333333335,
+      "language": "fr",
+      "engineeringExpected": null,
+      "elapsedSeconds": 0.004230458
+    }
+  ],
+  "humanRecognitionQualified": false,
+  "sourceIdentity": {
+    "commit": "83716bb727919183338894571379a51d2b5f4382",
+    "tree": "a9305eb1cf3118028eb0c397b524187dc59dfd8f",
+    "workingTreeDirty": true,
+    "sourceSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "730aac3a599fe47711ee199cfafe58421ebf9ac95e229b57779817db3d159302",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceKernelEngine.java": "bb3ce001728dd9328bccc03a03c4af3eff0aee74d76fddc11e731d3a1dd684af",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "42c79e5ece9a70bdb6a60aa8b897a172fadbe59c2b640f6436b8d55878cf6acc",
+      "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "a0bec7b4951fcb413ba5410844c07b447ee60fb315458584242dc5fb8a26a154",
+      "tests/native_control/ControlAcousticScorerJniTest.java": "d9a1b19e045df4e2c80f344539c8ccdd1f3ed9769bda433c1989afad259a0737",
+      "native/control-intelligence/src/voice/pronunciation.rs": "4bc54857cad77af5824e2eaee332e2d7419a695ee2dc5168b5e86b51c64d47c1",
+      "native/control-intelligence/src/voice/synthesis.rs": "9709212d7abc681ce177be30077719cbea2e77f1a0cde3f32d73e33c3ecfb50c",
+      "native/control-intelligence/src/voice/recognition.rs": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954",
+      "native/control-intelligence/src/voice/mod.rs": "beca19c3ab4c7c3edb44067661ae671f70670bf29c35ea1b8c5a166350dc3314",
+      "native/control-intelligence/src/voice/wav_stream.rs": "79333144b43726ce1add1694de097dcfc40d7acc9ffcb4e73081517df3054a4e",
+      "native/control-intelligence/src/voice/resample.rs": "eee47539731f1bae5794e984337edeb757fe2a2ef858850a9271c54a9fe420aa",
+      "native/control-intelligence/src/voice/session.rs": "44fa0753c774563e6a603631d4c96ae1c48853c87945d013891863aed5664630",
+      "native/control-intelligence/src/voice/decoder.rs": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332",
+      "native/control-intelligence/src/voice/input.rs": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6",
+      "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+      "native/control-intelligence/src/lib.rs": "5a193ce1d8e29acb6e884c99f1bba048ac54d1f51b83fd7e34da8aadf5d5ccf4"
+    },
+    "librarySha256": "a5037c5407b3d10ca856fc8f7f4197fbc33def19b842183521f3f58575e54e11",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  },
+  "execution": {
+    "compiler": [
+      "/usr/bin/java",
+      "-XX:-UsePerfData",
+      "-m",
+      "jdk.compiler/com.sun.tools.javac.Main",
+      "-source",
+      "17",
+      "-target",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-cp",
+      "/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+      "-d",
+      "/tmp/control-acoustic-jni-ic_5fymg",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoiceKernelEngine.java",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java",
+      "/workspace/scratch/2fdc4248e1d5/control/tests/native_control/ControlAcousticScorerJniTest.java"
+    ],
+    "command": [
+      "/usr/bin/java",
+      "--enable-native-access=ALL-UNNAMED",
+      "-XX:-UsePerfData",
+      "-Djava.library.path=/workspace/scratch/2fdc4248e1d5/native-target/debug/build/control-intelligence/e17d9c164dc7bcfe/out",
+      "-cp",
+      "/tmp/control-acoustic-jni-ic_5fymg:/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+      "com.asterion.control.ControlAcousticScorerJniTest"
+    ],
+    "wallSeconds": 0.3223610140003075,
+    "peakCompilerAndJvmChildRssKiB": 257664,
+    "memoryScope": "peak of compiler/JVM children, not isolated native or device memory",
+    "stderr": ""
+  }
+}

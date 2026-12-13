@@ -148,7 +148,12 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         boolean accepted;
         synchronized (gate) {
             accepted = live(turn) && state == State.LISTENING && inputSource == Input.OWNER_MICROPHONE && permission && !muted;
-            if (accepted) { activeCapture = true; captureUncertain = false; publish(turn); }
+            if (accepted) {
+                activeCapture = true; captureUncertain = false; publish(turn);
+                // A direct executor can synchronously fail or Stop/revoke in
+                // the listener. Never report that retired device as admitted.
+                accepted = live(turn) && state == State.LISTENING && activeCapture && permission && !muted;
+            }
         }
         if (!accepted && !stopCapture(turn)) captureFailure(turn);
         return accepted;
