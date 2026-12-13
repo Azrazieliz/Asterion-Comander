@@ -13,6 +13,7 @@ import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.LinkOption;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
@@ -45,7 +46,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * fsync. A rejected or truncated snapshot fails closed and is never silently
  * replaced by an empty store. File and JVM locks prevent lost updates across
  * surface instances. Host supplies an AndroidKeyStore-backed key in production.
- * Large source text is separately authenticated and paged inside that file.
+ * Large source text is separately authenticated and paged. The incremental
+ * backend retains immutable encrypted extents under an atomic authenticated
+ * manifest, so ordinary metadata updates do not copy all source material.
  * Record metadata remains an in-memory working set, not a semantic index.
  */
 public final class ControlCognitiveStore {
@@ -57,8 +60,17 @@ public final class ControlCognitiveStore {
     private final Path directory,snapshotFile,lockFile;
     private final SecretKey key;
     private final Object processLock;
+    private final boolean incrementalPages;
 
     public ControlCognitiveStore(File directory,SecretKey key) throws Exception {
+        this(directory,key,false);
+    }
+
+    /** Enable incremental source-page persistence. Existing V1/V2 state is read
+     * unchanged and migrates only during the next successful transaction. Once
+     * a store is V3, every constructor preserves that storage transaction. */
+    public ControlCognitiveStore(File directory,SecretKey key,boolean incrementalPages) throws Exception {
+        this.incrementalPages=incrementalPages;
         if(directory==null||key==null||!"AES".equalsIgnoreCase(key.getAlgorithm()))
             throw new IllegalArgumentException("cognition_requires_directory_and_AES_key");
         this.directory=directory.getCanonicalFile().toPath();this.key=key;
@@ -69,7 +81,10 @@ public final class ControlCognitiveStore {
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock ignored=channel.lock()) {
-                removeAbandonedStages();load();
+                removeAbandonedStages();
+                // Never delete an extent until a valid authenticated root has
+                // proved that no committed source refers to it.
+                Image image=load();collectUnreferencedPages(image.pages.values());
             }
         }
     }
@@ -155,7 +170,7 @@ public final class ControlCognitiveStore {
                 out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
                 out.put("memory",filtered(image,"memory",full));
                 out.put("world",filtered(image,"world",full));
-                out.put("storage_backend",image.pages.isEmpty()?"encrypted_atomic_working_set":"encrypted_atomic_source_pages");
+                out.put("storage_backend",image.incremental?"encrypted_incremental_source_pages":image.pages.isEmpty()?"encrypted_atomic_working_set":"encrypted_atomic_source_pages");
                 return out;
             }
         }
@@ -658,9 +673,10 @@ public final class ControlCognitiveStore {
         JSONObject event=new JSONObject().put("id",eventId).put("revision",revision).put("kind",kind)
             .put("scope",scope).put("at_ms",now).put("affected",affected);
         next.getJSONArray("events").put(event);next.put("revision",revision).put("updated_ms",now);
-        persist(before,next);
+        boolean storageClean=persist(before,next);
         return new JSONObject().put("ok",true).put("committed",true).put("revision",revision)
-            .put("event_id",eventId).put("kind",kind).put("affected",new JSONArray(affected.toString()));
+            .put("event_id",eventId).put("kind",kind).put("affected",new JSONArray(affected.toString()))
+            .put("retained_storage_cleanup_complete",storageClean);
     }
 
     // V2 keeps the original filename and atomic commit protocol. Layout:
@@ -668,6 +684,9 @@ public final class ControlCognitiveStore {
     // The manifest owns the exact ordered extents and their ciphertext hashes.
     // No source IDs, offsets, plaintext index or additional retained corpus live
     // outside that authenticated transaction. Small stores still use V1.
+    private static final byte[] INCREMENTAL={'A','C','O','G','V','3',0,0};
+    private static final byte[] INCREMENTAL_AAD="Asterion.Control.Cognition.v3.directory".getBytes(StandardCharsets.UTF_8);
+    private static final String PAGE_PREFIX="cognition-page-";
     private static final byte[] PAGED={'A','C','O','G','V','2',0,0};
     private static final byte[] DIRECTORY_AAD="Asterion.Control.Cognition.v2.directory".getBytes(StandardCharsets.UTF_8);
     private static final int PAGE_UNITS=16*1024, SEAL_OVERHEAD=12+16;
@@ -676,9 +695,10 @@ public final class ControlCognitiveStore {
     private static final class Extent {
         final long offset;
         final int units;
-        final String digest;
-        Extent(long offset,int units,String digest){
-            this.offset=offset;this.units=units;this.digest=digest;
+        final String digest,blob;
+        Extent(long offset,int units,String digest){this(offset,units,digest,null);}
+        Extent(long offset,int units,String digest,String blob){
+            this.offset=offset;this.units=units;this.digest=digest;this.blob=blob;
         }
         long bytes(){return 2L*units+SEAL_OVERHEAD*((units+PAGE_UNITS-1L)/PAGE_UNITS);}
     }
@@ -687,6 +707,7 @@ public final class ControlCognitiveStore {
     private final class Image {
         final JSONObject data;
         final Map<String,Extent> pages=new HashMap<>();
+        boolean incremental;
         Image(JSONObject data)throws Exception {
             this.data=data;
             if(data.getInt("schema")!=1||data.getLong("revision")<0)throw new IOException("unsupported_cognition_schema");
@@ -710,7 +731,7 @@ public final class ControlCognitiveStore {
             if(source.has("text"))return source.getString("text").substring(start,end);
             Extent extent=pages.get(source.getString("id"));
             StringBuilder result=new StringBuilder(end-start);
-            try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+            try(FileChannel input=FileChannel.open(extentPath(extent),StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
                 for(int page=start/PAGE_UNITS;page<=(end-1)/PAGE_UNITS&&start<end;page++){
                     int base=page*PAGE_UNITS,units=Math.min(PAGE_UNITS,extent.units-base);
                     byte[] sealed=read(input,extent.offset+(long)page*PAGE_BYTES,2*units+SEAL_OVERHEAD);
@@ -772,6 +793,24 @@ public final class ControlCognitiveStore {
         try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
             long size=input.size();byte[] magic=read(input,0,8);
             if(Arrays.equals(magic,MAGIC))return new Image(decode(read(input,8,Math.toIntExact(size-8)),AAD));
+            if(Arrays.equals(magic,INCREMENTAL)){
+                JSONObject manifest=decode(read(input,8,Math.toIntExact(size-8)),INCREMENTAL_AAD);
+                Image image=new Image(manifest.getJSONObject("state"));image.incremental=true;
+                JSONObject sources=image.data.getJSONObject("sources");JSONArray entries=manifest.getJSONArray("pages");
+                for(int i=0;i<entries.length();i++){
+                    JSONObject entry=entries.getJSONObject(i);String id=entry.getString("id"),hash=entry.getString("sha256");
+                    JSONObject source=sources.getJSONObject(id);
+                    Extent extent=new Extent(0,entry.getInt("units"),hash,entry.getString("blob"));
+                    if(extent.units<=PAGE_UNITS||source.has("text")||!id.equals(source.getString("id"))||
+                        !source.has("sha256")||!source.has("content_identity")||image.pages.put(id,extent)!=null||
+                        !hash.matches("[0-9a-f]{64}")||!extent.blob.equals(PAGE_PREFIX+hash+".sealed"))
+                        throw new IOException("invalid_incremental_cognition_directory");
+                    Path blob=extentPath(extent);
+                    if(!Files.isRegularFile(blob,LinkOption.NOFOLLOW_LINKS)||Files.size(blob)!=extent.bytes())
+                        throw new IOException("missing_or_truncated_cognition_page");
+                }
+                return image;
+            }
             if(!Arrays.equals(magic,PAGED))throw new IOException("invalid_cognition_snapshot_header");
             long count=ByteBuffer.wrap(read(input,size-8,8)).getLong();
             if(count<SEAL_OVERHEAD||count>size-16||count>Integer.MAX_VALUE)throw new IOException("invalid_cognition_manifest_length");
@@ -798,7 +837,7 @@ public final class ControlCognitiveStore {
         if(retained!=null){
             // Preserve only still-authorized sources. Verify the encrypted copy
             // against its authenticated manifest without materializing its text.
-            try(FileChannel input=FileChannel.open(snapshotFile,StandardOpenOption.READ)){
+            try(FileChannel input=FileChannel.open(extentPath(retained),StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
                 long length=retained.bytes();
                 for(long i=0;i<length;i+=PAGE_BYTES){
                     byte[] sealed=read(input,retained.offset+i,(int)Math.min(PAGE_BYTES,length-i));
@@ -839,23 +878,94 @@ public final class ControlCognitiveStore {
             write(output,sealed);write(output,ByteBuffer.allocate(8).putLong(sealed.length).array());
         }
     }
-    private void persist(Image before,JSONObject next) throws Exception {
+    private Path extentPath(Extent extent)throws IOException{
+        if(extent.blob==null)return snapshotFile;
+        if(!extent.blob.matches("cognition-page-[0-9a-f]{64}\\.sealed"))throw new IOException("invalid_cognition_page_name");
+        Path path=directory.resolve(extent.blob);
+        if(Files.isSymbolicLink(path))throw new IOException("symbolic_cognition_page_refused");
+        return path;
+    }
+    private static void syncDirectory(Path directory){
+        try(FileChannel dir=FileChannel.open(directory,StandardOpenOption.READ)){dir.force(true);}
+        catch(IOException unsupportedDirectorySync){/* Actual filesystem durability remains a host qualification. */}
+    }
+    private String ciphertextDigest(Path path)throws Exception{
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        try(FileChannel input=FileChannel.open(path,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
+            long length=input.size();for(long i=0;i<length;i+=PAGE_BYTES)hash.update(read(input,i,(int)Math.min(PAGE_BYTES,length-i)));
+        }return hex(hash.digest());
+    }
+    private Extent incrementalExtent(JSONObject source,Extent old)throws Exception{
+        if(old!=null&&old.blob!=null){
+            // Authentication is page-local on every read. Do not rescan or copy
+            // immutable multi-gigabyte ciphertext for an unrelated metadata edit.
+            Path path=extentPath(old);
+            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)!=old.bytes())throw new IOException("missing_cognition_page");
+            source.remove("text");return old;
+        }
+        Path staged=Files.createTempFile(directory,PAGE_PREFIX,".stage");
+        try{
+            int units=old==null?source.getString("text").length():old.units;String hash;
+            try(FileChannel output=FileChannel.open(staged,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING)){
+                hash=writePages(output,source,old);output.force(true);
+            }
+            String name=PAGE_PREFIX+hash+".sealed";Extent extent=new Extent(0,units,hash,name);Path target=extentPath(extent);
+            if(Files.exists(target,LinkOption.NOFOLLOW_LINKS)){
+                if(!Files.isRegularFile(target,LinkOption.NOFOLLOW_LINKS)||Files.size(target)!=extent.bytes()||!ciphertextDigest(target).equals(hash))
+                    throw new IOException("conflicting_cognition_page");
+            }else Files.move(staged,target,StandardCopyOption.ATOMIC_MOVE);
+            source.remove("text");return extent;
+        }finally{Files.deleteIfExists(staged);}
+    }
+    private java.util.Collection<Extent> writeIncrementalImage(FileChannel output,Image before,JSONObject next)throws Exception{
+        JSONObject sources=next.getJSONObject("sources");JSONArray pages=new JSONArray();List<Extent> retained=new ArrayList<>();
+        for(String id:new TreeSet<>(keys(sources))){
+            JSONObject source=sources.getJSONObject(id);Extent old=before.pages.get(id);
+            if(old==null&&source.optString("text","").length()<=PAGE_UNITS)continue;
+            Extent extent=incrementalExtent(source,old);retained.add(extent);
+            pages.put(new JSONObject().put("id",id).put("units",extent.units).put("sha256",extent.digest).put("blob",extent.blob));
+        }
+        // Ensure newly named pages survive before publishing a root that refers
+        // to them. Power loss may leave only unreachable encrypted orphan pages.
+        syncDirectory(directory);
+        JSONObject manifest=new JSONObject().put("state",next).put("pages",pages);
+        write(output,INCREMENTAL);write(output,seal(manifest.toString().getBytes(StandardCharsets.UTF_8),INCREMENTAL_AAD));
+        return retained;
+    }
+    private void collectUnreferencedPages(java.util.Collection<Extent> extents)throws IOException{
+        Set<String> live=new HashSet<>();for(Extent extent:extents)if(extent.blob!=null)live.add(extent.blob);
+        try(java.nio.file.DirectoryStream<Path> files=Files.newDirectoryStream(directory,PAGE_PREFIX+"*.sealed")){
+            for(Path path:files){
+                String name=path.getFileName().toString();
+                if(name.matches("cognition-page-[0-9a-f]{64}\\.sealed")&&!live.contains(name))Files.delete(path);
+            }
+        }
+        syncDirectory(directory);
+    }
+    private boolean persist(Image before,JSONObject next) throws Exception {
         removeAbandonedStages();
         Path staged=Files.createTempFile(directory,"cognition-commit-",".stage");
+        java.util.Collection<Extent> retained=List.of();
         try{
             try(FileChannel output=FileChannel.open(staged,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING)){
-                writeImage(output,before,next);output.force(true);
+                if(incrementalPages||before.incremental)retained=writeIncrementalImage(output,before,next);
+                else writeImage(output,before,next);
+                output.force(true);
             }
             Files.move(staged,snapshotFile,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-            // Directory sync is available on Android/Linux. If a host rejects
-            // directory channels, the atomic authenticated snapshot still holds.
-            try(FileChannel dir=FileChannel.open(directory,StandardOpenOption.READ)){dir.force(true);}
-            catch(IOException unsupportedDirectorySync){/* Native filesystem durability differs; no runtime qualification inferred. */}
+            syncDirectory(directory);
+            // Only the newly committed authenticated manifest authorizes this
+            // sweep. A failed cleanup is explicit; it does not roll back a
+            // committed tombstone or silently advertise physical deletion.
+            try{collectUnreferencedPages(retained);return true;}
+            catch(IOException cleanupPending){return false;}
         }finally{Files.deleteIfExists(staged);}
     }
     private void removeAbandonedStages() throws IOException {
-        try(java.nio.file.DirectoryStream<Path> files=Files.newDirectoryStream(directory,"cognition-commit-*.stage")){
-            for(Path file:files)Files.deleteIfExists(file);
+        for(String pattern:new String[]{"cognition-commit-*.stage",PAGE_PREFIX+"*.stage"}){
+            try(java.nio.file.DirectoryStream<Path> files=Files.newDirectoryStream(directory,pattern)){
+                for(Path file:files)Files.deleteIfExists(file);
+            }
         }
     }
     private static JSONObject initial() throws Exception {
