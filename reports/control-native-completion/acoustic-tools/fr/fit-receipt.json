@@ -1,0 +1,127 @@
+{
+  "schema": "asterion.control.acoustic-fit-receipt/1",
+  "completedAtUtc": "2026-12-13T01:19:02.719250+00:00",
+  "ok": true,
+  "language": "fr",
+  "evidenceKind": "synthetic_engineering",
+  "state": "fitted_unaccepted",
+  "purpose": "development_evaluation",
+  "artifact": "candidate.json",
+  "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+  "sourceIdentity": {
+    "kernelSha256": "b52993b340fac9b7e58857547fca33c945e99e1631ee9c462f5af9a790ad8d24",
+    "toolSha256": "e9668d929642699be8fbb73324b9258934be208224c244e64439f61ec61e7367",
+    "manifestSha256": "4d223f6d0c37f42cd82cb66828a537da744c899ca68c4af9add91e062214d6ac",
+    "permissionsSha256": "8d4fecf7618c784b9cff78fdfcb31819c3dd2f33e8370231e2463e146c24245f",
+    "workingSourceCommit": "a2622e16214c4d62fe9a1b52d9abf06f052c82e3",
+    "workingSourceTree": "4bf26fad4824d2ededbfd47d903ee9104864b808",
+    "workingTreeDirty": true,
+    "nativeBuild": {
+      "controlSourceRevision": "b7ef45e96d1b98935a9c1d1c0ac830ede54a02fe",
+      "sourceDirtyAtBuild": "false",
+      "host": {
+        "architecture": "x86_64",
+        "os": "linux"
+      }
+    },
+    "workingNativeSourceSha256": {
+      "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+      "native/control-intelligence/src/voice/session.rs": "44fa0753c774563e6a603631d4c96ae1c48853c87945d013891863aed5664630"
+    },
+    "sourceScope": "compiled identity comes from nativeBuild; working source hashes are not substituted for build provenance",
+    "inputFiles": [
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/fit.manifest.json",
+        "sha256": "4d223f6d0c37f42cd82cb66828a537da744c899ca68c4af9add91e062214d6ac"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/permissions.json",
+        "sha256": "8d4fecf7618c784b9cff78fdfcb31819c3dd2f33e8370231e2463e146c24245f"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/fit.wav",
+        "sha256": "6c347e4332ad417cee76ba500c95cdeb36277335c70e957a054d66cec737f654"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/fit.txt",
+        "sha256": "0c69f3d5a35bad976c102db70586545f94a49f8b8b50d9f7a1f82dd1c1b5b842"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/fit.alignment.json",
+        "sha256": "7ac1a28ae2cc4df9af5f369803ea6d07a2f53a621e2ee553f3db7c149cc09f0f"
+      }
+    ]
+  },
+  "frontend": {
+    "frontend": {
+      "blankIndex": 0,
+      "channels": 1,
+      "energyFloor": 1e-20,
+      "fftSize": 512,
+      "frameOrigin": "first-observed-analysis-sample",
+      "frameSamples": 320,
+      "highHz": 7600,
+      "hopSamples": 320,
+      "labelKind": "unicode-scalar-ctc",
+      "log": "natural",
+      "lowHz": 80,
+      "melBands": 24,
+      "melScale": "htk-2595-log10",
+      "padding": "none",
+      "power": "one-sided-window-energy-normalized",
+      "sampleFormat": "signed-pcm16-le-div32768",
+      "sampleRate": 16000,
+      "schema": "asterion.control.acoustic-frontend/1",
+      "window": "symmetric-hann-dc-removed"
+    },
+    "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+    "mechanism": "asterion.native.logmel-diagonal-symbol-distance/1",
+    "recognitionAcquired": false,
+    "requires": "authorized-aligned-PCM-fit-and-independent-human-evaluation"
+  },
+  "checkpoints": [
+    {
+      "index": 1,
+      "caseId": "fit",
+      "artifact": "checkpoint-0001.json",
+      "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+      "state": "fitted_unaccepted",
+      "parentArtifactSha256": null,
+      "requestBytes": 20911,
+      "fitWallSeconds": 0.006510954000077618,
+      "originalWindow": {
+        "startSample": 0,
+        "endSample": 5440,
+        "pcmSha256": "913ae1c66d1bc841b96ca28725f5b1e57c9fd28c4edbea5de816ec459f062aa6",
+        "transcriptSha256": "0c69f3d5a35bad976c102db70586545f94a49f8b8b50d9f7a1f82dd1c1b5b842",
+        "alignmentSha256": "7ac1a28ae2cc4df9af5f369803ea6d07a2f53a621e2ee553f3db7c149cc09f0f"
+      },
+      "nativeEvidence": {
+        "id": "fit#frames=0..17",
+        "sourceRoot": "original-synthetic:fit",
+        "sourceSha256": "6c347e4332ad417cee76ba500c95cdeb36277335c70e957a054d66cec737f654",
+        "pcmSha256": "913ae1c66d1bc841b96ca28725f5b1e57c9fd28c4edbea5de816ec459f062aa6",
+        "transcriptSha256": "0c69f3d5a35bad976c102db70586545f94a49f8b8b50d9f7a1f82dd1c1b5b842",
+        "alignmentSha256": "62c563badff23174d52f4d3b5a358da42cafad7dd0c80dfb047150ee58d1a330",
+        "speakerId": "synthetic-oscillator:fit",
+        "sourceGroup": "source-group:fit",
+        "permissionId": "engineering-author:fit",
+        "permittedUse": "fit",
+        "kind": "synthetic_engineering",
+        "startSample": 0,
+        "endSample": 5440
+      },
+      "derivedTranscriptSha256": "0c69f3d5a35bad976c102db70586545f94a49f8b8b50d9f7a1f82dd1c1b5b842",
+      "derivedFromExplicitAlignment": true,
+      "purpose": "development_evaluation"
+    }
+  ],
+  "originalSources": 1,
+  "speakers": 1,
+  "nativePeakRssKiB": 42336,
+  "memoryScope": "native process VmHWM on Linux when available, excludes Python; not a device result",
+  "recognitionAcquired": false,
+  "humanAsrQualification": false,
+  "androidExecuted": false,
+  "permissionBoundary": "exact supplied attestations verified; the tool neither creates permission nor authenticates legal ownership"
+}

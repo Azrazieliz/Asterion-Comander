@@ -1,0 +1,923 @@
+{
+  "schema": "asterion.control.acoustic-evaluation-receipt/1",
+  "completedAtUtc": "2026-12-13T01:19:03.457763+00:00",
+  "ok": true,
+  "language": "fr",
+  "evidenceKind": "synthetic_engineering",
+  "purpose": "development_evaluation",
+  "state": "fitted_unaccepted",
+  "sourceIdentity": {
+    "kernelSha256": "b52993b340fac9b7e58857547fca33c945e99e1631ee9c462f5af9a790ad8d24",
+    "toolSha256": "e9668d929642699be8fbb73324b9258934be208224c244e64439f61ec61e7367",
+    "manifestSha256": "6ecc0f5dcaa623b272507ab107a521d2171b2a8b38e97ced594cdb5ccdb98b0d",
+    "permissionsSha256": "8d4fecf7618c784b9cff78fdfcb31819c3dd2f33e8370231e2463e146c24245f",
+    "workingSourceCommit": "a2622e16214c4d62fe9a1b52d9abf06f052c82e3",
+    "workingSourceTree": "4bf26fad4824d2ededbfd47d903ee9104864b808",
+    "workingTreeDirty": true,
+    "nativeBuild": {
+      "controlSourceRevision": "b7ef45e96d1b98935a9c1d1c0ac830ede54a02fe",
+      "sourceDirtyAtBuild": "false",
+      "host": {
+        "architecture": "x86_64",
+        "os": "linux"
+      }
+    },
+    "workingNativeSourceSha256": {
+      "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+      "native/control-intelligence/src/voice/session.rs": "44fa0753c774563e6a603631d4c96ae1c48853c87945d013891863aed5664630"
+    },
+    "sourceScope": "compiled identity comes from nativeBuild; working source hashes are not substituted for build provenance",
+    "inputFiles": [
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/evaluation.manifest.json",
+        "sha256": "6ecc0f5dcaa623b272507ab107a521d2171b2a8b38e97ced594cdb5ccdb98b0d"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/permissions.json",
+        "sha256": "8d4fecf7618c784b9cff78fdfcb31819c3dd2f33e8370231e2463e146c24245f"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/heldout-order.wav",
+        "sha256": "2b8ef1338229acb8a794d380e0d6cf5e0f47d6a1b465c518c2cdb94c9f29d0ee"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/heldout-order.txt",
+        "sha256": "e455e0f8959d26acc0f00e893ec4939638673aa837bd950b387aa3209eaf03a8"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/silence.wav",
+        "sha256": "2976da01e205a110c9fa41d47659e238a5c6d3c3f3137582f2949853faa201dd"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/silence.txt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/unsupported.wav",
+        "sha256": "1437ab987ef371a5060e132affc8134625fbd3dcab34a6698f4192da243f4a42"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/unsupported.txt",
+        "sha256": "594e519ae499312b29433b7dd8a97ff068defcba9755b6d5d00e84c524d67b06"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/noise.wav",
+        "sha256": "910b356754cd98d2b9c243ad554ff93fb31df4c79a9800916f2088fb0b96ddd0"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/noise.txt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/truncated.wav",
+        "sha256": "869d562899f92a63eda301ab244a98dad8fc469afe17ab51c241408c0fe4f74c"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/evidence/truncated.txt",
+        "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/acoustic-tools-engineering-first/fr/fit/candidate.json",
+        "sha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71"
+      }
+    ]
+  },
+  "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+  "frontend": {
+    "frontend": {
+      "blankIndex": 0,
+      "channels": 1,
+      "energyFloor": 1e-20,
+      "fftSize": 512,
+      "frameOrigin": "first-observed-analysis-sample",
+      "frameSamples": 320,
+      "highHz": 7600,
+      "hopSamples": 320,
+      "labelKind": "unicode-scalar-ctc",
+      "log": "natural",
+      "lowHz": 80,
+      "melBands": 24,
+      "melScale": "htk-2595-log10",
+      "padding": "none",
+      "power": "one-sided-window-energy-normalized",
+      "sampleFormat": "signed-pcm16-le-div32768",
+      "sampleRate": 16000,
+      "schema": "asterion.control.acoustic-frontend/1",
+      "window": "symmetric-hann-dc-removed"
+    },
+    "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+    "mechanism": "asterion.native.logmel-diagonal-symbol-distance/1",
+    "recognitionAcquired": false,
+    "requires": "authorized-aligned-PCM-fit-and-independent-human-evaluation"
+  },
+  "cases": [
+    {
+      "id": "heldout-order",
+      "category": "speech",
+      "spokenLanguage": "fr",
+      "expectedDisposition": "transcript",
+      "reference": "éba",
+      "hypothesis": "éba",
+      "abstention": null,
+      "dispositionAndExactTextPassed": true,
+      "metrics": {
+        "abstained": false,
+        "word": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 1,
+          "hypothesisUnits": 1,
+          "rate": 0.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 3,
+          "hypothesisUnits": 3,
+          "rate": 0.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "heldout-order",
+        "sourceRoot": "original-synthetic:heldout-order",
+        "sourceSha256": "2b8ef1338229acb8a794d380e0d6cf5e0f47d6a1b465c518c2cdb94c9f29d0ee",
+        "sourceGroup": "source-group:heldout-order",
+        "speakerId": "synthetic-oscillator:heldout-order",
+        "permissionId": "engineering-author:heldout-order",
+        "startSample": 0,
+        "endSample": 5440,
+        "pcmSha256": "6291aea587f718dec8718d3107faaa9ab9be2d31b22e4556055711cec5598172",
+        "transcriptSha256": "e455e0f8959d26acc0f00e893ec4939638673aa837bd950b387aa3209eaf03a8",
+        "category": "speech",
+        "spokenLanguage": "fr",
+        "expectedDisposition": "transcript",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 5440,
+        "samplesFed": 5440,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.0077528679994429694,
+        "firstPartialObservedMs": 7.311691999348113,
+        "nativeFirstPartialMicros": 3598,
+        "audioDurationSeconds": 0.34,
+        "processingRealTimeFactor": 0.022802552939538145,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "first_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": null,
+        "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "evidenceSha256": "10f708a600d527aa697dc9399aeb8962d2df2f8c5eff42ab512b6deeac69f035",
+        "finalHypothesis": "éba",
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "fr",
+        "observedFrames": 17,
+        "partialHypothesis": "éba",
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [
+          {
+            "endSample": 1600,
+            "minimumMargin": 111.25010612064308,
+            "stable": true,
+            "startSample": 640,
+            "token": 3
+          },
+          {
+            "endSample": 3200,
+            "minimumMargin": 100.6655055574034,
+            "stable": true,
+            "startSample": 2240,
+            "token": 2
+          },
+          {
+            "endSample": 4800,
+            "minimumMargin": 104.72949071072877,
+            "stable": true,
+            "startSample": 3840,
+            "token": 1
+          }
+        ],
+        "uncertainFrames": 0,
+        "unsupportedFrames": 0,
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96"
+      },
+      "expectedTextSuppliedToNative": false
+    },
+    {
+      "id": "silence",
+      "category": "silence",
+      "spokenLanguage": "none",
+      "expectedDisposition": "abstain",
+      "reference": "",
+      "hypothesis": null,
+      "abstention": "no_acoustic_activity",
+      "dispositionAndExactTextPassed": true,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 0,
+          "hypothesisUnits": 0,
+          "rate": null,
+          "scoredRate": false,
+          "zeroReferenceReason": "no_reference_units"
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 0,
+          "hypothesisUnits": 0,
+          "rate": null,
+          "scoredRate": false,
+          "zeroReferenceReason": "no_reference_units"
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "silence",
+        "sourceRoot": "original-synthetic:silence",
+        "sourceSha256": "2976da01e205a110c9fa41d47659e238a5c6d3c3f3137582f2949853faa201dd",
+        "sourceGroup": "source-group:silence",
+        "speakerId": "synthetic-oscillator:silence",
+        "permissionId": "engineering-author:silence",
+        "startSample": 0,
+        "endSample": 1600,
+        "pcmSha256": "5a312281df4bd8dfbb4d4a94ad0bf44d01bb8cfced1206b90e21b4ca0568cdb1",
+        "transcriptSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "category": "silence",
+        "spokenLanguage": "none",
+        "expectedDisposition": "abstain",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 1600,
+        "samplesFed": 1600,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.0033935550000023795,
+        "firstPartialObservedMs": null,
+        "nativeFirstPartialMicros": null,
+        "audioDurationSeconds": 0.1,
+        "processingRealTimeFactor": 0.033935550000023795,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "no_acoustic_activity",
+        "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "evidenceSha256": "10f708a600d527aa697dc9399aeb8962d2df2f8c5eff42ab512b6deeac69f035",
+        "finalHypothesis": null,
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "fr",
+        "observedFrames": 5,
+        "partialHypothesis": null,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 0,
+        "unsupportedFrames": 0,
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96"
+      },
+      "expectedTextSuppliedToNative": false
+    },
+    {
+      "id": "unsupported",
+      "category": "unsupported_speech",
+      "spokenLanguage": "other",
+      "expectedDisposition": "abstain",
+      "reference": "z",
+      "hypothesis": null,
+      "abstention": "unsupported_acoustics",
+      "dispositionAndExactTextPassed": true,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 0,
+          "errors": 1,
+          "referenceUnits": 1,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 0,
+          "errors": 1,
+          "referenceUnits": 1,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "unsupported",
+        "sourceRoot": "original-synthetic:unsupported",
+        "sourceSha256": "1437ab987ef371a5060e132affc8134625fbd3dcab34a6698f4192da243f4a42",
+        "sourceGroup": "source-group:unsupported",
+        "speakerId": "synthetic-oscillator:unsupported",
+        "permissionId": "engineering-author:unsupported",
+        "startSample": 0,
+        "endSample": 1600,
+        "pcmSha256": "ed50b500435a92bb034424112fbb50c61a9e8dff5b56dfa2c14b5a73b546b116",
+        "transcriptSha256": "594e519ae499312b29433b7dd8a97ff068defcba9755b6d5d00e84c524d67b06",
+        "category": "unsupported_speech",
+        "spokenLanguage": "other",
+        "expectedDisposition": "abstain",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 1600,
+        "samplesFed": 1600,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.003423811000175192,
+        "firstPartialObservedMs": null,
+        "nativeFirstPartialMicros": null,
+        "audioDurationSeconds": 0.1,
+        "processingRealTimeFactor": 0.03423811000175192,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "unsupported_acoustics",
+        "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "evidenceSha256": "10f708a600d527aa697dc9399aeb8962d2df2f8c5eff42ab512b6deeac69f035",
+        "finalHypothesis": null,
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "fr",
+        "observedFrames": 5,
+        "partialHypothesis": null,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 5,
+        "unsupportedFrames": 5,
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96"
+      },
+      "expectedTextSuppliedToNative": false
+    },
+    {
+      "id": "noise",
+      "category": "noise",
+      "spokenLanguage": "none",
+      "expectedDisposition": "abstain",
+      "reference": "",
+      "hypothesis": null,
+      "abstention": "unsupported_acoustics",
+      "dispositionAndExactTextPassed": true,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 0,
+          "hypothesisUnits": 0,
+          "rate": null,
+          "scoredRate": false,
+          "zeroReferenceReason": "no_reference_units"
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "errors": 0,
+          "referenceUnits": 0,
+          "hypothesisUnits": 0,
+          "rate": null,
+          "scoredRate": false,
+          "zeroReferenceReason": "no_reference_units"
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "noise",
+        "sourceRoot": "original-synthetic:noise",
+        "sourceSha256": "910b356754cd98d2b9c243ad554ff93fb31df4c79a9800916f2088fb0b96ddd0",
+        "sourceGroup": "source-group:noise",
+        "speakerId": "synthetic-oscillator:noise",
+        "permissionId": "engineering-author:noise",
+        "startSample": 0,
+        "endSample": 2240,
+        "pcmSha256": "3c37bb11c3a8c650fd3fd0147bafccfb8ae380ce367ff60f3be6287c3f0f478b",
+        "transcriptSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "category": "noise",
+        "spokenLanguage": "none",
+        "expectedDisposition": "abstain",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 2240,
+        "samplesFed": 2240,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.004397181000058481,
+        "firstPartialObservedMs": null,
+        "nativeFirstPartialMicros": null,
+        "audioDurationSeconds": 0.14,
+        "processingRealTimeFactor": 0.031408435714703434,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "unsupported_acoustics",
+        "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "evidenceSha256": "10f708a600d527aa697dc9399aeb8962d2df2f8c5eff42ab512b6deeac69f035",
+        "finalHypothesis": null,
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "fr",
+        "observedFrames": 7,
+        "partialHypothesis": null,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 7,
+        "unsupportedFrames": 7,
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96"
+      },
+      "expectedTextSuppliedToNative": false
+    },
+    {
+      "id": "truncated",
+      "category": "truncated",
+      "spokenLanguage": "fr",
+      "expectedDisposition": "abstain",
+      "reference": "a",
+      "hypothesis": null,
+      "abstention": "truncated_input",
+      "dispositionAndExactTextPassed": true,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 0,
+          "errors": 1,
+          "referenceUnits": 1,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 1,
+          "insertions": 0,
+          "errors": 1,
+          "referenceUnits": 1,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "truncated",
+        "sourceRoot": "original-synthetic:truncated",
+        "sourceSha256": "869d562899f92a63eda301ab244a98dad8fc469afe17ab51c241408c0fe4f74c",
+        "sourceGroup": "source-group:truncated",
+        "speakerId": "synthetic-oscillator:truncated",
+        "permissionId": "engineering-author:truncated",
+        "startSample": 0,
+        "endSample": 1599,
+        "pcmSha256": "8c2b8a38763224197ee72e8a80af6633d9c41783c2b6e8fef62edc70571357d0",
+        "transcriptSha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+        "category": "truncated",
+        "spokenLanguage": "fr",
+        "expectedDisposition": "abstain",
+        "truncated": true
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 1599,
+        "samplesFed": 1599,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.003360214000167616,
+        "firstPartialObservedMs": 2.949434000584006,
+        "nativeFirstPartialMicros": 1257,
+        "audioDurationSeconds": 0.0999375,
+        "processingRealTimeFactor": 0.03362315447322193,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "truncated_input",
+        "artifactSha256": "4666c5ba09bfacb111463686de926a2b88b9b6d60083cfdf674c1126d989fa71",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "synthetic_engineering",
+        "evidenceSha256": "10f708a600d527aa697dc9399aeb8962d2df2f8c5eff42ab512b6deeac69f035",
+        "finalHypothesis": null,
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "fr",
+        "observedFrames": 4,
+        "partialHypothesis": null,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 0,
+        "unsupportedFrames": 0,
+        "vocabularySha256": "fa9a1edbf1493e1c7a06eee871b74a6d33d36bf079178a74ef614284fdcc7d96"
+      },
+      "expectedTextSuppliedToNative": false
+    }
+  ],
+  "totals": {
+    "cases": 2,
+    "abstentions": 1,
+    "dispositionAndExactTextPassed": 2,
+    "word": {
+      "substitutions": 0,
+      "deletions": 1,
+      "insertions": 0,
+      "errors": 1,
+      "referenceUnits": 2,
+      "hypothesisUnits": 1,
+      "rate": 0.5,
+      "scoredRate": true
+    },
+    "character": {
+      "substitutions": 0,
+      "deletions": 1,
+      "insertions": 0,
+      "errors": 1,
+      "referenceUnits": 4,
+      "hypothesisUnits": 3,
+      "rate": 0.25,
+      "scoredRate": true
+    }
+  },
+  "categories": {
+    "ambiguity": {
+      "cases": 0,
+      "abstentions": 0,
+      "dispositionAndExactTextPassed": 0,
+      "bySpokenLanguage": {}
+    },
+    "noise": {
+      "cases": 1,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 1,
+      "bySpokenLanguage": {
+        "none": {
+          "cases": 1,
+          "abstentions": 1,
+          "dispositionAndExactTextPassed": 1,
+          "word": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 0,
+            "hypothesisUnits": 0,
+            "rate": null,
+            "scoredRate": false
+          },
+          "character": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 0,
+            "hypothesisUnits": 0,
+            "rate": null,
+            "scoredRate": false
+          }
+        }
+      }
+    },
+    "silence": {
+      "cases": 1,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 1,
+      "bySpokenLanguage": {
+        "none": {
+          "cases": 1,
+          "abstentions": 1,
+          "dispositionAndExactTextPassed": 1,
+          "word": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 0,
+            "hypothesisUnits": 0,
+            "rate": null,
+            "scoredRate": false
+          },
+          "character": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 0,
+            "hypothesisUnits": 0,
+            "rate": null,
+            "scoredRate": false
+          }
+        }
+      }
+    },
+    "speech": {
+      "cases": 1,
+      "abstentions": 0,
+      "dispositionAndExactTextPassed": 1,
+      "bySpokenLanguage": {
+        "fr": {
+          "cases": 1,
+          "abstentions": 0,
+          "dispositionAndExactTextPassed": 1,
+          "word": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 1,
+            "hypothesisUnits": 1,
+            "rate": 0.0,
+            "scoredRate": true
+          },
+          "character": {
+            "substitutions": 0,
+            "deletions": 0,
+            "insertions": 0,
+            "errors": 0,
+            "referenceUnits": 3,
+            "hypothesisUnits": 3,
+            "rate": 0.0,
+            "scoredRate": true
+          }
+        }
+      }
+    },
+    "truncated": {
+      "cases": 1,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 1,
+      "bySpokenLanguage": {
+        "fr": {
+          "cases": 1,
+          "abstentions": 1,
+          "dispositionAndExactTextPassed": 1,
+          "word": {
+            "substitutions": 0,
+            "deletions": 1,
+            "insertions": 0,
+            "errors": 1,
+            "referenceUnits": 1,
+            "hypothesisUnits": 0,
+            "rate": 1.0,
+            "scoredRate": true
+          },
+          "character": {
+            "substitutions": 0,
+            "deletions": 1,
+            "insertions": 0,
+            "errors": 1,
+            "referenceUnits": 1,
+            "hypothesisUnits": 0,
+            "rate": 1.0,
+            "scoredRate": true
+          }
+        }
+      }
+    },
+    "unsupported_speech": {
+      "cases": 1,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 1,
+      "bySpokenLanguage": {
+        "other": {
+          "cases": 1,
+          "abstentions": 1,
+          "dispositionAndExactTextPassed": 1,
+          "word": {
+            "substitutions": 0,
+            "deletions": 1,
+            "insertions": 0,
+            "errors": 1,
+            "referenceUnits": 1,
+            "hypothesisUnits": 0,
+            "rate": 1.0,
+            "scoredRate": true
+          },
+          "character": {
+            "substitutions": 0,
+            "deletions": 1,
+            "insertions": 0,
+            "errors": 1,
+            "referenceUnits": 1,
+            "hypothesisUnits": 0,
+            "rate": 1.0,
+            "scoredRate": true
+          }
+        }
+      }
+    }
+  },
+  "totalsScope": "only references whose declared spokenLanguage equals this artifact language; other languages and non-speech remain separate",
+  "allCaseDispositionCounts": {
+    "cases": 5,
+    "abstentions": 4,
+    "passed": 5
+  },
+  "spokenLanguages": {
+    "fr": {
+      "cases": 2,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 2,
+      "word": {
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0,
+        "errors": 1,
+        "referenceUnits": 2,
+        "hypothesisUnits": 1,
+        "rate": 0.5,
+        "scoredRate": true
+      },
+      "character": {
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0,
+        "errors": 1,
+        "referenceUnits": 4,
+        "hypothesisUnits": 3,
+        "rate": 0.25,
+        "scoredRate": true
+      }
+    },
+    "none": {
+      "cases": 2,
+      "abstentions": 2,
+      "dispositionAndExactTextPassed": 2,
+      "word": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "errors": 0,
+        "referenceUnits": 0,
+        "hypothesisUnits": 0,
+        "rate": null,
+        "scoredRate": false
+      },
+      "character": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "errors": 0,
+        "referenceUnits": 0,
+        "hypothesisUnits": 0,
+        "rate": null,
+        "scoredRate": false
+      }
+    },
+    "other": {
+      "cases": 1,
+      "abstentions": 1,
+      "dispositionAndExactTextPassed": 1,
+      "word": {
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0,
+        "errors": 1,
+        "referenceUnits": 1,
+        "hypothesisUnits": 0,
+        "rate": 1.0,
+        "scoredRate": true
+      },
+      "character": {
+        "substitutions": 0,
+        "deletions": 1,
+        "insertions": 0,
+        "errors": 1,
+        "referenceUnits": 1,
+        "hypothesisUnits": 0,
+        "rate": 1.0,
+        "scoredRate": true
+      }
+    }
+  },
+  "heldBackOriginalSources": 5,
+  "heldBackSourceGroups": 5,
+  "heldBackSpeakers": 5,
+  "independenceFieldsChecked": [
+    "original source SHA256",
+    "source root",
+    "source group",
+    "speaker id",
+    "exact PCM SHA256"
+  ],
+  "partitionCheckBeforePcmExecution": true,
+  "kernelStartupAndProfileSeconds": 0.17704090799998085,
+  "nativePeakRssKiB": 45448,
+  "memoryScope": "native process VmHWM on Linux when available, excludes Python",
+  "missingNegativeCategories": [
+    "ambiguity"
+  ],
+  "evidenceBoundary": "actual native --voice-host PCM path; no Java/JNI acquisition or physical device",
+  "humanSpeechEvidenceExercised": false,
+  "expectedTextSuppliedToNative": false,
+  "recognitionAcquired": false,
+  "humanAsrQualification": false,
+  "androidExecuted": false,
+  "physicalPlayback": false,
+  "englishFrenchResultsPooled": false
+}
