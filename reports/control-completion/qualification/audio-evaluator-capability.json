@@ -1,0 +1,50 @@
+{
+  "schema": "asterion.control.audio-evaluator-capability/1",
+  "observedDate": "2026-12-13",
+  "scope": "Active ChatGPT evaluator media transport only; not synthesis, recognition, or device acceptance",
+  "toolInfo": {
+    "tool": "video_understanding.video_tool_info",
+    "ready": true,
+    "video_processing": "ready",
+    "capabilities": [
+      "mock_media_output",
+      "video_view",
+      "get_metadata"
+    ]
+  },
+  "transportProbe": {
+    "tool": "video_understanding.video_tool_mock_media",
+    "fixture": "Tool-owned deterministic two-image and synthetic WAV transport sample; no Asterion evaluation fixture was opened",
+    "content": [
+      {
+        "type": "text",
+        "length": 193,
+        "text": "Two ordered synthetic video frames and one synthetic WAV audio clip follow. Inspect the media blocks themselves; this text intentionally does not reveal the visual details or audio event count."
+      },
+      {
+        "type": "image",
+        "mimeType": "image/png",
+        "base64Length": 304
+      },
+      {
+        "type": "image",
+        "mimeType": "image/png",
+        "base64Length": 312
+      },
+      {
+        "type": "text",
+        "length": 62,
+        "text": "<audio content omitted because you do not support audio input>"
+      }
+    ]
+  },
+  "conclusion": {
+    "audioInputDelivered": false,
+    "audioAloneEvaluatorAvailableInThisSession": false,
+    "synthesisIntelligibilityEvaluated": false,
+    "englishResult": null,
+    "frenchResult": null,
+    "oldSealedEvaluationAudioOpened": false
+  },
+  "minimumNextStep": "Use an evaluator with actual audio input or a permitted human listener. Withhold synthesis prompt/text and store heard text before revealing expected transcript. Keep English and French results separate. Do not treat waveform or transport metadata as intelligibility evidence."
+}
