@@ -1,7 +1,7 @@
 //! Structural concepts, analogical transfer and abductive missing-evidence search.
 //! Hypotheses never acquire the authority of observations merely by being useful.
 use super::terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
-use super::reason::{Fact,Rule,validate_rule};
+use super::reason::{Fact,Rule,validate_fact,validate_rule};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
@@ -55,12 +55,27 @@ pub fn analogy(q:&Value)->Result<Value,String>{
         "missingVariables":missing,"sources":sources,"epistemic":"hypothesis","independentValidationRequired":true,"nativeConstructed":true,"canonicalWrite":false}))
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Hypothesis {goals:Vec<Atom>,assumptions:Vec<Atom>,bindings:Bindings,sources:BTreeSet<String>,rules:Vec<String>,ancestors:BTreeSet<String>}
+#[serde(tag="kind",rename_all="kebab-case")]
+enum AbductProof {
+    Fact{id:String,goal:Atom},
+    Rule{id:String,goal:Atom,premises:Vec<Atom>},
+    Assumption{goal:Atom},
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Hypothesis {goals:Vec<Atom>,assumptions:Vec<Atom>,bindings:Bindings,sources:BTreeSet<String>,rules:Vec<String>,ancestors:BTreeSet<String>,
+    // Each pending goal has its own proof ancestry. A sibling is not a
+    // recursive invocation of an earlier goal merely because it is a variant.
+    #[serde(default)]goal_ancestors:Option<Vec<BTreeSet<String>>>,
+    #[serde(default)]proof:Vec<AbductProof>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Expand {node:Hypothesis,goal:Atom,rest:Vec<Atom>,fact:usize,rule:usize,assumption_done:bool}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct AbductState{schema:String,facts:Vec<Fact>,rules:Vec<Rule>,agenda:VecDeque<Hypothesis>,expansion:Option<Expand>,
-    explanations:Vec<Value>,visited:BTreeSet<String>,work:u64,fresh:u64,contradictions:BTreeSet<String>}
+    explanations:Vec<Value>,visited:BTreeSet<String>,work:u64,fresh:u64,contradictions:BTreeSet<String>,
+    #[serde(default)]query:Option<Vec<Atom>>,
+    #[serde(default)]profile:u8,
+    #[serde(default)]legacy_pruning:bool,
+    #[serde(default)]explanation_keys:BTreeSet<String>}
 
 fn alpha_key(value:&Value)->String{
     fn walk(v:&Value,names:&mut BTreeMap<String,String>)->Value{
@@ -83,18 +98,83 @@ fn standardized(rule:&Rule,serial:u64,occupied:&BTreeSet<String>)->Result<Rule,S
     Ok(Rule{id:rule.id.clone(),premises:rule.premises.iter().map(|p|substitute_atom(p,&bindings)).collect::<Result<_,_>>()?,conclusion:substitute_atom(&rule.conclusion,&bindings)?,sources:rule.sources.clone(),epistemic:rule.epistemic.clone()})
 }
 impl AbductState{
+    fn validate(&self)->Result<(),String>{
+        if self.schema!="asterion.control.abductive-continuation/1"||self.profile!=2{return Err("E_VERSION: abductive continuation".into());}
+        let mut fact_ids=BTreeSet::new();for fact in &self.facts{validate_fact(fact)?;if !fact_ids.insert(fact.id.as_str()){return Err("E_ID: duplicate abductive fact".into());}}
+        let mut rule_ids=BTreeSet::new();for rule in &self.rules{validate_rule(rule)?;if !rule_ids.insert(rule.id.as_str()){return Err("E_ID: duplicate abductive rule".into());}}
+        if let Some(query)=&self.query{for goal in query{goal.validate(false)?;}}
+        let validate_node=|h:&Hypothesis|->Result<(),String>{
+            for goal in h.goals.iter().chain(&h.assumptions){goal.validate(false)?;substitute_atom(goal,&h.bindings)?;}
+            if h.goal_ancestors.as_ref().is_some_and(|scopes|scopes.len()!=h.goals.len()){return Err("E_CHECKPOINT: abductive goal ancestry length".into());}
+            for name in h.bindings.keys(){substitute(&json!({"var":name}),&h.bindings)?;}
+            if h.rules.iter().any(|id|!rule_ids.contains(id.as_str())){return Err("E_CHECKPOINT: abductive rule dependency".into());}
+            for step in &h.proof{match step{
+                AbductProof::Fact{id,goal}=>{if !fact_ids.contains(id.as_str()){return Err("E_CHECKPOINT: abductive fact dependency".into());}goal.validate(false)?;},
+                AbductProof::Rule{id,goal,premises}=>{if !rule_ids.contains(id.as_str()){return Err("E_CHECKPOINT: abductive proof rule dependency".into());}goal.validate(false)?;for p in premises{p.validate(false)?;}},
+                AbductProof::Assumption{goal}=>goal.validate(false)?,
+            }}Ok(())
+        };
+        for node in &self.agenda{validate_node(node)?;}
+        if let Some(ex)=&self.expansion{validate_node(&ex.node)?;ex.goal.validate(false)?;
+            if ex.fact>self.facts.len()||ex.rule>self.rules.len()||ex.rest!=ex.node.goals{return Err("E_CHECKPOINT: abductive expansion cursor".into());}}
+        for explanation in &self.explanations{let assumptions:Vec<Atom>=decode(&explanation["assumptions"],"stored assumptions")?;for a in assumptions{a.validate(false)?;}}
+        Ok(())
+    }
+    fn answer(&self,bindings:&Bindings)->Result<Value,String>{
+        if let Some(query)=&self.query{
+            let answer=query.iter().map(|g|substitute_atom(g,bindings)).collect::<Result<Vec<_>,_>>()?;
+            let names=query.iter().flat_map(|g|g.arguments.iter().flat_map(variables)).collect::<BTreeSet<_>>();
+            let projected=names.into_iter().map(|name|Ok((name.clone(),substitute(&json!({"var":name}),bindings)?))).collect::<Result<Bindings,String>>()?;
+            Ok(json!({"query":answer,"bindings":projected}))
+        }else{
+            // An old continuation did not retain the original query. All
+            // substitutions remain distinct until that scope is supplied;
+            // guessing its variables could merge legitimate answers.
+            let projected=bindings.keys().map(|name|Ok((name.clone(),substitute(&json!({"var":name}),bindings)?))).collect::<Result<Bindings,String>>()?;
+            Ok(json!({"query":null,"bindings":projected,"originalQueryUnknown":true}))
+        }
+    }
+    fn resolved_proof(h:&Hypothesis)->Result<Value,String>{
+        substitute(&serde_json::to_value(&h.proof).map_err(|e|e.to_string())?,&h.bindings)
+    }
     fn enqueue(&mut self,mut h:Hypothesis)->Result<(),String>{
         h.goals=h.goals.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
-        let mut unique=BTreeSet::new();h.goals.retain(|g|unique.insert(g.key()));
+        // Keep goal multiplicity and its scope. Two equal obligations can
+        // have independent witnesses, and a later substitution may correlate
+        // them with different positions in the original query.
         h.assumptions=h.assumptions.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
-        let key=digest("control.abduction.state",&json!({"goals":h.goals,"assumptions":h.assumptions,"sources":h.sources,"rules":h.rules}))?;
+        let key=digest("control.abduction.state/2",&json!(alpha_key(&json!({"answer":self.answer(&h.bindings)?,"goals":h.goals,
+            "assumptions":h.assumptions,"sources":h.sources,"rules":h.rules,"proof":Self::resolved_proof(&h)?,
+            "ancestors":h.ancestors,"goalAncestors":h.goal_ancestors}))))?;
         if self.visited.insert(key){self.agenda.push_back(h);}Ok(())
+    }
+    fn explain(&mut self,mut h:Hypothesis)->Result<(),String>{
+        h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();
+        let answer=self.answer(&h.bindings)?;let proof=Self::resolved_proof(&h)?;
+        let answer_key=alpha_key(&answer);
+        let key=digest("control.abduction.explanation/2",&json!(alpha_key(&json!({"answer":answer,"assumptions":h.assumptions,
+            "sources":h.sources,"rules":h.rules,"proof":proof}))))?;
+        if !self.explanation_keys.insert(key.clone()){return Ok(());}
+        let assumptions=h.assumptions.iter().map(Atom::key).collect::<BTreeSet<_>>();let mut minimal=true;
+        for old in &mut self.explanations{
+            // Minimality is a comparison within one answer, never a reason
+            // to remove another answer or an independent source/proof path.
+            if old["answerKey"]!=answer_key{continue;}
+            let prior:Vec<Atom>=decode(&old["assumptions"],"stored assumptions")?;
+            let prior=prior.iter().map(Atom::key).collect::<BTreeSet<_>>();
+            if prior.len()<assumptions.len()&&prior.is_subset(&assumptions){minimal=false;}
+            if assumptions.len()<prior.len()&&assumptions.is_subset(&prior){old["minimalAssumptions"]=json!(false);}
+        }
+        self.explanations.push(json!({"id":key,"answer":answer["query"],"queryBindings":answer["bindings"],"answerKey":answer_key,
+            "assumptions":h.assumptions,"bindings":h.bindings,"sources":h.sources,"rules":h.rules,"proof":proof,
+            "minimalAssumptions":minimal,"epistemic":"hypothesis","established":false}));Ok(())
     }
     fn step(&mut self)->Result<bool,String>{
         if let Some(mut ex)=self.expansion.clone(){
             if ex.fact<self.facts.len(){let f=&self.facts[ex.fact];ex.fact+=1;let mut b=ex.node.bindings.clone();
                 if !f.epistemic.conditional()&&unify_atom(&ex.goal,&f.atom,&mut b)?&&!known_opposite(&substitute_atom(&ex.goal,&b)?,&self.facts,&b)?{
-                    let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b;h.sources.extend(f.sources.iter().cloned());self.enqueue(h)?;
+                    let mut h=ex.node.clone();h.goals=ex.rest.clone();h.bindings=b;h.sources.extend(f.sources.iter().cloned());
+                    h.proof.push(AbductProof::Fact{id:f.id.clone(),goal:ex.goal.clone()});self.enqueue(h)?;
                 }
             }else if ex.rule<self.rules.len(){
                 let mut occupied=ex.node.goals.iter().chain(&ex.rest).chain(&ex.node.assumptions).chain(std::iter::once(&ex.goal))
@@ -103,38 +183,65 @@ impl AbductState{
                 let serial=self.fresh.checked_add(1).ok_or("E_RESOURCE: abductive scope identity")?;
                 let r=standardized(&self.rules[ex.rule],serial,&occupied)?;self.fresh=serial;ex.rule+=1;let mut b=ex.node.bindings.clone();
                 if unify_atom(&ex.goal,&r.conclusion,&mut b)?{
-                    let mut h=ex.node.clone();h.goals=r.premises;h.goals.extend(ex.rest.clone());h.bindings=b;h.sources.extend(r.sources);h.rules.push(r.id);self.enqueue(h)?;
+                    let mut h=ex.node.clone();h.proof.push(AbductProof::Rule{id:r.id.clone(),goal:ex.goal.clone(),premises:r.premises.clone()});
+                    if let Some(rest_scopes)=&h.goal_ancestors{let mut scopes=vec![h.ancestors.clone();r.premises.len()];scopes.extend(rest_scopes.iter().cloned());h.goal_ancestors=Some(scopes);}
+                    h.goals=r.premises;h.goals.extend(ex.rest.clone());h.bindings=b;h.sources.extend(r.sources);h.rules.push(r.id);self.enqueue(h)?;
                 }
             }else if !ex.assumption_done{ex.assumption_done=true;
                 let grounded=substitute_atom(&ex.goal,&ex.node.bindings)?;
                 if !known_opposite(&grounded,&self.facts,&ex.node.bindings)?{
-                    let mut h=ex.node.clone();h.goals=ex.rest.clone();if !h.assumptions.contains(&grounded){h.assumptions.push(grounded);}self.enqueue(h)?;
+                    let mut h=ex.node.clone();h.goals=ex.rest.clone();h.proof.push(AbductProof::Assumption{goal:grounded.clone()});
+                    if !h.assumptions.contains(&grounded){h.assumptions.push(grounded);}self.enqueue(h)?;
                 }else{self.contradictions.insert(grounded.key());}
-            }else{self.expansion=None;self.work+=1;return Ok(true);}
+            }else{self.expansion=None;self.work=self.work.checked_add(1).ok_or("E_RESOURCE: abductive work counter")?;return Ok(true);}
             self.expansion=Some(ex);
         }else if let Some(mut h)=self.agenda.pop_front(){
             if h.goals.is_empty(){
-                h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();let keys=h.assumptions.iter().map(Atom::key).collect::<BTreeSet<_>>();
-                let dominated=self.explanations.iter().any(|e|e["assumptions"].as_array().is_some_and(|a|a.iter().all(|v|decode::<Atom>(v,"stored assumption").is_ok_and(|a|keys.contains(&a.key())))));
-                if !dominated{self.explanations.retain(|e|{let old=e["assumptions"].as_array().unwrap().iter().filter_map(|v|decode::<Atom>(v,"stored assumption").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();!keys.is_subset(&old)});
-                    self.explanations.push(json!({"assumptions":h.assumptions,"bindings":h.bindings,"sources":h.sources,"rules":h.rules,"epistemic":"hypothesis","established":false}));}
+                self.explain(h)?;
             }else{let goal=h.goals.remove(0);let key=alpha_key(&json!(goal));
+                if let Some(scopes)=&mut h.goal_ancestors{
+                    if scopes.len()!=h.goals.len()+1{return Err("E_CHECKPOINT: abductive goal ancestry length".into());}
+                    h.ancestors=scopes.remove(0);
+                }
                 // A repeated variant may use evidence or a disclosed assumption, but does not expand rules again.
                 let rule=if h.ancestors.insert(key){0}else{self.rules.len()};let rest=h.goals.clone();self.expansion=Some(Expand{node:h,goal,rest,fact:0,rule,assumption_done:false});
             }
         }else{return Ok(false);}
-        self.work+=1;Ok(true)
+        self.work=self.work.checked_add(1).ok_or("E_RESOURCE: abductive work counter")?;Ok(true)
     }
+}
+fn query_goals(value:&Value)->Result<Vec<Atom>,String>{
+    if value.is_array(){decode(value,"goals")}else{Ok(vec![decode(value,"goal")?])}
 }
 pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut s=if let Some(v)=q.get("checkpoint"){
-        let s:AbductState=decode(v,"abductive continuation")?;if s.schema!="asterion.control.abductive-continuation/1"{return Err("E_VERSION: abductive continuation".into());}s
+        let mut s:AbductState=decode(v,"abductive continuation")?;
+        if s.schema!="asterion.control.abductive-continuation/1"{return Err("E_VERSION: abductive continuation".into());}
+        if let Some(query)=q.get("query"){let query=query_goals(query)?;
+            if s.query.as_ref().is_some_and(|stored|stored!=&query){return Err("E_CHECKPOINT: cannot replace the original abductive query inside its continuation".into());}
+            s.query=Some(query);
+        }
+        if let Some(value)=q.get("facts"){let facts:Vec<Fact>=decode(value,"continuation facts")?;
+            if serde_json::to_value(facts).map_err(|e|e.to_string())?!=serde_json::to_value(&s.facts).map_err(|e|e.to_string())?{return Err("E_CHECKPOINT: cannot replace abductive facts inside a continuation".into());}}
+        if let Some(value)=q.get("rules"){let rules:Vec<Rule>=decode(value,"continuation rules")?;
+            if serde_json::to_value(rules).map_err(|e|e.to_string())?!=serde_json::to_value(&s.rules).map_err(|e|e.to_string())?{return Err("E_CHECKPOINT: cannot replace abductive rules inside a continuation".into());}}
+        if s.profile==0{
+            // Continue every surviving cursor. Earlier code did not store
+            // query scope or discarded alternatives, so their absence cannot
+            // honestly be repaired by assigning new interpretation metadata.
+            s.profile=2;s.legacy_pruning=true;s.visited.clear();
+            for node in &mut s.agenda{node.goal_ancestors=Some(vec![node.ancestors.clone();node.goals.len()]);}
+            if let Some(ex)=&mut s.expansion{ex.node.goal_ancestors=Some(vec![ex.node.ancestors.clone();ex.rest.len()]);}
+            for explanation in &mut s.explanations{explanation["legacyProofUnavailable"]=json!(true);explanation["minimalAssumptions"]=Value::Null;}
+        }
+        s
     }else{
-        let facts:Vec<Fact>=decode(&q["facts"],"observed facts")?;let rules:Vec<Rule>=decode(&q["rules"],"rules")?;let goals:Vec<Atom>=if q["query"].is_array(){decode(&q["query"],"goals")?}else{vec![decode(&q["query"],"goal")?]};
-        for f in &facts{f.atom.validate(true)?;if f.id.is_empty()||f.sources.is_empty(){return Err("E_PROVENANCE: abductive observations need source dependencies".into());}}
-        for r in &rules{validate_rule(r)?;}for g in &goals{g.validate(false)?;}
-        AbductState{schema:"asterion.control.abductive-continuation/1".into(),facts,rules,agenda:VecDeque::from([Hypothesis{goals,assumptions:vec![],bindings:Bindings::new(),sources:BTreeSet::new(),rules:vec![],ancestors:BTreeSet::new()}]),expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new()}
+        let facts:Vec<Fact>=decode(&q["facts"],"observed facts")?;let rules:Vec<Rule>=decode(&q["rules"],"rules")?;let goals=query_goals(&q["query"])?;
+        let scopes=Some(vec![BTreeSet::new();goals.len()]);let query=Some(goals.clone());
+        AbductState{schema:"asterion.control.abductive-continuation/1".into(),facts,rules,agenda:VecDeque::from([Hypothesis{goals,assumptions:vec![],bindings:Bindings::new(),sources:BTreeSet::new(),rules:vec![],ancestors:BTreeSet::new(),goal_ancestors:scopes,proof:vec![]}]),
+            expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new(),query,profile:2,legacy_pruning:false,explanation_keys:BTreeSet::new()}
     };
+    s.validate()?;
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
     let memory=q.get("memoryBytes").map_or(Ok(64u64<<20),|v|v.as_u64().filter(|&n|n>0).ok_or("E_TYPE: memoryBytes"))?;
     let start=s.work;let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut reason="work-grant";
@@ -144,6 +251,7 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let complete=s.agenda.is_empty()&&s.expansion.is_none();
     Ok(json!({"state":if complete{"alternatives-enumerated"}else{"suspended"},"complete":complete,"objectiveComplete":false,"explanations":s.explanations,"contradictions":s.contradictions,
+        "coverage":{"originalQueryKnown":s.query.is_some(),"earlierCheckpointMayHaveDiscardedAlternatives":s.legacy_pruning,"proofAlternativesRetained":true,"minimalityDeletesAlternatives":false},
         "reason":if complete{"hypotheses-require-discriminating-observation"}else{reason},"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousWorkReplayed":0},"checkpoint":s,"hypothesesAreFacts":false}))
 }
 
@@ -163,5 +271,60 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let stop=AtomicBool::new(false);let mut iterations=0;
         let result=loop{let r=abduce(&q,&stop).unwrap();if r["complete"]==true{break r;}q=json!({"operation":"cognition.semantic.abduce","checkpoint":r["checkpoint"],"workGrant":1});iterations+=1;assert!(iterations<1000);};
         assert!(result["explanations"].as_array().unwrap().iter().any(|e|decode::<Vec<Atom>>(&e["assumptions"],"hypotheses").is_ok_and(|a|a==vec![decode::<Atom>(&atom("calibrated",json!(["sensor"])),"expected").unwrap()])));assert_eq!(result["hypothesesAreFacts"],false);
+    }
+}
+
+#[cfg(test)]mod answer_tests{
+    use super::*;
+    fn atom(name:&str,args:Value)->Value{json!({"predicate":name,"arguments":args})}
+    fn fact(id:&str,value:Value)->Value{json!({"id":id,"atom":value,"sources":["one-observation-record"],"epistemic":"observed"})}
+    fn rule(id:&str,premises:Vec<Value>,conclusion:Value)->Value{json!({"id":id,"premises":premises,"conclusion":conclusion,"sources":[format!("source/{id}")],"epistemic":"trusted"})}
+    fn finish(mut q:Value,grant:u64)->Value{
+        let stop=AtomicBool::new(false);q["workGrant"]=json!(grant);let mut turns=0;
+        loop{let result=abduce(&q,&stop).unwrap();assert!(result["progress"]["workThisGrant"].as_u64().unwrap()<=grant);
+            if result["complete"]==true{return result;}q=json!({"checkpoint":result["checkpoint"],"workGrant":grant});turns+=1;assert!(turns<10000);}
+    }
+    fn established(result:&Value)->Vec<&Value>{result["explanations"].as_array().unwrap().iter().filter(|e|e["assumptions"].as_array().unwrap().is_empty()).collect()}
+    #[test]fn distinct_answers_and_same_source_fact_proofs_survive_empty_assumption_sets(){
+        let q=json!({"facts":[fact("a/first",atom("member",json!(["a"]))),fact("a/independent",atom("member",json!(["a"]))),fact("b",atom("member",json!(["b"])))],"rules":[],"query":atom("member",json!([{"var":"answer"}]))});
+        let full=finish(q.clone(),10000);let resumed=finish(q,1);assert_eq!(full["explanations"],resumed["explanations"]);
+        let proofs=established(&full);assert_eq!(proofs.len(),3);
+        assert_eq!(proofs.iter().map(|e|e["queryBindings"]["answer"].as_str().unwrap()).collect::<BTreeSet<_>>(),BTreeSet::from(["a","b"]));
+        assert_eq!(proofs.iter().map(|e|e["proof"][0]["id"].as_str().unwrap()).collect::<BTreeSet<_>>(),BTreeSet::from(["a/first","a/independent","b"]));
+        assert!(proofs.iter().all(|e|e["minimalAssumptions"]==true));assert_eq!(full["coverage"]["earlierCheckpointMayHaveDiscardedAlternatives"],false);
+    }
+    #[test]fn equal_assumptions_preserve_distinct_ground_answers_and_rule_sources(){
+        let prerequisite=atom("unobserved-condition",json!([]));
+        let q=json!({"facts":[],"rules":[rule("first",vec![prerequisite.clone()],atom("result",json!(["alpha"]))),rule("second",vec![prerequisite.clone()],atom("result",json!(["beta"]))),rule("independent-first",vec![prerequisite],atom("result",json!(["alpha"])))],"query":atom("result",json!([{"var":"which"}]))});
+        let result=finish(q.clone(),10000);assert_eq!(result["explanations"],finish(q,1)["explanations"]);
+        let alternatives=result["explanations"].as_array().unwrap().iter().filter(|e|e["assumptions"][0]["predicate"]=="unobserved-condition").collect::<Vec<_>>();
+        assert_eq!(alternatives.len(),3);assert_eq!(alternatives.iter().map(|e|e["queryBindings"]["which"].as_str().unwrap()).collect::<BTreeSet<_>>(),BTreeSet::from(["alpha","beta"]));
+        assert!(alternatives.iter().all(|e|e["minimalAssumptions"]==true));
+    }
+    #[test]fn minimality_ranks_but_does_not_discard_an_independent_longer_explanation(){
+        let a=atom("condition-a",json!([]));let b=atom("condition-b",json!([]));let target=atom("target",json!([]));
+        let q=json!({"facts":[],"rules":[rule("short",vec![a.clone()],target.clone()),rule("long",vec![a,b],target.clone())],"query":target});let result=finish(q,1);
+        let explanations=result["explanations"].as_array().unwrap();
+        let short=explanations.iter().find(|e|e["rules"]==json!(["short"])).unwrap();let long=explanations.iter().find(|e|e["rules"]==json!(["long"])).unwrap();
+        assert_eq!(short["minimalAssumptions"],true);assert_eq!(long["minimalAssumptions"],false);assert_eq!(long["assumptions"].as_array().unwrap().len(),2);
+    }
+    #[test]fn sibling_variant_goals_retain_independent_rule_expansions_and_correlations(){
+        let variable=json!({"var":"v"});let q=json!({"facts":[fact("a",atom("basis",json!(["a"]))),fact("b",atom("basis",json!(["b"])))],"rules":[rule("derive",vec![atom("basis",json!([variable.clone()]))],atom("ready",json!([variable])))],"query":[atom("ready",json!([{"var":"left"}])),atom("ready",json!([{"var":"right"}]))]});
+        let full=finish(q.clone(),10000);let resumed=finish(q,1);assert_eq!(full["explanations"],resumed["explanations"]);
+        let pairs=established(&full).iter().map(|e|(e["queryBindings"]["left"].as_str().unwrap(),e["queryBindings"]["right"].as_str().unwrap())).collect::<BTreeSet<_>>();
+        assert_eq!(pairs,BTreeSet::from([("a","a"),("a","b"),("b","a"),("b","b")]));
+        assert!(established(&full).iter().all(|e|e["rules"]==json!(["derive","derive"])));
+    }
+    #[test]fn checkpoint_scope_cannot_be_replaced_and_legacy_loss_is_disclosed(){
+        let q=json!({"facts":[fact("a",atom("basis",json!(["a"]))),fact("b",atom("basis",json!(["b"])))],"rules":[],"query":atom("basis",json!([{"var":"answer"}])),"workGrant":1});let stop=AtomicBool::new(false);
+        let paused=abduce(&q,&stop).unwrap();let mut cp=paused["checkpoint"].clone();
+        assert!(abduce(&json!({"checkpoint":cp,"query":atom("basis",json!(["replaced"]))}),&stop).unwrap_err().contains("original abductive query"));
+        let mut same=q.clone();same["checkpoint"]=cp.clone();same["workGrant"]=json!(0);assert!(abduce(&same,&stop).is_ok());
+        cp["expansion"]["node"]["goal_ancestors"]=json!([[]]);assert!(abduce(&json!({"checkpoint":cp}),&stop).unwrap_err().contains("ancestry"));
+        let mut legacy=paused["checkpoint"].clone();for name in ["query","profile","legacy_pruning","explanation_keys"]{legacy.as_object_mut().unwrap().remove(name);}
+        legacy["expansion"]["node"].as_object_mut().unwrap().remove("goal_ancestors");legacy["expansion"]["node"].as_object_mut().unwrap().remove("proof");
+        let upgraded=abduce(&json!({"checkpoint":legacy,"workGrant":0}),&stop).unwrap();assert_eq!(upgraded["progress"]["workTotal"],paused["progress"]["workTotal"]);
+        assert_eq!(upgraded["coverage"]["earlierCheckpointMayHaveDiscardedAlternatives"],true);assert_eq!(upgraded["coverage"]["originalQueryKnown"],false);
+        let continued=finish(json!({"checkpoint":upgraded["checkpoint"],"query":q["query"]}),1);assert_eq!(established(&continued).len(),2);
     }
 }
