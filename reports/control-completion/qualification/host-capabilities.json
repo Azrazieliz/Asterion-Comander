@@ -1,0 +1,87 @@
+{
+  "schema": "asterion.control.qualification-host-environment/1",
+  "observedDate": "2026-12-13",
+  "environment": "current Linux x86_64 workspace only; no claim about unavailable owner PCs or remote hosts",
+  "available": {
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "rustTargets": [
+      "x86_64-unknown-linux-gnu"
+    ],
+    "rustEnvironment": {
+      "CARGO_HOME": "/workspace/scratch/9402a733cc24/toolchain/cargo",
+      "RUSTUP_HOME": "/workspace/scratch/9402a733cc24/toolchain/rustup",
+      "CARGO_INCREMENTAL": "0"
+    },
+    "java": "OpenJDK 21.0.13.1; jdk.compiler and jdk.jartool modules present, command-line javac/jar absent",
+    "jsonJar": "/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  },
+  "notFound": {
+    "pathCommands": [
+      "javac",
+      "jar",
+      "gradle",
+      "adb",
+      "sdkmanager"
+    ],
+    "searchedTreeResources": [
+      "android.jar",
+      "Android NDK clang/readelf toolchain",
+      "QAIRT libQnnHtp.so",
+      "Gradle distribution"
+    ],
+    "searchedRoots": [
+      "/workspace/scratch",
+      "/opt",
+      "/usr/local"
+    ],
+    "unsetEnvironment": [
+      "JAVA_HOME",
+      "ANDROID_HOME",
+      "ANDROID_SDK_ROOT",
+      "ANDROID_NDK_HOME",
+      "ANDROID_NDK_ROOT",
+      "QAIRT_SDK_ROOT",
+      "QNN_SDK_ROOT",
+      "ASTERION_QAIRT_LOCAL_LICENSE_ACK"
+    ]
+  },
+  "actualBuildPreflight": {
+    "command": "PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 python scripts/build_control_native.py /workspace/scratch/2fdc4248e1d5/android-native-probe --abis arm64-v8a --offline",
+    "exitCode": 1,
+    "error": "ValueError: Installed JDK with javac and jar required for WP09 host SDK",
+    "sourceVerificationPassedBeforeToolCheck": true,
+    "compiledAndroid": false,
+    "createdOutput": false
+  },
+  "sourceObjectPrerequisite": {
+    "observedFailure": "git cat-file original WP09 blob 9811ec039e34e054be9dc451418c564243ba04ed failed in inherited partial object store",
+    "remediation": "git fetch --refetch origin upstream/asterion-files-wp09-20261212",
+    "referenceUnchanged": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "remoteMutation": false
+  },
+  "actualProductPrerequisites": {
+    "androidCompileSdk": 37,
+    "androidGradlePlugin": "9.1.1",
+    "javaSourceTarget": 17,
+    "ndk": "installed NDK containing aarch64-linux-android29 clang/clang++, llvm-ar/strip/readelf",
+    "rustTarget": "aarch64-linux-android installed with locked dependency caches",
+    "vulkan": "installed compiler for required tensor/cooperative shaders and compatible Vulkan headers; do not silently disable cooperative path",
+    "qairt": "licensed installed 2.50.40.260831 SDK and pre-existing owner acknowledgment under current build contract; never auto-accept",
+    "nativeDelivery": "exact source-bound stage verified by scripts/control_native_delivery.py",
+    "signing": "unchanged; no keys created or credentials read"
+  },
+  "remainingBuildCommands": [
+    "python scripts/build_control_native.py /absolute/new/native-stage --abis arm64-v8a --offline",
+    "ASTERION_CONTROL_NATIVE_DELIVERY_ROOT=/absolute/new/native-stage gradle -p android :app:compileDebugJavaWithJavac --offline --no-daemon --console=plain"
+  ],
+  "boundary": "Second command checks app Java compilation against actual platform and source-bound native stage; it is not APK packaging, startup, physical audio or device acceptance. Production phone remains untouched.",
+  "sourceSha256": {
+    "android/build.gradle": "47e094b953d3951ab097c173a334a41a5ae80f9d9980f459b1b7b48436df7805",
+    "android/app/build.gradle": "ff31c1fcd239cfce8e73b5e1dafb806c1fe487103239148b8294174dd65d37aa",
+    "scripts/build_control_native.py": "bfa019cc9954e0973644209f1fd3a51619e23a19075f5b9a9d1edb7cf05c7888",
+    "scripts/control_native_delivery.py": "86ae478fc4ef89ed943560e4336bc3eb1475fe02fb7a5dcf680c1456e11d63cc",
+    "shared/asterion-files/native/android/build.sh": "16e053ce7eca1cdb5d80b57bc986068701ed10ef3b6d033d91a86a1820e5088d",
+    "scripts/verify_control_wp09.py": "e557b8b41c44b85c0f66416c56f17d35241e2f2ab1d4685e11b7543fbf31a6b5"
+  }
+}
