@@ -43,6 +43,16 @@ class SpeechAcquisitionTests(unittest.TestCase):
             with self.assertRaises(acquisition.EvidenceError):
                 acquisition.parse_plan(broken)
 
+    def test_human_outputs_refuse_any_checkout_ancestor(self):
+        with self.assertRaises(acquisition.EvidenceError):
+            acquisition.ensure_outside_checkout(ROOT / "reports" / "must-not-contain-corpus")
+        with tempfile.TemporaryDirectory() as temporary:
+            private = Path(temporary)
+            acquisition.ensure_outside_checkout(private / "new-corpus")
+            (private / ".git").write_text("gitdir: example\n")
+            with self.assertRaises(acquisition.EvidenceError):
+                acquisition.ensure_outside_checkout(private / "new-evaluation")
+
     def test_each_evaluator_identity_dimension_excluded(self):
         row = {"speaker_id": 10, "chapter_id": 20, "id": "10-20-0001"}
         work = {"librivoxProjectId": "30", "gutenbergBookId": "40"}

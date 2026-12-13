@@ -44,6 +44,12 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def ensure_outside_checkout(path: Path):
+    destination = path.resolve()
+    if any((parent / ".git").exists() for parent in [destination, *destination.parents]):
+        fail("Human corpus audio, references and hypothesis reports must remain outside source checkouts")
+
+
 def write_json(path: Path, value):
     with path.open("xb") as stream:
         stream.write(encoded(value) + b"\n")
@@ -191,8 +197,7 @@ def asset_url(row, index: int):
 
 def acquire(args):
     out = args.output_dir.resolve()
-    if out == ROOT or ROOT in out.parents:
-        fail("Corpus audio and transcripts must remain outside the repository")
+    ensure_outside_checkout(out)
     plan_raw = args.plan.read_bytes()
     plan = parse_json(plan_raw)
     partitions = parse_plan(plan)

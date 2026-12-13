@@ -17,7 +17,7 @@ import sys
 import time
 
 import control_acoustic_evidence as common
-from acquire_control_speech_evidence import MANIFEST_SCHEMA, PERMISSION_SCHEMA, AUTHORIZATION, AUTHORIZATION_SHA, DATASET, REVISION, LICENSE, flac_info
+from acquire_control_speech_evidence import MANIFEST_SCHEMA, PERMISSION_SCHEMA, AUTHORIZATION, AUTHORIZATION_SHA, DATASET, REVISION, LICENSE, flac_info, ensure_outside_checkout
 
 ARTIFACT_SCHEMA = "asterion.control.acoustic-ctc-sequence/1"
 MECHANISM = "asterion.native.causal-context-tanh-ctc/1"
@@ -217,6 +217,8 @@ def artifact_check(text, digest, manifest, profile=None):
 
 
 def fit(prepared, kernel_path, out, profile_sha256, epochs, steps, learning_rate, timeout):
+    if prepared.manifest["evidenceKind"] == "human":
+        ensure_outside_checkout(out)
     common.integer(epochs, "fit epochs", 1, 128)
     common.integer(steps, "updates per utterance visit", 1, 16)
     if not math.isfinite(learning_rate) or not 0.0001 <= learning_rate <= 0.03:
@@ -302,6 +304,8 @@ def fit(prepared, kernel_path, out, profile_sha256, epochs, steps, learning_rate
 
 
 def evaluate(prepared, kernel_path, artifact_path, artifact_sha256, out):
+    if prepared.manifest["evidenceKind"] == "human":
+        ensure_outside_checkout(out)
     raw = common.read_pinned(artifact_path, artifact_sha256, prepared.snapshots, common.MAX_ARTIFACT)
     text = raw.decode("utf-8")
     artifact = artifact_check(text, artifact_sha256, prepared.manifest)
