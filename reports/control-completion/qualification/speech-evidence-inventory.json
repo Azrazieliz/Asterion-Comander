@@ -1,0 +1,63 @@
+{
+  "schema": "asterion.control.speech-evidence-inventory/1",
+  "sourceBase": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "scope": "Current repository app assets, native source, shared samples/examples and matching acquisition contracts; not Library, private devices or all external corpora.",
+  "result": "No compatible acquired 16 kHz/320-sample log-Mel Unicode-CTC fit artifact with admitted human fitting and separately approved source/speaker-held-back evaluation evidence found.",
+  "filesSha256": {
+    "shared/asterion-files/asterion/owned/speech.py": "c4de232fda9493991eb5f2ddeefe5bd998ee0538f1b3d49347be05b65d394038",
+    "shared/asterion-files/asterion/owned/voice_native.py": "4018be16baa744a5c5508eb641bfadf9a4fa8c64721b3ce1114b2ee3ca99e2da",
+    "shared/asterion-files/asterion/owned/networks.py": "f7c82deed7b62ba76bf7a460a3964b4f3605340a1fd52aaecfb6381d7122aa65",
+    "shared/asterion-files/asterion/owned/training.py": "7a0e791e1ea93256b4b16c98aabb84044b2f602c3b5b0f7f66794741a9047917",
+    "shared/asterion-files/samples/packages/Acoustics.astk": "4b5ae16c8fbb9967cd8f62df5467f884087fae4e5b7c4fba843067ebfdd4db18",
+    "shared/asterion-files/samples/packages/Calibration.astmodel": "4593cb65d7d3b74283ed470441705890ea2a20194b740fecbbdfa258abc72f02",
+    "shared/asterion-files/samples/packages/Projection.astmodel": "e379ad2f49037460bb332cd86b0302554b8db401362d11ed6243519a86d3dcb3"
+  },
+  "sourceContracts": {
+    "speech.py": "Consumes acquired model.speech_context and model.transcription with speech_transcription_limits and decode policy; no acquisition is provided by merely having source code.",
+    "voice_native.py": "Requires acquired speech_context/transcription entrypoints, acoustic_hop_samples and phone-capacity timeline; these contracts cannot be silently re-labelled as Unicode scalar CTC score frames."
+  },
+  "samplePackages": [
+    {
+      "path": "shared/asterion-files/samples/packages/Acoustics.astk",
+      "manifestIds": [
+        "Acoustics",
+        "Echo"
+      ],
+      "resourceNames": [
+        "sound"
+      ],
+      "entrypoints": [
+        "sampleTime"
+      ],
+      "containsTranscriptionPermissionOrAlignmentMetadata": false
+    },
+    {
+      "path": "shared/asterion-files/samples/packages/Calibration.astmodel",
+      "manifestIds": [
+        "Calibration"
+      ],
+      "resourceNames": [],
+      "entrypoints": [],
+      "containsTranscriptionPermissionOrAlignmentMetadata": false
+    },
+    {
+      "path": "shared/asterion-files/samples/packages/Projection.astmodel",
+      "manifestIds": [
+        "Projection"
+      ],
+      "resourceNames": [
+        "A",
+        "B",
+        "W"
+      ],
+      "entrypoints": [],
+      "containsTranscriptionPermissionOrAlignmentMetadata": false
+    }
+  ],
+  "existingHumanAudio": "Only prior EN/FR transport fixture filenames were listed in native/control-intelligence/tests/fixtures/voice; their contents were not opened, replayed or used for fitting/evaluation in this qualification lane.",
+  "sealedListeningCasesTouched": false,
+  "protectedLanguageCasesTouched": false,
+  "humanFittedModelCreated": false,
+  "humanRecognitionErrors": "unmeasured: no admitted compatible model/evaluation recordings",
+  "synthesisIntelligibility": "unmeasured: no usable audio-alone evaluator in this environment; no sealed cases re-exposed"
+}
