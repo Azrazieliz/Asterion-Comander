@@ -19,7 +19,8 @@ fn render(text:&str,language:Language,chunk:usize)->Vec<i16>{
 fn independently_written_english_number_vectors(){
     for (input,expected) in [
         ("0","zero"),("21","twenty one"),("105","one hundred five"),
-        ("1001","one thousand one"),("-42.05","minus forty two point zero five"),
+        ("1001","one thousand one"),("1,234.05","one thousand two hundred thirty four point zero five"),
+        ("-42.05","minus forty two point zero five"),
         ("+7","plus seven"),("007","zero zero seven"),
         ("9999999999999999","nine nine nine nine nine nine nine nine nine nine nine nine nine nine nine nine"),
     ]{assert_eq!(words(input,Language::English).join(" "),expected,"{input}");}
@@ -29,7 +30,8 @@ fn independently_written_french_number_vectors(){
     for (input,expected) in [
         ("21","vingt et un"),("70","soixante dix"),("71","soixante et onze"),
         ("80","quatre vingt"),("81","quatre vingt un"),("91","quatre vingt onze"),
-        ("101","cent un"),("1001","mille un"),("-42,05","moins quarante deux virgule zéro cinq"),
+        ("101","cent un"),("1001","mille un"),("1.234,05","mille deux cent trente quatre virgule zéro cinq"),
+        ("-42,05","moins quarante deux virgule zéro cinq"),
     ]{assert_eq!(words(input,Language::French).join(" "),expected,"{input}");}
 }
 #[test]
@@ -54,6 +56,18 @@ fn unsupported_and_uncertain_pronunciation_are_explicit(){
     assert!(Language::parse("auto").unwrap_err().starts_with("E_LANGUAGE"));
     assert!(pronunciation::plan("...",Language::English).unwrap_err().starts_with("E_EMPTY"));
     assert!(pronunciation::plan("   ",Language::English).unwrap_err().starts_with("E_EMPTY"));
+    for (number,language)in [("1,23",Language::English),("12,345,67",Language::English),("1.2.3",Language::French)] {
+        assert!(pronunciation::normalize(number,language).unwrap_err().starts_with("E_NUMBER"));
+    }
+}
+
+#[test]
+fn french_known_elisions_keep_the_original_unicode_word(){
+    let p=pronunciation::plan("J’écoute l’heure.",Language::French).unwrap();
+    assert_eq!(p.original_text,"J’écoute l’heure.");assert!(p.approximated_words.is_empty());
+    let first:Vec<_>=p.units.iter().take_while(|u|u.phone!=Phone::Pause).map(|u|u.phone).collect();
+    assert_eq!(first,vec![Phone::ZH,Phone::EY,Phone::K,Phone::UW,Phone::T]);
+    assert!(pronunciation::plan("l’inconnu",Language::French).is_err(),"elision cannot fabricate missing word knowledge");
 }
 #[test]
 fn mixed_language_keeps_segment_language_and_spans(){

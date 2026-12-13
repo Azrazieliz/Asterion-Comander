@@ -102,10 +102,9 @@ pub fn normalize(text: &str, language: Language) -> Result<Vec<NormalizedToken>,
             expanded.push(canonical_word(&text[start..end])?);
             punctuation = false;
         } else if c.is_ascii_digit() || (matches!(c,'-'|'−'|'+') && j < chars.len() && chars[j].1.is_ascii_digit()) {
-            while j < chars.len() && chars[j].1.is_ascii_digit() { j += 1; }
-            if j+1 < chars.len() && matches!(chars[j].1,'.'|',') && chars[j+1].1.is_ascii_digit() {
-                j += 1;
-                while j < chars.len() && chars[j].1.is_ascii_digit() { j += 1; }
+            while j < chars.len() {
+                if chars[j].1.is_ascii_digit() || (j+1 < chars.len() && matches!(chars[j].1,'.'|',') && chars[j+1].1.is_ascii_digit()) { j += 1; }
+                else { break; }
             }
             let end = chars.get(j).map(|p|p.0).unwrap_or(text.len());
             expanded = number_words(&text[start..end], language)?;
@@ -158,9 +157,7 @@ fn number_words(raw:&str, language:Language)->Result<Vec<String>,String> {
     let mut out = Vec::new();
     if negative { out.push(if language==Language::English {"minus"} else {"moins"}.into()); }
     if positive { out.push("plus".into()); }
-    let mut parts = digits.split(['.',',']);
-    let integer = parts.next().unwrap_or("");
-    let fraction = parts.next();
+    let (integer,fraction)=numeric_parts(digits,language)?;
     if integer.len()>1 && integer.starts_with('0') || integer.len()>15 {
         // Preserve identifiers/long numbers instead of silently rounding them.
         for c in integer.chars() { out.push(digit(c,language)?.to_owned()); }
@@ -174,6 +171,33 @@ fn number_words(raw:&str, language:Language)->Result<Vec<String>,String> {
         for c in fraction.chars() { out.push(digit(c,language)?.to_owned()); }
     }
     Ok(out)
+}
+fn numeric_parts(raw:&str,language:Language)->Result<(String,Option<&str>),String>{
+    // Locale is explicit. EN commas are grouping, not a secretly reinterpreted
+    // decimal. FR accepts a comma decimal (or a dot in computational text).
+    let (decimal,group)=match language {
+        Language::English=>('.',Some(',')),
+        Language::French=>if raw.contains(','){(',',Some('.'))}else{('.',None)},
+    };
+    let parts:Vec<_>=raw.split(decimal).collect();
+    if parts.len()>2{return Err("E_NUMBER: ambiguous repeated decimal separators".into());}
+    let fraction=parts.get(1).copied();
+    if fraction.is_some_and(|s|s.is_empty()||!s.bytes().all(|c|c.is_ascii_digit())) {
+        return Err("E_NUMBER: malformed fractional digits".into());
+    }
+    let integer=parts[0];
+    let normalized=if let Some(group)=group.filter(|c|integer.contains(*c)){
+        let groups:Vec<_>=integer.split(group).collect();
+        if groups[0].is_empty()||groups[0].len()>3||groups.iter().skip(1).any(|s|s.len()!=3)||
+            groups.iter().any(|s|!s.bytes().all(|c|c.is_ascii_digit())) {
+            return Err("E_NUMBER: invalid locale grouping; use ungrouped integer digits".into());
+        }
+        groups.concat()
+    }else{integer.to_owned()};
+    if normalized.is_empty()||!normalized.bytes().all(|c|c.is_ascii_digit()) {
+        return Err("E_NUMBER: unsupported numeric syntax".into());
+    }
+    Ok((normalized,fraction))
 }
 fn digit(c:char,language:Language)->Result<&'static str,String>{
     let n=c.to_digit(10).filter(|_|c.is_ascii_digit()).ok_or("E_NUMBER: unsupported digit")? as usize;
@@ -231,7 +255,7 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
             }
             continue;
         }
-        let phones=if let Some(row)=lexicon(&token.text,token.language){row.split_whitespace().map(Phone::parse).collect()}
+        let phones=if let Some(phones)=known_pronunciation(&token.text,token.language){phones}
             else if allow_approximate {let phones=approximate(&token.text,token.language)?;approximated_words.push(token.text.clone());phones}
             else {return Err(format!("E_PRONUNCIATION_UNACQUIRED: {} word {:?}; explicit approximate rules or acquired pronunciation required",token.language.tag(),token.text));};
         for phone in phones {units.push(unit(phone,if phone.vowel(){125}else if matches!(phone,Phone::P|Phone::B|Phone::T|Phone::D|Phone::K|Phone::G){75}else{85},token));}
@@ -243,6 +267,19 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
 }
 fn unit(phone:Phone,duration_ms:u32,token:&NormalizedToken)->SpeechUnit{
     SpeechUnit{phone,duration_ms,pitch_scale:1.0,end_pitch_scale:1.0,source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,language:token.language}
+}
+
+fn known_pronunciation(word:&str,language:Language)->Option<Vec<Phone>>{
+    if let Some(row)=lexicon(word,language){return Some(row.split_whitespace().map(Phone::parse).collect());}
+    if language==Language::French {
+        if let Some((prefix,tail))=word.split_once('\''){
+            let first=match prefix{"l"=>Phone::L,"d"=>Phone::D,"j"=>Phone::ZH,"t"=>Phone::T,
+                "s"|"c"=>Phone::S,"n"=>Phone::N,"m"=>Phone::M,"qu"=>Phone::K,_=>return None};
+            let known=lexicon(tail,language)?;
+            let mut out=vec![first];out.extend(known.split_whitespace().map(Phone::parse));return Some(out);
+        }
+    }
+    None
 }
 
 fn lexicon(word:&str,language:Language)->Option<&'static str>{
