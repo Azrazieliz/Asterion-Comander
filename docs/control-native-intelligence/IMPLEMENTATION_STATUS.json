@@ -1593,5 +1593,73 @@
       "delivery": "Fresh host-issued receipt required initially; authorized read-only review may outlive age but not authority. Copies lose receipt capability.",
       "physicalLatencyQualified": false
     }
+  },
+  "evolvingFoundationCampaign": {
+    "campaign": "PRO-04",
+    "date": "2026-12-14",
+    "branch": "pro/control-evolving-foundation-20261214",
+    "startingRevision": "42c6edbe38894143f9429f06221406abfbe200c7",
+    "sourceRevision": "3c73d8cf5a3de2f7bc80e831ddbce7ff113c17ec",
+    "sourceTree": "e4face193134f706c3f55334dbe2658022b9c91a",
+    "status": "partial-source-not-product-qualified",
+    "source": [
+      "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java",
+      "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
+      "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java",
+      "native/control-intelligence/src/cognition/development/architecture.rs",
+      "native/control-intelligence/src/cognition/development/diagnosis.rs",
+      "native/control-intelligence/src/cognition/development/discovery.rs",
+      "native/control-intelligence/src/cognition/development/interaction.rs",
+      "native/control-intelligence/src/cognition/development/mod.rs",
+      "native/control-intelligence/src/cognition/induction.rs",
+      "native/control-intelligence/src/cognition/mod.rs"
+    ],
+    "handoff": "docs/control-native-intelligence/PRO04_EVOLVING_FOUNDATION_HANDOFF.md",
+    "hostEvidence": "reports/control-native-intelligence/pro04_evolving_foundation_host_evidence.json",
+    "implemented": [
+      "source-pinned typed executable mechanism identity and actual diagnostic execution reach",
+      "preservation-aware composition, dormant growth, conditional routing, replacement and eager sharing",
+      "measured representation-conflict investigation and append-only executable field projection",
+      "cumulative native discovery and actual retained function reuse with transitive withdrawal",
+      "actual downstream comparison, exact quality dimensions, controlled contrasts and noncompensable retention",
+      "all matched producer/consumer combinations under a frozen common resource policy",
+      "authenticated encrypted Work continuation, renewable admission and real Work controls",
+      "concrete evidence-bound successor review with exact retained predecessor"
+    ],
+    "nativeDiscoveredPrograms": [
+      "x*x from fit observations",
+      "square(square(x))+y using the retained executable",
+      "x*x+y with retained square in the connected consumer case",
+      "string duplication reused in a heterogeneous record constructor"
+    ],
+    "frameworkExternallyAuthored": true,
+    "developmentalEvidenceOnly": true,
+    "verification": {
+      "nativeDistinctTests": 44,
+      "actualJniAssertions": 39,
+      "activityAssertions": 80,
+      "existingResourceRenewalAssertions": 27,
+      "existingRoutingAssertions": 51,
+      "compiledCliAndActualJniMatchExactCleanSource": true
+    },
+    "remainingSource": [
+      "capability-scoped accepted-mechanism registry and protected qualification/activation transaction",
+      "interrupted active-model activation recovery and actual rollback",
+      "broader semantic/proof/linguistic quality validators and productive experiment design",
+      "numerical graph/optimizer migration and general representation conversion",
+      "large-scale paged/deduplicated executable and experiment history"
+    ],
+    "remainingQualification": [
+      "fresh independent evidence",
+      "combined application build and ARM64/runtime packaging",
+      "physical capacity/performance, Stop/revocation and recovery",
+      "release and owner acceptance"
+    ],
+    "activationAuthorizedByDevelopment": false,
+    "productComplete": false,
+    "sharedSourceModified": false,
+    "integrationOwnership": "Dot retains combined integration, application builds, physical qualification and release; partner ownership and pinned shared runtime preserved."
   }
 }
