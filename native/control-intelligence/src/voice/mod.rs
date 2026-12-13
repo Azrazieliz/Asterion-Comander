@@ -12,6 +12,7 @@ pub mod temporal;
 pub mod temporal_artifact;
 pub mod temporal_admission;
 pub mod resample;
+pub mod source_profile;
 pub mod synthesis;
 pub mod wav_stream;
 mod session;
