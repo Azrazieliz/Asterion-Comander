@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.independent-acoustic-evidence-tool/1",
+  "ok": true,
+  "testMethods": 3,
+  "failures": 0,
+  "errors": 0,
+  "tool": "/workspace/scratch/2fdc4248e1d5/control-acoustic-tools/scripts/control_acoustic_evidence.py",
+  "toolSha256": "e9668d929642699be8fbb73324b9258934be208224c244e64439f61ec61e7367",
+  "toolSourceRevision": "a2622e16214c4d62fe9a1b52d9abf06f052c82e3",
+  "toolWorkingTreeDirty": true,
+  "harnessSha256": "1ee99a248ad7397eaeedb9b0781a0ca90a1756640c7b22c9de6ff80f8da2d16e",
+  "unittestOutput": "test_independent_exact_error_counts (__main__.AcousticEvidenceIndependentTests.test_independent_exact_error_counts) ... ok\ntest_silence_and_noise_cannot_claim_spoken_language (__main__.AcousticEvidenceIndependentTests.test_silence_and_noise_cannot_claim_spoken_language) ... ok\ntest_speech_cannot_be_pooled_into_other_model_language (__main__.AcousticEvidenceIndependentTests.test_speech_cannot_be_pooled_into_other_model_language) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.010s\n\nOK\n",
+  "provenance": "independently authored generated PCM schema fixtures and five hand-derived exact edit-count examples",
+  "boundaries": {
+    "humanAudio": false,
+    "nativeKernelExecuted": false,
+    "trainingPerformed": false,
+    "sealedFixturesOpened": false,
+    "humanAsrQualification": false
+  }
+}
