@@ -1,0 +1,85 @@
+{
+  "schema": "asterion.control.independent-table-evaluation/1",
+  "ok": true,
+  "passed": 7,
+  "total": 7,
+  "sourceRevision": "83716bb727919183338894571379a51d2b5f4382",
+  "executionScope": "Actual production Java NativeObservationTransport to NativeControlKernel JNI to compiled native perception; inert independent RGB fixtures and controlled capture callbacks",
+  "observationsSha256": "c5c3cc28f59a35fc5f473bc92c6d6e171b126b5fc4c8ef1b07774e94ba5601b9",
+  "fixtureManifestSha256": "b562031efe62099df4ffa40478d4d6437bc1d4fed75bbc668fff18a78a62233f",
+  "provenance": "Geometric fixtures and expected layouts frozen independently before detector source was revealed.",
+  "ocrQualified": false,
+  "physicalDeviceExercised": false,
+  "cases": [
+    {
+      "id": "landscape_colored",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 1,
+      "expectedCells": 8,
+      "abstentionExpected": false,
+      "requestSha256": "bc581f1b0a41662cbb307583b16ec917d10bc703eccda425e437122ef50157f4",
+      "expectedSha256": "317dcaa78abccd90c2cccee20ceccc046f2a896f127c5ff261dc9436c457d1e6"
+    },
+    {
+      "id": "nonrectangular_merge",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 0,
+      "expectedCells": 0,
+      "abstentionExpected": true,
+      "requestSha256": "f06ab892d324b905d2e093ab8c027bc0250410ecb13e0312d5c69b98745f81e9",
+      "expectedSha256": "10ade7ae44d91152ef8ef1c65f7014d1e4c149301992e3cdd346412bd036e516"
+    },
+    {
+      "id": "open_outer_boundary",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 0,
+      "expectedCells": 0,
+      "abstentionExpected": true,
+      "requestSha256": "532a2230c7fe0c3da605fb953fd4825f2dd2798d6b9c1492c56270a92a6b16e3",
+      "expectedSha256": "066e07a95207765d82db373c3db525a8dbb9dc71fac005ececbba24a30e3055f"
+    },
+    {
+      "id": "portrait_unequal",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 1,
+      "expectedCells": 6,
+      "abstentionExpected": false,
+      "requestSha256": "c604480f1809694358aefc817d31a1812ad82e1d687fecaa387b7b4822662c7a",
+      "expectedSha256": "ab84d60f902c5fd4dddd7c46c32825499937b056da60f961b8ba3addf8e10068"
+    },
+    {
+      "id": "rectangular_merges",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 1,
+      "expectedCells": 7,
+      "abstentionExpected": false,
+      "requestSha256": "4714cb9a0a0e8851e0844bebc84de325c5c3c868a7052900aafabbcb4770d6fe",
+      "expectedSha256": "d5ced12a196aa61c23716a03d16910d7c3d37b2a61535bea5a76b0c62884bda9"
+    },
+    {
+      "id": "two_distinct_tables",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 2,
+      "expectedCells": 8,
+      "abstentionExpected": false,
+      "requestSha256": "750d445ada616a173d0bf78a52df6e52afd5c7b2e6f755b7f80d89d5a09b4a31",
+      "expectedSha256": "32222189409f593dd26db3b9de22fc69a2db74f626589c604dc1c91f029b6dd4"
+    },
+    {
+      "id": "unruled_marks",
+      "passed": true,
+      "failures": [],
+      "expectedTables": 0,
+      "expectedCells": 0,
+      "abstentionExpected": true,
+      "requestSha256": "0324548e98cce3b16f2e5cba08b2f16ed58128d7098af38cc409ac8202e9d78d",
+      "expectedSha256": "4070f1462adbadde52aca95e85f9f85f34b7a2829e72c67d5ecc9cffe3ff67c5"
+    }
+  ]
+}

@@ -1,0 +1,3487 @@
+{
+  "schema": "asterion.control.document-jni-probe/1",
+  "nativeOcrVerified": false,
+  "captureAuthority": "controlled callbacks over inert fixture rasters",
+  "independentLayoutEvaluation": "separate checker required",
+  "nativeEngineDouble": false,
+  "nativeBuild": {
+    "host": {
+      "os": "linux",
+      "architecture": "x86_64"
+    },
+    "sourceDirtyAtBuild": "false",
+    "controlSourceRevision": "83716bb727919183338894571379a51d2b5f4382"
+  },
+  "physicalCapture": false,
+  "expectedLayoutsSuppliedToNative": false,
+  "observations": [
+    {
+      "elapsedMicros": 94179,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 2667,
+            "minimumContrast": 230,
+            "meanRgb": [
+              17,
+              99,
+              112
+            ],
+            "maximumContrast": 230,
+            "density": 0.18573716832648512,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              16,
+              191,
+              99
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              16,
+              191,
+              99
+            ],
+            "id": "p38465df60209:r001"
+          },
+          {
+            "area": 110,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              55,
+              24,
+              77,
+              29
+            ],
+            "semanticClass": null,
+            "bounds": [
+              55,
+              24,
+              77,
+              29
+            ],
+            "id": "p38465df60209:r002"
+          },
+          {
+            "area": 312,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              148,
+              64,
+              174,
+              76
+            ],
+            "semanticClass": null,
+            "bounds": [
+              148,
+              64,
+              174,
+              76
+            ],
+            "id": "p38465df60209:r003"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "supported_ruled_cells",
+          "rejections": [],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": true,
+          "textContentRead": false,
+          "tables": [
+            {
+              "cellMeaningInferred": false,
+              "nativeBounds": [
+                18,
+                16,
+                191,
+                99
+              ],
+              "horizontalRuleBands": [
+                [
+                  16,
+                  19
+                ],
+                [
+                  51,
+                  54
+                ],
+                [
+                  96,
+                  99
+                ]
+              ],
+              "emptyCellCount": 6,
+              "headerInferred": false,
+              "columnCount": 4,
+              "verticalRuleBands": [
+                [
+                  18,
+                  21
+                ],
+                [
+                  46,
+                  49
+                ],
+                [
+                  87,
+                  90
+                ],
+                [
+                  136,
+                  139
+                ],
+                [
+                  188,
+                  191
+                ]
+              ],
+              "structure": "axis_aligned_ruled_cells",
+              "textContentRead": false,
+              "cells": [
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 800,
+                  "nativeInteriorBounds": [
+                    21,
+                    19,
+                    46,
+                    51
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    21,
+                    19,
+                    46,
+                    51
+                  ],
+                  "id": "p38465df60209:t001:r1c1",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 110,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1216,
+                  "nativeInteriorBounds": [
+                    49,
+                    19,
+                    87,
+                    51
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.09046052631578948,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    49,
+                    19,
+                    87,
+                    51
+                  ],
+                  "id": "p38465df60209:t001:r1c2",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 3,
+                  "interiorPixels": 1472,
+                  "nativeInteriorBounds": [
+                    90,
+                    19,
+                    136,
+                    51
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    90,
+                    19,
+                    136,
+                    51
+                  ],
+                  "id": "p38465df60209:t001:r1c3",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 4,
+                  "interiorPixels": 1568,
+                  "nativeInteriorBounds": [
+                    139,
+                    19,
+                    188,
+                    51
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    139,
+                    19,
+                    188,
+                    51
+                  ],
+                  "id": "p38465df60209:t001:r1c4",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1050,
+                  "nativeInteriorBounds": [
+                    21,
+                    54,
+                    46,
+                    96
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    21,
+                    54,
+                    46,
+                    96
+                  ],
+                  "id": "p38465df60209:t001:r2c1",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1596,
+                  "nativeInteriorBounds": [
+                    49,
+                    54,
+                    87,
+                    96
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    49,
+                    54,
+                    87,
+                    96
+                  ],
+                  "id": "p38465df60209:t001:r2c2",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 3,
+                  "interiorPixels": 1932,
+                  "nativeInteriorBounds": [
+                    90,
+                    54,
+                    136,
+                    96
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    90,
+                    54,
+                    136,
+                    96
+                  ],
+                  "id": "p38465df60209:t001:r2c3",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 312,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 4,
+                  "interiorPixels": 2058,
+                  "nativeInteriorBounds": [
+                    139,
+                    54,
+                    188,
+                    96
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.15160349854227406,
+                  "tableId": "p38465df60209:t001",
+                  "interiorBounds": [
+                    139,
+                    54,
+                    188,
+                    96
+                  ],
+                  "id": "p38465df60209:t001:r2c4",
+                  "row": 2,
+                  "contentMeaning": null
+                }
+              ],
+              "supportRegionId": "p38465df60209:r001",
+              "rowAndColumnIndexBase": 1,
+              "bounds": [
+                18,
+                16,
+                191,
+                99
+              ],
+              "id": "p38465df60209:t001",
+              "rowCount": 2,
+              "occupiedCellCount": 2
+            }
+          ],
+          "sourcePixelSha256": "38465df602090d0e4e32f996479fd693829b8b6ce2fdfbe0f3257ee876b7b9ba",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "tables": [
+            {
+              "cellCount": 8,
+              "tableId": "p38465df60209:t001",
+              "columnCount": 4,
+              "rowCount": 2,
+              "occupiedCellCount": 2
+            }
+          ],
+          "wholePageCoverageClaimed": false,
+          "kind": "table_summary",
+          "tableCount": 1,
+          "scope": "pixel_ruled_cell_structure",
+          "available": true,
+          "evidenceIds": [
+            "p38465df60209:t001"
+          ],
+          "text": "1 supported ruled table(s) are visible; cell contents have not been read.",
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 3089,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 2667,
+              "minimumContrast": 230,
+              "meanRgb": [
+                17,
+                99,
+                112
+              ],
+              "maximumContrast": 230,
+              "density": 0.18573716832648512,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                16,
+                191,
+                99
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                16,
+                191,
+                99
+              ],
+              "id": "p38465df60209:r001"
+            },
+            {
+              "area": 110,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                55,
+                24,
+                77,
+                29
+              ],
+              "semanticClass": null,
+              "bounds": [
+                55,
+                24,
+                77,
+                29
+              ],
+              "id": "p38465df60209:r002"
+            },
+            {
+              "area": 312,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                148,
+                64,
+                174,
+                76
+              ],
+              "semanticClass": null,
+              "bounds": [
+                148,
+                64,
+                174,
+                76
+              ],
+              "id": "p38465df60209:r003"
+            }
+          ],
+          "source": {
+            "generation": 72,
+            "sourceId": "independent-ruled-document-landscape_colored",
+            "ageMs": 125,
+            "nativeWidth": 208,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "38465df602090d0e4e32f996479fd693829b8b6ce2fdfbe0f3257ee876b7b9ba",
+            "nativeHeight": 116,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 208,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 116
+          }
+        },
+        "source": {
+          "generation": 72,
+          "sourceId": "independent-ruled-document-landscape_colored",
+          "ageMs": 125,
+          "nativeWidth": 208,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "38465df602090d0e4e32f996479fd693829b8b6ce2fdfbe0f3257ee876b7b9ba",
+          "nativeHeight": 116,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 208,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 116
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              18,
+              191
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              16,
+              99
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p38465df60209:r001",
+            "to": "p38465df60209:r002",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p38465df60209:r001",
+            "to": "p38465df60209:r003",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p38465df60209:r002",
+            "to": "p38465df60209:r003",
+            "relations": [
+              "left",
+              "above"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "landscape_colored"
+    },
+    {
+      "elapsedMicros": 35587,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 1054,
+            "minimumContrast": 214,
+            "meanRgb": [
+              33,
+              39,
+              43
+            ],
+            "maximumContrast": 214,
+            "density": 0.10183574879227053,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              15,
+              14,
+              130,
+              104
+            ],
+            "semanticClass": null,
+            "bounds": [
+              15,
+              14,
+              130,
+              104
+            ],
+            "id": "p7d560fd47ce0:r001"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "ambiguous_or_unsupported_grid",
+          "rejections": [
+            {
+              "reason": "nonrectangular_merged_cell",
+              "supportRegionId": "p7d560fd47ce0:r001"
+            }
+          ],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": false,
+          "textContentRead": false,
+          "tables": [],
+          "sourcePixelSha256": "7d560fd47ce071e45b15860908d2c50f2b591ca04c0995af95955e80bd8d2142",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "reason": "ambiguous_or_unsupported_grid",
+          "kind": "table_summary",
+          "scope": "pixel_ruled_cell_structure",
+          "available": false,
+          "evidenceIds": [],
+          "text": null,
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 1054,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 1054,
+              "minimumContrast": 214,
+              "meanRgb": [
+                33,
+                39,
+                43
+              ],
+              "maximumContrast": 214,
+              "density": 0.10183574879227053,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                15,
+                14,
+                130,
+                104
+              ],
+              "semanticClass": null,
+              "bounds": [
+                15,
+                14,
+                130,
+                104
+              ],
+              "id": "p7d560fd47ce0:r001"
+            }
+          ],
+          "source": {
+            "generation": 76,
+            "sourceId": "independent-ruled-document-nonrectangular_merge",
+            "ageMs": 125,
+            "nativeWidth": 148,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "7d560fd47ce071e45b15860908d2c50f2b591ca04c0995af95955e80bd8d2142",
+            "nativeHeight": 124,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 148,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 124
+          }
+        },
+        "source": {
+          "generation": 76,
+          "sourceId": "independent-ruled-document-nonrectangular_merge",
+          "ageMs": 125,
+          "nativeWidth": 148,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "7d560fd47ce071e45b15860908d2c50f2b591ca04c0995af95955e80bd8d2142",
+          "nativeHeight": 124,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 148,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 124
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              15,
+              130
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              14,
+              104
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "nonrectangular_merge"
+    },
+    {
+      "elapsedMicros": 30538,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 1152,
+            "minimumContrast": 214,
+            "meanRgb": [
+              33,
+              39,
+              43
+            ],
+            "maximumContrast": 214,
+            "density": 0.11130434782608696,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              15,
+              14,
+              130,
+              104
+            ],
+            "semanticClass": null,
+            "bounds": [
+              15,
+              14,
+              130,
+              104
+            ],
+            "id": "pc32e42afa0eb:r001"
+          },
+          {
+            "area": 143,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              28,
+              62,
+              41,
+              73
+            ],
+            "semanticClass": null,
+            "bounds": [
+              28,
+              62,
+              41,
+              73
+            ],
+            "id": "pc32e42afa0eb:r002"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "ambiguous_or_unsupported_grid",
+          "rejections": [
+            {
+              "reason": "broken_or_ambiguous_grid_rule",
+              "supportRegionId": "pc32e42afa0eb:r001"
+            }
+          ],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": false,
+          "textContentRead": false,
+          "tables": [],
+          "sourcePixelSha256": "c32e42afa0eba9af1860ed16fa0c80f90c0e074d77d315d0695ce1929b6dd639",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "reason": "ambiguous_or_unsupported_grid",
+          "kind": "table_summary",
+          "scope": "pixel_ruled_cell_structure",
+          "available": false,
+          "evidenceIds": [],
+          "text": null,
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 1295,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 1152,
+              "minimumContrast": 214,
+              "meanRgb": [
+                33,
+                39,
+                43
+              ],
+              "maximumContrast": 214,
+              "density": 0.11130434782608696,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                15,
+                14,
+                130,
+                104
+              ],
+              "semanticClass": null,
+              "bounds": [
+                15,
+                14,
+                130,
+                104
+              ],
+              "id": "pc32e42afa0eb:r001"
+            },
+            {
+              "area": 143,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                28,
+                62,
+                41,
+                73
+              ],
+              "semanticClass": null,
+              "bounds": [
+                28,
+                62,
+                41,
+                73
+              ],
+              "id": "pc32e42afa0eb:r002"
+            }
+          ],
+          "source": {
+            "generation": 75,
+            "sourceId": "independent-ruled-document-open_outer_boundary",
+            "ageMs": 125,
+            "nativeWidth": 148,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "c32e42afa0eba9af1860ed16fa0c80f90c0e074d77d315d0695ce1929b6dd639",
+            "nativeHeight": 124,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 148,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 124
+          }
+        },
+        "source": {
+          "generation": 75,
+          "sourceId": "independent-ruled-document-open_outer_boundary",
+          "ageMs": 125,
+          "nativeWidth": 148,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "c32e42afa0eba9af1860ed16fa0c80f90c0e074d77d315d0695ce1929b6dd639",
+          "nativeHeight": 124,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 148,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 124
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              15,
+              130
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              14,
+              104
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "pc32e42afa0eb:r001",
+            "to": "pc32e42afa0eb:r002",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "open_outer_boundary"
+    },
+    {
+      "elapsedMicros": 26253,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 1408,
+            "minimumContrast": 218,
+            "meanRgb": [
+              29,
+              49,
+              86
+            ],
+            "maximumContrast": 218,
+            "density": 0.12758245741210583,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              12,
+              17,
+              101,
+              141
+            ],
+            "semanticClass": null,
+            "bounds": [
+              12,
+              17,
+              101,
+              141
+            ],
+            "id": "pc16711fa87ee:r001"
+          },
+          {
+            "area": 75,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              19,
+              24,
+              34,
+              29
+            ],
+            "semanticClass": null,
+            "bounds": [
+              19,
+              24,
+              34,
+              29
+            ],
+            "id": "pc16711fa87ee:r002"
+          },
+          {
+            "area": 264,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              54,
+              100,
+              87,
+              108
+            ],
+            "semanticClass": null,
+            "bounds": [
+              54,
+              100,
+              87,
+              108
+            ],
+            "id": "pc16711fa87ee:r003"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "supported_ruled_cells",
+          "rejections": [],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": true,
+          "textContentRead": false,
+          "tables": [
+            {
+              "cellMeaningInferred": false,
+              "nativeBounds": [
+                12,
+                17,
+                101,
+                141
+              ],
+              "horizontalRuleBands": [
+                [
+                  17,
+                  19
+                ],
+                [
+                  49,
+                  51
+                ],
+                [
+                  82,
+                  84
+                ],
+                [
+                  139,
+                  141
+                ]
+              ],
+              "emptyCellCount": 4,
+              "headerInferred": false,
+              "columnCount": 2,
+              "verticalRuleBands": [
+                [
+                  12,
+                  14
+                ],
+                [
+                  43,
+                  45
+                ],
+                [
+                  99,
+                  101
+                ]
+              ],
+              "structure": "axis_aligned_ruled_cells",
+              "textContentRead": false,
+              "cells": [
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 75,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 870,
+                  "nativeInteriorBounds": [
+                    14,
+                    19,
+                    43,
+                    49
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.08620689655172414,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    14,
+                    19,
+                    43,
+                    49
+                  ],
+                  "id": "pc16711fa87ee:t001:r1c1",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1620,
+                  "nativeInteriorBounds": [
+                    45,
+                    19,
+                    99,
+                    49
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    45,
+                    19,
+                    99,
+                    49
+                  ],
+                  "id": "pc16711fa87ee:t001:r1c2",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 899,
+                  "nativeInteriorBounds": [
+                    14,
+                    51,
+                    43,
+                    82
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    14,
+                    51,
+                    43,
+                    82
+                  ],
+                  "id": "pc16711fa87ee:t001:r2c1",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1674,
+                  "nativeInteriorBounds": [
+                    45,
+                    51,
+                    99,
+                    82
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    45,
+                    51,
+                    99,
+                    82
+                  ],
+                  "id": "pc16711fa87ee:t001:r2c2",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1595,
+                  "nativeInteriorBounds": [
+                    14,
+                    84,
+                    43,
+                    139
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    14,
+                    84,
+                    43,
+                    139
+                  ],
+                  "id": "pc16711fa87ee:t001:r3c1",
+                  "row": 3,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 264,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 2970,
+                  "nativeInteriorBounds": [
+                    45,
+                    84,
+                    99,
+                    139
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.08888888888888889,
+                  "tableId": "pc16711fa87ee:t001",
+                  "interiorBounds": [
+                    45,
+                    84,
+                    99,
+                    139
+                  ],
+                  "id": "pc16711fa87ee:t001:r3c2",
+                  "row": 3,
+                  "contentMeaning": null
+                }
+              ],
+              "supportRegionId": "pc16711fa87ee:r001",
+              "rowAndColumnIndexBase": 1,
+              "bounds": [
+                12,
+                17,
+                101,
+                141
+              ],
+              "id": "pc16711fa87ee:t001",
+              "rowCount": 3,
+              "occupiedCellCount": 2
+            }
+          ],
+          "sourcePixelSha256": "c16711fa87eea4a6e9c5a0ac6a7ac9a2ced8127805d8d8fdc5454f1524884e25",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "tables": [
+            {
+              "cellCount": 6,
+              "tableId": "pc16711fa87ee:t001",
+              "columnCount": 2,
+              "rowCount": 3,
+              "occupiedCellCount": 2
+            }
+          ],
+          "wholePageCoverageClaimed": false,
+          "kind": "table_summary",
+          "tableCount": 1,
+          "scope": "pixel_ruled_cell_structure",
+          "available": true,
+          "evidenceIds": [
+            "pc16711fa87ee:t001"
+          ],
+          "text": "1 supported ruled table(s) are visible; cell contents have not been read.",
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 1747,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 1408,
+              "minimumContrast": 218,
+              "meanRgb": [
+                29,
+                49,
+                86
+              ],
+              "maximumContrast": 218,
+              "density": 0.12758245741210583,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                12,
+                17,
+                101,
+                141
+              ],
+              "semanticClass": null,
+              "bounds": [
+                12,
+                17,
+                101,
+                141
+              ],
+              "id": "pc16711fa87ee:r001"
+            },
+            {
+              "area": 75,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                19,
+                24,
+                34,
+                29
+              ],
+              "semanticClass": null,
+              "bounds": [
+                19,
+                24,
+                34,
+                29
+              ],
+              "id": "pc16711fa87ee:r002"
+            },
+            {
+              "area": 264,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                54,
+                100,
+                87,
+                108
+              ],
+              "semanticClass": null,
+              "bounds": [
+                54,
+                100,
+                87,
+                108
+              ],
+              "id": "pc16711fa87ee:r003"
+            }
+          ],
+          "source": {
+            "generation": 71,
+            "sourceId": "independent-ruled-document-portrait_unequal",
+            "ageMs": 125,
+            "nativeWidth": 114,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "c16711fa87eea4a6e9c5a0ac6a7ac9a2ced8127805d8d8fdc5454f1524884e25",
+            "nativeHeight": 152,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 114,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 152
+          }
+        },
+        "source": {
+          "generation": 71,
+          "sourceId": "independent-ruled-document-portrait_unequal",
+          "ageMs": 125,
+          "nativeWidth": 114,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "c16711fa87eea4a6e9c5a0ac6a7ac9a2ced8127805d8d8fdc5454f1524884e25",
+          "nativeHeight": 152,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 114,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 152
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              12,
+              101
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              17,
+              141
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "pc16711fa87ee:r001",
+            "to": "pc16711fa87ee:r002",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "pc16711fa87ee:r001",
+            "to": "pc16711fa87ee:r003",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "pc16711fa87ee:r002",
+            "to": "pc16711fa87ee:r003",
+            "relations": [
+              "left",
+              "above"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "portrait_unequal"
+    },
+    {
+      "elapsedMicros": 43614,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 944,
+            "minimumContrast": 214,
+            "meanRgb": [
+              33,
+              39,
+              43
+            ],
+            "maximumContrast": 214,
+            "density": 0.055944055944055944,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              14,
+              15,
+              157,
+              133
+            ],
+            "semanticClass": null,
+            "bounds": [
+              14,
+              15,
+              157,
+              133
+            ],
+            "id": "p6548d68546ad:r001"
+          },
+          {
+            "area": 310,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              26,
+              26,
+              88,
+              31
+            ],
+            "semanticClass": null,
+            "bounds": [
+              26,
+              26,
+              88,
+              31
+            ],
+            "id": "p6548d68546ad:r002"
+          },
+          {
+            "area": 770,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              119,
+              68,
+              141,
+              103
+            ],
+            "semanticClass": null,
+            "bounds": [
+              119,
+              68,
+              141,
+              103
+            ],
+            "id": "p6548d68546ad:r003"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "supported_ruled_cells",
+          "rejections": [],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": true,
+          "textContentRead": false,
+          "tables": [
+            {
+              "cellMeaningInferred": false,
+              "nativeBounds": [
+                14,
+                15,
+                157,
+                133
+              ],
+              "horizontalRuleBands": [
+                [
+                  15,
+                  16
+                ],
+                [
+                  48,
+                  49
+                ],
+                [
+                  90,
+                  91
+                ],
+                [
+                  132,
+                  133
+                ]
+              ],
+              "emptyCellCount": 5,
+              "headerInferred": false,
+              "columnCount": 3,
+              "verticalRuleBands": [
+                [
+                  14,
+                  15
+                ],
+                [
+                  53,
+                  54
+                ],
+                [
+                  103,
+                  104
+                ],
+                [
+                  156,
+                  157
+                ]
+              ],
+              "structure": "axis_aligned_ruled_cells",
+              "textContentRead": false,
+              "cells": [
+                {
+                  "columnSpan": 2,
+                  "rowSpan": 1,
+                  "inkPixels": 310,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 2816,
+                  "nativeInteriorBounds": [
+                    15,
+                    16,
+                    103,
+                    48
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.11008522727272728,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    15,
+                    16,
+                    103,
+                    48
+                  ],
+                  "id": "p6548d68546ad:t001:r1c1",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 3,
+                  "interiorPixels": 1664,
+                  "nativeInteriorBounds": [
+                    104,
+                    16,
+                    156,
+                    48
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    104,
+                    16,
+                    156,
+                    48
+                  ],
+                  "id": "p6548d68546ad:t001:r1c3",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1558,
+                  "nativeInteriorBounds": [
+                    15,
+                    49,
+                    53,
+                    90
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    15,
+                    49,
+                    53,
+                    90
+                  ],
+                  "id": "p6548d68546ad:t001:r2c1",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 2009,
+                  "nativeInteriorBounds": [
+                    54,
+                    49,
+                    103,
+                    90
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    54,
+                    49,
+                    103,
+                    90
+                  ],
+                  "id": "p6548d68546ad:t001:r2c2",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 2,
+                  "inkPixels": 770,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 3,
+                  "interiorPixels": 4316,
+                  "nativeInteriorBounds": [
+                    104,
+                    49,
+                    156,
+                    132
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.1784059314179796,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    104,
+                    49,
+                    156,
+                    132
+                  ],
+                  "id": "p6548d68546ad:t001:r2c3",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1558,
+                  "nativeInteriorBounds": [
+                    15,
+                    91,
+                    53,
+                    132
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    15,
+                    91,
+                    53,
+                    132
+                  ],
+                  "id": "p6548d68546ad:t001:r3c1",
+                  "row": 3,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 2009,
+                  "nativeInteriorBounds": [
+                    54,
+                    91,
+                    103,
+                    132
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p6548d68546ad:t001",
+                  "interiorBounds": [
+                    54,
+                    91,
+                    103,
+                    132
+                  ],
+                  "id": "p6548d68546ad:t001:r3c2",
+                  "row": 3,
+                  "contentMeaning": null
+                }
+              ],
+              "supportRegionId": "p6548d68546ad:r001",
+              "rowAndColumnIndexBase": 1,
+              "bounds": [
+                14,
+                15,
+                157,
+                133
+              ],
+              "id": "p6548d68546ad:t001",
+              "rowCount": 3,
+              "occupiedCellCount": 2
+            }
+          ],
+          "sourcePixelSha256": "6548d68546adb0ef010be39611119f804328cf234db76b22e2b07ba4db305654",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "tables": [
+            {
+              "cellCount": 7,
+              "tableId": "p6548d68546ad:t001",
+              "columnCount": 3,
+              "rowCount": 3,
+              "occupiedCellCount": 2
+            }
+          ],
+          "wholePageCoverageClaimed": false,
+          "kind": "table_summary",
+          "tableCount": 1,
+          "scope": "pixel_ruled_cell_structure",
+          "available": true,
+          "evidenceIds": [
+            "p6548d68546ad:t001"
+          ],
+          "text": "1 supported ruled table(s) are visible; cell contents have not been read.",
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 2024,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 944,
+              "minimumContrast": 214,
+              "meanRgb": [
+                33,
+                39,
+                43
+              ],
+              "maximumContrast": 214,
+              "density": 0.055944055944055944,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                14,
+                15,
+                157,
+                133
+              ],
+              "semanticClass": null,
+              "bounds": [
+                14,
+                15,
+                157,
+                133
+              ],
+              "id": "p6548d68546ad:r001"
+            },
+            {
+              "area": 310,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                26,
+                26,
+                88,
+                31
+              ],
+              "semanticClass": null,
+              "bounds": [
+                26,
+                26,
+                88,
+                31
+              ],
+              "id": "p6548d68546ad:r002"
+            },
+            {
+              "area": 770,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                119,
+                68,
+                141,
+                103
+              ],
+              "semanticClass": null,
+              "bounds": [
+                119,
+                68,
+                141,
+                103
+              ],
+              "id": "p6548d68546ad:r003"
+            }
+          ],
+          "source": {
+            "generation": 73,
+            "sourceId": "independent-ruled-document-rectangular_merges",
+            "ageMs": 125,
+            "nativeWidth": 176,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "6548d68546adb0ef010be39611119f804328cf234db76b22e2b07ba4db305654",
+            "nativeHeight": 150,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 176,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 150
+          }
+        },
+        "source": {
+          "generation": 73,
+          "sourceId": "independent-ruled-document-rectangular_merges",
+          "ageMs": 125,
+          "nativeWidth": 176,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "6548d68546adb0ef010be39611119f804328cf234db76b22e2b07ba4db305654",
+          "nativeHeight": 150,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 176,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 150
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              14,
+              157
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              15,
+              133
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p6548d68546ad:r001",
+            "to": "p6548d68546ad:r002",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p6548d68546ad:r001",
+            "to": "p6548d68546ad:r003",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p6548d68546ad:r002",
+            "to": "p6548d68546ad:r003",
+            "relations": [
+              "left",
+              "above"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "rectangular_merges"
+    },
+    {
+      "elapsedMicros": 39558,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 1014,
+            "minimumContrast": 208,
+            "meanRgb": [
+              46,
+              41,
+              85
+            ],
+            "maximumContrast": 208,
+            "density": 0.13247974915077085,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              13,
+              18,
+              102,
+              104
+            ],
+            "semanticClass": null,
+            "bounds": [
+              13,
+              18,
+              102,
+              104
+            ],
+            "id": "p73a6b6220466:r001"
+          },
+          {
+            "area": 486,
+            "minimumContrast": 208,
+            "meanRgb": [
+              85,
+              44,
+              38
+            ],
+            "maximumContrast": 208,
+            "density": 0.072,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              132,
+              31,
+              207,
+              121
+            ],
+            "semanticClass": null,
+            "bounds": [
+              132,
+              31,
+              207,
+              121
+            ],
+            "id": "p73a6b6220466:r002"
+          },
+          {
+            "area": 70,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              143,
+              42,
+              153,
+              49
+            ],
+            "semanticClass": null,
+            "bounds": [
+              143,
+              42,
+              153,
+              49
+            ],
+            "id": "p73a6b6220466:r003"
+          },
+          {
+            "area": 168,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              63,
+              66,
+              87,
+              73
+            ],
+            "semanticClass": null,
+            "bounds": [
+              63,
+              66,
+              87,
+              73
+            ],
+            "id": "p73a6b6220466:r004"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "supported_ruled_cells",
+          "rejections": [],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": true,
+          "textContentRead": false,
+          "tables": [
+            {
+              "cellMeaningInferred": false,
+              "nativeBounds": [
+                13,
+                18,
+                102,
+                104
+              ],
+              "horizontalRuleBands": [
+                [
+                  18,
+                  20
+                ],
+                [
+                  53,
+                  55
+                ],
+                [
+                  102,
+                  104
+                ]
+              ],
+              "emptyCellCount": 3,
+              "headerInferred": false,
+              "columnCount": 2,
+              "verticalRuleBands": [
+                [
+                  13,
+                  15
+                ],
+                [
+                  51,
+                  53
+                ],
+                [
+                  100,
+                  102
+                ]
+              ],
+              "structure": "axis_aligned_ruled_cells",
+              "textContentRead": false,
+              "cells": [
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1188,
+                  "nativeInteriorBounds": [
+                    15,
+                    20,
+                    51,
+                    53
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t001",
+                  "interiorBounds": [
+                    15,
+                    20,
+                    51,
+                    53
+                  ],
+                  "id": "p73a6b6220466:t001:r1c1",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1551,
+                  "nativeInteriorBounds": [
+                    53,
+                    20,
+                    100,
+                    53
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t001",
+                  "interiorBounds": [
+                    53,
+                    20,
+                    100,
+                    53
+                  ],
+                  "id": "p73a6b6220466:t001:r1c2",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1692,
+                  "nativeInteriorBounds": [
+                    15,
+                    55,
+                    51,
+                    102
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t001",
+                  "interiorBounds": [
+                    15,
+                    55,
+                    51,
+                    102
+                  ],
+                  "id": "p73a6b6220466:t001:r2c1",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 168,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 2209,
+                  "nativeInteriorBounds": [
+                    53,
+                    55,
+                    100,
+                    102
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.07605251244907198,
+                  "tableId": "p73a6b6220466:t001",
+                  "interiorBounds": [
+                    53,
+                    55,
+                    100,
+                    102
+                  ],
+                  "id": "p73a6b6220466:t001:r2c2",
+                  "row": 2,
+                  "contentMeaning": null
+                }
+              ],
+              "supportRegionId": "p73a6b6220466:r001",
+              "rowAndColumnIndexBase": 1,
+              "bounds": [
+                13,
+                18,
+                102,
+                104
+              ],
+              "id": "p73a6b6220466:t001",
+              "rowCount": 2,
+              "occupiedCellCount": 1
+            },
+            {
+              "cellMeaningInferred": false,
+              "nativeBounds": [
+                132,
+                31,
+                207,
+                121
+              ],
+              "horizontalRuleBands": [
+                [
+                  31,
+                  32
+                ],
+                [
+                  75,
+                  76
+                ],
+                [
+                  120,
+                  121
+                ]
+              ],
+              "emptyCellCount": 3,
+              "headerInferred": false,
+              "columnCount": 2,
+              "verticalRuleBands": [
+                [
+                  132,
+                  133
+                ],
+                [
+                  161,
+                  162
+                ],
+                [
+                  206,
+                  207
+                ]
+              ],
+              "structure": "axis_aligned_ruled_cells",
+              "textContentRead": false,
+              "cells": [
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 70,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1204,
+                  "nativeInteriorBounds": [
+                    133,
+                    32,
+                    161,
+                    75
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": true,
+                  "inkFraction": 0.05813953488372093,
+                  "tableId": "p73a6b6220466:t002",
+                  "interiorBounds": [
+                    133,
+                    32,
+                    161,
+                    75
+                  ],
+                  "id": "p73a6b6220466:t002:r1c1",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1892,
+                  "nativeInteriorBounds": [
+                    162,
+                    32,
+                    206,
+                    75
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t002",
+                  "interiorBounds": [
+                    162,
+                    32,
+                    206,
+                    75
+                  ],
+                  "id": "p73a6b6220466:t002:r1c2",
+                  "row": 1,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 1,
+                  "interiorPixels": 1232,
+                  "nativeInteriorBounds": [
+                    133,
+                    76,
+                    161,
+                    120
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t002",
+                  "interiorBounds": [
+                    133,
+                    76,
+                    161,
+                    120
+                  ],
+                  "id": "p73a6b6220466:t002:r2c1",
+                  "row": 2,
+                  "contentMeaning": null
+                },
+                {
+                  "columnSpan": 1,
+                  "rowSpan": 1,
+                  "inkPixels": 0,
+                  "evidence": "closed_rule_topology_and_actual_cell_pixels",
+                  "column": 2,
+                  "interiorPixels": 1936,
+                  "nativeInteriorBounds": [
+                    162,
+                    76,
+                    206,
+                    120
+                  ],
+                  "textContentRead": false,
+                  "inkPresent": false,
+                  "inkFraction": 0,
+                  "tableId": "p73a6b6220466:t002",
+                  "interiorBounds": [
+                    162,
+                    76,
+                    206,
+                    120
+                  ],
+                  "id": "p73a6b6220466:t002:r2c2",
+                  "row": 2,
+                  "contentMeaning": null
+                }
+              ],
+              "supportRegionId": "p73a6b6220466:r002",
+              "rowAndColumnIndexBase": 1,
+              "bounds": [
+                132,
+                31,
+                207,
+                121
+              ],
+              "id": "p73a6b6220466:t002",
+              "rowCount": 2,
+              "occupiedCellCount": 1
+            }
+          ],
+          "sourcePixelSha256": "73a6b6220466b3c43ee3b524e8890273a0409e53e2247447108a9e17c9c0e727",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "tables": [
+            {
+              "cellCount": 4,
+              "tableId": "p73a6b6220466:t001",
+              "columnCount": 2,
+              "rowCount": 2,
+              "occupiedCellCount": 1
+            },
+            {
+              "cellCount": 4,
+              "tableId": "p73a6b6220466:t002",
+              "columnCount": 2,
+              "rowCount": 2,
+              "occupiedCellCount": 1
+            }
+          ],
+          "wholePageCoverageClaimed": false,
+          "kind": "table_summary",
+          "tableCount": 2,
+          "scope": "pixel_ruled_cell_structure",
+          "available": true,
+          "evidenceIds": [
+            "p73a6b6220466:t001",
+            "p73a6b6220466:t002"
+          ],
+          "text": "2 supported ruled table(s) are visible; cell contents have not been read.",
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 1738,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 1014,
+              "minimumContrast": 208,
+              "meanRgb": [
+                46,
+                41,
+                85
+              ],
+              "maximumContrast": 208,
+              "density": 0.13247974915077085,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                13,
+                18,
+                102,
+                104
+              ],
+              "semanticClass": null,
+              "bounds": [
+                13,
+                18,
+                102,
+                104
+              ],
+              "id": "p73a6b6220466:r001"
+            },
+            {
+              "area": 486,
+              "minimumContrast": 208,
+              "meanRgb": [
+                85,
+                44,
+                38
+              ],
+              "maximumContrast": 208,
+              "density": 0.072,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                132,
+                31,
+                207,
+                121
+              ],
+              "semanticClass": null,
+              "bounds": [
+                132,
+                31,
+                207,
+                121
+              ],
+              "id": "p73a6b6220466:r002"
+            },
+            {
+              "area": 70,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                143,
+                42,
+                153,
+                49
+              ],
+              "semanticClass": null,
+              "bounds": [
+                143,
+                42,
+                153,
+                49
+              ],
+              "id": "p73a6b6220466:r003"
+            },
+            {
+              "area": 168,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                63,
+                66,
+                87,
+                73
+              ],
+              "semanticClass": null,
+              "bounds": [
+                63,
+                66,
+                87,
+                73
+              ],
+              "id": "p73a6b6220466:r004"
+            }
+          ],
+          "source": {
+            "generation": 74,
+            "sourceId": "independent-ruled-document-two_distinct_tables",
+            "ageMs": 125,
+            "nativeWidth": 224,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "73a6b6220466b3c43ee3b524e8890273a0409e53e2247447108a9e17c9c0e727",
+            "nativeHeight": 142,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 224,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 142
+          }
+        },
+        "source": {
+          "generation": 74,
+          "sourceId": "independent-ruled-document-two_distinct_tables",
+          "ageMs": 125,
+          "nativeWidth": 224,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "73a6b6220466b3c43ee3b524e8890273a0409e53e2247447108a9e17c9c0e727",
+          "nativeHeight": 142,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 224,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 142
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              13,
+              102
+            ],
+            [
+              132,
+              207
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              18,
+              121
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r001",
+            "to": "p73a6b6220466:r002",
+            "relations": [
+              "left"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r001",
+            "to": "p73a6b6220466:r003",
+            "relations": [
+              "left"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r001",
+            "to": "p73a6b6220466:r004",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r002",
+            "to": "p73a6b6220466:r003",
+            "relations": [
+              "bounding_boxes_overlap",
+              "bounding_box_contains"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r002",
+            "to": "p73a6b6220466:r004",
+            "relations": [
+              "right"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p73a6b6220466:r003",
+            "to": "p73a6b6220466:r004",
+            "relations": [
+              "right",
+              "above"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "two_distinct_tables"
+    },
+    {
+      "elapsedMicros": 20798,
+      "result": {
+        "schema": "asterion.control.pixel-layout/1",
+        "reason": "ok",
+        "regions": [
+          {
+            "area": 318,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              15,
+              124,
+              18
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              15,
+              124,
+              18
+            ],
+            "id": "p82151b9eca8d:r001"
+          },
+          {
+            "area": 276,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              31,
+              110,
+              34
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              31,
+              110,
+              34
+            ],
+            "id": "p82151b9eca8d:r002"
+          },
+          {
+            "area": 339,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              47,
+              131,
+              50
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              47,
+              131,
+              50
+            ],
+            "id": "p82151b9eca8d:r003"
+          },
+          {
+            "area": 243,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              63,
+              99,
+              66
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              63,
+              99,
+              66
+            ],
+            "id": "p82151b9eca8d:r004"
+          },
+          {
+            "area": 306,
+            "minimumContrast": 185,
+            "meanRgb": [
+              62,
+              76,
+              80
+            ],
+            "maximumContrast": 185,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              18,
+              79,
+              120,
+              82
+            ],
+            "semanticClass": null,
+            "bounds": [
+              18,
+              79,
+              120,
+              82
+            ],
+            "id": "p82151b9eca8d:r005"
+          }
+        ],
+        "capturePermissionGranted": false,
+        "borderSupportFraction": 1,
+        "document": {
+          "allPageContentUnderstood": false,
+          "schema": "asterion.control.ruled-document/1",
+          "reason": "no_supported_ruled_table",
+          "rejections": [],
+          "accessibilityTextUsed": false,
+          "rawPixelsRetained": false,
+          "available": false,
+          "textContentRead": false,
+          "tables": [],
+          "sourcePixelSha256": "82151b9eca8dec81e219fcf45354c5b35f04836e1cc7d632fe0d8118c390fa41",
+          "scope": "pixel_ruled_cell_structure",
+          "uncertainties": [
+            "Cell structure is inferred from complete axis-aligned contrast rules.",
+            "Ink is a pixel measurement, not text, a value, a checkmark or a semantic label.",
+            "Unruled, rotated, unresolved, broken and ambiguous grids are unsupported.",
+            "Detected cell structure does not establish headers, reading language or control identity."
+          ],
+          "limits": {
+            "minimumColumns": 2,
+            "minimumRows": 2,
+            "maximumRuleThicknessPixels": 6,
+            "maximumCells": 256,
+            "minimumRuleRunPixels": 10,
+            "maximumTables": 8,
+            "minimumCellInteriorPixelsPerAxis": 6
+          }
+        },
+        "query": {
+          "reason": "no_supported_ruled_table",
+          "kind": "table_summary",
+          "scope": "pixel_ruled_cell_structure",
+          "available": false,
+          "evidenceIds": [],
+          "text": null,
+          "textContentRead": false
+        },
+        "rawPixelsRetained": false,
+        "available": true,
+        "changes": {
+          "reason": "no_previous_descriptor",
+          "available": false
+        },
+        "foregroundPixels": 1482,
+        "descriptor": {
+          "schema": "asterion.control.pixel-layout-descriptor/1",
+          "regions": [
+            {
+              "area": 318,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                15,
+                124,
+                18
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                15,
+                124,
+                18
+              ],
+              "id": "p82151b9eca8d:r001"
+            },
+            {
+              "area": 276,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                31,
+                110,
+                34
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                31,
+                110,
+                34
+              ],
+              "id": "p82151b9eca8d:r002"
+            },
+            {
+              "area": 339,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                47,
+                131,
+                50
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                47,
+                131,
+                50
+              ],
+              "id": "p82151b9eca8d:r003"
+            },
+            {
+              "area": 243,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                63,
+                99,
+                66
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                63,
+                99,
+                66
+              ],
+              "id": "p82151b9eca8d:r004"
+            },
+            {
+              "area": 306,
+              "minimumContrast": 185,
+              "meanRgb": [
+                62,
+                76,
+                80
+              ],
+              "maximumContrast": 185,
+              "density": 1,
+              "evidence": "four_connected_rgb_contrast",
+              "nativeBounds": [
+                18,
+                79,
+                120,
+                82
+              ],
+              "semanticClass": null,
+              "bounds": [
+                18,
+                79,
+                120,
+                82
+              ],
+              "id": "p82151b9eca8d:r005"
+            }
+          ],
+          "source": {
+            "generation": 77,
+            "sourceId": "independent-ruled-document-unruled_marks",
+            "ageMs": 125,
+            "nativeWidth": 155,
+            "rawPixelsRetained": false,
+            "capturedElapsedMs": 8000,
+            "pixelSha256": "82151b9eca8dec81e219fcf45354c5b35f04836e1cc7d632fe0d8118c390fa41",
+            "nativeHeight": 108,
+            "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+            "width": 155,
+            "nowElapsedMs": 8125,
+            "coordinateSpace": "sampled_pixels",
+            "height": 108
+          }
+        },
+        "source": {
+          "generation": 77,
+          "sourceId": "independent-ruled-document-unruled_marks",
+          "ageMs": 125,
+          "nativeWidth": 155,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 8000,
+          "pixelSha256": "82151b9eca8dec81e219fcf45354c5b35f04836e1cc7d632fe0d8118c390fa41",
+          "nativeHeight": 108,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 155,
+          "nowElapsedMs": 8125,
+          "coordinateSpace": "sampled_pixels",
+          "height": 108
+        },
+        "discardedSmallComponentPixels": 0,
+        "layout": {
+          "occupiedColumnBands": [
+            [
+              18,
+              131
+            ]
+          ],
+          "bandMeaning": "projection_of_component_bounds_not_semantic_text_rows_or_columns",
+          "occupiedRowBands": [
+            [
+              15,
+              18
+            ],
+            [
+              31,
+              34
+            ],
+            [
+              47,
+              50
+            ],
+            [
+              63,
+              66
+            ],
+            [
+              79,
+              82
+            ]
+          ]
+        },
+        "actionsAuthorized": false,
+        "ocrAvailable": false,
+        "scope": "pixel_geometry_only",
+        "hostTransport": {
+          "authorizationRechecked": true,
+          "ageMs": 125,
+          "textSource": "none",
+          "rawPixelsRetained": false,
+          "actionAuthorized": false,
+          "pixelSource": "bounded_rgb8_raster"
+        },
+        "generalVisualSemantics": false,
+        "relations": [
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r001",
+            "to": "p82151b9eca8d:r002",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r001",
+            "to": "p82151b9eca8d:r003",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r001",
+            "to": "p82151b9eca8d:r004",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r001",
+            "to": "p82151b9eca8d:r005",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r002",
+            "to": "p82151b9eca8d:r003",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r002",
+            "to": "p82151b9eca8d:r004",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r002",
+            "to": "p82151b9eca8d:r005",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r003",
+            "to": "p82151b9eca8d:r004",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r003",
+            "to": "p82151b9eca8d:r005",
+            "relations": [
+              "above"
+            ]
+          },
+          {
+            "scope": "sampled_bounding_boxes",
+            "from": "p82151b9eca8d:r004",
+            "to": "p82151b9eca8d:r005",
+            "relations": [
+              "above"
+            ]
+          }
+        ],
+        "uncertainties": [
+          "Requires a predominantly uniform border background.",
+          "Regions are contrast components; content and control identity are not inferred.",
+          "Bounds and relationships refer to sampled pixels, not unobserved detail.",
+          "Accessibility text, if available in the host, is separate evidence and is not pixel OCR."
+        ],
+        "backgroundRgb": [
+          247,
+          249,
+          246
+        ]
+      },
+      "id": "unruled_marks"
+    }
+  ],
+  "targetDeviceTested": false,
+  "ok": true,
+  "actualProductionJni": true,
+  "transportChecks": 48,
+  "sourceIdentity": {
+    "commit": "83716bb727919183338894571379a51d2b5f4382",
+    "parent": "142a2bfab19de7f02563ebd47de4b71a8b84e33e",
+    "tree": "a9305eb1cf3118028eb0c397b524187dc59dfd8f",
+    "workingTreeDirty": false,
+    "javaSourceSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "730aac3a599fe47711ee199cfafe58421ebf9ac95e229b57779817db3d159302",
+      "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "7b33fc6c22e494751bff914dc7644816135aa218c55aca6eaf038d55696bf1cf",
+      "tests/native_control/ControlDocumentJniProbe.java": "ac4948caae8c5e0c484791387eb79e74ad596e58973e8757a2cce275895710c6"
+    },
+    "nativeSourceSha256": {
+      "native/control-intelligence/src/lib.rs": "5a193ce1d8e29acb6e884c99f1bba048ac54d1f51b83fd7e34da8aadf5d5ccf4",
+      "native/control-intelligence/src/perception/document.rs": "c31ab4bae8a9a69f539b6c44e1681520271f9bb1475d4c3a669e44a1b2953c50",
+      "native/control-intelligence/src/perception/mod.rs": "0ab4bb611d09e846f7dc5e354f375bd4a1139fa9a5a7953d8d981adf54309f9a",
+      "native/control-intelligence/src/perception/raster.rs": "1f2c1b85316329fa7973fd3db131b08931fb575b508cd3baf4d66ce9775ef284"
+    },
+    "librarySha256": "a5037c5407b3d10ca856fc8f7f4197fbc33def19b842183521f3f58575e54e11",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+    "inputsSha256": "6dd8001ef9b4ed19f227c2ff99a3292503ba3f23442702aee7687838b07aaeea",
+    "sourceSnapshotScope": "working-tree sources; nativeBuild identifies compiled library provenance"
+  },
+  "execution": {
+    "java": "/usr/bin/java",
+    "javaSourceTarget": 17,
+    "wallSeconds": 0.6650744850003321,
+    "jvmUserCpuSeconds": 1.63042,
+    "jvmSystemCpuSeconds": 0.10468400000000003,
+    "peakChildRssKiBCompilerAndJvm": 257792,
+    "peakRssScope": "maximum across compiler and JVM children; not isolated native-engine memory",
+    "compileCommand": [
+      "/usr/bin/java",
+      "-XX:-UsePerfData",
+      "-m",
+      "jdk.compiler/com.sun.tools.javac.Main",
+      "-source",
+      "17",
+      "-target",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-cp",
+      "/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+      "-d",
+      "/tmp/control-document-jni-8kcwszg6",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeObservationTransport.java",
+      "/workspace/scratch/2fdc4248e1d5/control/tests/native_control/ControlDocumentJniProbe.java"
+    ],
+    "runCommand": [
+      "/usr/bin/java",
+      "--enable-native-access=ALL-UNNAMED",
+      "-XX:-UsePerfData",
+      "-Djava.library.path=/workspace/scratch/2fdc4248e1d5/native-target/debug/build/control-intelligence/e17d9c164dc7bcfe/out",
+      "-cp",
+      "/tmp/control-document-jni-8kcwszg6:/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+      "com.asterion.control.ControlDocumentJniProbe",
+      "/workspace/scratch/2fdc4248e1d5/independent-table-evaluation/inputs.json"
+    ],
+    "stderr": ""
+  }
+}
