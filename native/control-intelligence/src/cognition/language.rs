@@ -15,6 +15,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/grounding.rs"] mod grounding;
 #[path="language/factorization.rs"] mod factorization;
 #[path="language/forms.rs"] mod forms;
+#[path="language/discourse.rs"] mod discourse;
 #[path="language/ordering.rs"] mod ordering;
 #[path="language/investigation.rs"] mod investigation;
 #[path="language/bootstrap.rs"] mod bootstrap;
@@ -78,6 +79,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
     match text(request, "operation")? {
         "cognition.language.acquire" => acquire(request, cancel),
         "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
+        "cognition.language.analyze_form" => forms::analyze(request,cancel),
         "cognition.language.generalize" => abstraction::generalize(request,cancel),
         "cognition.language.ground" => grounding::ground(request,cancel),
         "cognition.language.investigate" => investigation::investigate(request,cancel),
@@ -85,6 +87,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.learn" => learning::learn(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
+        "cognition.language.interpret" => interpret(request,cancel),
+        "cognition.language.context.acquire" => discourse::acquire_context(request),
+        "cognition.language.context.retract" => discourse::retract(request),
         "cognition.language.realize" => realize(request, cancel),
         "cognition.language.translate" => translate(request, cancel),
         "cognition.language.extend_lexicon" => acquisition::extend_lexicon(request, cancel),
@@ -143,6 +148,10 @@ pub fn retract(request:&Value)->Result<Value,String>{
 
 pub fn parse(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     parser::parse(request, cancel)
+}
+
+pub fn interpret(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    discourse::interpret(request,cancel)
 }
 
 pub fn realize(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {

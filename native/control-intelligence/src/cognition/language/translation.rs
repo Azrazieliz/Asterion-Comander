@@ -49,9 +49,14 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
         return Err("E_LANGUAGE_INPUT: conflicting source language fields".into());
     }
     let target_language=text(request,"targetLanguage")?;
-    let input=digest("control-language-translation-input",&json!({"model":model_revision,"text":text(request,"text")?,
+    let mut input_value=json!({"model":model_revision,"text":text(request,"text")?,
         "sourceLanguage":source_language,"targetLanguage":target_language,"features":request["features"],"targetFeatures":request["targetFeatures"],
-        "rootCategories":request["rootCategories"],"targetRootCategories":request["targetRootCategories"]}))?;
+        "rootCategories":request["rootCategories"],"targetRootCategories":request["targetRootCategories"]});
+    let contextual=request.get("context").is_some_and(|v|!v.is_null());
+    if contextual{
+        input_value["context"]=request["context"].clone();input_value["sourceWork"]=request["sourceWork"].clone();input_value["sourceRoots"]=request["sourceRoots"].clone();
+    }
+    let input=digest("control-language-translation-input",&input_value)?;
     let mut state=if let Some(checkpoint)=request.get("checkpoint"){
         let mut state:State=serde_json::from_value(checkpoint.clone()).map_err(|e|format!("E_LANGUAGE_TRANSLATION_CHECKPOINT: {e}"))?;
         if state.schema!="asterion.control.language.translate/1"||state.input_digest!=input||state.model_revision!=model_revision{
@@ -70,7 +75,7 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
     if state.phase=="parse"{
         let mut parse_request=stage_request(request);parse_request["language"]=source_language;
         if let Some(checkpoint)=&state.source_checkpoint{parse_request["checkpoint"]=checkpoint.clone();}
-        let parsed=super::parse(&parse_request,cancel)?;
+        let parsed=if contextual{super::interpret(&parse_request,cancel)?}else{super::parse(&parse_request,cancel)?};
         consumed=parsed["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_TRANSLATION: source grant receipt")?;
         state.source_work=parsed["progress"]["totalWork"].as_u64().ok_or("E_LANGUAGE_TRANSLATION: source continuation receipt")?;
         if parsed["state"]=="suspended"{

@@ -94,6 +94,45 @@ struct Chart<'a> {
     indexed_scans:bool,
 }
 
+/// Completion joins use only necessary category, source position and segment
+/// equalities. Original vector ordinals remain the durable cursors, so a saved
+/// linear scan can resume through the index without losing or replaying a pair.
+#[derive(Default)]
+struct CompletionIndex{
+    nodes:BTreeMap<(String,usize,usize),Vec<usize>>,
+    waiters:BTreeMap<(String,usize,usize),Vec<usize>>,
+    entries:u64,
+}
+fn waiting_key(chart:&Chart<'_>,item:&Item)->Result<Option<(String,usize,usize)>,String>{
+    let rule=chart.rules.get(item.rule).ok_or("E_LANGUAGE_CHECKPOINT: waiting production")?;
+    let Some(atom)=atoms(rule,item)?.get(item.dot)else{return Ok(None);};
+    let Some(role)=atom["child"].as_str()else{return Ok(None);};
+    let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role).ok_or("E_LANGUAGE_CHECKPOINT: waiting role")?;
+    let segment=atom["segment"].as_u64().ok_or("E_LANGUAGE_CHECKPOINT: waiting segment")? as usize;
+    Ok(Some((text(requirement,"category")?.into(),item.position,segment)))
+}
+impl CompletionIndex{
+    fn add_node(&mut self,node:&Node,index:usize){
+        for segment in 0..node.segments.len().max(1){
+            if let Some((start,_))=node_segment(node,segment){self.nodes.entry((node.category.clone(),start,segment)).or_default().push(index);self.entries=self.entries.saturating_add(1);}
+        }
+    }
+    fn add_waiter(&mut self,chart:&Chart<'_>,item:&Item,index:usize)->Result<(),String>{
+        if let Some(key)=waiting_key(chart,item)?{self.waiters.entry(key).or_default().push(index);self.entries=self.entries.saturating_add(1);}Ok(())
+    }
+    fn from_state(chart:&Chart<'_>,state:&Checkpoint,cancel:&AtomicBool)->Result<Self,String>{
+        let mut result=Self::default();
+        for(index,node)in state.nodes.iter().enumerate(){cancelled(cancel)?;result.add_node(node,index);}
+        for(index,item)in state.waiters.iter().enumerate(){cancelled(cancel)?;result.add_waiter(chart,item,index)?;}Ok(result)
+    }
+    fn next(indices:Option<&Vec<usize>>,cursor:usize,extent:usize)->Option<usize>{
+        indices.and_then(|rows|rows.get(rows.partition_point(|i|*i<cursor))).copied().filter(|i|*i<extent)
+    }
+    fn bytes(&self)->u64{
+        self.nodes.iter().chain(&self.waiters).map(|((category,_,_),indices)|category.capacity()as u64+(indices.capacity()as u64)*8+160).sum()
+    }
+}
+
 #[derive(Default)]
 struct Effects {
     tasks: Vec<Task>,
@@ -153,20 +192,7 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Resu
         cancelled(cancel)?;
         let id=text(lexical,"id")?;
         let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
-        let mut forms=array(lexical,"forms")?.clone();
-        if model.grammar["morphology"]["schema"]=="asterion.morphology/1" {
-            let mut used=BTreeSet::new();
-            for rule in array(&model.grammar["morphology"],"rules")? {
-                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
-                let key=digest("language-morphological-features",&rule["features"])?;
-                if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
-                let derivation=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
-                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
-                for alternative in array(&derivation,"alternatives")? {
-                    forms.push(json!({"id":digest("control-productive-parse-form",alternative)?,"features":rule["features"],"text":alternative["text"],"cost":0}));
-                }
-            }
-        }
+        let forms=forms::licensed(lexical,model,request,cancel)?;
         for form in forms {
             let surface=text(&form,"text")?;
             for meaning in meanings {
@@ -254,7 +280,7 @@ fn seed_rule(chart:&Chart<'_>,state:&Checkpoint,out:&mut Effects,category:&str,p
                 lexeme:None,form:None,lexical_meaning:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
 }
 
-fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
+fn step(chart:&Chart<'_>,state:&Checkpoint,indexes:&CompletionIndex,task:&Task)->Result<Effects,String>{
     let mut out=Effects::default();
     match task {
         Task::Upgrade{after,current,rule}=>{
@@ -340,16 +366,23 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             enqueue(&mut out,state,next)?;
         },
         Task::Children{item,cursor,extent}=>{
-            if *cursor>=*extent{return Ok(out);}
-            let node=state.nodes.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
-            out.tasks.push(Task::Children{item:item.clone(),cursor:cursor+1,extent:*extent});
-            if let Some(next)=advance_child(chart,state,item,node,*cursor)?{enqueue(&mut out,state,next)?;}
+            let selected=if chart.indexed_scans{
+                waiting_key(chart,item)?.and_then(|key|CompletionIndex::next(indexes.nodes.get(&key),*cursor,*extent))
+            }else{(*cursor<*extent).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let node=state.nodes.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
+            out.tasks.push(Task::Children{item:item.clone(),cursor:selected+1,extent:*extent});
+            if let Some(next)=advance_child(chart,state,item,node,selected)?{enqueue(&mut out,state,next)?;}
         },
         Task::Wake{node,cursor,extent}=>{
-            if *cursor>=*extent{return Ok(out);}
-            let item=state.waiters.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
             let value=state.nodes.get(*node).ok_or("E_LANGUAGE_CHECKPOINT: completion identity")?;
-            out.tasks.push(Task::Wake{node:*node,cursor:cursor+1,extent:*extent});
+            let selected=if chart.indexed_scans{
+                (0..value.segments.len().max(1)).filter_map(|segment|node_segment(value,segment)
+                    .and_then(|(start,_)|CompletionIndex::next(indexes.waiters.get(&(value.category.clone(),start,segment)),*cursor,*extent))).min()
+            }else{(*cursor<*extent).then_some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let item=state.waiters.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
+            out.tasks.push(Task::Wake{node:*node,cursor:selected+1,extent:*extent});
             if let Some(next)=advance_child(chart,state,item,value,*node)?{enqueue(&mut out,state,next)?;}
         },
         Task::Bind{item,variable,values,cursor}=>{
@@ -510,9 +543,11 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
         indexed_scans:request["referenceLinearScans"]!=true};
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
+    let mut completion_indexes=if chart.indexed_scans{CompletionIndex::from_state(&chart,&state,cancel)?}else{CompletionIndex::default()};
+    let reconstructed_index_entries=completion_indexes.entries;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes+completion_indexes.bytes())).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
     if suspension.is_none()&&work>0&&resident.saturating_add(input.len()as u64)<=memory{
@@ -525,8 +560,9 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     "reason":"every possible acquired derivation is a composition of these same literal and lexical terminal yields"},
                 "progress":{"grantWork":1,"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
                     "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(input.len()as u64)},
-                "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
-                "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+                "completionIndex":{"entries":completion_indexes.entries,"reconstructedEntries":reconstructed_index_entries,"estimatedBytes":completion_indexes.bytes(),"cursorSemantics":"original vector ordinals"},
+        "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+                "scanStrategy":if chart.indexed_scans{"exact-category-surface-and-completion-index"}else{"linear-reference"},
                 "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
         }
     }
@@ -534,17 +570,17 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
         if consumed>=work{suspension=Some("work");break;}
         let task=state.agenda.front().unwrap();
-        let effects=step(&chart,&state,task)?;
+        let effects=step(&chart,&state,&completion_indexes,task)?;
         let mut added=0u64;
         for task in &effects.tasks{added=added.saturating_add(bytes(task)?);}
         for key in effects.seen.iter().chain(&effects.seeds){added=added.saturating_add(bytes(key)?);}
-        if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);}
-        if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
+        if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);if chart.indexed_scans{added=added.saturating_add((node.1.segments.len().max(1)as u64)*(node.1.category.len()as u64+192));}}
+        if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);if chart.indexed_scans{added=added.saturating_add(waiting_key(&chart,waiter)?.map_or(0,|(category,_,_)|category.len()as u64+192));}}
         let next=resident.saturating_sub(bytes(task)?).saturating_add(added);
         if next>memory{suspension=Some("memory");break;}
         state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
-        if let Some((key,node))=effects.node{state.node_keys.insert(key);state.nodes.push(node);}
-        if let Some(waiter)=effects.waiter{state.waiters.push(waiter);}
+        if let Some((key,node))=effects.node{if chart.indexed_scans{completion_indexes.add_node(&node,state.nodes.len());}state.node_keys.insert(key);state.nodes.push(node);}
+        if let Some(waiter)=effects.waiter{if chart.indexed_scans{completion_indexes.add_waiter(&chart,&waiter,state.waiters.len())?;}state.waiters.push(waiter);}
         state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;consumed+=1;resident=next;
     }
     let mut verification_error=None;
@@ -584,8 +620,9 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
         "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
-        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-surface-and-completion-index"}else{"linear-reference"},
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
+        "completionIndex":{"entries":completion_indexes.entries,"reconstructedEntries":reconstructed_index_entries,"estimatedBytes":completion_indexes.bytes(),"cursorSemantics":"original vector ordinals"},
         "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
 }

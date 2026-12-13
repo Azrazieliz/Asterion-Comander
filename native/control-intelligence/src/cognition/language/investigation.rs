@@ -32,7 +32,7 @@ pub(super) fn investigate(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
         parse_request["checkpoint"]=checkpoint["parse"].clone();
         (checkpoint["model"].clone(),checkpoint["descriptors"].clone(),checkpoint["diagnosis"].clone())
     }else{
-        let diagnosis=diagnostics::inspect(&model,input,language,None,cancel)?;
+        let diagnosis=diagnostics::inspect(&model,input,language,None,request,cancel)?;
         let mut prototypes=BTreeMap::<String,Value>::new();
         for lexeme in array(&model.grammar,"lexemes")?{
             if language.is_some_and(|language|lexeme["language"]!=language){continue;}
@@ -48,13 +48,17 @@ pub(super) fn investigate(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             let start=gap["byteSpan"][0].as_u64().ok_or("E_LANGUAGE_EVIDENCE: source span")? as usize;
             let end=gap["byteSpan"][1].as_u64().ok_or("E_LANGUAGE_EVIDENCE: source span")? as usize;
             let surface=input.get(start..end).ok_or("E_LANGUAGE_EVIDENCE: UTF8 source boundary")?;
-            for prototype in prototypes.values(){
+            let mut profiles=prototypes.values().cloned().collect::<Vec<_>>();
+            for analysis in gap["morphologicalAnalyses"].as_array().into_iter().flatten(){
+                let mut profile=analysis.clone();profile["morphologicalHypothesis"]=json!(true);profiles.push(profile);
+            }
+            for prototype in &profiles{
                 cancelled(cancel)?;
                 let id=digest("control-provisional-lexical-reference",&json!({"binding":binding,"span":[start,end],"profile":prototype}))?;
                 let descriptor=json!({"sourceWork":source,"sourceRoots":roots,"text":input,"lexicalSpan":[input[..start].chars().count(),input[..end].chars().count()],
-                    "lexeme":format!("investigated:{id}"),"lemma":surface,"language":prototype["language"],"category":prototype["category"],"features":prototype["features"]});
+                    "lexeme":format!("investigated:{id}"),"lemma":prototype["lemma"].as_str().unwrap_or(surface),"language":prototype["language"],"category":prototype["category"],"features":prototype["features"]});
                 let mut hypothesis=descriptor.clone();hypothesis["meaning"]=json!({"kind":"unresolved-lexical-reference","surface":surface,
-                    "hypothesis":id,"category":prototype["category"],"sourceByteSpan":[start,end],"actualMeaningKnown":false});
+                    "hypothesis":id,"category":prototype["category"],"proposedLemma":prototype["lemma"],"morphologyEvidence":prototype["sourceWorks"],"sourceByteSpan":[start,end],"actualMeaningKnown":false});
                 resident=resident.saturating_add(bytes(&descriptor)?).saturating_add(bytes(&hypothesis)?);
                 if resident>memory{return Err("E_RESOURCE_EXHAUSTED: contextual lexical hypotheses memory; renew hypothesis construction admission".into());}
                 descriptors.insert(id,descriptor);hypotheses.push(hypothesis);

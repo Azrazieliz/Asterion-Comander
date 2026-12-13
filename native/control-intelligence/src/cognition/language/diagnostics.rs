@@ -5,20 +5,20 @@ use std::collections::BTreeSet;
 
 pub(super) fn diagnose(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=read_model(request)?;let input=text(request,"text")?;
-    inspect(&model,input,request["language"].as_str(),request.get("observation"),cancel)
+    inspect(&model,input,request["language"].as_str(),request.get("observation"),request,cancel)
 }
 fn boundary(input:&str,start:usize,end:usize,surface:&str)->bool{
     let word=|c:char|c.is_alphanumeric()||c=='_';
     (!surface.chars().next().is_some_and(word)||!input[..start].chars().next_back().is_some_and(word))&&
     (!surface.chars().next_back().is_some_and(word)||!input[end..].chars().next().is_some_and(word))
 }
-pub(super) fn inspect(model:&LanguageModel,input:&str,language:Option<&str>,observation:Option<&Value>,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn inspect(model:&LanguageModel,input:&str,language:Option<&str>,observation:Option<&Value>,request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut coverage=vec![false;input.len()];let mut matched_forms=Vec::new();
     for lexeme in array(&model.grammar,"lexemes")?{
         cancelled(cancel)?;
         if language.is_some_and(|lang|lexeme["language"]!=lang){continue;}
-        for form in array(lexeme,"forms")?{
-            let surface=text(form,"text")?;
+        for form in forms::licensed(lexeme,model,request,cancel)?{
+            let surface=text(&form,"text")?;
             for(start,_)in input.match_indices(surface){let end=start+surface.len();
                 if !boundary(input,start,end,surface){continue;}
                 coverage[start..end].fill(true);
@@ -37,6 +37,9 @@ pub(super) fn inspect(model:&LanguageModel,input:&str,language:Option<&str>,obse
         if !uncovered{if let Some(a)=start.take(){gaps.push(json!({"byteSpan":[a,pos],"text":&input[a..pos],"kind":"unacquired-surface"}));}}
     }
     if let Some(a)=start{gaps.push(json!({"byteSpan":[a,input.len()],"text":&input[a..],"kind":"unacquired-surface"}));}
+    for gap in &mut gaps{
+        gap["morphologicalAnalyses"]=json!(forms::inverse(model,text(gap,"text")?,language,request,cancel)?);
+    }
     let mut nodes=Vec::new();let mut counts=BTreeMap::<String,u64>::new();
     if let Some(row)=observation{
         if row["partition"]!="selection"||row["text"]!=input{return Err("E_LANGUAGE_EVALUATION: exact selection-only annotation required".into());}
@@ -51,7 +54,7 @@ pub(super) fn inspect(model:&LanguageModel,input:&str,language:Option<&str>,obse
                     let a=span[0].as_u64().ok_or("E_LANGUAGE_EVALUATION: lexical start")? as usize;
                     let z=span[1].as_u64().ok_or("E_LANGUAGE_EVALUATION: lexical end")? as usize;
                     let surface=chars.get(a..z).ok_or("E_LANGUAGE_EVALUATION: lexical extent")?.iter().collect::<String>();
-                    if !array(lexical,"forms")?.iter().any(|f|f["text"]==surface){reasons.insert("unacquired-lexical-form".into());}
+                    if !forms::licensed(lexical,model,request,cancel)?.iter().any(|f|f["text"]==surface){reasons.insert("unacquired-lexical-form".into());}
                     if !model.lexical_meanings.get(id).is_some_and(|values|values.iter().any(|value|value.value==node["lexicalMeaning"])){
                         reasons.insert("unacquired-lexical-meaning".into());
                     }

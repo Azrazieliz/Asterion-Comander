@@ -6,7 +6,8 @@ use std::collections::{BTreeSet, VecDeque};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Choice{lexeme:String,features:Features,meaning:Value,evidence:Vec<String>,cost:u64,
-    #[serde(default,skip_serializing_if="Option::is_none")] surface:Option<String>}
+    #[serde(default,skip_serializing_if="Option::is_none")] surface:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] form:Option<Value>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Derivation{tree:Value,features:Features,evidence:Vec<String>,cost:u64,nodes:usize,
     #[serde(default,skip_serializing_if="Option::is_none")] segments:Option<Vec<String>>}
@@ -66,20 +67,9 @@ fn choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<C
         cancelled(cancel)?;
         if language.is_some_and(|l|lexical["language"]!=l){continue;}
         let id=text(lexical,"id")?;let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
-        let mut forms=array(lexical,"forms")?.clone();
-        if model.grammar["morphology"]["schema"]=="asterion.morphology/1"{
-            let mut used=BTreeSet::new();
-            for rule in array(&model.grammar["morphology"],"rules")?{
-                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
-                let key=digest("generation-morphology-features",&rule["features"])?;
-                if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
-                let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
-                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
-                if applied["state"]=="realized"{forms.push(json!({"features":rule["features"],"text":applied["text"],"cost":0}));}
-            }
-        }
+        let forms=forms::licensed(lexical,model,request,cancel)?;
         for form in forms{for meaning in meanings{
-            out.push(Choice{lexeme:id.into(),features:feature_values(&form["features"])?,meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?,surface:form["text"].as_str().map(str::to_owned)});
+            out.push(Choice{lexeme:id.into(),features:feature_values(&form["features"])?,meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?,surface:form["text"].as_str().map(str::to_owned),form:Some(json!({"id":form["id"],"features":form["features"],"text":form["text"]}))});
         }}
     }
     Ok(out)
@@ -135,6 +125,9 @@ fn assemble(state:&State,plan:&Plan,selection:&[usize],features:Features,rule:&V
     let mut pinned_features=features.clone();pinned_features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     nodes.push(json!({"id":root,"category":rule["category"],"features":pinned_features,"children":children,"lexeme":plan.lexical.as_ref().map(|l|&l.lexeme),"event":null,
         "controlRecipe":plan.recipe,"controlLexicalMeaning":plan.lexical.as_ref().map(|l|&l.meaning)}));
+    if let Some(form)=plan.lexical.as_ref().and_then(|choice|choice.form.as_ref()){
+        nodes.last_mut().unwrap()["controlLexicalForm"]=form.clone();
+    }
     evidence.sort();evidence.dedup();let count=nodes.len();
     let segments=preview_segments(state,plan,selection,rule)?;
     Ok(Derivation{tree:json!({"root":root,"nodes":nodes}),features,evidence,cost,nodes:count,segments})

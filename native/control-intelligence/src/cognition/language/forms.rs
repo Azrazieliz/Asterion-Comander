@@ -3,6 +3,29 @@
 //! invalid. The temporary view uses ordinary WP09 lexemes and exact forms.
 use super::*;
 
+/// The same inventory is used for parsing, diagnosis and generation. WP09
+/// returns every licensed productive alternative in `alternatives`; there is
+/// intentionally no top-level `text` when a realization is ambiguous.
+pub(super) fn licensed(lexical:&Value,model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    let mut forms=array(lexical,"forms")?.clone();
+    if model.grammar["morphology"]["schema"]!="asterion.morphology/1"||lexical["lemma"].is_null(){return Ok(forms);}
+    let mut used=std::collections::BTreeSet::new();
+    for rule in array(&model.grammar["morphology"],"rules")?{
+        cancelled(cancel)?;
+        if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
+        let key=digest("language-morphological-features",&rule["features"])?;
+        // Explicit lexical forms are the acquired paradigm's exceptions. A
+        // productive rule fills missing feature cells, not overwritten ones.
+        if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
+        let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
+            "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
+        for alternative in array(&applied,"alternatives")?{
+            forms.push(json!({"id":digest("control-productive-parse-form",alternative)?,"features":rule["features"],"text":alternative["text"],"cost":0}));
+        }
+    }
+    Ok(forms)
+}
+
 pub(super) fn anchor(grammar:&mut Value,tree:&mut Value,model:&LanguageModel,request:&Value,cancel:&AtomicBool,retained:u64,memory:u64)->Result<Vec<Value>,String>{
     let mut additions=BTreeMap::<String,Value>::new();let mut anchors=Vec::new();
     for node in tree["nodes"].as_array_mut().ok_or("E_LANGUAGE_PROOF: form-bearing tree")?{
@@ -39,4 +62,43 @@ pub(super) fn anchor(grammar:&mut Value,tree:&mut Value,model:&LanguageModel,req
     }
     grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: acquired lexical inventory")?.extend(additions.into_values());
     Ok(anchors)
+}
+
+/// Invert only transformations actually acquired by WP09, then independently
+/// replay them. An unfamiliar recovered lemma remains a lexical hypothesis;
+/// an affix alone never supplies a word's meaning.
+pub(super) fn inverse(model:&LanguageModel,surface:&str,language:Option<&str>,request:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    if model.grammar["morphology"]["schema"]!="asterion.morphology/1"{return Ok(Vec::new());}
+    let mut found=BTreeMap::<String,Value>::new();
+    for rule in array(&model.grammar["morphology"],"rules")?{
+        cancelled(cancel)?;
+        if language.is_some_and(|language|rule["language"]!=language){continue;}
+        let transform=&rule["transform"];
+        let prefix=transform["addPrefix"].as_str().ok_or("E_LANGUAGE_MODEL: morphology prefix")?;
+        let suffix=transform["addSuffix"].as_str().ok_or("E_LANGUAGE_MODEL: morphology suffix")?;
+        let Some(stem)=surface.strip_prefix(prefix).and_then(|v|v.strip_suffix(suffix))else{continue;};
+        let minimum=transform["minimumStemCharacters"].as_u64().ok_or("E_LANGUAGE_MODEL: morphology stem extent")?;
+        if (stem.chars().count()as u64)<minimum{continue;}
+        let lemma=format!("{}{}{}",transform["removePrefix"].as_str().ok_or("E_LANGUAGE_MODEL: lemma prefix")?,stem,
+            transform["removeSuffix"].as_str().ok_or("E_LANGUAGE_MODEL: lemma suffix")?);
+        let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
+            "lemma":lemma,"category":rule["category"],"language":rule["language"],"features":rule["features"]}}),request,cancel)?;
+        if !array(&applied,"alternatives")?.iter().any(|a|a["text"]==surface){continue;}
+        let known=array(&model.grammar,"lexemes")?.iter().filter(|l|l["lemma"]==lemma&&l["category"]==rule["category"]&&l["language"]==rule["language"])
+            .map(|l|l["id"].clone()).collect::<Vec<_>>();
+        let key=digest("control-inverse-morphological-analysis",&json!({"lemma":lemma,"category":rule["category"],"language":rule["language"],"features":rule["features"]}))?;
+        let record=found.entry(key).or_insert_with(||json!({"lemma":lemma,"surface":surface,"category":rule["category"],"language":rule["language"],
+            "features":rule["features"],"knownLexemes":known,"rules":[],"sourceWorks":[],"forwardReplayed":true,"meaningInferredFromAffix":false}));
+        record["rules"].as_array_mut().unwrap().push(rule["id"].clone());
+        for source in array(rule,"sourceWorks")?{if !record["sourceWorks"].as_array().unwrap().contains(source){record["sourceWorks"].as_array_mut().unwrap().push(source.clone());}}
+    }
+    Ok(found.into_values().collect())
+}
+
+pub(super) fn analyze(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let surface=text(request,"text")?;
+    let analyses=inverse(&model,surface,request["language"].as_str(),request,cancel)?;
+    Ok(json!({"state":match analyses.len(){0=>"unresolved",1=>"morphologically-analyzed",_=>"ambiguous"},"analyses":analyses,
+        "modelRevision":model.revision,"morphologyRevision":model.grammar["morphology"]["revision"],
+        "meaningInferredFromAffix":false,"modelMutated":false,"generalLanguageQualified":false}))
 }
