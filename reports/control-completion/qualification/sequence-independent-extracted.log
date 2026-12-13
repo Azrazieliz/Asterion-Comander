@@ -1,0 +1,12 @@
+   Compiling control-independent-scorer v0.0.0 (/workspace/scratch/2fdc4248e1d5/scorer-independent-extracted)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s
+     Running /workspace/scratch/2fdc4248e1d5/control-qualification/native/control-intelligence/tests/voice_sequence_independent.rs (/workspace/scratch/2fdc4248e1d5/scorer-independent-extracted/target/debug/build/control-independent-scorer/2592aa110f0fee05/out/voice_sequence_independent-2592aa110f0fee05)
+
+running 4 tests
+test repeated_labels_need_real_blank_time_and_math_refuses_invalid_lattices ... ok
+test independent_path_enumeration_matches_ctc_loss_gradient_and_mass ... ok
+test independent_finite_differences_check_every_logit_in_four_tiny_lattices ... ok
+test sequence_candidates_pin_contract_and_refuse_five_partition_leakage_channels ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+

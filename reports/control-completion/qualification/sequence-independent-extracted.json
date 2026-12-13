@@ -1,0 +1,26 @@
+{
+  "schema": "asterion.control.independent-native-sequence-math/1",
+  "ok": true,
+  "tests": 4,
+  "sourceRevision": "81992c4be40fcf81c7aa69fdeb4c85e97dbdfc60",
+  "workingTreeDirty": false,
+  "executedSourceSha256": {
+    "/workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/input.rs": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6",
+    "/workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/decoder.rs": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332",
+    "/workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/recognition.rs": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954",
+    "/workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/scorer.rs": "2987432e0b10aea097cbe545872eb1fb57f11a0adc9d2961146914d12cfb80c4",
+    "/workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/sequence.rs": "f457fea257336f9a6109a0efa9bec6de6241b019d12adc79854300c4bb24ba31",
+    "/workspace/scratch/2fdc4248e1d5/control-qualification/native/control-intelligence/tests/voice_sequence_independent.rs": "00aa648e508fbd052eca4a438b27f19cdad180ee301710f61b383823ff22c20a"
+  },
+  "command": "PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 cargo test --offline --manifest-path /workspace/scratch/2fdc4248e1d5/scorer-independent-extracted/Cargo.toml --test voice_sequence_independent -- --nocapture",
+  "boundaries": {
+    "actualProductionModules": true,
+    "extractedDependencyHost": true,
+    "fullNativeCrate": false,
+    "actualJni": false,
+    "humanSpeech": false,
+    "goldHumanAlignment": false,
+    "heldOutReferencesUsed": false
+  },
+  "proof": "Exhaustive enumeration of every CTC path for four independent tiny lattices, exact posterior-derived logit gradient, centered finite differences of independent oracle loss, repeated-label minimum blank time, numerical shape rejection and artifact/partition admission."
+}
