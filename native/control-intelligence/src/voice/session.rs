@@ -4,6 +4,7 @@ use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunci
 use super::resample::{RationalResampler,ResampleConfig};
 use super::wav_stream::{Pcm16Format,WavPcm16Writer};
 use super::scorer::{self, Scorer, Binding};
+use super::temporal_admission::{self,AcceptedSession,AcceptedRecognition,AUDIO_PROFILE};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
 
@@ -16,6 +17,9 @@ struct State {
     input: PcmStream,
     spectral: Option<SpectralFrontend>,
     scorer: Option<Scorer>,
+    accepted: Option<AcceptedSession>,
+    accepted_binding: Option<(String,String)>,
+    pending_recognition: Option<AcceptedRecognition>,
     first_partial_us: Option<u64>,
     source_rate: u32,
     source_channels: u16,
@@ -61,7 +65,8 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     let st=s.input.stats();
     json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
         "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,
-        "scoringAvailable":s.scorer.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
+        "scoringAvailable":s.scorer.is_some()||s.accepted.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
+        "acceptedModel":s.accepted_binding.as_ref().map(|(id,artifact)|json!({"acceptanceId":id,"artifactSha256":artifact,"audioProfile":AUDIO_PROFILE})),
         "firstPartialMicros":s.first_partial_us,"finalSegment":false,
         "stopped":slot.stopped.load(Ordering::Acquire),"stopReason":s.stop_reason,
         "sourceSampleRate":s.source_rate,"sourceChannels":s.source_channels,
@@ -119,7 +124,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         "voice.sequence.profile"=>Ok(super::sequence::contract()),
         "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
             "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
-        "voice.open"=>{
+        "voice.open"|"voice.openAccepted"=>{
             let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
             let source_channels=bounded(q,"channels",1,1,2)? as u16;
             let target_rate=if q.get("targetSampleRate").is_some(){bounded(q,"targetSampleRate",16000,8000,48000)? as u32}else{source_rate};
@@ -138,6 +143,19 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let binding:Binding=serde_json::from_value(value.clone()).map_err(|e|format!("E_ACOUSTIC_BINDING: {e}"))?;
                 Some(Scorer::from_binding(&binding,&language,target_rate,frame_samples)?)
             }else{None};
+            let accepted=if q["operation"]=="voice.openAccepted" {
+                if scorer.is_some()||source_rate!=16000||source_channels!=1||target_rate!=16000||frame_samples!=320{
+                    return Err("E_ACCEPTANCE_SCOPE: explicit accepted model requires original 16 kHz mono PCM; conversion not qualified".into());
+                }
+                let requested=q["acceptanceId"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact acceptance ID required")?;
+                let artifact=q["artifactSha256"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact inference artifact required")?;
+                Some(temporal_admission::with_host_registry(|registry|{
+                    let session=registry.start(&language,AUDIO_PROFILE)?;
+                    if session.acceptance_id()!=requested||session.artifact_sha256()!=artifact{return Err("E_ACCEPTANCE_SCOPE: active signed model differs from requested binding".into());}
+                    Ok(session)
+                })?)
+            }else{None};
+            let accepted_binding=accepted.as_ref().map(|session|(session.acceptance_id().to_owned(),session.artifact_sha256().to_owned()));
             let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
                 sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
                 low_hz:80.0,high_hz:config.sample_rate as f64*0.475})?)}else{None};
@@ -145,7 +163,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,pending_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -161,6 +179,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -189,6 +208,10 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                     batch.frames.extend(next.frames);batch.events.extend(next.events);}
                 batch
             }else{s.input.push_i16(first,&pcm)?};
+            if let Some(accepted)=&mut s.accepted{
+                let result=temporal_admission::with_host_registry(|registry|accepted.push_interruptible(registry,first,&pcm,&slot.stopped));
+                if let Err(error)=result{slot.stopped.store(true,Ordering::Release);return Err(error);}
+            }else if s.accepted_binding.is_some(){return Err("E_ACCEPTANCE_STALE: accepted input has been retired".into());}
             if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
             check(&slot)?;
             let audio=batch_json(batch,&mut s,&slot)?;check(&slot)?;
@@ -203,9 +226,30 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let batch=s.input.finish(truncated)?;s.phase="input_finished";
             check(&slot)?;let audio=batch_json(batch,&mut s,&slot)?;
             if let Some(scorer)=&mut s.scorer{scorer.finish(truncated)?;}
+            if let Some(accepted)=s.accepted.take(){
+                s.pending_recognition=temporal_admission::with_host_registry(|registry|accepted.finish_interruptible(registry,truncated,&slot.stopped))?;
+            }
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
-            out["recognitionStatus"]=json!(if s.scorer.is_some(){"acoustic_candidate_unqualified"}
-                else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});Ok(out)
+            // Return only an exact, revalidated signed model result. Java must
+            // also consume the one-use confirmation after checking its epoch.
+            if let Some(recognition)=&s.pending_recognition{
+                let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
+                check(&slot)?;out["recognitionAcquired"]=json!(true);out["transcript"]=json!(text);out["finalSegment"]=json!(true);
+                out["recognitionStatus"]=json!("accepted_recognition_pending_confirmation");
+            }else{out["recognitionStatus"]=json!(if s.accepted_binding.is_some(){"accepted_model_abstained"}else if s.scorer.is_some(){"acoustic_candidate_unqualified"}
+                else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});}
+            Ok(out)
+        },
+        "voice.confirmRecognition"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            let recognition=s.pending_recognition.take().ok_or("E_ACCEPTANCE_STALE: no pending accepted recognition")?;
+            if q["acceptanceId"].as_str()!=Some(recognition.acceptance_id())||q["artifactSha256"].as_str()!=Some(recognition.artifact_sha256()){
+                return Err("E_ACCEPTANCE_SCOPE: confirmation binding differs".into());
+            }
+            let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["transcript"]=json!(text);
+            out["recognitionAcquired"]=json!(true);out["finalSegment"]=json!(true);out["recognitionStatus"]=json!("accepted_recognition");Ok(out)
         },
         "voice.synthesis.start"=>start_synthesis(q),
         "voice.synthesis.read"=>read_synthesis(q),
@@ -244,6 +288,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
     s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}
+    if let Some(accepted)=&mut s.accepted{accepted.cancel();}s.accepted=None;s.pending_recognition=None;
     if let Some(scorer)=&mut s.scorer{scorer.invalidate("synthesis_replaced_input");}
     s.synth=Some(synth);s.language=lang;s.phase="generating";
     s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;

@@ -14,7 +14,8 @@ fn run(args:&[String])->Result<Value,String>{
             artifact::save(Path::new(&args[4]),&t,None,&json!({"state":"uninitialized_unaccepted"}))
         },
         Some("fit") if args.len()==6=>{
-            let(mut t,_)=artifact::load(Path::new(&args[1]),&args[2])?;
+            let(mut t,m)=artifact::load(Path::new(&args[1]),&args[2])?;
+            if m.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256"){return Err("E_ACOUSTIC_PROFILE: incompatible native continuation; explicit migration required".into());}
             let rows:Vec<Recording>=serde_json::from_slice(&artifact::read_bounded(Path::new(&args[3]),32*1024*1024)?).map_err(|e|e.to_string())?;
             let rate=args[4].parse::<f64>().map_err(|_|"E_TYPE: learning rate")?;
             let receipt=t.fit_batch(rows,rate)?;

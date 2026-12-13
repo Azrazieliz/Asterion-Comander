@@ -7,7 +7,7 @@ use super::{input::{InputConfig,PcmStream},scorer,temporal::{self,Model,Stream},
 use ed25519_dalek::{Signature,VerifyingKey};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},sync::Arc,time::{SystemTime,UNIX_EPOCH}};
+use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,Ordering}},time::{SystemTime,UNIX_EPOCH}};
 
 pub const ACCEPTANCE:&str="asterion.control.speech.acceptance/1";
 pub const REVOCATIONS:&str="asterion.control.speech.revocations/1";
@@ -65,6 +65,17 @@ impl TrustPolicy{
     }
 }
 struct Installed{record:Acceptance,model:Arc<Model>}
+/// Initialized only by the separately authorized host with a verified trust policy.
+/// No request, JNI artifact field or settings Boolean can install trust here.
+static HOST_REGISTRY:OnceLock<Mutex<Registry>>=OnceLock::new();
+pub fn initialize_host_registry(registry:Registry)->Result<(),String>{
+    HOST_REGISTRY.set(Mutex::new(registry)).map_err(|_|"E_ACCEPTANCE_HOST: already initialized; use verified registry transitions".into())
+}
+pub fn with_host_registry<T>(f:impl FnOnce(&mut Registry)->Result<T,String>)->Result<T,String>{
+    let mut registry=HOST_REGISTRY.get().ok_or("E_ACCEPTANCE_HOST: independently authorized registry is not installed")?.lock().map_err(|_|"E_ACCEPTANCE_HOST: registry unavailable")?;
+    f(&mut registry)
+}
+pub fn host_registry_initialized()->bool{HOST_REGISTRY.get().is_some()}
 pub struct Registry{
     policy:TrustPolicy,snapshot:RevocationSnapshot,installed:BTreeMap<String,Installed>,
     active:Option<String>,generation:u64,clock_high_water:u64,instance:Arc<()>,
@@ -172,43 +183,54 @@ impl Registry{
             ||item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){
             return Err("E_ACCEPTANCE_SCOPE: no current accepted recognition for this input".into());
         }
-        let lease=Lease{instance:self.instance.clone(),generation:self.generation,id:id.clone()};
+        let lease=Lease{instance:self.instance.clone(),generation:self.generation,id:id.clone(),artifact_sha256:item.record.artifact_sha256.clone()};
         Ok(AcceptedSession{lease,stream:Stream::new_shared(item.model.clone(),0)?,
             input:PcmStream::new(InputConfig::default())?,closed:false})
     }
 }
-struct Lease{instance:Arc<()>,generation:u64,id:String}
+struct Lease{instance:Arc<()>,generation:u64,id:String,artifact_sha256:String}
 /// A result is authorized only at finalization and must be rechecked immediately
 /// before use (including after a host queue or async handoff).
 pub struct AcceptedRecognition{lease:Lease,text:String}
 impl AcceptedRecognition{
     pub fn authorize_use<'a>(&'a self,registry:&mut Registry)->Result<&'a str,String>{registry.check(&self.lease)?;Ok(&self.text)}
     pub fn acceptance_id(&self)->&str{&self.lease.id}
+    pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
 }
 pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,closed:bool}
 impl AcceptedSession{
     pub fn cancel(&mut self){self.closed=true;self.input.cancel();self.stream.cancel();}
+    pub fn acceptance_id(&self)->&str{&self.lease.id}
+    pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
     pub fn push(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16])->Result<(),String>{
+        self.push_interruptible(registry,first_sample,pcm,&AtomicBool::new(false))
+    }
+    pub fn push_interruptible(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16],stopped:&AtomicBool)->Result<(),String>{
         if self.closed{return Err("E_ACCEPTANCE_STALE: session closed".into());}
         let result=(||{registry.check(&self.lease)?;
             if first_sample!=self.input.stats().expected_source_sample{return Err("E_AUDIO_CLOCK: discontinuous accepted session".into());}
             let batch=self.input.push_i16(first_sample,pcm)?;
-            for frame in &batch.frames{self.stream.push(frame)?;}Ok(())})();
+            for frame in &batch.frames{if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}self.stream.push(frame)?;}
+            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}Ok(())})();
         if result.is_err(){self.cancel();}result
     }
-    pub fn finish(mut self,registry:&mut Registry,truncated:bool)->Result<Option<AcceptedRecognition>,String>{
-        if self.closed{return Err("E_ACCEPTANCE_STALE: session closed".into());}
+    pub fn finish(self,registry:&mut Registry,truncated:bool)->Result<Option<AcceptedRecognition>,String>{
+        self.finish_interruptible(registry,truncated,&AtomicBool::new(false))
+    }
+    pub fn finish_interruptible(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)->Result<Option<AcceptedRecognition>,String>{
+        if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: session closed".into());}
         registry.check(&self.lease)?;
         if truncated{self.cancel();return Ok(None);}
         for frame in self.input.finish(false)?.frames{self.stream.push(&frame)?;}
         let result=self.stream.finish(false)?;registry.check(&self.lease)?;
+        if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
         let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok(None);};
         Ok(Some(AcceptedRecognition{lease:self.lease,text:text.to_owned()}))
     }
 }
 pub fn inspect()->Value{json!({"signedAcceptanceSchema":ACCEPTANCE,"revocationSchema":REVOCATIONS,
-    "audioProfile":AUDIO_PROFILE,"requiresIndependentPolicy":true,"defaultTrustRootInstalled":false,
-    "jniProductionAdmissionConnected":false,"recognitionAcquired":false})}
+    "audioProfile":AUDIO_PROFILE,"requiresIndependentPolicy":true,"defaultTrustRootInstalled":false,"hostRegistryInitialized":host_registry_initialized(),
+    "jniProductionAdmissionConnected":true,"androidTrustProvisioningConnected":false,"recognitionAcquired":false})}
 
 #[cfg(test)]
 mod tests{
