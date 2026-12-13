@@ -28,6 +28,7 @@ import org.json.JSONObject;
 public final class ControlNativeVoiceJniTest {
     private static final AtomicInteger checks = new AtomicInteger();
     private static final JSONArray measurements = new JSONArray();
+    private static JSONObject nativeBuild;
     private static final String VOICE = "asterion.experimental.formant";
     private static void require(boolean value, String detail) {
         checks.incrementAndGet(); if (!value) throw new AssertionError(detail);
@@ -67,6 +68,8 @@ public final class ControlNativeVoiceJniTest {
         require(NativeControlKernel.available(), "Actual Control JNI library did not load");
         JSONObject identity = NativeControlKernel.call(new JSONObject().put("operation", "foundation.inspect"));
         require(identity.getString("wp09Revision").equals("0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"), "WP09 identity changed");
+        nativeBuild = new JSONObject().put("controlSourceRevision", identity.get("controlSourceRevision"))
+            .put("sourceDirtyAtBuild", identity.get("sourceDirtyAtBuild")).put("host", identity.getJSONObject("host"));
         JSONObject availability = NativeControlKernel.call(new JSONObject().put("operation", "voice.inspect"));
         require(!availability.getBoolean("recognitionAcquired") && !availability.getBoolean("thirdPartySpeechFallback"), "Voice availability manufactured capability");
         require(!availability.getBoolean("synthesisIntelligibilityVerified") && !availability.getBoolean("characterVoiceAvailable"), "Unqualified voice became qualified");
@@ -294,6 +297,6 @@ public final class ControlNativeVoiceJniTest {
             .put("audioSink","timed_in_memory_PCM_instrument").put("capture","controlled_permission_lifecycle_double")
             .put("recognitionVerified",false).put("synthesisIntelligibilityVerified",false).put("physicalOutput",false)
             .put("physicalBargeIn",false).put("androidBuilt",false).put("targetDeviceTested",false)
-            .put("fullAudioTextAudioExchangePassed",false).put("measurements",measurements));
+            .put("fullAudioTextAudioExchangePassed",false).put("nativeBuild",nativeBuild).put("measurements",measurements));
     }
 }

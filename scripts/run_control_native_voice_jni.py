@@ -50,6 +50,7 @@ def run(library: Path, json_jar: Path, java: str, javac: str | None) -> dict:
         (ROOT / "native/control-intelligence/tests/fixtures/voice").glob("*.wav"))}
     before = {"commit": git("rev-parse", "HEAD"), "tree": git("rev-parse", "HEAD^{tree}"),
               "workingTreeDirty": bool(git("status", "--porcelain")),
+              "nativeSourceSnapshotScope": "working-tree voice inputs; binary build provenance is reported separately by nativeBuild and librarySha256",
               "javaSourceSha256": source_hashes, "nativeSourceSha256": native_hashes,
               "fixtureSha256": fixtures, "librarySha256": digest(library),
               "jsonJarSha256": digest(json_jar)}
