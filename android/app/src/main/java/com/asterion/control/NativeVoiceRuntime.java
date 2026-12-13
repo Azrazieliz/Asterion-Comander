@@ -112,7 +112,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         long turn; boolean stop;
         synchronized (gate) {
             muted = value; turn = epoch;
-            stop = value && inputSource == Input.OWNER_MICROPHONE && state == State.LISTENING;
+            // Muting also retires a transcript/reply still in flight. Otherwise a
+            // late result could speak after the owner disabled this microphone turn.
+            stop = value && inputSource == Input.OWNER_MICROPHONE && live(turn);
         }
         if (stop) terminate(turn, State.INTERRUPTED, "microphone_muted");
         else synchronized (gate) { publish(epoch); }
@@ -188,6 +190,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             try {
                 NativeId id = currentId(turn); if (id == null) return;
                 Recognition result = engine.finish(id, truncated);
+                final String expectedLanguage;
+                synchronized (gate) { if (!live(turn)) return; expectedLanguage = language; }
+                validateRecognition(result, expectedLanguage, truncated);
                 callbacks.execute(() -> {
                     synchronized (gate) {
                         if (!live(turn)) return;
@@ -301,6 +306,37 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         catch (ArithmeticException overflow) { throw new IllegalStateException("E_PROTOCOL: native PCM clock overflow", overflow); }
     }
 
+    private static String canonicalLanguage(String value) {
+        if (value == null) return "";
+        return switch (value) {
+            case "en", "en-US", "en-GB" -> "en";
+            case "fr", "fr-FR" -> "fr";
+            case "und" -> "und";
+            default -> "";
+        };
+    }
+
+    /** Validate before either UI publication or dialogue admission. A native
+     * final cannot overrule the source's truncation or declared language. */
+    static void validateRecognition(Recognition result, String expectedLanguage, boolean truncated) {
+        if (result == null) throw new IllegalStateException("E_PROTOCOL: recognition result missing");
+        String actual = canonicalLanguage(result.language());
+        String expected = canonicalLanguage(expectedLanguage);
+        if (actual.isEmpty() || expected.isEmpty() || !actual.equals(expected)
+                || (result.acquired() && actual.equals("und")))
+            throw new IllegalStateException("E_PROTOCOL: recognition language changed or is unsupported");
+        if (result.status() == null || result.status().isBlank() || result.status().length() > 512)
+            throw new IllegalStateException("E_PROTOCOL: recognition status missing or unbounded");
+        if (truncated && (result.finalSegment() || result.transcript() != null))
+            throw new IllegalStateException("E_PROTOCOL: truncated input cannot produce a final transcript");
+        if ((!result.acquired() && (result.transcript() != null || result.finalSegment()))
+                || (result.finalSegment() && (result.transcript() == null || result.transcript().isBlank())))
+            throw new IllegalStateException("E_PROTOCOL: recognition acquisition and finality disagree");
+        if (result.transcript() != null && (result.transcript().length() > 16384
+                || result.transcript().indexOf('\0') >= 0))
+            throw new IllegalStateException("E_PROTOCOL: invalid transcript extent");
+    }
+
     private static String engineFailure(String context, Exception problem) {
         String message = problem.getMessage();
         return context + ":" + (message != null && message.startsWith("E_")
@@ -334,6 +370,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         stop();
         synchronized (gate) {
             if (closed) throw new IllegalStateException("Voice runtime closed");
+            if (listenerFailed) throw new IllegalStateException("Voice callback delivery unavailable; recreate the host binding before restarting");
             if (captureUncertain) throw new IllegalStateException("Microphone stop is unverified; device recovery required");
             epoch++; language = selectedLanguage; reason = ""; replyOrigin = "none";
             ended = false; pendingReply = false; queuedInputSamples = 0; nativeId = null; playbackEpoch = 0; inputSource = null;
@@ -374,13 +411,21 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         if (listenerFailed) return;
         Status value = snapshot();
         long sequence = ++notification;
-        callbacks.execute(() -> {
-            synchronized (gate) {
-                if (turn != epoch || sequence != notification) return;
-                try { listener.changed(value); }
-                catch (RuntimeException failed) { listenerFailure(turn); }
-            }
-        });
+        try {
+            callbacks.execute(() -> {
+                synchronized (gate) {
+                    if (turn != epoch || sequence != notification) return;
+                    try { listener.changed(value); }
+                    catch (RuntimeException failed) { listenerFailure(turn); }
+                }
+            });
+        } catch (RuntimeException rejected) {
+            // UI executor failure cannot interrupt capture/native/device teardown.
+            // Mark it before termination so a rejected terminal notification does
+            // not recurse. No callback is moved onto the wrong Android thread.
+            listenerFailed = true;
+            terminate(turn, State.FAILED, "voice_callback_dispatch_failed");
+        }
     }
     private void terminate(long turn, State terminal, String why) {
         final NativeId retired; final long output;
@@ -407,14 +452,22 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 }
             }
         }
-        callbacks.execute(() -> {
-            try { dialogue.cancel(turn); }
-            catch (RuntimeException failed) {
-                synchronized (gate) {
-                    if (turn == epoch) { state = State.FAILED; reason = "dialogue_cancel_failed"; publish(turn); }
+        try {
+            callbacks.execute(() -> {
+                try { dialogue.cancel(turn); }
+                catch (RuntimeException failed) {
+                    synchronized (gate) {
+                        if (turn == epoch) { state = State.FAILED; reason = "dialogue_cancel_failed"; publish(turn); }
+                    }
+                }
+            });
+        } catch (RuntimeException rejected) {
+            synchronized (gate) {
+                if (turn == epoch) {
+                    state = State.FAILED; reason = "dialogue_cancel_dispatch_failed"; listenerFailed = true;
                 }
             }
-        });
+        }
         // Cancellation has its own worker, so a native read currently in flight
         // sees its cancellation flag before its regular work queue can drain.
     }

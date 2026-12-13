@@ -22,7 +22,9 @@ final class NativeVoiceControl {
         NativeVoiceRuntime runtime = new NativeVoiceRuntime(new NativeVoiceKernelEngine(),
             new CanonicalDialogue(owner), capture,
             (rate, channels, maximumFrames) -> new NativeVoiceAudioTrack(rate, channels, maximumFrames, output),
-            listener, main::post);
+            listener, action -> {
+                if (!main.post(action)) throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");
+            });
         refreshMicrophonePermission(owner, runtime);
         return runtime;
     }
