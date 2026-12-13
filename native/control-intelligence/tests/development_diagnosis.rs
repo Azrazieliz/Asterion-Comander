@@ -176,6 +176,11 @@ fn adjacent_large_integers_and_rational_residuals_never_collapse_through_binary6
         assert_eq!(r["measurements"][0]["dimensions"][1]["passed"],false);
         assert_eq!(r["measurements"][0]["dimensions"][0]["absoluteErrorExact"],
             json!({"numerator":"1","denominator":if rational{"3"}else{"1"}}));
+        let measured=&r["measurements"][0]["dimensions"][0];
+        assert!(measured["absoluteErrorApproximateDecimal"].is_string());
+        assert_eq!(measured["allowanceApproximateDecimal"],"0");
+        assert!(measured.get("absoluteError").is_none()&&measured.get("allowance").is_none());
+        assert_eq!(serde_json::to_string(&measured["allowanceApproximateDecimal"]).unwrap(),"\"0\"");
         assert_eq!(alternative(&r,"new")["candidateReviewRecommended"],true);
     }
 }

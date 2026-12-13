@@ -451,9 +451,12 @@ fn dimension(c:&Criterion,actual:Option<&Value>,expected:&Value)->Value{
             row["status"]=json!(if error.is_some()&&allowance.is_some(){"measured-numeric-residual"}else{"invalid-numeric-measurement"});
             row["absoluteErrorExact"]=error.as_ref().map(rational_record).unwrap_or(Value::Null);
             row["allowanceExact"]=allowance.as_ref().map(rational_record).unwrap_or(Value::Null);
-            row["absoluteError"]=json!(error.as_ref().and_then(ToPrimitive::to_f64).filter(|n|n.is_finite()));
-            row["allowance"]=json!(allowance.as_ref().and_then(ToPrimitive::to_f64).filter(|n|n.is_finite()));
-            row["numericDecision"]=json!("exact JSON-decimal/rational comparison; binary64 fields are display-only");
+            // Cross-language JSON encoders may rewrite 1.0 as 1. Keep only
+            // labelled decimal strings for optional display approximations so
+            // authenticated measurements survive the Java persistence path.
+            row["absoluteErrorApproximateDecimal"]=json!(error.as_ref().and_then(ToPrimitive::to_f64).filter(|n|n.is_finite()).map(|n|n.to_string()));
+            row["allowanceApproximateDecimal"]=json!(allowance.as_ref().and_then(ToPrimitive::to_f64).filter(|n|n.is_finite()).map(|n|n.to_string()));
+            row["numericDecision"]=json!("exact JSON-decimal/rational comparison; approximate decimal strings are display-only");
         },
         _=>unreachable!("validated quality contract"),
     }row

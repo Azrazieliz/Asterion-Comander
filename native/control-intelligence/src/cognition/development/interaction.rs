@@ -134,6 +134,12 @@ fn frozen_memory(policy:&ExecutionPolicy,actual:Value)->Value{
         "frozenMemoryBytes":policy.memory_bytes,"actualBlocker":actual,"resumeCanChangeFrozenPolicy":false,
         "requires":"a new matched experiment with the same larger frozen memory ceiling for every cell"})
 }
+fn frozen_primitive(policy:&ExecutionPolicy,actual:Value)->Value{
+    json!({"kind":"frozen-comparison-primitive","resourceClass":"experiment","policyBoundary":"native-profile",
+        "frozenPrimitiveWork":policy.primitive_work,"frozenMemoryBytes":policy.memory_bytes,"actualBlocker":actual,
+        "resumeCanChangeFrozenPolicy":false,
+        "requires":"a new matched experiment with a common admitted primitive-work and memory policy for every cell"})
+}
 fn verify_child(cp:&Value,scope:&Scope,index:usize,complete:bool)->Result<(),String>{
     if cp["digest"]!=digest("control.development.comparison-checkpoint",&cp["state"])?
         ||cp["state"]["schema"]!="asterion.control.development-comparison/1"
@@ -186,7 +192,7 @@ fn recorded_ratio(v:&Value)->Option<BigRational>{
     (d>BigInt::zero()).then(||BigRational::new(n,d))
 }
 fn number_record(v:BigRational)->Value{json!({"numerator":v.numer().to_string(),"denominator":v.denom().to_string(),
-    "approximateDisplay":v.to_f64().filter(|v|v.is_finite()),"decisionUsesApproximation":false})}
+    "approximateDecimalDisplay":v.to_f64().filter(|v|v.is_finite()).map(|v|v.to_string()),"decisionUsesApproximation":false})}
 fn effects(a:&Value,p:&Value,c:&Value,j:&Value,read:fn(&Value)->Option<BigRational>)->Value{
     let values=read(a).zip(read(p)).zip(read(c)).zip(read(j));
     let Some((((a,p),c),j))=values else{return json!({"status":"nonnumeric; exact observations retained","numericEffectEstablished":false});};
@@ -365,6 +371,8 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             else{s.inner=Some(cp);
                 if blocker["kind"]=="memory"{
                     blocker=frozen_memory(&s.scope.execution_policy,blocker);
+                }else if blocker["kind"]=="primitive-grant"{
+                    blocker=frozen_primitive(&s.scope.execution_policy,blocker);
                 }
             }
             }

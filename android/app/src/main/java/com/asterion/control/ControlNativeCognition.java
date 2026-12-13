@@ -31,7 +31,7 @@ final class ControlNativeCognition {
     private static JSONObject policyBoundary(Object value)throws Exception{
         if(!(value instanceof JSONObject))return null;JSONObject object=(JSONObject)value,boundary=object.optJSONObject("policyBoundary");
         if(boundary!=null&&Boolean.FALSE.equals(boundary.opt("renewableByPrimitiveGrant")))return boundary;
-        if("frozen-comparison-memory".equals(object.optString("kind")))return object;
+        if(java.util.Set.of("frozen-comparison-memory","frozen-comparison-primitive").contains(object.optString("kind")))return object;
         for(String key:new String[]{"blocker","detail","source","translation"}){JSONObject found=policyBoundary(object.opt(key));if(found!=null)return found;}
         return null;
     }

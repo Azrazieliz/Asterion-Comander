@@ -55,6 +55,10 @@ fn every_actual_pair_runs_and_joint_only_gain_is_not_attributed_to_producer_alon
     assert_eq!(observed["dimensions"][0]["outputEffects"]["joint"]["numerator"],"15");
     assert_eq!(observed["dimensions"][0]["outputEffects"]["interaction"]["numerator"],"6");
     assert_eq!(observed["dimensions"][1]["absoluteErrorEffects"]["interaction"]["numerator"],"-6");
+    let display=&observed["dimensions"][0]["outputEffects"]["interaction"];
+    assert_eq!(display["approximateDecimalDisplay"],"6");
+    assert!(display.get("approximateDisplay").is_none());
+    assert_eq!(serde_json::to_string(&display["approximateDecimalDisplay"]).unwrap(),"\"6\"");
     for cell in r["summary"]["cells"].as_array().unwrap(){
         assert_eq!(cell["casesRequired"],2);assert_eq!(cell["casesObserved"],2);assert_eq!(cell["actualOutputsCompleted"],2);
         assert_eq!(cell["executionPolicy"],r["summary"]["executionPolicy"]);
@@ -163,4 +167,27 @@ fn tolerated_retention_error_growth_cannot_be_compensated_by_joint_numeric_gain(
     assert_eq!(joint["scopedBenefitObserved"],false);
     assert!(joint["observedImprovements"].as_array().unwrap().iter().any(|row|row["case"]=="novel"));
     assert!(joint["observedRegressions"].as_array().unwrap().iter().any(|row|row["case"]=="retain"));
+}
+
+#[test]
+fn frozen_primitive_failure_retains_the_actual_child_and_rejects_unequal_budget_replay(){
+    let mut q=request();q["executionGrant"]["primitiveWork"]=json!(1);
+    q["grant"]=json!({"steps":1_000_000,"memoryBytes":268435456,"candidateTurns":64});
+    let blocked=dispatch(q).unwrap();
+    assert_eq!(blocked["blocker"]["kind"],"frozen-comparison-primitive","{}",blocked["blocker"]);
+    assert_eq!(blocked["blocker"]["policyBoundary"],"native-profile");
+    assert_eq!(blocked["blocker"]["actualBlocker"]["kind"],"primitive-grant");
+    assert_eq!(blocked["blocker"]["frozenPrimitiveWork"],1);
+    assert_eq!(blocked["blocker"]["resumeCanChangeFrozenPolicy"],false);
+    assert!(blocked["checkpoint"]["state"]["inner"].is_object());
+    assert_eq!(blocked["checkpoint"]["state"]["consumerIndex"],0);
+    assert_eq!(blocked["complete"],false);
+    let resumed=dispatch_host(json!({"operation":"cognition.development.interaction.resume","checkpoint":blocked["checkpoint"],
+        "grant":{"steps":1_000_000,"memoryBytes":268435456,"primitiveWork":100_000_000,"candidateTurns":64}})).unwrap();
+    assert_eq!(resumed["blocker"]["kind"],"frozen-comparison-primitive");
+    assert_eq!(resumed["scopeDigest"],blocked["scopeDigest"]);
+    assert_eq!(resumed["receipt"]["nativeStepsTotal"],blocked["receipt"]["nativeStepsTotal"]);
+    assert_eq!(resumed["progress"]["zeroProgress"],true);
+    assert_eq!(resumed["checkpoint"]["state"]["scope"]["executionPolicy"]["primitiveWork"],1);
+    assert_eq!(resumed["activationAuthorized"],false);
 }

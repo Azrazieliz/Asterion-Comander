@@ -20,8 +20,11 @@ public final class ControlDevelopmentJniTest {
     private static JSONObject contract(){return object("{\"inputTypes\":{\"/x\":\"integer\",\"/y\":\"integer\"},\"outputType\":\"integer\"}");}
     private static JSONObject program(JSONObject body){return new JSONObject().put("schema","asterion.program/1").put("numericPolicy","strict-reference-v1").put("body",body);}
     private static JSONObject mechanism(String id,JSONObject body){
+        return mechanism(id,body,contract());
+    }
+    private static JSONObject mechanism(String id,JSONObject body,JSONObject types){
         try{return NativeControlKernel.call(new JSONObject().put("operation","cognition.development.mechanism.prepare")
-            .put("id",id).put("program",program(body)).put("contract",contract()).put("sourceRoots",new JSONArray().put("development-host:source/"+id))).getJSONObject("mechanism");}
+            .put("id",id).put("program",program(body)).put("contract",types).put("sourceRoots",new JSONArray().put("development-host:source/"+id))).getJSONObject("mechanism");}
         catch(Exception failure){throw new AssertionError(failure);}
     }
     private static JSONObject row(String id,int x,int y,int output,String partition){return new JSONObject().put("id",id)
@@ -124,6 +127,7 @@ public final class ControlDevelopmentJniTest {
             .put("mechanisms",new JSONArray().put(baseline).put(successor)).put("grant",grant(16))
             .put("cases",new JSONArray().put(row("novel",2,0,3,"evaluation")).put(row("retained",-2,0,-2,"retention")))
             .put("qualityContract",object("{\"schema\":\"asterion.control.quality-contract/1\",\"capability\":\"conditional correction\",\"criteria\":[{\"id\":\"correct\",\"kind\":\"exact\",\"actualPointer\":\"\",\"expectedPointer\":\"\",\"hard\":true}]}"));
+        request.getJSONObject("qualityContract").getJSONArray("criteria").put(object("{\"id\":\"residual\",\"kind\":\"numeric\",\"actualPointer\":\"\",\"expectedPointer\":\"\",\"absoluteTolerance\":0,\"hard\":false}"));
         try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(Files.createTempDirectory("control-development-quality-").toFile(),handler(),ControlCognitiveTasksTest.codec())){
             admit(tasks);tasks.submit(specification("comparison",request));JSONObject task=await(tasks,"comparison","blocked");
             int renewals=0;
@@ -146,11 +150,50 @@ public final class ControlDevelopmentJniTest {
             JSONObject proposal=await(tasks,"comparison","blocked").getJSONObject("result").getJSONObject("proposal");
             check(proposal.getJSONObject("rollback").getJSONObject("retainedPredecessor").similar(baseline),"Review lost exact rollback computation");
             check(!proposal.getBoolean("activationAuthorized")&&proposal.getBoolean("independentQualificationRequired"),"Developmental comparison granted successor authority");
+            check(tasks.task("comparison").getJSONObject("result").getBoolean("continuationInTaskCheckpoint"),"Retained review cursor was misreported as absent");
+        }
+    }
+    private static void actualMatchedInteraction()throws Exception{
+        JSONObject baseline=mechanism("linear",object("{\"op\":\"input\",\"path\":\"/x\"}"));
+        JSONObject square=mechanism("square",object("{\"op\":\"integer\",\"operator\":\"mul\",\"args\":[{\"op\":\"input\",\"path\":\"/x\"},{\"op\":\"input\",\"path\":\"/x\"}]}"));
+        JSONObject consumerTypes=object("{\"inputTypes\":{\"/mechanism\":\"integer\",\"/y\":\"integer\"},\"outputType\":\"integer\"}");
+        JSONObject consumer=mechanism("retained-consumer",object("{\"op\":\"integer\",\"operator\":\"add\",\"args\":[{\"op\":\"input\",\"path\":\"/mechanism\"},{\"op\":\"input\",\"path\":\"/y\"}]}"),consumerTypes);
+        JSONObject successor=mechanism("successor-consumer",object("{\"op\":\"integer\",\"operator\":\"add\",\"args\":[{\"op\":\"integer\",\"operator\":\"mul\",\"args\":[{\"op\":\"const\",\"value\":2},{\"op\":\"input\",\"path\":\"/mechanism\"}]},{\"op\":\"input\",\"path\":\"/y\"}]}"),consumerTypes);
+        JSONObject request=new JSONObject().put("operation","cognition.development.interaction.compare").put("baseline","linear")
+            .put("mechanisms",new JSONArray().put(baseline).put(square)).put("consumers",new JSONArray().put(consumer).put(successor))
+            .put("baselineConsumer","retained-consumer").put("inputSlot","/mechanism").put("grant",grant(100000))
+            .put("executionGrant",object("{\"memoryBytes\":4194304,\"executionSteps\":256,\"primitiveWork\":1000000}"))
+            .put("cases",new JSONArray().put(row("pair-retention",0,0,0,"retention")).put(row("pair-novel",3,1,19,"evaluation")))
+            .put("qualityContract",object("{\"schema\":\"asterion.control.quality-contract/1\",\"capability\":\"matched joint output\",\"criteria\":[{\"id\":\"correct\",\"kind\":\"exact\",\"actualPointer\":\"\",\"expectedPointer\":\"\",\"hard\":true}]}"));
+        request.getJSONObject("qualityContract").getJSONArray("criteria").put(object("{\"id\":\"residual\",\"kind\":\"numeric\",\"actualPointer\":\"\",\"expectedPointer\":\"\",\"absoluteTolerance\":0,\"hard\":false}"));
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(Files.createTempDirectory("control-development-interaction-").toFile(),handler(),ControlCognitiveTasksTest.codec())){
+            admit(tasks);tasks.submit(specification("matched",request));JSONObject task=await(tasks,"matched","blocked"),result=task.getJSONObject("result");
+            for(int renewals=0;!result.optBoolean("complete")&&renewals<4;renewals++){
+                JSONObject blocker=result.getJSONObject("blocker");long needed=blocker.getLong("requestedSteps");
+                check(needed>100000&&"diagnostic-work".equals(blocker.getString("kind")),"Unexpected matched grant boundary");
+                String scope=result.getString("scopeDigest");
+                tasks.renewResourceGrant("matched",new JSONObject().put("schema","asterion.control.resource-renewal/1")
+                    .put("grant",new JSONObject().put("steps",needed)).put("memoryBytes",64L<<20));
+                task=await(tasks,"matched","blocked");result=task.getJSONObject("result");
+                check(scope.equals(result.getString("scopeDigest")),"Summary grant changed the matched experiment");
+            }
+            check(result.getBoolean("complete"),"Matched host comparison was incomplete: "+result.optJSONObject("blocker"));
+            check(task.getLong("attempts")>=2,"Every consumer was not advanced through durable Work quanta");
+            JSONObject summary=result.getJSONObject("summary"),pair=summary.getJSONArray("combinations").getJSONObject(0);
+            check(summary.getInt("cellsObserved")==4&&summary.getInt("cellsRequired")==4,"Host lost a required producer/consumer cell");
+            check(pair.getBoolean("observedBenefitOnlyInJointPair")&&!pair.getBoolean("producerBenefitWithUnchangedConsumer"),"Joint gain was misattributed to producer alone");
+            check(pair.getJSONArray("observations").getJSONObject(1).getJSONObject("actualOutputs").similar(object("{\"retained\":4,\"producerOnly\":10,\"consumerOnly\":7,\"joint\":19}")),"Actual native factorial outputs changed");
+            check(ControlCognitivePresentation.render(result).contains("both components changed"),"Matched measurement missing from Work presentation");
+            long steps=result.getJSONObject("receipt").getLong("nativeStepsTotal");
+            tasks.advanceDevelopment("matched",new JSONObject().put("action","investigate-interaction"),new JSONObject());
+            JSONObject repeated=await(tasks,"matched","blocked").getJSONObject("result");
+            check(repeated.getJSONObject("receipt").getLong("nativeStepsTotal")==steps,"Host diagnostic action repeated completed factorial execution");
+            check(!repeated.getBoolean("activationAuthorized"),"Matched development activated a mechanism");
         }
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Host JNI library missing");
-        exactEncryptedRecovery();cumulativeTransitionsAndWithdrawal();measuredQualityAndReview();
+        exactEncryptedRecovery();cumulativeTransitionsAndWithdrawal();measuredQualityAndReview();actualMatchedInteraction();
         System.out.println("DEVELOPMENT_JNI_PASS checks="+checks+" actualNative=true encryptedRecovery=true productionActivation=false device=false");
     }
 }
