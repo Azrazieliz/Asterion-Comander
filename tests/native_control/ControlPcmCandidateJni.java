@@ -152,7 +152,12 @@ public final class ControlPcmCandidateJni {
                 "E_PCM_CLOCK: native acquisition did not retain the exact original sample clock");
             timing.put("nativeFirstPartialMicros",state.opt("firstPartialMicros"));
             out.put("outcome","completed");
-        }catch(Exception problem){out.put("outcome","refused").put("error",error(problem));}
+        }catch(Exception problem){
+            out.put("outcome","refused").put("error",error(problem));
+            String message=String.valueOf(problem.getMessage());
+            if(message.startsWith("E_PCM_CLOCK")||message.startsWith("E_PROTOCOL")||message.startsWith("E_EVALUATION_GATE"))
+                out.put("qualificationFenceHeld",false);
+        }
         finally{
             if(sessionStart!=0){
                 long elapsed=System.nanoTime()-sessionStart;
@@ -164,7 +169,10 @@ public final class ControlPcmCandidateJni {
             if(engine!=null&&id!=null){
                 long closing=System.nanoTime();
                 try{engine.close(id);require(engine.candidateObservation(id)==null,"E_EVALUATION_GATE: close retained a candidate");}
-                catch(Exception problem){out.put("closeError",error(problem)).put("outcome","refused");}
+                catch(Exception problem){
+                    JSONObject failure=error(problem);out.put("closeError",failure).put("outcome","refused").put("qualificationFenceHeld",false);
+                    if(out.isNull("error"))out.put("error",failure);
+                }
                 timing.put("closeNanos",System.nanoTime()-closing);
             }
             if(audio!=null)Arrays.fill(audio.pcm(),(short)0);

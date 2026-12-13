@@ -56,3 +56,20 @@ Each row has `outcome` (`completed` or `refused`), `candidate` (the complete fin
 Timing distinguishes the first voice session in one JVM from subsequent sessions; the native library has already been loaded and inspected, and file-system caches are not reset. It records library loading, artifact-engine construction, WAV hashing/decoding, Java/JNI input calls, native `firstPartialMicros`, observed first partial, finish, close, and offline processing real-time factor. It does not claim microphone latency, real-time capture, Android startup, acoustic echo, barge-in, or device performance. Child-process peak memory covers compiler/JVM children, not isolated native memory.
 
 The wrapper pins a private copy of the exact selected native library for each execution and rechecks Java/harness source hashes. The native build receipt is retained in the private result. The host needs an installed JDK compiler module, the existing JSON JAR and a compatible Linux native library; it downloads nothing.
+
+## Harness qualification
+
+`scripts/test_control_pcm_candidate_jni.py` checks the harness using only authored engineering PCM and the existing synthetic oscillator fitter. Its artifact and complete candidate outputs remain outside Git. This is separate from any independently held human evaluation; generated audio never qualifies human recognition.
+
+```sh
+python scripts/test_control_pcm_candidate_jni.py \
+  --library /absolute/path/libcontrol_intelligence.so \
+  --library-sha256 "$EVAL_LIBRARY_SHA256" \
+  --json-jar /absolute/path/json-20240303.jar \
+  --work /absolute/private/path/fresh-engineering-test-directory \
+  --report /absolute/path/engineering-qualification.json
+```
+
+The recorded host test passed 33 Java admission/bit-preservation checks and 33 Python/actual-JNI checks against the native library built from `81992c4be40fcf81c7aa69fdeb4c85e97dbdfc60`, SHA-256 `a72436a690f87f28f0d6efc1b9c8c5d91ca8d5011955ec90005db1f8189b10d3`. It covered signed PCM16 extrema, WAV/profile/hash/chunk negatives, strict JSON/reference exclusion, fresh engineering symbol order, silence and truncation, language binding refusal, original contiguous sample clocks, first-partial timing, private report permissions and public output exclusion. There were zero human recordings. The sanitized receipt is `reports/control-completion/pcm-evaluator/engineering-qualification.json`.
+
+Protocol, source-clock or Recognition-fence failures mark the harness result unsuccessful. Close failures also populate the row's error, retain a separate close error, and fail the harness. These are execution failures, not successful recognition abstentions.
