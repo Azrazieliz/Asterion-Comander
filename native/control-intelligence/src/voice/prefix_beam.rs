@@ -94,7 +94,7 @@ impl PrefixBeam {
         self.expected=end;self.frames+=1;self.terminal=terminal;
         self.blank_sum+=lp[0].exp();
         self.entropy_sum-=lp.iter().map(|v|v.exp()*v).sum::<f64>();
-        self.nonblank+=u64::from(lp.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then_with(||b.0.cmp(&a.0))).map(|x|x.0).unwrap_or(0)!=0);
+        if lp.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then_with(||b.0.cmp(&a.0))).map(|x|x.0).unwrap_or(0)!=0{self.nonblank+=1;}
         Ok(())
     }
     pub fn observe(&self)->Observation{

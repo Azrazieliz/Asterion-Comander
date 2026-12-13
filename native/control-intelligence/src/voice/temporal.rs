@@ -91,7 +91,7 @@ impl Layout{
         let out=gate+h;let out_bias=out+c*h;let n=out_bias+c;Self{h,c,rec,bias,gate,out,out_bias,n}}
 }
 #[derive(Clone)]
-pub struct Model{pub spec:Spec,pub evidence_sha256:String,weights:Vec<f64>}
+pub struct Model{pub spec:Spec,pub evidence_sha256:String,pub training_updates:u64,weights:Vec<f64>}
 #[derive(Clone)]
 struct Step{x:Vec<f64>,prev:Vec<f64>,proposal:Vec<f64>,state:Vec<f64>,logits:Vec<f64>}
 impl Model{
@@ -106,15 +106,15 @@ impl Model{
         for w in &mut weights[l.rec..l.bias]{*w=random()*0.15/(l.h as f64).sqrt();}
         for j in 0..l.h{weights[l.gate+j]=[-2.0,-0.5,0.5,2.0][j%4];}
         for w in &mut weights[l.out..l.out_bias]{*w=random()*(6.0/(l.h+l.c)as f64).sqrt();}
-        Ok(Self{spec,evidence_sha256:digest(&Vec::<Evidence>::new())?,weights})
+        Ok(Self{spec,evidence_sha256:digest(&BTreeMap::<String,Evidence>::new())?,training_updates:0,weights})
     }
-    pub fn from_parameters(spec:Spec,evidence_sha256:String,weights:Vec<f64>)->Result<Self,String>{
-        let m=Self{spec,evidence_sha256,weights};m.validate()?;Ok(m)
+    pub fn from_parameters(spec:Spec,evidence_sha256:String,training_updates:u64,weights:Vec<f64>)->Result<Self,String>{
+        let m=Self{spec,evidence_sha256,training_updates,weights};m.validate()?;Ok(m)
     }
     pub fn parameters(&self)->&[f64]{&self.weights}
     pub fn validate(&self)->Result<(),String>{
         self.spec.validate()?;
-        if !hash(&self.evidence_sha256)||self.weights.len()!=Layout::new(&self.spec).n
+        if !hash(&self.evidence_sha256)||self.training_updates>10_000_000||self.weights.len()!=Layout::new(&self.spec).n
             ||self.weights.iter().any(|w|!w.is_finite()||w.abs()>1e4){
             return Err("E_CTC_PARAMETERS: exact bounded finite temporal parameters required".into());
         }Ok(())
@@ -162,7 +162,7 @@ impl Model{
         for row in &logits{let lp=super::prefix_beam::log_probabilities(row)?;
             blank+=lp[0].exp();entropy-=lp.iter().map(|p|p.exp()*p).sum::<f64>();
             let best=lp.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then_with(||b.0.cmp(&a.0))).unwrap();
-            maximum+=best.1.exp();nonblank+=usize::from(best.0!=0);}
+            maximum+=best.1.exp();if best.0!=0{nonblank+=1;}}
         let saturated=steps.iter().flat_map(|s|&s.proposal).filter(|x|x.abs()>0.98).count();
         Ok((loss/normal,gradient,json!({"ctcNegativeLogLikelihood":loss,"normalizedLoss":loss/normal,"frames":steps.len(),
             "targetSymbols":target.len(),"meanBlankPosterior":blank/normal,"meanPosteriorEntropy":entropy/normal,
@@ -198,7 +198,7 @@ impl Trainer{
     }
     pub fn validate(&self)->Result<(),String>{
         self.model.validate()?;let n=self.model.weights.len();
-        if !hash(&self.plan_sha256)||!hash(&self.exclusions_sha256)||self.model.evidence_sha256!=digest(&self.evidence)?
+        if !hash(&self.plan_sha256)||!hash(&self.exclusions_sha256)||self.model.evidence_sha256!=digest(&self.evidence)?||self.model.training_updates!=self.updates
             ||self.first.len()!=n||self.second.len()!=n||self.first.iter().any(|v|!v.is_finite()||v.abs()>1e4)
             ||self.second.iter().any(|v|!v.is_finite()||*v<0.0||*v>1e8)
             ||self.updates>10_000_000||self.visits<self.updates||self.visits>self.updates.saturating_mul(MAX_BATCH as u64)
@@ -253,7 +253,7 @@ impl Trainer{
         for (i,d)in g.iter().enumerate(){let d=d*scale;next.first[i]=0.9*next.first[i]+0.1*d;
             next.second[i]=0.999*next.second[i]+0.001*d*d;
             next.model.weights[i]-=learning_rate*(next.first[i]/b1)/((next.second[i]/b2).sqrt()+1e-8);}
-        next.model.evidence_sha256=digest(&next.evidence)?;next.validate()?;
+        next.model.evidence_sha256=digest(&next.evidence)?;next.model.training_updates=next.updates;next.validate()?;
         let receipt=json!({"schema":SCHEMA,"state":"fitted_unaccepted","updates":next.updates,"visits":next.visits,
             "fitSources":next.evidence.len(),"frames":total_frames,"normalizedMeanLoss":loss_sum/batch_size as f64,
             "gradientNormBeforeClip":norm,"gradientClipScale":scale,"records":receipts,"recognitionAcquired":false});
@@ -298,15 +298,15 @@ impl<'a> Stream<'a>{
     pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.beam.cancel();}
     pub fn finish(&mut self,truncated:bool)->Result<Value,String>{
         if self.closed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
-        if truncated{self.cancel();return Ok(json!({"state":"fitted_unaccepted","abstention":"truncated_input","finalHypothesis":null,"recognitionAcquired":false}));}
+        if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"recognitionAcquired":false}));}
         let obs=self.beam.finish()?;self.closed=true;
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
         let text=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
         let margin=obs.margin();
-        let refusal=if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty(){Some("no_nonblank_symbols")}
+        let refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty(){Some("no_nonblank_symbols")}
             else if margin.is_none_or(|m|m<self.model.spec.minimum_sequence_margin){Some("sequence_ambiguity")}else{None};
         let spans:Vec<_>=best.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect();
-        Ok(json!({"schema":SCHEMA,"state":"fitted_unaccepted","recognitionAcquired":false,"confidenceCalibrated":false,
+        Ok(json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,
             "language":self.model.spec.language,"observedFrames":obs.frames,"meanBlankPosterior":obs.mean_blank_posterior,
             "meanPosteriorEntropy":obs.mean_entropy,"greedyNonblankFrames":obs.greedy_nonblank_frames,
             "retainedLogMass":obs.retained_log_mass,"sequenceLogMargin":margin,"bestHypothesis":text(&best.tokens),
