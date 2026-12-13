@@ -60,6 +60,7 @@ def freeze(a):
             or description["nativeInputsSha256"] != profile["nativeInputsSha256"]
             or manifest["updates"] != description["trainingUpdates"] or manifest["updates"] == 0
             or manifest["evidenceSha256"] != description["evidenceSha256"] or description["language"] != plan["language"]
+            or description["vocabularySha256"] != common.sha(common.encoded(vocabulary))
             or profile["sourceDirty"] != "false" or profile["explicitSourcePin"] != "true"):
         common.fail("Fitted checkpoint, native source or plan identity changed")
     policy_raw = common.read_pinned(a.policy, a.policy_sha256, {}, 64 * 1024)

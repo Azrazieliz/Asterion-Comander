@@ -21,7 +21,6 @@ from control_temporal_evidence import exact_fresh_exclusions
 MIB = 1024 * 1024
 CAMPAIGN = 100 * MIB
 DISCOVERY = 8 * MIB
-SHARD = 23 * MIB
 SHARDS = 4
 ROOT = common.ROOT
 HISTORY = ROOT / "reports/control-native-completion/human-acoustic-pilot"
@@ -117,21 +116,31 @@ def campaign(a):
         common.fail("Pinned corpus authority changed")
     common.integer(a.discovery_rows, "metadata discovery count", 112, 512)
     common.integer(a.seed, "deterministic seed", 1, 2**63 - 1)
-    if DISCOVERY + SHARD * SHARDS != CAMPAIGN or SHARD > acquisition.MAX_RETRIEVAL:
-        common.fail("Campaign reservation exceeds authorization")
+    common.integer(a.already_received_or_reserved_bytes, "prior continuation ledger", 0, CAMPAIGN)
+    common.integer(a.english_reservation_bytes, "English acquisition reservation", 1, CAMPAIGN)
+    if a.already_received_or_reserved_bytes + a.english_reservation_bytes > CAMPAIGN:
+        common.fail("Shared continuation retrieval budget exceeded; include evaluator, French and failed transfers")
+    discovery_budget = min(DISCOVERY, a.english_reservation_bytes // 10)
+    shard_budget = (a.english_reservation_bytes - discovery_budget) // SHARDS
+    if not discovery_budget or not shard_budget or shard_budget > acquisition.MAX_RETRIEVAL:
+        common.fail("Invalid shard/discovery reservation")
+    allocation = discovery_budget + shard_budget * SHARDS
     a.output_dir.mkdir(parents=True, exist_ok=False)
     acquisition.write_json(a.output_dir / "budget-reservation.json", {
-        "schema": "asterion.control.acquisition-campaign-reservation/1", "maximumReceivedBytes": CAMPAIGN,
-        "discoveryReservedBytes": DISCOVERY, "shardReservedBytes": [SHARD] * SHARDS,
+        "schema": "asterion.control.acquisition-campaign-reservation/1", "maximumReceivedBytes": allocation,
+        "sharedContinuationMaximumBytes": CAMPAIGN,
+        "priorContinuationReceivedOrReservedBytes": a.already_received_or_reserved_bytes,
+        "englishReservationBytes": a.english_reservation_bytes,
+        "discoveryReservedBytes": discovery_budget, "shardReservedBytes": [shard_budget] * SHARDS,
         "previousCampaignSeparate": True, "exclusionsSha256": a.exclusions_sha256,
         "workMapSha256": a.work_map_sha256, "seed": a.seed, "discoveryRows": a.discovery_rows,
         "interruptedReservationMustNotBeReset": True})
-    fetcher = acquisition.Fetcher(DISCOVERY)
+    fetcher = acquisition.Fetcher(discovery_budget)
     try:
         fit, dev = choose(discover(a, fetcher, exclusions, work_map), a.seed)
     finally:
         acquisition.write_json(a.output_dir / "discovery-receipt.json", {
-            "receivedBytes": fetcher.received, "maximumReceivedBytes": DISCOVERY, "requests": fetcher.requests,
+            "receivedBytes": fetcher.received, "maximumReceivedBytes": discovery_budget, "requests": fetcher.requests,
             "noAudioAcquired": True, "noLiteralTextPublished": True})
     selection = []
     reports = []
@@ -157,22 +166,22 @@ def campaign(a):
                 output_dir=out, plan=a.output_dir / f"shard-{shard+1:02d}-plan.json",
                 work_map=a.work_map, work_map_sha256=a.work_map_sha256,
                 exclusions=a.exclusions, exclusions_sha256=a.exclusions_sha256,
-                max_download_bytes=SHARD, ffmpeg=a.ffmpeg))
+                max_download_bytes=shard_budget, ffmpeg=a.ffmpeg))
             reports.append({"shard": shard+1, "receivedBytes": report["receivedBytes"],
                             "manifestSha256": report["manifestSha256"], "permissionsSha256": report["permissionsSha256"]})
         except Exception:
             receipt = out / "acquisition-receipt.json"
             # Without a completed receipt, conservatively retain the entire
             # reservation; no retry or automatic budget reset.
-            charged = common.parse_json(receipt.read_bytes())["receivedBytes"] if receipt.is_file() else SHARD
+            charged = common.parse_json(receipt.read_bytes())["receivedBytes"] if receipt.is_file() else shard_budget
             acquisition.write_json(a.output_dir / "campaign-receipt.json", {
                 "status": "incomplete", "metadataReceivedBytes": fetcher.received,
                 "completedShards": reports, "failedShard": shard+1, "failedShardChargedBytes": charged,
-                "maximumReceivedBytes": CAMPAIGN, "noAutomaticRetry": True})
+                "maximumReceivedBytes": allocation, "noAutomaticRetry": True})
             raise
     receipt = {"status": "acquired_unfitted_utterances", "metadataReceivedBytes": fetcher.received,
                "completedShards": reports, "receivedBytes": fetcher.received + sum(r["receivedBytes"] for r in reports),
-               "maximumReceivedBytes": CAMPAIGN, "fitSources": len(fit), "developmentSources": len(dev),
+               "maximumReceivedBytes": allocation, "fitSources": len(fit), "developmentSources": len(dev),
                "noModelFit": True, "recognitionAcquired": False}
     acquisition.write_json(a.output_dir / "campaign-receipt.json", receipt)
     return receipt
@@ -184,6 +193,8 @@ def main():
         p.add_argument("--"+name, required=True, type=Path)
     p.add_argument("--work-map-sha256", required=True)
     p.add_argument("--exclusions-sha256", required=True)
+    p.add_argument("--already-received-or-reserved-bytes", type=int, required=True)
+    p.add_argument("--english-reservation-bytes", type=int, required=True)
     p.add_argument("--seed", type=int, default=20261213)
     p.add_argument("--discovery-rows", type=int, default=384)
     p.add_argument("--ffmpeg", default="ffmpeg")
