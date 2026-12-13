@@ -317,12 +317,13 @@ impl Stream{
             "alternatives":obs.alternatives.iter().map(|a|json!({"text":text(&a.tokens),"logMass":a.log_mass})).collect::<Vec<_>>()}))
     }
 }
-pub fn infer_pcm(model:&Model,pcm:&[i16],chunk:usize)->Result<Value,String>{
+pub fn infer_pcm(model:&Model,pcm:&[i16],chunk:usize)->Result<Value,String>{infer_pcm_endpoint(model,pcm,chunk,false)}
+pub fn infer_pcm_endpoint(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Value,String>{
     if pcm.is_empty()||pcm.len()>MAX_SAMPLES||chunk==0||chunk>MAX_SAMPLES{return Err("E_CTC_INPUT: bounded original PCM and chunks required".into());}
     let mut input=PcmStream::new(InputConfig{maximum_chunk_samples:chunk,..InputConfig::default()})?;
     let mut stream=Stream::new(model,0)?;let mut pos=0;
     for samples in pcm.chunks(chunk){for f in input.push_i16(pos,samples)?.frames{stream.push(&f)?;}pos+=samples.len()as u64;}
-    for f in input.finish(false)?.frames{stream.push(&f)?;}stream.finish(false)
+    for f in input.finish(truncated)?.frames{stream.push(&f)?;}stream.finish(truncated)
 }
 
 #[cfg(test)]

@@ -21,7 +21,18 @@ fn run(args:&[String])->Result<Value,String>{
             let receipt=t.fit_batch(rows,rate)?;
             artifact::save(Path::new(&args[5]),&t,Some(args[2].clone()),&receipt)
         },
-        Some("infer") if args.len()==5=>{
+        Some("describe") if args.len()==3=>{
+            let bytes=artifact::read_bounded(Path::new(&args[1]),artifact::MAX_MODEL)?;
+            let model=artifact::decode_model(&bytes,&args[2])?;
+            let digest=|value:&Value|->Result<String,String>{Ok(sha256(&serde_json::to_vec(value).map_err(|e|e.to_string())?))};
+            // Spec hash uses the serialized struct byte order used by admission, not a Value map.
+            Ok(json!({"artifactSha256":args[2],"language":model.spec.language,"trainingUpdates":model.training_updates,
+                "specSha256":sha256(&serde_json::to_vec(&model.spec).map_err(|e|e.to_string())?),
+                "vocabularySha256":sha256(&serde_json::to_vec(&model.spec.vocabulary).map_err(|e|e.to_string())?),
+                "temporalContractSha256":digest(&temporal::contract())?,"evidenceSha256":model.evidence_sha256,
+                "nativeInputsSha256":env!("CONTROL_BUILD_INPUTS_SHA256"),"recognitionAcquired":false}))
+        },
+        Some("infer") if args.len()==5||args.len()==6=>{
             let bytes=artifact::read_bounded(Path::new(&args[1]),artifact::MAX_MODEL)?;
             let model=artifact::decode_model(&bytes,&args[2])?;
             if model.training_updates==0{return Err("E_UNQUALIFIED: no learned state in selected artifact".into());}
@@ -30,12 +41,13 @@ fn run(args:&[String])->Result<Value,String>{
             let pcm:Vec<_>=raw.chunks_exact(2).map(|x|i16::from_le_bytes(x.try_into().unwrap())).collect();
             let chunk=args[4].parse::<usize>().map_err(|_|"E_TYPE: chunk size")?;
             let start=std::time::Instant::now();
-            let mut out=temporal::infer_pcm(&model,&pcm,chunk)?;
+            let truncated=match args.get(5).map(String::as_str){None|Some("complete")=>false,Some("truncated")=>true,_=>return Err("E_TYPE: explicit complete or truncated endpoint".into())};
+            let mut out=temporal::infer_pcm_endpoint(&model,&pcm,chunk,truncated)?;
             out["artifactSha256"]=json!(args[2]);out["pcmSha256"]=json!(sha256(&raw));out["observedSamples"]=json!(pcm.len());
             out["elapsedMicros"]=json!(u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX));
             Ok(out)
         },
-        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES".into()),
+        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | describe INFERENCE.bin SHA | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES [complete|truncated]".into()),
     }
 }
 fn main(){
