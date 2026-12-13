@@ -9,6 +9,7 @@ pub mod recognition;
 pub mod scorer;
 pub mod sequence;
 pub mod temporal;
+pub mod temporal_evidence;
 pub mod temporal_artifact;
 pub mod temporal_admission;
 pub mod resample;

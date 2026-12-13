@@ -1,6 +1,6 @@
 //! Separate binary inference and optimizer artifacts. Exact content pins identify
 //! bytes, not evaluator authority. Only the offline training host handles paths.
-use super::{temporal::{self,Model,Spec,Trainer},sequence::Evidence,scorer::sha256};
+use super::{temporal::{self,Model,Spec,Trainer},temporal_evidence::TemporalEvidence,scorer::sha256};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::BTreeMap,fs::{self,File,OpenOptions},io::{Read,Write},path::Path};
@@ -118,7 +118,7 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
     let inference=read_bounded(&dir.join("inference.bin"),MAX_MODEL)?;
     let model=decode_model(&inference,&m.inference_sha256)?;
     let evidence=read_bounded(&dir.join("evidence.json"),MAX_EVIDENCE)?;require_pin(&evidence,&m.evidence_sha256)?;
-    let evidence:BTreeMap<String,Evidence>=serde_json::from_slice(&evidence).map_err(|e|e.to_string())?;
+    let evidence:BTreeMap<String,TemporalEvidence>=serde_json::from_slice(&evidence).map_err(|e|e.to_string())?;
     let optimizer=read_bounded(&dir.join("optimizer.bin"),MAX_OPT)?;require_pin(&optimizer,&m.optimizer_sha256)?;
     let(h,raw):(OptimizerHeader,_)=unpack(&optimizer,OPT_MAGIC,MAX_OPT)?;
     let legacy=m.schema=="asterion.control.temporal-checkpoint/1";
@@ -138,7 +138,7 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
 mod tests{
     use super::*;
     #[test]fn inference_optimizer_separate_and_tamper_refused(){
-        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0};
+        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k};
         let t=Trainer::new(spec,"a".repeat(64),"b".repeat(64)).unwrap();
         let base=tempfile::tempdir().unwrap();let dir=base.path().join("checkpoint");
         let p=save(&dir,&t,None,&json!({"state":"uninitialized"})).unwrap();

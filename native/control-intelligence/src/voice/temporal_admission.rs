@@ -251,7 +251,7 @@ mod tests{
     }
     fn fixture()->(Vec<u8>,Acceptance){
         // Synthetic fitted marker exercises admission mechanics only, not competence.
-        let spec=temporal::Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into()],hidden:16,seed:1,beam_width:2,maximum_tokens:8,minimum_sequence_margin:1.0};
+        let spec=temporal::Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into()],hidden:16,seed:1,beam_width:2,maximum_tokens:8,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k};
         let m=Model::new(spec.clone()).unwrap();let m=Model::from_parameters(spec,"2".repeat(64),1,m.parameters().to_vec()).unwrap();
         let bytes=temporal_artifact::inference_bytes(&m).unwrap();let clock=now().unwrap();
         let a=Acceptance{schema:ACCEPTANCE.into(),artifact_sha256:scorer::sha256(&bytes),

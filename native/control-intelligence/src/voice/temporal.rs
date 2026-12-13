@@ -1,7 +1,8 @@
 //! Versioned original temporal acoustic learner. No external weights, text at
 //! inference, acceptance authority or historical /1 artifact reinterpretation.
 use super::{input::{AudioFrame,InputConfig,PcmStream},recognition::{SpectralConfig,SpectralFrontend},
-    prefix_beam::{PrefixBeam,Observation},sequence::{self,Evidence,Recording},scorer};
+    prefix_beam::{PrefixBeam,Observation},sequence::{self,Evidence,Recording},scorer,
+    source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording}};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
@@ -38,6 +39,8 @@ pub struct Spec {
     pub beam_width:usize,pub maximum_tokens:usize,
     /// Engineering candidate refusal, not empirical calibration.
     pub minimum_sequence_margin:f64,
+    #[serde(default,skip_serializing_if="Profile::is_original")]
+    pub audio_profile:Profile,
 }
 impl Spec{
     pub fn validate(&self)->Result<(),String>{
@@ -181,7 +184,7 @@ fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
 /// Training-only state. It is never required to evaluate an inference artifact.
 #[derive(Clone)]
 pub struct Trainer{
-    pub model:Model,pub evidence:BTreeMap<String,Evidence>,pub updates:u64,pub visits:u64,
+    pub model:Model,pub evidence:BTreeMap<String,TemporalEvidence>,pub updates:u64,pub visits:u64,
     pub plan_sha256:String,pub exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>,
     // Birth clocks belong to output symbol identities, not tensor positions.
     output_birth:Vec<u64>,pub plan_start_updates:u64,pub plan_start_visits:u64
@@ -197,10 +200,10 @@ impl Trainer{
     pub fn resume(model:Model,evidence:BTreeMap<String,Evidence>,updates:u64,visits:u64,
         plan_sha256:String,exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>)->Result<Self,String>{
         let clocks=vec![0;model.spec.vocabulary.len()];
-        Self::resume_history(model,evidence,updates,visits,plan_sha256,exclusions_sha256,first,second,clocks,0,0)
+        Self::resume_history(model,evidence.into_iter().map(|(id,e)|(id,TemporalEvidence::Original(e))).collect(),updates,visits,plan_sha256,exclusions_sha256,first,second,clocks,0,0)
     }
     pub fn output_birth(&self)->&[u64]{&self.output_birth}
-    pub fn resume_history(model:Model,evidence:BTreeMap<String,Evidence>,updates:u64,visits:u64,
+    pub fn resume_history(model:Model,evidence:BTreeMap<String,TemporalEvidence>,updates:u64,visits:u64,
         plan_sha256:String,exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>,
         output_birth:Vec<u64>,plan_start_updates:u64,plan_start_visits:u64)->Result<Self,String>{
         let t=Self{model,evidence,updates,visits,plan_sha256,exclusions_sha256,first,second,output_birth,plan_start_updates,plan_start_visits};t.validate()?;Ok(t)
@@ -273,9 +276,13 @@ impl Trainer{
                 ||self.first[l.out_bias+k]!=0.0||self.second[l.out_bias+k]!=0.0{
                 return Err("E_CTC_STATE: new symbol has nonzero moments before birth".into());}
         }}
-        let mut pcm=BTreeSet::new();let mut source=BTreeSet::new();let mut kind=None;
-        for (id,e)in &self.evidence{e.validate("fit")?;permanent_exclusion(e)?;
-            if id!=&e.id||!pcm.insert(&e.pcm_sha256)||!source.insert(&e.source_sha256)||kind.is_some_and(|k|k!=e.kind.as_str()){
+        let mut pcm=BTreeSet::new();let mut source=BTreeSet::new();let mut source_pcm=BTreeSet::new();let mut kind=None;
+        for (id,record)in &self.evidence{record.validate(self.model.spec.audio_profile)?;let e=record.analysis();permanent_exclusion(e)?;
+            if let TemporalEvidence::Converted(c)=record{
+                let mut raw=e.clone();raw.pcm_sha256=c.source_pcm_sha256.clone();permanent_exclusion(&raw)?;
+            }
+            if id!=&e.id||!pcm.insert(&e.pcm_sha256)||!source.insert(&e.source_sha256)||!source_pcm.insert(record.source_pcm_sha256())
+                ||kind.is_some_and(|k|k!=e.kind.as_str()){
                 return Err("E_CTC_EVIDENCE: duplicate or mixed source provenance".into());
             }kind=Some(e.kind.as_str());}
         Ok(())
@@ -285,31 +292,34 @@ impl Trainer{
     /// and the sealed evaluator's exclusions; hashes here are pins, not authority.
     /// Transactional: this instance is not changed if any row/gradient fails.
     pub fn fit_batch(&mut self,rows:Vec<Recording>,learning_rate:f64)->Result<Value,String>{
+        self.fit_source_batch(rows.into_iter().map(TemporalRecording::from).collect(),learning_rate)
+    }
+    pub fn fit_source_batch(&mut self,rows:Vec<TemporalRecording>,learning_rate:f64)->Result<Value,String>{
         self.validate()?;
         if rows.is_empty()||rows.len()>MAX_BATCH||!learning_rate.is_finite()||!(0.00001..=0.03).contains(&learning_rate){
             return Err("E_CTC_FIT: bounded nonempty accumulation and rate required".into());}
         let batch_size=rows.len();let mut next=self.clone();let mut g=vec![0.0;next.model.weights.len()];
         let mut receipts=vec![];let mut seen=BTreeSet::new();let mut total_frames=0usize;let mut loss_sum=0.0;
         for row in rows{
-            let e=&row.evidence;e.validate("fit")?;permanent_exclusion(e)?;
-            if !seen.insert(e.id.clone())||row.pcm.is_empty()||row.pcm.len()>MAX_SAMPLES
-                ||e.end_sample-e.start_sample!=row.pcm.len()as u64
-                ||scorer::pcm_sha256(&row.pcm)!=e.pcm_sha256||scorer::sha256(row.transcript.as_bytes())!=e.transcript_sha256{
-                return Err("E_CTC_EVIDENCE: exact source extent, PCM, text and distinct batch members required".into());}
-            if let Some(old)=next.evidence.get(&e.id){if digest(old)?!=digest(e)?{return Err("E_CTC_EVIDENCE: changed replay".into());}}
+            let record=&row.evidence;let e=record.analysis();record.validate(next.model.spec.audio_profile)?;permanent_exclusion(e)?;
+            if let TemporalEvidence::Converted(c)=record{let mut raw=e.clone();raw.pcm_sha256=c.source_pcm_sha256.clone();permanent_exclusion(&raw)?;}
+            if !seen.insert(e.id.clone()){return Err("E_CTC_EVIDENCE: distinct batch members required".into());}
+            let (analysis,conversion)=record.prepare(next.model.spec.audio_profile,row.pcm,&row.transcript)?;
+            if let Some(old)=next.evidence.get(&e.id){if digest(old)?!=digest(record)?{return Err("E_CTC_EVIDENCE: changed replay".into());}}
             else{
-                if next.evidence.len()>=MAX_EVIDENCE||next.evidence.values().any(|p|p.pcm_sha256==e.pcm_sha256||p.source_sha256==e.source_sha256||p.kind!=e.kind){
+                if next.evidence.len()>=MAX_EVIDENCE||next.evidence.values().any(|p|p.analysis().pcm_sha256==e.pcm_sha256
+                    ||p.analysis().source_sha256==e.source_sha256||p.analysis().kind!=e.kind||p.source_pcm_sha256()==record.source_pcm_sha256()){
                     return Err("E_CTC_EVIDENCE: duplicate original, mixed kind or evidence bound exceeded".into());}
-                next.evidence.insert(e.id.clone(),e.clone());
+                next.evidence.insert(e.id.clone(),record.clone());
             }
             let target:Vec<usize>=row.transcript.chars().map(|ch|next.model.spec.vocabulary.iter().position(|v|v==&ch.to_string()).filter(|k|*k!=0)
                 .ok_or("E_CTC_VOCABULARY: target absent from fit-only inventory")).collect::<Result<_,_>>()?;
-            let xs=features(&row.pcm)?;total_frames+=xs.len();if total_frames>MAX_BATCH_FRAMES{return Err("E_RESOURCE: batch frame budget exceeded".into());}
+            let xs=features(&analysis)?;total_frames+=xs.len();if total_frames>MAX_BATCH_FRAMES{return Err("E_RESOURCE: batch frame budget exceeded".into());}
             let(loss,gradient,diagnostics)=next.model.gradient(xs,&target)?;
             loss_sum+=loss;
             for (dst,src)in g.iter_mut().zip(gradient){*dst+=src/batch_size as f64;}
-            receipts.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"observedSamples":row.pcm.len(),
-                "terminalObservedSamples":row.pcm.len()%320,"diagnostics":diagnostics}));
+            receipts.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"observedSamples":analysis.len(),
+                "terminalObservedSamples":analysis.len()%320,"sourceConversion":conversion,"diagnostics":diagnostics}));
         }
         let norm=g.iter().map(|v|v*v).sum::<f64>().sqrt();
         if !norm.is_finite(){return Err("E_CTC_NUMERICS: nonfinite batch gradient".into());}
@@ -389,6 +399,25 @@ impl Stream{
 }
 pub fn infer_pcm(model:&Model,pcm:&[i16],chunk:usize)->Result<Value,String>{infer_pcm_endpoint(model,pcm,chunk,false)}
 pub fn infer_pcm_endpoint(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Value,String>{
+    if !model.spec.audio_profile.is_original(){return Err("E_AUDIO_PROFILE: converted model requires exact source profile ingress".into());}
+    infer_analysis(model,pcm,chunk,truncated)
+}
+pub fn infer_source_pcm(model:&Model,pcm:&[i16],chunk_frames:usize,truncated:bool)->Result<Value,String>{
+    let profile=model.spec.audio_profile;
+    if profile.is_original(){return infer_pcm_endpoint(model,pcm,chunk_frames,truncated);}
+    let converted=source_profile::convert(profile,pcm,chunk_frames,truncated)?;
+    let mut out=infer_analysis(model,&converted.pcm,2048,truncated)?;
+    let clock=&converted.receipt.clock;
+    if let Some(spans)=out["spans"].as_array_mut(){for span in spans{
+        let start=span["startSample"].as_u64().ok_or("E_AUDIO_CLOCK: missing analysis start")?;
+        let end=span["endSample"].as_u64().ok_or("E_AUDIO_CLOCK: missing analysis end")?;
+        span["sourceClockExtent"]=clock.map(start,end)?;
+    }}
+    out["sourceConversion"]=serde_json::to_value(&converted.receipt).map_err(|e|e.to_string())?;
+    out["conversionReceiptSha256"]=json!(converted.receipt.digest()?);
+    out["audioProfile"]=json!(profile.id());Ok(out)
+}
+fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Value,String>{
     if pcm.is_empty()||pcm.len()>MAX_SAMPLES||chunk==0||chunk>MAX_SAMPLES{return Err("E_CTC_INPUT: bounded original PCM and chunks required".into());}
     let mut input=PcmStream::new(InputConfig{maximum_chunk_samples:chunk,..InputConfig::default()})?;
     let mut stream=Stream::new(model,0)?;let mut pos=0;
@@ -399,7 +428,7 @@ pub fn infer_pcm_endpoint(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->R
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1}}
+    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k}}
     #[test]fn recurrent_and_gate_gradient_matches_finite_difference(){
         let mut m=Model::new(spec()).unwrap();let xs:Vec<Vec<f64>>=(0..5).map(|t|(0..DIM).map(|i|((i+t*7)as f64*0.17).sin()*0.3).collect()).collect();
         let(_,g,_)=m.gradient(xs.clone(),&[1,1]).unwrap();let l=Layout::new(&m.spec);
