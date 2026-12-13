@@ -193,6 +193,21 @@ public final class NativeVoiceIndependentLifecycleTest {
             require(fixture.runtime.playbackStatus().acceptedFrames() == 0, "unanswered transcript spontaneously produced PCM");
         }
     }
+    static void failedCapturePublicationCannotReportStarted() throws Exception {
+        try (Fixture fixture = new Fixture()) {
+            fixture.runtime.microphonePermission(true);
+            long turn = fixture.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            until(() -> fixture.engine.opens.get() == 1, "microphone native session did not open");
+            int stopsBefore = fixture.captureStops.get();
+            fixture.callbacks.rejecting = true;
+            boolean accepted = fixture.runtime.captureStarted(turn);
+            require(!accepted, "Capture start reported success after callback rejection retired its generation; state="
+                    + fixture.runtime.status().state() + ", active=" + fixture.runtime.status().microphoneActive());
+            require(!fixture.runtime.status().microphoneActive() && fixture.captureStops.get() > stopsBefore,
+                    "Failed capture status publication left active microphone state");
+            require(!fixture.runtime.input(turn, 0, new short[320]), "Retired capture accepted PCM");
+        }
+    }
     static String quote(String text) {
         return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }
@@ -206,6 +221,7 @@ public final class NativeVoiceIndependentLifecycleTest {
         run("null_recognition_response", () -> invalidRecognition("en", false, true));
         run("late_native_finish_after_replacement", NativeVoiceIndependentLifecycleTest::delayedFinishCannotEnterReplacement);
         run("valid_controlled_final_dispatch", NativeVoiceIndependentLifecycleTest::validFinalStillDispatches);
+        run("capture_start_with_rejected_callbacks", NativeVoiceIndependentLifecycleTest::failedCapturePublicationCannotReportStarted);
         long passed = results.stream().filter(Result::passed).count();
         StringBuilder json = new StringBuilder("{\"schema\":\"asterion.control.independent-voice-lifecycle/1\",\"ok\":")
             .append(passed == results.size()).append(",\"passed\":").append(passed)

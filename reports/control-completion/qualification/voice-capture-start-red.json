@@ -1,0 +1,100 @@
+{
+  "schema": "asterion.control.independent-voice-lifecycle/1",
+  "ok": false,
+  "passed": 9,
+  "total": 10,
+  "evidenceBoundary": "controlled Java host engine, capture and PCM sink; no ASR or physical acoustics",
+  "cases": [
+    {
+      "name": "stop_with_rejected_callbacks",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "revocation_with_rejected_callbacks",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "route_change_with_rejected_callbacks",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "mismatched_recognition_language",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "unsupported_recognition_language",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "truncated_input_claiming_final",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "null_recognition_response",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "late_native_finish_after_replacement",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "valid_controlled_final_dispatch",
+      "passed": true,
+      "detail": "passed"
+    },
+    {
+      "name": "capture_start_with_rejected_callbacks",
+      "passed": false,
+      "detail": "AssertionError: Capture start reported success after callback rejection retired its generation; state=FAILED, active=false"
+    }
+  ],
+  "source": {
+    "revision": "83716bb727919183338894571379a51d2b5f4382",
+    "tree": "a9305eb1cf3118028eb0c397b524187dc59dfd8f",
+    "workingTreeDirty": true,
+    "sha256": {
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "42c79e5ece9a70bdb6a60aa8b897a172fadbe59c2b640f6436b8d55878cf6acc",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "a0bec7b4951fcb413ba5410844c07b447ee60fb315458584242dc5fb8a26a154",
+      "/workspace/scratch/2fdc4248e1d5/control-qualification/tests/native_control/NativeVoiceIndependentLifecycleTest.java": "73bcd891069b1c9c223ee5ee17298f0cad6d5adc984bd4828efab000710044a5"
+    }
+  },
+  "execution": {
+    "compilerCommand": [
+      "/usr/bin/java",
+      "-XX:-UsePerfData",
+      "-m",
+      "jdk.compiler/com.sun.tools.javac.Main",
+      "-source",
+      "17",
+      "-target",
+      "17",
+      "-encoding",
+      "UTF-8",
+      "-d",
+      "/tmp/control-independent-voice-e1gxyama",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java",
+      "/workspace/scratch/2fdc4248e1d5/control/android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java",
+      "/workspace/scratch/2fdc4248e1d5/control-qualification/tests/native_control/NativeVoiceIndependentLifecycleTest.java"
+    ],
+    "command": [
+      "/usr/bin/java",
+      "-XX:-UsePerfData",
+      "-cp",
+      "/tmp/control-independent-voice-e1gxyama",
+      "com.asterion.control.NativeVoiceIndependentLifecycleTest"
+    ],
+    "exitCode": 1,
+    "wallSeconds": 0.12468845700004749,
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "compilerStderr": "warning: [options] system modules path not set in conjunction with -source 17\n1 warning\n",
+    "runtimeStderr": ""
+  }
+}
