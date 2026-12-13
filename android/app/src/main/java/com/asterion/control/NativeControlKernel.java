@@ -17,6 +17,7 @@ public final class NativeControlKernel {
     private static native String invokeAuthenticatedContinuation(String request);
     private static native String invokeVoiceHost(String request);
     private static native String invokePerceptionHost(String request);
+    private static native String invokeArtifactHost(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){
         try{return new JSONObject().put("available",AVAILABLE).put("reason",AVAILABLE?"loaded":"native_runtime_not_packaged_or_linked:"+FAILURE)
@@ -43,6 +44,12 @@ public final class NativeControlKernel {
     static JSONObject callPerceptionHost(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
         return result(invokePerceptionHost(request.toString()));
+    }
+    /** Borrowed artifact bytes after the caller establishes access. No URI,
+     * file access, sensor activation or export permission is granted here. */
+    static JSONObject callArtifactHost(JSONObject request)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
+        return result(invokeArtifactHost(request.toString()));
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);

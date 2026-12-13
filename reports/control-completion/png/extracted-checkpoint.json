@@ -1,0 +1,43 @@
+{
+  "schema": "asterion.control.png-extracted-evidence/1",
+  "date": "2026-12-13",
+  "baseSource": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "scope": "exact production compatibility module compiled in extracted crate; no full product binary claim yet",
+  "sourceSha256": {
+    "native/control-intelligence/src/compatibility/mod.rs": "e3271845a014745a59034526c041166a51c0af2209a37db961deb5edfd64cbaa",
+    "native/control-intelligence/src/compatibility/png.rs": "06a0709947e83b9f43b8777231ccfb69c5f100e87c43c8f4c7ba5a55e70b7605",
+    "native/control-intelligence/tests/artifact_png.rs": "05109cee3478d2c6901973ce665d63ace65715e0d1a6cae8f98ad462cb6089ad",
+    "native/control-intelligence/src/lib.rs": "5a193ce1d8e29acb6e884c99f1bba048ac54d1f51b83fd7e34da8aadf5d5ccf4",
+    "native/control-intelligence/src/bin/control-kernel.rs": "880b17e979ea77357572800df597625773ea5bcc79504f5038406c446fe3fa97",
+    "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "730aac3a599fe47711ee199cfafe58421ebf9ac95e229b57779817db3d159302",
+    "tests/native_control/ControlNativeArtifactJniTest.java": "874e38804a15d2fb54408c089f6dc3ecf8fb63e596b3a2dffe3662dc0965f3e3",
+    "scripts/run_control_native_png.py": "99caab8f84da15d8e7cdb993a7f15436f43b9f6b9e7d58eaf8969cd9d0247a51",
+    "native/control-intelligence/Cargo.toml": "80ed7970a7f092f6e1e0dddc00f923fd6b6780fe4513db33bbc91986c990868f",
+    "native/control-intelligence/Cargo.lock": "b9a0ec90b5d8f7a676a43b611578735eed60b5596230db5b1f0b7769f2ef105e"
+  },
+  "red": {
+    "binarySha256": "1ca8eba03371effdcf3e8c7ce46b65630b45a978e42c026a02b39d4802e69bba",
+    "publishedSourceEquivalent": "0b01fcafe16237d16f77e1a9b543ae21d46aee18",
+    "command": [
+      "/workspace/scratch/41b2714024a1/voice-target/debug/control-kernel",
+      "--artifact-host"
+    ],
+    "exitCode": 2,
+    "stderr": "usage: control-kernel [--host-continuation | --voice-host | --perception-host]"
+  },
+  "green": {
+    "testsPassed": 19,
+    "failed": 0,
+    "command": "PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 cargo test --offline --locked --manifest-path /workspace/scratch/2fdc4248e1d5/png-codec-check/Cargo.toml --test artifact_png -j 2",
+    "extractionManifest": "[package]\nname=\"control-intelligence\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[lib]\npath=\"lib.rs\"\n[dependencies]\nserde_json={version=\"1\",features=[\"float_roundtrip\"]}\nsha2=\"0.10\"\nflate2=\"=1.1.11\"\ncrc32fast=\"=1.5.6\"\njni={version=\"0.21\",default-features=false}\n[[test]]\nname=\"artifact_png\"\npath=\"/workspace/scratch/2fdc4248e1d5/control-embodiment/native/control-intelligence/tests/artifact_png.rs\"\n[profile.dev]\ndebug=0\n[profile.test]\ndebug=0\n",
+    "extractionLibrary": "#[path=\"/workspace/scratch/2fdc4248e1d5/control-embodiment/native/control-intelligence/src/compatibility/mod.rs\"]\npub mod compatibility;\n",
+    "log": "extracted-tests.log"
+  },
+  "fullRerun": "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --test artifact_png -j 2",
+  "fixtureProvenance": "native/control-intelligence/tests/fixtures/png/README.md",
+  "embodimentBlocker": "Inspected repository provides signed synthetic geometry fixtures only, explicitly missing vocal evidence. No actual authorized Character asset or signed contextual motion binding was found; no synthetic geometry is promoted to Elysium character acceptance.",
+  "newDownloads": false,
+  "immutableWp09Modified": false,
+  "androidBuilt": false,
+  "physicalDeviceTested": false
+}

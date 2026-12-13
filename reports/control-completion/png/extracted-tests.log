@@ -1,0 +1,27 @@
+   Compiling control-intelligence v0.1.0 (/workspace/scratch/2fdc4248e1d5/png-codec-check)
+    Finished `test` profile [unoptimized] target(s) in 0.45s
+     Running /workspace/scratch/2fdc4248e1d5/control-embodiment/native/control-intelligence/tests/artifact_png.rs (/workspace/scratch/2fdc4248e1d5/png-codec-check/target/debug/build/control-intelligence/8874c789ddf40951/out/artifact_png-8874c789ddf40951)
+
+running 19 tests
+test cancellation_is_observed_before_producing_an_artifact ... ok
+test color_and_text_metadata_roundtrip_with_original_idat_sides ... ok
+test dimensions_metadata_and_file_resource_limits_are_admitted_before_inflation ... ok
+test every_crc_is_checked_including_ancillary ... ok
+test all_five_filters_expand_independent_rows ... ok
+test artifact_host_rejects_bad_digests_schema_types_and_premultiplication ... ok
+test invalid_filters_and_duplicate_essential_chunks_fail ... ok
+test malformed_metadata_and_unsupported_color_management_refuse ... ok
+test incomplete_files_never_release_partial_pixels ... ok
+test encoded_samples_under_zero_alpha_are_not_erased ... ok
+test every_admitted_color_type_and_transparency_preserves_samples ... ok
+test packed_grayscale_and_indexed_rows_ignore_padding_bits ... ok
+test unknown_critical_invalid_type_and_unsupported_header_refuse ... ok
+test palette_ranges_lengths_and_order_are_enforced ... ok
+test static_codec_never_silently_flattens_animation ... ok
+test rgba_filter_stride_is_four_not_one ... ok
+test transcode_is_sample_exact_and_keeps_caller_labels_untrusted ... ok
+test zlib_bombs_extra_streams_and_short_rows_refuse ... ok
+test malformed_json_and_oversize_requests_get_failure_envelopes ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -7,6 +7,7 @@ pub mod evolution;
 pub mod cognition;
 pub mod voice;
 pub mod perception;
+pub mod compatibility;
 use serde_json::{json, Value};
 /// Public requests cannot introduce continuation state. A content digest detects
 /// changed bytes but does not authenticate a candidate-created proof or result.
@@ -34,6 +35,8 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
             "scope":"contrast-supported regions, spatial relationships, derived layout changes"
         })),
         "perception" => Err("E_PERMISSION: transient pixels require the dedicated perception host boundary".into()),
+        "artifact" if operation == "artifact.inspect" => Ok(compatibility::inspect()),
+        "artifact" => Err("E_PERMISSION: borrowed artifact bytes require the dedicated artifact host boundary".into()),
         "foundation" => foundation::execute(&request),
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
         "evolution" => foundation::with_work(&request,|signal|evolution::execute_cancel(&request,signal)),

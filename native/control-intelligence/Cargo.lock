@@ -246,7 +246,9 @@ name = "control-intelligence"
 version = "0.1.0"
 dependencies = [
  "asterion-store",
+ "crc32fast",
  "ed25519-dalek",
+ "flate2",
  "fs2",
  "getrandom 0.3.4",
  "jni",
