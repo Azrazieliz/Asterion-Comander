@@ -140,6 +140,14 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
         return new NativeVoiceRuntime.Recognition(preliminary, acceptedBinding.language(), true, true, "accepted_recognition");
     }
+    @Override public void validateRecognitionForDispatch(NativeVoiceRuntime.NativeId id, NativeVoiceRuntime.Recognition recognition) throws Exception {
+        if (!recognition.acquired()) return;
+        if (acceptedBinding == null) throw new IllegalStateException("E_ACCEPTANCE_SCOPE: unbound dispatch");
+        JSONObject validated = call(request("voice.validateRecognition", id).put("acceptanceId", acceptedBinding.id())
+                .put("artifactSha256", acceptedBinding.artifact()));
+        verifyAccepted(id, validated);
+        if (!validated.getBoolean("recognitionCurrent")) throw new IllegalStateException("E_ACCEPTANCE_STALE: recognition retired");
+    }
     @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
             String language, String voiceId, boolean allowed) throws Exception {
         // A synthesis transition retires diagnostic recognition publication as

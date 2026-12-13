@@ -20,6 +20,7 @@ struct State {
     accepted: Option<AcceptedSession>,
     accepted_binding: Option<(String,String)>,
     pending_recognition: Option<AcceptedRecognition>,
+    confirmed_recognition: Option<AcceptedRecognition>,
     first_partial_us: Option<u64>,
     source_rate: u32,
     source_channels: u16,
@@ -163,7 +164,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,pending_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -179,7 +180,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
-            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;
             if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
@@ -249,7 +250,18 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             }
             let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["transcript"]=json!(text);
-            out["recognitionAcquired"]=json!(true);out["finalSegment"]=json!(true);out["recognitionStatus"]=json!("accepted_recognition");Ok(out)
+            out["recognitionAcquired"]=json!(true);out["finalSegment"]=json!(true);out["recognitionStatus"]=json!("accepted_recognition");
+            s.confirmed_recognition=Some(recognition);Ok(out)
+        },
+        "voice.validateRecognition"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            let recognition=s.confirmed_recognition.as_ref().ok_or("E_ACCEPTANCE_STALE: no confirmed recognition lease")?;
+            if q["acceptanceId"].as_str()!=Some(recognition.acceptance_id())||q["artifactSha256"].as_str()!=Some(recognition.artifact_sha256()){
+                return Err("E_ACCEPTANCE_SCOPE: dispatch binding differs".into());
+            }
+            temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["recognitionCurrent"]=json!(true);Ok(out)
         },
         "voice.synthesis.start"=>start_synthesis(q),
         "voice.synthesis.read"=>read_synthesis(q),
@@ -261,6 +273,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         },
         _=>Err("E_UNSUPPORTED: native voice operation".into())
     }
+}
+fn check_recognition_lease(s:&State)->Result<(),String>{
+    if let Some(recognition)=&s.confirmed_recognition{
+        temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
+    }Ok(())
 }
 fn start_synthesis(q:&Value)->Result<Value,String>{
     let started=Instant::now();
@@ -287,6 +304,8 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let header_bytes=writer.as_ref().map(|w|w.header().len());
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
+    if s.pending_recognition.is_some(){return Err("E_ACCEPTANCE_STALE: confirmation required before speech".into());}
+    check_recognition_lease(&s)?;
     s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}
     if let Some(accepted)=&mut s.accepted{accepted.cancel();}s.accepted=None;s.pending_recognition=None;
     if let Some(scorer)=&mut s.scorer{scorer.invalidate("synthesis_replaced_input");}
@@ -306,10 +325,11 @@ fn read_synthesis(q:&Value)->Result<Value,String>{
     if let Some(selected)=q.get("outputFormat"){
         if selected.as_str()!=Some(s.output_format){return Err("E_CONFLICT: synthesis output format is fixed for this turn".into());}
     }
+    check_recognition_lease(&s)?;
     let synth=s.synth.as_mut().ok_or("E_STATE: synthesis has not started")?;
     if max>synth.sample_rate() as usize/5{return Err("E_RESOURCE: PCM request exceeds the admitted 200 ms synthesis chunk".into());}
     let chunk=synth.next_chunk(max,&slot.stopped)?;
-    check(&slot)?;
+    check(&slot)?;check_recognition_lease(&s)?;
     let first=s.generated_samples;
     let first_byte=s.wav_bytes;
     let was_complete=s.wav_complete;

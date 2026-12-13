@@ -27,6 +27,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         NativeId open(int sampleRate, int channels, String language) throws Exception;
         void input(NativeId id, long firstSample, short[] pcm) throws Exception;
         Recognition finish(NativeId id, boolean truncated) throws Exception;
+        /** Native accepted-model engines revalidate their signed recognition lease
+         * at callback and dialogue dispatch, after the runtime epoch fence. */
+        default void validateRecognitionForDispatch(NativeId id, Recognition recognition) throws Exception {}
         Format beginSpeech(NativeId id, String text, String language, String voiceId,
                            boolean experimentalAuthorized) throws Exception;
         Chunk readSpeech(NativeId id, int maximumSamples) throws Exception;
@@ -201,6 +204,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 callbacks.execute(() -> {
                     synchronized (gate) {
                         if (!live(turn)) return;
+                        try { engine.validateRecognitionForDispatch(id, result); }
+                        catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                         try { listener.recognized(turn, result); }
                         catch (RuntimeException failed) { listenerFailure(turn); return; }
                         if (!live(turn)) return;
@@ -213,12 +218,16 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                     // executor, after scheduling, so Stop cannot dispatch later.
                     synchronized (gate) {
                         if (!live(turn)) return;
+                        try { engine.validateRecognitionForDispatch(id, result); }
+                        catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                         pendingReply = true;
                         final boolean accepted;
                         try { accepted = dialogue.submit(turn, result.transcript(), result.language(), new Dialogue.Reply() {
                             @Override public void complete(String text) {
                                 synchronized (gate) {
                                     if (!live(turn) || !pendingReply) return;
+                                    try { engine.validateRecognitionForDispatch(id, result); }
+                                    catch (Exception problem) { pendingReply = false; terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                                     pendingReply = false;
                                     replyOrigin = "canonical_control_dialogue"; publish(turn);
                                 }

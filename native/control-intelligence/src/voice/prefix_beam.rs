@@ -1,6 +1,6 @@
 //! Acoustic-only incremental CTC prefix inference. Historical greedy decoding is
 //! deliberately unchanged. A beam is not an accepted model or calibrated confidence.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,sync::Arc};
 
 pub const CONTRACT: &str = "asterion.control.ctc-prefix-beam/1";
 const NEG: f64 = f64::NEG_INFINITY;
@@ -19,8 +19,15 @@ pub fn log_probabilities(row:&[f64])->Result<Vec<f64>,String>{
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Extent {pub token:usize,pub start_sample:u64,pub end_sample:u64}
 #[derive(Clone,Debug)]
-struct Ending {mass:f64,best:f64,spans:Vec<Extent>}
-impl Default for Ending {fn default()->Self{Self{mass:NEG,best:NEG,spans:vec![]}}}
+struct Trace {span:Extent,previous:Option<Arc<Trace>>}
+#[derive(Clone,Debug)]
+struct Ending {mass:f64,best:f64,trace:Option<Arc<Trace>>}
+impl Default for Ending {fn default()->Self{Self{mass:NEG,best:NEG,trace:None}}}
+fn extents(trace:&Option<Arc<Trace>>)->Vec<Extent>{
+    let mut spans=Vec::new();let mut item=trace.as_deref();
+    while let Some(node)=item{spans.push(node.span.clone());item=node.previous.as_deref();}
+    spans.reverse();spans
+}
 #[derive(Clone,Debug,Default)]
 struct Prefix {blank:Ending,nonblank:Ending}
 impl Prefix{fn mass(&self)->f64{add(self.blank.mass,self.nonblank.mass)}}
@@ -56,7 +63,7 @@ impl PrefixBeam {
             return Err("E_CTC_LIMIT: bounded beam, inventory, tokens and sample clock required".into());
         }
         let mut states=BTreeMap::new();
-        states.insert(vec![],Prefix{blank:Ending{mass:0.0,best:0.0,spans:vec![]},nonblank:Ending::default()});
+        states.insert(vec![],Prefix{blank:Ending{mass:0.0,best:0.0,trace:None},nonblank:Ending::default()});
         Ok(Self{classes,width,max_tokens,max_frames,expected:start,frames:0,terminal:false,closed:false,
             states,blank_sum:0.0,entropy_sum:0.0,nonblank:0})
     }
@@ -100,7 +107,7 @@ impl PrefixBeam {
     pub fn observe(&self)->Observation{
         let mut alternatives:Vec<_>=self.states.iter().map(|(key,p)|{
             let best=if p.blank.best>=p.nonblank.best{&p.blank}else{&p.nonblank};
-            Alternative{tokens:key.clone(),log_mass:p.mass(),spans:best.spans.clone()}
+            Alternative{tokens:key.clone(),log_mass:p.mass(),spans:extents(&best.trace)}
         }).collect();
         alternatives.sort_by(|a,b|b.log_mass.total_cmp(&a.log_mass).then_with(||a.tokens.cmp(&b.tokens)));
         let retained_log_mass=alternatives.iter().fold(NEG,|m,a|add(m,a.log_mass));
@@ -120,10 +127,11 @@ fn extend(dst:&mut Ending,src:&Ending,lp:f64,token:Option<usize>,repeat:bool,sta
     dst.mass=add(dst.mass,src.mass+lp);
     let score=src.best+lp;
     if score>dst.best{
-        dst.best=score;dst.spans=src.spans.clone();
+        dst.best=score;dst.trace=src.trace.clone();
         if let Some(token)=token{
-            if repeat{if let Some(span)=dst.spans.last_mut(){span.end_sample=end;}}
-            else{dst.spans.push(Extent{token,start_sample:start,end_sample:end});}
+            if repeat{if let Some(last)=&src.trace{let mut span=last.span.clone();span.end_sample=end;
+                dst.trace=Some(Arc::new(Trace{span,previous:last.previous.clone()}));}}
+            else{dst.trace=Some(Arc::new(Trace{span:Extent{token,start_sample:start,end_sample:end},previous:src.trace.clone()}));}
         }
     }
 }
