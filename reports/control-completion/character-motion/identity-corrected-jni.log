@@ -1,0 +1,6 @@
+{"schema": "asterion.control.character-jni-fixture/1", "fixtureSha256": "d36beabc8b608103320229c4bef059968d3cc16c7f44585547696b7f23a9e370", "fixtureBytes": 16999, "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18", "fixtureOptions": ["glb-channels"], "provenance": "WP09 signed constructor, test-authored synthetic geometry; no Elysium Character or voice evidence"}
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+K01 actual JNI: signed glTF FLOAT rotation/scale from 4 to 6 s, changed 5 s pose, nonwrapped endpoint PASS
+K01 picker doubles + actual JNI: imported 5 s pose, drawing, exact foreground pose resume PASS
+{"schema":"asterion.control.character-motion-host/1","ok":true,"checks":79,"nativeJni":true,"preEntryReservationCloseNanos":214344,"androidServices":"doubles","fixture":"synthetic signed geometry, not an Elysium asset"}

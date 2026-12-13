@@ -1,0 +1,118 @@
+{
+  "schema": "asterion.control.character-motion-identity-corrected/1",
+  "ok": true,
+  "purpose": "Repeat only the unchanged signed GLB actual-JNI gate to establish exact compiled-source association after a build-stamp cache defect; no model, Character algorithm or threshold change.",
+  "historicalEvidence": {
+    "receipt": "actual-jni.json",
+    "receiptSha256": "e106f3619b657e63bb9931f54a12ecefb46556e44efd9a2869bfcbc242058b8b",
+    "log": "actual-jni.log",
+    "logSha256": "f8b7ad9082b15e743cd12b1539d1cd948d43c4b830dda86d30f6dc4ffb5b97de",
+    "originalLibrarySha256": "8ea1143bad2a03057a2d058d7c55466175393be3dc37859ce1919d340519a919",
+    "claimedSource": "c660473267708a6ef4f139871f2e3e630d973136",
+    "sourceAssociationStatus": "Not accepted as exact compiled-source proof. The earlier c660 association was based on the intended build and reported source, without a post-build actual-JNI identity gate. A reproduced shared-target build-script cache defect can retain an earlier checkout stamp while compiling new code. Historical library hash, fixture hash and observed behavior remain retained; the exact-source claim is superseded by this receipt, not retroactively repaired."
+  },
+  "identityGate": {
+    "originalReceiptSha256": "1a936bcf072d7753759bf77e84dbaef71065c1477dc39fa6ecf6c29a274c9dc4",
+    "schema": "asterion.control.native-build-identity/1",
+    "ok": true,
+    "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+    "kernelSha256": "0c244b39d5af9784c550c828358b1dc1960711f18ade0b05655179a4a3c88ee7",
+    "expected": {
+      "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+      "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+      "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+      "sourceDirtyAtBuild": "false",
+      "explicitSourceIdentityPin": true,
+      "controlNativeInputs": {
+        "schema": "asterion.control.native-inputs/1",
+        "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+        "files": 103
+      }
+    },
+    "sourceAndArtifactsUnchanged": true,
+    "audioModelOrTranscriptInputs": false,
+    "cli": {
+      "mismatches": [],
+      "observed": {
+        "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+        "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+        "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+        "sourceDirtyAtBuild": "false",
+        "explicitSourceIdentityPin": true,
+        "controlNativeInputs": {
+          "files": 103,
+          "schema": "asterion.control.native-inputs/1",
+          "scope": "Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree",
+          "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3"
+        }
+      }
+    },
+    "actualJni": {
+      "mismatches": [],
+      "observed": {
+        "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+        "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+        "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+        "sourceDirtyAtBuild": "false",
+        "explicitSourceIdentityPin": true,
+        "controlNativeInputs": {
+          "schema": "asterion.control.native-inputs/1",
+          "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+          "scope": "Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree",
+          "files": 103
+        }
+      }
+    }
+  },
+  "testSource": {
+    "revision": "6a9e40384fc4e1f6be4c618f93f8877daae594c4",
+    "productionFileSha256": {
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java": "7a47b62767d6c5e9964eea2caf4f3a64712ada0c9151a8260b62131837f8a193",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java": "7677723e699c9f462a63a3e1e73c5b11b77dc2018911d66cc0a9bc93994e9d35",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterMotion.java": "84504140c731cbf7fa5dc8308bec10cf94a87b6de27d969e0a54f699796545e4",
+      "native/control-intelligence/src/character.rs": "2a723babacbfeb43fd4ef2536e9dc37ec2690f06272f764f52b390984dfe0f78"
+    },
+    "allProductionFilesMatchExactLibrarySource": true,
+    "harnessFileSha256": {
+      "tests/native_control/ElysiumCharacterMotionHost.java": "c9db72f2b328de0e7d0fa9a139f7d2f77fed45ac3cb8f5f29f31e4a7cfd74422",
+      "tests/native_control/ElysiumCharacterShrinkHost.java": "033e9098e43fa0892285ec7ae3cf51cec951914fd04f293cd3752f82f717eda9",
+      "tests/native_control/test_elysium_character.py": "6dfece72f851fad5444457e1af3da30514956f1029b90d8dcf1bc33a277dab0d"
+    }
+  },
+  "fixture": {
+    "path": "fixtures/signed-glb-channels.asterion",
+    "bytes": 16999,
+    "sha256": "d36beabc8b608103320229c4bef059968d3cc16c7f44585547696b7f23a9e370",
+    "provenance": "Retained identical synthetic signed K01 with authored GLB FLOAT scale/Z rotation at source seconds4,5,6; existing WP09 signed-constructor fixture, not an Elysium Character or voice asset.",
+    "unchangedAfterRead": true
+  },
+  "actualJni": {
+    "schema": "asterion.control.character-motion-host/1",
+    "ok": true,
+    "checks": 79,
+    "nativeJni": true,
+    "preEntryReservationCloseNanos": 214344,
+    "androidServices": "doubles",
+    "fixture": "synthetic signed geometry, not an Elysium asset"
+  },
+  "existingGates": [
+    "signed GLB source clock, actual changed pixels, nonwrapped endpoint",
+    "picker actual source pose, drawing switch, exact foreground pose resume"
+  ],
+  "countPolicy": "The same79 motion/clock/lifecycle assertions were replayed for source association. They are not79 additional distinct tests and must not be added to the previous79. The4 native reservation tests were not rerun here.",
+  "command": "python tests/native_control/test_elysium_character.py /workspace/scratch/2fdc4248e1d5/character-motion-f1a/libcontrol_intelligence.so glb-channels < reports/control-completion/character-motion/fixtures/signed-glb-channels.asterion",
+  "log": {
+    "path": "identity-corrected-jni.log",
+    "sha256": "4380d57f234bbfcc16d64fad7151835267195bb3338216878136554945c3f421"
+  },
+  "cargoBuildPerformed": false,
+  "sharedTargetMutated": false,
+  "physicalDevice": false,
+  "androidServices": "doubles",
+  "humanAudioAccessed": false,
+  "limits": [
+    "Mechanism qualification only; actual Elysium asset, Character voice and signed context-to-motion policy remain absent.",
+    "The214344ns pre-entry reservation close is one host signal observation, not Android cancellation or active parse/render completion latency.",
+    "No Android compile, startup, physical manifestations or frame-rate qualification."
+  ]
+}
