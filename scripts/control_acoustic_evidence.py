@@ -368,10 +368,14 @@ def prepare(manifest_path: Path, permissions_path: Path, purpose: str) -> Prepar
                 fail("Evaluation category, language, expected disposition and truncation must be explicit")
             if item["category"] == "speech" and (not transcript or item["expectedDisposition"] != "transcript"):
                 fail("Ordinary speech evaluation requires a nonempty independent reference transcript")
+            if item["category"] == "speech" and item["spokenLanguage"] != manifest["language"]:
+                fail("Ordinary speech must be evaluated under its separately pinned language artifact")
             if item["category"] != "speech" and item["expectedDisposition"] != "abstain":
                 fail("Negative acoustic categories must explicitly expect abstention")
             if item["category"] in {"silence", "noise"} and transcript:
                 fail("Silence/noise references must explicitly contain zero spoken text")
+            if item["category"] in {"silence", "noise"} and item["spokenLanguage"] != "none":
+                fail("Silence/noise have no spoken language; they cannot enter language accuracy totals")
         result.append(Case(item, pcm, transcript, labels, native_alignment, audio.samples))
     if purpose == "fit":
         counts = Counter(label for case in result for label in case.labels)
@@ -428,6 +432,10 @@ class Kernel:
         writer = threading.Thread(target=write, daemon=True)
         writer.start(); writer.join(self.timeout)
         if writer.is_alive():
+            # Kill before closing BufferedWriter: a blocked writer thread may
+            # hold its lock, so closing the pipe first could wait forever.
+            self.process.kill()
+            writer.join(2)
             self.close(); fail("Native request write timed out")
         if write_errors:
             fail("Native request write failed: " + str(write_errors[0]))
@@ -748,12 +756,21 @@ def evaluate(prepared: Prepared, kernel_path: Path, artifact_path: Path, artifac
             verify_unchanged(prepared)
             if file_sha(kernel_path) != source["kernelSha256"]:
                 fail("Kernel binary changed during evaluation")
-            groups = {category: aggregate([row for row in cases if row["category"] == category])
-                      for category in sorted(CATEGORIES)}
+            groups = {}
+            for category in sorted(CATEGORIES):
+                rows = [row for row in cases if row["category"] == category]
+                groups[category] = {"cases": len(rows), "abstentions": sum(row["metrics"]["abstained"] for row in rows),
+                                    "dispositionAndExactTextPassed": sum(row["dispositionAndExactTextPassed"] for row in rows),
+                                    "bySpokenLanguage": {lang: aggregate([row for row in rows if row["spokenLanguage"] == lang])
+                                                         for lang in sorted({row["spokenLanguage"] for row in rows})}}
+            primary = [row for row in cases if row["spokenLanguage"] == prepared.manifest["language"]]
             report = {"schema": "asterion.control.acoustic-evaluation-receipt/1", "completedAtUtc": datetime.now(timezone.utc).isoformat(),
                       "ok": True, "language": prepared.manifest["language"], "evidenceKind": prepared.manifest["evidenceKind"],
                       "purpose": PURPOSE, "state": "fitted_unaccepted", "sourceIdentity": source, "artifactSha256": artifact_sha,
-                      "frontend": profile, "cases": cases, "totals": aggregate(cases), "categories": groups,
+                      "frontend": profile, "cases": cases, "totals": aggregate(primary), "categories": groups,
+                      "totalsScope": "only references whose declared spokenLanguage equals this artifact language; other languages and non-speech remain separate",
+                      "allCaseDispositionCounts": {"cases": len(cases), "abstentions": sum(row["metrics"]["abstained"] for row in cases),
+                                                   "passed": sum(row["dispositionAndExactTextPassed"] for row in cases)},
                       "spokenLanguages": {lang: aggregate([row for row in cases if row["spokenLanguage"] == lang])
                                           for lang in sorted({row["spokenLanguage"] for row in cases})},
                       "heldBackOriginalSources": len({c.item["sourceSha256"] for c in prepared.cases}),
