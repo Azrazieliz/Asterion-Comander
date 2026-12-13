@@ -7,6 +7,7 @@ pub mod pronunciation;
 pub mod recognition;
 pub mod resample;
 pub mod synthesis;
+pub mod wav_stream;
 mod session;
 
 use serde_json::{json, Value};

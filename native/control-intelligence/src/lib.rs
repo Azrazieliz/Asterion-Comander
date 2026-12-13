@@ -6,6 +6,7 @@ pub mod reasoning;
 pub mod evolution;
 pub mod cognition;
 pub mod voice;
+pub mod perception;
 use serde_json::{json, Value};
 /// Public requests cannot introduce continuation state. A content digest detects
 /// changed bytes but does not authenticate a candidate-created proof or result.
@@ -25,12 +26,45 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
     }
     match operation.split('.').next().unwrap_or("") {
         "voice" => voice::execute(&request, false),
+        "perception" if operation == "perception.inspect" => Ok(json!({
+            "schema":"asterion.control.native-perception/1", "nativePixelGeometry":true,
+            "nativeOcr":false, "generalVisualUnderstanding":false, "capturesSensors":false,
+            "retainsRawFrames":false, "targetDeviceTested":false,
+            "hostBoundary":"dedicated fresh transient raster; authorization outside request JSON",
+            "scope":"contrast-supported regions, spatial relationships, derived layout changes"
+        })),
+        "perception" => Err("E_PERMISSION: transient pixels require the dedicated perception host boundary".into()),
         "foundation" => foundation::execute(&request),
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
         "evolution" => foundation::with_work(&request,|signal|evolution::execute_cancel(&request,signal)),
         "cognition" => foundation::with_work(&request,|signal|cognition::execute_cancelable(&request,signal)),
         _ => Err(format!("E_UNSUPPORTED: native operation {operation}")),
     }
+}
+/// Transient pixels from the existing permission-aware capture host only. This
+/// entry neither grants capture nor accepts durable cognitive continuations.
+/// The host must recheck the same capture generation and freshness before using
+/// a result; a digest or a JSON permission flag is never an authorization.
+pub fn invoke_perception_host_json(input: &str) -> String {
+    if input.len() > 1_048_576 {
+        return json!({"ok":false,"error":"E_RESOURCE: native perception request exceeds 1 MiB"}).to_string();
+    }
+    let outcome = std::panic::catch_unwind(|| {
+        let value: Value = serde_json::from_str(input).map_err(|e| format!("E_SYNTAX: {e}"))?;
+        perception::invoke_host(&value)
+    });
+    match outcome {
+        Ok(Ok(result)) => json!({"ok":true,"result":result}),
+        Ok(Err(error)) => json!({"ok":false,"error":error}),
+        Err(_) => json!({"ok":false,"error":"E_INTERNAL: contained native perception failure"}),
+    }.to_string()
+}
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokePerceptionHost(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
+) -> jni::sys::jstring {
+    let input: String = match env.get_string(&request) { Ok(s) => s.into(), Err(_) => return std::ptr::null_mut() };
+    match env.new_string(invoke_perception_host_json(&input)) { Ok(reply) => reply.into_raw(), Err(_) => std::ptr::null_mut() }
 }
 /// A separate trusted audio-host boundary. It admits transient PCM work only;
 /// it cannot grant a microphone, load a speaker identity, or run cognition.

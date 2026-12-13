@@ -16,6 +16,7 @@ public final class NativeControlKernel {
     private static native String invoke(String request);
     private static native String invokeAuthenticatedContinuation(String request);
     private static native String invokeVoiceHost(String request);
+    private static native String invokePerceptionHost(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){
         try{return new JSONObject().put("available",AVAILABLE).put("reason",AVAILABLE?"loaded":"native_runtime_not_packaged_or_linked:"+FAILURE)
@@ -36,6 +37,12 @@ public final class NativeControlKernel {
     static JSONObject callVoiceHost(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
         return result(invokeVoiceHost(request.toString()));
+    }
+    /** Existing transient screen host only, after validating its capture grant.
+     * The caller rechecks that same generation and freshness before publication. */
+    static JSONObject callPerceptionHost(JSONObject request)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
+        return result(invokePerceptionHost(request.toString()));
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);
