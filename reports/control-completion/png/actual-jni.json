@@ -1,0 +1,215 @@
+{
+  "schema": "asterion.control.native-png-evidence/1",
+  "ok": true,
+  "source": {
+    "commit": "83716bb727919183338894571379a51d2b5f4382",
+    "parent": "142a2bfab19de7f02563ebd47de4b71a8b84e33e",
+    "tree": "a9305eb1cf3118028eb0c397b524187dc59dfd8f",
+    "workingTreeDirty": false,
+    "files": {
+      "native/control-intelligence/src/compatibility/mod.rs": "e3271845a014745a59034526c041166a51c0af2209a37db961deb5edfd64cbaa",
+      "native/control-intelligence/src/compatibility/png.rs": "06a0709947e83b9f43b8777231ccfb69c5f100e87c43c8f4c7ba5a55e70b7605",
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "730aac3a599fe47711ee199cfafe58421ebf9ac95e229b57779817db3d159302",
+      "tests/native_control/ControlNativeArtifactJniTest.java": "874e38804a15d2fb54408c089f6dc3ecf8fb63e596b3a2dffe3662dc0965f3e3",
+      "native/control-intelligence/src/lib.rs": "5a193ce1d8e29acb6e884c99f1bba048ac54d1f51b83fd7e34da8aadf5d5ccf4",
+      "native/control-intelligence/src/bin/control-kernel.rs": "880b17e979ea77357572800df597625773ea5bcc79504f5038406c446fe3fa97"
+    },
+    "binarySha256": "a5037c5407b3d10ca856fc8f7f4197fbc33def19b842183521f3f58575e54e11"
+  },
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "independentDecoder": "Pillow 13.0.0"
+  },
+  "path": "production-Java-JNI",
+  "executedCommand": [
+    "/usr/bin/java",
+    "--enable-native-access=ALL-UNNAMED",
+    "-XX:-UsePerfData",
+    "-Djava.library.path=/workspace/scratch/2fdc4248e1d5/native-target/debug/build/control-intelligence/e17d9c164dc7bcfe/out",
+    "-cp",
+    "/tmp/control-artifact-jni-lok2sclq:/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+    "com.asterion.control.ControlNativeArtifactJniTest"
+  ],
+  "calls": 31,
+  "cases": [
+    {
+      "name": "tiny-skia-clip-quad.png",
+      "sourceSha256": "5565de6b13e9c21959d23ccfec5824844ac8b89840d7692386138d3ae0c1654c",
+      "provenance": "unchanged independently authored tiny-skia 0.11.4 test fixture",
+      "width": 100,
+      "height": 100,
+      "sourceDepth": 1,
+      "sourceColorType": 3,
+      "rgbaSha256": "1102d2202c5b18a35a8bbf2293b281cc809800b13c394a1374cfe2652c66a546",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "263af2a517afc7fa6202e55230498870d40d97cc422329ec92b5132eca51e577"
+    },
+    {
+      "name": "tiny-skia-polygon.png",
+      "sourceSha256": "7197231e75bcf5935f369d2cba20fa78bfbbd60a2d52ac497fdbdbd3a1e3e3f3",
+      "provenance": "unchanged independently authored tiny-skia 0.11.4 test fixture",
+      "width": 100,
+      "height": 100,
+      "sourceDepth": 1,
+      "sourceColorType": 3,
+      "rgbaSha256": "8f9cd81440dba46881b5e44a0b7468b1f55c2906f4b902dc2cdb7257a3019dab",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "037f2cdce942747b8b927939c12487cbebee41c191ddfee3f27ae1eee429f47b"
+    },
+    {
+      "name": "pillow-RGBA",
+      "sourceSha256": "b8be509c8d8bc18e432a254a3bb8a90d9ae09a5cf6e6145cfcaeba552c684f71",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 8,
+      "sourceColorType": 6,
+      "rgbaSha256": "f0d1631beac836f7c7ac544fda64b274e1473ee792773ab458623e92e44efb30",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "de1eea5b0c07dea1d551d9315d777f4c7f4142121abc4115c5c54c924dffd48c"
+    },
+    {
+      "name": "pillow-RGB",
+      "sourceSha256": "e7e617555a2bc1e2de9aefec6bae16665996c0c2a8d2afd7c6f8813ad19dfdae",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 8,
+      "sourceColorType": 2,
+      "rgbaSha256": "26148b8bfcfdd4882788bb6c57928153ec97389f7baa30a22e2e758cb9c063d9",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "6a61970a7f1b7d4ecf81518a679e39795a439ab36ddaa4c4fc04d892a871d7c2"
+    },
+    {
+      "name": "pillow-L",
+      "sourceSha256": "3b8ebf3e349934bdf65cfc3e0bdb3321b6e84f00cd219cbafd915bab1cdcdc7a",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 8,
+      "sourceColorType": 0,
+      "rgbaSha256": "36f5f1e796409d05e59557b000c1f0ad07d122f2b77b7e2b1745aa7f4f5964d1",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "e489d597f92ba477db20002c9bad0db8ca8df7056dc5ec9f62dc0fc647209813"
+    },
+    {
+      "name": "pillow-LA",
+      "sourceSha256": "4c4db9f4c509732c2e7f824fb004929be77f49bceb19678fd574394fde43628e",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 8,
+      "sourceColorType": 4,
+      "rgbaSha256": "618da588e2543941ef25ab62293c793e04099ec2e685dd86b82ce23682b90f30",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "d21b91db453a01373f906e77e631f4c2db5cbe3a882f7ca97b9c2adc2c0cd2f4"
+    },
+    {
+      "name": "pillow-1",
+      "sourceSha256": "c5630644634f705bbee76ac23d96752cfab19043af618213085173ba76dcb30e",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 1,
+      "sourceColorType": 0,
+      "rgbaSha256": "c1f2964bcc9e9b67d2838851b5b816b1b74b0b215911a6238a955baee3479b78",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "1378102d7d466cd23eb3c147cbe284182c34b4d1fdeb30f44dc0455d51088fb8"
+    },
+    {
+      "name": "pillow-P",
+      "sourceSha256": "95be02beb0a211f683e26f06093d75abfff8c7d06eb3c185a1d69830f600b3e7",
+      "provenance": "fresh agent-authored sample field encoded independently by Pillow",
+      "width": 37,
+      "height": 19,
+      "sourceDepth": 8,
+      "sourceColorType": 3,
+      "rgbaSha256": "28427d66411c7d533fbecae091acf5566716d96be2cf85a23e968eb8bcbf7f81",
+      "nativeDecodeEqualsIndependentPillow": true,
+      "nativeReencodePillowRoundtrip": true,
+      "nativeOutputSha256": "3c6a57c6c905cfbc1bfe52dbac175577b53c8ddd4507159163d078ae79fa81cd"
+    }
+  ],
+  "negatives": [
+    {
+      "case": "CRC",
+      "error": "E_INTEGRITY: PNG chunk CRC mismatch"
+    },
+    {
+      "case": "truncated",
+      "error": "E_TRUNCATED: PNG chunk header or CRC"
+    },
+    {
+      "case": "trailing",
+      "error": "E_FORMAT: invalid IEND or trailing bytes"
+    },
+    {
+      "case": "16bit",
+      "error": "E_UNSUPPORTED: PNG sample depth; 16-bit samples must not be reduced silently"
+    },
+    {
+      "case": "interlace",
+      "error": "E_UNSUPPORTED: PNG compression, filter method or interlace"
+    },
+    {
+      "case": "unknown-critical",
+      "error": "E_UNSUPPORTED: unknown critical PNG chunk"
+    },
+    {
+      "case": "animation",
+      "error": "E_UNSUPPORTED: APNG animation must not become a static image"
+    },
+    {
+      "case": "unsupported-profile",
+      "error": "E_UNSUPPORTED: PNG color profile or precision metadata"
+    },
+    {
+      "case": "wrong-digest",
+      "error": "E_INTEGRITY: PNG source digest mismatch"
+    },
+    {
+      "case": "fresh RGBA source",
+      "error": "E_INTEGRITY: dimension-bound RGBA digest mismatch"
+    },
+    {
+      "case": "fresh RGBA source",
+      "error": "E_UNSUPPORTED: straight RGBA8 required; premultiplied bytes are not interchangeable"
+    }
+  ],
+  "sourceRgbaEncodeRoundtrip": true,
+  "canonicalReencodeByteExact": true,
+  "boundaries": {
+    "publicDenied": true,
+    "continuationDenied": true
+  },
+  "batchWallSecondsIncludingProcessStartup": [
+    0.2803946639996866,
+    0.14908578399990802,
+    0.11612376199991559,
+    0.09706230399933702,
+    0.13085546499951306,
+    0.07140014800006611,
+    0.0787662269995053
+  ],
+  "limits": [
+    "host codec execution only",
+    "no Android build or device acceptance",
+    "no sensor capture or visual understanding",
+    "no Character asset qualification",
+    "no 16-bit, interlaced, animated or unsupported-profile PNG conversion"
+  ],
+  "nativeBuild": {
+    "sourceCommit": "83716bb727919183338894571379a51d2b5f4382",
+    "sourceState": "clean combined native build, supplied by campaign root",
+    "librarySha256": "a5037c5407b3d10ca856fc8f7f4197fbc33def19b842183521f3f58575e54e11",
+    "scope": "full Control native library; JNI protocol uses actual product NativeControlKernel Java"
+  }
+}
