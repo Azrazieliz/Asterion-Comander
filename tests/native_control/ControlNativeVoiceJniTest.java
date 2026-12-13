@@ -128,8 +128,8 @@ public final class ControlNativeVoiceJniTest {
             while (true) {
                 NativeVoiceRuntime.Chunk chunk = engine.readSpeech(id, 320); chunks++;
                 if (first == 0 && chunk.pcm().length != 0) first = System.nanoTime();
-                if (chunk.sampleRate() != format.sampleRate() || chunk.channels() != 1 || chunk.pcm().length > 320)
-                    throw new AssertionError("Actual JNI changed output clock or exceeded request");
+                if (chunk.firstSample() != samples || chunk.sampleRate() != format.sampleRate() || chunk.channels() != 1 || chunk.pcm().length > 320)
+                    throw new AssertionError("Actual JNI changed output continuity/format or exceeded request");
                 for (short sample : chunk.pcm()) { digest.update((byte) sample); digest.update((byte)(sample >> 8)); if (sample != 0) nonzero++; }
                 samples += chunk.pcm().length; Arrays.fill(chunk.pcm(), (short) 0);
                 if (chunk.finished()) break;
