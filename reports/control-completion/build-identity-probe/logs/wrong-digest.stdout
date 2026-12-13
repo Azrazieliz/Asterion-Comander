@@ -1,0 +1,3 @@
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_ROOT
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_REVISION
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_INPUT_SHA256

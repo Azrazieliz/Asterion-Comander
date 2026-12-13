@@ -1,0 +1,11 @@
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_ROOT
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_REVISION
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_INPUT_SHA256
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-env-changed=ASTERION_PROBE_DIRTY
+[asterion-build-stamp-probe 0.1.0] cargo:rustc-env=CONTROL_BUILD_REVISION=5f480e93c8b2980edb4de66f9618bcac5a97b4d1
+[asterion-build-stamp-probe 0.1.0] cargo:rustc-env=CONTROL_BUILD_DIRTY=false
+[asterion-build-stamp-probe 0.1.0] cargo:rustc-env=CONTROL_PROBE_INPUT_SHA256=8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8
+[asterion-build-stamp-probe 0.1.0] cargo:rustc-env=CONTROL_PROBE_PINNED=false
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-changed=src
+[asterion-build-stamp-probe 0.1.0] cargo:rerun-if-changed=build.rs
+body=UNCOMMITTED-B revision=5f480e93c8b2980edb4de66f9618bcac5a97b4d1 dirty=false pinned=false digest=8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8

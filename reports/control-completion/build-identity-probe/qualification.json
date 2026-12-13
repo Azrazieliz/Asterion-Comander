@@ -1,0 +1,348 @@
+{
+  "schema": "asterion.control.build-identity-worktree-probe/1",
+  "ok": true,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "fixtureSha256": {
+    "pinned_probe_build.rs": "2fd945f13b60cc7922a4f779797d1bab92cceb7ddab25ad64197e15fdadd5a47",
+    "original_build.rs": "f2456ab13e56f11e019b0773b12f90722a848b6b3d5dec06f83bf0a9eb6a4349"
+  },
+  "scriptSha256": "5608a4738b05bd37a32665349dc5adb15d9aa658d49f552057d4ddf1c4256223",
+  "gitHistoryScope": "All probe revisions identify disposable tiny test commits, not Asterion Control history",
+  "digestScope": "The probe hashes one synthetic Rust input; production's complete input digest is qualified separately",
+  "gitOptionalLocks": "0; prevents read-only status from refreshing index and masking a reusable build-script cache",
+  "variants": {
+    "original_runtime_env": {
+      "aBuilds": [
+        {
+          "actualGitHead": "4d9ef9f192684388ac875d535b868ccb373804b2",
+          "sourceSha256": "9e0756137205d72490362e3b8153fb3c3474df8c1bbc42e5d0e05201595922a8",
+          "observed": {
+            "body": "original_runtime_env-A",
+            "revision": "4d9ef9f192684388ac875d535b868ccb373804b2",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": true,
+          "logSha256": {
+            ".stdout": "90ef1de17c9b3df548cfb25c392893ab02d5407a26fb9c53cdee31ea5e12077d",
+            ".stderr": "e70fa5c71632eb56442d7c82883dba162822882db560cea17d283a51bf90383a"
+          }
+        },
+        {
+          "actualGitHead": "4d9ef9f192684388ac875d535b868ccb373804b2",
+          "sourceSha256": "9e0756137205d72490362e3b8153fb3c3474df8c1bbc42e5d0e05201595922a8",
+          "observed": {
+            "body": "original_runtime_env-A",
+            "revision": "4d9ef9f192684388ac875d535b868ccb373804b2",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "aa82b7daafe271da28614e6e642df50f36ebf077d60912d9d4b56f412554ab4b",
+            ".stderr": "4d70a50800d3bf2d28ed0a8537a99ce9c7cd61fc5e65adcf481c1667b83f989e"
+          }
+        },
+        {
+          "actualGitHead": "4d9ef9f192684388ac875d535b868ccb373804b2",
+          "sourceSha256": "9e0756137205d72490362e3b8153fb3c3474df8c1bbc42e5d0e05201595922a8",
+          "observed": {
+            "body": "original_runtime_env-A",
+            "revision": "4d9ef9f192684388ac875d535b868ccb373804b2",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "aa82b7daafe271da28614e6e642df50f36ebf077d60912d9d4b56f412554ab4b",
+            ".stderr": "4d70a50800d3bf2d28ed0a8537a99ce9c7cd61fc5e65adcf481c1667b83f989e"
+          }
+        }
+      ],
+      "bAfterStableA": {
+        "actualGitHead": "f5523329709503baadd5af7ee65cbda608d50d25",
+        "sourceSha256": "e7c9f7b4d3d5f16c21490522eabf0c4723dc17f11afcb32bc3af4bad035020d2",
+        "observed": {
+          "body": "original_runtime_env-B-new",
+          "revision": "4d9ef9f192684388ac875d535b868ccb373804b2",
+          "dirty": "false",
+          "pinned": "absent",
+          "digest": "absent"
+        },
+        "buildScriptReran": false,
+        "logSha256": {
+          ".stdout": "d9e97da99fda5a9caa3674e8a75e3218df4c5ca44fe25a85878850902a156754",
+          ".stderr": "0755d1e25dd80c535c54e4f209f1a90cddea5416cf41527609cc61720ff9c505"
+        }
+      },
+      "currentSourceIdentityCorrect": false
+    },
+    "compile_time_manifest_only": {
+      "aBuilds": [
+        {
+          "actualGitHead": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+          "sourceSha256": "a6ac3bbdf1ab4069e5527446296b0c1c4dbe296e1fbafce33ac3f8e7f8c8b5b4",
+          "observed": {
+            "body": "compile_time_manifest_only-A",
+            "revision": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": true,
+          "logSha256": {
+            ".stdout": "e521484d6c4b11a3887ae9829b7d97c945b2d45da4fba0632d617c9cfd7b7b76",
+            ".stderr": "b676fe1dae6111ba6225a6e3d5e95e1db3650b3a5f54f6c28e4668ce4315ba50"
+          }
+        },
+        {
+          "actualGitHead": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+          "sourceSha256": "a6ac3bbdf1ab4069e5527446296b0c1c4dbe296e1fbafce33ac3f8e7f8c8b5b4",
+          "observed": {
+            "body": "compile_time_manifest_only-A",
+            "revision": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "e5873dbee75bf43f15e9ea3f16928e077812d4aebc0811ee9195cda9e4cba4d1",
+            ".stderr": "11da8dbd73925f08972db316328f0cbe3e71a97141c110668ca248bbcce99756"
+          }
+        },
+        {
+          "actualGitHead": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+          "sourceSha256": "a6ac3bbdf1ab4069e5527446296b0c1c4dbe296e1fbafce33ac3f8e7f8c8b5b4",
+          "observed": {
+            "body": "compile_time_manifest_only-A",
+            "revision": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "e5873dbee75bf43f15e9ea3f16928e077812d4aebc0811ee9195cda9e4cba4d1",
+            ".stderr": "11da8dbd73925f08972db316328f0cbe3e71a97141c110668ca248bbcce99756"
+          }
+        }
+      ],
+      "bAfterStableA": {
+        "actualGitHead": "3f903678174f4f2cd46b46fb7d774c57fbc2df0d",
+        "sourceSha256": "49afb772802007f2e6d72746b93e0c5777b8bdf15abae0f36565476108c15003",
+        "observed": {
+          "body": "compile_time_manifest_only-B-new",
+          "revision": "e84eee0c73d17d82389dc3b541b624ec73794b69",
+          "dirty": "false",
+          "pinned": "absent",
+          "digest": "absent"
+        },
+        "buildScriptReran": false,
+        "logSha256": {
+          ".stdout": "c36300c01db9e6223101cfd12d3b1009bc442cdf9637ee225d3b7ef898e5edf8",
+          ".stderr": "9be88ecc6059bbcbca397631fc1a01644e1d2799fc8c52a5500be3a64f844040"
+        }
+      },
+      "currentSourceIdentityCorrect": false
+    },
+    "cargo_generated_env_watch_only": {
+      "aBuilds": [
+        {
+          "actualGitHead": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+          "sourceSha256": "e1d167995b1891f1c6abbcf82c09d82e70a1af1c2fec2b6b3f5b6170bad22c16",
+          "observed": {
+            "body": "cargo_generated_env_watch_only-A",
+            "revision": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": true,
+          "logSha256": {
+            ".stdout": "bd3554a1f7cb42cdebe1e5f496449a6df1e545abaeab619764c6fd525828c255",
+            ".stderr": "66c3da5db03cdabef57ef18903fa548c26b7657143191f9289a520007135debc"
+          }
+        },
+        {
+          "actualGitHead": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+          "sourceSha256": "e1d167995b1891f1c6abbcf82c09d82e70a1af1c2fec2b6b3f5b6170bad22c16",
+          "observed": {
+            "body": "cargo_generated_env_watch_only-A",
+            "revision": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "02b33a0e40e4d3f3672580c43e52c0076ab0c2541545cfc26d545f2941b9f56c",
+            ".stderr": "a9344728d0ca0f4a1c2bc34a98f45841ebe552a9440b82cc91a5703a9529f526"
+          }
+        },
+        {
+          "actualGitHead": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+          "sourceSha256": "e1d167995b1891f1c6abbcf82c09d82e70a1af1c2fec2b6b3f5b6170bad22c16",
+          "observed": {
+            "body": "cargo_generated_env_watch_only-A",
+            "revision": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+            "dirty": "false",
+            "pinned": "absent",
+            "digest": "absent"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "02b33a0e40e4d3f3672580c43e52c0076ab0c2541545cfc26d545f2941b9f56c",
+            ".stderr": "a9344728d0ca0f4a1c2bc34a98f45841ebe552a9440b82cc91a5703a9529f526"
+          }
+        }
+      ],
+      "bAfterStableA": {
+        "actualGitHead": "35743d5e7822a0ddabf52fb34cfa3d3945109bb3",
+        "sourceSha256": "aa33b3601e901d316708ba64a395d6523dced7d3a32e5b11b908b26209a5c8c4",
+        "observed": {
+          "body": "cargo_generated_env_watch_only-B-new",
+          "revision": "ec37b3dc2f293d752f80346fcfe0a627be4f9e0c",
+          "dirty": "false",
+          "pinned": "absent",
+          "digest": "absent"
+        },
+        "buildScriptReran": false,
+        "logSha256": {
+          ".stdout": "b32ead7673e88c8513a0f880f27143d4463e038cd5a01b0db1f533dd9a6cd211",
+          ".stderr": "d28c96945820b43bea9c6d0230c4f0710a766b6e84c12d571c60363cc5477a09"
+        }
+      },
+      "currentSourceIdentityCorrect": false
+    },
+    "watched_external_pins": {
+      "aBuilds": [
+        {
+          "actualGitHead": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+          "sourceSha256": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f",
+          "observed": {
+            "body": "watched_external_pins-A",
+            "revision": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+            "dirty": "false",
+            "pinned": "true",
+            "digest": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f"
+          },
+          "buildScriptReran": true,
+          "logSha256": {
+            ".stdout": "9974cec59a5a35f089202863c81ae1fa24f5c33ec96a15b02fb5ff037a22d91d",
+            ".stderr": "1cface10bca086591d9b425d81e33f6d2e624390b4c8ae76e58ed2d10fcf4ef4"
+          }
+        },
+        {
+          "actualGitHead": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+          "sourceSha256": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f",
+          "observed": {
+            "body": "watched_external_pins-A",
+            "revision": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+            "dirty": "false",
+            "pinned": "true",
+            "digest": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "267ae72d87bb9b481129a6cd0540e07b6a4705cb0a1fb0404ac534f0d75eb5f2",
+            ".stderr": "ba63671e8fe41e48120ae745ad11eb9871c15c41eace43b41d164aedc8dd7e0d"
+          }
+        },
+        {
+          "actualGitHead": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+          "sourceSha256": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f",
+          "observed": {
+            "body": "watched_external_pins-A",
+            "revision": "0c63815177b90a9d43d6eb5a980d88256fd1c83b",
+            "dirty": "false",
+            "pinned": "true",
+            "digest": "b24613163072cefe84fa0ed4adc288090f1ecfae1a6103f70352ce3c0d1b3b6f"
+          },
+          "buildScriptReran": false,
+          "logSha256": {
+            ".stdout": "267ae72d87bb9b481129a6cd0540e07b6a4705cb0a1fb0404ac534f0d75eb5f2",
+            ".stderr": "ba63671e8fe41e48120ae745ad11eb9871c15c41eace43b41d164aedc8dd7e0d"
+          }
+        }
+      ],
+      "bAfterStableA": {
+        "actualGitHead": "d19647d315bff570860c2db2f1b424e87496712d",
+        "sourceSha256": "e28fee1f9fa3e200e39ce916bb235d3e5fe5d5e9ef2a9264c7550010bb66ff59",
+        "observed": {
+          "body": "watched_external_pins-B-new",
+          "revision": "d19647d315bff570860c2db2f1b424e87496712d",
+          "dirty": "false",
+          "pinned": "true",
+          "digest": "e28fee1f9fa3e200e39ce916bb235d3e5fe5d5e9ef2a9264c7550010bb66ff59"
+        },
+        "buildScriptReran": true,
+        "logSha256": {
+          ".stdout": "aeaeed3f182cff50ba2a8e4b1ed78e1e75a87c12ffdd2f708140d055937b24c8",
+          ".stderr": "446479e8b0c134618b8517fe45c79d07d89540c26b25bd6c4bc04e8573486b2e"
+        }
+      },
+      "currentSourceIdentityCorrect": true
+    }
+  },
+  "dirtySource": {
+    "actualGitHead": "d19647d315bff570860c2db2f1b424e87496712d",
+    "sourceSha256": "8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8",
+    "observed": {
+      "body": "UNCOMMITTED-B",
+      "revision": "d19647d315bff570860c2db2f1b424e87496712d",
+      "dirty": "true",
+      "pinned": "true",
+      "digest": "8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8"
+    },
+    "buildScriptReran": true,
+    "logSha256": {
+      ".stdout": "1d9d9cb63499d389053a220be8a685dac75d180f83cf8f346b17da0906d8dd0b",
+      ".stderr": "5c46fec988fa32147cb840189f9464aa2235fda0db351a07d1688878511ff3f1"
+    }
+  },
+  "qualificationCleanGuard": {
+    "refusedBeforeCargo": true
+  },
+  "wrongRevision": {
+    "refused": true,
+    "exitCode": 101,
+    "programRan": false
+  },
+  "wrongRoot": {
+    "refused": true,
+    "exitCode": 101,
+    "programRan": false
+  },
+  "wrongDigest": {
+    "refused": true,
+    "exitCode": 101,
+    "programRan": false
+  },
+  "rawCargo": {
+    "actualGitHead": "5f480e93c8b2980edb4de66f9618bcac5a97b4d1",
+    "sourceSha256": "8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8",
+    "observed": {
+      "body": "UNCOMMITTED-B",
+      "revision": "5f480e93c8b2980edb4de66f9618bcac5a97b4d1",
+      "dirty": "false",
+      "pinned": "false",
+      "digest": "8ce5bcfececba8ce0e284676d72ba5468d2219287ddab1648df967271242eba8"
+    },
+    "buildScriptReran": true,
+    "logSha256": {
+      ".stdout": "1c06d3cbf3b6ff5fbfc1a5ac9749c1a8ceb501edc6aca25b565507d2809c29c3",
+      ".stderr": "e787f175333dbb01f9c9a1f8f6b5fefa40acc29d361e73a4c91715474c7906b0"
+    }
+  },
+  "humanAudioAccessed": false,
+  "modelChanges": false,
+  "productionEdits": false,
+  "originalControlBuildScriptSource": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d:native/control-intelligence/build.rs",
+  "testSourceParent": "bb014d1787b0a6ddbaeca2794304c74605bedb72",
+  "command": "env PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup python scripts/test_control_build_identity_worktrees.py --work /workspace/scratch/2fdc4248e1d5/build-metadata-qualification --report /workspace/scratch/2fdc4248e1d5/build-metadata-qualification.json"
+}
