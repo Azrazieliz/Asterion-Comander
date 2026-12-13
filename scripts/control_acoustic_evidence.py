@@ -394,8 +394,12 @@ def verify_unchanged(prepared: Prepared) -> None:
 
 class Kernel:
     """One actual native process with bounded line transport and per-call timeout."""
-    def __init__(self, path: Path, boundary: str | None = "--voice-host", timeout: float = 120):
+    def __init__(self, path: Path, boundary: str | None = "--voice-host", timeout: float = 120,
+                 max_request: int = MAX_REQUEST):
+        if max_request != MAX_REQUEST and (boundary != "--acoustic-fit-host" or max_request != 4 * MAX_REQUEST):
+            fail("Only the dedicated native acoustic fit boundary permits a 4 MiB request")
         self.path, self.timeout = path.resolve(strict=True), timeout
+        self.max_request = max_request
         self.digest = file_sha(self.path)
         self.stderr = tempfile.TemporaryFile()
         self.process = subprocess.Popen([str(self.path), *([boundary] if boundary else [])], stdin=subprocess.PIPE,
@@ -418,8 +422,8 @@ class Kernel:
 
     def call(self, request: dict) -> dict:
         payload = encoded(request)
-        if len(payload) > MAX_REQUEST:
-            fail("Native request exceeds 1 MiB; provide smaller explicitly aligned evidence windows")
+        if len(payload) > self.max_request:
+            fail("Native request exceeds its exact boundary cap; no implicit evidence trimming or relabeling is permitted")
         if self.closed:
             fail("Native process is already closed")
         started = time.monotonic()
