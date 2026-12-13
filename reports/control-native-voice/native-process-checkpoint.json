@@ -1,0 +1,210 @@
+{
+  "schema": "asterion.control.native-voice-host-probe/1",
+  "kernelSha256": "d98e97c611e17f322b5ff2db772fe3b9c9cafb0d0f99bed39661b8763d775a6a",
+  "kernelBuildIdentity": {
+    "controlSourceRevision": "6937ca7916a275c8c63aa5488fdc6fe62fad139d",
+    "sourceDirtyAtBuild": "false",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    },
+    "schema": "asterion.control.kernel/1",
+    "languageAcquired": false,
+    "voiceAcquired": false
+  },
+  "voiceSourceSha256": {
+    "native/control-intelligence/src/voice/decoder.rs": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332",
+    "native/control-intelligence/src/voice/input.rs": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6",
+    "native/control-intelligence/src/voice/mod.rs": "5db8c2f47354eeab563cc444965c275201d520d9b24494bd8f568feb8d465348",
+    "native/control-intelligence/src/voice/pronunciation.rs": "4bc54857cad77af5824e2eaee332e2d7419a695ee2dc5168b5e86b51c64d47c1",
+    "native/control-intelligence/src/voice/recognition.rs": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954",
+    "native/control-intelligence/src/voice/resample.rs": "eee47539731f1bae5794e984337edeb757fe2a2ef858850a9271c54a9fe420aa",
+    "native/control-intelligence/src/voice/session.rs": "1349ab10ba68eaf48e3a0f592545b3c9eaa3f07882dde2f1643a569a212bf57f",
+    "native/control-intelligence/src/voice/synthesis.rs": "9709212d7abc681ce177be30077719cbea2e77f1a0cde3f32d73e33c3ecfb50c"
+  },
+  "coldVoiceProcessStartupMs": 6.889529,
+  "replyProducer": {
+    "operation": "foundation.evaluate",
+    "source": "7 * 6",
+    "result": 42,
+    "presentation": "Authored literal sentence containing the computed result",
+    "generalDialogueClaimed": false
+  },
+  "recordings": [
+    {
+      "name": "independent-English",
+      "declaredLanguage": "en",
+      "sampleRate": 16000,
+      "samples": 7802,
+      "completeFrames": 24,
+      "events": [
+        {
+          "kind": "activity_started",
+          "startSample": 640
+        },
+        {
+          "endSample": 7040,
+          "kind": "activity_ended",
+          "reason": "complete",
+          "startSample": 640
+        }
+      ],
+      "firstAcousticFrameMs": 1.435369,
+      "processingMs": 12.89679,
+      "firstTranscriptMs": null,
+      "transcript": null,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "recognitionPassed": false
+    },
+    {
+      "name": "independent-French",
+      "declaredLanguage": "fr",
+      "sampleRate": 16000,
+      "samples": 19200,
+      "completeFrames": 60,
+      "events": [
+        {
+          "kind": "activity_started",
+          "startSample": 3840
+        },
+        {
+          "endSample": 15360,
+          "kind": "activity_ended",
+          "reason": "complete",
+          "startSample": 3840
+        }
+      ],
+      "firstAcousticFrameMs": 0.599966,
+      "processingMs": 26.526266,
+      "firstTranscriptMs": null,
+      "transcript": null,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "recognitionPassed": false
+    },
+    {
+      "name": "silence",
+      "declaredLanguage": "und",
+      "sampleRate": 16000,
+      "samples": 16000,
+      "completeFrames": 50,
+      "events": [],
+      "firstAcousticFrameMs": 0.599826,
+      "processingMs": 22.453794,
+      "firstTranscriptMs": null,
+      "transcript": null,
+      "recognitionStatus": "no_acoustic_activity",
+      "recognitionPassed": false
+    },
+    {
+      "name": "empty",
+      "declaredLanguage": "und",
+      "sampleRate": 16000,
+      "samples": 0,
+      "completeFrames": 0,
+      "events": [],
+      "firstAcousticFrameMs": null,
+      "processingMs": 0.09254,
+      "firstTranscriptMs": null,
+      "transcript": null,
+      "recognitionStatus": "no_acoustic_activity",
+      "recognitionPassed": false
+    },
+    {
+      "name": "explicit-test-concatenation",
+      "declaredLanguage": "und",
+      "sampleRate": 16000,
+      "samples": 31802,
+      "completeFrames": 99,
+      "events": [
+        {
+          "kind": "activity_started",
+          "startSample": 640
+        },
+        {
+          "endSample": 7040,
+          "kind": "activity_ended",
+          "reason": "silence",
+          "startSample": 640
+        },
+        {
+          "kind": "activity_started",
+          "startSample": 16320
+        },
+        {
+          "endSample": 27840,
+          "kind": "activity_ended",
+          "reason": "complete",
+          "startSample": 16320
+        }
+      ],
+      "firstAcousticFrameMs": 0.897797,
+      "processingMs": 44.367061,
+      "firstTranscriptMs": null,
+      "transcript": null,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "recognitionPassed": false
+    }
+  ],
+  "synthesis": [
+    {
+      "label": "computed-English",
+      "text": "The total is 42.",
+      "language": "en",
+      "samples": 32240,
+      "chunks": 101,
+      "audioSeconds": 2.015,
+      "firstAudioMs": 2.019862,
+      "generationMs": 50.465394,
+      "realTimeFactor": 0.025044860545905705,
+      "file": "computed-English.wav",
+      "sha256": "8fe3c3a249b761a3910c7054d864dc867eb4f15861ca33728bd8239a766aa784",
+      "staleReadRejected": true,
+      "intelligibilityVerified": false,
+      "characterVoice": false,
+      "physicalPlayback": false
+    },
+    {
+      "label": "unseen-English",
+      "text": "The total is 137. Hello world.",
+      "language": "en",
+      "samples": 69680,
+      "chunks": 218,
+      "audioSeconds": 4.355,
+      "firstAudioMs": 1.796054,
+      "generationMs": 110.278992,
+      "realTimeFactor": 0.02532238622273249,
+      "file": "unseen-English.wav",
+      "sha256": "53df9442a54de19905768ff9beef48fc9a4333d7f07044aadec0883d9990f966",
+      "staleReadRejected": true,
+      "intelligibilityVerified": false,
+      "characterVoice": false,
+      "physicalPlayback": false
+    },
+    {
+      "label": "French",
+      "text": "Le total est 91.",
+      "language": "fr",
+      "samples": 32800,
+      "chunks": 103,
+      "audioSeconds": 2.05,
+      "firstAudioMs": 1.367366,
+      "generationMs": 49.030932,
+      "realTimeFactor": 0.023917527804878047,
+      "file": "French.wav",
+      "sha256": "1955f5f6b9b7794486b7e922152cb2e894740f73705fe7f475396884cb0cf432",
+      "staleReadRejected": true,
+      "intelligibilityVerified": false,
+      "characterVoice": false,
+      "physicalPlayback": false
+    }
+  ],
+  "childCpuUserSeconds": 0.305406,
+  "childCpuSystemSeconds": 0.070542,
+  "maximumChildRssKiB": 59072,
+  "memoryScope": "Linux getrusage maximum RSS across the two native kernel subprocesses",
+  "audioToTextToReplyMilestonePassed": false,
+  "physicalSpeakerOrMicrophoneUsed": false,
+  "androidBuilt": false,
+  "targetDeviceTested": false,
+  "fullBuildIdentityOmittedFromThisCopy": "The runner emits the full unchanged WP09 integration inventory; this copy retains the native build identity and exact executable/source hashes."
+}

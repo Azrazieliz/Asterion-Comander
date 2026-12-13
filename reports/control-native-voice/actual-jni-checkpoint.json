@@ -1,0 +1,190 @@
+{
+  "schema": "asterion.control.native-voice-jni/1",
+  "androidBuilt": false,
+  "capture": "controlled_permission_lifecycle_double",
+  "recognitionVerified": false,
+  "nativeEngineDouble": false,
+  "physicalOutput": false,
+  "nativeBuild": {
+    "host": {
+      "os": "linux",
+      "architecture": "x86_64"
+    },
+    "sourceDirtyAtBuild": "false",
+    "controlSourceRevision": "6937ca7916a275c8c63aa5488fdc6fe62fad139d"
+  },
+  "fullAudioTextAudioExchangePassed": false,
+  "checks": 80,
+  "physicalBargeIn": false,
+  "targetDeviceTested": false,
+  "synthesisIntelligibilityVerified": false,
+  "ok": true,
+  "actualProductionJni": true,
+  "audioSink": "timed_in_memory_PCM_instrument",
+  "measurements": [
+    {
+      "elapsedMicros": 24344,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "transcript": null,
+      "inputDurationMs": 487.625,
+      "inputSamples": 7802,
+      "case": "independent_english_input"
+    },
+    {
+      "elapsedMicros": 34851,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "transcript": null,
+      "inputDurationMs": 1200,
+      "inputSamples": 19200,
+      "case": "independent_french_input"
+    },
+    {
+      "elapsedMicros": 64040,
+      "sourceSampleRate": 44100,
+      "transcript": null,
+      "sourceSamples": 21504,
+      "omittedTailTargetSamples": 34,
+      "analysisSamples": 7733,
+      "analysisSampleRate": 16000,
+      "omittedStartTargetSamples": 35,
+      "case": "independent_original_rate_english_input"
+    },
+    {
+      "elapsedMicros": 4747,
+      "recognitionStatus": "no_acoustic_activity",
+      "transcript": null,
+      "inputDurationMs": 100,
+      "inputSamples": 1600,
+      "case": "silence_negative"
+    },
+    {
+      "elapsedMicros": 279,
+      "recognitionStatus": "no_acoustic_activity",
+      "transcript": null,
+      "inputDurationMs": 0,
+      "inputSamples": 0,
+      "case": "empty_negative"
+    },
+    {
+      "elapsedMicros": 9880,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "transcript": null,
+      "inputDurationMs": 486.5625,
+      "inputSamples": 7785,
+      "case": "truncated_recording_negative"
+    },
+    {
+      "elapsedMicros": 29977,
+      "recognitionStatus": "acoustic_scoring_not_acquired",
+      "transcript": null,
+      "inputDurationMs": 1787.625,
+      "inputSamples": 28602,
+      "case": "explicit_test_concatenation_en_fr"
+    },
+    {
+      "generationMicros": 217222,
+      "pcmSha256": "ed47748bc59d9a1dac3a9854032c0a493fcb26cff1339ca08a97fd37b889940f",
+      "chunks": 207,
+      "language": "en",
+      "intelligibilityVerified": false,
+      "text": "The result is 42. The microphone is stopped.",
+      "firstPcmMicros": 16623,
+      "case": "first_composed_english_synthesis",
+      "samples": 66160,
+      "audioDurationMs": 4135,
+      "characterVoice": false,
+      "generationRealtimeFactor": 0.05253265441354293
+    },
+    {
+      "generationMicros": 166766,
+      "pcmSha256": "8119154b959347181e7260f9db1c4addf06f0b3fd96e105dbd957701d1844ee7",
+      "chunks": 212,
+      "language": "en",
+      "intelligibilityVerified": false,
+      "text": "The result is 43. The microphone is stopped.",
+      "firstPcmMicros": 3027,
+      "case": "changed_unseen_number_synthesis",
+      "samples": 67680,
+      "audioDurationMs": 4230,
+      "characterVoice": false,
+      "generationRealtimeFactor": 0.03942458652482269
+    },
+    {
+      "generationMicros": 153180,
+      "pcmSha256": "fb2074ea9e79f51a0c2e09178e7798ea3d99c43fb01a661f88919e8b70d140a6",
+      "chunks": 201,
+      "language": "fr",
+      "intelligibilityVerified": false,
+      "text": "Le résultat est 42. La voix est disponible.",
+      "firstPcmMicros": 2386,
+      "case": "composed_french_synthesis",
+      "samples": 64080,
+      "audioDurationMs": 4005,
+      "characterVoice": false,
+      "generationRealtimeFactor": 0.038247244694132335
+    },
+    {
+      "result": 42,
+      "presentedFramesAtStop": 34,
+      "inputRoute": "explicit_text",
+      "firstPresentedPcmMicros": 8241,
+      "droppedFrames": 3166,
+      "noResumptionObservationMs": 60,
+      "replyProducer": "foundation.evaluate:7 * 6",
+      "physicalOutput": false,
+      "case": "computed_result_native_runtime_stop",
+      "stopReturnMicros": 140
+    },
+    {
+      "firstPresentedPcmMicros": 4833,
+      "case": "warm_french_runtime_start"
+    }
+  ],
+  "sourceIdentity": {
+    "commit": "f8648acc2936d6d988658a92acb9a498a77e76f8",
+    "tree": "07aafdd5b77e798cebb401f3c52d35c1e22b5599",
+    "workingTreeDirty": false,
+    "nativeSourceSnapshotScope": "working-tree voice inputs; binary build provenance is reported separately by nativeBuild and librarySha256",
+    "javaSourceSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "cd176882f07058ba489bc59c5801885e33a77b39b8b9554d728b41de63b20cfd",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceKernelEngine.java": "800a20a0800e089bf3afc60a7ceea5182a4e2519a16d16cc6d200a04e757e037",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "ec643e525189654ed71abe67158d79dbc1a5287c0d754a3777f59709cc125dae",
+      "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "a0bec7b4951fcb413ba5410844c07b447ee60fb315458584242dc5fb8a26a154",
+      "tests/native_control/ControlNativeVoiceJniTest.java": "805a936e5f14057937b36228482d86a62f7e9077f12a204f7003af385354df78"
+    },
+    "nativeSourceSha256": {
+      "native/control-intelligence/src/voice/decoder.rs": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332",
+      "native/control-intelligence/src/voice/input.rs": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6",
+      "native/control-intelligence/src/voice/mod.rs": "5db8c2f47354eeab563cc444965c275201d520d9b24494bd8f568feb8d465348",
+      "native/control-intelligence/src/voice/pronunciation.rs": "4bc54857cad77af5824e2eaee332e2d7419a695ee2dc5168b5e86b51c64d47c1",
+      "native/control-intelligence/src/voice/recognition.rs": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954",
+      "native/control-intelligence/src/voice/resample.rs": "eee47539731f1bae5794e984337edeb757fe2a2ef858850a9271c54a9fe420aa",
+      "native/control-intelligence/src/voice/session.rs": "1349ab10ba68eaf48e3a0f592545b3c9eaa3f07882dde2f1643a569a212bf57f",
+      "native/control-intelligence/src/voice/synthesis.rs": "9709212d7abc681ce177be30077719cbea2e77f1a0cde3f32d73e33c3ecfb50c",
+      "native/control-intelligence/src/lib.rs": "1f6d98c9c100feecc343792ac840a69cea00caf6ee1609d2a67983d6928c6cd6"
+    },
+    "fixtureSha256": {
+      "native/control-intelligence/tests/fixtures/voice/en-us-hello-16000.wav": "f1b08aef50120f55e0c2012d3700c782898989fe161c614432302a2256073742",
+      "native/control-intelligence/tests/fixtures/voice/en-us-hello-44100.wav": "d5f75c87d566109cc6488b1a74104a6b4e60aa04060f9a54adb46e9611e7a9b0",
+      "native/control-intelligence/tests/fixtures/voice/fr-bonjour-16000.wav": "cb53f26e0987294180a126a9c83f895bfc377ffda0d9ea375875df2e0a1f5f74"
+    },
+    "librarySha256": "6fdcf47d925de714e0189c5752d06a80356e9824edf51370b4379f4f4bb8e548",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  },
+  "execution": {
+    "compiler": [
+      "/usr/bin/java",
+      "-XX:-UsePerfData",
+      "-m",
+      "jdk.compiler/com.sun.tools.javac.Main"
+    ],
+    "java": "/usr/bin/java",
+    "javaSourceTarget": 17,
+    "wallSeconds": 0.9934777059997941,
+    "jvmUserCpuSeconds": 1.752097,
+    "jvmSystemCpuSeconds": 0.25341499999999995,
+    "peakChildRssKiBCompilerAndJvm": 204372,
+    "peakRssScope": "maximum across compiler and JVM children; not isolated native-engine memory",
+    "stderr": ""
+  }
+}

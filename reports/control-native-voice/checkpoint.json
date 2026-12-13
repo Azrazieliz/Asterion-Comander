@@ -1,0 +1,64 @@
+{
+  "schema": "asterion.control.native-voice-checkpoint/1",
+  "integrationBase": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+  "nativeBuildCommit": "6937ca7916a275c8c63aa5488fdc6fe62fad139d",
+  "jniExecutionCommit": "f8648acc2936d6d988658a92acb9a498a77e76f8",
+  "nativeTestSuites": [
+    {
+      "suite": "voice_acoustics",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "suite": "voice_decoder",
+      "passed": 17,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "suite": "voice_input",
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "suite": "voice_resample",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "suite": "voice_session",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "suite": "voice_synthesis",
+      "passed": 12,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "nativeTestsPassed": 82,
+  "cargoTestLogSha256": "eed6c2c3e793b839f5e37a75e4ec3ed93669a15ce02c0ca0bbaa150f1fc9b6a7",
+  "actualJniChecks": 80,
+  "independentListening": {
+    "passed": false,
+    "reason": "The available independent review endpoint omitted audio and explicitly reported no audio input support. No transcript or intelligibility score was obtained; do not retry these sealed clips."
+  },
+  "milestonePassed": false,
+  "nativeAcousticTranscriptionAcquired": false,
+  "nativeSynthesisWaveformGenerated": true,
+  "nativeSynthesisIntelligibilityVerified": false,
+  "characterVoiceAvailable": false,
+  "androidBuilt": false,
+  "physicalPlaybackTested": false,
+  "protectedLanguageBenchmarkTouched": false,
+  "immutableWp09Touched": false,
+  "publication": "GitHub API preserves file trees but assigns independent commit identities. See handoff and publication map; fd43500f owner AGENTS was preserved, never overwritten.",
+  "controlledHostChecks": 117,
+  "controlledHostStopReturnMicros": 109,
+  "controlledHostReceipt": "controlled-host-checkpoint.log"
+}

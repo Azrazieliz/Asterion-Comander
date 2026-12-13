@@ -1319,5 +1319,26 @@
     },
     "attribution": "All campaign runtime/compiler/search/parser/host corrections and experimental harnesses were externally implemented. Actual native construction, source conformance, computational observations and fixture boundaries are separately recorded in the coverage/evidence. No overall intelligence, frontier or product completion claim."
   },
-  "latestEvidenceSection": "pro02"
+  "latestEvidenceSection": "pro02",
+  "nativeVoiceCi040": {
+    "schema": "asterion.control.native-voice-status/1",
+    "date": "2026-12-13",
+    "branch": "pro/control-native-voice-20261213",
+    "baseRevision": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+    "nativeBuildRevision": "6937ca7916a275c8c63aa5488fdc6fe62fad139d",
+    "hostExecutionRevision": "f8648acc2936d6d988658a92acb9a498a77e76f8",
+    "status": "host_executed_partial_native_voice; CI-040 remains open",
+    "evidence": "reports/control-native-voice/checkpoint.json",
+    "actualJniEvidence": "reports/control-native-voice/actual-jni-checkpoint.json",
+    "handoff": "docs/control-native-intelligence/CI040_NATIVE_VOICE_HANDOFF.md",
+    "nativeTestsPassed": 82,
+    "actualProductionJniChecks": 80,
+    "recognitionAcquired": false,
+    "synthesisIntelligibilityVerified": false,
+    "characterVoiceAvailable": false,
+    "audioTextAudioMilestonePassed": false,
+    "androidBuilt": false,
+    "targetDeviceTested": false,
+    "blocker": "Native acquired acoustic-to-symbol score producer and independently verified synthesis intelligibility are absent. CTC vector decoding, feature extraction and experimental formant PCM are not speech recognition or Character fidelity."
+  }
 }
