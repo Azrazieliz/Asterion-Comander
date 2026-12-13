@@ -170,9 +170,12 @@ public final class NativeVoiceRuntimeTest {
         volatile NativeVoiceRuntime.Recognition recognition = new NativeVoiceRuntime.Recognition(null, "en", false, false, "acoustic_decoder_not_acquired");
         volatile boolean blockRead;
         volatile boolean readBlocked;
+        volatile CountDownLatch openRelease;
         int output;
-        public NativeVoiceRuntime.NativeId open(int rate, int channels, String language) {
-            int id = opened.incrementAndGet(); return new NativeVoiceRuntime.NativeId(id, id);
+        public NativeVoiceRuntime.NativeId open(int rate, int channels, String language) throws Exception {
+            int id = opened.incrementAndGet();
+            if (openRelease != null && !openRelease.await(3, TimeUnit.SECONDS)) throw new IllegalStateException("controlled opening timeout");
+            return new NativeVoiceRuntime.NativeId(id, id);
         }
         public void input(NativeVoiceRuntime.NativeId id, long firstSample, short[] pcm) {
             if (finishes.get() > 0) afterEof.incrementAndGet();
@@ -333,6 +336,42 @@ public final class NativeVoiceRuntimeTest {
                 && f.engine.samplesAtFinish == accepted.get() * 320, "EOF overtook accepted PCM");
         }
     }
+    static void closeDuringNativeOpen() throws Exception {
+        try (Fixture f = new Fixture()) {
+            CountDownLatch release = new CountDownLatch(1); f.engine.openRelease = release;
+            long old = f.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.AUTHORIZED_RECORDING);
+            until(() -> f.engine.opened.get() == 1, "Native opening fixture did not begin");
+            long replacement = f.runtime.beginInput(16000, 1, "fr", NativeVoiceRuntime.Input.AUTHORIZED_RECORDING);
+            f.runtime.close(); release.countDown();
+            until(() -> f.engine.closed.size() == 1, "Late native open leaked after runtime close");
+            require(f.engine.opened.get() == 1 && f.device.last() == null, "Queued replacement reopened closed runtime");
+            require(!f.runtime.input(old, 0, tone(320)) && !f.runtime.input(replacement, 0, tone(320)), "Closed runtime admitted stale input");
+            boolean rejected = false;
+            try { f.runtime.speak("closed", "en"); } catch (IllegalStateException expected) { rejected = true; }
+            require(rejected, "Closed runtime was reopened");
+        }
+    }
+    static void unknownCaptureStopRemainsVisible() throws Exception {
+        FakeEngine engine = new FakeEngine(); MainQueue main = new MainQueue(); Device device = new Device();
+        NativeVoiceRuntime runtime = new NativeVoiceRuntime(engine, new FakeDialogue(), e -> {
+            throw new IllegalStateException("controlled capture stop failure");
+        }, device, new NativeVoiceRuntime.Listener() {
+            public void changed(NativeVoiceRuntime.Status status) {}
+            public void recognized(long e, NativeVoiceRuntime.Recognition result) {}
+        }, main);
+        try {
+            runtime.microphonePermission(true);
+            long turn = runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            require(runtime.captureStarted(turn), "Capture uncertainty fixture never started");
+            runtime.microphonePermission(false);
+            require(runtime.status().state() == NativeVoiceRuntime.State.FAILED && runtime.status().microphoneStateUncertain(),
+                "Failed capture stop reported known inactivity");
+            boolean rejected = false;
+            try { runtime.beginInput(16000, 1, "fr", NativeVoiceRuntime.Input.AUTHORIZED_RECORDING); }
+            catch (IllegalStateException expected) { rejected = true; }
+            require(rejected, "Unknown microphone state admitted another session");
+        } finally { runtime.close(); main.flush(); }
+    }
     public static void main(String[] args) throws Exception {
         playbackStopsAndDrains();
         lateOpenCannotPlay();
@@ -342,6 +381,8 @@ public final class NativeVoiceRuntimeTest {
         playbackInterruptionAndNativeCancellation();
         callbackFailureAndDuplicateReply();
         acceptedPcmCannotFollowEof();
+        closeDuringNativeOpen();
+        unknownCaptureStopRemainsVisible();
         System.out.println("PASS native_voice_host checks=" + checks + "; engine=controlled_double; playback=timed_PCM_sink; Android=false");
     }
 }
