@@ -23,7 +23,7 @@ final class ControlNativeCognition {
     }
     private static JSONObject copy(JSONObject value)throws Exception{return new JSONObject(value.toString());}
     private static boolean differentGrant(Object value)throws Exception{
-        if(value instanceof String)return java.util.Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
+        if(value instanceof String)return java.util.Set.of("memory","memory-grant","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;
             for(String key:new String[]{"kind","detail","suspension","suspensionReason","reason","blocker"})if(object.has(key)&&differentGrant(object.get(key)))return true;}
         return false;
@@ -42,7 +42,7 @@ final class ControlNativeCognition {
     }
     static String sourceIdentity(JSONObject request)throws Exception{return "utterance:"+requestIdentity(request);}
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","discourseContext","sourceId","facts","rules","operators","model"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject bootstrap=kernel.call(new JSONObject().put("operation","cognition.language.bootstrap").put("requestId",request.getString("requestId")));
@@ -68,6 +68,7 @@ final class ControlNativeCognition {
         if(prior!=null){JSONObject value=prior.getJSONObject("value");
             if(!modelRevision.equals(value.optString("modelRevision")))throw new IllegalStateException("native_language_revision_changed_reacquisition_required");
             nativeRequest.put("knowledge",value.getJSONObject("knowledge")).put("selfModel",value.getJSONObject("selfModel"));
+            if(value.has("discourseContext"))nativeRequest.put("discourseContext",value.getJSONObject("discourseContext"));
             JSONArray sources=value.getJSONArray("sourceDependencies");for(int i=0;i<sources.length();i++)dependencies.add(sources.getString(i));}
         JSONObject state=new JSONObject().put("schema",SCHEMA).put("requestIdentity",identity).put("conversation",conversation).put("project",project)
             .put("deviceSource",deviceSource).put("modelRevision",modelRevision).put("grammarSources",new JSONArray(grammarSources))
@@ -177,7 +178,7 @@ final class ControlNativeCognition {
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
             String previous=nativeRequest.optJSONObject("checkpoint")==null?"":nativeRequest.getJSONObject("checkpoint").optString("digest");
             nativeRequest.put("checkpoint",checkpoint);state.put("nativeRequest",nativeRequest);
-            nativeRequest.remove("rebaseContext");nativeRequest.remove("knowledge");nativeRequest.remove("selfModel");nativeRequest.remove("model");
+            nativeRequest.remove("rebaseContext");nativeRequest.remove("knowledge");nativeRequest.remove("selfModel");nativeRequest.remove("discourseContext");nativeRequest.remove("model");
             JSONObject progress=result.optJSONObject("progress");boolean suspended="suspended".equals(result.optString("state"));
             boolean unchanged=previous.equals(checkpoint.optString("digest"))||(progress!=null&&progress.optBoolean("zeroProgress",false))||differentGrant(result)||policyBoundary(result)!=null;
             state.put("presentation",new JSONObject().put("state",result.optString("state")).put("phase",result.optString("phase"))
@@ -212,7 +213,8 @@ final class ControlNativeCognition {
         JSONObject renewed=original.optJSONObject("grant");if(renewed!=null)for(java.util.Iterator<String> it=renewed.keys();it.hasNext();){String key=it.next();grant.put(key,renewed.get(key));}
         grant.put("memoryBytes",Math.min(grant.optLong("memoryBytes",reservation/4),reservation/4));
         request.put("grant",grant).put("memory_bytes",reservation).put("memoryBytes",grant.getLong("memoryBytes"));
-        if(grant.has("work")&&(request.getString("operation").startsWith("cognition.semantic.")||request.getString("operation").startsWith("cognition.plan.")))request.put("workGrant",grant.getLong("work"));
+        if(grant.has("work")&&(request.getString("operation").startsWith("cognition.semantic.")||request.getString("operation").startsWith("cognition.plan.")||
+            request.getString("operation").equals("reasoning.analyze_binary")))request.put("workGrant",grant.getLong("work"));
         while(true){
             execution.checkCancelled();JSONObject result=kernel.call(request);
             String operation=request.getString("operation"),state=result.optString("state","");
@@ -223,7 +225,15 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.program.run")||operation.equals("cognition.program.start"))next.put("operation","cognition.program.resume");
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");
                 if(operation.equals("cognition.engineering.evaluate"))next.put("operation","cognition.engineering.evaluate.resume");
-                if(operation.equals("cognition.science.start")||operation.equals("cognition.science.extend"))next.put("operation","cognition.science.resume");
+                if(operation.equals("cognition.engineering.compare"))next.put("operation","cognition.engineering.compare.resume");
+                if(operation.equals("cognition.engineering.repository.graph")||operation.equals("cognition.engineering.repository.graph.resume")){
+                    next.put("operation","cognition.engineering.repository.graph.resume");
+                    for(String fresh:new String[]{"files","changes","links","traces","prior"})next.remove(fresh);
+                }
+                if(operation.equals("cognition.plan.replan"))
+                    for(String fresh:new String[]{"previousCheckpoint","observedState","observationSources","completedSteps","receipts","operators","removeSources","pendingOutcome"})next.remove(fresh);
+                if(operation.equals("reasoning.analyze_binary"))next.remove("objects");
+                if(operation.equals("cognition.science.start")||operation.equals("cognition.science.extend")||operation.equals("cognition.science.revise"))next.put("operation","cognition.science.resume");
                 if(operation.equals("cognition.induction.start")||operation.equals("cognition.induction.refine"))next.put("operation","cognition.induction.resume");
                 if(java.util.Set.of("cognition.acquire.start","cognition.acquire.assess","cognition.acquire.alternative","cognition.acquire.experiment","cognition.acquire.observe","cognition.acquire.sources").contains(operation))next.put("operation","cognition.acquire.resume");
                 if(operation.equals("cognition.acquire.scientific_models"))next.put("operation","cognition.science.resume");
@@ -249,7 +259,8 @@ final class ControlNativeCognition {
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
             .put("sourceId","transient:"+requestIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
-        if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel"));
+        if(context!=null){request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel"));
+            if(context.has("discourseContext"))request.put("discourseContext",context.getJSONObject("discourseContext"));}
         long reservation=original.optLong("memory_bytes",32L<<20);
         request.put("grant",new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4));
         while(true){

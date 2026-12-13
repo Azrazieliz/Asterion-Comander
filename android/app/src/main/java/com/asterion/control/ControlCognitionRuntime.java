@@ -69,7 +69,7 @@ public final class ControlCognitionRuntime {
         if(!directory.isDirectory()&&!directory.mkdirs())throw new java.io.IOException("cognition_directory_unavailable");
         evolutionRoot=new File(directory,"evolution");
         if(!evolutionRoot.isDirectory()&&!evolutionRoot.mkdirs())throw new java.io.IOException("evolution_directory_unavailable");
-        cognition=new ControlCognitiveStore(new File(directory,"cognition"),key("asterion_control_native_memory_v1"));
+        cognition=new ControlCognitiveStore(new File(directory,"cognition"),key("asterion_control_native_memory_v1"),true);
         nativeCognition=new ControlNativeCognition(cognition);
         final SecretKey taskKey=key("asterion_control_native_work_v1");
         tasks=new ControlCognitiveTasks(new File(directory,"work"),(request,execution)->runTask(request,execution),new ControlCognitiveTasks.Codec(){
@@ -100,7 +100,7 @@ public final class ControlCognitionRuntime {
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,this::cognitiveQuantum):
-                operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
+                nativeComputation(operation)?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
@@ -202,6 +202,9 @@ public final class ControlCognitionRuntime {
             operation.equals("memory.recall")||operation.equals("ecosystem.discover")||operation.equals("ecosystem.capabilities")||operation.equals("architecture.sources")||operation.equals("architecture.source")||
             operation.equals("evolution.invoke")||operation.equals("evolution.inspect")||operation.equals("evolution.verify_current")||operation.equals("evolution.optimize")||operation.equals("competence.construct");
     }
+    private static boolean nativeComputation(String operation){
+        return operation.startsWith("cognition.")||operation.equals("reasoning.analyze_binary");
+    }
     private static long integralGrant(Object value){
         if(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long
             ||(value instanceof BigInteger&&((BigInteger)value).bitLength()<=63))return ((Number)value).longValue();
@@ -221,7 +224,7 @@ public final class ControlCognitionRuntime {
         return integralGrant(value);
     }
     private static void validateCognitiveGrants(JSONObject supplied,JSONObject admitted)throws Exception{
-        if(!operation(admitted).startsWith("cognition."))return;
+        if(!nativeComputation(operation(admitted)))return;
         if(supplied.has("memory_bytes")){long value=physicalInteger(supplied.get("memory_bytes"));
             if(value<=0||value!=physicalInteger(admitted.opt("memory_bytes")))throw new IllegalArgumentException("positive_exact_physical_grant_required:memory_bytes");}
         if(supplied.has("grant")){JSONObject original=supplied.getJSONObject("grant"),copy=admitted.getJSONObject("grant");
@@ -232,11 +235,11 @@ public final class ControlCognitionRuntime {
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request);
         String operation=operation(request);requireDurableOperation(operation);
-        if(operation.startsWith("cognition."))request.put("operation",operation);
+        if(nativeComputation(operation))request.put("operation",operation);
         // This closure is host-authored, including for generic computations
         // whose input already contains copied values from retained records.
         request.remove("hostEvidenceDependencies");
-        if(operation.startsWith("cognition.")&&!operation.equals(ControlNativeCognition.OPERATION))
+        if(nativeComputation(operation)&&!operation.equals(ControlNativeCognition.OPERATION))
             request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request));
         spec.put("replaySafe",pure(operation));
         if(operation.equals(ControlNativeCognition.OPERATION)){
@@ -299,7 +302,7 @@ public final class ControlCognitionRuntime {
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
         long working=Math.max(32L<<20,Math.min(Long.MAX_VALUE/64,bytes)*64);JSONArray matrix=request.optJSONArray("matrix");
-        if(operation.startsWith("cognition.")){
+        if(nativeComputation(operation)){
             long requested=request.optLong("memory_bytes",0);if(requested>0)working=Math.max(working,requested);
             JSONObject grant=request.optJSONObject("grant");long nativeMemory=grant==null?0:grant.optLong("memoryBytes",0);
             if(nativeMemory>Long.MAX_VALUE/4)return -1;if(nativeMemory>0)working=Math.max(working,nativeMemory*4);
@@ -817,11 +820,20 @@ public final class ControlCognitionRuntime {
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},
             {"cognition.interact","Acquired language and semantic interaction"},{"cognition.program.run","Resumable native programs"},
             {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
+            {"cognition.language.interpret","Source-bound discourse and reference interpretation"},{"cognition.language.analyze_form","Productive morphological analysis"},
+            {"cognition.language.learn_paraphrase","Acquire lexical meaning from ordinary paraphrases"},{"cognition.language.learn_correction","Retain evidenced linguistic corrections"},
             {"cognition.language.investigate","Investigate missing lexical meaning"},{"cognition.language.ground","Ground lexical meaning in executed behavior"},
             {"cognition.induction.start","Construct behavior from original source productions"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},
             {"cognition.plan.search","Planning with acquired transitions"},{"cognition.engineering.construct","Source-guided program construction"},
             {"cognition.plan.regress","Prerequisites for unresolved goals"},
+            {"cognition.plan.replan","Replan from observed outcomes without replaying completed actions"},
+            {"cognition.engineering.repository.graph","Source-pinned dependencies, change impact and defect hypotheses"},
+            {"cognition.engineering.compare","Compare implementations against independent cases and retained baselines"},
+            {"reasoning.analyze_binary","Byte-grounded binary symbols, relocations and dependencies"},
             {"cognition.science.start","Hypotheses and experimental discrimination"},
+            {"cognition.science.revise","Revise scientific evidence and reuse exact model predictions"},
+            {"cognition.visual.learn","Acquire source-bound visual symbols"},{"cognition.visual.recognize","Interpret acquired visual features"},
+            {"cognition.visual.track","Compare native visual regions through time"},
             {"reasoning.counterfactual","Counterfactual investigation"},{"reasoning.synthesize","Example-guided program construction"},{"reasoning.discriminate","Hypothesis experiments"},
             {"reasoning.analyze_source","Source structure analysis"},{"evolution.optimize","Verified component evolution"},{"foundation.program.execute","Asterion native computation"}})
             out.put(new JSONObject().put("id",row[0]).put("title",row[1]).put("status",NativeControlKernel.available()?"available":"source").put("qualified",false));

@@ -34,6 +34,9 @@ import java.util.concurrent.ThreadFactory;
  * Uncertain effects require independent reconciliation before any replay.
  */
 public final class ControlCognitiveTasks implements AutoCloseable {
+    private static boolean nativeComputation(String operation){
+        return operation.startsWith("cognition.")||operation.equals("reasoning.analyze_binary");
+    }
     public interface Codec{byte[] seal(byte[] plaintext)throws Exception;byte[] open(byte[] ciphertext)throws Exception;}
     public interface Handler{JSONObject execute(JSONObject request,Execution execution)throws Exception;}
     public interface ReceiptVerifier{boolean verify(JSONObject request,JSONObject receipt)throws Exception;}
@@ -361,7 +364,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             JSONObject priorResult=task.optJSONObject("result"),checkpoint=task.getJSONObject("checkpoint");
             if(active.containsKey(id)||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty()||
                !"blocked".equals(task.optString("status"))||!"resource-admission".equals(task.optString("blockKind"))||
-               !task.optBoolean("replaySafe",false)||!task.optString("operation").startsWith("cognition.")||
+               !task.optBoolean("replaySafe",false)||!nativeComputation(task.optString("operation"))||
                !Boolean.FALSE.equals(task.opt("objectiveComplete"))||priorResult==null||
                !Boolean.FALSE.equals(priorResult.opt("objectiveComplete"))||!"suspended".equals(priorResult.optString("state"))||
                !"resource-admission".equals(priorResult.optString("blockKind"))||
@@ -936,7 +939,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             synchronized(ControlCognitiveTasks.this){
                 JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();
                 if(!nativeQuantumSaved||!task.optBoolean("replaySafe",false)
-                    ||!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task))
+                    ||!nativeComputation(task.optString("operation"))||!hasNativeCursor(task))
                     throw new IllegalStateException("native_continuation_not_committed");
                 nativeYield=true;
             }
@@ -984,7 +987,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{
             if(DEDUCE.equals(task.opt("operation"))&&request.has("checkpoint"))
                 validateSeed(request.optJSONObject("checkpoint"));
-            if(cognitivePending(task)&&(!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task)))
+            if(cognitivePending(task)&&(!nativeComputation(task.optString("operation"))||!hasNativeCursor(task)))
                 throw new InvalidContinuation("native_continuation_not_committed");
             if(pending(task)||task.getJSONObject("checkpoint").has("continuation")){
                 valid(pending(task));validateStored(task,resume);
@@ -1105,7 +1108,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
      * never a request to repeat another operation. */
     private static boolean yielded(JSONObject task,Execution execution,JSONObject result)throws Exception{
         if(execution.nativeYieldRequested()){
-            if(!task.optString("operation").startsWith("cognition.")||!execution.nativeQuantumSaved
+            if(!nativeComputation(task.optString("operation"))||!execution.nativeQuantumSaved
                 ||!hasNativeCursor(task)||!Boolean.FALSE.equals(result.opt("objectiveComplete")))
                 throw new InvalidContinuation("native_continuation_not_committed");
             return true;
@@ -1161,7 +1164,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
     }
     private static void settleSlice(JSONObject task,String requested,long now)throws Exception{
-        boolean cognitive=task.optString("operation").startsWith("cognition.");
+        boolean cognitive=nativeComputation(task.optString("operation"));
         task.put("objectiveComplete",false).put(cognitive?"cognitiveContinuationPending":"continuationPending",true).put("sliceReturnedAt",now);
         task.remove("result");task.remove("completedAt");task.remove("blockKind");task.remove("controlTooLate");
         if("cancel".equals(requested))task.put("status","cancelled").put("reason","cancellation_acknowledged");
@@ -1210,7 +1213,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         task.remove("completedAt");
                     }else{
                         task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
-                        if(task.optString("operation").startsWith("cognition."))task.put("objectiveComplete",true);
+                        if(nativeComputation(task.optString("operation")))task.put("objectiveComplete",true);
                         if(DEDUCE.equals(task.opt("operation"))){
                             task.put("objectiveComplete",true);task.getJSONObject("checkpoint").remove("continuation");
                             task.remove("blockKind");task.remove("suspensionReason");
@@ -1250,7 +1253,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static boolean renewableCognitive(JSONObject task){
         JSONObject result=task.optJSONObject("result"),checkpoint=task.optJSONObject("checkpoint");
         return "blocked".equals(task.optString("status"))&&"resource-admission".equals(task.optString("blockKind"))
-            &&task.optBoolean("replaySafe",false)&&task.optString("operation").startsWith("cognition.")
+            &&task.optBoolean("replaySafe",false)&&nativeComputation(task.optString("operation"))
             &&Boolean.FALSE.equals(task.opt("objectiveComplete"))&&result!=null
             &&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&"suspended".equals(result.optString("state"))
             &&"resource-admission".equals(result.optString("blockKind"))
