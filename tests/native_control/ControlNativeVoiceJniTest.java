@@ -52,10 +52,11 @@ public final class ControlNativeVoiceJniTest {
     private static JSONObject voice(String operation, NativeVoiceRuntime.NativeId id) throws Exception {
         return NativeControlKernel.callVoiceHost(request(operation, id));
     }
-    private static short[] recording(Path path) throws Exception {
+    private static short[] recording(Path path) throws Exception { return recording(path, 16000); }
+    private static short[] recording(Path path, int expectedRate) throws Exception {
         try (AudioInputStream input = AudioSystem.getAudioInputStream(path.toFile())) {
             var format = input.getFormat();
-            require(format.getSampleRate() == 16000 && format.getChannels() == 1
+            require(format.getSampleRate() == expectedRate && format.getChannels() == 1
                 && format.getSampleSizeInBits() == 16 && !format.isBigEndian(), "Fixture PCM clock changed");
             byte[] raw = input.readAllBytes();
             require(raw.length % 2 == 0 && raw.length < 640000, "Fixture PCM extent invalid");
@@ -93,6 +94,38 @@ public final class ControlNativeVoiceJniTest {
             measurements.put(new JSONObject().put("case", label).put("inputSamples", pcm.length)
                 .put("inputDurationMs", pcm.length / 16.0).put("elapsedMicros", (System.nanoTime() - start) / 1000)
                 .put("recognitionStatus", result.status()).put("transcript", JSONObject.NULL));
+        } finally { engine.close(id); }
+    }
+    private static void resampledRecording(short[] pcm) throws Exception {
+        NativeVoiceKernelEngine engine = new NativeVoiceKernelEngine();
+        long started = System.nanoTime(); NativeVoiceRuntime.NativeId id = engine.open(44100, 1, "en");
+        try {
+            JSONObject opened = voice("voice.status", id);
+            require(opened.getInt("sourceSampleRate") == 44100 && opened.getInt("analysisSampleRate") == 16000,
+                "Production adapter did not request native normalization of real source clock");
+            for (int offset = 0; offset < pcm.length; offset += 257) {
+                short[] chunk = Arrays.copyOfRange(pcm, offset, Math.min(pcm.length, offset + 257));
+                engine.input(id, offset, chunk); Arrays.fill(chunk, (short) 0);
+            }
+            NativeVoiceRuntime.Recognition result = engine.finish(id, false);
+            require(!result.acquired() && !result.finalSegment() && result.transcript() == null,
+                "Resampled source recording invented transcript");
+            JSONObject status = voice("voice.status", id), resampling = status.getJSONObject("resampling");
+            require(resampling.getLong("acceptedSourceSamples") == pcm.length && resampling.getLong("expectedSourceSample") == pcm.length
+                && resampling.getLong("missingSourceSamples") == 0, "JNI adapter lost or reinterpreted original source sample clock");
+            require(resampling.getBoolean("finished") && !resampling.getBoolean("truncated") && !resampling.getBoolean("zeroPadding"),
+                "Resampler normal EOF fabricated padding or failed to finish");
+            long emitted = resampling.getLong("emittedTargetSamples"), omittedStart = resampling.getLong("omittedStartTargetSamples"),
+                omittedTail = resampling.getLong("omittedTailTargetSamples");
+            long targetExtent = (pcm.length * 16000L + 44099) / 44100;
+            require(emitted > 1000 && omittedStart > 0 && omittedTail > 0 && emitted + omittedStart + omittedTail == targetExtent,
+                "Native rational filter accounting does not partition exact source-supported output extent");
+            require(status.getJSONObject("input").getLong("acceptedSourceSamples") == emitted,
+                "Resampled PCM did not enter the actual native acoustic input");
+            measurements.put(new JSONObject().put("case", "independent_original_rate_english_input")
+                .put("sourceSampleRate", 44100).put("analysisSampleRate", 16000).put("sourceSamples", pcm.length)
+                .put("analysisSamples", emitted).put("omittedStartTargetSamples", omittedStart).put("omittedTailTargetSamples", omittedTail)
+                .put("elapsedMicros", (System.nanoTime() - started)/1000).put("transcript", JSONObject.NULL));
         } finally { engine.close(id); }
     }
     private static void inputNegatives() throws Exception {
@@ -280,6 +313,8 @@ public final class ControlNativeVoiceJniTest {
         authority();short[] en=recording(fixtures.resolve("en-us-hello-16000.wav"));
         short[] fr=recording(fixtures.resolve("fr-bonjour-16000.wav"));
         inputOnly(en,"en","independent_english_input",false);inputOnly(fr,"fr","independent_french_input",false);
+        short[] originalRate = recording(fixtures.resolve("en-us-hello-44100.wav"), 44100);
+        resampledRecording(originalRate); Arrays.fill(originalRate,(short)0);
         inputOnly(new short[1600],"en","silence_negative",false);inputOnly(new short[0],"und","empty_negative",false);
         inputOnly(Arrays.copyOf(en,en.length-17),"en","truncated_recording_negative",true);
         short[] mixed=new short[en.length+1600+fr.length];System.arraycopy(en,0,mixed,0,en.length);System.arraycopy(fr,0,mixed,en.length+1600,fr.length);
