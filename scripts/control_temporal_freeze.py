@@ -10,7 +10,7 @@ import sys
 import json
 import control_acoustic_evidence as common
 from acquire_control_speech_evidence import ensure_outside_checkout
-from control_temporal_evidence import exact_fresh_exclusions, invoke, read_json, scan, PARTITION_FIELDS
+from control_temporal_evidence import exact_fresh_exclusions, invoke, read_json, scan, PARTITION_FIELDS, evidence_matches, make_spec, extension_base
 
 SCHEMA = "asterion.control.temporal-frozen-candidate/1"
 POLICY = "asterion.control.speech-evaluation-policy/1"
@@ -51,6 +51,8 @@ def freeze(a):
     exclusions = exact_fresh_exclusions(exclusions_path, plan["exclusionsSha256"])
     metadata, _, vocabulary = scan(plan, base, exclusions_path, work_map)
     profile = invoke(a.learner, ["profile"], a.timeout)
+    spec = make_spec(plan, vocabulary)
+    _, _, _, plan_start_updates, plan_start_visits = extension_base(plan, base, metadata, spec, profile, a)
     description = invoke(a.learner, ["describe", a.checkpoint / "inference.bin",
                                       read_json(a.checkpoint / "manifest.json", a.manifest_sha256)["inferenceSha256"]], a.timeout)
     manifest_raw = common.read_pinned(a.checkpoint / "manifest.json", a.manifest_sha256, {}, 64 * 1024)
@@ -58,9 +60,11 @@ def freeze(a):
     if (manifest["planSha256"] != a.plan_sha256 or manifest["exclusionsSha256"] != plan["exclusionsSha256"]
             or manifest["nativeInputsSha256"] != profile["nativeInputsSha256"]
             or description["nativeInputsSha256"] != profile["nativeInputsSha256"]
-            or manifest["updates"] != description["trainingUpdates"] or manifest["updates"] == 0
+            or manifest["updates"] != description["trainingUpdates"] or manifest["updates"] <= manifest.get("planStartUpdates", 0)
             or manifest["evidenceSha256"] != description["evidenceSha256"] or description["language"] != plan["language"]
             or description["vocabularySha256"] != common.sha(common.encoded(vocabulary))
+            or description["spec"] != spec or manifest.get("planStartUpdates", 0) != plan_start_updates
+            or manifest.get("planStartVisits", 0) != plan_start_visits
             or profile["sourceDirty"] != "false" or profile["explicitSourcePin"] != "true"):
         common.fail("Fitted checkpoint, native source or plan identity changed")
     policy_raw = common.read_pinned(a.policy, a.policy_sha256, {}, 64 * 1024)
@@ -79,11 +83,8 @@ def freeze(a):
     evidence_raw = common.read_pinned(a.checkpoint / "evidence.json", manifest["evidenceSha256"], {}, 64 * 1024 * 1024)
     evidence = common.parse_json(evidence_raw)
     fits = {row["id"]: row for row in metadata["fit"]}
-    if not evidence or not set(evidence) <= set(fits) or any(any(
-            row[field] != fits[id_][field] for field in ("id", "sourceSha256", "pcmSha256", "transcriptSha256",
-                                                       "sourceRoot", "speakerId", "sourceGroup", "startSample", "endSample"))
-            for id_, row in evidence.items()):
-        common.fail("Checkpoint evidence is outside the authorized fitting plan")
+    if not evidence or not evidence_matches(evidence, fits):
+        common.fail("Freeze requires complete exact fitting-plan evidence, including inherited sources")
     inference = common.read_pinned(a.checkpoint / "inference.bin", manifest["inferenceSha256"], {}, 1024 * 1024)
     identities = {purpose: [{field: row[field] for field in IDENTITIES} for row in rows] for purpose, rows in metadata.items()}
     a.output_dir.mkdir(parents=True, exist_ok=False)

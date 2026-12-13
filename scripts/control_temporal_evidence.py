@@ -139,6 +139,8 @@ def scan(plan, base, exclusions, work_map):
     for field in PARTITION_FIELDS:
         if dimensions["fit"][field] & dimensions["development"][field]:
             common.fail("Fit and development partitions overlap: " + field)
+    if len(metadata["development"]) > 10000:
+        common.fail("Development reporting resource bound exceeded")
     if len(metadata["fit"]) > 50000:
         common.fail("Declared native lineage resource bound exceeded")
     if not 1 <= len(vocabulary) <= 95:
@@ -206,13 +208,87 @@ def develop(binary, checkpoint, manifest, rows, reader, private_dir, timeout):
             "coverage": sum(c["covered"] for c in cases) / len(cases), "exactMatches": sum(c["exactMatch"] for c in cases),
             "classification": "development-only; not independent evaluation", "recognitionAcquired": False}
 
+EVIDENCE_IDENTITY_FIELDS = ("id", "sourceSha256", "pcmSha256", "transcriptSha256", "speakerId",
+                            "sourceGroup", "sourceRoot", "permissionId", "startSample", "endSample")
+
+
+def evidence_matches(evidence, expected):
+    return set(evidence) == set(expected) and all(
+        all(record.get(field) == expected[id_].get(field) for field in EVIDENCE_IDENTITY_FIELDS)
+        and record.get("kind") == "human" and record.get("permittedUse") == "fit"
+        and record.get("labelKind") == "utterance_text" for id_, record in evidence.items())
+
+
+def make_spec(plan, vocabulary):
+    return {"language": plan["language"], "vocabulary": vocabulary, "hidden": plan["hidden"],
+            "seed": plan["seed"], "beamWidth": plan["beamWidth"], "maximumTokens": plan["maximumTokens"],
+            "minimumSequenceMargin": plan["minimumSequenceMargin"]}
+
+
+def schedule_batches(plan, metadata):
+    """One epoch in memory at a time; do not retain epochs x corpus rows."""
+    for epoch in range(plan["epochs"]):
+        iterator = iter(batches(metadata["fit"], plan["seed"], epoch, plan["batchSize"], plan["frameBudget"]))
+        previous = next(iterator, None)
+        if previous is None:
+            common.fail("Empty scheduled epoch")
+        for batch in iterator:
+            yield epoch, previous, False
+            previous = batch
+        yield epoch, previous, True
+
+
+def extension_base(plan, base, metadata, spec, profile, args):
+    """Retain prior admitted partitions and model state. This pre-evaluation
+    extension is intentionally restricted to the same unopened evaluator seal.
+    The host must independently attest that the seal has not been released.
+    """
+    ext = plan.get("extension")
+    if ext is None:
+        return None, None, {}, 0, 0
+    common.keys(ext, {"parentPlan", "parentPlanSha256", "parentCheckpoint", "parentCheckpointSha256"})
+    old_path = common.local_path(base, ext["parentPlan"])
+    old_dir = common.local_path(base, ext["parentCheckpoint"])
+    ensure_outside_checkout(old_path); ensure_outside_checkout(old_dir)
+    old_plan = read_json(old_path, ext["parentPlanSha256"])
+    if (old_plan.get("schema") != SCHEMA or old_plan.get("scheduler") != SCHEDULER
+            or old_plan.get("language") != plan["language"]
+            or old_plan.get("learnerSha256") != plan["learnerSha256"]
+            or old_plan.get("toolSha256") != plan["toolSha256"]
+            or old_plan.get("exclusionsSha256") != plan["exclusionsSha256"]):
+        common.fail("Plan extension requires the same verified learner, scheduler and unopened evaluator seal")
+    old_meta, _, old_vocab = scan(old_plan, old_path.parent,
+                                   common.local_path(old_path.parent, old_plan["exclusions"]),
+                                   common.local_path(old_path.parent, old_plan["workMap"]))
+    fields = (*PARTITION_FIELDS, *EVIDENCE_IDENTITY_FIELDS, "audioSha256", "labelKind")
+    for purpose in ("fit", "development"):
+        current = {row["id"]: row for row in metadata[purpose]}
+        for prior in old_meta[purpose]:
+            newer = current.get(prior["id"])
+            if newer is None or any(prior.get(field) != newer.get(field) for field in fields):
+                common.fail("Plan extension removed, relabeled, or altered previously admitted " + purpose + " evidence")
+    if not set(old_vocab) <= set(spec["vocabulary"]):
+        common.fail("Fit-only symbol extension cannot remove prior symbols")
+    info = invoke(args.learner, ["inspect-checkpoint", old_dir, ext["parentCheckpointSha256"]], args.timeout)
+    m = info["manifest"]
+    if (m["planSha256"] != ext["parentPlanSha256"] or m["exclusionsSha256"] != plan["exclusionsSha256"]
+            or m["nativeInputsSha256"] != profile["nativeInputsSha256"] or m["updates"] == 0
+            or info["spec"] != make_spec(old_plan, old_vocab)):
+        common.fail("Parent checkpoint is not the exact compatible fitted model from the prior plan")
+    expected = {row["id"]: row for row in old_meta["fit"]}
+    inherited = read_json(old_dir / "evidence.json", m["evidenceSha256"], 64 * 1024 * 1024)
+    if not set(inherited) <= set(expected) or not evidence_matches(inherited, {id_: expected[id_] for id_ in inherited}):
+        common.fail("Inherited native evidence is not an exact subset of the prior fitting partition")
+    return old_dir, ext["parentCheckpointSha256"], inherited, m["updates"], m["visits"]
+
+
 def fit(args):
     raw = common.read_pinned(args.plan, args.plan_sha256, {}, 4 * 1024 * 1024)
     plan = common.parse_json(raw)
     common.keys(plan, {"schema", "scheduler", "language", "fit", "development", "exclusions", "exclusionsSha256",
                        "workMap", "workMapSha256", "seed", "epochs", "batchSize", "frameBudget", "hidden",
                        "beamWidth", "maximumTokens", "minimumSequenceMargin", "learningRate", "epochDecay",
-                       "learnerSha256", "toolSha256"})
+                       "learnerSha256", "toolSha256"}, {"extension"})
     if plan["schema"] != SCHEMA or plan["scheduler"] != SCHEDULER or plan["language"] != "en":
         common.fail("The current original-source adapter admits English only; French remains blocked pending its own adapter")
     if common.file_sha(Path(__file__)) != plan["toolSha256"] or common.file_sha(args.learner) != plan["learnerSha256"]:
@@ -241,11 +317,12 @@ def fit(args):
     if revision != profile["buildRevision"] or tree != profile["buildTree"]:
         common.fail("Compiled learner does not match the clean checked-out source")
     metadata, shards, vocabulary = scan(plan, base, exclusions, work_map)
-    schedules = [(epoch, batch) for epoch in range(epochs)
-                 for batch in batches(metadata["fit"], seed, epoch, size, budget)]
-    spec = {"language": plan["language"], "vocabulary": vocabulary, "hidden": plan["hidden"], "seed": seed,
-            "beamWidth": plan["beamWidth"], "maximumTokens": plan["maximumTokens"],
-            "minimumSequenceMargin": plan["minimumSequenceMargin"]}
+    spec = make_spec(plan, vocabulary)
+    old_dir, old_pin, inherited, start_updates, start_visits = extension_base(plan, base, metadata, spec, profile, args)
+    planned_updates = sum(1 for _ in schedule_batches(plan, metadata))
+    if start_updates + planned_updates > 10_000_000:
+        common.fail("Cumulative native optimizer update bound exceeded")
+    schedule = iter(schedule_batches(plan, metadata))
     ensure_outside_checkout(args.output_dir)
     args.output_dir.mkdir(parents=True, exist_ok=False)
     reader = ShardReader(plan, shards, exclusions, work_map)
@@ -256,33 +333,56 @@ def fit(args):
         checkpoint = args.resume.resolve(strict=True)
         pin = args.resume_sha256
         manifest = read_json(checkpoint / "manifest.json", pin)
-        cursor = common.integer(manifest["updates"], "resume updates", 0, len(schedules))
-        visits = sum(len(batch) for _, batch in schedules[:cursor])
+        cursor = common.integer(manifest["updates"] - start_updates, "resume plan-local updates", 0, planned_updates)
+        visits = start_visits
+        expected = dict(inherited)
+        for _ in range(cursor):
+            _, batch, _ = next(schedule)
+            visits += len(batch)
+            expected.update({row["id"]: row for row in batch})
         if (manifest["planSha256"] != args.plan_sha256 or manifest["exclusionsSha256"] != plan["exclusionsSha256"]
-                or manifest["nativeInputsSha256"] != profile["nativeInputsSha256"] or manifest["visits"] != visits):
+                or manifest["nativeInputsSha256"] != profile["nativeInputsSha256"] or manifest["visits"] != visits
+                or manifest.get("planStartUpdates", 0) != start_updates or manifest.get("planStartVisits", 0) != start_visits):
             common.fail("Resume checkpoint does not match this exact schedule and native source")
         evidence = read_json(checkpoint / "evidence.json", manifest["evidenceSha256"], 64 * 1024 * 1024)
-        expected = {row["id"]: row for _, batch in schedules[:cursor] for row in batch}
-        if set(evidence) != set(expected) or any(
-                any(record[field] != expected[id_][field] for field in ("id", "sourceSha256", "pcmSha256", "transcriptSha256",
-                                                                       "speakerId", "sourceGroup", "sourceRoot", "startSample", "endSample"))
-                for id_, record in evidence.items()):
-            common.fail("Resume lineage does not match the already completed schedule prefix")
+        if not evidence_matches(evidence, expected):
+            common.fail("Resume lineage does not match inherited evidence and the completed schedule prefix")
+        inspected = invoke(args.learner, ["inspect-checkpoint", checkpoint, pin], args.timeout)
+        if inspected["spec"] != spec or inspected["manifest"]["updates"] != manifest["updates"]:
+            common.fail("Resume tensor or vocabulary profile differs from the current plan")
     else:
         cursor = 0
         with tempfile.TemporaryDirectory(dir=args.output_dir) as d:
             spec_file = Path(d) / "spec.json"
             common.write_new(spec_file, spec)
             checkpoint = args.output_dir / "checkpoint-000000"
-            result = invoke(args.learner, ["init", spec_file, args.plan_sha256, plan["exclusionsSha256"], checkpoint], args.timeout)
+            if old_dir is not None:
+                result = invoke(args.learner, ["extend", old_dir, old_pin, spec_file, args.plan_sha256,
+                                                plan["exclusionsSha256"], checkpoint], args.timeout)
+            else:
+                result = invoke(args.learner, ["init", spec_file, args.plan_sha256, plan["exclusionsSha256"], checkpoint], args.timeout)
         manifest, pin = result["manifest"], result["manifestSha256"]
+    if manifest.get("planStartUpdates", 0) != start_updates or manifest.get("planStartVisits", 0) != start_visits:
+        common.fail("Checkpoint did not retain the exact plan-local offset")
     first_cursor = cursor
-    if cursor:
+    fit_ids = {row["id"] for row in metadata["fit"]}
+    def consider(report, checkpoint, pin):
+        nonlocal best
+        if manifest["updates"] <= start_updates:
+            return
+        admitted = read_json(checkpoint / "evidence.json", manifest["evidenceSha256"], 64 * 1024 * 1024)
+        if set(admitted) != fit_ids:
+            return
+        rank = (report["word"]["rate"], report["character"]["rate"], -report["coverage"], str(checkpoint), pin)
+        if best is None or rank[:3] < best[:3]:
+            best = rank
+    if manifest["updates"]:
         report = develop(args.learner, checkpoint, manifest, metadata["development"], reader, args.output_dir, args.timeout)
         common.write_new(args.output_dir / "development-resume.json", report)
-        best = (report["word"]["rate"], report["character"]["rate"], -report["coverage"], str(checkpoint), pin)
-    while cursor < len(schedules) and cursor - first_cursor < args.max_updates:
-        epoch, batch = schedules[cursor]
+        consider(report, checkpoint, pin)
+    last_development_update = manifest["updates"] if manifest["updates"] else None
+    while cursor < planned_updates and cursor - first_cursor < args.max_updates:
+        epoch, batch, end_epoch = next(schedule)
         rows = []
         for row in batch:
             case = reader.get(row)
@@ -296,21 +396,26 @@ def fit(args):
             result = invoke(args.learner, ["fit", checkpoint, pin, batch_path, rate, next_dir], args.timeout)
         previous = pin
         checkpoint, manifest, pin = next_dir, result["manifest"], result["manifestSha256"]
-        if (manifest["updates"] != cursor + 1 or manifest["parentManifestSha256"] != previous
+        if (manifest["updates"] != start_updates + cursor + 1 or manifest["parentManifestSha256"] != previous
                 or manifest["planSha256"] != args.plan_sha256 or common.file_sha(checkpoint / "manifest.json") != pin):
             common.fail("Native checkpoint lost schedule or parent identity")
         cursor += 1
-        if cursor == len(schedules) or schedules[cursor][0] != epoch:
+        if end_epoch:
             report = develop(args.learner, checkpoint, manifest, metadata["development"], reader, args.output_dir, args.timeout)
             common.write_new(args.output_dir / f"development-epoch-{epoch + 1:04d}.json", report)
-            rank = (report["word"]["rate"], report["character"]["rate"], -report["coverage"], str(checkpoint), pin)
-            if best is None or rank[:3] < best[:3]:
-                best = rank
+            consider(report, checkpoint, pin)
+            last_development_update = manifest["updates"]
+    if manifest["updates"] and last_development_update != manifest["updates"]:
+        report = develop(args.learner, checkpoint, manifest, metadata["development"], reader, args.output_dir, args.timeout)
+        common.write_new(args.output_dir / "development-interruption.json", report)
+        consider(report, checkpoint, pin)
     reader.close()
     if common.file_sha(args.learner) != plan["learnerSha256"] or common.file_sha(args.plan) != args.plan_sha256:
         common.fail("Learner or plan changed during run")
     report = {"schema": SCHEMA, "planSha256": args.plan_sha256, "latestCheckpoint": str(checkpoint), "latestManifestSha256": pin,
-              "latestInferenceSha256": manifest["inferenceSha256"], "completedUpdates": cursor, "plannedUpdates": len(schedules),
+              "latestInferenceSha256": manifest["inferenceSha256"], "completedUpdates": cursor, "plannedUpdates": planned_updates,
+              "cumulativeUpdates": manifest["updates"], "cumulativeVisits": manifest["visits"],
+              "planStartUpdates": start_updates, "planStartVisits": start_visits, "inheritedFitSources": len(inherited),
               "bestDevelopmentInThisRun": {"wordErrorRate": best[0], "characterErrorRate": best[1], "coverage": -best[2],
                                            "checkpoint": best[3], "manifestSha256": best[4]} if best else None,
               "nativeSource": profile, "fitSources": len(metadata["fit"]), "developmentSources": len(metadata["development"]),
