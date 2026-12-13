@@ -1,0 +1,60 @@
+   Compiling control-intelligence v0.0.0 (/workspace/scratch/2fdc4248e1d5/perception-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.85s
+     Running /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs (perception-check/target/debug/build/control-intelligence/b1c7bf6da8bf401e/out/native_document-b1c7bf6da8bf401e)
+
+running 15 tests
+test filled_rectangles_and_plain_boxes_do_not_claim_tables ... ok
+test a_dangling_interior_rule_is_not_hidden_by_graph_connectivity ... ok
+test l_shaped_openings_refuse_nonrectangular_cell_interpretation ... ok
+test cell_annotation_uses_source_linked_half_open_native_bounds ... ok
+test missing_intersection_never_becomes_a_closed_rule_graph ... ok
+test open_outer_border_is_not_a_complete_table ... ok
+test ordinary_layout_retains_its_contract_and_adds_document_evidence ... ok
+test summary_reconstructs_ordered_cells_and_pixel_occupancy ... ok
+test multiple_tables_are_spatially_ordered_without_content_claims ... ok
+test missing_partial_rule_refuses_instead_of_inventing_a_merge ... ok
+test merged_cells_follow_absent_separator_topology ... ok
+test vertical_merge_and_empty_merged_cell_are_measured ... ok
+test cell_at_resolves_interior_and_abstains_on_rules_or_background ... ok
+test pixel_ink_changes_occupancy_without_reading_caller_text ... ok
+test invalid_indices_and_stale_cancelled_inputs_never_publish_annotations ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_perception.rs (perception-check/target/debug/build/control-intelligence/b45fe0f2b103bace/out/native_perception-b45fe0f2b103bace)
+
+running 31 tests
+test diagonal_contacts_are_not_invented_four_neighbor_connections ... ok
+test descriptor_retains_no_raw_raster_and_has_source_bound_region_ids ... ok
+test actual_pixels_produce_exact_regions_and_native_coordinate_mapping ... ok
+test coordinate_question_returns_evidence_from_actual_regions ... ok
+test caller_supplied_labels_do_not_become_pixel_evidence ... ok
+test conflicting_same_time_pixels_never_become_a_change_interval ... ok
+test changed_layout_changes_the_answer_without_a_phrase_lookup ... ok
+test empty_coordinate_and_unknown_questions_abstain_or_reject ... ok
+test inconsistent_border_is_declared_ambiguous ... ok
+test generation_integer_byte_and_dimension_preflight_is_strict ... ok
+test geometric_ambiguity_never_chooses_an_object_identity ... ok
+test excessive_component_count_abstains_instead_of_truncating_evidence ... ok
+test moved_geometry_matches_unique_derived_descriptors_only ... ok
+test equal_descriptors_do_not_hide_an_actual_pixel_change ... ok
+test native_scaling_is_outward_rounded_without_float_coordinates ... ok
+test pixel_digest_matches_independent_sha256_reference_encoding ... ok
+test overlapping_component_bounds_do_not_produce_a_certain_anchor ... ok
+test malformed_or_wrong_version_descriptors_are_rejected ... ok
+test relationships_are_computed_from_half_open_geometry ... ok
+test isolated_noise_is_not_reported_as_semantic_regions ... ok
+test source_freshness_uses_monotonic_nonfuture_strict_boundary ... ok
+test sparse_codec_noise_is_disclosed_and_does_not_change_real_geometry ... ok
+test unknown_operations_and_nonobject_inputs_never_admit_pixels ... ok
+test stop_is_checked_before_admission_and_explicit_cancel_cannot_be_ignored ... ok
+test uniform_light_or_dark_rasters_do_not_invent_content ... ok
+test low_contrast_and_foreground_dominated_images_abstain ... ok
+test repeated_pixels_do_not_claim_movement ... ok
+test native_coordinate_preflight_rejects_fraction_overflow_and_outside ... ok
+test later_capture_cannot_hide_a_regressed_observation_clock ... ok
+test stale_replaced_resized_and_regressed_baselines_do_not_compare ... ok
+test pixel_digest_changes_for_pixel_bytes_or_extent_and_checks_claims ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+

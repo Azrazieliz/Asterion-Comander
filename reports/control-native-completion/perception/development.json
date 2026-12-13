@@ -1,0 +1,58 @@
+{
+  "schema": "asterion.control.document-development/1",
+  "date": "2026-12-13",
+  "sourceCommit": "a3931da4f60f5805b1a9ce2210f35f02d504c414",
+  "sourceParent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "harnessCommit": "81e47bf144910ee30ebfa71c78390d0636810d8b",
+  "sourceSha256": {
+    "native/control-intelligence/src/perception/mod.rs": "0ab4bb611d09e846f7dc5e354f375bd4a1139fa9a5a7953d8d981adf54309f9a",
+    "native/control-intelligence/src/perception/raster.rs": "1f2c1b85316329fa7973fd3db131b08931fb575b508cd3baf4d66ce9775ef284",
+    "native/control-intelligence/src/perception/document.rs": "c31ab4bae8a9a69f539b6c44e1681520271f9bb1475d4c3a669e44a1b2953c50",
+    "native/control-intelligence/tests/native_document.rs": "0aff51085e7ca9755f01a2ea948bba005f47f52ecfc3fbf94a860f0a2cef61ee",
+    "native/control-intelligence/tests/native_perception.rs": "a71eedc90ef4734cbebd85f688df55690c793e90c67683e060e503067e49bfa0",
+    "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "7b33fc6c22e494751bff914dc7644816135aa218c55aca6eaf038d55696bf1cf",
+    "tests/native_control/ControlDocumentJniProbe.java": "ac4948caae8c5e0c484791387eb79e74ad596e58973e8757a2cce275895710c6",
+    "scripts/run_control_document_jni.py": "80cb6ab865b598e7d1a741b715c5d4a6f80ba9422a670858476c37ee5172660c"
+  },
+  "scope": "Actual perception modules compiled in a minimal dependency-only harness; not full production crate/JNI/Android execution.",
+  "red": {
+    "source": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+    "testsPassed": 0,
+    "testsFailed": 14,
+    "reason": "New table/cell query unavailable and no document result before implementation",
+    "log": "development-red.log"
+  },
+  "green": {
+    "testsPassed": 15,
+    "testsFailed": 0,
+    "log": "development-green.log",
+    "additionalCheck": "Broken grid-junction rejection was added after the initial fourteen-case red baseline."
+  },
+  "retention": {
+    "newDocumentTestsPassed": 15,
+    "existingGeometryTestsPassed": 31,
+    "testsFailed": 0,
+    "log": "geometry-retention.log",
+    "purpose": "Changed default perception path now computes document evidence; retained exact pixel geometry/source/freshness/refusal behavior."
+  },
+  "commands": {
+    "extracted": "env CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 /workspace/scratch/9402a733cc24/toolchain/cargo/bin/cargo test --offline --locked --manifest-path /workspace/scratch/2fdc4248e1d5/perception-check/Cargo.toml --test native_document --test native_perception",
+    "reproduceWithProductCrate": "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --test native_document --test native_perception",
+    "javaCompile": "java -XX:-UsePerfData -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -encoding UTF-8 -cp /workspace/scratch/41b2714024a1/host-deps/json-20240303.jar -d /workspace/scratch/2fdc4248e1d5/perception-java-compile android/app/src/main/java/com/asterion/control/NativeControlKernel.java android/app/src/main/java/com/asterion/control/NativeObservationTransport.java tests/native_control/ControlDocumentJniProbe.java"
+  },
+  "fixtureProvenance": "Original development rasters authored in native_document.rs. No copied images, pretrained intelligence, font, acquisition/training data or caller labels. Independent qualification fixtures are separately authored by qualification agent and withheld until a3931da4f was committed.",
+  "javaCompiled": true,
+  "javaWarning": "system modules path not set in conjunction with -source 17",
+  "actualJniExecuted": false,
+  "independentLayoutAcceptance": false,
+  "androidCompiled": false,
+  "physicalCapture": false,
+  "nativeOcr": false,
+  "generalVisualUnderstanding": false,
+  "initialDependencyAttempt": "Fresh minimal manifest hit cached yanked serde resolution; copied existing locked dependency graph and resolved offline. No dependency download or version change to product.",
+  "logSha256": {
+    "development-green.log": "600584cf0460bf728d6f8874df7ab3d8b8d301af9a5e528a5d19743da8998e9c",
+    "development-red.log": "22b37edc23e0e74916b41884860661dece1b68b1a883b48e936613e5fdb3294b",
+    "geometry-retention.log": "918e3c6674ec2a281913b84144d8175cb26cabe332472e56dcb708dfd878b3c7"
+  }
+}

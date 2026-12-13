@@ -1,0 +1,129 @@
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.19
+   Compiling generic-array v0.14.7
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling control-intelligence v0.0.0 (/workspace/scratch/2fdc4248e1d5/perception-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.10s
+     Running /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs (/workspace/scratch/2fdc4248e1d5/perception-check/target/debug/build/control-intelligence/b1c7bf6da8bf401e/out/native_document-b1c7bf6da8bf401e)
+
+running 14 tests
+test filled_rectangles_and_plain_boxes_do_not_claim_tables ... FAILED
+test merged_cells_follow_absent_separator_topology ... FAILED
+test l_shaped_openings_refuse_nonrectangular_cell_interpretation ... FAILED
+test a_dangling_interior_rule_is_not_hidden_by_graph_connectivity ... FAILED
+test cell_annotation_uses_source_linked_half_open_native_bounds ... FAILED
+test cell_at_resolves_interior_and_abstains_on_rules_or_background ... FAILED
+test pixel_ink_changes_occupancy_without_reading_caller_text ... FAILED
+test open_outer_border_is_not_a_complete_table ... FAILED
+test ordinary_layout_retains_its_contract_and_adds_document_evidence ... FAILED
+test missing_partial_rule_refuses_instead_of_inventing_a_merge ... FAILED
+test vertical_merge_and_empty_merged_cell_are_measured ... FAILED
+test multiple_tables_are_spatially_ordered_without_content_claims ... FAILED
+test summary_reconstructs_ordered_cells_and_pixel_occupancy ... FAILED
+test invalid_indices_and_stale_cancelled_inputs_never_publish_annotations ... FAILED
+
+failures:
+
+---- filled_rectangles_and_plain_boxes_do_not_claim_tables stdout ----
+
+thread 'filled_rectangles_and_plain_boxes_do_not_claim_tables' (254) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- merged_cells_follow_absent_separator_topology stdout ----
+
+thread 'merged_cells_follow_absent_separator_topology' (257) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- l_shaped_openings_refuse_nonrectangular_cell_interpretation stdout ----
+
+thread 'l_shaped_openings_refuse_nonrectangular_cell_interpretation' (256) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- a_dangling_interior_rule_is_not_hidden_by_graph_connectivity stdout ----
+
+thread 'a_dangling_interior_rule_is_not_hidden_by_graph_connectivity' (251) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- cell_annotation_uses_source_linked_half_open_native_bounds stdout ----
+
+thread 'cell_annotation_uses_source_linked_half_open_native_bounds' (252) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- cell_at_resolves_interior_and_abstains_on_rules_or_background stdout ----
+
+thread 'cell_at_resolves_interior_and_abstains_on_rules_or_background' (253) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- pixel_ink_changes_occupancy_without_reading_caller_text stdout ----
+
+thread 'pixel_ink_changes_occupancy_without_reading_caller_text' (262) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- open_outer_border_is_not_a_complete_table stdout ----
+
+thread 'open_outer_border_is_not_a_complete_table' (260) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- ordinary_layout_retains_its_contract_and_adds_document_evidence stdout ----
+
+thread 'ordinary_layout_retains_its_contract_and_adds_document_evidence' (261) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:209:5:
+assertion `left == right` failed
+  left: Null
+ right: "asterion.control.ruled-document/1"
+
+---- missing_partial_rule_refuses_instead_of_inventing_a_merge stdout ----
+
+thread 'missing_partial_rule_refuses_instead_of_inventing_a_merge' (258) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- vertical_merge_and_empty_merged_cell_are_measured stdout ----
+
+thread 'vertical_merge_and_empty_merged_cell_are_measured' (264) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- multiple_tables_are_spatially_ordered_without_content_claims stdout ----
+
+thread 'multiple_tables_are_spatially_ordered_without_content_claims' (259) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- summary_reconstructs_ordered_cells_and_pixel_occupancy stdout ----
+
+thread 'summary_reconstructs_ordered_cells_and_pixel_occupancy' (263) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+---- invalid_indices_and_stale_cancelled_inputs_never_publish_annotations stdout ----
+
+thread 'invalid_indices_and_stale_cancelled_inputs_never_publish_annotations' (255) panicked at /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs:41:86:
+called `Result::unwrap()` on an `Err` value: "E_UNSUPPORTED: geometric summary/at/above/below/left/right queries only"
+
+
+failures:
+    a_dangling_interior_rule_is_not_hidden_by_graph_connectivity
+    cell_annotation_uses_source_linked_half_open_native_bounds
+    cell_at_resolves_interior_and_abstains_on_rules_or_background
+    filled_rectangles_and_plain_boxes_do_not_claim_tables
+    invalid_indices_and_stale_cancelled_inputs_never_publish_annotations
+    l_shaped_openings_refuse_nonrectangular_cell_interpretation
+    merged_cells_follow_absent_separator_topology
+    missing_partial_rule_refuses_instead_of_inventing_a_merge
+    multiple_tables_are_spatially_ordered_without_content_claims
+    open_outer_border_is_not_a_complete_table
+    ordinary_layout_retains_its_contract_and_adds_document_evidence
+    pixel_ink_changes_occupancy_without_reading_caller_text
+    summary_reconstructs_ordered_cells_and_pixel_occupancy
+    vertical_merge_and_empty_merged_cell_are_measured
+
+test result: FAILED. 0 passed; 14 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--test native_document`

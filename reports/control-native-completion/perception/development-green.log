@@ -1,0 +1,23 @@
+   Compiling control-intelligence v0.0.0 (/workspace/scratch/2fdc4248e1d5/perception-check)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running /workspace/scratch/2fdc4248e1d5/control-perception/native/control-intelligence/tests/native_document.rs (/workspace/scratch/2fdc4248e1d5/perception-check/target/debug/build/control-intelligence/b1c7bf6da8bf401e/out/native_document-b1c7bf6da8bf401e)
+
+running 15 tests
+test filled_rectangles_and_plain_boxes_do_not_claim_tables ... ok
+test cell_annotation_uses_source_linked_half_open_native_bounds ... ok
+test a_dangling_interior_rule_is_not_hidden_by_graph_connectivity ... ok
+test l_shaped_openings_refuse_nonrectangular_cell_interpretation ... ok
+test merged_cells_follow_absent_separator_topology ... ok
+test missing_intersection_never_becomes_a_closed_rule_graph ... ok
+test missing_partial_rule_refuses_instead_of_inventing_a_merge ... ok
+test summary_reconstructs_ordered_cells_and_pixel_occupancy ... ok
+test vertical_merge_and_empty_merged_cell_are_measured ... ok
+test open_outer_border_is_not_a_complete_table ... ok
+test multiple_tables_are_spatially_ordered_without_content_claims ... ok
+test ordinary_layout_retains_its_contract_and_adds_document_evidence ... ok
+test cell_at_resolves_interior_and_abstains_on_rules_or_background ... ok
+test pixel_ink_changes_occupancy_without_reading_caller_text ... ok
+test invalid_indices_and_stale_cancelled_inputs_never_publish_annotations ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
