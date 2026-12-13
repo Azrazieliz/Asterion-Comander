@@ -75,8 +75,15 @@ abstaining cases could still emit unqualified partial candidates; none acquired
 language-binding negative is not genuine unsupported-language speech. No unique
 reference was invented for mixed/cropped input. Zero-reference rates are null.
 
-The English blocker is now accuracy and coverage, not missing permission or a
-missing producer. No weights, vocabulary, decoder or thresholds were changed
+The English accuracy blocker is now acoustic quality and coverage, not missing
+permission or a missing producer. There is also an explicit remaining production
+code boundary: the implemented artifact path accepts only
+`development_evaluation` candidates and always withholds product `Recognition`.
+It does not implement a production accepted-model promotion transition. An
+accurate candidate will still need that transition implemented and qualified
+against its actual acceptance evidence, together with the real audio-host
+binding. Ordinary recognition cannot be enabled by merely loading this model or
+changing a setting. No weights, vocabulary, decoder or thresholds were changed
 after held-out exposure. Further fitting must use a separate development plan
 and a newly sealed independent evaluation; these three tested originals remain
 excluded from fitting and tuning. The observed French per-item route provided
@@ -176,7 +183,9 @@ in their own receipts. No end-to-end human voice timing is claimed.
 1. `NativeVoiceKernelEngine` keeps its default unbound constructor. The explicit
    artifact-plus-hash constructor is for development evaluation. Candidate
    observers validate session/epoch/purpose/hash and never grant `Recognition`.
-   Preserve this fence when wiring Dot's actual audio host.
+   Preserve this fence when wiring Dot's actual audio host. The separately
+   verified promotion of an accepted acoustic model to production Recognition
+   remains unimplemented; this campaign does not make that transition implicit.
 2. `voice.sequence.fit`/`profile` use dedicated `--acoustic-fit-host` requests up
    to 4 MiB. Live voice/JNI ingress remains 1 MiB and artifacts remain bounded.
    Sequence artifact schema is `asterion.control.acoustic-ctc-sequence/1`;

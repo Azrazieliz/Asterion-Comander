@@ -3,9 +3,9 @@
   "branch": "pro/control-completion-20261213",
   "preservedParent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
   "ownerAddendum": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
-  "cataloguedThrough": "f3169e8a5ed5609014c987c25953b7040afddd0c",
-  "cataloguedThroughLocal": "3d985eb8fce7763acfa882a65bf2602abd20c350",
-  "cataloguedThroughTree": "66a09c0c89c0be88e834d930fc4510d2a2c22803",
+  "cataloguedThrough": "0c28390b443d5bd9ce8cbd4e74cf52ae6150a419",
+  "cataloguedThroughLocal": "299d5234973facb4e654efb7e31aaad4314dddb7",
+  "cataloguedThroughTree": "5c0aaae828bcfdf69421b8a56c7d006313794a39",
   "catalogCommitPolicy": "The commit containing this catalog follows these entries and changes documentation/evidence only. Its exact SHA is the reviewed integration handoff; git log from preservedParent through HEAD includes it.",
   "publishedTreesVerifiedFromFetchedGitObjects": true,
   "sourceIdentityCorrection": {
@@ -651,6 +651,17 @@
       "localParent": "12b72bd52965657d17cb3fcddb410c6d2fe79ffd",
       "publishedSubject": "Index corrected exact-source PNG acceptance without changing historical evidence [skip ci]",
       "fetchedPublishedTreeAndParentVerified": true
+    },
+    {
+      "local": "299d5234973facb4e654efb7e31aaad4314dddb7",
+      "published": "0c28390b443d5bd9ce8cbd4e74cf52ae6150a419",
+      "tree": "5c0aaae828bcfdf69421b8a56c7d006313794a39",
+      "parent": "f3169e8a5ed5609014c987c25953b7040afddd0c",
+      "order": 64,
+      "localParent": "3d985eb8fce7763acfa882a65bf2602abd20c350",
+      "publishedSubject": "Seal reviewed integration history and exact-source qualification handoff [skip ci]",
+      "fetchedPublishedTreeAndParentVerified": true
     }
-  ]
+  ],
+  "productionAcceptedModelPromotionImplemented": false
 }

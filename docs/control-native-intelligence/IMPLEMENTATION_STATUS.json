@@ -1467,6 +1467,7 @@
     "protectedOriginal12Modified": false,
     "blockers": [
       "English acoustic accuracy and coverage",
+      "Production accepted-model admission transition and actual audio-host binding; current artifacts are development-only",
       "French compatible source/front end/model and independent evaluation",
       "True unsupported-language and natural acoustic ambiguity evidence",
       "Audio-alone synthesis intelligibility",
@@ -1493,6 +1494,7 @@
       "exactCaseSetsAndInputBytesVerified": true,
       "inertRegressionMethods": 12,
       "detectorAccuracyCasesAdded": 0
-    }
+    },
+    "productionAcceptedModelPromotionImplemented": false
   }
 }

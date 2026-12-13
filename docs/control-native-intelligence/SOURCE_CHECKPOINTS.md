@@ -5,7 +5,7 @@ Branch: `pro/control-completion-20261213` in `Azrazieliz/Asterion-Comander`.
 Preserved parent: [`c252be5c2d1b2ea899e6fccc714f4a948f25b64d`](https://github.com/Azrazieliz/Asterion-Comander/commit/c252be5c2d1b2ea899e6fccc714f4a948f25b64d).
 The owner evidence addendum `002701ec12...` is retained in order and marked below.
 
-This catalog records every published checkpoint through [`f3169e8a5ed5609014c987c25953b7040afddd0c`](https://github.com/Azrazieliz/Asterion-Comander/commit/f3169e8a5ed5609014c987c25953b7040afddd0c). The documentation-only commit containing the catalog follows the table and is the final reviewed integration handoff. It adds no production code, model, fixture or test execution. To list its own ID together with every preceding commit:
+This catalog records every published checkpoint through [`0c28390b443d5bd9ce8cbd4e74cf52ae6150a419`](https://github.com/Azrazieliz/Asterion-Comander/commit/0c28390b443d5bd9ce8cbd4e74cf52ae6150a419). The documentation-only commit containing the catalog follows the table and is the final reviewed integration handoff. It adds no production code, model, fixture or test execution. To list its own ID together with every preceding commit:
 
 ```bash
 git log --reverse --format='%H %s' c252be5c2d1b2ea899e6fccc714f4a948f25b64d..HEAD
@@ -17,7 +17,7 @@ Local compilation/cherry-pick IDs and GitHub-created commit IDs can differ becau
 
 The exact corrected native execution is local `f1a0b0aaa981e2d45186da936944422686533f7b`, published equivalent [`488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3`](https://github.com/Azrazieliz/Asterion-Comander/commit/488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3), identical tree `9ea09b1d4c5fcedb513535f698a34ef377c2bc9c`. Later integration changes leave the 103 native inputs and exercised Java production files unchanged. See `reports/control-completion/integration-audit/` and `reports/control-completion/build-identity/` for the checks and the retained provenance failure. An old intended-source label is not independently verified compilation provenance.
 
-Agent-only evaluation IDs in older receipts identify their original execution checkouts; they are not all canonical published commits. Their exact exercised source/harness hashes, parent/source receipts and integrated counterparts remain retained. The human candidate stays `fitted_unaccepted`: English held-out WER 31/31, CER 161/168, two abstentions and one incorrect candidate; no production recognition acceptance.
+Agent-only evaluation IDs in older receipts identify their original execution checkouts; they are not all canonical published commits. Their exact exercised source/harness hashes, parent/source receipts and integrated counterparts remain retained. The human candidate stays `fitted_unaccepted`: English held-out WER 31/31, CER 161/168, two abstentions and one incorrect candidate; no production recognition acceptance. The production accepted-model promotion transition is also unimplemented; current bindings admit only development candidates.
 
 ## Commits in integration order
 
@@ -86,5 +86,6 @@ Agent-only evaluation IDs in older receipts identify their original execution ch
 | 61 | [`1aa4f8322`](https://github.com/Azrazieliz/Asterion-Comander/commit/1aa4f83222b66e70dbc1a968084163099752dfa1) | `6bde5ee05` | Specify sealed layout reruns and nonadditive corrected-source qualification |
 | 62 | [`2bbeff0ea`](https://github.com/Azrazieliz/Asterion-Comander/commit/2bbeff0ea46aeafe2aed8a7fdecce05fa4bca86a) | `12b72bd52` | Qualify unchanged PNG JNI gate against exact pinned native identity |
 | 63 | [`f3169e8a5`](https://github.com/Azrazieliz/Asterion-Comander/commit/f3169e8a5ed5609014c987c25953b7040afddd0c) | `3d985eb8f` | Index corrected exact-source PNG acceptance without changing historical evidence |
+| 64 | [`0c28390b4`](https://github.com/Azrazieliz/Asterion-Comander/commit/0c28390b443d5bd9ce8cbd4e74cf52ae6150a419) | `299d52349` | Seal reviewed integration history and exact-source qualification handoff |
 
 The native/Java changes and their compatibility boundaries are described in `CI040_CONTROL_COMPLETION_HANDOFF.md`. Use the complete reviewed integration checkpoint when combining Java and native artifacts; do not attach the new Java reservation/PNG contracts to an older voice library. Dot/main, the preserved voice branch and immutable WP09 were not changed.

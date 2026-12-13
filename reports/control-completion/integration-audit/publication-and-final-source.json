@@ -1,10 +1,10 @@
 {
   "schema": "asterion.control.final-publication-source-verification/1",
   "scope": "Fetched published Git objects, local source bytes and retained receipts; no new fit, native build, human evaluation, Android or device action",
-  "verifiedLocalSource": "3d985eb8fce7763acfa882a65bf2602abd20c350",
-  "verifiedPublishedSource": "f3169e8a5ed5609014c987c25953b7040afddd0c",
-  "verifiedTree": "66a09c0c89c0be88e834d930fc4510d2a2c22803",
-  "orderedCheckpointCount": 63,
+  "verifiedLocalSource": "299d5234973facb4e654efb7e31aaad4314dddb7",
+  "verifiedPublishedSource": "0c28390b443d5bd9ce8cbd4e74cf52ae6150a419",
+  "verifiedTree": "5c0aaae828bcfdf69421b8a56c7d006313794a39",
+  "orderedCheckpointCount": 64,
   "includesOwnerAddendum": true,
   "allMappedTreesAndParentsVerified": true,
   "preservedVoiceAndOwnerAncestry": true,
@@ -53,9 +53,10 @@
     "synthesisIntelligibilityQualified": false,
     "frenchHumanRecognitionExecuted": false,
     "androidCompiled": false,
-    "physicalDeviceAccepted": false
+    "physicalDeviceAccepted": false,
+    "productionAcceptedModelPromotionImplemented": false
   },
-  "catalogCommitBoundary": "The following commit adds only this verification record and the ordered catalog. It does not change compiled inputs, Java, fixtures, model or evaluator code. The final fetched branch/tree check must verify those documentation additions before handoff.",
+  "catalogCommitBoundary": "The following documentation-only checkpoint clarifies the remaining production admission transition and updates the catalog/status/verification record. It does not change compiled inputs, Java, fixtures, model or evaluator code. The final fetched branch/tree check verifies these documentation additions before handoff.",
   "reproductionCommands": [
     "git diff --exit-code f1a0b0aaa981e2d45186da936944422686533f7b HEAD -- native/control-intelligence android/app/src/main/java docs/control-native-intelligence/OWNER_REQUIREMENTS.md docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
     "git diff --exit-code c252be5c2d1b2ea899e6fccc714f4a948f25b64d HEAD -- shared/asterion-files",
