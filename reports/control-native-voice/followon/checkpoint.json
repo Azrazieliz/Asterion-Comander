@@ -1,0 +1,83 @@
+{
+  "schema": "asterion.control.native-voice-followon-checkpoint/1",
+  "integrationBase": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+  "ownerFollowonAuthorization": "fd43500f4bd27199b58743892b66ff903db4beb4; explicitly confirmed in chat",
+  "nativeBuildLocalRevision": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456",
+  "nativeBuildPublishedEquivalent": "0b01fcafe16237d16f77e1a9b543ae21d46aee18",
+  "nativeBuildTree": "63fea500c6802133977da7d5ae0e5ccc7fb8fe84",
+  "nativeBuildDirty": false,
+  "nativeSharedLibrarySha256": "41cbb06c492d2340ea85e201288793b71122b9c75a15d8f27e103b71a31b74db",
+  "nativeTests": [
+    {
+      "suite": "native_perception",
+      "passed": 31,
+      "failed": 0
+    },
+    {
+      "suite": "perception_boundary",
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "suite": "voice_acoustics",
+      "passed": 13,
+      "failed": 0
+    },
+    {
+      "suite": "voice_container",
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "suite": "voice_decoder",
+      "passed": 17,
+      "failed": 0
+    },
+    {
+      "suite": "voice_input",
+      "passed": 16,
+      "failed": 0
+    },
+    {
+      "suite": "voice_resample",
+      "passed": 10,
+      "failed": 0
+    },
+    {
+      "suite": "voice_session",
+      "passed": 14,
+      "failed": 0
+    },
+    {
+      "suite": "voice_synthesis",
+      "passed": 12,
+      "failed": 0
+    },
+    {
+      "suite": "voice_wav_stream",
+      "passed": 11,
+      "failed": 0
+    }
+  ],
+  "nativeTestsPassed": 132,
+  "cargoTestLogSha256": "21c6273867f459d9670c743c426f406feb00c5e0559e2e2cd500fe0489ff0ad1",
+  "actualVoiceJniChecks": 80,
+  "actualPerceptionJniChecks": 29,
+  "actualProductScreenJniChecks": 54,
+  "controlledObservationTransportChecks": 89,
+  "retainedScreenCases": 34,
+  "androidFrameworkDoublesInScreenHarness": true,
+  "nativeEngineDoubleInJniHarnesses": false,
+  "jniSourceDirtyExplanation": "Production sources were committed and native build clean. JNI runners correctly recorded workingTreeDirty=true while independently authored new product-path test/runner files existed untracked; exact executed source hashes are in each receipt. They were subsequently committed b524f610. No native source changed.",
+  "voiceRecognitionAcquired": false,
+  "synthesisIntelligibilityVerified": false,
+  "characterVoiceAvailable": false,
+  "completeVoiceExchangePassed": false,
+  "nativeOcrAcquired": false,
+  "broadVisualSemanticsAcquired": false,
+  "physicalCaptureOrPlayback": false,
+  "androidBuilt": false,
+  "targetDeviceTested": false,
+  "controlledStopIsPhysicalBargeIn": false,
+  "scope": "host-executed native voice lifecycle/container and bounded pixel geometry, not completed CI-040/CI-013/CI-041"
+}

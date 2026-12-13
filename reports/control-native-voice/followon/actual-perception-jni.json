@@ -1,0 +1,375 @@
+{
+  "schema": "asterion.control.native-perception-jni/1",
+  "nativeOcrVerified": false,
+  "androidBuilt": false,
+  "captureAuthority": "controlled callbacks, no actual screen grant",
+  "nativeEngineDouble": false,
+  "fixtures": "root-authored inert RGB layouts; no acquisition/training data or supplied text",
+  "nativeBuild": {
+    "host": {
+      "os": "linux",
+      "architecture": "x86_64"
+    },
+    "sourceDirtyAtBuild": "false",
+    "controlSourceRevision": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456"
+  },
+  "physicalCapture": false,
+  "checks": 29,
+  "targetDeviceTested": false,
+  "ok": true,
+  "actualProductionJni": true,
+  "generalVisualUnderstanding": false,
+  "measurements": [
+    {
+      "elapsedMicros": 78524,
+      "physicalCapture": false,
+      "question": "How many contrasting regions lie entirely above the selected lower region?",
+      "answer": {
+        "evidence": [
+          {
+            "area": 336,
+            "minimumContrast": 209,
+            "meanRgb": [
+              40,
+              60,
+              130
+            ],
+            "maximumContrast": 209,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              16,
+              12,
+              100,
+              28
+            ],
+            "semanticClass": null,
+            "bounds": [
+              8,
+              6,
+              50,
+              14
+            ],
+            "id": "pdcd2c5e7c60d:r001"
+          },
+          {
+            "area": 468,
+            "minimumContrast": 209,
+            "meanRgb": [
+              180,
+              40,
+              40
+            ],
+            "maximumContrast": 209,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              116,
+              44,
+              168,
+              80
+            ],
+            "semanticClass": null,
+            "bounds": [
+              58,
+              22,
+              84,
+              40
+            ],
+            "id": "pdcd2c5e7c60d:r002"
+          },
+          {
+            "area": 520,
+            "minimumContrast": 229,
+            "meanRgb": [
+              20,
+              50,
+              80
+            ],
+            "maximumContrast": 229,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              16,
+              48,
+              68,
+              88
+            ],
+            "semanticClass": null,
+            "bounds": [
+              8,
+              24,
+              34,
+              44
+            ],
+            "id": "pdcd2c5e7c60d:r003"
+          }
+        ],
+        "kind": "above",
+        "pointContainment": "component_bounding_box_not_pixel_membership",
+        "scope": "pixel_geometry_only",
+        "available": true,
+        "count": 3,
+        "evidenceIds": [
+          "pdcd2c5e7c60d:r001",
+          "pdcd2c5e7c60d:r002",
+          "pdcd2c5e7c60d:r003"
+        ],
+        "text": "3 contrasting connected regions lie entirely above the selected region.",
+        "anchorId": "pdcd2c5e7c60d:r004",
+        "point": [
+          50,
+          120
+        ],
+        "coordinateSpace": "native",
+        "textContentRead": false
+      },
+      "nativeRegionCount": 4,
+      "source": {
+        "generation": 7,
+        "sourceId": "inert:root-landscape-A",
+        "ageMs": 100,
+        "nativeWidth": 192,
+        "rawPixelsRetained": false,
+        "capturedElapsedMs": 1000,
+        "pixelSha256": "dcd2c5e7c60d923d454d3828d8c8949890a380d02794da36c427a141397e38f5",
+        "nativeHeight": 144,
+        "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+        "width": 96,
+        "nowElapsedMs": 1100,
+        "coordinateSpace": "sampled_pixels",
+        "height": 72
+      },
+      "case": "independent_spatial_question"
+    },
+    {
+      "changes": {
+        "reason": "compared_derived_geometry",
+        "unlocalizedPixelChange": false,
+        "unmatchedPrevious": [],
+        "available": true,
+        "unmatchedCurrent": [],
+        "objectIdentityEstablished": false,
+        "previousSource": {
+          "generation": 7,
+          "sourceId": "inert:root-landscape-A",
+          "ageMs": 100,
+          "nativeWidth": 192,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 1000,
+          "pixelSha256": "dcd2c5e7c60d923d454d3828d8c8949890a380d02794da36c427a141397e38f5",
+          "nativeHeight": 144,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 96,
+          "nowElapsedMs": 1100,
+          "coordinateSpace": "sampled_pixels",
+          "height": 72
+        },
+        "ambiguous": [],
+        "allPixelChangesLocalized": false,
+        "sameCapturedFrame": false,
+        "sourcePixelsChanged": true,
+        "intervalMs": 200,
+        "matched": [
+          {
+            "currentBounds": [
+              8,
+              6,
+              50,
+              14
+            ],
+            "previousId": "pdcd2c5e7c60d:r001",
+            "currentId": "p35a43a4224a8:r001",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              8,
+              6,
+              50,
+              14
+            ],
+            "state": "unchanged_descriptor"
+          },
+          {
+            "currentBounds": [
+              8,
+              24,
+              34,
+              44
+            ],
+            "previousId": "pdcd2c5e7c60d:r003",
+            "currentId": "p35a43a4224a8:r002",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              8,
+              24,
+              34,
+              44
+            ],
+            "state": "unchanged_descriptor"
+          },
+          {
+            "currentBounds": [
+              56,
+              32,
+              82,
+              50
+            ],
+            "previousId": "pdcd2c5e7c60d:r002",
+            "currentId": "p35a43a4224a8:r003",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              58,
+              22,
+              84,
+              40
+            ],
+            "state": "moved_geometry"
+          },
+          {
+            "currentBounds": [
+              12,
+              56,
+              76,
+              64
+            ],
+            "previousId": "pdcd2c5e7c60d:r004",
+            "currentId": "p35a43a4224a8:r004",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              12,
+              56,
+              76,
+              64
+            ],
+            "state": "unchanged_descriptor"
+          }
+        ],
+        "limitations": [
+          "Derived geometry does not describe every pixel change.",
+          "Correspondence is geometric, not object identity."
+        ]
+      },
+      "case": "changed_layout"
+    },
+    {
+      "elapsedMicros": 38353,
+      "query": {
+        "evidence": [
+          {
+            "area": 242,
+            "minimumContrast": 208,
+            "meanRgb": [
+              30,
+              90,
+              120
+            ],
+            "maximumContrast": 208,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              16,
+              14,
+              60,
+              36
+            ],
+            "semanticClass": null,
+            "bounds": [
+              8,
+              7,
+              30,
+              18
+            ],
+            "id": "pcc3a41dff86d:r001"
+          },
+          {
+            "area": 264,
+            "minimumContrast": 200,
+            "meanRgb": [
+              120,
+              70,
+              30
+            ],
+            "maximumContrast": 200,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              86,
+              18,
+              130,
+              42
+            ],
+            "semanticClass": null,
+            "bounds": [
+              43,
+              9,
+              65,
+              21
+            ],
+            "id": "pcc3a41dff86d:r002"
+          }
+        ],
+        "kind": "above",
+        "pointContainment": "component_bounding_box_not_pixel_membership",
+        "scope": "pixel_geometry_only",
+        "available": true,
+        "count": 2,
+        "evidenceIds": [
+          "pcc3a41dff86d:r001",
+          "pcc3a41dff86d:r002"
+        ],
+        "text": "2 contrasting connected regions lie entirely above the selected region.",
+        "anchorId": "pcc3a41dff86d:r003",
+        "point": [
+          50,
+          80
+        ],
+        "coordinateSpace": "native",
+        "textContentRead": false
+      },
+      "source": {
+        "generation": 11,
+        "sourceId": "inert:root-portrait-C",
+        "ageMs": 1,
+        "nativeWidth": 144,
+        "rawPixelsRetained": false,
+        "capturedElapsedMs": 2000,
+        "pixelSha256": "cc3a41dff86de7e8a0693a036581ad62893edbaba395cc08275b25e6515f9ef3",
+        "nativeHeight": 192,
+        "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+        "width": 72,
+        "nowElapsedMs": 2001,
+        "coordinateSpace": "sampled_pixels",
+        "height": 96
+      },
+      "case": "unrelated_portrait_layout"
+    }
+  ],
+  "sourceIdentity": {
+    "commit": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456",
+    "tree": "63fea500c6802133977da7d5ae0e5ccc7fb8fe84",
+    "workingTreeDirty": true,
+    "javaSourceSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "d2bfd28f3647a1b6219691d24283284f27f127cbf2e9c75c4570e103c8da8741",
+      "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "9996bcaf16fc59300434f60fab5e7c768604c6d68df903a24b545492b0c7d0e1",
+      "tests/native_control/ControlNativePerceptionJniTest.java": "24c9e5803070b12d9eb3a88a90274d6acba2c33fed340f73dcca2f64a4ea5abc"
+    },
+    "nativeSourceSha256": {
+      "native/control-intelligence/src/lib.rs": "e12dd4ff9555090e3c7e5d76017a49a858aeb6b6fbaee3b50902e3019004b30d",
+      "native/control-intelligence/src/perception/mod.rs": "d0fdb99157124729b712ae7f4af2ad20c2183e649ff2d0cf7c6cfd9127900cd4",
+      "native/control-intelligence/src/perception/raster.rs": "1f2c1b85316329fa7973fd3db131b08931fb575b508cd3baf4d66ce9775ef284"
+    },
+    "librarySha256": "41cbb06c492d2340ea85e201288793b71122b9c75a15d8f27e103b71a31b74db",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+    "sourceSnapshotScope": "working-tree sources; nativeBuild separately identifies compiled library provenance"
+  },
+  "execution": {
+    "java": "/usr/bin/java",
+    "javaSourceTarget": 17,
+    "wallSeconds": 0.4360907610007416,
+    "jvmUserCpuSeconds": 1.2290670000000001,
+    "jvmSystemCpuSeconds": 0.139143,
+    "peakChildRssKiBCompilerAndJvm": 200504,
+    "peakRssScope": "maximum across compiler and JVM children; not isolated native-engine memory",
+    "stderr": ""
+  }
+}

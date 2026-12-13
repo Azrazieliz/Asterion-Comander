@@ -1319,7 +1319,7 @@
     },
     "attribution": "All campaign runtime/compiler/search/parser/host corrections and experimental harnesses were externally implemented. Actual native construction, source conformance, computational observations and fixture boundaries are separately recorded in the coverage/evidence. No overall intelligence, frontier or product completion claim."
   },
-  "latestEvidenceSection": "pro02",
+  "latestEvidenceSection": "nativeVoiceFollowon",
   "nativeVoiceCi040": {
     "schema": "asterion.control.native-voice-status/1",
     "date": "2026-12-13",
@@ -1340,5 +1340,30 @@
     "androidBuilt": false,
     "targetDeviceTested": false,
     "blocker": "Native acquired acoustic-to-symbol score producer and independently verified synthesis intelligibility are absent. CTC vector decoding, feature extraction and experimental formant PCM are not speech recognition or Character fidelity."
+  },
+  "nativeVoiceFollowon": {
+    "schema": "asterion.control.native-voice-followon-status/1",
+    "date": "2026-12-13",
+    "branch": "pro/control-native-voice-20261213",
+    "baseRevision": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+    "nativeBuildLocalRevision": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456",
+    "nativeBuildPublishedEquivalent": "0b01fcafe16237d16f77e1a9b543ae21d46aee18",
+    "nativeBuildTree": "63fea500c6802133977da7d5ae0e5ccc7fb8fe84",
+    "evidence": "reports/control-native-voice/followon/checkpoint.json",
+    "handoff": "docs/control-native-intelligence/CI040_NATIVE_FOLLOWON_HANDOFF.md",
+    "status": "host_executed_partial_native_voice_and_bounded_pixel_geometry",
+    "nativeTestsPassed": 132,
+    "actualVoiceJniChecks": 80,
+    "actualPerceptionJniChecks": 29,
+    "actualProductScreenJniChecks": 54,
+    "nativeWaveContainerRoundtrip": true,
+    "nativeGeometryScope": "contrast regions, spatial queries and conservative derived-layout change correspondence on fresh authorized transient inputs",
+    "nativeOcrAcquired": false,
+    "recognitionAcquired": false,
+    "synthesisIntelligibilityVerified": false,
+    "characterVoiceAvailable": false,
+    "audioTextAudioMilestonePassed": false,
+    "androidBuilt": false,
+    "targetDeviceTested": false
   }
 }

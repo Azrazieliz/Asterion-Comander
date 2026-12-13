@@ -1,0 +1,4 @@
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+PASS native_observation_transport checks=89; native_semantics=controlled_double; sensors=false; Android=false
+PASS retained_screen_observation cases=34; fixtures=generated_JPEG; native_semantics=unavailable_double; Android=false

@@ -1,0 +1,59 @@
+{
+  "schema": "asterion.control.native-voice-wav-export/1",
+  "kernel": {
+    "path": "/workspace/scratch/41b2714024a1/voice-target/debug/control-kernel",
+    "sha256": "1ca8eba03371effdcf3e8c7ce46b65630b45a978e42c026a02b39d4802e69bba",
+    "bytes": 248810008
+  },
+  "audio": {
+    "path": "/workspace/scratch/41b2714024a1/control/reports/control-native-voice/samples/native-English-137.wav",
+    "sha256": "c894f5556fd58cefaca945e94caa7c2d118dc146320a9e44d60f760bbb6879fb",
+    "bytes": 104204,
+    "sampleRate": 16000,
+    "channels": 1,
+    "sampleWidthBytes": 2,
+    "frames": 52080,
+    "durationSeconds": 3.255
+  },
+  "request": {
+    "language": "en",
+    "textSha256": "0d8ed882cc92e8e532c0920d64a51775c880e4712c23bad2194ee0f234bf7aac",
+    "utf8Bytes": 17,
+    "voiceId": "asterion.experimental.formant",
+    "outputFormat": "wav_pcm16",
+    "maximumReadSamples": 320
+  },
+  "verification": {
+    "nativeContainerComplete": true,
+    "independentDecoder": "Python standard-library wave",
+    "exactByteAndSampleClocks": true,
+    "readBackSha256Matched": true,
+    "chunks": 163
+  },
+  "timing": {
+    "processLaunchToOpenMilliseconds": 15.967881,
+    "startToFirstBytesMilliseconds": 2.509358,
+    "startToFinalBytesMilliseconds": 115.026363,
+    "kernelFirstAudioMicroseconds": 1932,
+    "generationRealTimeFactorIncludingJsonAndFileWrites": 0.0353383603686636
+  },
+  "scope": {
+    "nativeGeneratedPcm": true,
+    "experimentalGenericVoice": true,
+    "characterVoice": false,
+    "intelligibilityVerified": false,
+    "recognitionExecuted": false,
+    "playbackExecuted": false,
+    "microphoneCaptured": false,
+    "targetDeviceTested": false
+  },
+  "cleanup": {
+    "nativeStopSucceeded": true,
+    "nativeCloseSucceeded": true,
+    "errors": [],
+    "processExitCode": 0,
+    "processTerminationRequired": false,
+    "nativeCalls": 167,
+    "stderrTail": ""
+  }
+}

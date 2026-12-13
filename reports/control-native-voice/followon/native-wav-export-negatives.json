@@ -1,0 +1,9 @@
+{
+  "schema": "asterion.control.native-wav-export-negatives/1",
+  "unknownTextExitCode": 1,
+  "unknownTextError": "Native WAV export failed: Native operation failed: E_PRONUNCIATION_UNACQUIRED: en word \"have\"; explicit approximate rules or acquired pronunciation required",
+  "incompleteFileRetained": false,
+  "overwriteExitCode": 1,
+  "overwriteError": "Native WAV export failed: [Errno 17] File exists: '/workspace/scratch/41b2714024a1/control/reports/control-native-voice/samples/native-English-137.wav'",
+  "existingAudioUnchanged": true
+}

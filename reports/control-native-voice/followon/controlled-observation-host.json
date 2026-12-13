@@ -1,0 +1,33 @@
+{
+  "schema": "asterion.control.native-observation-host-evidence/1",
+  "command": [
+    "python",
+    "scripts/run_native_observation_host.py",
+    "--json-jar",
+    "/workspace/scratch/41b2714024a1/host-deps/json-20240303.jar",
+    "--retained-screen"
+  ],
+  "workingDirectory": "/workspace/scratch/41b2714024a1/control",
+  "sourceCommit": "b524f610943af405298bb016026cffafd6c91e83",
+  "sourceSha256": {
+    "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "9996bcaf16fc59300434f60fab5e7c768604c6d68df903a24b545492b0c7d0e1",
+    "android/app/src/main/java/com/asterion/control/ControlScreenContext.java": "19e63b70f330707151d05e55f0ec9abf33293df18afb4deb2aa11f388c6eaff6",
+    "android/app/src/main/java/com/asterion/control/PhoneDisplayPolicy.java": "2804601101341c6b87fcd057ac98a034e798a45074de22cf174dada817a5d848",
+    "tests/native_control/NativeObservationTransportTest.java": "a7664391e00491e41a230159a9d3c6a2cb1afec0434e70a6f9136ad294b266da",
+    "tests/native_control/ControlScreenContextTest.java": "565d1e093e7e356575d04f95e35b8639ee4c13a33f3e5239100bd8dad1cc8a1a",
+    "tests/native_control/test_control_screen_context.py": "aebf2634722e0cc633e61b1d6bf9fc6d1645daecc3f476f79df9dcac59db93ca",
+    "scripts/run_native_observation_host.py": "75221735f6fd054d6784fd3aa40a7f22499c5337666984a30838859c7254b263"
+  },
+  "sourceUnchangedDuringExecution": true,
+  "exitCode": 0,
+  "transportChecks": 89,
+  "retainedScreenCases": 34,
+  "passed": true,
+  "nativeSemanticEngine": "controlled double / deliberately unavailable for retained fixtures",
+  "androidFrameworkBoundaryDoubles": true,
+  "physicalCapture": false,
+  "androidBuilt": false,
+  "wallSeconds": 9.066109140999288,
+  "logPath": "/workspace/scratch/41b2714024a1/native-observation-host-final.log",
+  "logSha256": "5c25980b3f5eef163b2efc8f5bf7b2695da470cf2e540e9321ac2061edd2043d"
+}

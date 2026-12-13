@@ -1,5 +1,9 @@
 # CI-040 native voice: tested partial checkpoint, 13 December 2026
 
+Subsequent executed native WAV/perception integration is recorded in
+[the follow-on handoff](CI040_NATIVE_FOLLOWON_HANDOFF.md); this file preserves the
+earlier voice checkpoint and its exact evidence.
+
 **CI-040 and the first complete spoken exchange remain open.** This branch now
 contains executed native PCM ingestion, acoustics, score decoding, original
 experimental synthesis, rational resampling, and a real Java/JNI session and

@@ -1,0 +1,210 @@
+{
+  "schema": "asterion.control.screen-native-perception-jni/1",
+  "nativeOcrVerified": false,
+  "androidBuilt": false,
+  "nativeEngineDouble": false,
+  "androidFrameworkBoundaryDoubles": true,
+  "fixtures": "host-authored generated JPEG layouts with separate synthetic accessibility label",
+  "actualProductionScreenContext": true,
+  "nativeBuild": {
+    "host": {
+      "os": "linux",
+      "architecture": "x86_64"
+    },
+    "sourceDirtyAtBuild": "false",
+    "controlSourceRevision": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456"
+  },
+  "physicalCapture": false,
+  "checks": 54,
+  "targetDeviceTested": false,
+  "ok": true,
+  "actualProductionJni": true,
+  "generalVisualUnderstanding": false,
+  "measurements": [
+    {
+      "elapsedMicros": 161005,
+      "query": {
+        "evidence": [
+          {
+            "area": 384,
+            "minimumContrast": 213,
+            "meanRgb": [
+              25,
+              56,
+              146
+            ],
+            "maximumContrast": 234,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              64,
+              64,
+              160,
+              128
+            ],
+            "semanticClass": null,
+            "bounds": [
+              16,
+              16,
+              40,
+              32
+            ],
+            "id": "pba290ee92124:r001"
+          },
+          {
+            "area": 576,
+            "minimumContrast": 197,
+            "meanRgb": [
+              180,
+              41,
+              36
+            ],
+            "maximumContrast": 228,
+            "density": 1,
+            "evidence": "four_connected_rgb_contrast",
+            "nativeBounds": [
+              320,
+              320,
+              416,
+              416
+            ],
+            "semanticClass": null,
+            "bounds": [
+              80,
+              80,
+              104,
+              104
+            ],
+            "id": "pba290ee92124:r002"
+          }
+        ],
+        "kind": "summary",
+        "pointContainment": "component_bounding_box_not_pixel_membership",
+        "scope": "pixel_geometry_only",
+        "available": true,
+        "count": 2,
+        "evidenceIds": [
+          "pba290ee92124:r001",
+          "pba290ee92124:r002"
+        ],
+        "text": "2 contrasting connected regions are visible in the sampled pixels.",
+        "anchorId": null,
+        "point": null,
+        "coordinateSpace": "native",
+        "textContentRead": false
+      },
+      "source": {
+        "generation": 7,
+        "sourceId": "57425e2f47274f9a7de05945a842db779bbbe659b24a69550f7a961702e022ca",
+        "ageMs": 0,
+        "nativeWidth": 512,
+        "rawPixelsRetained": false,
+        "capturedElapsedMs": 1000,
+        "pixelSha256": "ba290ee9212450cb2d204ffed275701d4002eaacb99b86b5ca9d07a366a846ef",
+        "nativeHeight": 512,
+        "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+        "width": 128,
+        "nowElapsedMs": 1000,
+        "coordinateSpace": "sampled_pixels",
+        "height": 128
+      },
+      "case": "product_path_native_summary"
+    },
+    {
+      "changes": {
+        "reason": "compared_derived_geometry",
+        "unlocalizedPixelChange": false,
+        "unmatchedPrevious": [],
+        "available": true,
+        "unmatchedCurrent": [],
+        "objectIdentityEstablished": false,
+        "previousSource": {
+          "generation": 7,
+          "sourceId": "57425e2f47274f9a7de05945a842db779bbbe659b24a69550f7a961702e022ca",
+          "ageMs": 0,
+          "nativeWidth": 512,
+          "rawPixelsRetained": false,
+          "capturedElapsedMs": 1000,
+          "pixelSha256": "ba290ee9212450cb2d204ffed275701d4002eaacb99b86b5ca9d07a366a846ef",
+          "nativeHeight": 512,
+          "pixelDigestEncoding": "sha256(le32(width)||le32(height)||row_major_rgb8)",
+          "width": 128,
+          "nowElapsedMs": 1000,
+          "coordinateSpace": "sampled_pixels",
+          "height": 128
+        },
+        "ambiguous": [],
+        "allPixelChangesLocalized": false,
+        "sameCapturedFrame": false,
+        "sourcePixelsChanged": true,
+        "intervalMs": 200,
+        "matched": [
+          {
+            "currentBounds": [
+              32,
+              16,
+              56,
+              32
+            ],
+            "previousId": "pba290ee92124:r001",
+            "currentId": "p0e43bca643b2:r001",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              16,
+              16,
+              40,
+              32
+            ],
+            "state": "moved_geometry"
+          },
+          {
+            "currentBounds": [
+              80,
+              80,
+              104,
+              104
+            ],
+            "previousId": "pba290ee92124:r002",
+            "currentId": "p0e43bca643b2:r002",
+            "objectIdentityEstablished": false,
+            "previousBounds": [
+              80,
+              80,
+              104,
+              104
+            ],
+            "state": "unchanged_descriptor"
+          }
+        ],
+        "limitations": [
+          "Derived geometry does not describe every pixel change.",
+          "Correspondence is geometric, not object identity."
+        ]
+      },
+      "case": "product_path_changed_jpeg"
+    }
+  ],
+  "sourceIdentity": {
+    "commit": "63c3dcd8fb8ee2bb7a5527f96e418c2398c85456",
+    "workingTreeDirty": true,
+    "sourceSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "d2bfd28f3647a1b6219691d24283284f27f127cbf2e9c75c4570e103c8da8741",
+      "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "9996bcaf16fc59300434f60fab5e7c768604c6d68df903a24b545492b0c7d0e1",
+      "android/app/src/main/java/com/asterion/control/ControlScreenContext.java": "19e63b70f330707151d05e55f0ec9abf33293df18afb4deb2aa11f388c6eaff6",
+      "android/app/src/main/java/com/asterion/control/PhoneDisplayPolicy.java": "2804601101341c6b87fcd057ac98a034e798a45074de22cf174dada817a5d848",
+      "tests/native_control/ControlScreenNativeObservationJniTest.java": "a89c2ddfac1f9cb81936fdf86c589f3da3f2acf0f52f73f8552cef990ff90462",
+      "tests/native_control/test_control_screen_context.py": "aebf2634722e0cc633e61b1d6bf9fc6d1645daecc3f476f79df9dcac59db93ca"
+    },
+    "librarySha256": "41cbb06c492d2340ea85e201288793b71122b9c75a15d8f27e103b71a31b74db",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+    "scope": "working-tree Java and retained Android double sources; nativeBuild identifies compiled library epoch"
+  },
+  "execution": {
+    "wallSeconds": 0.6543707959999665,
+    "jvmUserCpuSeconds": 1.584858,
+    "jvmSystemCpuSeconds": 0.159473,
+    "peakChildRssKiBCompilerAndJvm": 257280,
+    "peakRssScope": "maximum across compiler/JVM children, not isolated native-engine memory",
+    "stderr": ""
+  }
+}
