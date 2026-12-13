@@ -1,0 +1,60 @@
+{
+  "schema": "asterion.control.human-acoustic-tool-execution/1",
+  "acquisitionSourceCommit": "66dc23e244a38544420732caadb9e7c4efb5d0d9",
+  "fitSourceCommit": "01d8d2d910fc81ff16c5e858eb771d48a6c39dc2",
+  "developmentSourceCommit": "92a2a1a0d69491ecd73069a6ec14ff243017cfe4",
+  "modelFrozenBeforeHeldoutRelease": true,
+  "candidateSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "candidateBytes": 431595,
+  "strictAssetRowAudit": {
+    "cases": 28,
+    "passed": 28
+  },
+  "vocabularyExactlyCoveredByAdmittedSources": true,
+  "fitOriginalSources": 24,
+  "admittedFitOriginalSources": 23,
+  "refusedFitOriginalSources": 1,
+  "admittedFitSpeakers": 3,
+  "admittedFitWorks": 3,
+  "fitUpdates": 368,
+  "fitVisits": 92,
+  "corpusFilesPublished": false,
+  "literalTranscriptsPublished": false,
+  "publicModelContains": "native learned parameters, optimizer state, fit-only scalar vocabulary and hashed provenance; no corpus audio or utterance text",
+  "acceptance": "fitted_unaccepted; all four English development cases abstain; no human recognition gate pass",
+  "commands": [
+    {
+      "command": "python tests/native_control/test_control_speech_acquisition.py -v",
+      "sourceCommit": "8db4e77afced1372181243cef4b39472e276c462",
+      "passed": 8
+    },
+    {
+      "command": "python tests/native_control/test_control_sequence_evidence.py -v",
+      "sourceCommit": "01d8d2d910fc81ff16c5e858eb771d48a6c39dc2",
+      "passed": 9
+    },
+    {
+      "command": "python tests/native_control/test_control_acoustic_evidence.py",
+      "sourceCommit": "01d8d2d910fc81ff16c5e858eb771d48a6c39dc2",
+      "passed": 9
+    },
+    {
+      "command": "python tests/native_control/test_control_speech_acquisition.py SpeechAcquisitionTests.test_human_outputs_refuse_any_checkout_ancestor -v",
+      "sourceCommit": "92a2a1a0d69491ecd73069a6ec14ff243017cfe4",
+      "passed": 1
+    },
+    {
+      "command": "python tests/native_control/test_control_sequence_evidence.py SequenceEvidenceTests.test_boolean_cannot_impersonate_original_sample_zero -v",
+      "sourceCommit": "d49e9970d79ee883866621fb8246747d2b5e3cf1",
+      "passed": 1
+    }
+  ],
+  "publicArtifacts": {
+    "english-sequence-candidate.json": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+    "english-fit-receipt.json": "3dc76a26890a8f7fc1163b44e26a1b34ff17b638522fe5b9f2988daacdbdb34b",
+    "english-development-public-receipt.json": "291ae1737537d3cdfb263c386237db909b1820c73647a113a7d7b28ba3291f12",
+    "original-source-permissions.json": "20d4b93e3a0209cc8dbd61e0178f4c0df58c5c0362ad93a0bf3b7dcbbd0df916",
+    "acquisition-public-receipt.json": "cccddb9e164c9bd2082c23eb07d690c1a84f9f91b15fdd66be9ff06fb8273ccc",
+    "librispeech-chapter-work-map.json": "d12aca7d6ef57b096047b374ecb1da9e8ebd9c3a10e22d7b6388b3094bc3c345"
+  }
+}

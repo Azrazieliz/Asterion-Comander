@@ -1,0 +1,631 @@
+{
+  "schema": "asterion.control.sequence-evaluation-receipt/1",
+  "completedAtUtc": "2026-12-13T01:30:59.932459+00:00",
+  "sourceIdentity": {
+    "kernelSha256": "dd3b3cfa179d16daf7d9bbf844af3c05c42668a6de566a4400599e29c28cc6a9",
+    "toolSha256": "0733740ee39b2254612908d562677663ba83afdb2e96883d314d753b66b7bac5",
+    "manifestSha256": "ef40d54d8aa53a91e991f5c70eaf9dad1c7fa28a1dc2d055be192e5bde9b51c8",
+    "permissionsSha256": "20d4b93e3a0209cc8dbd61e0178f4c0df58c5c0362ad93a0bf3b7dcbbd0df916",
+    "workingSourceCommit": "92a2a1a0d69491ecd73069a6ec14ff243017cfe4",
+    "workingSourceTree": "05cc339bc2bc28b18e9d59f2e1c93fb95850909e",
+    "workingTreeDirty": true,
+    "nativeBuild": {
+      "controlSourceRevision": "7ca7b01102d9e98d6280d92fbba44387c442d9df",
+      "sourceDirtyAtBuild": "false",
+      "host": {
+        "architecture": "x86_64",
+        "os": "linux"
+      }
+    },
+    "workingNativeSourceSha256": {
+      "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+      "native/control-intelligence/src/voice/session.rs": "44fa0753c774563e6a603631d4c96ae1c48853c87945d013891863aed5664630"
+    },
+    "sourceScope": "compiled identity comes from nativeBuild; working source hashes are not substituted for build provenance",
+    "inputFiles": [
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development-manifest.json",
+        "sha256": "ef40d54d8aa53a91e991f5c70eaf9dad1c7fa28a1dc2d055be192e5bde9b51c8"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/permissions.json",
+        "sha256": "20d4b93e3a0209cc8dbd61e0178f4c0df58c5c0362ad93a0bf3b7dcbbd0df916"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/speech-source-metadata/evaluation-exclusions.json",
+        "sha256": "580c1a6cfecadae31cc2c6f263d7f594d326b68e0890faeb4c09c8d53b5e65d6"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/speech-source-metadata/librispeech-chapter-work-map.json",
+        "sha256": "d12aca7d6ef57b096047b374ecb1da9e8ebd9c3a10e22d7b6388b3094bc3c345"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0005/original.flac",
+        "sha256": "be0803ca643d131565b393452e161ddbb4c2cb95bf933af6ff378672423e0c5f"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0005/audio.wav",
+        "sha256": "1a6bf750397e7f86102135f13ba1b4ec4b496df30e4fe33721696ae07e741858"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0005/transcript.txt",
+        "sha256": "bdfe1461293fd4593f34ad75fe5eb66f13d8579e9c46083ada11aa48f0cc63c7"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0006/original.flac",
+        "sha256": "925e080b3deb47c46b4dc26f11bb10e92b3f5863f7e7382c2ccc7fa5fae655f0"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0006/audio.wav",
+        "sha256": "45a21f3927081a958486cdb68cb239dc53aea444253d19a488c7860809bb4276"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0006/transcript.txt",
+        "sha256": "cab5fceffb1fbc0c3e8e654cf311b46866245017632b3b001c4aff865fffadc0"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0007/original.flac",
+        "sha256": "db4f69fcf3f70a33f43f3a33929d1d6480182fe7252748426d81ce537b33048f"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0007/audio.wav",
+        "sha256": "d66e2aa9d161b0609a6d5581e878f4425a8cb8b6eed27bd841e60d334fc2fcc1"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0007/transcript.txt",
+        "sha256": "4523236d5ff46db9d61b154f7c9eb7ab7c14fa57e9e45761a3533853b8b4d23d"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0008/original.flac",
+        "sha256": "713a269d3d38319aaae1319cc9d1c2d59e070c04edf10750927698e56bbf1aa2"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0008/audio.wav",
+        "sha256": "da12ab072591332c92e27a4835b66ef5bad04c53eaec6e683201e2667a70fe1b"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-fit-pilot-first/development/2092-145709-0008/transcript.txt",
+        "sha256": "67e54b3a9687a73680976e02d45335d04cf23383768ca0645175e3c5f82bafa3"
+      },
+      {
+        "path": "/workspace/scratch/2fdc4248e1d5/librispeech-sequence-fit-first/candidate.json",
+        "sha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735"
+      }
+    ],
+    "sequenceToolSha256": "e17fe2d61d6b07ce188fa74263bc2e9503276ce112a0e45b3ecfe94ed4e2abfb"
+  },
+  "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "language": "en",
+  "evidenceKind": "human",
+  "purpose": "development",
+  "state": "fitted_unaccepted",
+  "cases": [
+    {
+      "id": "2092-145709-0005",
+      "category": "speech",
+      "spokenLanguage": "en",
+      "expectedDisposition": "transcript",
+      "abstention": "ambiguous_acoustics",
+      "dispositionAndExactTextPassed": false,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 34,
+          "insertions": 0,
+          "errors": 34,
+          "referenceUnits": 34,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 168,
+          "insertions": 0,
+          "errors": 168,
+          "referenceUnits": 168,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "2092-145709-0005",
+        "sourceRoot": "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/train.100:2092-145709-0005",
+        "sourceSha256": "be0803ca643d131565b393452e161ddbb4c2cb95bf933af6ff378672423e0c5f",
+        "pcmSha256": "c11bb00d4f2f9c9a76d1ecb0297a7dbc852c7ce0e0afaa362d04578e9bb2171f",
+        "audioSha256": "1a6bf750397e7f86102135f13ba1b4ec4b496df30e4fe33721696ae07e741858",
+        "transcriptSha256": "bdfe1461293fd4593f34ad75fe5eb66f13d8579e9c46083ada11aa48f0cc63c7",
+        "speakerId": "2092",
+        "sourceGroup": "gutenberg:640",
+        "chapterId": "145709",
+        "librivoxProjectId": "1477",
+        "gutenbergBookId": "640",
+        "permissionId": "owner-002701ec12f2-development-2092-145709-0005",
+        "startSample": 0,
+        "endSample": 252320,
+        "labelKind": "utterance_text",
+        "category": "speech",
+        "spokenLanguage": "en",
+        "expectedDisposition": "transcript",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 252320,
+        "samplesFed": 252320,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.39495923399954336,
+        "firstPartialObservedMs": 84.28271299999324,
+        "nativeFirstPartialMicros": 8756,
+        "audioDurationSeconds": 15.77,
+        "processingRealTimeFactor": 0.02504497362077003,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "first_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "ambiguous_acoustics",
+        "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "human",
+        "evidenceSha256": "99f34a52f8e5b1af5322ae6fd736723c486914b95e9f202ef79229bb379338a8",
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "en",
+        "meanMaximumPosterior": 0.720423027272846,
+        "modelSchema": "asterion.control.acoustic-ctc-sequence/1",
+        "observedFrames": 788,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 3,
+        "verifiedSilentTailSamples": 160,
+        "vocabularySha256": "bf7cfc63d437e8b802c08302d55955cd2a4cdf487953ee307366185e994aa694",
+        "partialHypothesisSha256": null,
+        "finalHypothesisSha256": null
+      },
+      "expectedTextSuppliedToNative": false,
+      "referenceSha256": "bdfe1461293fd4593f34ad75fe5eb66f13d8579e9c46083ada11aa48f0cc63c7",
+      "hypothesisSha256": null
+    },
+    {
+      "id": "2092-145709-0006",
+      "category": "speech",
+      "spokenLanguage": "en",
+      "expectedDisposition": "transcript",
+      "abstention": "ambiguous_acoustics",
+      "dispositionAndExactTextPassed": false,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 33,
+          "insertions": 0,
+          "errors": 33,
+          "referenceUnits": 33,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 157,
+          "insertions": 0,
+          "errors": 157,
+          "referenceUnits": 157,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "2092-145709-0006",
+        "sourceRoot": "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/train.100:2092-145709-0006",
+        "sourceSha256": "925e080b3deb47c46b4dc26f11bb10e92b3f5863f7e7382c2ccc7fa5fae655f0",
+        "pcmSha256": "d7d38d6db14db31d1ffe45ffd7a9744f92a019604987b4e99ee7f06651150b73",
+        "audioSha256": "45a21f3927081a958486cdb68cb239dc53aea444253d19a488c7860809bb4276",
+        "transcriptSha256": "cab5fceffb1fbc0c3e8e654cf311b46866245017632b3b001c4aff865fffadc0",
+        "speakerId": "2092",
+        "sourceGroup": "gutenberg:640",
+        "chapterId": "145709",
+        "librivoxProjectId": "1477",
+        "gutenbergBookId": "640",
+        "permissionId": "owner-002701ec12f2-development-2092-145709-0006",
+        "startSample": 0,
+        "endSample": 221680,
+        "labelKind": "utterance_text",
+        "category": "speech",
+        "spokenLanguage": "en",
+        "expectedDisposition": "transcript",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 221680,
+        "samplesFed": 221680,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.36469532399951277,
+        "firstPartialObservedMs": 67.41548199988756,
+        "nativeFirstPartialMicros": 8676,
+        "audioDurationSeconds": 13.855,
+        "processingRealTimeFactor": 0.0263222897148692,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "ambiguous_acoustics",
+        "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "human",
+        "evidenceSha256": "99f34a52f8e5b1af5322ae6fd736723c486914b95e9f202ef79229bb379338a8",
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "en",
+        "meanMaximumPosterior": 0.7305524429907063,
+        "modelSchema": "asterion.control.acoustic-ctc-sequence/1",
+        "observedFrames": 692,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 5,
+        "verifiedSilentTailSamples": 240,
+        "vocabularySha256": "bf7cfc63d437e8b802c08302d55955cd2a4cdf487953ee307366185e994aa694",
+        "partialHypothesisSha256": null,
+        "finalHypothesisSha256": null
+      },
+      "expectedTextSuppliedToNative": false,
+      "referenceSha256": "cab5fceffb1fbc0c3e8e654cf311b46866245017632b3b001c4aff865fffadc0",
+      "hypothesisSha256": null
+    },
+    {
+      "id": "2092-145709-0007",
+      "category": "speech",
+      "spokenLanguage": "en",
+      "expectedDisposition": "transcript",
+      "abstention": "ambiguous_acoustics",
+      "dispositionAndExactTextPassed": false,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 28,
+          "insertions": 0,
+          "errors": 28,
+          "referenceUnits": 28,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 147,
+          "insertions": 0,
+          "errors": 147,
+          "referenceUnits": 147,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "2092-145709-0007",
+        "sourceRoot": "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/train.100:2092-145709-0007",
+        "sourceSha256": "db4f69fcf3f70a33f43f3a33929d1d6480182fe7252748426d81ce537b33048f",
+        "pcmSha256": "fbf5fb83440539147d24a4256dbb345e8996fbb8ee2863d67721562bcc577520",
+        "audioSha256": "d66e2aa9d161b0609a6d5581e878f4425a8cb8b6eed27bd841e60d334fc2fcc1",
+        "transcriptSha256": "4523236d5ff46db9d61b154f7c9eb7ab7c14fa57e9e45761a3533853b8b4d23d",
+        "speakerId": "2092",
+        "sourceGroup": "gutenberg:640",
+        "chapterId": "145709",
+        "librivoxProjectId": "1477",
+        "gutenbergBookId": "640",
+        "permissionId": "owner-002701ec12f2-development-2092-145709-0007",
+        "startSample": 0,
+        "endSample": 186880,
+        "labelKind": "utterance_text",
+        "category": "speech",
+        "spokenLanguage": "en",
+        "expectedDisposition": "transcript",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 186880,
+        "samplesFed": 186880,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.30444822600020416,
+        "firstPartialObservedMs": 71.67263700011972,
+        "nativeFirstPartialMicros": 9056,
+        "audioDurationSeconds": 11.68,
+        "processingRealTimeFactor": 0.02606577277399008,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "ambiguous_acoustics",
+        "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "human",
+        "evidenceSha256": "99f34a52f8e5b1af5322ae6fd736723c486914b95e9f202ef79229bb379338a8",
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "en",
+        "meanMaximumPosterior": 0.7418854205194392,
+        "modelSchema": "asterion.control.acoustic-ctc-sequence/1",
+        "observedFrames": 584,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 6,
+        "verifiedSilentTailSamples": 0,
+        "vocabularySha256": "bf7cfc63d437e8b802c08302d55955cd2a4cdf487953ee307366185e994aa694",
+        "partialHypothesisSha256": null,
+        "finalHypothesisSha256": null
+      },
+      "expectedTextSuppliedToNative": false,
+      "referenceSha256": "4523236d5ff46db9d61b154f7c9eb7ab7c14fa57e9e45761a3533853b8b4d23d",
+      "hypothesisSha256": null
+    },
+    {
+      "id": "2092-145709-0008",
+      "category": "speech",
+      "spokenLanguage": "en",
+      "expectedDisposition": "transcript",
+      "abstention": "unsupported_unscored_tail",
+      "dispositionAndExactTextPassed": false,
+      "metrics": {
+        "abstained": true,
+        "word": {
+          "substitutions": 0,
+          "deletions": 35,
+          "insertions": 0,
+          "errors": 35,
+          "referenceUnits": 35,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 182,
+          "insertions": 0,
+          "errors": 182,
+          "referenceUnits": 182,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true,
+          "zeroReferenceReason": null
+        },
+        "normalization": "none; exact Unicode scalars including whitespace/punctuation; words use Unicode-whitespace splitting",
+        "abstentionTreatment": "empty hypothesis; every nonempty reference unit is a deletion, never a zero-error success"
+      },
+      "evidence": {
+        "id": "2092-145709-0008",
+        "sourceRoot": "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/train.100:2092-145709-0008",
+        "sourceSha256": "713a269d3d38319aaae1319cc9d1c2d59e070c04edf10750927698e56bbf1aa2",
+        "pcmSha256": "b438335adddf0dc2c974d5ccefc98a67ead899522144866b2997a67e91a5b0a4",
+        "audioSha256": "da12ab072591332c92e27a4835b66ef5bad04c53eaec6e683201e2667a70fe1b",
+        "transcriptSha256": "67e54b3a9687a73680976e02d45335d04cf23383768ca0645175e3c5f82bafa3",
+        "speakerId": "2092",
+        "sourceGroup": "gutenberg:640",
+        "chapterId": "145709",
+        "librivoxProjectId": "1477",
+        "gutenbergBookId": "640",
+        "permissionId": "owner-002701ec12f2-development-2092-145709-0008",
+        "startSample": 0,
+        "endSample": 238320,
+        "labelKind": "utterance_text",
+        "category": "speech",
+        "spokenLanguage": "en",
+        "expectedDisposition": "transcript",
+        "truncated": false
+      },
+      "clock": {
+        "sampleRate": 16000,
+        "sessionFirstSample": 0,
+        "sessionClockOriginSourceSample": 0,
+        "sourceEndSample": 238320,
+        "samplesFed": 238320,
+        "mapping": "originalSourceSample = sessionSample + explicitly_authorized_window_start",
+        "resampled": false,
+        "padding": false,
+        "implicitTrimming": false
+      },
+      "timing": {
+        "sessionProcessingWallSeconds": 0.35491815299974405,
+        "firstPartialObservedMs": 62.42194300011761,
+        "nativeFirstPartialMicros": 8626,
+        "audioDurationSeconds": 14.895,
+        "processingRealTimeFactor": 0.02382800624368876,
+        "scope": "native host process and Python pipe transport; no audio-device playback",
+        "processOrder": "subsequent_case_in_process"
+      },
+      "candidateReceipt": {
+        "abstention": "unsupported_unscored_tail",
+        "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+        "confidenceCalibrated": false,
+        "empiricalAcceptance": "pending_independent_human_evaluation",
+        "evidenceKind": "human",
+        "evidenceSha256": "99f34a52f8e5b1af5322ae6fd736723c486914b95e9f202ef79229bb379338a8",
+        "finished": true,
+        "frontendSha256": "d9d18a3947a21f273ba5f564196dd1566d79e90fe26eb43ef759c1cb088dc775",
+        "language": "en",
+        "meanMaximumPosterior": 0.7563054606977085,
+        "modelSchema": "asterion.control.acoustic-ctc-sequence/1",
+        "observedFrames": 744,
+        "purpose": "development_evaluation",
+        "recognitionAcquired": false,
+        "sampleRate": 16000,
+        "samplesPerFrame": 320,
+        "schema": "asterion.control.acoustic-candidate/1",
+        "spans": [],
+        "uncertainFrames": 4,
+        "verifiedSilentTailSamples": 0,
+        "vocabularySha256": "bf7cfc63d437e8b802c08302d55955cd2a4cdf487953ee307366185e994aa694",
+        "partialHypothesisSha256": null,
+        "finalHypothesisSha256": null
+      },
+      "expectedTextSuppliedToNative": false,
+      "referenceSha256": "67e54b3a9687a73680976e02d45335d04cf23383768ca0645175e3c5f82bafa3",
+      "hypothesisSha256": null
+    }
+  ],
+  "totals": {
+    "cases": 4,
+    "abstentions": 4,
+    "dispositionAndExactTextPassed": 0,
+    "word": {
+      "substitutions": 0,
+      "deletions": 130,
+      "insertions": 0,
+      "errors": 130,
+      "referenceUnits": 130,
+      "hypothesisUnits": 0,
+      "rate": 1.0,
+      "scoredRate": true
+    },
+    "character": {
+      "substitutions": 0,
+      "deletions": 654,
+      "insertions": 0,
+      "errors": 654,
+      "referenceUnits": 654,
+      "hypothesisUnits": 0,
+      "rate": 1.0,
+      "scoredRate": true
+    }
+  },
+  "totalsScope": "only references whose spokenLanguage equals the artifact language",
+  "spokenLanguages": {
+    "en": {
+      "cases": 4,
+      "abstentions": 4,
+      "dispositionAndExactTextPassed": 0,
+      "word": {
+        "substitutions": 0,
+        "deletions": 130,
+        "insertions": 0,
+        "errors": 130,
+        "referenceUnits": 130,
+        "hypothesisUnits": 0,
+        "rate": 1.0,
+        "scoredRate": true
+      },
+      "character": {
+        "substitutions": 0,
+        "deletions": 654,
+        "insertions": 0,
+        "errors": 654,
+        "referenceUnits": 654,
+        "hypothesisUnits": 0,
+        "rate": 1.0,
+        "scoredRate": true
+      }
+    }
+  },
+  "categories": {
+    "ambiguity": {},
+    "noise": {},
+    "silence": {},
+    "speech": {
+      "en": {
+        "cases": 4,
+        "abstentions": 4,
+        "dispositionAndExactTextPassed": 0,
+        "word": {
+          "substitutions": 0,
+          "deletions": 130,
+          "insertions": 0,
+          "errors": 130,
+          "referenceUnits": 130,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true
+        },
+        "character": {
+          "substitutions": 0,
+          "deletions": 654,
+          "insertions": 0,
+          "errors": 654,
+          "referenceUnits": 654,
+          "hypothesisUnits": 0,
+          "rate": 1.0,
+          "scoredRate": true
+        }
+      }
+    },
+    "truncated": {},
+    "unsupported_speech": {}
+  },
+  "missingNegativeCategories": [
+    "ambiguity",
+    "noise",
+    "silence",
+    "truncated",
+    "unsupported_speech"
+  ],
+  "independenceFieldsChecked": [
+    "original source SHA256",
+    "source root",
+    "source work",
+    "speaker id",
+    "exact PCM SHA256"
+  ],
+  "partitionCheckBeforePcmExecution": true,
+  "nativePeakRssKiB": 59312,
+  "expectedTextSuppliedToNative": false,
+  "englishFrenchResultsPooled": false,
+  "evidenceBoundary": "actual native --voice-host PCM path, no Java/JNI or physical device",
+  "recognitionAcquired": false,
+  "humanAsrQualification": false,
+  "productionActivation": false,
+  "privateEvaluationReceiptSha256": "8a078336dd9a9722c5a7ef41ab8fa477519bddba28676105dca3d497abedf641",
+  "publicReceiptPolicy": "Literal corpus reference and candidate hypothesis strings remain evaluator-private. Public report retains their SHA-256, exact edit counts, timing, attribution and numerical clock/uncertainty receipt."
+}
