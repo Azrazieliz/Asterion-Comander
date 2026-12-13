@@ -7,6 +7,8 @@ For the optional host R8 replay set JAVA_HOME, CONTROL_CHARACTER_TEST_R8 to
 the AGP builder JAR, and CONTROL_CHARACTER_TEST_R8_DEFAULTS to that plugin's
 proguard-android-optimize.txt. Nothing is downloaded or deployed.
 """
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -445,6 +447,25 @@ def run_shrunk(out, library, r8, defaults, *options):
 def run_host(out, library=None, *options):
     if options and (options not in (("resources",), ("glb-channels",), ("multipart",), ("plate",)) or not library):
         raise ValueError("Unexpected K01 fixture")
+    fixture = None
+    if library:
+        # Native JNI reads this already-open file through /proc/self/fd/0. Keep
+        # its bytes independently of Rust's temporary fixture lifetime, without
+        # altering the borrowed descriptor offset or manufacturing an owner asset.
+        fixture = Path("/proc/self/fd/0").read_bytes()
+        archive = os.environ.get("CONTROL_CHARACTER_FIXTURE_ARCHIVE")
+        if archive:
+            target = Path(archive)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(fixture)
+        print(json.dumps({
+            "schema": "asterion.control.character-jni-fixture/1",
+            "fixtureSha256": hashlib.sha256(fixture).hexdigest(),
+            "fixtureBytes": len(fixture),
+            "librarySha256": hashlib.sha256(Path(library).read_bytes()).hexdigest(),
+            "fixtureOptions": list(options),
+            "provenance": "WP09 signed constructor, test-authored synthetic geometry; no Elysium Character or voice evidence",
+        }), flush=True)
     files = []
     doubles = dict(DOUBLES)
     doubles["com/asterion/control/ElysiumCharacterSheetHost.java"] = motion_dialog_source()
@@ -474,6 +495,8 @@ def run_host(out, library=None, *options):
         subprocess.run(command, check=True, timeout=60)
     if library and (r8 := os.environ.get("CONTROL_CHARACTER_TEST_R8")):
         run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"), *options)
+    if fixture is not None and Path("/proc/self/fd/0").read_bytes() != fixture:
+        raise AssertionError("Read-only Character JNI changed the selected fixture")
 
 
 def test_k01_selection_and_picker(tmp_path):
