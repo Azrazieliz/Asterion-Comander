@@ -1,0 +1,27 @@
+   Compiling control-intelligence-scorer-extracted v0.0.0 (/workspace/scratch/2fdc4248e1d5/scorer-extracted)
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/session.rs:147:28
+    |
+147 | ...   let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session ide...
+    |                      ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+147 -             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
+147 +             let id=NEXT_ID.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
+    |
+
+warning: `control-intelligence-scorer-extracted` (lib) generated 1 warning (run `cargo fix --lib -p control-intelligence-scorer-extracted` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.47s
+     Running /workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/tests/voice_sequence.rs (/workspace/scratch/2fdc4248e1d5/scorer-extracted/target/debug/build/control-intelligence-scorer-extracted/b3ca1592c0de91a4/out/voice_sequence-b3ca1592c0de91a4)
+
+running 5 tests
+test evidence_replay_must_be_exact_and_fit_evaluation_sources_stay_separate ... ok
+test repeated_targets_require_real_blank_frames_and_silence_never_becomes_speech ... ok
+test score_clock_and_artifact_admission_refuse_substitution ... ok
+test complete_silent_subframe_is_explicit_but_active_and_truncated_tails_refuse ... ok
+test real_utterance_objective_fits_without_any_frame_alignment ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+

@@ -90,6 +90,20 @@ pub fn invoke_voice_host_json(input: &str) -> String {
         Err(_) => json!({"ok":false,"error":"E_INTERNAL: contained native voice failure"}),
     }.to_string()
 }
+/// Bounded offline fitting only. It cannot open a voice session, capture or play
+/// audio. The live audio boundary retains its smaller original request limit.
+pub fn invoke_acoustic_fit_host_json(input:&str)->String{
+    if input.len()>4_194_304{return json!({"ok":false,"error":"E_RESOURCE: native acoustic fit request exceeds 4 MiB"}).to_string();}
+    let outcome=std::panic::catch_unwind(||{
+        let value:Value=serde_json::from_str(input).map_err(|e|format!("E_SYNTAX: {e}"))?;
+        if !matches!(value["operation"].as_str(),Some("voice.sequence.fit"|"voice.sequence.profile")){
+            return Err("E_PERMISSION: acoustic fit host accepts sequence fitting/profile only".into());
+        }
+        voice::execute(&value,true)
+    });
+    match outcome{Ok(Ok(result))=>json!({"ok":true,"result":result}),Ok(Err(error))=>json!({"ok":false,"error":error}),
+        Err(_)=>json!({"ok":false,"error":"E_INTERNAL: contained native acoustic fitting failure"})}.to_string()
+}
 #[no_mangle]
 pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeVoiceHost(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,

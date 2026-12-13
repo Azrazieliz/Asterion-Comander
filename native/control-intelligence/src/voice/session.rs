@@ -94,7 +94,7 @@ fn batch_json(batch:InputBatch,s:&mut State,slot:&Slot)->Result<Value,String>{
         let features=if f.complete {s.spectral.as_ref().map(|frontend|frontend.extract(&f)).transpose()?}else{None};
         if let Some(scorer)=&mut s.scorer {
             if let Some(features)=&features {scorer.observe(&f,features)?;}
-            else{scorer.invalidate("incomplete_audio_frame");}
+            else{scorer.observe_tail(&f);}
             if s.first_partial_us.is_none() && scorer.candidate().is_some_and(|h|!h.text.is_empty()) {
                 s.first_partial_us=Some(micros(s.created));
             }
@@ -115,6 +115,8 @@ fn batch_json(batch:InputBatch,s:&mut State,slot:&Slot)->Result<Value,String>{
 pub(super) fn execute(q:&Value)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or("") {
         "voice.scorer.fit"=>scorer::fit_request(q),
+        "voice.sequence.fit"=>super::sequence::fit_request(q),
+        "voice.sequence.profile"=>Ok(super::sequence::contract()),
         "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
             "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
         "voice.open"=>{

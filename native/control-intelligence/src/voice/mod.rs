@@ -6,6 +6,7 @@ pub mod decoder;
 pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;
+pub mod sequence;
 pub mod resample;
 pub mod synthesis;
 pub mod wav_stream;
@@ -19,6 +20,7 @@ pub fn inspect() -> Value {
         "input":"bounded-native-pcm-framing-and-acoustic-activity",
         "recognitionAcquired":false,
         "acousticScoringProducer":"native-evidence-fitted-logmel-symbol-distance/1",
+        "utteranceScoringProducer":"native-causal-context-tanh-ctc/1",
         "scoringCandidateAdmission":"hash-pinned-development-evaluation-only",
         "recognitionBlocker":"No authorized human-fitted acoustic symbol artifact and independent human evaluation are installed; recognition remains disabled.",
         "synthesis":"experimental-original-source-filter",

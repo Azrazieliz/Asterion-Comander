@@ -229,7 +229,7 @@ pub fn fit(previous: Option<Artifact>, language: &str, vocabulary: Vec<String>, 
     Ok(model)
 }
 
-pub struct Scorer {
+pub struct AlignedScorer {
     model: Artifact,
     artifact_sha256: String,
     decoder: Option<CtcDecoder>,
@@ -240,7 +240,7 @@ pub struct Scorer {
     failure: Option<&'static str>,
     finished: bool,
 }
-impl Scorer {
+impl AlignedScorer {
     pub fn from_binding(binding:&Binding, language:&str, rate:u32, frame_samples:usize)->Result<Self,String>{
         Self::new(binding.load()?,binding.artifact_sha256.clone(),language,rate,frame_samples)
     }
@@ -322,6 +322,30 @@ impl Scorer {
             "evidenceKind":self.model.evidence[0].kind,"empiricalAcceptance":"pending_independent_human_evaluation",
             "confidenceCalibrated":false})
     }
+}
+
+/// Distinct artifact schemas never reinterpret phone labels, model clocks or
+/// frame-aligned labels as whole-utterance supervision.
+pub enum Scorer { Aligned(AlignedScorer), Sequence(super::sequence::Scorer) }
+impl Scorer {
+    pub fn from_binding(binding:&Binding,language:&str,rate:u32,frame:usize)->Result<Self,String>{
+        if binding.artifact_json.len()>MAX_ARTIFACT_BYTES || !valid_hash(&binding.artifact_sha256)
+            || sha256(binding.artifact_json.as_bytes())!=binding.artifact_sha256 {
+            return Err("E_ACOUSTIC_HASH: exact bounded artifact bytes required".into());
+        }
+        let header:Value=serde_json::from_str(&binding.artifact_json).map_err(|e|format!("E_ACOUSTIC_ARTIFACT: {e}"))?;
+        match header["schema"].as_str(){
+            Some(SCHEMA)=>AlignedScorer::from_binding(binding,language,rate,frame).map(Self::Aligned),
+            Some(super::sequence::SCHEMA)=>super::sequence::Scorer::from_binding(binding,language,rate,frame).map(Self::Sequence),
+            _=>Err("E_ACOUSTIC_PROFILE: unknown acoustic scoring schema".into()),
+        }
+    }
+    pub fn invalidate(&mut self,reason:&'static str){match self{Self::Aligned(s)=>s.invalidate(reason),Self::Sequence(s)=>s.invalidate(reason)}}
+    pub fn observe(&mut self,f:&AudioFrame,x:&AcousticFeatures)->Result<(),String>{match self{Self::Aligned(s)=>s.observe(f,x),Self::Sequence(s)=>s.observe(f,x)}}
+    pub fn observe_tail(&mut self,f:&AudioFrame){match self{Self::Aligned(s)=>s.invalidate("incomplete_audio_frame"),Self::Sequence(s)=>s.observe_tail(f)}}
+    pub fn finish(&mut self,truncated:bool)->Result<(),String>{match self{Self::Aligned(s)=>s.finish(truncated),Self::Sequence(s)=>s.finish(truncated)}}
+    pub fn candidate(&self)->Option<DecodedHypothesis>{match self{Self::Aligned(s)=>s.candidate(),Self::Sequence(s)=>s.candidate()}}
+    pub fn receipt(&self)->Value{match self{Self::Aligned(s)=>s.receipt(),Self::Sequence(s)=>s.receipt()}}
 }
 
 pub fn fit_request(q:&Value)->Result<Value,String>{
