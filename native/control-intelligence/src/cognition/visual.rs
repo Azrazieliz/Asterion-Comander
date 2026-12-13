@@ -35,9 +35,8 @@ fn shape(v:&Value)->Result<(Vec<f64>,f64),String>{
     if !matches!(v["polarity"].as_str(),Some("dark"|"light")){return Err("E_TYPE: shape contrast polarity".into());}
     Ok((values,(w as f64/h as f64).ln()))
 }
-fn distance(a:&Value,b:&Value)->Result<f64,String>{
-    let (a,aspect_a)=shape(a)?;let(b,aspect_b)=shape(b)?;
-    Ok((a.iter().zip(b).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/64.+(aspect_a-aspect_b).powi(2)).sqrt())
+fn measured_distance(a:&(Vec<f64>,f64),b:&(Vec<f64>,f64))->f64{
+    (a.0.iter().zip(&b.0).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/64.+(a.1-b.1).powi(2)).sqrt()
 }
 fn seal(m:&Model)->Result<Value,String>{let v=encode(m)?;Ok(json!({"state":v,"revision":digest("control.perception.acquired-symbols",&v)?}))}
 fn open(q:&Value,cancel:&AtomicBool)->Result<Model,String>{
@@ -192,8 +191,8 @@ fn observation<'a>(v:&'a Value,cancel:&AtomicBool)->Result<Observation<'a>,Strin
 fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if resident_bytes(q)?.saturating_mul(3)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: visual recognition working set".into());}
     let m=open(&q["model"],cancel)?;let observed=observation(&q["observation"],cancel)?;let features=&observed.regions;
-    let mut labels:BTreeMap<(String,String),Vec<&Example>>=BTreeMap::new();
-    for e in &m.examples{cancelled(cancel)?;labels.entry((e.kind.clone(),e.label.clone())).or_default().push(e);}
+    let mut labels:BTreeMap<(String,String),Vec<usize>>=BTreeMap::new();
+    for (i,e) in m.examples.iter().enumerate(){cancelled(cancel)?;labels.entry((e.kind.clone(),e.label.clone())).or_default().push(i);}
     // Every alternative retains its actual evidence. Account for the product
     // of observed regions and acquired label/source inventories before creating
     // output, rather than only charging the much smaller input JSON.
@@ -201,22 +200,37 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         e.id.len() as u64+e.source_root.len() as u64+256));
     let alternatives_bytes=(features.len() as u64).saturating_mul(
         (labels.len()as u64).saturating_mul(1024).saturating_add(evidence_bytes)).saturating_mul(3);
-    if resident_bytes(q)?.saturating_mul(3).saturating_add(alternatives_bytes)>
+    // Cached validated descriptors and nearest-source/index vectors are real
+    // working memory. Charge them before allocating, including an empty scene.
+    let descriptor_bytes=(m.examples.len()as u64).saturating_add(features.len()as u64).saturating_mul(1024);
+    if resident_bytes(q)?.saturating_mul(3).saturating_add(alternatives_bytes).saturating_add(descriptor_bytes)>
         q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){
         return Err("E_RESOURCE: all visual label/evidence alternatives need a larger admitted working set".into());
     }
+    // Parse and normalize each measured shape once. No label, alternative or
+    // source partition is discarded by this reuse.
+    let mut measured=Vec::with_capacity(m.examples.len());
+    for e in &m.examples{cancelled(cancel)?;measured.push(shape(&e.shape)?);}
+    let mut observed_shapes=Vec::with_capacity(features.len());
+    for feature in features{cancelled(cancel)?;observed_shapes.push(shape(&feature["shape"])?);}
     // Infer a geometric envelope from distinct acquisition source groups.
     // Single-source memorization never becomes a recognized symbol.
     let mut envelopes=BTreeMap::new();
     for (label,examples) in &labels{
-        let sources:BTreeSet<_>=examples.iter().map(|e|&e.source_root).collect();let mut radius=0f64;
-        if sources.len()>=2{for e in examples{cancelled(cancel)?;let mut nearest=f64::INFINITY;
-            for other in examples{cancelled(cancel)?;if e.source_root!=other.source_root{nearest=nearest.min(distance(&e.shape,&other.shape)?);}}
-            radius=radius.max(nearest);
-        }}envelopes.insert(label.clone(),(sources.len(),radius));
+        let sources:BTreeSet<_>=examples.iter().map(|&i|&m.examples[i].source_root).collect();let mut radius=0f64;
+        if sources.len()>=2{
+            let mut nearest=vec![f64::INFINITY;examples.len()];
+            // Symmetric distance is evaluated once per unordered pair. Both
+            // source-disjoint nearest-neighbor obligations are updated exactly.
+            for (i,&a) in examples.iter().enumerate(){cancelled(cancel)?;for (j,&b) in examples.iter().enumerate().skip(i+1){
+                cancelled(cancel)?;if m.examples[a].source_root==m.examples[b].source_root{continue;}
+                let d=measured_distance(&measured[a],&measured[b]);nearest[i]=nearest[i].min(d);nearest[j]=nearest[j].min(d);
+            }}
+            for value in nearest{radius=radius.max(value);}
+        }envelopes.insert(label.clone(),(sources.len(),radius));
     }
     let mut output=vec![];let mut roots=BTreeSet::new();
-    for &feature in features{cancelled(cancel)?;
+    for (feature_index,&feature) in features.iter().enumerate(){cancelled(cancel)?;
         // Observation admission already checked both the shape digest and the
         // enclosing source/tile/region content digest before semantic use.
         let mut alternatives=vec![];
@@ -224,10 +238,10 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for (label,examples) in &labels{
             cancelled(cancel)?;
             let (groups,radius)=envelopes[label];let mut nearest=f64::INFINITY;let mut evidence=vec![];
-            for e in examples{cancelled(cancel)?;let d=distance(&feature["shape"],&e.shape)?;if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}}
+            for &i in examples{cancelled(cancel)?;let e=&m.examples[i];let d=measured_distance(&observed_shapes[feature_index],&measured[i]);if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}}
             alternatives.push(json!({"kind":label.0,"label":label.1,"distance":nearest,"acquiredRadius":radius,"sourceGroups":groups,
                 "withinAcquiredEnvelope":groups>=2&&nearest<=radius&&!clipped,"nearestEvidence":evidence,
-                "sourceRoots":examples.iter().map(|e|e.source_root.clone()).collect::<BTreeSet<_>>()}));
+                "sourceRoots":examples.iter().map(|&i|m.examples[i].source_root.clone()).collect::<BTreeSet<_>>()}));
         }
         alternatives.sort_by(|a,b|a["distance"].as_f64().unwrap().total_cmp(&b["distance"].as_f64().unwrap()));
         let accepted:Vec<_>=alternatives.iter().filter(|v|v["withinAcquiredEnvelope"]==true).collect();
@@ -262,11 +276,15 @@ fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let left=&old.regions;let right=&new.regions;
     let threshold=q["maximumShapeDistance"].as_f64().unwrap_or(0.25);
     if !threshold.is_finite()||threshold<0.{return Err("E_TYPE: nonnegative explicit geometric distance threshold".into());}
-    if resident_bytes(q)?.saturating_mul(3).saturating_add((left.len()as u64).saturating_mul(right.len()as u64).saturating_mul(1024))>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: temporal alternatives need a larger admitted working set".into());}
+    let descriptor_bytes=(left.len()as u64).saturating_add(right.len()as u64).saturating_mul(1024);
+    if resident_bytes(q)?.saturating_mul(3).saturating_add((left.len()as u64).saturating_mul(right.len()as u64).saturating_mul(1024)).saturating_add(descriptor_bytes)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: temporal alternatives need a larger admitted working set".into());}
+    let mut previous_shapes=Vec::with_capacity(left.len());let mut current_shapes=Vec::with_capacity(right.len());
+    for region in left{cancelled(cancel)?;previous_shapes.push(shape(&region["shape"])?);}
+    for region in right{cancelled(cancel)?;current_shapes.push(shape(&region["shape"])?);}
     let mut alternatives=vec![];let mut old_counts=vec![0usize;left.len()];let mut new_counts=vec![0usize;right.len()];
-    for (i,p) in left.iter().enumerate(){cancelled(cancel)?;for (j,r) in right.iter().enumerate(){
+    for (i,p) in previous_shapes.iter().enumerate(){cancelled(cancel)?;for (j,r) in current_shapes.iter().enumerate(){
         cancelled(cancel)?;
-        let d=distance(&p["shape"],&r["shape"])?;if d<=threshold{old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d));}
+        let d=measured_distance(p,r);if d<=threshold{old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d));}
     }}
     let correspondences=alternatives.into_iter().map(|(i,j,d)|json!({"previous":left[i]["id"],"current":right[j]["id"],
         "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,

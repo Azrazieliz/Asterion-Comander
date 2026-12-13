@@ -97,3 +97,43 @@ fn scene(tiles:Vec<Value>,complete:bool)->Value{
         assert!(recognize(&changed).is_err(),"{path}");
     }
 }
+
+#[test]fn descriptor_reuse_preserves_source_disjoint_envelopes_and_every_evidence_tie(){
+    let mut examples=vec![];
+    for (i,(width,height,group,label)) in [(3,17,"page-a","I"),(7,19,"page-a","I"),
+        (4,20,"page-b","I"),(6,16,"page-c","I"),(3,17,"page-b","I"),
+        (3,17,"page-a","l"),(7,19,"page-a","l")].iter().enumerate(){
+        let mut pixels=vec![];for y in 0..32{for x in 0..32{let v=if x>=12&&x<12+width&&y>=6&&y<6+height{0}else{240};pixels.extend([v,v,v]);}}
+        let source=perception::invoke_host(&json!({"operation":"perception.scene.tile","source":{"sourceId":format!("crop-{i}"),
+            "generation":3,"capturedElapsedMs":5000,"nowElapsedMs":5001,"width":32,"height":32,"nativeWidth":32,"nativeHeight":32},
+            "tile":{"left":0,"top":0,"frameWidth":32,"frameHeight":32},"rgb":pixels})).unwrap();
+        let mut row=example(&format!("example-{i}"),label,&source);row["sourceRoot"]=json!(group);examples.push(row);
+    }
+    let acquired=call(json!({"operation":"cognition.visual.learn","examples":examples}));
+    let observed=observation("live:source",3,5100,5101,0);
+    let result=call(json!({"operation":"cognition.visual.recognize","model":acquired["model"],"observation":observed}));
+    let distance=|a:&Value,b:&Value|{
+        let bins=a["occupancy"].as_array().unwrap().iter().zip(b["occupancy"].as_array().unwrap())
+            .map(|(x,y)|(x.as_u64().unwrap()as f64/255.-y.as_u64().unwrap()as f64/255.).powi(2)).sum::<f64>();
+        let aspect=|s:&Value|(s["width"].as_u64().unwrap()as f64/s["height"].as_u64().unwrap()as f64).ln();
+        (bins/64.+(aspect(a)-aspect(b)).powi(2)).sqrt()
+    };
+    for feature in observed["regions"].as_array().unwrap(){
+        let row=result["regions"].as_array().unwrap().iter().find(|r|r["region"]==feature["id"]).unwrap();
+        assert_eq!(row["alternatives"].as_array().unwrap().len(),2);
+        for alternative in row["alternatives"].as_array().unwrap(){
+            let group=examples.iter().filter(|e|e["label"]==alternative["label"]).collect::<Vec<_>>();
+            let roots=group.iter().map(|e|e["sourceRoot"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
+            let mut radius=0f64;
+            if roots.len()>=2{for a in &group{let nearest=group.iter().filter(|b|a["sourceRoot"]!=b["sourceRoot"])
+                .map(|b|distance(&a["shape"],&b["shape"])).fold(f64::INFINITY,f64::min);radius=radius.max(nearest);}}
+            let nearest=group.iter().map(|e|distance(&feature["shape"],&e["shape"])).fold(f64::INFINITY,f64::min);
+            let ties=group.iter().filter(|e|distance(&feature["shape"],&e["shape"])==nearest).map(|e|e["id"].clone()).collect::<Vec<_>>();
+            assert_eq!(alternative["acquiredRadius"].as_f64().unwrap().to_bits(),radius.to_bits());
+            assert_eq!(alternative["distance"].as_f64().unwrap().to_bits(),nearest.to_bits());
+            assert_eq!(alternative["nearestEvidence"],json!(ties));
+            assert_eq!(alternative["sourceGroups"],json!(roots.len()));
+        }
+    }
+    assert_eq!(result["actionsAuthorized"],false);assert_eq!(result["independentQualification"],false);
+}
