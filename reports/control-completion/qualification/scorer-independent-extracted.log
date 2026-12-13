@@ -1,0 +1,38 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling generic-array v0.14.7
+   Compiling quote v1.0.47
+   Compiling typenum v1.20.1
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling syn v3.0.10
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.154
+   Compiling serde_derive v1.0.229
+   Compiling digest v0.10.7
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling control-independent-scorer v0.0.0 (/workspace/scratch/2fdc4248e1d5/scorer-independent-extracted)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.45s
+     Running /workspace/scratch/2fdc4248e1d5/control-qualification/native/control-intelligence/tests/voice_scorer_independent.rs (scorer-independent-extracted/target/debug/build/control-independent-scorer/d5811fb89c9c809d/out/voice_scorer_independent-d5811fb89c9c809d)
+
+running 10 tests
+test declared_source_group_speaker_or_pcm_leakage_is_refused ... ok
+test fit_rejects_relabelled_transcript_even_with_recomputed_hash ... ok
+test deterministic_engineering_pipeline_remains_unqualified_and_clock_exact ... ok
+test incomplete_features_or_pcm_extent_abstain_without_consuming_symbols ... ok
+test clipping_or_missing_analysis_time_cannot_hide_behind_fitted_symbols ... ok
+test incompatible_frame_clocks_frontends_and_label_kinds_are_refused ... ok
+test independently_drawn_broadband_noise_has_explicit_unsupported_abstention ... ok
+test impossible_sufficient_statistics_are_not_admitted_as_fitting_history ... ok
+test original_byte_pin_and_development_purpose_are_required ... ok
+test silent_and_truncated_streams_are_not_completed_transcripts ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

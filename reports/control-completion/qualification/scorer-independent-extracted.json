@@ -1,0 +1,35 @@
+{
+  "schema": "asterion.control.independent-scorer-qualification/1",
+  "sourceBase": "03ad68649000a03da4d0801d7484c71010d3b14f",
+  "sourceWorkingTreeDirty": true,
+  "executedSourceSha256": {
+    "native/control-intelligence/src/voice/input.rs": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6",
+    "native/control-intelligence/src/voice/decoder.rs": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332",
+    "native/control-intelligence/src/voice/recognition.rs": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954",
+    "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+    "native/control-intelligence/tests/voice_scorer_independent.rs": "10b7692ba38e3c174ada9f7ae9207360542aa4799e917174a9f449b219df1863"
+  },
+  "sourceStableAcrossExecution": true,
+  "scope": "Extracted actual production input, spectral frontend, decoder and scorer modules; separate crate. No JNI or Android execution.",
+  "result": {
+    "passed": 10,
+    "failed": 0,
+    "ignored": 0
+  },
+  "evidence": "New qualification-worker synthetic tones, silence, deterministic broadband noise and malformed contracts only; no human recordings, prior sealed clips or protected 12 cases used.",
+  "humanRecognitionQualified": false,
+  "frontendClock": {
+    "sampleRate": 16000,
+    "frameSamples": 320,
+    "fftSize": 512,
+    "melBands": 24
+  },
+  "rerunIntegratedCommand": "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --test voice_scorer_independent",
+  "extractedCommand": "cargo test --offline --manifest-path /workspace/scratch/2fdc4248e1d5/scorer-independent-extracted/Cargo.toml -j 2 --test voice_scorer_independent",
+  "dependencyResolution": "Original Control Cargo.lock seeded into extracted crate; exact existing serde 1.0.229, serde_json 1.0.154, sha2 0.10.9 pins. Initial new-lock resolution refused yanked serde; no download or dependency substitution.",
+  "originalCargoLockSha256": "8e662e91c5335d91d0f85d0ef8abf6e7e00b8b3b42fffac5114732541f2fe111",
+  "extractedCargoLockSha256": "f6c5423624e761568c53748582a7f376b1946e3186bb001b6b7fa02d42cbf89f",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "host": "x86_64-unknown-linux-gnu",
+  "log": "scorer-independent-extracted.log"
+}
