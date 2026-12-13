@@ -280,12 +280,14 @@ fn permanent_exclusion(e:&Evidence)->Result<(),String>{
 }
 
 /// One streaming candidate, independent of labels and training state.
-pub struct Stream<'a>{model:&'a Model,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,activity:bool,closed:bool,failed:bool}
-impl<'a> Stream<'a>{
-    pub fn new(model:&'a Model,start:u64)->Result<Self,String>{
+pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,activity:bool,closed:bool,failed:bool}
+impl Stream{
+    pub fn new(model:&Model,start:u64)->Result<Self,String>{Self::new_shared(std::sync::Arc::new(model.clone()),start)}
+    pub(crate) fn new_shared(model:std::sync::Arc<Model>,start:u64)->Result<Self,String>{
         model.validate()?;let spec=&model.spec;
-        Ok(Self{model,frontend:Frontend::new(start)?,beam:PrefixBeam::new(spec.vocabulary.len(),spec.beam_width,spec.maximum_tokens,MAX_FRAMES as u64,start)?,
-            state:vec![0.0;spec.hidden],activity:false,closed:false,failed:false})
+        let beam=PrefixBeam::new(spec.vocabulary.len(),spec.beam_width,spec.maximum_tokens,MAX_FRAMES as u64,start)?;
+        let state=vec![0.0;spec.hidden];
+        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,activity:false,closed:false,failed:false})
     }
     pub fn push(&mut self,frame:&AudioFrame)->Result<(),String>{
         if self.closed||self.failed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
