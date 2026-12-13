@@ -51,6 +51,7 @@ pub fn inspect()->Value {
     json!({"schema":"asterion.control.kernel/1", "nativeAbi":ast::host::ast_abi_version(),
         "controlSourceRevision":env!("CONTROL_BUILD_REVISION"), "sourceDirtyAtBuild":env!("CONTROL_BUILD_DIRTY"),
         "controlSourceTree":env!("CONTROL_BUILD_TREE"),"controlSharedTree":env!("CONTROL_BUILD_SHARED_TREE"),
+        "explicitSourceIdentityPin":env!("CONTROL_BUILD_EXPLICIT_PIN")=="true",
         "controlNativeInputs":{"schema":"asterion.control.native-inputs/1",
             "sha256":env!("CONTROL_BUILD_INPUTS_SHA256"),"files":env!("CONTROL_BUILD_INPUTS_COUNT").parse::<u64>().unwrap_or(0),
             "scope":"Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree"},

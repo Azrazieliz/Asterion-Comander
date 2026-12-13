@@ -41,13 +41,14 @@ def source_identity(root=ROOT):
         rows.append({"path": name.decode(), "sha256": hashlib.sha256(data).hexdigest()})
     return {"controlSourceRevision": git("rev-parse", "HEAD"), "controlSourceTree": git("rev-parse", "HEAD^{tree}"),
             "controlSharedTree": git("rev-parse", "HEAD:shared/asterion-files"),
+            "explicitSourceIdentityPin": True,
             "sourceDirtyAtBuild": "true" if git("status", "--porcelain", "--untracked-files=normal") else "false",
             "controlNativeInputs": {"schema": SCHEMA, "sha256": h.hexdigest(), "files": len(paths)}, "inputs": rows}
 
 
 def mismatches(observed, expected):
     errors = []
-    for key in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "sourceDirtyAtBuild"):
+    for key in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "sourceDirtyAtBuild", "explicitSourceIdentityPin"):
         if observed.get(key) != expected[key]:
             errors.append({"field": key, "expected": expected[key], "observed": observed.get(key)})
     fields = observed.get("controlNativeInputs")
