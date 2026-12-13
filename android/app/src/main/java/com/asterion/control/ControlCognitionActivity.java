@@ -53,6 +53,8 @@ public final class ControlCognitionActivity extends Activity {
     private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice);
     private ImageView characterHero;
     private LinearLayout characterPanel;
+    private ElysiumManifestation.Controller embodiment;
+    private final ElysiumManifestation.Listener characterPresence=current->{if(this.alive&&this.started)characterChanged();};
     private AlertDialog characterTransform;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
@@ -104,7 +106,7 @@ public final class ControlCognitionActivity extends Activity {
         subtitle=text("Native intelligence workspace",12,DesignSystem.MUTED,false);headings.addView(subtitle);header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
         nativeBadge=DesignSystem.pill(this,"Connecting",DesignSystem.MUTED);header.addView(nativeBadge);root.addView(header);
         LinearLayout hero=DesignSystem.horizontal(this);hero.setPadding(dp(22),dp(4),dp(22),dp(8));
-        presence=new ElysiumPresenceView(this,ElysiumPresenceView.Surface.WORKSPACE);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
+        presence=new ElysiumManifestationView(this,ElysiumPresenceView.Surface.WORKSPACE);embodiment=new ElysiumManifestation.Controller(this,(ElysiumManifestationView)presence);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
         characterHero=new ImageView(this);characterHero.setVisibility(View.GONE);
         characterHero.setSaveEnabled(false);characterHero.setScaleType(ImageView.ScaleType.FIT_CENTER);
         characterHero.setOnClickListener(v->select("Presence"));characterHero.setFocusable(true);
@@ -117,10 +119,24 @@ public final class ControlCognitionActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){showNotice("Cognitive state could not be opened. Existing Control operations remain available.");}
+        characters.presenceActions(new ElysiumCharacterPicker.PresenceActions(){
+            private ElysiumManifestation owner(){return ElysiumManifestation.get(ControlCognitionActivity.this);}
+            public String use(Uri uri,ElysiumCharacter.Selected selected,boolean persistable)throws Exception{return owner().select(uri,selected,persistable);}
+            public boolean configured(){return owner().snapshot().configured();}
+            public String label(){ElysiumManifestation.Snapshot state=owner().snapshot();return !state.unavailable().isEmpty()?state.unavailable():state.binding()==null?"Select a Character":state.binding().selected.displayName();}
+            public boolean canPlay(){ElysiumManifestation.Snapshot state=owner().snapshot();return state.binding()!=null&&state.unavailable().isEmpty()&&state.binding().selected.timeline().selected()!=null;}
+            public boolean playing(){return owner().snapshot().playing();}
+            public void clear(){owner().clear();}public void play(){owner().play();}public void stop(){owner().stopMotion();}
+        });
+        characters.librarySource(new ElysiumCharacterPicker.LibrarySource(){
+            public void choose(){startActivityForResult(new Intent(ControlCognitionActivity.this,NexusLibraryActivity.class),NexusLibraryActivity.REQUEST_PICK);}
+            public boolean readable(Uri uri){return NexusLibraryClient.hasLiveRead(ControlCognitionActivity.this,uri);}
+            public String revision(Uri uri)throws Exception{return NexusLibraryClient.descriptor(ControlCognitionActivity.this,uri).getString("revision");}
+        });
         renderTabs();renderBody();
     }
     @Override protected void onStart(){
-        super.onStart();started=true;characters.start();
+        super.onStart();started=true;characters.start();if(embodiment!=null)embodiment.start();ElysiumManifestation.get(this).attach(characterPresence);
         // A stopped workspace discards its children. Restore the shell even
         // when the runtime is unavailable or its reader has not returned.
         if(body.getChildCount()==0)renderBody();
@@ -139,7 +155,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onResume(){super.onResume();observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){observation.stop();super.onPause();}
     @Override protected void onStop(){
-        started=false;pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
+        started=false;pendingForeground=-1;observation.stop();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
         closeDependencies();workRows=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
@@ -155,7 +171,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onDestroy(){
         readingImport=false;
-        alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
+        alive=false;observation.stop();characters.destroy();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.close();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
     }
@@ -1323,7 +1339,7 @@ public final class ControlCognitionActivity extends Activity {
     private void syncCharacterHero(){
         if(characterHero==null)return;
         ElysiumCharacter.Selected selected=characters.selected();
-        boolean visible=selected!=null&&characters.image()!=null;
+        boolean visible=!characters.presenceConfigured()&&selected!=null&&characters.image()!=null;
         characterHero.setImageBitmap(visible?characters.image():null);
         String focus=characters.companion()==null?"":characters.editingB()?"View B, ":"View A, ";
         characterHero.setContentDescription(visible?presence.getContentDescription()+" Character: "+focus
@@ -1551,6 +1567,15 @@ public final class ControlCognitionActivity extends Activity {
                 }
             }
             bindCharacterAlternatives(panel,selected);
+            if(!characters.busy()&&characters.canAdopt()){
+                gap(panel,10);panel.addView(button("Use as Elysium",()->characters.useAsPresence(selected)));
+            }
+        }
+        if(characters.presenceConfigured()){
+            gap(panel,10);panel.addView(text("Elysium uses: "+characters.presenceLabel(),14,DesignSystem.MUTED,false));
+            if(characters.presencePlaying()){gap(panel,8);panel.addView(button("Stop presence motion",characters::stopPresenceMotion));}
+            else if(characters.presenceCanPlay()){gap(panel,8);panel.addView(button("Play presence motion",characters::playPresence));}
+            gap(panel,8);panel.addView(button("Stop using Character",characters::clearPresence));
         }
         gap(panel,10);
         if(characters.busy()){
@@ -1559,10 +1584,11 @@ public final class ControlCognitionActivity extends Activity {
             gap(panel,8);panel.addView(button("Cancel and clear",characters::clear));
         }else{
             panel.addView(text(selected==null?
-                "Choose one local K01 .asterion document to display here. It clears when this workspace closes or moves into the background. The overlay stays separate.":
-                "Workspace view only. It does not activate voice or run file code, certify the publisher, or change Elysium’s memory or overlay.",
+                "Choose a K01 Character to preview. Use as Elysium applies the exact selected revision and representation to visible manifestations.":
+                "Use as Elysium keeps this representation when document access permits. Character voice requires its separately authorized voice binding.",
                 14,DesignSystem.MUTED,false));
             gap(panel,10);panel.addView(button(selected==null?"Choose Character file":"Choose another Character",characters::choose));
+            if(characters.canChooseLibrary()){gap(panel,8);panel.addView(button("Choose from Nexus",characters::chooseLibrary));}
             if(selected!=null){gap(panel,8);panel.addView(button("Clear Character",characters::clear));}
         }
     }
@@ -1837,6 +1863,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
+        if(requestCode==NexusLibraryActivity.REQUEST_PICK){characters.receiveLibrary(resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
     }

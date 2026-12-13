@@ -154,9 +154,22 @@ final class ElysiumCharacter {
     }
 
     // Main-thread state. A revision alone is not proof of an outstanding picker gesture.
+    /** A previously accepted selection is only a pinned render request. The
+     * current descriptor must independently pass the native signature, identity,
+     * representation and revision checks before any new pixels are published. */
+    Request restore(Selected expected){
+        if(expected==null)throw new IllegalArgumentException("A pinned Character selection is required.");
+        clear();selected=expected.fresh();
+        return pending=new Request(NEXT.incrementAndGet(),expected.mode(),expected.revision(),expected.turn(),expected.representation(),
+            expected.timeline().clip(),expected.timeline().phase(),expected.timeline().key());
+    }
     Request choose(){
         clear();
         return pending=new Request(NEXT.incrementAndGet(),AUTO,"",0,"",-1,0,-1);
+    }
+    Request choosePinned(String revision){
+        if(revision==null||!revision.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("An exact source revision is required.");
+        clear();return pending=new Request(NEXT.incrementAndGet(),AUTO,revision,0,"",-1,0,-1);
     }
     Request switchTo(int mode,int delta){
         if(pending!=null||selected==null)throw new IllegalStateException("Select a Character first.");
@@ -205,6 +218,7 @@ final class ElysiumCharacter {
     // Stop abandons only the unpublished request. The last accepted signed
     // pose remains visible until source access or foreground authority ends.
     void cancelPending(Request request){if(current(request))pending=null;}
+    void abandonPending(){pending=null;}
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
     // Both cursors address one signed Character, never a second cognitive
@@ -239,7 +253,8 @@ final class ElysiumCharacter {
         boolean turning=previousView(request)!=null;
         pending=null;
         boolean resuming=selected!=null&&selected.mode()==PLATE&&request.mode()==MODEL&&!request.representation().isEmpty();
-        if(frame==null||(resuming&&(pose==null||!pose.matches(frame)))
+        if(frame==null||!request.revision().isEmpty()&&!request.revision().equals(frame.revision())
+                ||(resuming&&(pose==null||!pose.matches(frame)))
                 ||turning&&(frame.candidates()!=selected.candidates()||!frame.timeline().equals(selected.timeline()))
                 ||frame.timeline().key()!=request.key()||frame.timeline().clip()!=request.clip()||frame.timeline().phase()!=request.phase()
                 ||request.mode()!=AUTO&&(selected==null||request.mode()!=frame.mode()
@@ -262,14 +277,24 @@ final class ElysiumCharacter {
     /** Reserved before work is queued or a cancellation callback is exposed.
      * The native handle is independent of every view's Java request epoch. */
     static final class Projection implements AutoCloseable {
+        // The native renderer is deliberately single-flight. Independent
+        // manifestations keep their own cancellable reservations and provider
+        // opens, then fairly share only native entry instead of failing each
+        // other's valid selection when two surfaces render together.
+        private static final java.util.concurrent.locks.ReentrantLock ENTRY=new java.util.concurrent.locks.ReentrantLock(true);
         private final long token=reserveProjection();
         private final AtomicBoolean closed=new AtomicBoolean();
         Projection(){if(token<=0)throw new IllegalStateException("Character projection reservation unavailable.");}
         Frame project(int descriptor,Request request){
             if(closed.get())throw new IllegalStateException("Character display cancelled.");
-            float yaw=(float)(request.turn()*Math.PI/12.);
-            return renderSelected(descriptor,request.mode(),request.revision(),yaw,token,
-                request.representation(),request.clip(),request.phase(),request.key());
+            try{ENTRY.lockInterruptibly();}
+            catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new IllegalStateException("Character display cancelled.");}
+            try{
+                if(closed.get())throw new IllegalStateException("Character display cancelled.");
+                float yaw=(float)(request.turn()*Math.PI/12.);
+                return renderSelected(descriptor,request.mode(),request.revision(),yaw,token,
+                    request.representation(),request.clip(),request.phase(),request.key());
+            }finally{ENTRY.unlock();}
         }
         void cancel(){ElysiumCharacter.cancel(token);}
         public void close(){if(closed.compareAndSet(false,true))releaseProjection(token);}

@@ -35,7 +35,36 @@ final class ElysiumCharacterPicker {
     private boolean editingB;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private Uri source;
-    private boolean active,picking;
+    private boolean active,picking,libraryPicking,offeredPersistence;
+    private volatile Uri scopedSource;
+    interface LibrarySource {
+        void choose();boolean readable(Uri uri);String revision(Uri uri)throws Exception;
+    }
+    private LibrarySource librarySource;
+    void librarySource(LibrarySource source){librarySource=source;}
+    boolean canChooseLibrary(){return librarySource!=null;}
+    interface PresenceActions {
+        String use(Uri source,ElysiumCharacter.Selected selected,boolean persistable)throws Exception;
+        boolean configured();String label();boolean canPlay();boolean playing();
+        void clear();void play();void stop();
+    }
+    private PresenceActions presenceActions;
+    void presenceActions(PresenceActions actions){presenceActions=actions;}
+    boolean canAdopt(){return presenceActions!=null;}
+    boolean presenceConfigured(){return presenceActions!=null&&presenceActions.configured();}
+    String presenceLabel(){return presenceActions==null?"":presenceActions.label();}
+    boolean presenceCanPlay(){return presenceActions!=null&&presenceActions.canPlay();}
+    boolean presencePlaying(){return presenceActions!=null&&presenceActions.playing();}
+    void useAsPresence(ElysiumCharacter.Selected expected){
+        if(!ready(expected)||presenceActions==null)return;
+        if(!readable(source)){retire();notice.accept("Document access ended. Select the file again.");changed.run();return;}
+        try{notice.accept(presenceActions.use(source,expected,offeredPersistence));}
+        catch(Exception unavailable){notice.accept("Could not use this Character for Elysium. The current selection was kept.");}
+        changed.run();
+    }
+    void clearPresence(){if(presenceActions!=null){try{presenceActions.clear();notice.accept("Character manifestation cleared.");}catch(RuntimeException failure){notice.accept("Could not clear the Character selection.");}changed.run();}}
+    void playPresence(){if(presenceActions!=null){try{presenceActions.play();}catch(RuntimeException failure){notice.accept("Choose an accessible authored model clip first.");}changed.run();}}
+    void stopPresenceMotion(){if(presenceActions!=null){presenceActions.stop();changed.run();}}
     private CancellationSignal opening;
     interface MotionScheduler extends AutoCloseable {
         long now();
@@ -208,13 +237,24 @@ final class ElysiumCharacterPicker {
         Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        picking=true;
+        picking=true;libraryPicking=false;
         try{screen.startActivityForResult(picker,REQUEST);}
         catch(RuntimeException unavailable){picking=false;notice.accept("No document picker is available.");}
     }
 
+    void chooseLibrary(){
+        if(!active||picking||busy()||librarySource==null)return;
+        if(!NativeControlKernel.available()){notice.accept("Native Character rendering is unavailable in this build.");return;}
+        picking=true;libraryPicking=true;
+        try{librarySource.choose();}
+        catch(RuntimeException unavailable){picking=false;libraryPicking=false;notice.accept("Nexus Library is unavailable.");}
+    }
+
     private boolean readable(Uri uri){
         try{
+            // Scoped Library sources have process-held partner authority, not
+            // Android URI grants. Never reinterpret one as a document grant.
+            if(uri!=null&&uri.equals(scopedSource))return librarySource!=null&&librarySource.readable(uri);
             return android.provider.DocumentsContract.isDocumentUri(screen,uri)&&
                 screen.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -222,7 +262,7 @@ final class ElysiumCharacterPicker {
     }
 
     void receive(int resultCode,Intent data){
-        if(!picking)return;
+        if(!picking||libraryPicking)return;
         picking=false;
         if(!active||resultCode!=Activity.RESULT_OK)return;
         Uri uri=data==null?null:data.getData();
@@ -236,7 +276,26 @@ final class ElysiumCharacterPicker {
             return;
         }
         retire();
+        // Android's FLAG_GRANT_PERSISTABLE_URI_PERMISSION is 0x40. Merely
+        // receiving it does not retain access; only Use as Elysium may do so.
+        offeredPersistence=(data.getFlags()&0x40)!=0;
         load(uri,focused,focused.state.choose());
+    }
+
+    void receiveLibrary(int resultCode,Intent data){
+        if(!picking||!libraryPicking)return;
+        picking=false;libraryPicking=false;
+        if(!active||resultCode!=Activity.RESULT_OK||librarySource==null)return;
+        Uri uri=data==null?null:data.getData();String revision;
+        try{
+            if(uri==null||!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+                ||!librarySource.readable(uri)||(data.getClipData()!=null&&(data.getClipData().getItemCount()!=1
+                ||!uri.equals(data.getClipData().getItemAt(0).getUri()))))throw new SecurityException();
+            revision=librarySource.revision(uri);
+            if(revision==null||!revision.matches("[0-9a-f]{64}"))throw new SecurityException();
+        }catch(Exception unavailable){notice.accept("Nexus access or the selected revision changed. Choose the Character again.");return;}
+        retire();scopedSource=uri;offeredPersistence=false;
+        load(uri,focused,focused.state.choosePinned(revision));
     }
 
     private boolean ready(ElysiumCharacter.Selected expected){
@@ -305,7 +364,7 @@ final class ElysiumCharacterPicker {
         focused.clear();
         if(other!=null)other.clear();
         if(projecting!=null&&projecting!=focused)projecting.clear();
-        other=null;projecting=null;editingB=false;source=null;
+        other=null;projecting=null;editingB=false;source=null;scopedSource=null;offeredPersistence=false;
         if(opening!=null){opening.cancel();opening=null;}
     }
 

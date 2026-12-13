@@ -46,6 +46,7 @@ public final class ElysiumOverlayService extends Service {
     private WindowManager windows;
     private WindowManager.LayoutParams layout;
     private ElysiumPresenceView presence;
+    private ElysiumManifestation.Controller embodiment;
     private ElysiumPlacement placement;
     private SharedPreferences settings;
     private final Rect usable=new Rect();
@@ -66,8 +67,8 @@ public final class ElysiumOverlayService extends Service {
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();cancelGesture(true);frames.invalidate();}
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();reposition();refresh();}
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();if(embodiment!=null)embodiment.stop();cancelGesture(true);frames.invalidate();}
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();if(embodiment!=null)embodiment.start();reposition();refresh();}
             if(presence!=null){
                 presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
                 if(!screenOn)presence.bindSnapshot(null,settings.getBoolean("quiet",false));
@@ -82,7 +83,7 @@ public final class ElysiumOverlayService extends Service {
         if(!Settings.canDrawOverlays(this)||windows==null){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
         DesignSystem.configure(this);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
-        presence=new ElysiumPresenceView(this);presence.setQuiet(settings.getBoolean("quiet",false));
+        presence=new ElysiumManifestationView(this);embodiment=new ElysiumManifestation.Controller(this,(ElysiumManifestationView)presence);presence.setQuiet(settings.getBoolean("quiet",false));
         presence.setOnClickListener(v->openWorkspace());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
         presence.setAccessibilityDelegate(new View.AccessibilityDelegate(){
@@ -133,7 +134,7 @@ public final class ElysiumOverlayService extends Service {
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
         registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
-        if(screenOn)observation.start();
+        if(screenOn){observation.start();embodiment.start();}
         reportInteraction("show");refresh();
     }
     /** One stream owns a single placement transaction. In particular, once a
@@ -448,7 +449,7 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;frames.invalidate();observation.stop();if(embodiment!=null)embodiment.close();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

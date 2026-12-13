@@ -308,6 +308,21 @@ fn binary_unassigned_active_surface_does_not_inherit_an_unused_palette(){
 }
 
 #[test]
+fn scoped_character_selection_pins_revision_before_automatic_representation_choice(){
+    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("scope.asterion");
+    binary_fixture(&path,|_|{});let c=Signal::default();
+    let original=display(&path,AUTO,"",0.,&c).unwrap();
+    let pinned=display(&path,AUTO,&original.revision,0.,&c).unwrap();
+    assert_eq!(pinned.revision,original.revision);assert_eq!(pinned.representation,original.representation);
+    assert_eq!(pinned.pixels.argb,original.pixels.argb);
+    let wrong=if original.revision=="0".repeat(64){"1".repeat(64)}else{"0".repeat(64)};
+    assert_eq!(display(&path,AUTO,&wrong,0.,&c).err(),Some(STALE));
+    assert_eq!(display(&path,MODEL,"",0.,&c).err(),Some(BAD));
+    assert_eq!(display(&path,PLATE,"",0.,&c).err(),Some(BAD));
+    assert_eq!(c.host.load(Ordering::Acquire),0);
+}
+
+#[test]
 fn binary_resources_render_original_glb_and_png_across_chunks(){
     let dir=tempfile::tempdir().unwrap();
     let path=dir.path().join("assets.asterion");

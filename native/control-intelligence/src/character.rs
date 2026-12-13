@@ -469,7 +469,7 @@ fn display(path:&Path,mode:i32,pin:&str,yaw:f32,signal:&Signal)->Result<Display>
 fn project(path:&Path,mode:i32,pin:&str,yaw:f32,sample:Sample<'_>,signal:&Signal)->Result<Display>{
     sample.check(mode)?;
     require(matches!(mode,AUTO|MODEL|PLATE)&&yaw.is_finite()&&yaw.abs()<=std::f32::consts::TAU&&
-        (mode==MODEL||yaw==0.)&&((mode==AUTO)==pin.is_empty()),BAD)?;
+        (mode==MODEL||yaw==0.)&&(mode==AUTO||!pin.is_empty()),BAD)?;
     let doc=Document::open(path,pin,signal)?;
     let selected=doc.selection()?;
     if !sample.representation.is_empty(){

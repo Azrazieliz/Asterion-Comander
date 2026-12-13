@@ -14,7 +14,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Native procedural expression surface for the shared cognitive state. No dialogue or sensor inference lives here. */
-public final class ElysiumPresenceView extends View {
+public class ElysiumPresenceView extends View {
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path=new Path();
     // These gradients use the same local coordinates at every viewport size.
