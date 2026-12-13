@@ -143,7 +143,10 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
 fn utterance_sources(s:&Interaction)->Vec<String>{
     let mut sources=BTreeSet::from([s.source.clone()]);
     if let Some(interpretation)=s.interpretations.as_array().and_then(|rows|rows.first()){
-        sources.extend(interpretation["evidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        // Acquired grammar and lexical annotations justify the interpretation,
+        // not the factual assertion. Only antecedents actually used to resolve
+        // a reference become additional world-evidence dependencies.
+        sources.extend(interpretation["contextEvidence"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     }sources.into_iter().collect()
 }
 fn atoms(value:&Value)->Result<Vec<Atom>,String>{
