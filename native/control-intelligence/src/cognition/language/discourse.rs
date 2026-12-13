@@ -171,7 +171,7 @@ struct Assessment{yes:bool,no:bool,evidence:BTreeSet<String>,obligations:Vec<Val
 fn assessment(value:&Value,context:&Context,bindings:&BTreeMap<String,Value>,cancel:&AtomicBool)->Result<Assessment,String>{
     cancelled(cancel)?;
     let mut result=Assessment::default();
-    if value.get("predicate").is_some(){
+    if value.get("kind").is_none()&&value.get("predicate").is_some(){
         let value=super::super::semantic::substitute(value,bindings)?;
         let atom:super::super::semantic::Atom=serde_json::from_value(value).map_err(|e|format!("E_LANGUAGE_SCOPE: {e}"))?;
         atom.validate(false)?;
@@ -226,6 +226,11 @@ fn assessment(value:&Value,context:&Context,bindings:&BTreeMap<String,Value>,can
             }return Ok(result);
         },_=>{}
     }
+    // Unknown scoped operators remain opaque. An incidental atoms field is
+    // not evidence that the operator licenses actual-world conjunction.
+    if value.get("kind").is_some(){
+        result.obligations.push(json!({"kind":"uninterpreted-semantic-operator","operator":value["kind"],"scopePreserved":true}));return Ok(result);
+    }
     if let Some(atoms)=value["atoms"].as_array(){
         return assessment(&json!({"kind":"conjunction","clauses":atoms}),context,bindings,cancel);
     }
@@ -246,7 +251,8 @@ fn scopes(value:&Value,bound:&mut Vec<String>,free:&mut BTreeSet<String>,records
     match value{Value::Object(o)=>for(k,v)in o{scopes(v,bound,free,records,&format!("{path}/{}",escape(k)))?;},
         Value::Array(a)=>for(i,v)in a.iter().enumerate(){scopes(v,bound,free,records,&format!("{path}/{i}"))?;},_=>{}}Ok(())
 }
-fn positive_atoms(value:&Value,out:&mut Vec<Value>){
+fn asserted_atoms(value:&Value,out:&mut Vec<Value>){
+    if value.get("act").is_some()&&!matches!(value["act"].as_str(),Some("assert"|"assertion")){return;}
     if value["kind"]=="negation"{
         let mut body=&value["body"];let mut negative=true;
         while body["kind"]=="negation"{negative=!negative;body=&body["body"];}
@@ -255,12 +261,12 @@ fn positive_atoms(value:&Value,out:&mut Vec<Value>){
         }
         return;
     }
-    if value.get("predicate").is_some(){
+    if value.get("kind").is_none()&&value.get("predicate").is_some(){
         if serde_json::from_value::<super::super::semantic::Atom>(value.clone()).is_ok_and(|a|a.validate(true).is_ok()){out.push(value.clone());}return;
     }
-    if value["kind"]=="conjunction"{for clause in value["clauses"].as_array().into_iter().flatten(){positive_atoms(clause,out);}return;}
-    if value.get("act").is_some()&&!matches!(value["act"].as_str(),Some("assert"|"assertion")){return;}
-    if let Some(atoms)=value["atoms"].as_array(){for atom in atoms{positive_atoms(atom,out);}}
+    if value["kind"]=="conjunction"{for clause in value["clauses"].as_array().into_iter().flatten(){asserted_atoms(clause,out);}return;}
+    if value.get("kind").is_some(){return;}
+    if let Some(atoms)=value["atoms"].as_array(){for atom in atoms{asserted_atoms(atom,out);}}
 }
 fn finish_resolution(mut resolution:Resolution,context:&Context,cancel:&AtomicBool)->Result<Value,String>{
     resolution.meaning=materialize_entities(&resolution.meaning);
@@ -334,7 +340,7 @@ fn retain_context(context:&mut Context,interpretation:&Value,request:&Value,mode
                 add_justification(previous,&record)?;
             }else{context.referents.push(record);}
         }
-        let mut atoms=Vec::new();positive_atoms(meaning,&mut atoms);
+        let mut atoms=Vec::new();asserted_atoms(meaning,&mut atoms);
         for atom in atoms{
             // Existing acquired grammars commonly emit ordinary Atom arguments.
             // Retain actual lexical mentions as referents without requiring a
@@ -468,5 +474,20 @@ mod tests{
         let nested=json!({"kind":"quantified","quantifier":"forall","variable":"x","body":{"kind":"quantified","quantifier":"exists","variable":"x","body":{"predicate":"p","arguments":[{"var":"x"},{"var":"free"}]}}});
         let mut free=BTreeSet::new();let mut records=Vec::new();scopes(&nested,&mut Vec::new(),&mut free,&mut records,"").unwrap();
         assert_eq!(free,BTreeSet::from(["free".to_owned()]));assert_eq!(records[1]["shadowsOuterBinding"],true);
+    }
+    #[test]
+    fn scoped_or_unknown_operators_cannot_turn_attached_atoms_into_world_assertions(){
+        let c=context();let cancel=AtomicBool::new(false);let atom=json!({"predicate":"open","arguments":["a"]});
+        for kind in ["modal","conditional","quantified","disjunction","unfamiliar-operator"]{
+            let meaning=json!({"kind":kind,"act":"assert","atoms":[atom],"body":atom});
+            let mut retained=Vec::new();asserted_atoms(&meaning,&mut retained);assert!(retained.is_empty(),"{kind}");
+        }
+        for kind in ["conditional","unfamiliar-operator"]{
+            let check=assessment(&json!({"kind":kind,"predicate":"open","arguments":["a"],"atoms":[atom]}),&c,&BTreeMap::new(),&cancel).unwrap();
+            assert!(!check.yes&&!check.no);assert_eq!(check.obligations[0]["scopePreserved"],true);
+        }
+        let mut retained=Vec::new();asserted_atoms(&json!({"act":"assert","atoms":[{"kind":"conjunction","clauses":[atom,{"kind":"negation","body":atom}]}]}),&mut retained);
+        assert_eq!(retained.len(),2);assert_eq!(retained[0]["negative"],Value::Null);assert_eq!(retained[1]["negative"],true);
+        let mut question=Vec::new();asserted_atoms(&json!({"act":"query","kind":"conjunction","clauses":[atom]}),&mut question);assert!(question.is_empty());
     }
 }
