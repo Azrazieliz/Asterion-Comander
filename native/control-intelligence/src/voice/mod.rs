@@ -8,6 +8,7 @@ pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;
 pub mod sequence;
+pub mod temporal;
 pub mod resample;
 pub mod synthesis;
 pub mod wav_stream;
