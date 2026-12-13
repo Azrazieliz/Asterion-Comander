@@ -208,6 +208,35 @@ public final class NativeVoiceIndependentLifecycleTest {
             require(!fixture.runtime.input(turn, 0, new short[320]), "Retired capture accepted PCM");
         }
     }
+    static void muteRetiresProcessingMicrophoneTurn() throws Exception {
+        try (Fixture fixture = new Fixture()) {
+            fixture.engine.delayFinish = true;
+            fixture.runtime.microphonePermission(true);
+            long turn = fixture.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            require(fixture.runtime.captureStarted(turn), "microphone start rejected");
+            require(fixture.runtime.input(turn, 0, new short[320]), "microphone PCM rejected");
+            require(fixture.runtime.finishInput(turn, false), "microphone EOF rejected");
+            require(fixture.engine.finishing.await(3, TimeUnit.SECONDS), "finish barrier never reached");
+            require(!fixture.runtime.status().microphoneActive(), "finished capture was still active");
+            fixture.runtime.microphoneMuted(true);
+            require(fixture.runtime.status().state() == NativeVoiceRuntime.State.INTERRUPTED,
+                    "Mute did not retire the processing microphone turn after capture ended");
+            until(() -> fixture.engine.stops.get() == 1 && fixture.engine.closes.get() == 1,
+                    "Mute did not independently cancel blocked native finish");
+            fixture.engine.release.countDown();
+            // A marker on the production work queue establishes that the late
+            // finish has returned and all of its synchronous dispatch is done.
+            java.lang.reflect.Field queue = NativeVoiceRuntime.class.getDeclaredField("work");
+            queue.setAccessible(true);
+            CountDownLatch drained = new CountDownLatch(1);
+            ((java.util.concurrent.ExecutorService) queue.get(fixture.runtime)).execute(drained::countDown);
+            require(drained.await(3, TimeUnit.SECONDS), "late native finish did not leave the work queue");
+            require(fixture.recognized.get() == 0 && fixture.submitted.get() == 0,
+                    "Muted microphone's late transcript entered UI or dialogue");
+            require(fixture.runtime.status().state() == NativeVoiceRuntime.State.INTERRUPTED
+                    && fixture.runtime.status().microphoneMuted(), "late recognition revived muted turn");
+        }
+    }
     static String quote(String text) {
         return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\"";
     }
@@ -222,6 +251,7 @@ public final class NativeVoiceIndependentLifecycleTest {
         run("late_native_finish_after_replacement", NativeVoiceIndependentLifecycleTest::delayedFinishCannotEnterReplacement);
         run("valid_controlled_final_dispatch", NativeVoiceIndependentLifecycleTest::validFinalStillDispatches);
         run("capture_start_with_rejected_callbacks", NativeVoiceIndependentLifecycleTest::failedCapturePublicationCannotReportStarted);
+        run("mute_while_native_recognition_is_processing", NativeVoiceIndependentLifecycleTest::muteRetiresProcessingMicrophoneTurn);
         long passed = results.stream().filter(Result::passed).count();
         StringBuilder json = new StringBuilder("{\"schema\":\"asterion.control.independent-voice-lifecycle/1\",\"ok\":")
             .append(passed == results.size()).append(",\"passed\":").append(passed)
