@@ -63,8 +63,14 @@ public final class ControlScreenContextTest {
                 CaptureService.Frame fixture=publish(image,1300+step*300,7);
                 CaptureService.posted=new CaptureService.Frame(fixture.jpeg,SystemClock.now,7,size[0],size[1],nativeWidth,nativeHeight);
                 JSONObject px=visible().getJSONObject("pixels");
-                require(px.getInt("sample_width")==sampledWidth&&px.getInt("sample_height")==sampledHeight
-                    &&sampledWidth*sampledHeight<=262144,"JPEG decoding exceeded sample budget");
+                // Decoding may retain more detail with available process
+                // headroom. It must still represent this whole admitted image;
+                // individual native tile budgets have a separate transport gate.
+                int decodedWidth=px.getInt("sample_width"),decodedHeight=px.getInt("sample_height");
+                require(decodedWidth>=sampledWidth&&decodedHeight>=sampledHeight
+                    &&decodedWidth<=size[0]&&decodedHeight<=size[1]
+                    &&Math.abs((double)decodedWidth/decodedHeight-(double)size[0]/size[1])<=2.0/decodedHeight,
+                    "Adaptive JPEG decode changed the admitted frame geometry");
                 if(step==0)continue;
                 JSONArray regions=px.getJSONArray("changed_regions");
                 require(regions.length()==1,"Far-corner change not localized");

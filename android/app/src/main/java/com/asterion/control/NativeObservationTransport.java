@@ -18,7 +18,62 @@ final class NativeObservationTransport {
     record Source(String sourceId, long generation, long capturedElapsedMs,
                   int width, int height, int nativeWidth, int nativeHeight) {}
     interface NativeCall { JSONObject call(JSONObject request) throws Exception; }
+    interface TileReader { int[] read(int left,int top,int width,int height) throws Exception; }
     private NativeObservationTransport() {}
+
+    /** Process all admitted decoded pixels through individually bounded native
+     * requests. Pixel buffers are borrowed for one tile only and erased even
+     * on revocation/failure. Partial coverage is explicit and grants no action. */
+    static JSONObject observeTiles(Source frame,TileReader reader,BooleanSupplier current,
+            LongSupplier clock,NativeCall nativeCall,long memoryBytes)throws Exception {
+        if(frame==null||reader==null||frame.width()<4||frame.height()<4||frame.width()>1000000||frame.height()>1000000
+                ||frame.nativeWidth()<1||frame.nativeHeight()<1||memoryBytes<=0)
+            throw new IllegalArgumentException("Exact sampled frame and tile reader required");
+        String denied=denied(frame,current,clock.getAsLong());if(denied!=null)return unavailable(denied);
+        int columns=(frame.width()+255)/256,rows=(frame.height()+255)/256;
+        JSONArray tiles=new JSONArray();long processed=0,required=(long)frame.width()*frame.height();String blocker="";
+        long encodedBytes=0;
+        outer:for(int y=0;y<rows;y++)for(int x=0;x<columns;x++) {
+            denied=denied(frame,current,clock.getAsLong());if(denied!=null){blocker=denied;break outer;}
+            int left=(int)((long)x*frame.width()/columns),top=(int)((long)y*frame.height()/rows);
+            int width=(int)((long)(x+1)*frame.width()/columns)-left,height=(int)((long)(y+1)*frame.height()/rows)-top;
+            Source source=new Source(frame.sourceId(),frame.generation(),frame.capturedElapsedMs(),width,height,frame.nativeWidth(),frame.nativeHeight());
+            int[] rgb=null;JSONArray pixels=new JSONArray();JSONObject request=null;
+            try {
+                rgb=reader.read(left,top,width,height);
+                validate(source,rgb);for(int channel:rgb){if(channel<0||channel>255)throw new IllegalArgumentException("RGB8 tile channel");pixels.put(channel);}
+                long now=clock.getAsLong();denied=denied(frame,current,now);if(denied!=null){blocker=denied;break outer;}
+                String pin=pixelDigest(width,height,rgb);
+                JSONObject geometry=new JSONObject().put("left",left).put("top",top).put("frameWidth",frame.width()).put("frameHeight",frame.height());
+                request=new JSONObject().put("operation","perception.scene.tile").put("source",encodedSource(source,now))
+                    .put("tile",geometry).put("rgb",pixels).put("grant",new JSONObject().put("memoryBytes",memoryBytes));
+                JSONObject result=nativeCall.call(request);
+                denied=denied(frame,current,clock.getAsLong());if(denied!=null){blocker=denied;break outer;}
+                if(!matches(source,pin,now,result,"asterion.control.visual-tile/1")||!sameTile(geometry,result.optJSONObject("tile")))
+                    throw new SecurityException("native_tile_source_identity_mismatch");
+                long estimate=(long)result.toString().length()*2;
+                if(encodedBytes+estimate>memoryBytes/2){blocker="derived_scene_memory_grant";break outer;}
+                encodedBytes+=estimate;tiles.put(result);processed+=(long)width*height;
+            } catch(Exception|LinkageError failure) {
+                blocker=failure.getMessage()!=null&&failure.getMessage().startsWith("E_")?failure.getMessage():"native_tile_unavailable";
+                break outer;
+            } finally {
+                if(rgb!=null)Arrays.fill(rgb,0);for(int i=pixels.length()-1;i>=0;i--)pixels.remove(i);if(request!=null)request.remove("rgb");
+            }
+        }
+        denied=denied(frame,current,clock.getAsLong());if(denied!=null)return unavailable(denied);
+        return new JSONObject().put("schema","asterion.control.multiscale-scene/1").put("source",encodedSource(frame,clock.getAsLong()))
+            .put("available",tiles.length()>0).put("complete",processed==required).put("tiles",tiles).put("processedPixels",processed)
+            .put("requiredPixels",required).put("requiredTiles",(long)columns*rows).put("processedTiles",tiles.length())
+            .put("blocker",blocker).put("rawPixelsRetained",false).put("actionsAuthorized",false).put("ocrAvailable",false)
+            .put("authorizationRechecked",true).put("uniformBorderRequired",false)
+            .put("scope","Measured local contrast shapes at multiple scales over explicit tiled frame coverage");
+    }
+    private static boolean sameTile(JSONObject expected,JSONObject actual)throws Exception {
+        if(actual==null)return false;
+        for(String key:new String[]{"left","top","frameWidth","frameHeight"})if(integer(expected,key)!=integer(actual,key))return false;
+        return true;
+    }
 
     static JSONObject observe(Source source, int[] rgb, BooleanSupplier current,
             LongSupplier clock, NativeCall nativeCall) throws Exception {
@@ -166,9 +221,12 @@ final class NativeObservationTransport {
     }
 
     private static boolean matches(Source s, String digest, long requestedNow, JSONObject result) {
+        return matches(s,digest,requestedNow,result,"asterion.control.pixel-layout/1");
+    }
+    private static boolean matches(Source s, String digest, long requestedNow, JSONObject result,String schema) {
         try {
             if (result == null) return false;
-            if (!"asterion.control.pixel-layout/1".equals(result.getString("schema"))) return false;
+            if (!schema.equals(result.getString("schema"))) return false;
             JSONObject actual = result.getJSONObject("source");
             if (actual.has("pixelDigestEncoding") && !"sha256(le32(width)||le32(height)||row_major_rgb8)".equals(actual.getString("pixelDigestEncoding")))
                 return false;

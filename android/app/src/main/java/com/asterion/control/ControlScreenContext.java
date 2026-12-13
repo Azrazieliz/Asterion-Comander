@@ -205,8 +205,14 @@ final class ControlScreenContext {
                 ||(long)options.outWidth*options.outHeight>64000000L)throw new IllegalStateException("invalid_screen_extent");
         options.inJustDecodeBounds=false;
         options.inSampleSize=1;
+        // Decode from the existing authorized frame under current process
+        // headroom. Native perception pages this raster in bounded tiles;
+        // a single 65k-pixel thumbnail is no longer the whole visual working set.
+        Runtime runtime=Runtime.getRuntime();
+        long available=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+        long admittedPixels=Math.max(16,available/32);
         while((long)((options.outWidth+options.inSampleSize-1)/options.inSampleSize)
-                *((options.outHeight+options.inSampleSize-1)/options.inSampleSize)>262144)options.inSampleSize*=2;
+                *((options.outHeight+options.inSampleSize-1)/options.inSampleSize)>admittedPixels)options.inSampleSize*=2;
         Bitmap pixels=BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
         if(pixels==null)throw new IllegalStateException("screen_decode_failed");
         try{
@@ -238,10 +244,29 @@ final class ControlScreenContext {
             NativeObservationTransport.Source source=new NativeObservationTransport.Source(digest,frame.generation,
                 frame.capturedElapsedMs,columns,rows,frame.nativeWidth,frame.nativeHeight);
             JSONObject previous=prior==null||prior.nativeObservation==null?null:prior.nativeObservation.optJSONObject("descriptor");
-            return NativeObservationTransport.observe(source,rgb,null,previous,()->CaptureService.observationSession(frame)==session,
+            JSONObject coarse=NativeObservationTransport.observe(source,rgb,null,previous,()->CaptureService.observationSession(frame)==session,
                 SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost)
                 .put("captureRaster",new JSONObject().put("decodedWidth",width).put("decodedHeight",height)
                     .put("sampleWidth",columns).put("sampleHeight",rows).put("selection","rational_cell_centers"));
+            if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+            NativeObservationTransport.Source detailed=new NativeObservationTransport.Source(digest,frame.generation,
+                frame.capturedElapsedMs,width,height,frame.nativeWidth,frame.nativeHeight);
+            Runtime runtime=Runtime.getRuntime();long headroom=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+            if(width>=4&&height>=4&&headroom>=(40L<<20)){
+                JSONObject scene=NativeObservationTransport.observeTiles(detailed,(left,top,tileWidth,tileHeight)->{
+                    int[] colors=new int[Math.multiplyExact(tileWidth,tileHeight)],channels=new int[Math.multiplyExact(colors.length,3)];
+                    try{
+                        if(CaptureService.observationSession(frame)!=session)throw new SecurityException("observation_authority_revoked");
+                        pixels.getPixels(colors,0,tileWidth,left,top,tileWidth,tileHeight);
+                        for(int i=0;i<colors.length;i++){int color=colors[i];channels[i*3]=(color>>>16)&255;channels[i*3+1]=(color>>>8)&255;channels[i*3+2]=color&255;}
+                        return channels;
+                    }catch(Exception failure){Arrays.fill(channels,0);throw failure;}finally{Arrays.fill(colors,0);}
+                },()->CaptureService.observationSession(frame)==session,SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost,
+                    Math.min(headroom/2,64L<<20));
+                coarse.put("multiscaleScene",scene);
+            }else coarse.put("multiscaleScene",new JSONObject().put("available",false).put("complete",false).put("blocker","current_visual_memory_grant"));
+            if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+            return coarse;
         }finally{Arrays.fill(rgb,0);Arrays.fill(line,0);}
     }
 
