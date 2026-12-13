@@ -50,6 +50,10 @@ pub fn inspect()->Value {
     let mut usage=[0u64;3];let status=unsafe{ast::host::ast_process_memory_usage(usage.as_mut_ptr(),usage.len())};
     json!({"schema":"asterion.control.kernel/1", "nativeAbi":ast::host::ast_abi_version(),
         "controlSourceRevision":env!("CONTROL_BUILD_REVISION"), "sourceDirtyAtBuild":env!("CONTROL_BUILD_DIRTY"),
+        "controlSourceTree":env!("CONTROL_BUILD_TREE"),"controlSharedTree":env!("CONTROL_BUILD_SHARED_TREE"),
+        "controlNativeInputs":{"schema":"asterion.control.native-inputs/1",
+            "sha256":env!("CONTROL_BUILD_INPUTS_SHA256"),"files":env!("CONTROL_BUILD_INPUTS_COUNT").parse::<u64>().unwrap_or(0),
+            "scope":"Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree"},
         "wp09Revision":WP09_REVISION,"wp09Tree":WP09_TREE,
         "integration":serde_json::from_str::<Value>(include_str!("../wp09-integration.json")).unwrap_or(Value::Null),
         "host":{"os":std::env::consts::OS,"architecture":std::env::consts::ARCH},
