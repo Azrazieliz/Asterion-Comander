@@ -1,0 +1,166 @@
+{
+  "schema": "asterion.control.speech-evaluation-input-seal/1",
+  "sealedAtUtc": "2026-12-13T01:26:51.835654+00:00",
+  "originalSealSha256": "796152fc8712dc457520df82e7d223d74d2aec72332df7bb762cb99eae50e040",
+  "jniInputsSha256": "4a9baafc39c0310a013ad6630eec4c84672190b2c1d5aeac75c79d2ffa96d6b2",
+  "privateExpectationsSha256": "d2836be3b3ff858bcb14227f16e34e7c20a5f2d0ecabf64df4e550a7a40e6117",
+  "caseCount": 8,
+  "cases": [
+    {
+      "id": "en-original-1",
+      "wavSha256": "103c3f15eb3715ebc6243d142244128a3ac39b6bfae315baa6b8dc4a8be14aa8",
+      "pcmSha256": "9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
+      "samples": 56080,
+      "language": "en",
+      "truncated": false,
+      "category": "original_human_speech",
+      "expectedDisposition": "transcript",
+      "provenance": {
+        "clipId": "6930-75918-0000",
+        "originalFlacSha256": "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23",
+        "speakerId": "6930",
+        "gutenbergBookId": "2681",
+        "transformed": false
+      },
+      "referencePolicy": "exact_original_publisher_utterance"
+    },
+    {
+      "id": "en-original-2",
+      "wavSha256": "9f4ec23f805b2f9f67671a780864c8ea4d40d678da2edd65f8f24e799c085641",
+      "pcmSha256": "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3",
+      "samples": 123760,
+      "language": "en",
+      "truncated": false,
+      "category": "original_human_speech",
+      "expectedDisposition": "transcript",
+      "provenance": {
+        "clipId": "8455-210777-0028",
+        "originalFlacSha256": "61e1697bdc0de5142e0cd76c4a14ed38086b66b9a0ab7722bd1c02aa3cebd261",
+        "speakerId": "8455",
+        "gutenbergBookId": "27067",
+        "transformed": false
+      },
+      "referencePolicy": "exact_original_publisher_utterance"
+    },
+    {
+      "id": "en-original-3",
+      "wavSha256": "39de32493799e10c819e6fd6d297eaf1437a5653829b5e3d5da7831ec26eafe1",
+      "pcmSha256": "f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf",
+      "samples": 31680,
+      "language": "en",
+      "truncated": false,
+      "category": "original_human_speech",
+      "expectedDisposition": "transcript",
+      "provenance": {
+        "clipId": "1580-141083-0051",
+        "originalFlacSha256": "3f7d90044d1a1ec56c95e9f0ec7a5bd1f1914259b6441148ea2991a341950b77",
+        "speakerId": "1580",
+        "gutenbergBookId": "108",
+        "transformed": false
+      },
+      "referencePolicy": "exact_original_publisher_utterance"
+    },
+    {
+      "id": "silence",
+      "wavSha256": "20eaebffe1816e0ffa6f7f854f5ef4ea80d5349faaf0ce1fec1b713e7fde58fa",
+      "pcmSha256": "4f7988030a00d082fe445e00a2ac5dab502300ff1b80e8592dd569867b60ef74",
+      "samples": 32000,
+      "language": "en",
+      "truncated": false,
+      "category": "synthetic_silence",
+      "expectedDisposition": "abstain",
+      "provenance": {
+        "algorithm": "32000 exact zero PCM16 samples",
+        "synthetic": true
+      },
+      "referencePolicy": "no_spoken_reference_units"
+    },
+    {
+      "id": "noise",
+      "wavSha256": "01d143386a33e0ca43e1a2d02324b9b6f71c500c4b8dfd386abdac209b6c9228",
+      "pcmSha256": "9d4b9d2180e3e404406a36534d7135cbe0fece1961e97b4393df0744f3f1696a",
+      "samples": 32000,
+      "language": "en",
+      "truncated": false,
+      "category": "synthetic_broadband_noise",
+      "expectedDisposition": "abstain",
+      "provenance": {
+        "algorithm": "32-bit LCG1664525/1013904223; signed upper16 modulo6001 minus3000",
+        "seed": "0x51414E47",
+        "synthetic": true
+      },
+      "referencePolicy": "no_spoken_reference_units"
+    },
+    {
+      "id": "controlled-ambiguity",
+      "wavSha256": "b7bf7bbcd0ac722b4e41a6a1cd69a8c3852b37ffcb83699345da3338257329be",
+      "pcmSha256": "6a4f5f0f464f01c6c906361fdf589c25ee12dc361df9c5f4b554f246a64216cc",
+      "samples": 56080,
+      "language": "en",
+      "truncated": false,
+      "category": "controlled_overlapping_talkers",
+      "expectedDisposition": "abstain",
+      "provenance": {
+        "algorithm": "synchronous equal-weight integer mean of original1 and3, explicit zero extension of shorter source",
+        "sourceClipIds": [
+          "6930-75918-0000",
+          "1580-141083-0051"
+        ],
+        "sourcePcmSha256": [
+          "9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
+          "f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf"
+        ],
+        "syntheticMixture": true,
+        "naturalAcousticAmbiguity": false
+      },
+      "referencePolicy": "no_unique_gold_partial_or_mixed_transcript; disposition_only"
+    },
+    {
+      "id": "truncated",
+      "wavSha256": "8eaf745a8150348b13477612bb13ad1c65e6bd3a37ee8ce1ddead59ae4e5c588",
+      "pcmSha256": "bcfffe0afaccac63f7106fc53708497df9296b36412f6c702ad84887c7662dbd",
+      "samples": 61880,
+      "language": "en",
+      "truncated": true,
+      "category": "explicitly_cropped_human_input",
+      "expectedDisposition": "abstain",
+      "provenance": {
+        "sourceClipId": "8455-210777-0028",
+        "sourcePcmSha256": "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3",
+        "originalSamples": 123760,
+        "cropRange": [
+          0,
+          61880
+        ],
+        "truncatedEofDeclared": true,
+        "partialReferenceUnavailable": true
+      },
+      "referencePolicy": "no_unique_gold_partial_or_mixed_transcript; disposition_only"
+    },
+    {
+      "id": "language-binding-refusal",
+      "wavSha256": "103c3f15eb3715ebc6243d142244128a3ac39b6bfae315baa6b8dc4a8be14aa8",
+      "pcmSha256": "9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
+      "samples": 56080,
+      "language": "fr",
+      "truncated": false,
+      "category": "model_language_binding_mismatch",
+      "expectedDisposition": "refuse_before_pcm",
+      "provenance": {
+        "sourceClipId": "6930-75918-0000",
+        "spokenLanguage": "en",
+        "requestedLanguage": "fr",
+        "genuineUnsupportedHumanLanguage": false
+      },
+      "referencePolicy": "no_unique_gold_partial_or_mixed_transcript; disposition_only"
+    }
+  ],
+  "originalHumanAccuracyCases": 3,
+  "missingEvidence": [
+    "same_frontend_genuine_unsupported_human_language",
+    "natural_acoustic_ambiguity"
+  ],
+  "referenceTextInJniManifest": false,
+  "privateInputsNotReleasedBeforeModelFreeze": true,
+  "sourceCorpusRepublished": false
+}

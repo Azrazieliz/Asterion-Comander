@@ -23,6 +23,7 @@ import wave
 
 DATASET = "openslr/librispeech_asr"
 OWNER_GRANT = "002701ec12f24a37ae6bcbccf5bfd87094381eb6"
+OWNER_GRANT_DOCUMENT_SHA256 = "69d9aad766f781d37bc1b7bbbfa4ee0ae3c5723b84f6d88ac0dd6dcb0a1b8320"
 REVISION = "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1"
 ALLOWED_HOSTS = {"huggingface.co", "datasets-server.huggingface.co"}
 
@@ -62,10 +63,21 @@ class Fetcher:
             length = headers.get("content-length")
             if length is not None and int(length) > bound:
                 raise ValueError("Response exceeds the remaining acquisition bound")
-            raw = response.read(bound + 1)
-            self.received += len(raw)
-            if len(raw) > bound:
-                raise ValueError("Response exceeded the bounded item read")
+            body = bytearray()
+            while True:
+                available = bound - len(body)
+                if available == 0:
+                    if length is not None and len(body) == int(length):
+                        break
+                    raise ValueError("Bounded response ended without a verified complete extent")
+                chunk = response.read(min(65536, available))
+                if not chunk:
+                    break
+                body.extend(chunk)
+                self.received += len(chunk)
+            raw = bytes(body)
+            if length is not None and len(raw) != int(length):
+                raise ValueError("Publisher response is incomplete")
         # Signed public transport query strings are held only in the sealed row
         # response. The durable provenance route is revision/row pinned.
         safe_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path,
@@ -107,6 +119,14 @@ def acquire(args):
         raise ValueError("Unsupported official chapter/work metadata schema")
     if args.output_dir.exists() or args.public_receipt.exists():
         raise ValueError("Refusing to overwrite an existing acquisition or seal")
+    ancestor = args.output_dir.resolve()
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    if subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ancestor, capture_output=True).returncode == 0:
+        raise ValueError("Corpus-bearing evaluator output must remain outside any git worktree")
+    authorization = subprocess.check_output(["git", "show", OWNER_GRANT + ":AGENTS.md"], cwd=Path(__file__).resolve().parents[1])
+    if sha(authorization) != OWNER_GRANT_DOCUMENT_SHA256:
+        raise ValueError("Exact owner authorization is missing or changed")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise ValueError("Existing ffmpeg is required for lossless FLAC unpacking")
@@ -202,6 +222,7 @@ def acquire(args):
               "language": "en", "license": "CC BY 4.0", "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
               "attribution": "LibriSpeech by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur; OpenSLR SLR12; source recordings from LibriVox",
               "ownerAuthorizationCommit": OWNER_GRANT, "ownerAuthorizationPath": "AGENTS.md",
+              "ownerAuthorizationDocumentSha256": OWNER_GRANT_DOCUMENT_SHA256,
               "chapterWorkMapSha256": args.metadata_map_sha256,
               "selectionPolicy": {"rowAnchors": args.row_offsets, "candidatesPerAnchor": args.candidates_per_anchor,
                                   "maximumWholeClipSeconds": args.max_seconds, "firstEligibleInPublisherRowOrder": True,
