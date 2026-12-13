@@ -1365,5 +1365,124 @@
     "audioTextAudioMilestonePassed": false,
     "androidBuilt": false,
     "targetDeviceTested": false
+  },
+  "controlCompletionCampaign": {
+    "schema": "asterion.control.completion-campaign/1",
+    "date": "2026-12-13",
+    "branch": "pro/control-completion-20261213",
+    "preservedParent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+    "ownerEvidenceAddendum": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+    "handoff": "docs/control-native-intelligence/CI040_CONTROL_COMPLETION_HANDOFF.md",
+    "orderedCheckpoints": "docs/control-native-intelligence/SOURCE_CHECKPOINTS.md",
+    "status": "Verified host implementation slice; human transcription qualification FAILED; product completion not claimed",
+    "nativeAcousticProducerImplemented": true,
+    "wholeUtteranceCtcFitExecuted": true,
+    "outsidePretrainedSpeechUsed": false,
+    "recognitionAcquired": false,
+    "defaultRecognitionEnabled": false,
+    "audioTextAudioMilestonePassed": false,
+    "frozenEnglishArtifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+    "englishDevelopment": {
+      "cases": 4,
+      "abstentions": 4,
+      "exactMatches": 0,
+      "wer": {
+        "errors": 130,
+        "referenceUnits": 130,
+        "substitutions": 0,
+        "deletions": 130,
+        "insertions": 0
+      },
+      "cer": {
+        "errors": 654,
+        "referenceUnits": 654,
+        "substitutions": 0,
+        "deletions": 654,
+        "insertions": 0
+      },
+      "path": "native CLI, original human PCM"
+    },
+    "englishHeldOut": {
+      "cases": 3,
+      "speakers": 3,
+      "sourceWorks": 3,
+      "abstentions": 2,
+      "incorrectNonemptyFinalCandidates": 1,
+      "exactMatches": 0,
+      "wer": {
+        "errors": 31,
+        "referenceUnits": 31,
+        "substitutions": 1,
+        "deletions": 30,
+        "insertions": 0
+      },
+      "cer": {
+        "errors": 161,
+        "referenceUnits": 168,
+        "substitutions": 0,
+        "deletions": 161,
+        "insertions": 0
+      },
+      "path": "actual Java WAV acquisition, PCM-only JNI, native scorer and CTC",
+      "additionalSamplesFromProvenanceReplay": 0
+    },
+    "negativeControls": {
+      "finalDispositionsPassed": 5,
+      "cases": 5,
+      "unqualifiedFalsePartialsObserved": true,
+      "genuineUnsupportedLanguageQualified": false,
+      "naturalAcousticAmbiguityQualified": false
+    },
+    "french": {
+      "humanRecognitionExecuted": false,
+      "reason": "Observed per-item Ogg/Opus did not establish the admitted original lossless16kmonoPCM16 evidence; no compatible model"
+    },
+    "correctedNativeBuild": {
+      "localSource": "f1a0b0aaa981e2d45186da936944422686533f7b",
+      "publishedEquivalent": "488c9cc763bf185cfb3fe83abe1e9d097cfcf2b3",
+      "tree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+      "nativeInputSha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+      "inputFiles": 103,
+      "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+      "actualCliAndJniIdentityVerified": true,
+      "receipt": "reports/control-completion/build-identity/actual-cli-jni-green.json"
+    },
+    "priorBuildProvenanceFailurePreserved": true,
+    "slices": {
+      "voiceLifecycle": "11 independent controlled host cases green; no physical acoustics",
+      "nativeSpeechMathAndAdmission": "46 full-native CTC/scorer/session tests; engineering evidence only",
+      "pixelDocuments": "7 independently authored layouts accepted/abstained as specified;48 actual JNI transport checks; no OCR",
+      "pngInteroperability": "19 native tests;31 JNI calls;8 exact independent image round trips;11 negative cases",
+      "signedCharacterMotion": "same79 corrected-identity JNI assertions; synthetic signed GLB mechanism, no Elysium asset"
+    },
+    "synthesisIntelligibilityVerified": false,
+    "characterVoiceAvailable": false,
+    "nativeOcrAcquired": false,
+    "androidBuilt": false,
+    "applicationJavaCompiledThisCampaign": false,
+    "targetDeviceTested": false,
+    "ciTriggered": false,
+    "releasePublished": false,
+    "upstreamWp09Modified": false,
+    "protectedOriginal12Modified": false,
+    "blockers": [
+      "English acoustic accuracy and coverage",
+      "French compatible source/front end/model and independent evaluation",
+      "True unsupported-language and natural acoustic ambiguity evidence",
+      "Audio-alone synthesis intelligibility",
+      "Actual signed Elysium Character and Character Voice Knowledge",
+      "Supported Android SDK/NDK/JDK/Rust/Vulkan/QAIRT build host",
+      "Integrated app startup/Work/Library/permission and authorized nonproduction physical audio acceptance"
+    ],
+    "evidence": [
+      "reports/control-completion/qualification/HUMAN_SPEECH_JNI_QUALIFICATION.md",
+      "reports/control-completion/qualification/human-speech-jni-score.json",
+      "reports/control-completion/build-identity/README.md",
+      "reports/control-completion/character-motion/identity-corrected-jni.json",
+      "reports/control-completion/qualification/table-actual-jni-comparison.json",
+      "reports/control-completion/png/actual-jni.json",
+      "reports/control-completion/qualification/host-capabilities.json"
+    ],
+    "countPolicy": "Per-suite evidence, no summed completion metric; extracted, synthetic, host JNI, Android and physical boundaries remain separate"
   }
 }

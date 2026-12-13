@@ -67,7 +67,7 @@ explicit-pin flag; source and artifact hashes are checked again afterward.
 | Native executable | `0c244b39d5af9784c550c828358b1dc1960711f18ade0b05655179a4a3c88ee7` |
 | No-audio identity receipt | `1a936bcf072d7753759bf77e84dbaef71065c1477dc39fa6ecf6c29a274c9dc4` |
 
-The exact command and build output are retained in `pinned-build.log`; both
+The build output is retained in `pinned-build.log`; both
 identity observations and every input hash are in `actual-cli-jni-green.json`.
 Environment: Linux x86-64, Rust/Cargo 1.100.1, OpenJDK 21, existing dependencies,
 offline locked build. This is a host native build, not an Android application

@@ -148,10 +148,14 @@ packaging/startup, and physical-device acceptance remain unqualified.
 
 The runner and scorer refuse to overwrite prior evidence. The following are the
 exact executed commands; any deliberate reproducibility replay must use new
-output paths and remains a replay of these same three samples. Private corpus
-files and frozen candidate bytes are outside Git. Their exact paths and hashes
-are retained in the private evaluator workspace; source-only checkout alone does
-not contain or imply permission to republish them.
+output paths and remains a replay of these same three samples. Corpus audio,
+literal references and hypotheses remain outside Git. Their exact paths and
+hashes are retained in the private evaluator workspace; a source-only checkout
+does not contain or imply permission to republish that corpus. The frozen
+learned-parameter candidate is intentionally public at
+`reports/control-native-completion/human-acoustic-pilot/english-sequence-candidate.json`
+with SHA-256 `81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735`.
+The private evaluator also retained an identical read-only copy of that model.
 
 ```bash
 cd /workspace/scratch/2fdc4248e1d5/control-voice-eval
