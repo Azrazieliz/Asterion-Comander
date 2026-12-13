@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.table-checker-evidence-admission/1",
+  "ok": true,
+  "checkerSha256": "2d9ce51239baef8d032186174b4baaf94e8b609ca7c9c31c9e07863eb4f75820",
+  "testSha256": "2618b3be4f724a18bb2aa01a266e883fa59cb126e94cfae8db1b7e69a4efb19d",
+  "testsRun": 12,
+  "failures": [],
+  "errors": [],
+  "legacyUnpinnedBaseline": false,
+  "fixtureProvenance": "Inert one-pixel handcrafted objects created in temporary directories; no detector execution",
+  "originalLayoutsOrSpeechInputsRead": false,
+  "nativeOrJavaExecuted": false,
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+    "-B",
+    "/workspace/scratch/2fdc4248e1d5/control-qualification/tests/native_control/test_independent_table_checker.py",
+    "--receipt",
+    "reports/control-completion/qualification/table-checker-admission-green.json"
+  ],
+  "checkerUnchangedDuringTests": true
+}

@@ -1,0 +1,47 @@
+{
+  "schema": "asterion.control.independent-table-fixture-regeneration/1",
+  "allJsonBytesEqual": false,
+  "manifestAndSealedPerCaseBytesEqual": true,
+  "generatorSha256": "926e2b791081305c33d1220f7851b374e21a710ae98cd8ff31a6b3e9a7436e42",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+    "-B",
+    "/workspace/scratch/2fdc4248e1d5/control-qualification/tests/native_control/author_table_evaluation.py",
+    "--output",
+    "/workspace/scratch/2fdc4248e1d5/table-checker-regression/regenerated-fixtures"
+  ],
+  "fixtureManifestSha256": "b562031efe62099df4ffa40478d4d6437bc1d4fed75bbc668fff18a78a62233f",
+  "fixtureCount": 7,
+  "jsonFilesCompared": 16,
+  "filesSha256": {
+    "manifest.json": "b562031efe62099df4ffa40478d4d6437bc1d4fed75bbc668fff18a78a62233f",
+    "inputs.json": "58a67b34b76ab41e3f7d552c27a84de92697ff7732e26ba95574638612b35db9",
+    "inputs/portrait_unequal.json": "c604480f1809694358aefc817d31a1812ad82e1d687fecaa387b7b4822662c7a",
+    "expected/portrait_unequal.json": "ab84d60f902c5fd4dddd7c46c32825499937b056da60f961b8ba3addf8e10068",
+    "inputs/landscape_colored.json": "bc581f1b0a41662cbb307583b16ec917d10bc703eccda425e437122ef50157f4",
+    "expected/landscape_colored.json": "317dcaa78abccd90c2cccee20ceccc046f2a896f127c5ff261dc9436c457d1e6",
+    "inputs/rectangular_merges.json": "4714cb9a0a0e8851e0844bebc84de325c5c3c868a7052900aafabbcb4770d6fe",
+    "expected/rectangular_merges.json": "d5ced12a196aa61c23716a03d16910d7c3d37b2a61535bea5a76b0c62884bda9",
+    "inputs/two_distinct_tables.json": "750d445ada616a173d0bf78a52df6e52afd5c7b2e6f755b7f80d89d5a09b4a31",
+    "expected/two_distinct_tables.json": "32222189409f593dd26db3b9de22fc69a2db74f626589c604dc1c91f029b6dd4",
+    "inputs/open_outer_boundary.json": "532a2230c7fe0c3da605fb953fd4825f2dd2798d6b9c1492c56270a92a6b16e3",
+    "expected/open_outer_boundary.json": "066e07a95207765d82db373c3db525a8dbb9dc71fac005ececbba24a30e3055f",
+    "inputs/nonrectangular_merge.json": "f06ab892d324b905d2e093ab8c027bc0250410ecb13e0312d5c69b98745f81e9",
+    "expected/nonrectangular_merge.json": "10ade7ae44d91152ef8ef1c65f7014d1e4c149301992e3cdd346412bd036e516",
+    "inputs/unruled_marks.json": "0324548e98cce3b16f2e5cba08b2f16ed58128d7098af38cc409ac8202e9d78d",
+    "expected/unruled_marks.json": "4070f1462adbadde52aca95e85f9f85f34b7a2829e72c67d5ecc9cffe3ff67c5"
+  },
+  "mismatches": [
+    {
+      "path": "inputs.json",
+      "retainedSha256": "6dd8001ef9b4ed19f227c2ff99a3292503ba3f23442702aee7687838b07aaeea",
+      "regeneratedSha256": "58a67b34b76ab41e3f7d552c27a84de92697ff7732e26ba95574638612b35db9",
+      "jsonValuesEqual": true
+    }
+  ],
+  "originalEvidenceUnchanged": true,
+  "nativeDetectorOrJniExecuted": false,
+  "originalObservationsCompared": false,
+  "speechEvidenceRead": false,
+  "scope": "Generator byte reproducibility only; no new native accuracy result"
+}
