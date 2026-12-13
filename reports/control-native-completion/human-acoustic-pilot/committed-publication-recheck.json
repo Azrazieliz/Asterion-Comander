@@ -1,0 +1,15 @@
+{
+  "schema": "asterion.control.committed-corpus-publication-recheck/1",
+  "checkedAtUtc": "2026-12-13T01:34:35.761187+00:00",
+  "sourceCommit": "19f1fd0f72339f55efd6d0497687c0d7e4cf8ebf",
+  "baseCommit": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "readMode": "git cat-file exact committed blobs, not changing working files",
+  "scannedNewOrModifiedTrackedFiles": 142,
+  "scannedBytes": 3385112,
+  "fitAndDevelopmentUtterancesCompared": 28,
+  "originalAndWavHashesCompared": 56,
+  "exactFullCorpusUtteranceMatches": [],
+  "exactCorpusAudioFileMatches": [],
+  "changedAudioExtensionPaths": [],
+  "scope": "authorized fit/development corpus only; independently held evaluator references and audio were not read"
+}

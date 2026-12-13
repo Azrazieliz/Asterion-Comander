@@ -1,0 +1,32 @@
+{
+  "schema": "asterion.control.frozen-fit-build-identity-recheck/1",
+  "checkedAtUtc": "2026-12-13T01:33:52.800878+00:00",
+  "kernelPath": "/workspace/scratch/2fdc4248e1d5/sequence-kernel-frozen/control-kernel",
+  "kernelBytes": 250197600,
+  "beforeKernelSha256": "dd3b3cfa179d16daf7d9bbf844af3c05c42668a6de566a4400599e29c28cc6a9",
+  "afterKernelSha256": "dd3b3cfa179d16daf7d9bbf844af3c05c42668a6de566a4400599e29c28cc6a9",
+  "expectedKernelSha256": "dd3b3cfa179d16daf7d9bbf844af3c05c42668a6de566a4400599e29c28cc6a9",
+  "candidateSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "expectedCandidateSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "trainingPerformed": false,
+  "modelModified": false,
+  "nativeSourceChanged": false,
+  "privateExactResponseReceiptSha256": "f0ef25376146b7b694ffc30c901ea05bdee904628ae8b8516b4c39b560e50cec",
+  "foundationResponseSha256": "174e2fcbfdf213c554c3fd569b99cac30df6110f1a282f1117dec5b07537ce27",
+  "selfReportedNativeBuild": {
+    "controlSourceRevision": "7ca7b01102d9e98d6280d92fbba44387c442d9df",
+    "sourceDirtyAtBuild": "false",
+    "host": {
+      "architecture": "x86_64",
+      "os": "linux"
+    }
+  },
+  "nativeSequenceProfileSha256": "4bd8a9a93acc52ea5151d899eca99e5e3ca54d11e83bf2d0160c15c968bcefa8",
+  "provenanceBoundary": "This verifies preserved binary bytes and their live self-reported identity. It does not independently establish compiled-source provenance while Cargo build-identity caching is under investigation. No retraining or model modification occurred.",
+  "sourceLookup": {
+    "commit": "7ca7b01102d9e98d6280d92fbba44387c442d9df",
+    "path": "native/control-intelligence/src/voice/sequence.rs",
+    "sha256": "f457fea257336f9a6109a0efa9bec6de6241b019d12adc79854300c4bb24ba31",
+    "scope": "git source lookup only, not a reconstruction of compiled bytes"
+  }
+}
