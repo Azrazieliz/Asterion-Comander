@@ -1,0 +1,30 @@
+{
+  "schema": "asterion.control.completion-checkpoint/1",
+  "slice": "native acoustic symbol producer and session admission",
+  "parent": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "branch": "pro/control-completion-20261213",
+  "dotObservedHead": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+  "baseVoiceCheckpoint": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+  "sourceSha256": {
+    "native/control-intelligence/src/voice/scorer.rs": "0b08513a4924d9bdd5a565c414d51859ccd6e4107de61f9c0635881930919596",
+    "native/control-intelligence/src/voice/session.rs": "44fa0753c774563e6a603631d4c96ae1c48853c87945d013891863aed5664630",
+    "native/control-intelligence/src/voice/mod.rs": "beca19c3ab4c7c3edb44067661ae671f70670bf29c35ea1b8c5a166350dc3314",
+    "native/control-intelligence/tests/voice_scorer.rs": "f815e545f6abc4163241f80bc85e2ef0c0bb837af91a6e8fd87e710f2457c872"
+  },
+  "executed": {
+    "scope": "extracted actual production voice modules, same source paths; not full crate or JNI",
+    "testsPassed": 14,
+    "scorerTests": 11,
+    "logSha256": "365c5f3054c9ed8993442bab65f7d42ce1fe7263e041c0c947e2953e8a4756b6",
+    "command": "cargo test --offline --manifest-path /workspace/scratch/2fdc4248e1d5/scorer-extracted/Cargo.toml -j 2",
+    "fixtureProvenance": "authored oscillator signals; synthetic engineering only; no human fit, reference phrase, supplied score vector, or speech claim"
+  },
+  "fullCrateCommand": "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --test voice_scorer --test voice_session --test voice_decoder",
+  "priorGap": "Published parent emits acoustic features but has no bound acoustic-to-symbol score producer. No new baseline speech run claimed.",
+  "recognitionAcquired": false,
+  "humanSpeechGate": "blocked: no admitted compatible human fit/evaluation evidence",
+  "androidBuilt": false,
+  "deviceTested": false,
+  "productionDefault": "unqualified recognition remains disabled",
+  "limits": "Model is a native diagonal acoustic distance component fitted to explicitly aligned Unicode labels. It is not a qualified human recognizer or automatic language detector. Raw-waveform phonetic artifacts, clock substitutions and unqualified activation refuse."
+}

@@ -5,6 +5,7 @@ pub mod input;
 pub mod decoder;
 pub mod pronunciation;
 pub mod recognition;
+pub mod scorer;
 pub mod resample;
 pub mod synthesis;
 pub mod wav_stream;
@@ -17,7 +18,9 @@ pub fn inspect() -> Value {
         "schema":"asterion.control.native-voice/1",
         "input":"bounded-native-pcm-framing-and-acoustic-activity",
         "recognitionAcquired":false,
-        "recognitionBlocker":"No authorized acquired acoustic-to-phoneme/transcript artifact with independent recording evidence is installed in this source.",
+        "acousticScoringProducer":"native-evidence-fitted-logmel-symbol-distance/1",
+        "scoringCandidateAdmission":"hash-pinned-development-evaluation-only",
+        "recognitionBlocker":"No authorized human-fitted acoustic symbol artifact and independent human evaluation are installed; recognition remains disabled.",
         "synthesis":"experimental-original-source-filter",
         "synthesisIntelligibilityVerified":false,
         "characterVoiceAvailable":false,

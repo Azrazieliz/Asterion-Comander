@@ -1,0 +1,69 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling generic-array v0.14.7
+   Compiling typenum v1.20.1
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling syn v3.0.10
+   Compiling serde_json v1.0.154
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling digest v0.10.7
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling sha2 v0.10.9
+   Compiling control-intelligence-scorer-extracted v0.0.0 (/workspace/scratch/2fdc4248e1d5/scorer-extracted)
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/src/voice/session.rs:145:28
+    |
+145 | ...   let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session ide...
+    |                      ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+145 -             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
+145 +             let id=NEXT_ID.try_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
+    |
+
+warning: `control-intelligence-scorer-extracted` (lib test) generated 1 warning (1 duplicate)
+warning: `control-intelligence-scorer-extracted` (lib) generated 1 warning (run `cargo fix --lib -p control-intelligence-scorer-extracted` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.32s
+     Running unittests src/lib.rs (/workspace/scratch/2fdc4248e1d5/scorer-extracted/target/debug/build/control-intelligence-scorer-extracted/2c067b820d13db61/out/control_intelligence-2c067b820d13db61)
+
+running 3 tests
+test voice::synthesis::acoustic_reference::every_articulatory_filter_has_strictly_stable_poles ... ok
+test voice::synthesis::acoustic_reference::resonator_matches_high_precision_independent_impulse_reference ... ok
+test voice::recognition::fft_reference::fft_agrees_with_independent_direct_dft ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running /workspace/scratch/2fdc4248e1d5/control/native/control-intelligence/tests/voice_scorer.rs (/workspace/scratch/2fdc4248e1d5/scorer-extracted/target/debug/build/control-intelligence-scorer-extracted/f9f5d3d07cd265e0/out/voice_scorer-f9f5d3d07cd265e0)
+
+running 11 tests
+test default_native_session_still_has_no_model_or_transcript ... ok
+test evaluation_partitions_require_different_originals_sources_and_speakers ... ok
+test ambiguous_scores_abstain_without_inserting_silence ... ok
+test normal_dispatch_and_unqualified_enablement_are_rejected ... ok
+test pcm_to_new_symbol_order_through_real_session_without_text ... ok
+test artifact_and_contract_hashes_are_enforced ... ok
+test incremental_fit_refuses_replayed_or_overlapping_sources ... ok
+test refused_without_fit_authority_and_actual_byte_alignment ... ok
+test phone_inventory_and_unaligned_text_are_not_unicode_ctc_evidence ... ok
+test wrong_language_frame_clock_resampling_and_unknown_fields_refuse ... ok
+test silence_gap_truncation_and_stop_never_yield_final_candidate ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+   Doc-tests control_intelligence
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

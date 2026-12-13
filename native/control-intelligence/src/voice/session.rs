@@ -3,6 +3,7 @@
 use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunciation, synthesis, recognition::{SpectralConfig,SpectralFrontend}};
 use super::resample::{RationalResampler,ResampleConfig};
 use super::wav_stream::{Pcm16Format,WavPcm16Writer};
+use super::scorer::{self, Scorer, Binding};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
 
@@ -14,6 +15,8 @@ struct Slot { epoch: u64, stopped: AtomicBool, state: Mutex<State> }
 struct State {
     input: PcmStream,
     spectral: Option<SpectralFrontend>,
+    scorer: Option<Scorer>,
+    first_partial_us: Option<u64>,
     source_rate: u32,
     source_channels: u16,
     resampler: Option<RationalResampler>,
@@ -58,6 +61,8 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     let st=s.input.stats();
     json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
         "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,
+        "scoringAvailable":s.scorer.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
+        "firstPartialMicros":s.first_partial_us,"finalSegment":false,
         "stopped":slot.stopped.load(Ordering::Acquire),"stopReason":s.stop_reason,
         "sourceSampleRate":s.source_rate,"sourceChannels":s.source_channels,
         "analysisSampleRate":s.input.config().sample_rate,
@@ -79,11 +84,21 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
             "wavComplete":s.wav_complete&&!slot.stopped.load(Ordering::Acquire)},
         "retainsAudio":false})
 }
-fn batch_json(batch:InputBatch,spectral:Option<&SpectralFrontend>,slot:&Slot)->Result<Value,String>{
+fn batch_json(batch:InputBatch,s:&mut State,slot:&Slot)->Result<Value,String>{
+    if batch.events.iter().any(|e|matches!(e,EndpointEvent::Gap{..})) {
+        if let Some(scorer)=&mut s.scorer{scorer.invalidate("source_clock_discontinuity");}
+    }
     let mut frames=Vec::with_capacity(batch.frames.len());
     for f in batch.frames {
         check(slot)?;
-        let features=if f.complete {spectral.map(|frontend|frontend.extract(&f)).transpose()?}else{None};
+        let features=if f.complete {s.spectral.as_ref().map(|frontend|frontend.extract(&f)).transpose()?}else{None};
+        if let Some(scorer)=&mut s.scorer {
+            if let Some(features)=&features {scorer.observe(&f,features)?;}
+            else{scorer.invalidate("incomplete_audio_frame");}
+            if s.first_partial_us.is_none() && scorer.candidate().is_some_and(|h|!h.text.is_empty()) {
+                s.first_partial_us=Some(micros(s.created));
+            }
+        }
         frames.push(json!({"startSample":f.start_sample,"endSample":f.end_sample,
             "sampleCount":f.samples.len(),"rms":f.rms,"peak":f.peak,"zeroCrossingRate":f.zero_crossing_rate,
             "clippedSamples":f.clipped_samples,"complete":f.complete,"candidateActivity":f.candidate_activity,
@@ -94,10 +109,14 @@ fn batch_json(batch:InputBatch,spectral:Option<&SpectralFrontend>,slot:&Slot)->R
         EndpointEvent::Ended{start_sample,end_sample,reason}=>json!({"kind":"activity_ended","startSample":start_sample,"endSample":end_sample,"reason":format!("{reason:?}").to_lowercase()}),
         EndpointEvent::Gap{expected_sample,actual_sample,discarded_samples}=>json!({"kind":"gap","expectedSample":expected_sample,"actualSample":actual_sample,"discardedSamples":discarded_samples})
     }).collect();
-    Ok(json!({"frames":frames,"events":events,"transcript":null,"interpretation":"acoustic-activity-only"}))
+    Ok(json!({"frames":frames,"events":events,"transcript":null,
+        "interpretation":if s.scorer.is_some(){"unqualified-acoustic-symbol-candidate"}else{"acoustic-activity-only"}}))
 }
 pub(super) fn execute(q:&Value)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or("") {
+        "voice.scorer.fit"=>scorer::fit_request(q),
+        "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
+            "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
         "voice.open"=>{
             let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
             let source_channels=bounded(q,"channels",1,1,2)? as u16;
@@ -110,14 +129,21 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 maximum_chunk_samples:32768,..InputConfig::default()};
             let language=language(q)?;
             let frame_samples=config.sample_rate as usize*config.frame_ms as usize/1000;
-            let spectral=if q["includeFeatures"]==true {Some(SpectralFrontend::new(SpectralConfig{
+            let scorer=if let Some(value)=q.get("recognitionCandidate") {
+                if source_rate!=16000 || source_channels!=1 || target_rate!=16000 {
+                    return Err("E_ACOUSTIC_PROFILE: scorer v1 requires original 16 kHz mono PCM; resampled/phone models need a separately qualified profile".into());
+                }
+                let binding:Binding=serde_json::from_value(value.clone()).map_err(|e|format!("E_ACOUSTIC_BINDING: {e}"))?;
+                Some(Scorer::from_binding(&binding,&language,target_rate,frame_samples)?)
+            }else{None};
+            let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
                 sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
                 low_hz:80.0,high_hz:config.sample_rate as f64*0.475})?)}else{None};
             let input=PcmStream::new(config)?;
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -133,6 +159,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
+            if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
             if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
             s.stop_reason=Some(q["reason"].as_str().unwrap_or(if close{"closed"}else{"owner_stop"}).chars().take(128).collect());
@@ -162,7 +189,8 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             }else{s.input.push_i16(first,&pcm)?};
             if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
             check(&slot)?;
-            let mut out=summary(handle,&slot,&s);out["audio"]=batch_json(batch,s.spectral.as_ref(),&slot)?;
+            let audio=batch_json(batch,&mut s,&slot)?;check(&slot)?;
+            let mut out=summary(handle,&slot,&s);out["audio"]=audio;
             out["resampleGap"]=resample_gap;Ok(out)
         },
         "voice.finish"=>{
@@ -171,8 +199,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let truncated=match q.get("truncated"){None=>false,Some(v)=>v.as_bool().ok_or("E_TYPE: truncated must be boolean")?};
             if let Some(r)=&mut s.resampler{r.finish(truncated)?;}
             let batch=s.input.finish(truncated)?;s.phase="input_finished";
-            check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=batch_json(batch,s.spectral.as_ref(),&slot)?;
-            out["recognitionStatus"]=json!(if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});Ok(out)
+            check(&slot)?;let audio=batch_json(batch,&mut s,&slot)?;
+            if let Some(scorer)=&mut s.scorer{scorer.finish(truncated)?;}
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
+            out["recognitionStatus"]=json!(if s.scorer.is_some(){"acoustic_candidate_unqualified"}
+                else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});Ok(out)
         },
         "voice.synthesis.start"=>start_synthesis(q),
         "voice.synthesis.read"=>read_synthesis(q),
@@ -210,7 +241,9 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let header_bytes=writer.as_ref().map(|w|w.header().len());
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
-    s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=Some(synth);s.language=lang;s.phase="generating";
+    s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}
+    if let Some(scorer)=&mut s.scorer{scorer.invalidate("synthesis_replaced_input");}
+    s.synth=Some(synth);s.language=lang;s.phase="generating";
     s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
     let mut out=summary(handle,&slot,&s);out["voiceId"]=json!("asterion.experimental.formant");
