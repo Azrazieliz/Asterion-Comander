@@ -29,6 +29,9 @@ fn without_checkpoint(mut result:Value)->Value{
 fn stage_request(request:&Value)->Value{
     let mut request=request.clone();if let Some(fields)=request.as_object_mut(){fields.remove("checkpoint");fields.remove("generationCheckpoint");}request
 }
+fn retained_bytes(state:&State)->Result<u64,String>{
+    Ok((serde_json::to_vec(state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))
+}
 
 fn response(mut state:State,status:&str,source:Value,translation:Value,suspended:bool,reason:Value,grant_work:u64,reused:bool)->Result<Value,String>{
     let total=state.source_work.checked_add(state.generation_work).ok_or("E_LANGUAGE_RESOURCE: translation progress overflow")?;
@@ -71,9 +74,14 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
         State{schema:"asterion.control.language.translate/1".into(),input_digest:input,model_revision:model_revision.into(),phase:"parse".into(),
             source_checkpoint:None,source:None,generation_checkpoint:None,source_work:0,generation_work:0,state_digest:String::new()}
     };
-    let grant=request["grant"]["work"].as_u64().unwrap_or(100000);let mut consumed=0u64;let reused=state.phase=="generate";
+    let grant=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut consumed=0u64;let reused=state.phase=="generate";
     if state.phase=="parse"{
+        let retained=retained_bytes(&state)?;
+        if retained>=memory{return response(state,"suspended",Value::Null,Value::Null,true,json!("memory"),0,false);}
         let mut parse_request=stage_request(request);parse_request["language"]=source_language;
+        if parse_request.get("grant").is_none(){parse_request["grant"]=json!({});}
+        parse_request["grant"]["memoryBytes"]=json!(memory-retained);
         if let Some(checkpoint)=&state.source_checkpoint{parse_request["checkpoint"]=checkpoint.clone();}
         let parsed=if contextual{super::interpret(&parse_request,cancel)?}else{super::parse(&parse_request,cancel)?};
         consumed=parsed["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_TRANSLATION: source grant receipt")?;
@@ -90,11 +98,15 @@ pub(super) fn translate(request:&Value,cancel:&AtomicBool)->Result<Value,String>
     }
     let source=state.source.clone().ok_or("E_LANGUAGE_TRANSLATION_CHECKPOINT: missing interpreted source")?;
     if consumed>=grant{return response(state,"suspended",source,Value::Null,true,json!("work"),consumed,reused);}
+    // The source proof, discourse and target continuation coexist with target
+    // search. Their retention is not a second independent physical allowance.
+    let retained=retained_bytes(&state)?;
+    if retained>=memory{return response(state,"suspended",source,Value::Null,true,json!("memory"),consumed,reused);}
     let mut target=stage_request(request);target["meaning"]=source["interpretations"][0]["meaning"].clone();target["language"]=json!(target_language);
     target.as_object_mut().unwrap().remove("text");target.as_object_mut().unwrap().remove("sourceLanguage");
     if let Some(features)=request.get("targetFeatures"){target["features"]=features.clone();}
     if let Some(roots)=request.get("targetRootCategories"){target["rootCategories"]=roots.clone();}
-    if target.get("grant").is_none(){target["grant"]=json!({});}target["grant"]["work"]=json!(grant-consumed);
+    if target.get("grant").is_none(){target["grant"]=json!({});}target["grant"]["work"]=json!(grant-consumed);target["grant"]["memoryBytes"]=json!(memory-retained);
     if let Some(checkpoint)=&state.generation_checkpoint{target["generationCheckpoint"]=checkpoint.clone();}
     let realized=super::realize(&target,cancel)?;
     consumed=consumed.checked_add(realized["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_TRANSLATION: target grant receipt")?).ok_or("E_LANGUAGE_RESOURCE: translation grant overflow")?;

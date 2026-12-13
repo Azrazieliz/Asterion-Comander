@@ -127,6 +127,24 @@ fn ordinary_acquired_argument_mentions_feed_future_discourse_without_new_marker_
 }
 
 #[test]
+fn contextual_translation_reserves_its_source_proof_before_target_search(){
+    let model=model();let context=context(vec![referent("beacon","Beacon",json!({"number":"singular"}),"scene-a")]);
+    let request=json!({"operation":"cognition.language.translate","model":model,"text":"Iris observes it","language":"en","targetLanguage":"en","context":context});
+    let baseline=dispatch(request.clone()).unwrap();assert_eq!(baseline["state"],"realized","{baseline}");
+    let source_work=baseline["progress"]["sourceWork"].as_u64().unwrap();
+    let mut sliced=request.clone();sliced["grant"]=json!({"work":source_work,"memoryBytes":67108864});
+    let pending=dispatch(sliced.clone()).unwrap();assert_eq!(pending["state"],"suspended");assert_eq!(pending["stage"],"generate");
+    assert_eq!(pending["checkpoint"]["generationCheckpoint"],Value::Null);
+    sliced["checkpoint"]=pending["checkpoint"].clone();sliced["grant"]=json!({"work":100000,"memoryBytes":0});
+    let blocked=dispatch(sliced.clone()).unwrap();assert_eq!(blocked["suspension"],"memory");assert_eq!(blocked["progress"]["grantWork"],0);
+    assert_eq!(blocked["checkpoint"],pending["checkpoint"],"retained source must not start a target stage without physical capacity");
+    sliced["checkpoint"]=blocked["checkpoint"].clone();sliced["grant"]["memoryBytes"]=json!(67108864);
+    let finished=dispatch(sliced).unwrap();assert_eq!(finished["state"],"realized","{finished}");assert_eq!(finished["sourceParseReused"],true);
+    assert_eq!(finished["progress"]["sourceWork"],source_work);assert_eq!(finished["translation"]["text"],baseline["translation"]["text"]);
+    assert_eq!(finished["translation"]["meaning"],json!({"predicate":"observes","arguments":["Iris","Beacon"],"negative":false}));
+}
+
+#[test]
 fn ordinary_paraphrase_teaches_an_unfamiliar_word_that_composes_in_a_new_clause(){
     let model=model();let input=json!({"operation":"cognition.language.learn_paraphrase","model":model,"text":"Iris glimpses Beacon","paraphrase":"Iris observes Beacon",
         "language":"en","partition":"fit","sourceWork":"owner-paraphrase-note","sourceRoots":["owner-original-note"]});
