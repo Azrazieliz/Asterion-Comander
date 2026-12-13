@@ -13,6 +13,17 @@ fn run(args:&[String])->Result<Value,String>{
             let t=Trainer::new(spec,args[2].clone(),args[3].clone())?;
             artifact::save(Path::new(&args[4]),&t,None,&json!({"state":"uninitialized_unaccepted"}))
         },
+        Some("extend") if args.len()==7=>{
+            let(t,m)=artifact::load(Path::new(&args[1]),&args[2])?;
+            if m.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256"){return Err("E_ACOUSTIC_PROFILE: native source differs; no implicit migration".into());}
+            let spec:Spec=serde_json::from_slice(&artifact::read_bounded(Path::new(&args[3]),64*1024)?).map_err(|e|e.to_string())?;
+            let(next,receipt)=t.extend_plan(spec,args[4].clone(),args[5].clone())?;
+            artifact::save(Path::new(&args[6]),&next,Some(args[2].clone()),&receipt)
+        },
+        Some("inspect-checkpoint") if args.len()==3=>{
+            let(t,m)=artifact::load(Path::new(&args[1]),&args[2])?;
+            Ok(json!({"manifest":m,"spec":t.model.spec,"outputBirthUpdates":t.output_birth(),"recognitionAcquired":false}))
+        },
         Some("fit") if args.len()==6=>{
             let(mut t,m)=artifact::load(Path::new(&args[1]),&args[2])?;
             if m.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256"){return Err("E_ACOUSTIC_PROFILE: incompatible native continuation; explicit migration required".into());}
@@ -27,7 +38,7 @@ fn run(args:&[String])->Result<Value,String>{
             let digest=|value:&Value|->Result<String,String>{Ok(sha256(&serde_json::to_vec(value).map_err(|e|e.to_string())?))};
             // Spec hash uses the serialized struct byte order used by admission, not a Value map.
             Ok(json!({"artifactSha256":args[2],"language":model.spec.language,"trainingUpdates":model.training_updates,
-                "specSha256":sha256(&serde_json::to_vec(&model.spec).map_err(|e|e.to_string())?),
+                "spec":model.spec,"specSha256":sha256(&serde_json::to_vec(&model.spec).map_err(|e|e.to_string())?),
                 "vocabularySha256":sha256(&serde_json::to_vec(&model.spec.vocabulary).map_err(|e|e.to_string())?),
                 "temporalContractSha256":digest(&temporal::contract())?,"evidenceSha256":model.evidence_sha256,
                 "nativeInputsSha256":env!("CONTROL_BUILD_INPUTS_SHA256"),"recognitionAcquired":false}))
@@ -47,7 +58,7 @@ fn run(args:&[String])->Result<Value,String>{
             out["elapsedMicros"]=json!(u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX));
             Ok(out)
         },
-        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | describe INFERENCE.bin SHA | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES [complete|truncated]".into()),
+        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | extend PRIOR_DIR MANIFEST_SHA SPEC.json NEW_PLAN_SHA EXCLUSIONS_SHA NEW_DIR | inspect-checkpoint DIR MANIFEST_SHA | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | describe INFERENCE.bin SHA | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES [complete|truncated]".into()),
     }
 }
 fn main(){

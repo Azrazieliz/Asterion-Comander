@@ -54,11 +54,12 @@ pub fn decode_model(bytes:&[u8],pin:&str)->Result<Model,String>{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
-struct OptimizerHeader{schema:String,inference_sha256:String,parameters:usize,updates:u64,visits:u64,plan_sha256:String,exclusions_sha256:String,evidence_sha256:String}
+struct OptimizerHeader{schema:String,inference_sha256:String,parameters:usize,updates:u64,visits:u64,plan_sha256:String,exclusions_sha256:String,evidence_sha256:String,
+    #[serde(default)] output_birth:Vec<u64>,#[serde(default)] plan_start_updates:u64,#[serde(default)] plan_start_visits:u64}
 fn optimizer_bytes(t:&Trainer,inference_sha256:&str)->Result<Vec<u8>,String>{
-    let (a,b)=t.moments();let h=OptimizerHeader{schema:"asterion.control.temporal-adam/1".into(),inference_sha256:inference_sha256.into(),
+    let (a,b)=t.moments();let h=OptimizerHeader{schema:"asterion.control.temporal-adam/2".into(),inference_sha256:inference_sha256.into(),
         parameters:a.len(),updates:t.updates,visits:t.visits,plan_sha256:t.plan_sha256.clone(),exclusions_sha256:t.exclusions_sha256.clone(),
-        evidence_sha256:t.model.evidence_sha256.clone()};
+        evidence_sha256:t.model.evidence_sha256.clone(),output_birth:t.output_birth().to_vec(),plan_start_updates:t.plan_start_updates,plan_start_visits:t.plan_start_visits};
     pack(OPT_MAGIC,&h,a.iter().chain(b).copied(),MAX_OPT)
 }
 #[derive(Serialize,Deserialize)]
@@ -67,6 +68,7 @@ pub struct Manifest{
     pub schema:String,pub inference_sha256:String,pub optimizer_sha256:String,pub evidence_sha256:String,
     pub parent_manifest_sha256:Option<String>,pub plan_sha256:String,pub exclusions_sha256:String,
     pub updates:u64,pub visits:u64,pub build_revision:String,pub native_inputs_sha256:String,pub receipt_sha256:String,
+    #[serde(default)] pub plan_start_updates:u64,#[serde(default)] pub plan_start_visits:u64,
 }
 /// Paths are accepted only from the offline CLI; never expose this loader to
 /// untrusted request fields or ordinary live voice ingress.
@@ -91,11 +93,11 @@ pub fn save(dir:&Path,t:&Trainer,parent:Option<String>,receipt:&Value)->Result<V
     let evidence=json_bytes(&t.evidence)?;let receipt=json_bytes(receipt)?;
     if evidence.len()>MAX_EVIDENCE||receipt.len()>MAX_MANIFEST*4||sha256(&evidence)!=t.model.evidence_sha256{
         return Err("E_RESOURCE: inconsistent or excessive checkpoint metadata".into());}
-    let m=Manifest{schema:"asterion.control.temporal-checkpoint/1".into(),inference_sha256,
+    let m=Manifest{schema:"asterion.control.temporal-checkpoint/2".into(),inference_sha256,
         optimizer_sha256:sha256(&optimizer),evidence_sha256:sha256(&evidence),parent_manifest_sha256:parent,
         plan_sha256:t.plan_sha256.clone(),exclusions_sha256:t.exclusions_sha256.clone(),updates:t.updates,visits:t.visits,
         build_revision:env!("CONTROL_BUILD_REVISION").into(),native_inputs_sha256:env!("CONTROL_BUILD_INPUTS_SHA256").into(),
-        receipt_sha256:sha256(&receipt)};
+        receipt_sha256:sha256(&receipt),plan_start_updates:t.plan_start_updates,plan_start_visits:t.plan_start_visits};
     let manifest=json_bytes(&m)?;
     fs::create_dir(dir).map_err(|e|format!("E_IO: new checkpoint directory required: {e}"))?;
     create_file(&dir.join("inference.bin"),&inference)?;
@@ -110,7 +112,7 @@ pub fn save(dir:&Path,t:&Trainer,parent:Option<String>,receipt:&Value)->Result<V
 pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
     let bytes=read_bounded(&dir.join("manifest.json"),MAX_MANIFEST)?;require_pin(&bytes,manifest_pin)?;
     let m:Manifest=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
-    if m.schema!="asterion.control.temporal-checkpoint/1"||m.parent_manifest_sha256.as_ref().is_some_and(|s|!hash(s))
+    if !["asterion.control.temporal-checkpoint/1","asterion.control.temporal-checkpoint/2"].contains(&m.schema.as_str())||m.parent_manifest_sha256.as_ref().is_some_and(|s|!hash(s))
         ||!hash(&m.native_inputs_sha256)||!hash(&m.plan_sha256)||!hash(&m.exclusions_sha256){
         return Err("E_ACOUSTIC_FORMAT: checkpoint contract mismatch".into());}
     let inference=read_bounded(&dir.join("inference.bin"),MAX_MODEL)?;
@@ -119,14 +121,17 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
     let evidence:BTreeMap<String,Evidence>=serde_json::from_slice(&evidence).map_err(|e|e.to_string())?;
     let optimizer=read_bounded(&dir.join("optimizer.bin"),MAX_OPT)?;require_pin(&optimizer,&m.optimizer_sha256)?;
     let(h,raw):(OptimizerHeader,_)=unpack(&optimizer,OPT_MAGIC,MAX_OPT)?;
-    if h.schema!="asterion.control.temporal-adam/1"||h.inference_sha256!=m.inference_sha256||h.evidence_sha256!=m.evidence_sha256
+    let legacy=m.schema=="asterion.control.temporal-checkpoint/1";
+    if (if legacy{h.schema!="asterion.control.temporal-adam/1"||!h.output_birth.is_empty()||h.plan_start_updates!=0||h.plan_start_visits!=0}else{h.schema!="asterion.control.temporal-adam/2"})||h.inference_sha256!=m.inference_sha256||h.evidence_sha256!=m.evidence_sha256
         ||h.evidence_sha256!=model.evidence_sha256||h.plan_sha256!=m.plan_sha256||h.exclusions_sha256!=m.exclusions_sha256
-        ||h.updates!=m.updates||h.visits!=m.visits||h.parameters!=model.parameters().len(){
+        ||h.updates!=m.updates||h.visits!=m.visits||h.parameters!=model.parameters().len()
+        ||h.plan_start_updates!=m.plan_start_updates||h.plan_start_visits!=m.plan_start_visits{
         return Err("E_ACOUSTIC_HASH: optimizer, plan, lineage or inference mismatch".into());}
     let mut both=values(raw,h.parameters.checked_mul(2).ok_or("E_RESOURCE: optimizer dimensions")?)?;
     let second=both.split_off(h.parameters);
     let receipt=read_bounded(&dir.join("receipt.json"),MAX_MANIFEST*4)?;require_pin(&receipt,&m.receipt_sha256)?;
-    let trainer=Trainer::resume(model,evidence,h.updates,h.visits,h.plan_sha256,h.exclusions_sha256,both,second)?;
+    let clocks=if legacy{vec![0;model.spec.vocabulary.len()]}else{h.output_birth};
+    let trainer=Trainer::resume_history(model,evidence,h.updates,h.visits,h.plan_sha256,h.exclusions_sha256,both,second,clocks,h.plan_start_updates,h.plan_start_visits)?;
     Ok((trainer,m))
 }
 #[cfg(test)]

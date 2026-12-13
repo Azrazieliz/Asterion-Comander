@@ -182,19 +182,73 @@ fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
 #[derive(Clone)]
 pub struct Trainer{
     pub model:Model,pub evidence:BTreeMap<String,Evidence>,pub updates:u64,pub visits:u64,
-    pub plan_sha256:String,pub exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>
+    pub plan_sha256:String,pub exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>,
+    // Birth clocks belong to output symbol identities, not tensor positions.
+    output_birth:Vec<u64>,pub plan_start_updates:u64,pub plan_start_visits:u64
 }
 impl Trainer{
     pub fn new(spec:Spec,plan_sha256:String,exclusions_sha256:String)->Result<Self,String>{
         let model=Model::new(spec)?;
         if !hash(&plan_sha256)||!hash(&exclusions_sha256){return Err("E_CTC_EVIDENCE: exact training plan and evaluator exclusions required".into());}
-        let n=model.weights.len();let mut t=Self{model,evidence:BTreeMap::new(),updates:0,visits:0,plan_sha256,exclusions_sha256,first:vec![0.0;n],second:vec![0.0;n]};
+        let n=model.weights.len();let c=model.spec.vocabulary.len();let mut t=Self{model,evidence:BTreeMap::new(),updates:0,visits:0,plan_sha256,exclusions_sha256,first:vec![0.0;n],second:vec![0.0;n],output_birth:vec![0;c],plan_start_updates:0,plan_start_visits:0};
         t.model.evidence_sha256=digest(&t.evidence)?;Ok(t)
     }
     pub fn moments(&self)->(&[f64],&[f64]){(&self.first,&self.second)}
     pub fn resume(model:Model,evidence:BTreeMap<String,Evidence>,updates:u64,visits:u64,
         plan_sha256:String,exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>)->Result<Self,String>{
-        let t=Self{model,evidence,updates,visits,plan_sha256,exclusions_sha256,first,second};t.validate()?;Ok(t)
+        let clocks=vec![0;model.spec.vocabulary.len()];
+        Self::resume_history(model,evidence,updates,visits,plan_sha256,exclusions_sha256,first,second,clocks,0,0)
+    }
+    pub fn output_birth(&self)->&[u64]{&self.output_birth}
+    pub fn resume_history(model:Model,evidence:BTreeMap<String,Evidence>,updates:u64,visits:u64,
+        plan_sha256:String,exclusions_sha256:String,first:Vec<f64>,second:Vec<f64>,
+        output_birth:Vec<u64>,plan_start_updates:u64,plan_start_visits:u64)->Result<Self,String>{
+        let t=Self{model,evidence,updates,visits,plan_sha256,exclusions_sha256,first,second,output_birth,plan_start_updates,plan_start_visits};t.validate()?;Ok(t)
+    }
+    /// A new fit-only inventory may reorder output columns by scalar identity.
+    /// All previously learned rows, blank identity, encoder, Adam moments and
+    /// global history are retained. New rows start at zero weight and -4 bias;
+    /// their Adam bias correction starts on their actual first update. Old logits
+    /// remain identical, NOT probabilities (softmax now includes new symbols).
+    /// Host must independently validate the new plan, grants, partitions and
+    /// unopened evaluator seal. No acceptance or previous evaluation transfers.
+    pub fn extend_plan(&self,spec:Spec,plan_sha256:String,exclusions_sha256:String)->Result<(Self,Value),String>{
+        self.validate()?;spec.validate()?;
+        let mut comparable=spec.clone();comparable.vocabulary=self.model.spec.vocabulary.clone();
+        if self.updates==0||comparable!=self.model.spec||!hash(&plan_sha256)||plan_sha256==self.plan_sha256
+            ||exclusions_sha256!=self.exclusions_sha256{
+            return Err("E_CTC_MIGRATION: fitted state, unchanged numerical/decoder profile and same unopened evaluator seal required".into());
+        }
+        let old=Layout::new(&self.model.spec);let new=Layout::new(&spec);
+        let mut mapping=Vec::with_capacity(old.c);let mut retained=BTreeSet::new();
+        for (i,symbol) in self.model.spec.vocabulary.iter().enumerate(){
+            let j=spec.vocabulary.iter().position(|v|v==symbol).ok_or("E_CTC_MIGRATION: previous symbol removed")?;
+            if i==0&&j!=0{return Err("E_CTC_MIGRATION: blank identity changed".into());}
+            retained.insert(j);mapping.push((i,j));
+        }
+        let mut weights=vec![0.0;new.n];let mut first=vec![0.0;new.n];let mut second=vec![0.0;new.n];
+        let mut clocks=vec![self.updates;new.c];
+        weights[..new.out].copy_from_slice(&self.model.weights[..old.out]);
+        first[..new.out].copy_from_slice(&self.first[..old.out]);second[..new.out].copy_from_slice(&self.second[..old.out]);
+        for j in 0..new.c{weights[new.out_bias+j]=-4.0;}
+        for &(i,j) in &mapping{
+            let src=old.out+i*old.h;let dst=new.out+j*new.h;
+            weights[dst..dst+new.h].copy_from_slice(&self.model.weights[src..src+old.h]);
+            first[dst..dst+new.h].copy_from_slice(&self.first[src..src+old.h]);
+            second[dst..dst+new.h].copy_from_slice(&self.second[src..src+old.h]);
+            weights[new.out_bias+j]=self.model.weights[old.out_bias+i];
+            first[new.out_bias+j]=self.first[old.out_bias+i];second[new.out_bias+j]=self.second[old.out_bias+i];
+            clocks[j]=self.output_birth[i];
+        }
+        let new_symbols:Vec<_>=spec.vocabulary.iter().enumerate().filter(|(i,_)|!retained.contains(i)).map(|(i,v)|json!({"index":i,"symbol":v})).collect();
+        let model=Model::from_parameters(spec,self.model.evidence_sha256.clone(),self.updates,weights)?;
+        let next=Self::resume_history(model,self.evidence.clone(),self.updates,self.visits,plan_sha256,exclusions_sha256,
+            first,second,clocks,self.updates,self.visits)?;
+        let receipt=json!({"schema":"asterion.control.temporal-plan-extension/1","priorPlanSha256":self.plan_sha256,
+            "planSha256":next.plan_sha256,"retainedUpdates":self.updates,"retainedVisits":self.visits,
+            "retainedEvidenceSha256":self.model.evidence_sha256,"symbolRemapping":mapping,"newSymbols":new_symbols,
+            "retainedEncoderAndOutputLogits":true,"retainedSequenceProbabilities":false,"recognitionAcquired":false});
+        Ok((next,receipt))
     }
     pub fn validate(&self)->Result<(),String>{
         self.model.validate()?;let n=self.model.weights.len();
@@ -206,6 +260,19 @@ impl Trainer{
             ||(self.updates>0&&self.evidence.is_empty())||self.evidence.len()>MAX_EVIDENCE||self.evidence.len()as u64>self.visits{
             return Err("E_CTC_STATE: inconsistent parameter, provenance or optimizer state".into());
         }
+        let l=Layout::new(&self.model.spec);
+        if self.output_birth.len()!=l.c||self.output_birth.first()!=Some(&0)||self.output_birth.iter().any(|b|*b>self.updates)
+            ||self.plan_start_updates>self.updates||self.plan_start_visits>self.visits
+            ||self.plan_start_visits<self.plan_start_updates||self.plan_start_visits>self.plan_start_updates.saturating_mul(MAX_BATCH as u64)
+            ||self.visits-self.plan_start_visits<self.updates-self.plan_start_updates
+            ||self.visits-self.plan_start_visits>(self.updates-self.plan_start_updates).saturating_mul(MAX_BATCH as u64){
+            return Err("E_CTC_STATE: invalid per-symbol or plan-local optimizer clock".into());}
+        for (k,birth) in self.output_birth.iter().enumerate(){if *birth==self.updates{
+            let begin=l.out+k*l.h;let end=begin+l.h;
+            if self.first[begin..end].iter().chain(&self.second[begin..end]).any(|v|*v!=0.0)
+                ||self.first[l.out_bias+k]!=0.0||self.second[l.out_bias+k]!=0.0{
+                return Err("E_CTC_STATE: new symbol has nonzero moments before birth".into());}
+        }}
         let mut pcm=BTreeSet::new();let mut source=BTreeSet::new();let mut kind=None;
         for (id,e)in &self.evidence{e.validate("fit")?;permanent_exclusion(e)?;
             if id!=&e.id||!pcm.insert(&e.pcm_sha256)||!source.insert(&e.source_sha256)||kind.is_some_and(|k|k!=e.kind.as_str()){
@@ -249,13 +316,16 @@ impl Trainer{
         let scale=if norm>5.0{5.0/norm}else{1.0};
         next.updates=next.updates.checked_add(1).ok_or("E_RESOURCE: optimizer clock overflow")?;
         next.visits=next.visits.checked_add(batch_size as u64).ok_or("E_RESOURCE: visit clock overflow")?;
-        let b1=1.0-0.9_f64.powf(next.updates as f64);let b2=1.0-0.999_f64.powf(next.updates as f64);
-        for (i,d)in g.iter().enumerate(){let d=d*scale;next.first[i]=0.9*next.first[i]+0.1*d;
+        let l=Layout::new(&next.model.spec);
+        let correction=|birth:u64|{let age=(next.updates-birth)as f64;(1.0-0.9_f64.powf(age),1.0-0.999_f64.powf(age))};
+        let shared=correction(0);let output:Vec<_>=next.output_birth.iter().map(|b|correction(*b)).collect();
+        for (i,d)in g.iter().enumerate(){let (b1,b2)=if i<l.out{shared}else if i<l.out_bias{output[(i-l.out)/l.h]}else{output[i-l.out_bias]};
+            let d=d*scale;next.first[i]=0.9*next.first[i]+0.1*d;
             next.second[i]=0.999*next.second[i]+0.001*d*d;
             next.model.weights[i]-=learning_rate*(next.first[i]/b1)/((next.second[i]/b2).sqrt()+1e-8);}
         next.model.evidence_sha256=digest(&next.evidence)?;next.model.training_updates=next.updates;next.validate()?;
         let receipt=json!({"schema":SCHEMA,"state":"fitted_unaccepted","updates":next.updates,"visits":next.visits,
-            "fitSources":next.evidence.len(),"frames":total_frames,"normalizedMeanLoss":loss_sum/batch_size as f64,
+            "fitSources":next.evidence.len(),"planStartUpdates":next.plan_start_updates,"planStartVisits":next.plan_start_visits,"frames":total_frames,"normalizedMeanLoss":loss_sum/batch_size as f64,
             "gradientNormBeforeClip":norm,"gradientClipScale":scale,"records":receipts,"recognitionAcquired":false});
         *self=next;Ok(receipt)
     }
@@ -346,6 +416,26 @@ mod tests{
         assert_eq!(a,b);assert_eq!(a["observedFrames"],5);
         for span in a["spans"].as_array().unwrap(){assert!(span["endSample"].as_u64().unwrap()<=1301);}
         assert_eq!(a["recognitionAcquired"],false);
+    }
+    #[test]fn plan_extension_preserves_encoder_rows_moments_and_clocks(){
+        let mut model=Model::new(spec()).unwrap();
+        let l=Layout::new(&model.spec);
+        let e=Evidence{id:"fixture".into(),source_root:"fixture-original".into(),source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),
+            transcript_sha256:"c".repeat(64),speaker_id:"speaker".into(),source_group:"work".into(),permission_id:"grant".into(),
+            permitted_use:"fit".into(),kind:"synthetic_engineering".into(),start_sample:0,end_sample:320,label_kind:"utterance_text".into()};
+        let mut evidence=BTreeMap::new();evidence.insert(e.id.clone(),e);
+        model.evidence_sha256=digest(&evidence).unwrap();model.training_updates=10;
+        let trainer=Trainer::resume(model,evidence,10,10,"d".repeat(64),"e".repeat(64),vec![0.01;l.n],vec![0.02;l.n]).unwrap();
+        let mut expanded=trainer.model.spec.clone();expanded.vocabulary=vec!["".into(),"é".into(),"b".into(),"a".into()];
+        let (next,receipt)=trainer.extend_plan(expanded,"f".repeat(64),"e".repeat(64)).unwrap();
+        let n=Layout::new(&next.model.spec);
+        assert_eq!(next.model.parameters()[..n.out],trainer.model.parameters()[..l.out]);
+        assert_eq!(next.output_birth(),&[0,10,0,0]);assert_eq!(next.updates,10);assert_eq!(next.plan_start_updates,10);
+        let old=trainer.model.step(vec![0.2;DIM],vec![0.0;l.h]);let new=next.model.step(vec![0.2;DIM],vec![0.0;n.h]);
+        assert_eq!(old.logits[0],new.logits[0]);assert_eq!(old.logits[1],new.logits[3]);assert_eq!(old.logits[2],new.logits[2]);
+        assert_eq!(next.first[n.out+3*n.h],trainer.first[l.out+l.h]);assert_eq!(next.first[n.out+n.h],0.0);
+        assert_eq!(receipt["recognitionAcquired"],false);
+        assert!(trainer.extend_plan(next.model.spec.clone(),"f".repeat(64),"a".repeat(64)).is_err());
     }
     #[test]fn cancelled_stream_cannot_finish(){
         let m=Model::new(spec()).unwrap();let mut s=Stream::new(&m,0).unwrap();
