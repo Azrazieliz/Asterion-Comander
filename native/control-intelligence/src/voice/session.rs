@@ -2,6 +2,7 @@
 //! a worker lock. A retired handle is never reopened or silently restarted.
 use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunciation, synthesis, recognition::{SpectralConfig,SpectralFrontend}};
 use super::resample::{RationalResampler,ResampleConfig};
+use super::wav_stream::{Pcm16Format,WavPcm16Writer};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
 
@@ -17,6 +18,11 @@ struct State {
     source_channels: u16,
     resampler: Option<RationalResampler>,
     synth: Option<synthesis::Synthesizer>,
+    output_format: &'static str,
+    wav: Option<WavPcm16Writer>,
+    wav_header_pending: bool,
+    wav_bytes: u64,
+    wav_complete: bool,
     phase: &'static str,
     language: String,
     created: Instant,
@@ -68,7 +74,9 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
             "discardedSamples":st.discarded_samples,"activitySegments":st.activity_segments,
             "finished":st.finished,"cancelled":st.cancelled},
         "generation":{"generatedSamples":s.generated_samples,"firstAudioMicros":s.first_audio_us,
-            "firstInputMicros":s.first_input_us,"synthesisIntelligibilityVerified":false},
+            "firstInputMicros":s.first_input_us,"synthesisIntelligibilityVerified":false,
+            "outputFormat":s.output_format,"wavBytesEncoded":s.wav_bytes,
+            "wavComplete":s.wav_complete&&!slot.stopped.load(Ordering::Acquire)},
         "retainsAudio":false})
 }
 fn batch_json(batch:InputBatch,spectral:Option<&SpectralFrontend>,slot:&Slot)->Result<Value,String>{
@@ -110,6 +118,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
             let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,source_rate,source_channels,resampler,synth:None,
+                output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
             let receipt={let state=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;summary(id,&slot,&state)};
@@ -124,6 +133,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
             let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
             s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
+            if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
             s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
             s.stop_reason=Some(q["reason"].as_str().unwrap_or(if close{"closed"}else{"owner_stop"}).chars().take(128).collect());
             let mut out=summary(handle,&slot,&s);out["closed"]=json!(close);Ok(out)
@@ -182,6 +192,11 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
         return Err("E_UNAVAILABLE: no authorized Character voice is bound; explicit experimental generic synthesis selection is required".into());
     }
     if q.get("characterId").is_some()||q.get("speakerId").is_some(){return Err("E_PERMISSION: experimental synthesis cannot claim a Character or real-speaker identity".into());}
+    let output_format=match q.get("outputFormat") {
+        None=>"pcm16",Some(Value::String(value))=>match value.as_str(){"pcm16"=>"pcm16","wav_pcm16"=>"wav_pcm16",
+            _=>return Err("E_UNSUPPORTED: synthesis outputFormat must be pcm16 or wav_pcm16".into())},
+        Some(_)=>return Err("E_TYPE: synthesis outputFormat must be a string".into()),
+    };
     let text=q["text"].as_str().ok_or("E_TYPE: synthesis text required")?;
     if text.len()>16384{return Err("E_RESOURCE: synthesis text exceeds the admitted 16384-byte turn".into());}
     let lang=language(q)?;
@@ -191,26 +206,59 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     let synth=synthesis::Synthesizer::new(plan,rate)?;
     let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
     let total_samples=synth.total_samples();
+    let writer=if output_format=="wav_pcm16"{Some(WavPcm16Writer::new(Pcm16Format::new(rate,1)?,total_samples,MAX_READ_SAMPLES)?)}else{None};
+    let header_bytes=writer.as_ref().map(|w|w.header().len());
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
     if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
     s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=Some(synth);s.language=lang;s.phase="generating";
+    s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
     let mut out=summary(handle,&slot,&s);out["voiceId"]=json!("asterion.experimental.formant");
     out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);
-    out["pronunciation"]=normalized_plan;out["totalSamples"]=json!(total_samples);Ok(out)
+    out["pronunciation"]=normalized_plan;out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
+    if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}
+    Ok(out)
 }
 fn read_synthesis(q:&Value)->Result<Value,String>{
     let(handle,slot)=lookup(q)?;check(&slot)?;
     let max=bounded(q,"maxSamples",320,1,MAX_READ_SAMPLES as u64)? as usize;
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if let Some(selected)=q.get("outputFormat"){
+        if selected.as_str()!=Some(s.output_format){return Err("E_CONFLICT: synthesis output format is fixed for this turn".into());}
+    }
     let synth=s.synth.as_mut().ok_or("E_STATE: synthesis has not started")?;
     if max>synth.sample_rate() as usize/5{return Err("E_RESOURCE: PCM request exceeds the admitted 200 ms synthesis chunk".into());}
     let chunk=synth.next_chunk(max,&slot.stopped)?;
     check(&slot)?;
+    let first=s.generated_samples;
+    let first_byte=s.wav_bytes;
+    let was_complete=s.wav_complete;
+    let header_pending=s.wav_header_pending;
+    let encoded=if let Some(writer)=&mut s.wav {
+        let mut bytes=if header_pending{writer.header().to_vec()}else{Vec::new()};
+        if !was_complete {
+            bytes.extend(writer.push_i16(first,&chunk.samples,&slot.stopped)?);
+            check(&slot)?;
+            if chunk.finished{writer.finish()?;}
+        }
+        check(&slot)?;
+        Some(bytes)
+    }else{None};
     if !chunk.samples.is_empty()&&s.first_audio_us.is_none(){s.first_audio_us=s.synthesis_started.map(micros);}
-    let first=s.generated_samples;s.generated_samples=s.generated_samples.checked_add(chunk.samples.len() as u64).ok_or("E_RESOURCE: generated audio clock overflow")?;
+    s.generated_samples=s.generated_samples.checked_add(chunk.samples.len() as u64).ok_or("E_RESOURCE: generated audio clock overflow")?;
+    if let Some(bytes)=&encoded{s.wav_bytes=s.wav_bytes.checked_add(bytes.len()as u64).ok_or("E_RESOURCE: encoded WAVE byte clock overflow")?;
+        s.wav_header_pending=false;if chunk.finished{s.wav_complete=true;}}
     if chunk.finished{s.phase="generation_drained";}
-    let mut out=summary(handle,&slot,&s);out["pcm"]=json!(chunk.samples);out["firstSample"]=json!(first);
+    if let Err(error)=check(&slot){
+        // A final chunk encoded concurrently with Stop is not a completed
+        // active container. Native byte accounting is encoding, not delivery.
+        if let Some(writer)=&mut s.wav{writer.cancel();}s.wav_complete=false;
+        return Err(error);
+    }
+    let mut out=summary(handle,&slot,&s);out["firstSample"]=json!(first);out["sampleCount"]=json!(chunk.samples.len());
+    out["outputFormat"]=json!(s.output_format);
+    if let Some(bytes)=encoded{out["wavBytes"]=json!(bytes);out["firstByte"]=json!(first_byte);out["wavComplete"]=json!(s.wav_complete);}
+    else{out["pcm"]=json!(chunk.samples);}
     out["finished"]=json!(chunk.finished);out["sampleRate"]=json!(chunk.sample_rate);out["channels"]=json!(1);
     out["phonemes"]=json!(chunk.phonemes);out["playbackVerified"]=json!(false);Ok(out)
 }
