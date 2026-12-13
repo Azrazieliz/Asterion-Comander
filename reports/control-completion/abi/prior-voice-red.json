@@ -1,0 +1,27 @@
+{
+  "schema": "asterion.control.completion-jni-contract/1",
+  "librarySha256": "41cbb06c492d2340ea85e201288793b71122b9c75a15d8f27e103b71a31b74db",
+  "abi": "x86_64",
+  "required": [
+    "Java_com_asterion_control_NativeControlKernel_invoke",
+    "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation",
+    "Java_com_asterion_control_NativeControlKernel_invokeVoiceHost",
+    "Java_com_asterion_control_NativeControlKernel_invokePerceptionHost",
+    "Java_com_asterion_control_NativeControlKernel_invokeArtifactHost",
+    "Java_com_asterion_control_ElysiumCharacter_renderSelected",
+    "Java_com_asterion_control_ElysiumCharacter_cancel",
+    "Java_com_asterion_control_ElysiumCharacter_reserveProjection",
+    "Java_com_asterion_control_ElysiumCharacter_releaseProjection"
+  ],
+  "missing": [
+    "Java_com_asterion_control_NativeControlKernel_invokeArtifactHost",
+    "Java_com_asterion_control_ElysiumCharacter_reserveProjection",
+    "Java_com_asterion_control_ElysiumCharacter_releaseProjection"
+  ],
+  "ok": false,
+  "method": "actual ELF defined public function exports; no native execution",
+  "nativeCodeLoaded": false,
+  "androidCompiled": false,
+  "deviceQualified": false,
+  "scope": "linkage surface only; Java and native source must still be built and delivered together"
+}
