@@ -3,7 +3,7 @@
 //! belong to the trusted host, NEVER to voice requests or model metadata.
 //! This module does not install a default trust root or enable existing JNI.
 //! Signatures use the existing Asterion canonical JSON and Ed25519 trust primitives.
-use super::{input::{InputConfig,PcmStream},scorer,temporal::{self,Model,Stream},temporal_artifact};
+use super::{input::{InputConfig,PcmStream},scorer,temporal::{self,Model,Stream},temporal_artifact,source_profile::{self,Profile,Bridge,Clock}};
 use ed25519_dalek::{Signature,VerifyingKey};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -11,7 +11,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,Mutex,OnceLock,atomic::{At
 
 pub const ACCEPTANCE:&str="asterion.control.speech.acceptance/1";
 pub const REVOCATIONS:&str="asterion.control.speech.revocations/1";
-pub const AUDIO_PROFILE:&str="pcm-s16le-mono-16000/1";
+pub const AUDIO_PROFILE:&str=source_profile::ORIGINAL_ID;
 const MAX_RECORD:usize=64*1024;
 const MAX_REVOCATIONS:usize=4096;
 const MAX_INSTALLED:usize=16;
@@ -138,7 +138,7 @@ impl Registry{
             return Err("E_ACCEPTANCE_BUILD: independently pinned clean native build required".into());
         }
         if record.schema!=ACCEPTANCE||record.evaluation_policy_sha256!=self.policy.policy_sha256||record.scope!=self.policy.scope
-            ||record.audio_profile!=AUDIO_PROFILE||record.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256")
+            ||Profile::from_id(&record.audio_profile).is_err()||record.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256")
             ||record.issued_at>clock||record.valid_until<=clock||record.valid_until<=record.issued_at
             ||[&record.artifact_sha256,&record.native_inputs_sha256,&record.temporal_contract_sha256,&record.spec_sha256,
                 &record.vocabulary_sha256,&record.evidence_sha256,&record.evaluation_manifest_sha256,&record.independent_report_sha256,
@@ -150,6 +150,7 @@ impl Registry{
         if self.snapshot.revoked_acceptance_ids.contains(&id){return Err("E_ACCEPTANCE_REVOKED".into());}
         let model=temporal_artifact::decode_model(bytes,&record.artifact_sha256)?;
         if model.training_updates==0||record.language!=model.spec.language||record.evidence_sha256!=model.evidence_sha256
+            ||record.audio_profile!=model.spec.audio_profile.id()
             ||record.temporal_contract_sha256!=digest(&temporal::contract())?
             ||record.spec_sha256!=digest(&model.spec)?||record.vocabulary_sha256!=digest(&model.spec.vocabulary)?{
             return Err("E_ACCEPTANCE_BINDING: signed scope does not bind this trained model".into());
@@ -188,7 +189,7 @@ impl Registry{
         }
         let lease=Lease{instance:self.instance.clone(),generation:self.generation,id:id.clone(),artifact_sha256:item.record.artifact_sha256.clone()};
         Ok(AcceptedSession{lease,stream:Stream::new_shared(item.model.clone(),0)?,
-            input:PcmStream::new(InputConfig::default())?,closed:false})
+            input:PcmStream::new(InputConfig::default())?,bridge:Bridge::new(item.model.spec.audio_profile)?,closed:false})
     }
 }
 struct Lease{instance:Arc<()>,generation:u64,id:String,artifact_sha256:String}
@@ -200,9 +201,12 @@ impl AcceptedRecognition{
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
 }
-pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,closed:bool}
+pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,bridge:Bridge,closed:bool}
 impl AcceptedSession{
-    pub fn cancel(&mut self){self.closed=true;self.input.cancel();self.stream.cancel();}
+    pub fn cancel(&mut self){self.closed=true;self.bridge.cancel();self.input.cancel();self.stream.cancel();}
+    pub fn profile(&self)->Profile{self.bridge.profile()}
+    pub fn source_frames(&self)->u64{self.bridge.source_frames()}
+    pub fn analysis_samples(&self)->u64{self.bridge.analysis_samples()}
     pub fn acceptance_id(&self)->&str{&self.lease.id}
     pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
     pub fn push(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16])->Result<(),String>{
@@ -211,8 +215,8 @@ impl AcceptedSession{
     pub fn push_interruptible(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16],stopped:&AtomicBool)->Result<(),String>{
         if self.closed{return Err("E_ACCEPTANCE_STALE: session closed".into());}
         let result=(||{registry.check(&self.lease)?;
-            if first_sample!=self.input.stats().expected_source_sample{return Err("E_AUDIO_CLOCK: discontinuous accepted session".into());}
-            let batch=self.input.push_i16(first_sample,pcm)?;
+            let converted=self.bridge.push(first_sample,pcm,stopped)?;
+            let batch=self.input.push_i16(converted.first_local_sample,&converted.pcm)?;
             for frame in &batch.frames{if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}self.stream.push(frame)?;}
             if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}Ok(())})();
         if result.is_err(){self.cancel();}result
@@ -220,19 +224,28 @@ impl AcceptedSession{
     pub fn finish(self,registry:&mut Registry,truncated:bool)->Result<Option<AcceptedRecognition>,String>{
         self.finish_interruptible(registry,truncated,&AtomicBool::new(false))
     }
-    pub fn finish_interruptible(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)->Result<Option<AcceptedRecognition>,String>{
+    pub fn finish_interruptible(self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)->Result<Option<AcceptedRecognition>,String>{
+        Ok(self.finish_with_clock(registry,truncated,stopped)?.0)
+    }
+    pub fn finish_with_clock(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)
+        ->Result<(Option<AcceptedRecognition>,Option<Clock>),String>{
         if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: session closed".into());}
         registry.check(&self.lease)?;
-        if truncated{self.cancel();return Ok(None);}
-        for frame in self.input.finish(false)?.frames{self.stream.push(&frame)?;}
+        if self.bridge.analysis_samples()==0{self.cancel();return Ok((None,None));}
+        let clock=self.bridge.finish(truncated)?;
+        if truncated{self.cancel();return Ok((None,Some(clock)));}
+        for frame in self.input.finish(false)?.frames{
+            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
+            self.stream.push(&frame)?;
+        }
         let result=self.stream.finish(false)?;registry.check(&self.lease)?;
         if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
-        let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok(None);};
-        Ok(Some(AcceptedRecognition{lease:self.lease,text:text.to_owned()}))
+        let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok((None,Some(clock)));};
+        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned()}),Some(clock)))
     }
 }
 pub fn inspect()->Value{json!({"signedAcceptanceSchema":ACCEPTANCE,"revocationSchema":REVOCATIONS,
-    "audioProfile":AUDIO_PROFILE,"requiresIndependentPolicy":true,"defaultTrustRootInstalled":false,"hostRegistryInitialized":host_registry_initialized(),
+    "audioProfile":AUDIO_PROFILE,"convertedProfilesRequireTheirOwnAcceptance":true,"requiresIndependentPolicy":true,"defaultTrustRootInstalled":false,"hostRegistryInitialized":host_registry_initialized(),
     "jniProductionAdmissionConnected":true,"androidTrustProvisioningConnected":false,"recognitionAcquired":false})}
 
 #[cfg(test)]

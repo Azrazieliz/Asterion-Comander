@@ -4,7 +4,8 @@ use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunci
 use super::resample::{RationalResampler,ResampleConfig};
 use super::wav_stream::{Pcm16Format,WavPcm16Writer};
 use super::scorer::{self, Scorer, Binding};
-use super::temporal_admission::{self,AcceptedSession,AcceptedRecognition,AUDIO_PROFILE};
+use super::temporal_admission::{self,AcceptedSession,AcceptedRecognition};
+use super::source_profile::{Profile,Clock};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
 
@@ -18,7 +19,8 @@ struct State {
     spectral: Option<SpectralFrontend>,
     scorer: Option<Scorer>,
     accepted: Option<AcceptedSession>,
-    accepted_binding: Option<(String,String)>,
+    accepted_binding: Option<(String,String,Profile)>,
+    accepted_clock: Option<Clock>,
     pending_recognition: Option<AcceptedRecognition>,
     confirmed_recognition: Option<AcceptedRecognition>,
     first_partial_us: Option<u64>,
@@ -67,12 +69,14 @@ fn summary(handle:u64,slot:&Slot,s:&State)->Value{
     json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
         "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,"confirmationPending":false,
         "scoringAvailable":s.scorer.is_some()||s.accepted.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
-        "acceptedModel":s.accepted_binding.as_ref().map(|(id,artifact)|json!({"acceptanceId":id,"artifactSha256":artifact,"audioProfile":AUDIO_PROFILE})),
+        "acceptedModel":s.accepted_binding.as_ref().map(|(id,artifact,profile)|json!({"acceptanceId":id,"artifactSha256":artifact,"audioProfile":profile.id()})),
+        "acceptedAnalysisClock":s.accepted_clock,
+        "acceptedInputProgress":s.accepted.as_ref().map(|a|json!({"sourceFrames":a.source_frames(),"analysisSamples":a.analysis_samples()})),
         "firstPartialMicros":s.first_partial_us,"finalSegment":false,
         "stopped":slot.stopped.load(Ordering::Acquire),"stopReason":s.stop_reason,
         "sourceSampleRate":s.source_rate,"sourceChannels":s.source_channels,
-        "analysisSampleRate":s.input.config().sample_rate,
-        "inputClock":if s.resampler.is_some(){"resampled-mono-analysis-clock"}else{"original-per-channel-source-clock"},
+        "analysisSampleRate":if s.accepted_binding.is_some(){16000}else{s.input.config().sample_rate},
+        "inputClock":if s.accepted_binding.is_some(){"original-per-channel-source-clock-passive-diagnostics"}else if s.resampler.is_some(){"resampled-mono-analysis-clock"}else{"original-per-channel-source-clock"},
         "resampling":s.resampler.as_ref().map(|r|{
             let t=r.stats();json!({"expectedSourceSample":t.expected_source_sample,"acceptedSourceSamples":t.accepted_source_samples,
                 "missingSourceSamples":t.missing_source_samples,"emittedTargetSamples":t.emitted_target_samples,
@@ -129,9 +133,12 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
             let source_channels=bounded(q,"channels",1,1,2)? as u16;
             let target_rate=if q.get("targetSampleRate").is_some(){bounded(q,"targetSampleRate",16000,8000,48000)? as u32}else{source_rate};
-            let resampler=if source_rate!=target_rate {Some(RationalResampler::new(ResampleConfig{
+            let opening_accepted=q["operation"]=="voice.openAccepted";
+            // Accepted speech owns its own exact converter. Passive diagnostics
+            // retain source rate rather than running a second lossy conversion.
+            let resampler=if source_rate!=target_rate&&!opening_accepted {Some(RationalResampler::new(ResampleConfig{
                 source_rate,target_rate,channels:source_channels,..ResampleConfig::default()})?)}else{None};
-            let config=InputConfig{sample_rate:target_rate,
+            let config=InputConfig{sample_rate:if opening_accepted{source_rate}else{target_rate},
                 channels:if resampler.is_some(){1}else{source_channels},
                 frame_ms:bounded(q,"frameMs",20,5,100)? as u16,
                 maximum_chunk_samples:32768,..InputConfig::default()};
@@ -144,19 +151,20 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let binding:Binding=serde_json::from_value(value.clone()).map_err(|e|format!("E_ACOUSTIC_BINDING: {e}"))?;
                 Some(Scorer::from_binding(&binding,&language,target_rate,frame_samples)?)
             }else{None};
-            let accepted=if q["operation"]=="voice.openAccepted" {
-                if scorer.is_some()||source_rate!=16000||source_channels!=1||target_rate!=16000||frame_samples!=320{
-                    return Err("E_ACCEPTANCE_SCOPE: explicit accepted model requires original 16 kHz mono PCM; conversion not qualified".into());
+            let accepted=if opening_accepted {
+                let profile=Profile::from_id(q["audioProfile"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact source profile required")?)?;
+                if scorer.is_some()||source_rate!=profile.source_rate()||source_channels!=profile.channels()||target_rate!=16000||config.frame_ms!=20{
+                    return Err("E_ACCEPTANCE_SCOPE: exact signed source profile and analysis clock required".into());
                 }
                 let requested=q["acceptanceId"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact acceptance ID required")?;
                 let artifact=q["artifactSha256"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact inference artifact required")?;
                 Some(temporal_admission::with_host_registry(|registry|{
-                    let session=registry.start(&language,AUDIO_PROFILE)?;
+                    let session=registry.start(&language,profile.id())?;
                     if session.acceptance_id()!=requested||session.artifact_sha256()!=artifact{return Err("E_ACCEPTANCE_SCOPE: active signed model differs from requested binding".into());}
                     Ok(session)
                 })?)
             }else{None};
-            let accepted_binding=accepted.as_ref().map(|session|(session.acceptance_id().to_owned(),session.artifact_sha256().to_owned()));
+            let accepted_binding=accepted.as_ref().map(|session|(session.acceptance_id().to_owned(),session.artifact_sha256().to_owned(),session.profile()));
             let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
                 sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
                 low_hz:80.0,high_hz:config.sample_rate as f64*0.475})?)}else{None};
@@ -164,7 +172,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
             if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
             let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
-            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
                 output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
                 phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
                 first_audio_us:None,generated_samples:0,stop_reason:None})});
@@ -228,7 +236,8 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             check(&slot)?;let audio=batch_json(batch,&mut s,&slot)?;
             if let Some(scorer)=&mut s.scorer{scorer.finish(truncated)?;}
             if let Some(accepted)=s.accepted.take(){
-                s.pending_recognition=temporal_admission::with_host_registry(|registry|accepted.finish_interruptible(registry,truncated,&slot.stopped))?;
+                let (recognition,clock)=temporal_admission::with_host_registry(|registry|accepted.finish_with_clock(registry,truncated,&slot.stopped))?;
+                s.pending_recognition=recognition;s.accepted_clock=clock;
             }
             check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
             // Preliminary finish is never a product recognition. Do not expose

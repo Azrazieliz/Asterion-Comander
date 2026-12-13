@@ -6,7 +6,7 @@ import org.json.JSONObject;
 /** Exact transient voice JNI protocol; no platform or hosted speech fallback. */
 final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     private final String candidateJson, candidateHash;
-    private record AcceptedBinding(String id, String artifact, String language) {}
+    private record AcceptedBinding(String id, String artifact, String language, String audioProfile, int rate, int channels) {}
     private final AcceptedBinding acceptedBinding;
     private final java.util.Set<NativeVoiceRuntime.NativeId> acceptedSessions = new java.util.HashSet<>();
     private final java.util.Map<NativeVoiceRuntime.NativeId, String> candidates = new java.util.HashMap<>();
@@ -16,10 +16,22 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
      * grant microphone permission, or promote any model. Native host admission
      * remains independently authoritative; absent registry fails closed. */
     static NativeVoiceKernelEngine forAcceptedModel(String acceptanceId, String artifactSha256, String language) {
+        return forAcceptedModel(acceptanceId, artifactSha256, language, "pcm-s16le-mono-16000/1");
+    }
+    static NativeVoiceKernelEngine forAcceptedModel(String acceptanceId, String artifactSha256, String language, String audioProfile) {
         if (acceptanceId == null || !acceptanceId.matches("[0-9a-f]{64}") || artifactSha256 == null
                 || !artifactSha256.matches("[0-9a-f]{64}") || !("en".equals(language) || "fr".equals(language)))
             throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: exact accepted binding required");
-        return new NativeVoiceKernelEngine(new AcceptedBinding(acceptanceId, artifactSha256, language));
+        int[] format = switch (audioProfile) {
+            case "pcm-s16le-mono-16000/1" -> new int[]{16000,1};
+            case "pcm-s16le-stereo-16000-mean/1" -> new int[]{16000,2};
+            case "pcm-s16le-mono-44100-rational16k/1" -> new int[]{44100,1};
+            case "pcm-s16le-stereo-44100-rational16k/1" -> new int[]{44100,2};
+            case "pcm-s16le-mono-48000-rational16k/1" -> new int[]{48000,1};
+            case "pcm-s16le-stereo-48000-rational16k/1" -> new int[]{48000,2};
+            default -> throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: unsupported source profile");
+        };
+        return new NativeVoiceKernelEngine(new AcceptedBinding(acceptanceId, artifactSha256, language, audioProfile, format[0], format[1]));
     }
     /** Explicit isolated evaluation only. The product constructor above remains
      * unbound. An artifact hash authenticates selected bytes, not human competence
@@ -60,7 +72,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         JSONObject binding = result.getJSONObject("acceptedModel");
         if (!acceptedBinding.id().equals(binding.getString("acceptanceId"))
                 || !acceptedBinding.artifact().equals(binding.getString("artifactSha256"))
-                || !"pcm-s16le-mono-16000/1".equals(binding.getString("audioProfile")))
+                || !acceptedBinding.audioProfile().equals(binding.getString("audioProfile")))
             throw new IllegalStateException("E_PROTOCOL: accepted acoustic binding changed");
     }
     private static String textDigest(String text) throws Exception {
@@ -97,9 +109,9 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         if (candidateJson != null) request.put("recognitionCandidate", new JSONObject()
             .put("artifactJson", candidateJson).put("artifactSha256", candidateHash).put("purpose", "development_evaluation"));
         if (acceptedBinding != null) {
-            if (rate != 16000 || channels != 1 || !acceptedBinding.language().equals(language))
+            if (rate != acceptedBinding.rate() || channels != acceptedBinding.channels() || !acceptedBinding.language().equals(language))
                 throw new IllegalStateException("E_ACCEPTANCE_SCOPE: incompatible audio profile or language");
-            request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact());
+            request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact()).put("audioProfile", acceptedBinding.audioProfile());
         }
         JSONObject result = call(request);
         NativeVoiceRuntime.NativeId id = new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
@@ -113,6 +125,11 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             catch (Exception problem) { try { close(id); } catch (Exception ignored) {} throw problem; }
         }
         return id;
+    }
+    @Override public NativeVoiceRuntime.NativeId openSynthesis(String language) throws Exception {
+        JSONObject result = call(request("voice.open", null).put("sampleRate", 16000).put("targetSampleRate", 16000)
+                .put("channels", 1).put("language", language));
+        return new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
     }
     @Override public void input(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {
         JSONArray pcm = new JSONArray();

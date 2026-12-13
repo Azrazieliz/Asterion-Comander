@@ -37,11 +37,15 @@ fn values(bytes:&[u8],count:usize)->Result<Vec<f64>,String>{
 }
 #[derive(Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
-struct ModelHeader{schema:String,contract_sha256:String,spec:Spec,evidence_sha256:String,training_updates:u64,parameters:usize}
+struct ModelHeader{schema:String,contract_sha256:String,spec:Spec,evidence_sha256:String,training_updates:u64,parameters:usize,
+    #[serde(default,skip_serializing_if="Option::is_none")] source_profile_contract_sha256:Option<String>}
+fn source_contract_pin(spec:&Spec)->Result<Option<String>,String>{
+    if spec.audio_profile.is_original(){Ok(None)}else{Ok(Some(sha256(&json_bytes(&spec.audio_profile.contract())?)))}
+}
 pub fn inference_bytes(model:&Model)->Result<Vec<u8>,String>{
     model.validate()?;
     let header=ModelHeader{schema:temporal::SCHEMA.into(),contract_sha256:contract_hash()?,spec:model.spec.clone(),
-        evidence_sha256:model.evidence_sha256.clone(),training_updates:model.training_updates,parameters:model.parameters().len()};
+        evidence_sha256:model.evidence_sha256.clone(),training_updates:model.training_updates,parameters:model.parameters().len(),source_profile_contract_sha256:source_contract_pin(&model.spec)?};
     pack(MODEL_MAGIC,&header,model.parameters().iter().copied(),MAX_MODEL)
 }
 pub fn decode_model(bytes:&[u8],pin:&str)->Result<Model,String>{
@@ -50,6 +54,7 @@ pub fn decode_model(bytes:&[u8],pin:&str)->Result<Model,String>{
         return Err("E_ACOUSTIC_PROFILE: native temporal contract mismatch".into());
     }
     h.spec.validate()?;
+    if h.source_profile_contract_sha256!=source_contract_pin(&h.spec)?{return Err("E_ACOUSTIC_PROFILE: source conversion contract changed".into());}
     Model::from_parameters(h.spec,h.evidence_sha256,h.training_updates,values(raw,h.parameters)?)
 }
 #[derive(Serialize,Deserialize)]

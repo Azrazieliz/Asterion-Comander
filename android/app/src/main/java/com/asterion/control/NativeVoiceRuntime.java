@@ -25,6 +25,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                          boolean microphoneStateUncertain, String language, String replyOrigin, String reason) {}
     public interface Engine {
         NativeId open(int sampleRate, int channels, String language) throws Exception;
+        default NativeId openSynthesis(String language) throws Exception { return open(16000, 1, language); }
         void input(NativeId id, long firstSample, short[] pcm) throws Exception;
         Recognition finish(NativeId id, boolean truncated) throws Exception;
         /** Native accepted-model engines revalidate their signed recognition lease
@@ -254,16 +255,19 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             long turn = replace(selectedLanguage);
             state = State.PROCESSING; replyOrigin = "explicit_text"; publish(turn);
             enqueueWork(turn, () -> {
-                if (open(turn, 16000, 1, selectedLanguage)) synthesize(turn, text, selectedLanguage);
+                if (open(turn, 16000, 1, selectedLanguage, true)) synthesize(turn, text, selectedLanguage);
             });
             return turn;
         }
     }
 
     private boolean open(long turn, int rate, int channels, String selectedLanguage) {
+        return open(turn, rate, channels, selectedLanguage, false);
+    }
+    private boolean open(long turn, int rate, int channels, String selectedLanguage, boolean synthesisOnly) {
         try {
             synchronized (gate) { if (!live(turn)) return false; }
-            NativeId opened = engine.open(rate, channels, selectedLanguage);
+            NativeId opened = synthesisOnly ? engine.openSynthesis(selectedLanguage) : engine.open(rate, channels, selectedLanguage);
             synchronized (gate) {
                 if (live(turn)) { nativeId = opened; return true; }
             }
