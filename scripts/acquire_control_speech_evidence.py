@@ -177,6 +177,18 @@ def excluded(row, work, exclusions):
         fail("Planned fit/development item overlaps the sealed evaluation partition")
 
 
+def asset_url(row, index: int):
+    sources = row.get("audio")
+    if not isinstance(sources, list) or len(sources) != 1 or sources[0].get("type") != "audio/flac":
+        fail("Exactly one original publisher FLAC asset is required")
+    url = sources[0].get("src", "")
+    required_path = "/cached-assets/" + DATASET + "/--/" + REVISION + "/--/clean/train.100/" + str(index) + "/audio/audio.flac"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "datasets-server.huggingface.co" or parsed.path != required_path:
+        fail("Asset URL is not bound to the exact dataset revision, training row and original audio field")
+    return url
+
+
 def acquire(args):
     out = args.output_dir.resolve()
     if out == ROOT or ROOT in out.parents:
@@ -260,13 +272,7 @@ def acquire(args):
         fit_symbols = set()
         for index, (row, work) in sorted(selected.items()):
             purpose, clip = partitions[index], row["id"]
-            sources = row.get("audio")
-            if not isinstance(sources, list) or len(sources) != 1 or sources[0].get("type") != "audio/flac":
-                fail("Exactly one original publisher FLAC asset is required")
-            url = sources[0].get("src", "")
-            required_path = "/cached-assets/" + DATASET + "/--/" + REVISION + "/--/clean/train.100/"
-            if not urllib.parse.urlparse(url).path.startswith(required_path):
-                fail("Asset URL is not bound to the exact dataset revision and training partition")
+            url = asset_url(row, index)
             original = fetcher.get(url, MAX_ASSET)
             source_hash = sha(original)
             if source_hash in seen_source:

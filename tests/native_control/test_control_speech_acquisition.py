@@ -60,6 +60,13 @@ class SpeechAcquisitionTests(unittest.TestCase):
             with self.assertRaises(acquisition.EvidenceError):
                 acquisition.flac_info(raw)
 
+    def test_asset_is_bound_to_exact_selected_row(self):
+        url = "https://datasets-server.huggingface.co/cached-assets/" + acquisition.DATASET + "/--/" + acquisition.REVISION + "/--/clean/train.100/12/audio/audio.flac?public-signed-query"
+        row = {"audio": [{"type": "audio/flac", "src": url}]}
+        self.assertEqual(acquisition.asset_url(row, 12), url)
+        with self.assertRaises(acquisition.EvidenceError):
+            acquisition.asset_url(row, 13)
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "existing ffmpeg unavailable")
     def test_lossless_synthetic_codec_roundtrip_and_md5_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
