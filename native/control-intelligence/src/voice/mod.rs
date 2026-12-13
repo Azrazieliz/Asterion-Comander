@@ -3,6 +3,7 @@
 //! recognized words, understandable speech, or a Character voice identity.
 pub mod input;
 pub mod decoder;
+pub mod prefix_beam;
 pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;
