@@ -33,6 +33,39 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
+def verify_execution_identity(observed, freeze):
+    """Reject provenance/fence failures before any reference is compared."""
+    revision = freeze.get("nativeSourceRevision")
+    if not isinstance(revision, str) or len(revision) != 40:
+        raise ValueError("Exact executed native source revision required")
+    native = observed.get("nativeBuild", {})
+    if native.get("controlSourceRevision") != revision:
+        raise ValueError("Loaded JNI library reports a different source revision from the frozen build")
+    expected = freeze.get("nativeBuildIdentity")
+    if not isinstance(expected, dict) or expected.get("controlSourceRevision") != revision:
+        raise ValueError("A no-audio-verified native build identity must be frozen before inference")
+    if native.get("sourceDirtyAtBuild") != "false" or expected.get("sourceDirtyAtBuild") != "false":
+        raise ValueError("Human scoring requires a verified clean native source build")
+    for field in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "controlNativeInputs"):
+        if expected.get(field) is None or native.get(field) != expected[field]:
+            raise ValueError("Actual JNI native provenance differs from frozen identity: " + field)
+    inputs = expected["controlNativeInputs"]
+    if not isinstance(inputs, dict) or inputs.get("schema") != "asterion.control.native-inputs/1" \
+            or not isinstance(inputs.get("sha256"), str) or len(inputs["sha256"]) != 64 \
+            or not isinstance(inputs.get("files"), int) or inputs["files"] < 1:
+        raise ValueError("Native identity must bind exact source input bytes")
+    source = observed.get("sourceIdentity", {})
+    if source.get("trackedWorkingTreeDirty") is not False \
+            or source.get("commit") != freeze.get("javaSourceRevision") \
+            or not freeze.get("javaAndHarnessSha256") \
+            or source.get("javaAndHarnessSha256") != freeze["javaAndHarnessSha256"]:
+        raise ValueError("Actual Java/JNI harness differs from the frozen clean source")
+    if observed.get("ok") is not True or observed.get("fittingPerformed") is not False \
+            or observed.get("referenceTextAccepted") is not False \
+            or observed.get("humanRecognitionQualified") is not False:
+        raise ValueError("JNI evaluation lost its protocol, reference or recognition qualification fence")
+
+
 def aggregate(rows):
     result = {"cases": len(rows), "abstentions": sum(row["abstained"] for row in rows),
               "nonemptyFinalHypotheses": sum(not row["abstained"] for row in rows),
@@ -70,12 +103,14 @@ def score(args):
     artifact_hash, library_hash = sha(args.artifact.read_bytes()), sha(args.library.read_bytes())
     if freeze.get("artifactSha256") != artifact_hash or freeze.get("librarySha256") != library_hash \
             or freeze.get("noFurtherTrainingAfterHeldOutEvaluation") is not True \
+            or freeze.get("noDecoderOrThresholdChangesAfterFreeze") is not True \
             or observed.get("artifactSha256") != artifact_hash or observed.get("librarySha256") != library_hash:
         raise ValueError("Observed model/library do not match the pre-evaluation freeze")
-    if not isinstance(freeze.get("nativeSourceRevision"), str) or len(freeze["nativeSourceRevision"]) != 40:
-        raise ValueError("Exact executed native source revision required")
-    if observed.get("nativeBuild", {}).get("controlSourceRevision") != freeze["nativeSourceRevision"]:
-        raise ValueError("Loaded JNI library reports a different source revision from the frozen build")
+    if freeze.get("jniInputManifestSha256") != seal["jniInputsSha256"] \
+            or freeze.get("privateExpectationsSha256") != seal["privateExpectationsSha256"] \
+            or freeze.get("inputSealSha256") != sha(args.input_seal.read_bytes()):
+        raise ValueError("Frozen evaluator input identities differ from the original seal")
+    verify_execution_identity(observed, freeze)
     if stamp(expectations["sealedAtUtc"]) > stamp(freeze["frozenAtUtc"]) \
             or stamp(freeze["frozenAtUtc"]) > stamp(observed["startedAtUtc"]) \
             or stamp(observed["startedAtUtc"]) > stamp(observed["completedAtUtc"]):
@@ -149,6 +184,7 @@ def score(args):
     report = {"schema": "asterion.control.independent-heldout-human-jni-score/1",
               "executionSource": {"nativeSourceRevision": freeze["nativeSourceRevision"], "librarySha256": library_hash,
                                   "artifactSha256": artifact_hash, "fittingContractSha256": artifact["fittingContractSha256"],
+                                  "nativeBuildIdentity": freeze["nativeBuildIdentity"],
                                   "sourceDirtyAtBuild": observed["nativeBuild"].get("sourceDirtyAtBuild"),
                                   "javaSourceIdentity": observed.get("sourceIdentity")},
               "inputSealSha256": sha(args.input_seal.read_bytes()), "privateExpectationsSha256": sha(args.expectations.read_bytes()),
