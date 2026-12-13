@@ -171,6 +171,9 @@ public final class NativeVoiceRuntimeTest {
         volatile boolean blockRead;
         volatile boolean readBlocked;
         volatile CountDownLatch openRelease;
+        volatile String outputFault = "";
+        volatile int outputChannels = 1;
+        volatile short[] lastChunkPcm;
         int output;
         public NativeVoiceRuntime.NativeId open(int rate, int channels, String language) throws Exception {
             int id = opened.incrementAndGet();
@@ -185,7 +188,7 @@ public final class NativeVoiceRuntimeTest {
             samplesAtFinish = inputSamples.get(); finishes.incrementAndGet(); return recognition;
         }
         public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text, String language, String voice, boolean allowed) {
-            spoken.incrementAndGet(); output = 0; return new NativeVoiceRuntime.Format(16000, 1);
+            spoken.incrementAndGet(); output = 0; return new NativeVoiceRuntime.Format(16000, outputChannels);
         }
         public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximum) throws Exception {
             if (blockRead) {
@@ -195,7 +198,24 @@ public final class NativeVoiceRuntimeTest {
                 if (!stopped.contains(id.handle())) throw new AssertionError("Cancellation queued behind blocked synthesis");
                 throw new IllegalStateException("cancelled");
             }
-            return new NativeVoiceRuntime.Chunk(tone(maximum), 16000, 1, ++output == 50);
+            long firstSample = (long) output * maximum / outputChannels;
+            short[] pcm = tone(maximum);
+            int rate = 16000;
+            if (output == 1) {
+                switch (outputFault) {
+                    case "duplicate": firstSample = 0; break;
+                    case "gap": firstSample += maximum; break;
+                    case "negative": firstSample = -1; break;
+                    case "format": rate = 8000; break;
+                    case "misaligned": pcm = tone(maximum - 1); break;
+                    case "oversize": pcm = tone(maximum + 1); break;
+                    case "empty": pcm = new short[0]; break;
+                    case "missing_pcm": pcm = null; break;
+                    default: break;
+                }
+            }
+            lastChunkPcm = pcm;
+            return new NativeVoiceRuntime.Chunk(firstSample, pcm, rate, outputChannels, ++output == 50);
         }
         public void stop(NativeVoiceRuntime.NativeId id, String reason) { stopped.add(id.handle()); }
         public void close(NativeVoiceRuntime.NativeId id) { closed.add(id.handle()); }
@@ -372,6 +392,37 @@ public final class NativeVoiceRuntimeTest {
             require(rejected, "Unknown microphone state admitted another session");
         } finally { runtime.close(); main.flush(); }
     }
+    static void outputClockAndFormatAreVerifiedBeforePlayback() throws Exception {
+        for (String fault : new String[]{"duplicate", "gap", "negative", "format", "misaligned", "oversize", "empty", "missing_pcm"}) {
+            try (Fixture f = new Fixture()) {
+                f.engine.outputFault = fault;
+                if (fault.equals("misaligned")) f.engine.outputChannels = 2;
+                f.runtime.selectVoice("asterion.experimental.formant", true);
+                f.runtime.speak("controlled protocol negative", "en");
+                until(() -> f.runtime.status().state() == NativeVoiceRuntime.State.FAILED, "Invalid chunk was not rejected: " + fault);
+                until(() -> f.engine.closed.size() == 1, "Invalid chunk leaked native session: " + fault);
+                require(f.runtime.status().reason().contains("E_PROTOCOL"), "Invalid chunk lost protocol failure: " + fault);
+                require(f.runtime.playbackStatus().acceptedFrames() == 320 / f.engine.outputChannels,
+                    "Invalid chunk entered playback: " + fault);
+                short[] rejected = f.engine.lastChunkPcm;
+                boolean cleared = true;
+                if (rejected != null) for (short sample : rejected) if (sample != 0) { cleared = false; break; }
+                require(cleared, "Rejected PCM was not cleared: " + fault);
+            }
+        }
+        NativeVoiceRuntime.Format stereo = new NativeVoiceRuntime.Format(16000, 2);
+        long next = NativeVoiceRuntime.validateChunk(new NativeVoiceRuntime.Chunk(7, new short[4], 16000, 2, false), stereo, 7, 4);
+        require(next == 9, "Output clock counted interleaved samples instead of per-channel frames");
+        boolean overflowRejected = false;
+        try {
+            NativeVoiceRuntime.validateChunk(new NativeVoiceRuntime.Chunk(Long.MAX_VALUE - 1, new short[2], 16000, 1, true),
+                new NativeVoiceRuntime.Format(16000, 1), Long.MAX_VALUE - 1, 2);
+        } catch (IllegalStateException expected) { overflowRejected = expected.getMessage().contains("clock overflow"); }
+        require(overflowRejected, "Output sample clock overflow was accepted");
+        long finalClock = NativeVoiceRuntime.validateChunk(new NativeVoiceRuntime.Chunk(320, new short[0], 16000, 1, true),
+            new NativeVoiceRuntime.Format(16000, 1), 320, 320);
+        require(finalClock == 320, "Empty terminal chunk changed the final sample clock");
+    }
     public static void main(String[] args) throws Exception {
         playbackStopsAndDrains();
         lateOpenCannotPlay();
@@ -383,6 +434,7 @@ public final class NativeVoiceRuntimeTest {
         acceptedPcmCannotFollowEof();
         closeDuringNativeOpen();
         unknownCaptureStopRemainsVisible();
+        outputClockAndFormatAreVerifiedBeforePlayback();
         System.out.println("PASS native_voice_host checks=" + checks + "; engine=controlled_double; playback=timed_PCM_sink; Android=false");
     }
 }

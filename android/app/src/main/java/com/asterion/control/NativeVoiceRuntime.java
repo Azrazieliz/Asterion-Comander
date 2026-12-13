@@ -18,7 +18,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record Format(int sampleRate, int channels) {}
     public record Recognition(String transcript, String language, boolean acquired,
                               boolean finalSegment, String status) {}
-    public record Chunk(short[] pcm, int sampleRate, int channels, boolean finished) {}
+    /** firstSample is the zero-based per-channel frame clock, not a byte offset. */
+    public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished) {}
     public record Status(long epoch, State state, boolean microphonePermission,
                          boolean microphoneMuted, boolean microphoneActive,
                          boolean microphoneStateUncertain, String language, String replyOrigin, String reason) {}
@@ -263,11 +264,11 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 if (!live(turn)) return;
                 output = playback.begin(format.sampleRate(), format.channels()); playbackEpoch = output;
             }
+            long expectedSample = 0;
             while (currentId(turn) != null) {
                 Chunk chunk = engine.readSpeech(id, 320);
                 try {
-                    if (chunk.sampleRate() != format.sampleRate() || chunk.channels() != format.channels())
-                        throw new IllegalStateException("PCM format changed during speech");
+                    long nextSample = validateChunk(chunk, format, expectedSample, 320);
                     while (currentId(turn) != null) {
                         NativeVoicePlayback.Offer offered = playback.offer(output, chunk.pcm());
                         if (offered == NativeVoicePlayback.Offer.ACCEPTED) break;
@@ -275,13 +276,29 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                         LockSupport.parkNanos(2_000_000L);
                     }
                     if (currentId(turn) == null) return;
+                    expectedSample = nextSample;
                     if (chunk.finished()) { playback.finish(output); return; }
-                    if (chunk.pcm().length == 0) throw new IllegalStateException("Native synthesis made no progress");
                 } finally {
-                    java.util.Arrays.fill(chunk.pcm(), (short) 0);
+                    if (chunk != null && chunk.pcm() != null) java.util.Arrays.fill(chunk.pcm(), (short) 0);
                 }
             }
         } catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("native_synthesis_failed", problem)); }
+    }
+
+    /** Reject an invalid chunk before it can enter any device queue. */
+    static long validateChunk(Chunk chunk, Format format, long expectedSample, int maximumSamples) {
+        if (chunk == null || chunk.pcm() == null) throw new IllegalStateException("E_PROTOCOL: native PCM field missing");
+        if (chunk.sampleRate() != format.sampleRate() || chunk.channels() != format.channels()
+                || chunk.channels() < 1 || chunk.channels() > 2)
+            throw new IllegalStateException("E_PROTOCOL: PCM format changed during speech");
+        if (expectedSample < 0 || chunk.firstSample() < 0 || chunk.firstSample() != expectedSample)
+            throw new IllegalStateException("E_PROTOCOL: noncontiguous native PCM clock");
+        if (maximumSamples <= 0 || chunk.pcm().length > maximumSamples || chunk.pcm().length % chunk.channels() != 0)
+            throw new IllegalStateException("E_PROTOCOL: invalid native PCM chunk extent");
+        if (chunk.pcm().length == 0 && !chunk.finished())
+            throw new IllegalStateException("E_PROTOCOL: native synthesis made no progress");
+        try { return Math.addExact(expectedSample, (long) chunk.pcm().length / chunk.channels()); }
+        catch (ArithmeticException overflow) { throw new IllegalStateException("E_PROTOCOL: native PCM clock overflow", overflow); }
     }
 
     private static String engineFailure(String context, Exception problem) {
