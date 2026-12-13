@@ -1502,8 +1502,8 @@
     "date": "2026-12-13",
     "branch": "pro/control-comprehensive-20261213",
     "startingRevision": "253ea11b279ea9d6bc12c26947a12dca26526254",
-    "productionCodeCheckpoint": "397c38cf28807b5fccdfca3dd1c3691150b3b3dc",
-    "productionCodeTree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
+    "productionCodeCheckpoint": "bc9a0e33f4f1db63cec1a57c1d27ac2f91769d66",
+    "productionCodeTree": "0706b231a9d1c8e232561cc51d9cd360d6e4517b",
     "ownerClarificationPreserved": "4c0242884f33a3b45091bb1eca7738d89181a13c",
     "status": "partially-implemented-source-integrated-focused-host-verified-not-qualified",
     "handoff": "docs/control-native-intelligence/PRO03_COMPREHENSIVE_HANDOFF.md",
@@ -1514,7 +1514,7 @@
       "Source-pinned repository investigations, strict baseline/candidate comparison, scientific observation revision and bounded ELF interpretation.",
       "V3 encrypted source extents, incremental metadata persistence, reverse dependency agendas and fail-closed missing-root recovery.",
       "Evidence-bound plan repair with exact completed receipts; new operations routed through existing durable workers and resource renewal.",
-      "Authorized whole-frame tile transport, multiscale native scene measurements, acquired visual symbol hypotheses and temporal correspondence.",
+      "Authorized whole-frame tile transport, multiscale scene measurements, exact reusable descriptors, acquired symbol hypotheses, temporal correspondence and a transient Work-to-current-screen recognition path.",
       "Actual signed Character bindings in workspace and overlay manifestations with authored motion and source revocation.",
       "Owner-scoped Nexus selection/stream verification and durable non-replayable signed-artifact create/receipt workflow."
     ],
@@ -1522,7 +1522,7 @@
       "Language interpretation and discourse feed native cognition.interact and the existing encrypted host context; unsupported scoped acts block unconditional execution.",
       "Native reasoning/engineering/replan operations use durable host tasks and authenticated continuation; binary analysis is explicitly admitted.",
       "Default cognitive runtime uses V3 incremental sources.",
-      "Live screen capture emits validated native visual scenes; recognizer remains an explicit operation, without automatic model selection.",
+      "Live screen capture feeds native scenes. Explicit acquired visual Work models can interpret one authorized current sample; Stop/source revocation withdraws results. Automatic model selection/activation is not implemented.",
       "Nexus Character selection feeds the actual Character picker, signed native binding, workspace and overlay.",
       "Native artifact write Activity/client exists; a genuine signed-artifact producer remains an integration dependency."
     ],
@@ -1568,7 +1568,7 @@
       "Grammar and morphology remain acquired-model dependent; candidate language models are not automatically installed into conversation bootstrap.",
       "Unsupported scoped speech acts retain scope and block operational execution.",
       "Metadata/manifests and some task histories remain resident; no V3-to-V1/V2 downgrade or automatic pre-migration backup.",
-      "Live screen capture emits native scenes; automatic acquired-model selection and visual recognition invocation remain unimplemented.",
+      "Live screen interpretation is now connected to explicit acquired Work model selection. Automatic model selection/activation and general visual competence remain unimplemented or unqualified.",
       "Engineering graph calls remain conservative candidates; ELF analysis does not implement PE/Mach-O or general instruction semantics.",
       "Native candidate comparison does not authorize promotion or prove autonomous discovery.",
       "Elysium generalized personality/affect, qualified character voice and virtual rooms remain incomplete or unqualified.",
@@ -1581,6 +1581,17 @@
       "Missing/corrupt root with retained extents fails closed; deleting retained extents to force initialization is not recovery.",
       "Plan-repair/1 is not relabeled or resumed as /2; reconstruct a repair from original verified plan, actual observations and completed-prefix receipts without replaying actions."
     ],
-    "integrationOwnership": "Dot retains Android compilation, physical-device qualification and release. Speech campaign, Nexus and WP09 ownership preserved."
+    "integrationOwnership": "Dot retains Android compilation, physical-device qualification and release. Speech campaign, Nexus and WP09 ownership preserved.",
+    "visualRuntimeConnection": {
+      "operation": "perception.screen.interpret",
+      "durableAdmission": false,
+      "ui": "Actual cognition.visual.learn/retract Work results: Interpret current screen",
+      "source": "Host-only exact-frame lease, not caller JSON authority",
+      "model": "Explicit sealed acquired model; task identity/revision/source withdrawal rechecked",
+      "scope": "Transient single-sample interpretation; no activation, memory assertion, export or retention path",
+      "stop": "Persistent flag before native prepare; extraction/tile/accessibility checks and active recognition cancellation; one already running bounded measurement request may finish cooperatively",
+      "delivery": "Fresh host-issued receipt required initially; authorized read-only review may outlive age but not authority. Copies lose receipt capability.",
+      "physicalLatencyQualified": false
+    }
   }
 }

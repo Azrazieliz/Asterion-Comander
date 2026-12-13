@@ -4,8 +4,8 @@
   "timezone": "Europe/Paris",
   "branch": "pro/control-comprehensive-20261213",
   "base": "253ea11b279ea9d6bc12c26947a12dca26526254",
-  "productionCodeCheckpoint": "397c38cf28807b5fccdfca3dd1c3691150b3b3dc",
-  "productionCodeTree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
+  "productionCodeCheckpoint": "bc9a0e33f4f1db63cec1a57c1d27ac2f91769d66",
+  "productionCodeTree": "0706b231a9d1c8e232561cc51d9cd360d6e4517b",
   "status": "partial-source-integrated-focused-host-verified-not-qualified",
   "provenance": "Externally authored production source changes. No autonomous discovery or accepted self-improvement claim.",
   "toolchain": {
@@ -128,12 +128,12 @@
       "finalSourceSha256": "48cfa8ef041cf6d62d19ec87059c874659148d15e150f929ec4394f4e410eecf"
     },
     {
-      "id": "final-visual-acquisition-integrity",
-      "tests": 6,
+      "id": "final-visual-acquisition-integrity-and-descriptor-reuse",
+      "tests": 7,
       "source": "native/control-intelligence/tests/visual_acquisition.rs",
-      "log": "visual-integrity-tests.log",
+      "log": "visual-descriptor-reuse-tests.log",
       "result": "passed",
-      "finalSourceSha256": "c7e88f56200b759ca9d2161fbca4c1d12edc0d4142828947793598f0ba8ef65a"
+      "finalSourceSha256": "fb0237ee8fc5e7530bd34a5b078328b60ae559699eea6f2ee0ccb478914bcf4d"
     },
     {
       "id": "visual-tiles",
@@ -237,7 +237,7 @@
       "id": "screen-boundaries",
       "assertions": 34,
       "source": "tests/native_control/ControlScreenContextTest.java",
-      "log": "screen-host-tests-final.log",
+      "log": "transient-visual-screen-regressions.log",
       "result": "passed",
       "finalSourceSha256": "6871f398bcb51f23bccbae802a6631ada9dc08384dce49e4b3fccf4654da9474"
     },
@@ -272,6 +272,24 @@
       "log": "nexus-activity-host-tests.log",
       "result": "passed",
       "finalSourceSha256": "e57b629c7bf16e9f37d54f6ee3735c74f36fea5cd34da4b8c1483c31aa6a0796"
+    },
+    {
+      "id": "transient-authorized-visual-observation",
+      "checks": 70,
+      "source": "tests/native_control/ControlVisualObservationHost.java",
+      "log": "transient-visual-host-tests.log",
+      "result": "passed",
+      "scope": "Actual ControlVisualObservation, ControlScreenContext and NativeObservationTransport; exact extracted CaptureService authority methods and runtime admission/delegation. Android and JNI doubled.",
+      "finalSourceSha256": "e927812e4012604650a463a147dd3c44e155a490534fedf7c0456ddc5e9b5fad"
+    },
+    {
+      "id": "visual-work-owner-action-and-presentation",
+      "assertions": 172,
+      "source": "tests/native_control/ControlVisualWorkTest.java.in",
+      "log": "visual-work-action-host-tests.log",
+      "result": "passed",
+      "scope": "Actual presentation helper and exact extracted Activity WorkOwner, VisualWork, trial, action and lifecycle methods plus existing Observation mailbox. UI/runtime/lease doubled; full Activity/application not compiled.",
+      "finalSourceSha256": "ff77a968575dcebafa14bf04eccacb9ded8121dbbc9c73026084b2ddb711954d"
     }
   ],
   "additionalHostChecks": {
@@ -446,6 +464,34 @@
       "tree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
       "files": 3,
       "message": "fix: preserve scoped speech acts across operational interpretation [skip ci]"
+    },
+    {
+      "local": "15eb9c3c2064422c596abd4eae230f2dcac3ae1e",
+      "remote": "14a17d60825a8957460660855484f8f021dad5c9",
+      "tree": "344a59cb58ec9f726e80e8b274c3fdc52722506f",
+      "files": 3,
+      "message": "Record comprehensive source handoff, focused evidence and migration obligations [skip ci]"
+    },
+    {
+      "local": "f110d4288bcc80e333f9850eafab3f899c9b8a48",
+      "remote": "0668f2484beca27ca380aa376efe43ed0e6ab2ec",
+      "tree": "d834b89d5033a710f1f09f50327f940fb861d8cb",
+      "message": "Reuse measured visual descriptors and exact symmetric source comparisons [skip ci]",
+      "files": 2
+    },
+    {
+      "local": "2788780e1edd89a3e08001566f820a855317b72e",
+      "remote": "4bc46fd2684fe74a4e3eb809ebd4b4472413fbdb",
+      "tree": "02e290b25fef5fc8f4fd405eda4206d63799c0c7",
+      "message": "Connect acquired visual models to transient authorized screen interpretation [skip ci]",
+      "files": 8
+    },
+    {
+      "local": "ae153e434c71c72dc556e2caeaa1ef1c2df5b297",
+      "remote": "bc9a0e33f4f1db63cec1a57c1d27ac2f91769d66",
+      "tree": "0706b231a9d1c8e232561cc51d9cd360d6e4517b",
+      "message": "Connect acquired visual Work results to cancellable screen interpretation [skip ci]",
+      "files": 4
     }
   ],
   "preserved": {
@@ -501,7 +547,7 @@
     "Grammar and morphology remain acquired-model dependent; candidate language models are not automatically installed into conversation bootstrap.",
     "Unsupported scoped speech acts retain scope and block operational execution.",
     "Metadata/manifests and some task histories remain resident; no V3-to-V1/V2 downgrade or automatic pre-migration backup.",
-    "Live screen capture emits native scenes; automatic acquired-model selection and visual recognition invocation remain unimplemented.",
+    "Live screen interpretation is now connected to explicit acquired Work model selection. Automatic model selection/activation and general visual competence remain unimplemented or unqualified.",
     "Engineering graph calls remain conservative candidates; ELF analysis does not implement PE/Mach-O or general instruction semantics.",
     "Native candidate comparison does not authorize promotion or prove autonomous discovery.",
     "Elysium generalized personality/affect, qualified character voice and virtual rooms remain incomplete or unqualified.",
@@ -605,10 +651,18 @@
       "rawLogCommitted": false
     },
     {
-      "file": "screen-host-tests-final.log",
-      "sha256": "288d11e1af6550c6323751e58b802b10d673f6638ac21f765dd0763d04a40bfb",
+      "file": "transient-visual-host-tests.log",
+      "sha256": "977b9766504fa1b822a50c232f8d292e946a43ddea510511406a6278c2459ef7",
       "observedOutcomeLines": [
-        "Screen boundary cases passed: 34"
+        "ControlVisualObservationHost: 70 checks passed"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "transient-visual-screen-regressions.log",
+      "sha256": "7075b004bc40be3c9a34addb0c25ae0ea22cfa30aa1bf47779e03a0b76135138",
+      "observedOutcomeLines": [
+        "Existing screen sample boundary cases passed: 34"
       ],
       "rawLogCommitted": false
     },
@@ -621,6 +675,14 @@
       "rawLogCommitted": false
     },
     {
+      "file": "visual-descriptor-reuse-tests.log",
+      "sha256": "c859ac3e91e98c68bc678fc78a35f2fb1308d1e6e053068dae0599cc434a5d2b",
+      "observedOutcomeLines": [
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
       "file": "visual-integrity-tests.log",
       "sha256": "3723e8b9dc033aa8d688c62174e8281444527eb2ab1aa1d91fa049fdad6c4fba",
       "observedOutcomeLines": [
@@ -628,7 +690,24 @@
         "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s"
       ],
       "rawLogCommitted": false
+    },
+    {
+      "file": "visual-work-action-host-tests.log",
+      "sha256": "55ef352ff8b94084b1ac11dec93a36baf7ba815ddf4e3dbff37b5bc1f39520ce",
+      "observedOutcomeLines": [],
+      "rawLogCommitted": false
     }
   ],
-  "hostDependencySha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  "hostDependencySha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+  "visualRuntimeConnection": {
+    "operation": "perception.screen.interpret",
+    "durableAdmission": false,
+    "ui": "Actual cognition.visual.learn/retract Work results: Interpret current screen",
+    "source": "Host-only exact-frame lease, not caller JSON authority",
+    "model": "Explicit sealed acquired model; task identity/revision/source withdrawal rechecked",
+    "scope": "Transient single-sample interpretation; no activation, memory assertion, export or retention path",
+    "stop": "Persistent flag before native prepare; extraction/tile/accessibility checks and active recognition cancellation; one already running bounded measurement request may finish cooperatively",
+    "delivery": "Fresh host-issued receipt required initially; authorized read-only review may outlive age but not authority. Copies lose receipt capability.",
+    "physicalLatencyQualified": false
+  }
 }

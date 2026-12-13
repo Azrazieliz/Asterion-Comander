@@ -4,8 +4,8 @@
 
 - Development branch: `pro/control-comprehensive-20261213`.
 - Starting revision: `253ea11b279ea9d6bc12c26947a12dca26526254`.
-- Final production-code checkpoint: `397c38cf28807b5fccdfca3dd1c3691150b3b3dc`.
-- Production-code tree: `59239e1425e054ac52d33f59a82ac82fe923df5b`.
+- Final production-code checkpoint: `bc9a0e33f4f1db63cec1a57c1d27ac2f91769d66`.
+- Production-code tree: `0706b231a9d1c8e232561cc51d9cd360d6e4517b`.
 - The branch also contains this handoff, the implementation-register update and focused host evidence. Its final tip includes those records.
 - Owner clarification `4c0242884f33a3b45091bb1eca7738d89181a13c` is preserved in the publication ancestry and `AGENTS.md`. A failed expected-head update was reconciled without force or overwriting that clarification.
 - Dot integration remained `e23e96d292dcd1ce04f41d523327f91621e472e6`; speech recovery remained `755563efa94608b20fb0a6893ae40e9f598f1b74` at the final source check.
@@ -53,9 +53,13 @@ Authorized whole-frame observations retain the existing coarse layout path and n
 
 The native scene implementation computes local contrast at three scales, requires multi-scale agreement, extracts both polarities of connected regions and derives spatial/line hypotheses and normalized shape measurements. Source/tile/region digests, exact geometry, pixel counts, occupancy arithmetic, non-overlap, capture generation and timestamps are validated. A digest is integrity evidence, never authority.
 
-`cognition.visual.learn/retract/recognize/track` acquire glyph/object examples from attributed observations/corrections, retain candidate alternatives and require support from distinct acquisition source groups. Fit support is not independent calibration. Temporal correspondence retains geometric alternatives; reciprocal matches are not asserted as object identity. No external model or built-in object vocabulary was substituted.
+`cognition.visual.learn/retract/recognize/track` acquire glyph/object examples from attributed observations/corrections, retain candidate alternatives and require support from distinct acquisition source groups. Recognition and temporal comparison normalize each measured descriptor once; acquisition envelopes reuse symmetric distances while preserving every source-disjoint nearest-neighbor obligation. The descriptor/index caches are charged to the admitted working set before allocation. A regression checks exact distances, source-group radii and all tied evidence against the previous exhaustive calculation. Fit support is not independent calibration. Temporal correspondence retains geometric alternatives; reciprocal matches are not asserted as object identity. No external model or built-in object vocabulary was substituted.
 
-The live capture-to-scene path is connected. Recognition is available through explicit native computations. **The application does not yet select an acquired visual model automatically when `observeScreen()` runs.** General document OCR, broad visual semantics, cross-modal reasoning and page translation are not thereby completed or qualified.
+The live capture-to-scene path is connected. `perception.screen.interpret` now measures one actual authorized frame and passes its scene directly to native recognition with an explicitly chosen acquired model. It is rejected by durable task admission and accepts no caller-supplied scene, checkpoint or authority. A private capture lease binds the original session, generation, owner and timestamp without retaining JPEG bytes. The source/model binding, full candidate alternatives and absence of action/qualification claims are checked before delivery.
+
+Work results from `cognition.visual.learn/retract` expose **Interpret current screen**. The action pins the retained task identity and model revision, rechecks source/task withdrawal before and after computation and at delivery, and shows candidate uncertainty and coverage. The single-sample view has read-only details and no export/retention path. Stop, Activity invisibility, replacement, task/model withdrawal or actual capture revocation cancels the trial and removes its visible result. Automatic model selection and accepted-model installation remain unimplemented; the ordinary `observeScreen()` behavior is preserved. General document OCR, broad visual semantics, cross-modal reasoning and page translation are not thereby completed or qualified.
+
+Stop reaches extraction rows, future tiles, queued accessibility reads and per-node traversal. An already executing native measurement call can finish its existing bounded request (at most 65,536 sampled pixels); the more expensive recognition call receives an active native cancellation signal. Initial delivery requires a fresh host-issued receipt. An already delivered, explicitly timestamped sample can remain visible beyond its age limit only while its actual authority remains active; that display check cannot admit another computation. A JSON copy cannot preserve or mint the receipt capability.
 
 ### Elysium and Nexus
 
@@ -83,12 +87,14 @@ The machine-readable record is [`pro03_comprehensive_host_evidence.json`](../../
 | Productive search / repository graph / induction / acquisition | 13 / 4 / 6 / 7 tests passed |
 | Final semantic regression filter / binary analysis | 33 / 7 tests passed |
 | Candidate comparison / scientific revision | 4 / 3 tests passed |
-| Final visual acquisition-integrity / tiles / descriptor-capacity | 6 / 3 / 1 tests passed |
+| Final visual acquisition-integrity and descriptor reuse / tiles / descriptor-capacity | 7 / 3 / 1 tests passed |
 | Plan-repair `/2` / signed Character pin | 5 / 1 tests passed |
 | Existing Java memory / incremental storage | 168 / 30 assertions passed |
 | Existing Java tasks / reasoning continuation / new routing | 200 / 513 / 51 assertions passed |
 | Elysium manifestation / authority / authored motion | 42 / 13 / 11 assertions or checks passed; existing picker/lifecycle/dialog gates passed |
-| Screen boundary / visual tile transport | 34 / 15 assertions passed |
+| Screen boundary / visual tile transport | 34 / 15 assertions passed; the 34 screen cases passed again after Stop propagation |
+| Transient authorized screen interpretation | 70 JVM checks passed over the production bridge/transport and extracted authority/admission methods |
+| Work model selection and single-sample presentation | 172 JVM assertions passed over actual preview code and extracted ownership/action/lifecycle blocks |
 | Nexus protocol / client / actual Activity lifecycle | 39 / 36 / 104 assertions passed |
 
 Rust used the host toolchain and native crate only. Java used the real compiler and JSON dependency, with Android/provider boundaries doubled. No pytest suite was run: selected repository wrappers and JVM mains were invoked directly. Existing unrelated native warnings remain. These results establish the exercised correctness properties, not comprehensive application compilation, production throughput, independent competence or physical acceptance.
@@ -102,7 +108,7 @@ Intermediate failures were retained as diagnostic evidence and corrected: world/
 3. Keep `cognition.v1.sealed` and every referenced `cognition-page-<ciphertext-sha256>.sealed` together. The filename does not identify the version. V3 publication atomically replaces the old root and retains no automatic V1/V2 backup. Missing/corrupt root with surviving V3 extents intentionally fails closed. Do not delete the extents to force initialization; restore a coherent root and extents.
 4. Prefer reverting unrelated intelligence changes while retaining the V3-capable reader. A pre-campaign binary cannot read migrated V3 data. Turning the incremental option off does not downgrade it. A binary rollback to pre-V3 needs a coherent pre-migration backup and loses later changes; no reverse migration or automatic history merge is implemented.
 5. Resume native tasks from their authenticated checkpoints with fresh resource grants only. Do not inject a checkpoint through the public native path or replace its evidence inputs. A `/1` plan-repair checkpoint needs a fresh `/2` repair from the original verified plan, fresh observed state and exact completed receipts. Never relabel it or replay a completed/uncertain action. Ordinary planning-continuation `/1` remains compatible.
-6. Preserve every abductive answer, proof alternative and unresolved constraint. Treat engineering diagnosis, visual labels and candidate comparisons according to their evidence status. Do not activate candidate language/visual models or code changes merely because a host check passed.
+6. Preserve the host-issued visual receipt object through initial delivery; a JSON copy is data only. Require its fresh `current()` check for initial disclosure and its `authorized()` check only for an already delivered read-only view. Keep the Work task/model withdrawal checks and source cancellation propagation. A tile already executing may finish cooperatively; physical Stop latency still needs device qualification. Preserve every abductive answer, proof alternative and unresolved constraint. Treat engineering diagnosis, visual labels and candidate comparisons according to their evidence status. Do not activate candidate language/visual models or code changes merely because a host check passed.
 7. Qualify Nexus against the actual installed package identity and current runtime, including native signature/version compatibility, consent expiry/revocation, streamed source stability, read ownership transfer, interrupted write receipts and the 32 MiB grant limit. Nexus tokens are process-only; a process restart requires new read consent. Unknown writes must be reconciled in Nexus rather than redispatched.
 8. Perform comprehensive native/JNI/application builds, Android lifecycle and physical Stop checks, long-running resource/power-loss tests, target rendering/voice acceptance and release gates in the designated integration campaign. These were deliberately not performed here. Preserve independent comprehension/evaluation integrity and all existing release holds.
 
