@@ -1,0 +1,999 @@
+{
+  "schema": "asterion.control.native-build-identity/1",
+  "ok": true,
+  "expected": {
+    "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+    "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+    "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+    "explicitSourceIdentityPin": true,
+    "sourceDirtyAtBuild": "false",
+    "controlNativeInputs": {
+      "schema": "asterion.control.native-inputs/1",
+      "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+      "files": 103
+    },
+    "inputs": [
+      {
+        "path": "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+        "sha256": "b06117c50163ca65fcb9948f7e79817e4698ebbc183a6556b4797c48667e75ff"
+      },
+      {
+        "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+        "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6"
+      },
+      {
+        "path": "native/control-intelligence/Cargo.lock",
+        "sha256": "b9a0ec90b5d8f7a676a43b611578735eed60b5596230db5b1f0b7769f2ef105e"
+      },
+      {
+        "path": "native/control-intelligence/Cargo.toml",
+        "sha256": "922da2588c8dc0c7e47de422c6fcb41506b8ffe6d50aedcbc4080c6d0c77e4b0"
+      },
+      {
+        "path": "native/control-intelligence/build.rs",
+        "sha256": "a21068fa8baf271e3b564626a0fb3da1fe08243a2f0c9027fc373b0db7addd91"
+      },
+      {
+        "path": "native/control-intelligence/src/bin/control-kernel.rs",
+        "sha256": "0b7ff547a98b163cd01a91663a60ac26c4e7f1fba91a3b19c1c1b98c0ede6c1b"
+      },
+      {
+        "path": "native/control-intelligence/src/character.rs",
+        "sha256": "2a723babacbfeb43fd4ef2536e9dc37ec2690f06272f764f52b390984dfe0f78"
+      },
+      {
+        "path": "native/control-intelligence/src/character/tests.rs",
+        "sha256": "26bd0b41d21a9bce28ebd24bedd7333926c9374790b8421800c2e09a264855bd"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/acquisition.rs",
+        "sha256": "680437c88361b2f29faba0d4e394d4bd0c3b9c63db6f214e59bae7d9f8b23bc3"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/continuation.rs",
+        "sha256": "fd998d383b504fd7a49c06cab34886703c5a66df3cf3d7a0275949c5c40c13ec"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering.rs",
+        "sha256": "d8b93b11d2d48941acd0f3e2c56501f734d4952fe5566cf0c5beb322408958e4"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+        "sha256": "16413a90594f5537d9f29c24ea6d59a6a3a953107df1dd32a1b5fd068f73e2a7"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/evaluation.rs",
+        "sha256": "cab8f90cac0b3ab4cd6fa21e35cb04e0024f1a7c046257d52ac51f9001690a4e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/grammar.rs",
+        "sha256": "a9293aa44d4cf48cd54a038938e70c5ed733bdc84f3cc3087e00a1fae2f6d622"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/hygiene.rs",
+        "sha256": "1374cd99ad65e68299231da73743f598576e56eaf65a9d93d0fb95f0d5e94ffe"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/python_backend.rs",
+        "sha256": "580a59d7c9866fa8a88d9291227cc17d483eef9d40a853d4e87a146acc60ccdf"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/python_frontend.rs",
+        "sha256": "37a8e4f2cf66a7f7158a23feb5d2a243fa93bcbf41837a4dbaab167c44ada431"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/python_scan.rs",
+        "sha256": "441005a00598436baf280aa4248c9b8e2e14f853db41e983685b4ff1b9b7f46e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/python_source.rs",
+        "sha256": "a65e82d2e337af71660a0d15abe33ffc186da57297d8a39d96b41983b568640b"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/repository.rs",
+        "sha256": "3b3cc7b25621c5138c0c474b67b5c8cbccfad34a3564f10fb025599e285e8c2c"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/search.rs",
+        "sha256": "04add41df921b8f79b32a83f73fed0ee83655ebd4fd2ecd1b7c11a16f693532a"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/engineering/tests.rs",
+        "sha256": "3208a9aaa1c808be5a0bd3ecd599dd107dacee2edfe358f2e1ea6495987228c0"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/induction.rs",
+        "sha256": "6c8306b09ddccce4b2e89e8409e987073d5453de42285ebf42e615e01da22b57"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language.rs",
+        "sha256": "6513c91e7570ab65dad7f054610b29ce6411c6dae6a72d2676d231f578ee564b"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/abstraction.rs",
+        "sha256": "ebc386d534cfbbf312064e9684f1752109ed6e122b6a200ee2136b644a1bc435"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/acquisition.rs",
+        "sha256": "7cb3afce0c7bb6f2339715dd9011404fabb445d2f59e1fe19f46a2d975def302"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/bootstrap.rs",
+        "sha256": "4063d30bae0d7cb7c7cb9e4c8f987bc019eb159d04f21d406ce3200074bd01cd"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/corpus.rs",
+        "sha256": "4690a4198a97a6fa782f62e7a5488ca3dff5e8d42167fb5d05e1c70755c152fa"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/diagnostics.rs",
+        "sha256": "e3395be2d302ee127225433531d2a727dc198959df0ff805fa9cf38fead05c54"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/factorization.rs",
+        "sha256": "7acb57a4724c7129c0df459c5dbf97003515d5d1e5f6bc59ebfa788aedeb6bbd"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/forms.rs",
+        "sha256": "ad06dc6776e00188874de8dc0f1aeef0baf77c3e74602f8898d557159c4d501e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/generation.rs",
+        "sha256": "e91b87a96be0d5684fbac962915e876ab252e1b15eeffb214da3b2302ae7a620"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/grounding.rs",
+        "sha256": "f266ce4d99ec8c6f546c1b4cde08f714ccd91b40343724cd9b27cc73742716e5"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/investigation.rs",
+        "sha256": "33da389d985f598c45f85184da831f797cedd928ce908e3a3be1755350ac43b3"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/learning.rs",
+        "sha256": "c739714d30ef02b96375bf4d608584c2fbe71cc4426dfb3d540bf69e85a97839"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/ordering.rs",
+        "sha256": "84e9b355bc7be53db0fe33433445e8f689fe5b144a7ae0fa37ee6609362ce965"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/parser.rs",
+        "sha256": "5318a20e4b39056d451c856576a3db466ba9db0aaad8dac59a135df6ea1a760a"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/language/translation.rs",
+        "sha256": "78f51864487c20719c93c7bb1dba5f4de156059edb922cd29abc1faa0b404932"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/mod.rs",
+        "sha256": "d36127b0413e4a5d126739f863eb7b1b2baf8a9c5abf6bca0a3a5ff09a216632"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/planning.rs",
+        "sha256": "e784f0520ccca057a34feb7f545ccf12745b464496bedb63904316bdaff688db"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/planning/acquisition.rs",
+        "sha256": "b3c24132b6b46f3056a1e778559e6cb23b399bda1df009a63a7fd9a9fb68b91a"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/planning/parallel.rs",
+        "sha256": "e26bae64ac0499ca7237fce37d75280cfc182ed496f9fd28bcf4e9d8f3d8017e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/planning/regression.rs",
+        "sha256": "af02e5f3353fdbf605d8cc0cc56b982f332b7f3f3049cbc2f3ddb75d228f684c"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/science.rs",
+        "sha256": "a2ee324f1bab2d6883c795cf5606302aae920cb23c78ee450b5aa5af7b5892c1"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic.rs",
+        "sha256": "52b656d7635267c69150b767671d65e072dcc3b580a380a7a3826495fd5cf1a4"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/causal.rs",
+        "sha256": "440ec3ca1c58df7a49eec73ae2b6af66016be0746c573ae659e5ea3b14e5263e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/learning.rs",
+        "sha256": "2b50b5b5d2d40ab7718b2e8c4bb209c7fa4a60ac2f25c70e2ee30fb2307e873a"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/proof.rs",
+        "sha256": "c34917df162bfb03ba2fc02083c5c7a6954df5f9dabec541cc71684a4be18e71"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/reason.rs",
+        "sha256": "596f6548c8a45acb8cce6d4f5b8e3c46e847351038c7469372b46092ec6834e4"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/regression_tests.rs",
+        "sha256": "42cd93995267e52f092374dad4777e97a5215d51c3a458ed05872280301d0af6"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/semantic/terms.rs",
+        "sha256": "6eb01af77f799221f1ab63a5236665443a0dd14ac85ba225e1c6f4943bed4f76"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/workspace.rs",
+        "sha256": "56995e417ee13066a38360badd27282933a2afc83b30c2d8d61330f03ffad36e"
+      },
+      {
+        "path": "native/control-intelligence/src/cognition/workspace/query.rs",
+        "sha256": "20c8e1f008fc3256ffddbecaf04617691978595ef1bf1f2c0d73ff27802e663a"
+      },
+      {
+        "path": "native/control-intelligence/src/compatibility/mod.rs",
+        "sha256": "e3271845a014745a59034526c041166a51c0af2209a37db961deb5edfd64cbaa"
+      },
+      {
+        "path": "native/control-intelligence/src/compatibility/png.rs",
+        "sha256": "06a0709947e83b9f43b8777231ccfb69c5f100e87c43c8f4c7ba5a55e70b7605"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution.rs",
+        "sha256": "69f9942f18a079894f5219900ac2ed991e2d489fd1a27221c6085de4dead817c"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/challenge.rs",
+        "sha256": "17740cfdcfb568ac71801a843ee8f6e745ac5dc72c308e02f4187abbb0b789b3"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering.rs",
+        "sha256": "493d72ac807132f3e7bf7fdf2e0daa58c37329591551803ce04e72e5308030f9"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/acquisition.rs",
+        "sha256": "b1a897021c61731700f2c13758bf7158c73286f4875d231f492bab3f5d1fae21"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/affine.rs",
+        "sha256": "ddae0de8380e3709384d686ffdabeda21fcc1f5321e4065baa57c9876010a99d"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/comparison.rs",
+        "sha256": "dee6d7b9542b06f106795937497de5df2d460709faa3c451029c1b2b17f4d985"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/comparison/grid.rs",
+        "sha256": "cc171f76b437c6b826a4281b9ca7d52b719bff819b7c45a19513735c8979df3e"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/comparison/quotient.rs",
+        "sha256": "efea092a59e9f42bf17b86f1dc118f85dee30492485984bb0d13cc81e2ae3b41"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/lowering/coverage.rs",
+        "sha256": "aab25b9797db72c9ec8e27f4d91973851715b8fa5b66b3288420540f7d4ebcb2"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/producer.rs",
+        "sha256": "5c19c3f3417a6536de7d4c9748baea0191c457a0fdd0c5201d64953be1a3fafa"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/store.rs",
+        "sha256": "0685aa27473c1398b723a5f4be46ea566320a8bed30641ba09c2aa23d20240f0"
+      },
+      {
+        "path": "native/control-intelligence/src/evolution/verifier.rs",
+        "sha256": "71132f32c5fc5a56a8c4b84be97a794bf1c5db04d710e97e9b8e616218ab7902"
+      },
+      {
+        "path": "native/control-intelligence/src/foundation.rs",
+        "sha256": "b970ffea49484a597b9897e8bad73947fd419d771c76f4c72b00f845401f331b"
+      },
+      {
+        "path": "native/control-intelligence/src/lib.rs",
+        "sha256": "8102a2f367376ceb4082d34f8a984cf514384620e00bd560311fa29ee5ab7220"
+      },
+      {
+        "path": "native/control-intelligence/src/perception/document.rs",
+        "sha256": "c31ab4bae8a9a69f539b6c44e1681520271f9bb1475d4c3a669e44a1b2953c50"
+      },
+      {
+        "path": "native/control-intelligence/src/perception/mod.rs",
+        "sha256": "0ab4bb611d09e846f7dc5e354f375bd4a1139fa9a5a7953d8d981adf54309f9a"
+      },
+      {
+        "path": "native/control-intelligence/src/perception/raster.rs",
+        "sha256": "1f2c1b85316329fa7973fd3db131b08931fb575b508cd3baf4d66ce9775ef284"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning.rs",
+        "sha256": "054523fd771fdf9a75d495dbb9df094c0ae92120b069b52470cd11202f8a00f4"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/algebra.rs",
+        "sha256": "966e12635cb2ef9706219cfed0ca2db41c76a088f6e43ecf3da80c3a39e7163d"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/experiments.rs",
+        "sha256": "0f6c45081f42e7695c69a689e372fe1cc16be6bea6b66bdebd472b6131026b0b"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/guarded.rs",
+        "sha256": "13f836a3c7d8e09f4881bc56305c4e6ac7ad7b91762a8165f86ef3a09e67c742"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/logic.rs",
+        "sha256": "6218cc3fe8de115d3db17ba9a3f42327d9b0392076c96bcdb9fd9d74f3c8c64c"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/logic/certificate.rs",
+        "sha256": "85b22d0c72fa68cb93fd9ea06877d2238ad7b863c6eddf87a9d616e49858374b"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/logic/join.rs",
+        "sha256": "92a38c6262a546779193ce2951d33e243fb3ffc05c4b139fe9e81c8436532e44"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/logic/join_tests.rs",
+        "sha256": "b1ab68d0abfb3b992be462e9864684181889763ca38d258614ec0e04e31f5ebd"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/logic/work.rs",
+        "sha256": "862d68a5ee1381d3a01c8a38a4b403846a9a35ee9a6367d0d99c9bdad50f2f57"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/refinement.rs",
+        "sha256": "624baf0891e7189bb7d1773c1eb8de356d389376da2d6d42a5219df274ce32a5"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source.rs",
+        "sha256": "35f8645477caf321da54e6db18d6a4c3fb0519f0705592cc077e5e664b809cb3"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java.rs",
+        "sha256": "1472c3925b9aa55f70031b7a0f17adf51f84af7acc20d82c9701bde5fcef3f77"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/extrema.rs",
+        "sha256": "1d0fbef585543828e9027b0ed56be90849df69a0406c3688ae41a386ea399b7d"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/guards.rs",
+        "sha256": "b24c3c53e7aac05aba5e663a58298bd00d68a61a61a55d737e9a9074aba751f6"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/helpers.rs",
+        "sha256": "d8dbf5393d5997e66fe68a707616f6ba03a252a7682e05f585eaf1fcf9175c73"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/interpret.rs",
+        "sha256": "284b37c84e2a7f7faca75cc0a3c139f9da53bbc90a47d5eae1a1b129dfaed192"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/overflow.rs",
+        "sha256": "4523754c8366796fe9a8be89cb7f0d8d2138edd6542e2f8c31c1a47923af674c"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/source/java/widening.rs",
+        "sha256": "77ef85d09bb9df9e88d67dd616d45310e79c65c9120bd53fc4a1c9375509c4ae"
+      },
+      {
+        "path": "native/control-intelligence/src/reasoning/synthesis.rs",
+        "sha256": "b91ca9810386901f820ef4a0840f5d45662a0ccc6db4d00e2f69bb1d437fa981"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/decoder.rs",
+        "sha256": "cf1b4a22bc49e026b47e0adf1a50ba16310becfbdfedfe39885ea30343f1d332"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/input.rs",
+        "sha256": "516fd01e757c288e2fec1986ca42a65aefafb3d14f54bfa1f45c44b41f2225a6"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/mod.rs",
+        "sha256": "8a782979cd36b7f41ad28127ca1112722f77b6f4959ed77c391af10f841871f4"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/pronunciation.rs",
+        "sha256": "4bc54857cad77af5824e2eaee332e2d7419a695ee2dc5168b5e86b51c64d47c1"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/recognition.rs",
+        "sha256": "0bd832b80a787451fc3cab67dfdd412806cd45f86a9a4d5b158422e94acda954"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/resample.rs",
+        "sha256": "eee47539731f1bae5794e984337edeb757fe2a2ef858850a9271c54a9fe420aa"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/scorer.rs",
+        "sha256": "2987432e0b10aea097cbe545872eb1fb57f11a0adc9d2961146914d12cfb80c4"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/sequence.rs",
+        "sha256": "f457fea257336f9a6109a0efa9bec6de6241b019d12adc79854300c4bb24ba31"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/session.rs",
+        "sha256": "5a2d028d48fb50209da7aa22b721f097abe10c09f73279e52fbf94479f15aac7"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/synthesis.rs",
+        "sha256": "9709212d7abc681ce177be30077719cbea2e77f1a0cde3f32d73e33c3ecfb50c"
+      },
+      {
+        "path": "native/control-intelligence/src/voice/wav_stream.rs",
+        "sha256": "79333144b43726ce1add1694de097dcfc40d7acc9ffcb4e73081517df3054a4e"
+      },
+      {
+        "path": "native/control-intelligence/wp09-integration.json",
+        "sha256": "bf86d4e06037c66864143251d739a23d8cb10e06a86cf2f9b00b5c9ec756786b"
+      }
+    ]
+  },
+  "kernelSha256": "0c244b39d5af9784c550c828358b1dc1960711f18ade0b05655179a4a3c88ee7",
+  "librarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+  "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+  "cli": {
+    "observed": {
+      "acceleration": {
+        "actualDeviceQualified": false,
+        "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
+        "sharedMachineryIncluded": true
+      },
+      "controlNativeInputs": {
+        "files": 103,
+        "schema": "asterion.control.native-inputs/1",
+        "scope": "Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree",
+        "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3"
+      },
+      "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+      "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+      "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+      "explicitSourceIdentityPin": true,
+      "foundationCapabilities": [
+        "strict-portable-programs",
+        "typed-source-compiler",
+        "contract-checked-execution",
+        "immutable-neutral-package-inspection",
+        "exact-package-revision-open",
+        "native-library-composition",
+        "native-cancellation",
+        "host-resource-receipts"
+      ],
+      "generalIntelligenceQualified": false,
+      "host": {
+        "architecture": "x86_64",
+        "os": "linux"
+      },
+      "integration": {
+        "candidateCorrectionsUnderRefinement": [
+          {
+            "applied": false,
+            "candidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+            "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
+            "path": "asterion/owned/resolver_native.py",
+            "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application.",
+            "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
+            "successorApplied": true,
+            "successorEvidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+            "successorSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "withdrawnCandidateRemainsApplied": false
+          }
+        ],
+        "combinedIntegrationReconciliation": {
+          "additionalOrMissingFiles": 0,
+          "correctedFileCount": 8,
+          "correctedFileDigests": [
+            {
+              "actual": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+              "expected": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+              "match": true,
+              "path": "native/src/native_program.rs"
+            },
+            {
+              "actual": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+              "expected": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+              "match": true,
+              "path": "native/src/owned_character_reconstructed_semantics.rs"
+            },
+            {
+              "actual": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+              "expected": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+              "match": true,
+              "path": "native/src/native_projection_cache.rs"
+            },
+            {
+              "actual": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+              "expected": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+              "match": true,
+              "path": "native/src/native_learning_candidate.rs"
+            },
+            {
+              "actual": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+              "expected": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+              "match": true,
+              "path": "native/src/neutral_view/music_detail.rs"
+            },
+            {
+              "actual": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+              "expected": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+              "match": true,
+              "path": "native/src/native_corpus_acquisition.rs"
+            },
+            {
+              "actual": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+              "expected": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+              "match": true,
+              "path": "native/src/native_linguistic_acquisition.rs"
+            },
+            {
+              "actual": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+              "expected": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+              "match": true,
+              "path": "asterion/owned/resolver_native.py"
+            }
+          ],
+          "dotInput": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+          "method": "Recursive Git tree path/blob comparison; independently computed SHA-256 over all eight corrected source texts at Pro input. Combined tree must retain the identical shared/asterion-files subtree.",
+          "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+          "qualification": "Static source integrity only; no new native execution or device qualification.",
+          "unchangedUpstreamFileCount": 1658,
+          "upstreamFileCount": 1666
+        },
+        "initialCheck": {
+          "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence.",
+          "errors": 8,
+          "outcome": "failed"
+        },
+        "integrationPath": "shared/asterion-files",
+        "pro01BaseRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+        "pro02Integration": {
+          "addedFiles": [
+            {
+              "integratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
+              "mode": "100644",
+              "originalSha256": null,
+              "path": "native/src/native_program_continuation.rs",
+              "producer": "External generic mechanism development"
+            },
+            {
+              "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+              "mode": "100644",
+              "originalSha256": null,
+              "path": "native/src/native_linguistic_fitting.rs",
+              "producer": "External generic mechanism development"
+            }
+          ],
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "baseTree": "c937dc9a82f22cd4ddc5dea42909d5777a06fdb8",
+          "branch": "pro/control-native-intelligence-02-20261212",
+          "priorCombinedReconciliationIsHistorical": true,
+          "qualification": "334 ordinary native tests passed with stable source digests, including shared runtime default-stack, continuation, original-source and language gates. Five actual application/JNI harnesses pass against one pinned library. Independent original corpus and runtime comparison outcomes remain separately scoped; no Android device or release qualification.",
+          "upstreamReferenceUnchanged": true
+        },
+        "qualification": "No phone execution or learned intelligence qualification is implied.",
+        "referenceBranch": "upstream/asterion-files-wp09-20261212",
+        "schema": "asterion.control.wp09-integration/1",
+        "sourceCorrections": [
+          {
+            "compilerError": "E0106",
+            "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+            "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+            "integrationHistory": [
+              {
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+                "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+                "priorIntegratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+                "qualification": "Source implementation checkpoint; execution verification pending."
+              }
+            ],
+            "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6",
+            "path": "native/src/native_program.rs",
+            "pro02Correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+          },
+          {
+            "compilerError": "E0373",
+            "correction": "Capture the source reference by value in a returned iterator closure.",
+            "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+            "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f",
+            "path": "native/src/owned_character_reconstructed_semantics.rs"
+          },
+          {
+            "compilerError": "E0308",
+            "correction": "Retain the actual Arc task binding and its shared admission meters.",
+            "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+            "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657",
+            "path": "native/src/native_projection_cache.rs"
+          },
+          {
+            "compilerError": "E0061",
+            "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload.",
+            "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+            "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d",
+            "path": "native/src/native_learning_candidate.rs"
+          },
+          {
+            "compilerError": "E0061",
+            "correction": "Mark generated spectrogram pixels as lacking a reusable source identity.",
+            "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+            "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4",
+            "path": "native/src/neutral_view/music_detail.rs"
+          },
+          {
+            "compilerError": "E0502",
+            "correction": "Own the derivative identifier across mutation of the acquisition state.",
+            "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+            "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a",
+            "path": "native/src/native_corpus_acquisition.rs"
+          },
+          {
+            "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship.",
+            "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
+            "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+            "integrationHistory": [
+              {
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+                "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+                "priorIntegratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+                "qualification": "Source implementation checkpoint; execution verification pending."
+              }
+            ],
+            "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9",
+            "path": "native/src/native_linguistic_acquisition.rs",
+            "pro02Correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+          },
+          {
+            "correction": "Native source transfer and retained refinement produced constructors that preserve item selection and derive a fresh ordinal name against actual variable reads and sibling bindings, with literals and match patterns opaque.",
+            "correctionProducer": "Exact artifact emitted by native Control after retained search refinement. Generic hygiene/compiler mechanisms and runtime boilerplate were externally developed; corpus selection, counterexamples and independent acceptance were external. No autonomous discovery of the hygiene algorithm is claimed.",
+            "defect": "Collection constructors could bind both actual item and enumeration ordinal as index; the first repaired candidate then captured a caller's free ordinal-name variable.",
+            "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+            "integratedSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine.",
+            "nativeArtifact": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+            "originalSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76",
+            "path": "asterion/owned/resolver_native.py",
+            "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified."
+          },
+          {
+            "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+            "integrationHistory": [
+              {
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+                "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+                "priorIntegratedSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+                "qualification": "Source implementation checkpoint; execution verification pending."
+              }
+            ],
+            "originalSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64",
+            "path": "native/Cargo.toml",
+            "pro02Correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+          },
+          {
+            "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+            "integrationHistory": [
+              {
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+                "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+                "priorIntegratedSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4",
+                "qualification": "Source implementation checkpoint; execution verification pending."
+              }
+            ],
+            "originalSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4",
+            "path": "asterion/owned/perceptual_native.py",
+            "pro02Correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+          }
+        ],
+        "upstreamAuthority": "The immutable upstream reference and original .asterion repository are unchanged; corrections apply only to this Control integration copy.",
+        "upstreamModified": false,
+        "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+        "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+      },
+      "languageAcquired": false,
+      "nativeAbi": 1,
+      "processMemory": {
+        "configured": false,
+        "status": 2
+      },
+      "schema": "asterion.control.kernel/1",
+      "sourceDirtyAtBuild": "false",
+      "voiceAcquired": false,
+      "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "wp09Tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e"
+    },
+    "mismatches": []
+  },
+  "actualJni": {
+    "observed": {
+      "schema": "asterion.control.kernel/1",
+      "foundationCapabilities": [
+        "strict-portable-programs",
+        "typed-source-compiler",
+        "contract-checked-execution",
+        "immutable-neutral-package-inspection",
+        "exact-package-revision-open",
+        "native-library-composition",
+        "native-cancellation",
+        "host-resource-receipts"
+      ],
+      "languageAcquired": false,
+      "controlSharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+      "processMemory": {
+        "configured": false,
+        "status": 2
+      },
+      "voiceAcquired": false,
+      "controlNativeInputs": {
+        "schema": "asterion.control.native-inputs/1",
+        "sha256": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+        "scope": "Control Rust source, build script, manifests, integration receipt and compiled owner/design documents; shared machinery additionally pinned by tree",
+        "files": 103
+      },
+      "sourceDirtyAtBuild": "false",
+      "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "explicitSourceIdentityPin": true,
+      "acceleration": {
+        "sharedMachineryIncluded": true,
+        "diagnostic": "Availability and numerical qualification must be established by real WP09 workload receipts.",
+        "actualDeviceQualified": false
+      },
+      "controlSourceTree": "9ea09b1d4c5fcedb513535f698a34ef377c2bc9c",
+      "generalIntelligenceQualified": false,
+      "nativeAbi": 1,
+      "host": {
+        "os": "linux",
+        "architecture": "x86_64"
+      },
+      "integration": {
+        "schema": "asterion.control.wp09-integration/1",
+        "candidateCorrectionsUnderRefinement": [
+          {
+            "withdrawnCandidateRemainsApplied": false,
+            "path": "asterion/owned/resolver_native.py",
+            "evidence": "native/control-intelligence/evidence/engineering/source-binder-repair.json",
+            "applied": false,
+            "successorApplied": true,
+            "successorSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "requiredCorrection": "Derive a fresh ordinal binding against actual variable references, including nested binders and execution scope; independently requalify before application.",
+            "candidateSha256": "f2f0984e652ca82b5c03c713e0ba09f42cdf00318d6af0245dddcf1572667c30",
+            "status": "initial native candidate withdrawn after independent free-variable capture counterexample",
+            "successorEvidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json"
+          }
+        ],
+        "integrationPath": "shared/asterion-files",
+        "initialCheck": {
+          "claim": "Actual compilation exposed defects in source-closed upstream; source closure did not establish runtime competence.",
+          "errors": 8,
+          "outcome": "failed"
+        },
+        "upstreamModified": false,
+        "upstreamAuthority": "The immutable upstream reference and original .asterion repository are unchanged; corrections apply only to this Control integration copy.",
+        "pro01BaseRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+        "pro02Integration": {
+          "priorCombinedReconciliationIsHistorical": true,
+          "qualification": "334 ordinary native tests passed with stable source digests, including shared runtime default-stack, continuation, original-source and language gates. Five actual application/JNI harnesses pass against one pinned library. Independent original corpus and runtime comparison outcomes remain separately scoped; no Android device or release qualification.",
+          "upstreamReferenceUnchanged": true,
+          "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+          "baseTree": "c937dc9a82f22cd4ddc5dea42909d5777a06fdb8",
+          "addedFiles": [
+            {
+              "mode": "100644",
+              "path": "native/src/native_program_continuation.rs",
+              "integratedSha256": "44f7a4c66effae898d0b2c9d62b250dda4635bd820cedd8ff8f62cdec278f3a3",
+              "producer": "External generic mechanism development",
+              "originalSha256": null
+            },
+            {
+              "mode": "100644",
+              "path": "native/src/native_linguistic_fitting.rs",
+              "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+              "producer": "External generic mechanism development",
+              "originalSha256": null
+            }
+          ],
+          "branch": "pro/control-native-intelligence-02-20261212"
+        },
+        "qualification": "No phone execution or learned intelligence qualification is implied.",
+        "upstreamTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+        "combinedIntegrationReconciliation": {
+          "correctedFileDigests": [
+            {
+              "actual": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+              "path": "native/src/native_program.rs",
+              "expected": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea",
+              "match": true
+            },
+            {
+              "actual": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+              "path": "native/src/owned_character_reconstructed_semantics.rs",
+              "expected": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+              "match": true
+            },
+            {
+              "actual": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+              "path": "native/src/native_projection_cache.rs",
+              "expected": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+              "match": true
+            },
+            {
+              "actual": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+              "path": "native/src/native_learning_candidate.rs",
+              "expected": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+              "match": true
+            },
+            {
+              "actual": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+              "path": "native/src/neutral_view/music_detail.rs",
+              "expected": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+              "match": true
+            },
+            {
+              "actual": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+              "path": "native/src/native_corpus_acquisition.rs",
+              "expected": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+              "match": true
+            },
+            {
+              "actual": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+              "path": "native/src/native_linguistic_acquisition.rs",
+              "expected": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929",
+              "match": true
+            },
+            {
+              "actual": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+              "path": "asterion/owned/resolver_native.py",
+              "expected": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+              "match": true
+            }
+          ],
+          "proInput": "ae002b20c8f695bf26f4b24371c0217c8e0ecd61",
+          "qualification": "Static source integrity only; no new native execution or device qualification.",
+          "dotInput": "93ba4b3f7d68c64cea1019770283c7e644752e0b",
+          "method": "Recursive Git tree path/blob comparison; independently computed SHA-256 over all eight corrected source texts at Pro input. Combined tree must retain the identical shared/asterion-files subtree.",
+          "correctedFileCount": 8,
+          "upstreamFileCount": 1666,
+          "unchangedUpstreamFileCount": 1658,
+          "additionalOrMissingFiles": 0
+        },
+        "upstreamRevision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+        "referenceBranch": "upstream/asterion-files-wp09-20261212",
+        "sourceCorrections": [
+          {
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+            "path": "native/src/native_program.rs",
+            "pro02Correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+            "integrationHistory": [
+              {
+                "qualification": "Source implementation checkpoint; execution verification pending.",
+                "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Share the explicit-frame continuation engine with direct supported pure function execution; keep outer WP09 budget and capability boundaries.",
+                "priorIntegratedSha256": "b005682862ba374fb98bfc827dfe17394a05bd8954f50d22035fc7528f3710ea"
+              }
+            ],
+            "integratedSha256": "cc362de612cb07a4943cc098a790c68d9b54b1f24c28720beeaad1e36e2fb96e",
+            "correction": "Explicit returned predicate lifetime follows the borrowed error.",
+            "compilerError": "E0106",
+            "originalSha256": "a37eaea5b9cf8ec8767c3151f6256e83cb7291e09821c56e961ec38a6549abe6"
+          },
+          {
+            "path": "native/src/owned_character_reconstructed_semantics.rs",
+            "integratedSha256": "f8a6828cd28cb3251784e2fc40487d67815564ac2e5c10b54abb4e77b0c9400e",
+            "correction": "Capture the source reference by value in a returned iterator closure.",
+            "compilerError": "E0373",
+            "originalSha256": "19e1a29f5b562040a223289672a0fc433ee70b13551ea818b4f26fb779a8a12f"
+          },
+          {
+            "path": "native/src/native_projection_cache.rs",
+            "integratedSha256": "541735403419d16d547b9b088f09ddd821ea9ba532ebbd9e3f0a1f1c51bb0cd7",
+            "correction": "Retain the actual Arc task binding and its shared admission meters.",
+            "compilerError": "E0308",
+            "originalSha256": "26494a5c8d3418948d45a2076254d8a1bbfbd0f7daad81cb451fbf467e568657"
+          },
+          {
+            "path": "native/src/native_learning_candidate.rs",
+            "integratedSha256": "d89a110132f430f8fc191b6e50fa9dc0656771d14a814cee2aed26013d0e9496",
+            "correction": "Supply the existing cumulative budget to three signature calls and retain only their proof payload.",
+            "compilerError": "E0061",
+            "originalSha256": "22c09d9292b42ec10842842f1088b3921905fc75afee371f73f115b99a486e3d"
+          },
+          {
+            "path": "native/src/neutral_view/music_detail.rs",
+            "integratedSha256": "812b8d182c50644b6a8989f28031639589826c44749853ba35535cf3875939d9",
+            "correction": "Mark generated spectrogram pixels as lacking a reusable source identity.",
+            "compilerError": "E0061",
+            "originalSha256": "622f5449a78fc1408720bfa33504f754a21b794b07d20bfdf427c915116d07e4"
+          },
+          {
+            "path": "native/src/native_corpus_acquisition.rs",
+            "integratedSha256": "c34e829ef6e9ede3208621a0ac72cec607d03dae42234a31bbe3ccf56c6dc08a",
+            "correction": "Own the derivative identifier across mutation of the acquisition state.",
+            "compilerError": "E0502",
+            "originalSha256": "abf82bbf74c784ca25587d18b1a62eb6887f80f75ccabb1a1fb88cf3746a4f2a"
+          },
+          {
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+            "path": "native/src/native_linguistic_acquisition.rs",
+            "defect": "Unknown held-out lexical evidence aborted acquisition instead of remaining a failed evaluation; shared selection now retains the exact failure and uses its declared physical scope.",
+            "pro02Correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+            "integrationHistory": [
+              {
+                "qualification": "Source implementation checkpoint; execution verification pending.",
+                "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Replace atomic fitting with serializable shared grammar fitting; preserve original fitting and protected evaluation semantics.",
+                "priorIntegratedSha256": "fd83b127d39f8954575be04d5b7543f78d7c1da791d698421b24345976cdd929"
+              }
+            ],
+            "integratedSha256": "45a4c63fc37b8871028a3ed27ca52b5b4ef2420b56dad0bf020f3170bc0a65ba",
+            "correctionProducer": "External development session; tested against unchanged original corpus evidence, not attributed to native source authorship.",
+            "originalSha256": "07cadeaa8f0d067306b38c69cef1b0e4ef78c4054d997c0056bbad8763ff2ee9"
+          },
+          {
+            "path": "asterion/owned/resolver_native.py",
+            "defect": "Collection constructors could bind both actual item and enumeration ordinal as index; the first repaired candidate then captured a caller's free ordinal-name variable.",
+            "evidence": "native/control-intelligence/evidence/engineering/source-binder-hygiene.json",
+            "integratedSha256": "2eddaacba99a12fc9bbc65bf59deb97ec5233b5b2b3122c069aae78704e4bda2",
+            "correctionProducer": "Exact artifact emitted by native Control after retained search refinement. Generic hygiene/compiler mechanisms and runtime boilerplate were externally developed; corpus selection, counterexamples and independent acceptance were external. No autonomous discovery of the hygiene algorithm is claimed.",
+            "verificationScope": "193 prior cases retained, 90 newly frozen capture/nested/edge cases, 293 exact Python/native-continuation constructor agreements and original-WP09 generated-program checks, plus five actual motion-emitter contexts. Host qualification only; full spatial verification and general engineering remain unqualified.",
+            "correction": "Native source transfer and retained refinement produced constructors that preserve item selection and derive a fresh ordinal name against actual variable reads and sibling bindings, with literals and match patterns opaque.",
+            "legacyConstructorReference": "Direct recursive original-WP09 constructor execution overflowed the default Rust test-thread stack; retained in hygiene-legacy-executor-failure.json/.log. No stack enlargement or original-WP09 constructor parity claim. Production search/evaluation uses the explicit-stack native continuation engine.",
+            "nativeArtifact": "native/control-intelligence/evidence/engineering/resolver_native-hygienic.generated.py",
+            "originalSha256": "57f5c34b2ef5fc74738335620a27bbb5d89117d6c0375852e1ea6dcf999dfe76"
+          },
+          {
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+            "path": "native/Cargo.toml",
+            "pro02Correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+            "integrationHistory": [
+              {
+                "qualification": "Source implementation checkpoint; execution verification pending.",
+                "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Enable serde rc support for borrowed Arc program/scope representation in the shared continuation engine.",
+                "priorIntegratedSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64"
+              }
+            ],
+            "integratedSha256": "b838bd21dda770cfd20d660c75c91873f3474d5952ab8a75fec1d64b28bdc6b1",
+            "originalSha256": "e747d863241326045e2f81480d8da92cc4a3fcff79f3d17eb6928f156c31fc64"
+          },
+          {
+            "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed.",
+            "path": "asterion/owned/perceptual_native.py",
+            "pro02Correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+            "integrationHistory": [
+              {
+                "qualification": "Source implementation checkpoint; execution verification pending.",
+                "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+                "baseRevision": "074041ed67a37b863f933ee4f23de3627674423e",
+                "campaign": "pro02",
+                "correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
+                "priorIntegratedSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4"
+              }
+            ],
+            "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
+            "originalSha256": "15159c145d2f88154df50dd57b201a957d41ea4b5ae09437f874a998c264fdc4"
+          }
+        ]
+      },
+      "wp09Tree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+      "controlSourceRevision": "f1a0b0aaa981e2d45186da936944422686533f7b"
+    },
+    "mismatches": []
+  },
+  "sourceAndArtifactsUnchanged": true,
+  "audioModelOrTranscriptInputs": false,
+  "androidExecuted": false,
+  "physicalDevice": false
+}
