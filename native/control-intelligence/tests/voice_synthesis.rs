@@ -114,3 +114,35 @@ fn options_and_forged_unit_extents_fail_before_any_audio(){
     assert!(s.next_chunk(0,&AtomicBool::new(false)).is_err());assert!(s.next_chunk(3201,&AtomicBool::new(false)).is_err());
     assert_eq!(s.generated_samples(),0);
 }
+
+#[test]
+fn vowel_source_excites_upper_formants_and_fundamental_clock(){
+    let pcm=render("we",Language::English,320);
+    // W lasts 85ms; inspect eight complete 125Hz periods well inside IY.
+    // A six-harmonic source cannot excite the 2.3kHz formant: this regression
+    // detects that signal defect without pretending to test word recognition.
+    let start=85*16+600;let wave=&pcm[start..start+1024];
+    let magnitude=|frequency:f64|->f64{
+        let (mut re,mut im)=(0.0,0.0);
+        for (i,s)in wave.iter().enumerate(){let phase=2.0*std::f64::consts::PI*frequency*i as f64/16000.0;
+            re+=*s as f64*phase.cos();im-=*s as f64*phase.sin();}
+        (re*re+im*im).sqrt()/wave.len()as f64
+    };
+    assert!(magnitude(125.0)>10.0,"fundamental excitation exists");
+    assert!(magnitude(2250.0)>5.0,"upper formant receives harmonic energy");
+    assert!(magnitude(125.0)>5.0*magnitude(170.0),"pitch follows the native sample clock");
+}
+
+#[test]
+fn admitted_sample_rates_and_prosody_remain_finite_without_hard_clipping(){
+    for sample_rate in [8000,16000,22050,24000,48000] {
+        let plan=pronunciation::plan("The native voice is ready?",Language::English).unwrap();
+        let options=SynthesisOptions{sample_rate,pitch_hz:180.0,rate:1.6,amplitude:0.8,..Default::default()};
+        let mut synth=Synthesizer::with_options(plan,options).unwrap();let stop=AtomicBool::new(false);
+        let mut maximum=0i32;let mut clipped=0usize;let mut count=0usize;
+        while !synth.finished(){for sample in synth.next_chunk((sample_rate/50)as usize,&stop).unwrap().samples{
+            maximum=maximum.max((sample as i32).abs());clipped+=usize::from(sample==i16::MIN||sample==i16::MAX);count+=1;
+        }}
+        assert!(count>sample_rate as usize);assert!(maximum>500);assert_eq!(clipped,0);
+    }
+}

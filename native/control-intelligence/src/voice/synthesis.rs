@@ -169,10 +169,13 @@ impl Synthesizer {
         }
         let pitch=self.options.pitch_hz*(unit.pitch_scale*(1.0-t)+unit.end_pitch_scale*t);
         self.phase=(self.phase+pitch/sr).fract();
-        // An asymmetric smooth glottal source has harmonic structure. It is not
-        // a recording and carries no claim about a person's vocal identity.
-        let voiced=(2.0*PI*self.phase).sin()+0.45*(4.0*PI*self.phase).sin()+0.25*(6.0*PI*self.phase).sin()+
-            0.14*(8.0*PI*self.phase).sin()+0.10*(10.0*PI*self.phase).sin()+0.07*(12.0*PI*self.phase).sin();
+        // A band-limited harmonic source must excite the SECOND and THIRD
+        // formants too: a few low harmonics alone produce a vowel-like buzz
+        // with no energy at their actual resonances. Harmonics stay below 90%
+        // of Nyquist; the bounded sum has no speaker recording or learned data.
+        let harmonics=((sr*0.45/pitch).floor()as usize).min(64);
+        let mut voiced=0.0;
+        for harmonic in 1..=harmonics {voiced+=(2.0*PI*self.phase*harmonic as f64).sin()/harmonic as f64;}
         self.noise^=self.noise<<13;self.noise^=self.noise>>7;self.noise^=self.noise<<17;
         let noise=(self.noise as u32 as f64/u32::MAX as f64)*2.0-1.0;
         let high_noise=noise-self.noise_previous;self.noise_previous=noise;
@@ -230,5 +233,36 @@ fn excitation(phone:Phone,t:f64)->(f64,f64,f64){
         CH|JH=>if t<0.3{(if phone==JH{0.1}else{0.0},0.0,0.0)}else{(if phone==JH{0.3}else{0.0},0.9,0.0)},
         F|TH|S|SH=>(0.0,0.9,0.0),V|DH|Z|ZH=>(0.45,0.65,0.0),H=>(0.0,0.5,0.0),
         RF=>(0.75,0.18,0.0),M|N|NY|NG=>(0.6,0.0,0.0),Pause=>(0.0,0.0,0.0),_=>(1.0,0.0,0.0),
+    }
+}
+
+#[cfg(test)]
+mod acoustic_reference {
+    use super::*;
+
+    #[test]
+    fn resonator_matches_high_precision_independent_impulse_reference(){
+        // Independently calculated with 70-decimal mpmath arithmetic, fs=16000,
+        // resonance=1000Hz, bandwidth=100Hz; this is DSP evidence only.
+        let expected=[0.019443443853743046,0.0352282589244437,0.04513299679123026,
+            0.0479017602888915,0.04339497743011318,0.03256730120690541,0.01728259994439853,0.0];
+        let mut filter=Resonator{y1:0.0,y2:0.0};
+        for (i,want)in expected.into_iter().enumerate(){
+            let actual=filter.run(if i==0{1.0}else{0.0},1000.0,100.0,16000.0);
+            assert!((actual-want).abs()<2e-15,"sample {i}: {actual} != {want}");
+        }
+        for _ in 0..8000{assert!(filter.run(0.0,1000.0,100.0,16000.0).is_finite());}
+        assert!(filter.y1.abs()<1e-50&&filter.y2.abs()<1e-50,"stable poles must decay");
+    }
+    #[test]
+    fn every_articulatory_filter_has_strictly_stable_poles(){
+        use Phone::*;
+        let phones=[IY,IH,EH,AE,AA,AH,AO,UH,UW,ER,AX,EY,AY,OW,AW,OY,YF,EU,OE,AN,EN,ON,UN,
+            P,B,T,D,K,G,F,V,TH,DH,S,Z,SH,ZH,CH,JH,M,N,NG,NY,L,R,RF,W,Y,H,Pause];
+        for sr in [8000.0,16000.0,48000.0] {for p in phones {for fraction in [0.0,0.5,1.0] {
+            let target=targets(p,fraction);
+            for bandwidth in target.bandwidths {let radius=(-PI*bandwidth/sr).exp();assert!(radius>0.0&&radius<1.0);}
+            assert!(target.formants.iter().all(|f|f.is_finite()&&*f>0.0));
+        }}}
     }
 }
