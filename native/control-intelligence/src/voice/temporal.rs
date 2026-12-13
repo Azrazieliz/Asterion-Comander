@@ -2,7 +2,7 @@
 //! inference, acceptance authority or historical /1 artifact reinterpretation.
 use super::{input::{AudioFrame,InputConfig,PcmStream},recognition::{SpectralConfig,SpectralFrontend},
     prefix_beam::{PrefixBeam,Observation},sequence::{self,Evidence,Recording},scorer,
-    source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording}};
+    source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording},temporal_confidence::{Gate,Features}};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
@@ -41,6 +41,8 @@ pub struct Spec {
     pub minimum_sequence_margin:f64,
     #[serde(default,skip_serializing_if="Profile::is_original")]
     pub audio_profile:Profile,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub confidence_gate:Option<Gate>,
 }
 impl Spec{
     pub fn validate(&self)->Result<(),String>{
@@ -51,7 +53,8 @@ impl Spec{
             ||!(2..=16).contains(&self.beam_width)||!(1..=1024).contains(&self.maximum_tokens)
             ||!self.minimum_sequence_margin.is_finite()||!(0.0..=50.0).contains(&self.minimum_sequence_margin){
             return Err("E_CTC_PROFILE: bounded native temporal profile, unique Unicode inventory and explicit decoder required".into());
-        }Ok(())
+        }
+        if let Some(gate)=&self.confidence_gate{gate.validate()?;}Ok(())
     }
 }
 /// Separate observed sample clock and computational analysis window.
@@ -99,7 +102,7 @@ pub struct Model{pub spec:Spec,pub evidence_sha256:String,pub training_updates:u
 struct Step{x:Vec<f64>,prev:Vec<f64>,proposal:Vec<f64>,state:Vec<f64>,logits:Vec<f64>}
 impl Model{
     pub fn new(spec:Spec)->Result<Self,String>{
-        spec.validate()?;let l=Layout::new(&spec);
+        spec.validate()?;if spec.confidence_gate.is_some(){return Err("E_CTC_CALIBRATION: new fitting models cannot inherit a gate".into());}let l=Layout::new(&spec);
         let mut seed=spec.seed;
         let mut random=||{seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;(seed>>11)as f64/((1u64<<53)as f64)*2.0-1.0};
         let mut weights=vec![0.0;l.n];
@@ -115,9 +118,14 @@ impl Model{
         let m=Self{spec,evidence_sha256,training_updates,weights};m.validate()?;Ok(m)
     }
     pub fn parameters(&self)->&[f64]{&self.weights}
+    pub fn with_gate(&self,gate:Gate,base_pin:&str)->Result<Self,String>{
+        if self.training_updates==0||self.spec.confidence_gate.is_some()||gate.base_artifact_sha256!=base_pin{return Err("E_CTC_CALIBRATION: exact fitted uncalibrated base required".into());}
+        gate.validate()?;let mut spec=self.spec.clone();spec.confidence_gate=Some(gate);
+        Self::from_parameters(spec,self.evidence_sha256.clone(),self.training_updates,self.weights.clone())
+    }
     pub fn validate(&self)->Result<(),String>{
         self.spec.validate()?;
-        if !hash(&self.evidence_sha256)||self.training_updates>10_000_000||self.weights.len()!=Layout::new(&self.spec).n
+        if (self.training_updates==0&&self.spec.confidence_gate.is_some())||!hash(&self.evidence_sha256)||self.training_updates>10_000_000||self.weights.len()!=Layout::new(&self.spec).n
             ||self.weights.iter().any(|w|!w.is_finite()||w.abs()>1e4){
             return Err("E_CTC_PARAMETERS: exact bounded finite temporal parameters required".into());
         }Ok(())
@@ -255,7 +263,7 @@ impl Trainer{
     }
     pub fn validate(&self)->Result<(),String>{
         self.model.validate()?;let n=self.model.weights.len();
-        if !hash(&self.plan_sha256)||!hash(&self.exclusions_sha256)||self.model.evidence_sha256!=digest(&self.evidence)?||self.model.training_updates!=self.updates
+        if self.model.spec.confidence_gate.is_some()||!hash(&self.plan_sha256)||!hash(&self.exclusions_sha256)||self.model.evidence_sha256!=digest(&self.evidence)?||self.model.training_updates!=self.updates
             ||self.first.len()!=n||self.second.len()!=n||self.first.iter().any(|v|!v.is_finite()||v.abs()>1e4)
             ||self.second.iter().any(|v|!v.is_finite()||*v<0.0||*v>1e8)
             ||self.updates>10_000_000||self.visits<self.updates||self.visits>self.updates.saturating_mul(MAX_BATCH as u64)
@@ -360,35 +368,46 @@ fn permanent_exclusion(e:&Evidence)->Result<(),String>{
 }
 
 /// One streaming candidate, independent of labels and training state.
-pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,activity:bool,closed:bool,failed:bool}
+pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,activity:bool,active_frames:u64,closed:bool,failed:bool}
 impl Stream{
     pub fn new(model:&Model,start:u64)->Result<Self,String>{Self::new_shared(std::sync::Arc::new(model.clone()),start)}
     pub(crate) fn new_shared(model:std::sync::Arc<Model>,start:u64)->Result<Self,String>{
         model.validate()?;let spec=&model.spec;
         let beam=PrefixBeam::new(spec.vocabulary.len(),spec.beam_width,spec.maximum_tokens,MAX_FRAMES as u64,start)?;
         let state=vec![0.0;spec.hidden];
-        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,activity:false,closed:false,failed:false})
+        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,activity:false,active_frames:0,closed:false,failed:false})
     }
     pub fn push(&mut self,frame:&AudioFrame)->Result<(),String>{
         if self.closed||self.failed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
         let result=(||{let x=self.frontend.observe(frame)?;let step=self.model.step(x,self.state.clone());
             self.beam.advance(&step.logits,frame.start_sample,frame.end_sample,!frame.complete)?;
-            self.state=step.state;self.activity|=frame.rms>=0.015;Ok(())})();
+            self.state=step.state;if frame.rms>=0.015{self.activity=true;self.active_frames+=1;}Ok(())})();
         if result.is_err(){self.cancel();}result
     }
     pub fn observation(&self)->Observation{self.beam.observe()}
     pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.beam.cancel();}
     pub fn finish(&mut self,truncated:bool)->Result<Value,String>{
         if self.closed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
-        if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"recognitionAcquired":false}));}
+        if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"candidateEligible":false,"decisionFeatures":null,"recognitionAcquired":false}));}
         let obs=self.beam.finish()?;self.closed=true;
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
         let text=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
         let margin=obs.margin();
-        let refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty()||text(&best.tokens).trim().is_empty(){Some("no_nonblank_symbols")}
-            else if margin.is_none_or(|m|m<self.model.spec.minimum_sequence_margin){Some("sequence_ambiguity")}else{None};
+        let hard_refusal=if self.model.training_updates==0{Some("uninitialized_model")}else if !self.activity{Some("no_acoustic_activity")}else if best.tokens.is_empty()||text(&best.tokens).trim().is_empty(){Some("no_nonblank_symbols")}else{None};
+        let decision=if hard_refusal.is_none()&&obs.frames>0{margin.map(|m|Features{
+            sequence_margin:m,active_frame_fraction:self.active_frames as f64/obs.frames as f64,
+            greedy_nonblank_fraction:obs.greedy_nonblank_frames as f64/obs.frames as f64,
+            mean_best_sequence_log_mass:best.log_mass/obs.frames as f64,mean_posterior_entropy:obs.mean_entropy,
+        }).filter(Features::valid)}else{None};
+        let refusal=hard_refusal.or_else(||match (&self.model.spec.confidence_gate,&decision){
+            (_,None)=>Some("unusable_decision_features"),
+            (Some(gate),Some(features))=>if gate.accepts(features){None}else{Some("development_selected_rejection")},
+            (None,Some(features))=>if features.sequence_margin<self.model.spec.minimum_sequence_margin{Some("sequence_ambiguity")}else{None},
+        });
         let spans:Vec<_>=best.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect();
-        Ok(json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,
+        Ok(json!({"schema":SCHEMA,"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"recognitionAcquired":false,"confidenceCalibrated":false,"confidenceProbabilityCalibrated":false,
+            "confidencePolicy":if self.model.spec.confidence_gate.is_some(){"development_selected_rejection"}else{"engineering_margin"},
+            "candidateEligible":decision.is_some(),"decisionFeatures":decision,
             "language":self.model.spec.language,"observedFrames":obs.frames,"meanBlankPosterior":obs.mean_blank_posterior,
             "meanPosteriorEntropy":obs.mean_entropy,"greedyNonblankFrames":obs.greedy_nonblank_frames,
             "retainedLogMass":obs.retained_log_mass,"sequenceLogMargin":margin,"bestHypothesis":text(&best.tokens),
@@ -428,7 +447,7 @@ fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Va
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k}}
+    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k,confidence_gate:None}}
     #[test]fn recurrent_and_gate_gradient_matches_finite_difference(){
         let mut m=Model::new(spec()).unwrap();let xs:Vec<Vec<f64>>=(0..5).map(|t|(0..DIM).map(|i|((i+t*7)as f64*0.17).sin()*0.3).collect()).collect();
         let(_,g,_)=m.gradient(xs.clone(),&[1,1]).unwrap();let l=Layout::new(&m.spec);

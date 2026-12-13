@@ -143,7 +143,7 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
 mod tests{
     use super::*;
     #[test]fn inference_optimizer_separate_and_tamper_refused(){
-        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k};
+        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
         let t=Trainer::new(spec,"a".repeat(64),"b".repeat(64)).unwrap();
         let base=tempfile::tempdir().unwrap();let dir=base.path().join("checkpoint");
         let p=save(&dir,&t,None,&json!({"state":"uninitialized"})).unwrap();

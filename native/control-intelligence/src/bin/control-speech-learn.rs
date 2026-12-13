@@ -1,6 +1,6 @@
 //! Dedicated local acoustic learner. No JNI/public voice size expansion,
 //! microphone access, signing authority or production activation.
-use control_intelligence::voice::{temporal::{self,Spec,Trainer},temporal_artifact as artifact,temporal_evidence::{TemporalEvidence,TemporalRecording},source_profile::{self,Profile},scorer::sha256};
+use control_intelligence::voice::{temporal::{self,Spec,Trainer},temporal_artifact as artifact,temporal_evidence::{TemporalEvidence,TemporalRecording},temporal_confidence::Gate,source_profile::{self,Profile},scorer::sha256};
 use serde_json::{json,Value};
 use std::{path::Path,fs::{self,OpenOptions},io::Write};
 fn pcm_from(path:&Path,profile:Profile)->Result<Vec<i16>,String>{
@@ -70,6 +70,30 @@ fn run(args:&[String])->Result<Value,String>{
             new_file(&path.join("conversion.json"),&serde_json::to_vec(&result.receipt).map_err(|e|e.to_string())?)?;
             Ok(json!({"receipt":result.receipt,"conversionReceiptSha256":digest,"recognitionAcquired":false}))
         },
+        Some("calibrate") if args.len()==6=>{
+            let base=artifact::decode_model(&artifact::read_bounded(Path::new(&args[1]),artifact::MAX_MODEL)?,&args[2])?;
+            let raw=artifact::read_bounded(Path::new(&args[3]),64*1024)?;
+            if sha256(&raw)!=args[4]{return Err("E_CTC_CALIBRATION: gate bytes changed".into());}
+            let gate:Gate=serde_json::from_slice(&raw).map_err(|e|e.to_string())?;
+            let model=base.with_gate(gate,&args[2])?;let bytes=artifact::inference_bytes(&model)?;let pin=sha256(&bytes);
+            let dir=Path::new(&args[5]);fs::create_dir(dir).map_err(|e|e.to_string())?;
+            new_file(&dir.join("inference.bin"),&bytes)?;
+            let receipt=json!({"schema":"asterion.control.temporal-calibrated-artifact/1","baseArtifactSha256":args[2],
+                "artifactSha256":pin,"gateSha256":args[4],"nativeInputsSha256":env!("CONTROL_BUILD_INPUTS_SHA256"),
+                "weightsUnchanged":true,"recognitionAcquired":false});
+            new_file(&dir.join("calibration.json"),&serde_json::to_vec(&receipt).map_err(|e|e.to_string())?)?;Ok(receipt)
+        },
+        Some("verify-calibration") if args.len()==5=>{
+            let base=artifact::decode_model(&artifact::read_bounded(Path::new(&args[1]),artifact::MAX_MODEL)?,&args[2])?;
+            let calibrated=artifact::decode_model(&artifact::read_bounded(Path::new(&args[3]),artifact::MAX_MODEL)?,&args[4])?;
+            let gate=calibrated.spec.confidence_gate.clone().ok_or("E_CTC_CALIBRATION: no bound gate")?;
+            let expected=base.with_gate(gate.clone(),&args[2])?;
+            if expected.spec!=calibrated.spec||expected.parameters().iter().zip(calibrated.parameters()).any(|(a,b)|a.to_bits()!=b.to_bits())
+                ||expected.evidence_sha256!=calibrated.evidence_sha256||expected.training_updates!=calibrated.training_updates{
+                return Err("E_CTC_CALIBRATION: learning state or numerical profile changed".into());
+            }
+            Ok(json!({"baseArtifactSha256":args[2],"artifactSha256":args[4],"gate":gate,"weightsUnchanged":true,"recognitionAcquired":false}))
+        },
         Some("describe") if args.len()==3=>{
             let bytes=artifact::read_bounded(Path::new(&args[1]),artifact::MAX_MODEL)?;
             let model=artifact::decode_model(&bytes,&args[2])?;
@@ -97,7 +121,7 @@ fn run(args:&[String])->Result<Value,String>{
             out["elapsedMicros"]=json!(u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX));
             Ok(out)
         },
-        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | extend PRIOR_DIR MANIFEST_SHA SPEC.json NEW_PLAN_SHA EXCLUSIONS_SHA NEW_DIR | inspect-checkpoint DIR MANIFEST_SHA | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | fit-source PRIOR_DIR MANIFEST_SHA SOURCE_REFS.json RATE NEW_DIR | convert PROFILE SOURCE.pcm SOURCE_SHA CHUNK_FRAMES NEW_DIR | describe INFERENCE.bin SHA | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES [complete|truncated]".into()),
+        _=>Err("usage: control-speech-learn profile | init SPEC.json PLAN_SHA EXCLUSIONS_SHA NEW_DIR | extend PRIOR_DIR MANIFEST_SHA SPEC.json NEW_PLAN_SHA EXCLUSIONS_SHA NEW_DIR | inspect-checkpoint DIR MANIFEST_SHA | fit PRIOR_DIR MANIFEST_SHA PRIVATE_BATCH.json RATE NEW_DIR | fit-source PRIOR_DIR MANIFEST_SHA SOURCE_REFS.json RATE NEW_DIR | convert PROFILE SOURCE.pcm SOURCE_SHA CHUNK_FRAMES NEW_DIR | calibrate BASE SHA GATE_JSON GATE_SHA NEW_DIR | verify-calibration BASE SHA CALIBRATED SHA | describe INFERENCE.bin SHA | infer INFERENCE.bin SHA PRIVATE_PCM16LE CHUNK_SAMPLES [complete|truncated]".into()),
     }
 }
 fn main(){
