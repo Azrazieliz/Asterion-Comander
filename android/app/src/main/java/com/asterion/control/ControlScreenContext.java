@@ -66,6 +66,9 @@ final class ControlScreenContext {
         final double[] horizontal=new double[TILES],vertical=new double[TILES];
         final double meanR,meanG,meanB;
         final boolean nearBlack;
+        // One bounded derived layout result, never the RGB input. A repeated
+        // publication retains this result's ORIGINAL observation clock.
+        JSONObject nativeObservation;
 
         Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse){
             elapsed=frame.capturedElapsedMs;wall=frame.capturedAtMs;this.digest=digest;
@@ -195,7 +198,7 @@ final class ControlScreenContext {
         }
     }
 
-    private static Sample decode(CaptureService.Frame frame,String digest){
+    private static Sample decode(CaptureService.Frame frame,String digest,Session session,Sample prior)throws Exception{
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
         if(options.outWidth<1||options.outHeight<1||options.outWidth!=frame.width||options.outHeight!=frame.height
@@ -206,8 +209,40 @@ final class ControlScreenContext {
                 *((options.outHeight+options.inSampleSize-1)/options.inSampleSize)>262144)options.inSampleSize*=2;
         Bitmap pixels=BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
         if(pixels==null)throw new IllegalStateException("screen_decode_failed");
-        try{return new Sample(pixels,frame,digest,false);}
+        try{
+            Sample sample=new Sample(pixels,frame,digest,false);
+            sample.nativeObservation=nativeObservation(pixels,frame,digest,session,prior);
+            return sample;
+        }
         finally{pixels.recycle();}
+    }
+
+    /** Borrow the existing authorized decode; do not capture another raster.
+     * Rational cell centers preserve the actual sample/native coordinate map. */
+    private static JSONObject nativeObservation(Bitmap pixels,CaptureService.Frame frame,String digest,Session session,Sample prior)throws Exception{
+        int width=pixels.getWidth(),height=pixels.getHeight(),divisor=1;
+        while((long)((width+divisor-1)/divisor)*((height+divisor-1)/divisor)>NativeObservationTransport.MAX_PIXELS
+            ||(width+divisor-1)/divisor>4096||(height+divisor-1)/divisor>4096)divisor++;
+        int columns=(width+divisor-1)/divisor,rows=(height+divisor-1)/divisor;
+        int[] rgb=new int[Math.multiplyExact(Math.multiplyExact(columns,rows),3)],line=new int[width];
+        try{
+            for(int y=0;y<rows;y++){
+                if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+                int sourceY=(int)((2L*y+1)*height/(2L*rows));
+                pixels.getPixels(line,0,width,0,sourceY,width,1);
+                for(int x=0;x<columns;x++){
+                    int sourceX=(int)((2L*x+1)*width/(2L*columns)),color=line[sourceX],at=(y*columns+x)*3;
+                    rgb[at]=(color>>>16)&255;rgb[at+1]=(color>>>8)&255;rgb[at+2]=color&255;
+                }
+            }
+            NativeObservationTransport.Source source=new NativeObservationTransport.Source(digest,frame.generation,
+                frame.capturedElapsedMs,columns,rows,frame.nativeWidth,frame.nativeHeight);
+            JSONObject previous=prior==null||prior.nativeObservation==null?null:prior.nativeObservation.optJSONObject("descriptor");
+            return NativeObservationTransport.observe(source,rgb,null,previous,()->CaptureService.observationSession(frame)==session,
+                SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost)
+                .put("captureRaster",new JSONObject().put("decodedWidth",width).put("decodedHeight",height)
+                    .put("sampleWidth",columns).put("sampleHeight",rows).put("selection","rational_cell_centers"));
+        }finally{Arrays.fill(rgb,0);Arrays.fill(line,0);}
     }
 
     private static JSONObject base()throws Exception{
@@ -240,7 +275,7 @@ final class ControlScreenContext {
         if(prior!=null&&(frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
             prior=null;
         boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
-        Sample sample=repeat?prior:decode(frame,digest);
+        Sample sample=repeat?prior:decode(frame,digest,session,prior);
         if(CaptureService.observationSession(frame)!=session)return unavailable();
 
         ControlAccessibilityService access=ControlAccessibilityService.active;
@@ -263,6 +298,8 @@ final class ControlScreenContext {
             .put("identical_encoded_bytes",prior!=null&&digest.equals(prior.digest));
         if(comparable)measured.put("comparison_interval_ms",sample.elapsed-prior.elapsed);
         result.put("ok",true).put("pixels",measured);
+        if(sample.nativeObservation!=null)result.put("native_observation",new JSONObject(sample.nativeObservation.toString()))
+            .put("native_observation_reused",repeat);
         Tracker tracker=session.authorized();
         JSONObject tracking=tracker==null?null:tracker.summary(SystemClock.elapsedRealtime(),sample.elapsed);
         if(CaptureService.observationSession(frame)!=session)return unavailable();

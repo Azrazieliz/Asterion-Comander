@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[2]
 # Just the Android/host borders: decode real JPEG data with ImageIO, drive a deterministic
 # clock, expose an explicitly granted frame and revoke while an observation is in flight.
 HOST = {
+    "com/asterion/control/NativeControlKernel.java": """package com.asterion.control;
+import org.json.JSONObject;
+final class NativeControlKernel{
+    static JSONObject callPerceptionHost(JSONObject request){
+        throw new IllegalStateException("native perception deliberately unavailable in retained Android-boundary fixtures");
+    }
+}""",
     "android/os/SystemClock.java": """package android.os;
 public final class SystemClock{
     public static long now;
@@ -161,6 +168,7 @@ def screen_runner(tmp_path_factory):
         dest.write_text(code, encoding="utf-8")
         sources.append(str(dest))
     sources += [str(ROOT / "android/app/src/main/java/com/asterion/control/ControlScreenContext.java"),
+                str(ROOT / "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java"),
                 str(ROOT / "android/app/src/main/java/com/asterion/control/PhoneDisplayPolicy.java"),
                 str(Path(__file__).with_name("ControlScreenContextTest.java"))]
     subprocess.run([javac, "-cp", jar, "-d", str(temp), *sources], check=True, timeout=60)
