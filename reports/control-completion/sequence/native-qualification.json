@@ -1,0 +1,31 @@
+{
+  "schema": "asterion.control.sequence-native-qualification/1",
+  "compiledSource": "81992c4be",
+  "testsSource": "7ca7b0110",
+  "scope": "full locked native crate; no Android compile or physical device",
+  "commands": [
+    "cargo build --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --lib --bin control-kernel",
+    "cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 1 --test voice_sequence --test voice_sequence_independent --test voice_sequence_boundary --test voice_scorer --test voice_scorer_independent --test voice_session"
+  ],
+  "testCounts": {
+    "voice_sequence": 5,
+    "voice_sequence_independent": 4,
+    "voice_sequence_boundary": 2,
+    "voice_scorer": 11,
+    "voice_scorer_independent": 10,
+    "voice_session": 14
+  },
+  "actualHumanFit": false,
+  "independentHumanRecognitionGate": false,
+  "initialFullTestBuild": {
+    "exitCode": 101,
+    "failure": "lld SIGBUS while workspace had only213MiB free; no test verdict",
+    "remediation": "removed1.22GB of reproducible old build outputs owned by this campaign, retained source/fixtures/receipts and pinned libraries; same source retried with-j1",
+    "retryExitCode": 0
+  },
+  "initialNativeBuild": {
+    "librarySha256": "a72436a690f87f28f0d6efc1b9c8c5d91ca8d5011955ec90005db1f8189b10d3",
+    "kernelSha256": "a8b5ff3119054f2469b5c81f09b16f47a331c82d80688fd8db0499e2263d3988"
+  },
+  "retainsQualificationBoundaries": true
+}
