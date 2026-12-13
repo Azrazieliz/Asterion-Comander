@@ -1,0 +1,51 @@
+{
+  "schema": "asterion.control.pcm-candidate-jni-execution/1",
+  "ok": true,
+  "startedAtUtc": "2026-12-13T01:32:32.317081403Z",
+  "completedAtUtc": "2026-12-13T01:32:34.468987580Z",
+  "sourceIdentity": {
+    "commit": "bb014d1787b0a6ddbaeca2794304c74605bedb72",
+    "tree": "969caa83ed8bf3432e17ccf1493bf1dd415bb54d",
+    "trackedWorkingTreeDirty": false,
+    "javaAndHarnessSha256": {
+      "android/app/src/main/java/com/asterion/control/NativeControlKernel.java": "730aac3a599fe47711ee199cfafe58421ebf9ac95e229b57779817db3d159302",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceKernelEngine.java": "50516a724e85ccb55eba93e0634ef04be60adf87257aad4cd9e97e24cda64983",
+      "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "6fc461392d1cf8a30978fccfd5dbb331a7874f0cfe7518b91cbeedc5c41fee18",
+      "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "a0bec7b4951fcb413ba5410844c07b447ee60fb315458584242dc5fb8a26a154",
+      "tests/native_control/ControlPcmCandidateJni.java": "3993eb4996e1c459b6404c07006a9eb82d9169b0801e791c90e003d662648ae9",
+      "scripts/run_control_pcm_candidate_jni.py": "37983deb56d06398ae454e85ad19093d629a3bd9eba471c66b9f7e9f15a48af1"
+    },
+    "librarySha256": "a72436a690f87f28f0d6efc1b9c8c5d91ca8d5011955ec90005db1f8189b10d3",
+    "jsonJarSha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  },
+  "artifactSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+  "librarySha256": "a72436a690f87f28f0d6efc1b9c8c5d91ca8d5011955ec90005db1f8189b10d3",
+  "inputManifestSha256": "4a9baafc39c0310a013ad6630eec4c84672190b2c1d5aeac75c79d2ffa96d6b2",
+  "privateReportSha256": "f0a72111ae62f6edd03e803c317a27bd8f05a0c25fcb13c024e876554502cc0c",
+  "mode": "artifact_evaluation",
+  "chunkSamples": 640,
+  "byDeclaredLanguage": {
+    "en": {
+      "cases": 7,
+      "completed": 7,
+      "refused": 0,
+      "candidateFinals": 1,
+      "abstentions": 6
+    },
+    "fr": {
+      "cases": 1,
+      "completed": 0,
+      "refused": 1,
+      "candidateFinals": 0,
+      "abstentions": 1
+    }
+  },
+  "timingScope": "offline JVM/Java/JNI/native processing; first voice session after library inspection versus subsequent sessions; file caches not reset",
+  "wallSeconds": 2.206395156000326,
+  "referenceTextAccepted": false,
+  "fittingPerformed": false,
+  "humanRecognitionQualified": false,
+  "physicalAudio": false,
+  "androidExecuted": false,
+  "corpusTextIncluded": false
+}
