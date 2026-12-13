@@ -1,0 +1,108 @@
+{
+  "schema": "asterion.control.character-motion-qualification/1",
+  "nativeLibrary": {
+    "source": "c660473267708a6ef4f139871f2e3e630d973136",
+    "sourceCleanAtBuild": true,
+    "buildReportedBy": "integration owner; library hash independently checked",
+    "sha256": "8ea1143bad2a03057a2d058d7c55466175393be3dc37859ce1919d340519a919",
+    "path": "/workspace/scratch/2fdc4248e1d5/character-motion-c660/libcontrol_intelligence.so"
+  },
+  "testSource": {
+    "revision": "d1ce6d445ae9d438b69004500dbebe8e8e12ed9f",
+    "parent": "cfcff38dee117cce65229a4b117210b345996b1c",
+    "trackedCodeCleanAtRun": true,
+    "fileSha256": {
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java": "7a47b62767d6c5e9964eea2caf4f3a64712ada0c9151a8260b62131837f8a193",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java": "7677723e699c9f462a63a3e1e73c5b11b77dc2018911d66cc0a9bc93994e9d35",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterMotion.java": "84504140c731cbf7fa5dc8308bec10cf94a87b6de27d969e0a54f699796545e4",
+      "native/control-intelligence/src/character.rs": "2a723babacbfeb43fd4ef2536e9dc37ec2690f06272f764f52b390984dfe0f78",
+      "native/control-intelligence/src/character/tests.rs": "26bd0b41d21a9bce28ebd24bedd7333926c9374790b8421800c2e09a264855bd",
+      "tests/native_control/ElysiumCharacterMotionHost.java": "c9db72f2b328de0e7d0fa9a139f7d2f77fed45ac3cb8f5f29f31e4a7cfd74422",
+      "tests/native_control/ElysiumCharacterShrinkHost.java": "033e9098e43fa0892285ec7ae3cf51cec951914fd04f293cd3752f82f717eda9",
+      "tests/native_control/test_elysium_character.py": "6dfece72f851fad5444457e1af3da30514956f1029b90d8dcf1bc33a277dab0d"
+    },
+    "characterProductionSourcesMatchLibraryRevision": [
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java",
+      "android/app/src/main/java/com/asterion/control/ElysiumCharacterMotion.java",
+      "native/control-intelligence/src/character.rs"
+    ]
+  },
+  "fixture": {
+    "path": "fixtures/signed-glb-channels.asterion",
+    "sha256": "d36beabc8b608103320229c4bef059968d3cc16c7f44585547696b7f23a9e370",
+    "bytes": 16999,
+    "provenance": "Existing binary_surface(...,true,...) in character/tests.rs; WP09 real signed constructor; deterministic test signing seed, namespace and synthetic geometry; GLB FLOAT scale and Z rotation accessors at 4,5,6 seconds. No actual Elysium asset, Character voice, speaker evidence, or motion-context policy.",
+    "use": "protocol/renderer/lifecycle verification only; not training evidence",
+    "unchangedAfterRead": true
+  },
+  "unitTests": {
+    "source": "d1ce6d445ae9d438b69004500dbebe8e8e12ed9f",
+    "runnerSha256": "9ec951a67d05647f35a036319260dc31d986471959bb44acf531aedea66141dc",
+    "filter": "projection_reservation_",
+    "passed": 4,
+    "failed": 0,
+    "signalCloseWithWorkerHeldNanos": 7411,
+    "scope": "real production Rust Reservations and Signal logic; synthetic held worker; no actual expensive parser/render cancellation latency measured"
+  },
+  "jniHost": {
+    "schema": "asterion.control.character-motion-host/1",
+    "ok": true,
+    "checks": 79,
+    "nativeJni": true,
+    "preEntryReservationCloseNanos": 255586,
+    "androidServices": "doubles",
+    "fixture": "synthetic signed geometry, not an Elysium asset"
+  },
+  "additionalJniResults": [
+    "Existing signed GLB exact 5 second source pose, changed pixels, nonwrapped 6 second endpoint",
+    "Existing picker source pose, drawing switch, exact foreground pose resume"
+  ],
+  "coveredIn79Checks": [
+    "11 clock checks, including negative nanoTime origin and signed wrap",
+    "Native canceled-before-entry reservation refusal and independent older reservation survival",
+    "Controlled queued worker entry after retirement and no released-ticket reuse",
+    "Timer rejection preserves last pose and explicit unavailable state",
+    "Both cameras sampled and published atomically at phases 0,500,1000 (source seconds4,5,6)",
+    "Actual signed GLB source scale/rotation changes pixels in both fixed camera views",
+    "Endpoint does not loop or leave scheduled ticks",
+    "Stale Play control refuses",
+    "Stop preserves last accepted pose and rejects late callback",
+    "Prior-epoch timer cannot change replacement playback",
+    "Grant revocation clears both views",
+    "Background clears; foreground does not resume",
+    "Document descriptors close; motion scheduler shuts down"
+  ],
+  "redGreen": {
+    "red": "Independent review of 68ee8e64e4218ecf27c7126added50cdb86045e0 found Stop could miss a future native registration; code-review counterexample, not claimed executed device failure.",
+    "fix": "cfcff38dee117cce65229a4b117210b345996b1c; exact bounded reservation before queue/publication, explicit release, no global retirement floor",
+    "green": "4 native reservation tests plus actual JNI motion gate79 checks and existing signed GLB/picker checks pass"
+  },
+  "commands": [
+    "env PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/workspace/scratch/2fdc4248e1d5/native-target cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib projection_reservation_ -- --nocapture",
+    "env PATH=/workspace/scratch/9402a733cc24/toolchain/cargo/bin:$PATH CARGO_HOME=/workspace/scratch/9402a733cc24/toolchain/cargo RUSTUP_HOME=/workspace/scratch/9402a733cc24/toolchain/rustup CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/workspace/scratch/2fdc4248e1d5/native-target CONTROL_CHARACTER_TEST_LIBRARY=/workspace/scratch/2fdc4248e1d5/character-motion-c660/libcontrol_intelligence.so CONTROL_CHARACTER_FIXTURE_ARCHIVE=/workspace/scratch/2fdc4248e1d5/control-embodiment/reports/control-completion/character-motion/fixtures/signed-glb-channels.asterion cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib character::tests::jni_projects_authored_glb_rotation_and_scale -- --ignored --nocapture"
+  ],
+  "environment": {
+    "host": "Linux x86_64",
+    "rust": "1.100.1",
+    "javaCompiler": "java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17",
+    "androidServices": "test doubles",
+    "toolchainDownload": false,
+    "immutableWp09Modified": false
+  },
+  "notEstablished": [
+    "Android compilation, packaging, shrinker validation of new symbols, startup or physical device behavior",
+    "Real-time animation frame rate, active native parsing/render completion cancellation latency, physical simultaneous manifestations",
+    "Elysium identity/representation or expression acceptance, real Character voice, signed semantic context-to-motion policy"
+  ],
+  "logs": {
+    "native-reservations.log": {
+      "sha256": "103ce81bea90bd9a5b4576b32f25cd32747e9f78878ef6d9c7e3e81abff85ef5",
+      "bytes": 55322
+    },
+    "actual-jni.log": {
+      "sha256": "f8b7ad9082b15e743cd12b1539d1cd948d43c4b830dda86d30f6dc4ffb5b97de",
+      "bytes": 55617
+    }
+  }
+}
