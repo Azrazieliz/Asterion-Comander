@@ -1,0 +1,97 @@
+{
+  "schema": "asterion.control.independent-completion-source-audit/1",
+  "auditedAtUtc": "2026-12-13T01:44:31.623379+00:00",
+  "initialSource": "3af2892f647565be118028388e6cae34b3c501f1",
+  "latestCommittedSourceObserved": "66941da706ad9063e33a145588e6bf5f7303bf48",
+  "scope": "Read-only final source/contracts and retained public evidence; no training, corpus/reference access, builds, tests, native execution or device work in this audit.",
+  "blockingProductionFindings": [],
+  "sourceEquivalence": {
+    "sourceVerifiedNativeRevision": "f1a0b0aaa981e2d45186da936944422686533f7b",
+    "correctedLibrarySha256": "2fb704fdbaec59bb0a6187b02d371dfe2aa09c46155be1041ca027e19d827f18",
+    "nativeInputFiles": 103,
+    "nativeInputDigest": "8cd23bb60593ad2af8d36a94df3a3033570185c51d151f9b13d90b9949c398f3",
+    "independentlyRecomputedFrom": [
+      "git blobs at f1a0b0aaa981e2d45186da936944422686533f7b",
+      "git blobs at66941da706ad9063e33a145588e6bf5f7303bf48",
+      "current working input bytes"
+    ],
+    "allDigestsEqual": true,
+    "javaProductionDiffSinceVerifiedNativeRevision": [],
+    "method": "Independent Python hashlib SHA-256; schema bytes plus NUL; sorted relative paths and file content prefixed by unsigned64 little-endian lengths. Inputs are all src/**/*.rs, build.rs, Cargo.toml, Cargo.lock, wp09-integration.json and compiled OWNER_REQUIREMENTS/DESIGN_CLARIFICATIONS.",
+    "qualificationBoundary": "Byte equivalence associates current production source with the corrected build inputs. Historical unpinned binary/source associations are not retroactively validated."
+  },
+  "freshRemoteRefs": {
+    "method": "git ls-remote origin 'refs/heads/dot/*' 'refs/heads/pro/control-native-voice-20261213' '*wp09*' '*WP09*'",
+    "dot/control-integration-20261212": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+    "dot/control-language-training-experiment-20261212": "e70ca7809ae140da9951aef3d1ee856645c266fa",
+    "pro/control-native-voice-20261213": "c252be5c2d1b2ea899e6fccc714f4a948f25b64d",
+    "upstream/asterion-files-wp09-20261212": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+  },
+  "overlap": {
+    "dotIntegrationIsAncestorOfPreservedVoice": true,
+    "dotChangesAfterCommonAncestor": 0,
+    "unmergedDotLanguageExperimentChangedFiles": 15,
+    "completionOverlapWithLanguageExperiment": [],
+    "sharedWp09DiffFromPreservedVoice": [],
+    "AGENTS_diffFromOwner002701ec12f24a37ae6bcbccf5bfd87094381eb6": [],
+    "scope": "Published branch state only; no claim about unpublished Dot work."
+  },
+  "contractsReviewed": [
+    {
+      "area": "Recognition authority",
+      "result": "Production NativeVoiceKernelEngine constructor is unbound. Explicit candidate bindings require exact bounded SHA-256 and development_evaluation. Native summary remains recognitionAcquired=false/transcript=null; diagnostic candidate never becomes product Recognition. Synthesis remains separately selected experimental generic voice; no Character identity claim."
+    },
+    {
+      "area": "Voice clock and lifecycle",
+      "result": "Live request cap1MiB; signedPCM16 chunks<=32768interleaved samples; candidate original16kHz mono with320sampleframes; silence-only partial-tail policy remains explicit. Runtime input queues and output320sample bound, format, finality, contiguous per-channel clock and overflow validation remain enforced. Stop/mute/revoke retire epochs/candidates and late callback publication."
+    },
+    {
+      "area": "Character private JNI contract",
+      "result": "Projection reserves exact native token before worker/cancellation exposure; native requires live uncanceled token;64pending cap; never-reissued handles; release keeps active allocation until actual native return. Paired views publish together at same identity/revision/clip/phase, failure retires pair; Stop retains prior accepted pose; revoke/background clears. Java/native must be shipped together; old epoch-token ABI assumptions cannot be reused."
+    },
+    {
+      "area": "Character qualification scope",
+      "result": "Corrected2fb actualJNI receipt replays same79assertions nonadditively. Signed fixture is synthetic geometry; no authorized Elysium Character asset, Character voice or signed context policy is claimed."
+    },
+    {
+      "area": "Perception",
+      "result": "Capability and results explicitly say nativeOcr=false/ocrAvailable=false and generalVisualSemantics=false. Actual bounded ruled-table geometry, cells, spans and pixel-source regions are additive; accessibility text remains separate, no source permission or external action granted."
+    },
+    {
+      "area": "PNG interoperability",
+      "result": "Actual bounded PNG decode/encode/transcode, DEFLATE/filter/palette/transparency handling and source/raster hashes.8-bit grayscale/RGB/gray-alpha/RGBA/indexed plus1/2/4-bit gray/indexed; no16-bit/interlace/APNG/unsupported-profile silent conversion.31actualJNI calls and independent raster/round-trip results remain historical behavior evidence, not relabeled final-build source proof."
+    }
+  ],
+  "documentationFindings": [
+    {
+      "finding": "Character reproduction used raw Cargo despite the new explicit-pin qualification requirement.",
+      "status": "Corrected in committed66941da70 README; wrapper plus actual CLI/JNI identity probe now required; historical association caveat retained."
+    },
+    {
+      "finding": "Human qualification handoff said frozen candidate bytes were outside Git, while public learned-parameter artifact81fb is intentionally committed.",
+      "status": "Corrected wording observed in root working document; root owns final checkpoint. Corpus, references and hypotheses remain private; candidate path is explicitly public."
+    }
+  ],
+  "retainedAcceptanceBoundaries": {
+    "humanRecognitionGate": "failed",
+    "heldoutEnglishOriginals": 3,
+    "heldoutEnglishAbstentions": 2,
+    "heldoutEnglishWrongFinalCandidates": 1,
+    "wordErrors": 31,
+    "wordReferenceUnits": 31,
+    "characterErrors": 161,
+    "characterReferenceUnits": 168,
+    "englishDevelopmentAndHeldoutResultsPooled": false,
+    "frozenCandidateSha256": "81fb725539093908663c79fc5d3298e340914944c439f840b89b1c86f8b0a735",
+    "fittingKernelProvenance": "dd3b3cfa frozen bytes/profile/self-report preserved; pre-correction self-report alone does not establish exact compiled-source provenance.",
+    "earlierA724HumanInference": "Unscored provenance-red run; never relabeled corrected2fb; corrective replay adds zero independent samples.",
+    "androidCompileDeviceEchoBargeInSpeechIntelligibility": "Not established by this source audit or host evidence."
+  },
+  "reproductionCommands": [
+    "git ls-remote origin 'refs/heads/dot/*' 'refs/heads/pro/control-native-voice-20261213' '*wp09*' '*WP09*'",
+    "git diff --exit-code f1a0b0aaa981e2d45186da936944422686533f7b 66941da706ad9063e33a145588e6bf5f7303bf48 -- native/control-intelligence android/app/src/main/java docs/control-native-intelligence/OWNER_REQUIREMENTS.md docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+    "git diff --exit-code c252be5c2d1b2ea899e6fccc714f4a948f25b64d 66941da706ad9063e33a145588e6bf5f7303bf48 -- shared/asterion-files",
+    "git diff --exit-code 002701ec12f24a37ae6bcbccf5bfd87094381eb6 66941da706ad9063e33a145588e6bf5f7303bf48 -- AGENTS.md",
+    "python -B -c 'import sys,json; sys.path.insert(0,\"scripts\"); from verify_control_native_identity import source_identity; print(json.dumps(source_identity()[\"controlNativeInputs\"],indent=2))'"
+  ]
+}
