@@ -1,0 +1,54 @@
+{
+  "schema": "asterion.control.sealed-evaluation-exclusions/1",
+  "dataset": "openslr/librispeech_asr",
+  "datasetRevision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+  "publisherSplit": "test-clean",
+  "sealedAtUtc": "2026-12-13T01:23:06.208885+00:00",
+  "sealedManifestSha256": "796152fc8712dc457520df82e7d223d74d2aec72332df7bb762cb99eae50e040",
+  "speakerIds": [
+    "1580",
+    "6930",
+    "8455"
+  ],
+  "chapterIds": [
+    "141083",
+    "210777",
+    "75918"
+  ],
+  "librivoxProjectIds": [
+    "1209",
+    "4605",
+    "5863"
+  ],
+  "gutenbergBookIds": [
+    "108",
+    "2681",
+    "27067"
+  ],
+  "clipIds": [
+    "6930-75918-0000",
+    "8455-210777-0028",
+    "1580-141083-0051"
+  ],
+  "sourceSha256": [
+    "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23",
+    "61e1697bdc0de5142e0cd76c4a14ed38086b66b9a0ab7722bd1c02aa3cebd261",
+    "3f7d90044d1a1ec56c95e9f0ec7a5bd1f1914259b6441148ea2991a341950b77",
+    "103c3f15eb3715ebc6243d142244128a3ac39b6bfae315baa6b8dc4a8be14aa8",
+    "9f4ec23f805b2f9f67671a780864c8ea4d40d678da2edd65f8f24e799c085641",
+    "39de32493799e10c819e6fd6d297eaf1437a5653829b5e3d5da7831ec26eafe1"
+  ],
+  "pcmSha256": [
+    "9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
+    "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3",
+    "f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf"
+  ],
+  "sourceRoots": [
+    "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/test:6930-75918-0000",
+    "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/test:8455-210777-0028",
+    "openslr/librispeech_asr@71cacbfb7e2354c4226d01e70d77d5fca3d04ba1:clean/test:1580-141083-0051"
+  ],
+  "publicSealReceiptSha256": "f7dca491345b321fcd7c303adc8ae769262e59ac44ac980ca29efbdb58bb12f9",
+  "noReferencesOrAudioPaths": true,
+  "freezeRequiredBeforeInputRelease": true
+}

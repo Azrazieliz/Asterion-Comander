@@ -1,0 +1,192 @@
+{
+  "schema": "asterion.control.human-evaluation-seal-receipt/1",
+  "dataset": "openslr/librispeech_asr",
+  "datasetRevision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+  "configuration": "clean",
+  "split": "test",
+  "language": "en",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "LibriSpeech by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur; OpenSLR SLR12; source recordings from LibriVox",
+  "ownerAuthorizationCommit": "002701ec12f24a37ae6bcbccf5bfd87094381eb6",
+  "ownerAuthorizationPath": "AGENTS.md",
+  "chapterWorkMapSha256": "d12aca7d6ef57b096047b374ecb1da9e8ebd9c3a10e22d7b6388b3094bc3c345",
+  "selectionPolicy": {
+    "rowAnchors": [
+      0,
+      1000,
+      2000
+    ],
+    "candidatesPerAnchor": 6,
+    "maximumWholeClipSeconds": 8,
+    "firstEligibleInPublisherRowOrder": true,
+    "uniqueSpeakersAndSourceWorks": true,
+    "referenceTextUsedForSelection": false
+  },
+  "decode": {
+    "codec": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "sampleConversion": "lossless FLAC PCM16 to canonical WAV",
+    "streamInfoMd5Verified": true,
+    "resampled": false,
+    "trimmed": false,
+    "padded": false,
+    "normalizedReferenceText": false,
+    "goldFrameLabels": false
+  },
+  "sealedAtUtc": "2026-12-13T01:23:06.208885+00:00",
+  "sealedManifestSha256": "796152fc8712dc457520df82e7d223d74d2aec72332df7bb762cb99eae50e040",
+  "filePinsSha256": "40a1e30509c51aa9ce7310cb4d25bb13272e831dd1253ab65895bab31eff7cfc",
+  "files": 15,
+  "clips": 3,
+  "speakers": [
+    "1580",
+    "6930",
+    "8455"
+  ],
+  "gutenbergBooks": [
+    "108",
+    "2681",
+    "27067"
+  ],
+  "librivoxProjects": [
+    "1209",
+    "4605",
+    "5863"
+  ],
+  "inputAndReferenceStillHeldByEvaluator": true,
+  "noCorpusAudioOrTextPublished": true,
+  "cases": [
+    {
+      "clipId": "6930-75918-0000",
+      "rowIndex": 0,
+      "publisherSplit": "test-clean",
+      "speakerId": "6930",
+      "chapterId": "75918",
+      "gutenbergBookId": "2681",
+      "librivoxProjectId": "5863",
+      "samples": 56080,
+      "sampleRate": 16000,
+      "channels": 1,
+      "bitsPerSample": 16,
+      "originalFlacSha256": "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23",
+      "originalPcmMd5": "b9be6f687d678fd55d0ff95b917be676",
+      "pcmSha256": "9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
+      "wavSha256": "103c3f15eb3715ebc6243d142244128a3ac39b6bfae315baa6b8dc4a8be14aa8",
+      "referenceSha256": "9c3fd9c37616a15061047594d2ccca4213721d77b81077613c9c1005bc3d0fe7",
+      "rowResponseSha256": "d8839c0aaaab2860b8052d0708f8b4b86f2a8d7e863b53b4fb472c6b2745eff3",
+      "originalAudioUrl": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/0/audio/audio.flac"
+    },
+    {
+      "clipId": "8455-210777-0028",
+      "rowIndex": 1000,
+      "publisherSplit": "test-clean",
+      "speakerId": "8455",
+      "chapterId": "210777",
+      "gutenbergBookId": "27067",
+      "librivoxProjectId": "4605",
+      "samples": 123760,
+      "sampleRate": 16000,
+      "channels": 1,
+      "bitsPerSample": 16,
+      "originalFlacSha256": "61e1697bdc0de5142e0cd76c4a14ed38086b66b9a0ab7722bd1c02aa3cebd261",
+      "originalPcmMd5": "73ae5874dd90a5ceeb9b48f12368f645",
+      "pcmSha256": "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3",
+      "wavSha256": "9f4ec23f805b2f9f67671a780864c8ea4d40d678da2edd65f8f24e799c085641",
+      "referenceSha256": "799334a527879765702d3a4cff7c1243c1534e8f4a96b5ac839eaf758d3dc759",
+      "rowResponseSha256": "6f7b954a60cd0d42c041e4d6f78f732a28e14ca7e4160bd54cedb9c6c40d387a",
+      "originalAudioUrl": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/1000/audio/audio.flac"
+    },
+    {
+      "clipId": "1580-141083-0051",
+      "rowIndex": 2000,
+      "publisherSplit": "test-clean",
+      "speakerId": "1580",
+      "chapterId": "141083",
+      "gutenbergBookId": "108",
+      "librivoxProjectId": "1209",
+      "samples": 31680,
+      "sampleRate": 16000,
+      "channels": 1,
+      "bitsPerSample": 16,
+      "originalFlacSha256": "3f7d90044d1a1ec56c95e9f0ec7a5bd1f1914259b6441148ea2991a341950b77",
+      "originalPcmMd5": "068e266d7904da5df1f5db2de63c2f6c",
+      "pcmSha256": "f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf",
+      "wavSha256": "39de32493799e10c819e6fd6d297eaf1437a5653829b5e3d5da7831ec26eafe1",
+      "referenceSha256": "1f06dc520ce1b12042f4c6990821c6fa321af8ec976fab76754220e7e4aca119",
+      "rowResponseSha256": "dd5b7f781cb269d9d30e2c3d5340d4815a10dc21d7a1ba8a09cdf3cb45adefbb",
+      "originalAudioUrl": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/2000/audio/audio.flac"
+    }
+  ],
+  "skipped": [],
+  "retrieval": {
+    "reservedBudgetBytes": 10485760,
+    "previousExploratoryAndOfficialMetadataBytes": 561480,
+    "totalReceivedBodyBytes": 859234,
+    "requests": [
+      {
+        "url": "https://huggingface.co/api/datasets/openslr/librispeech_asr/revision/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "bytes": 17143,
+        "sha256": "5c3d7616cc2cf8d942479a140f986771e92c492758451d2839387d740d8be904",
+        "revisionHeader": null,
+        "repoCommitHeader": null,
+        "etag": "W/\"42f7-28KnBMcwhx4GL8voktHs2ck5nXo\"",
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/rows?dataset=openslr%2Flibrispeech_asr&config=clean&split=test&offset=0&length=6&revision=71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "bytes": 6793,
+        "sha256": "d8839c0aaaab2860b8052d0708f8b4b86f2a8d7e863b53b4fb472c6b2745eff3",
+        "revisionHeader": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "repoCommitHeader": null,
+        "etag": null,
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/0/audio/audio.flac",
+        "bytes": 74138,
+        "sha256": "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23",
+        "revisionHeader": null,
+        "repoCommitHeader": null,
+        "etag": "\"121c50b2da71a811d12626483801e891\"",
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/rows?dataset=openslr%2Flibrispeech_asr&config=clean&split=test&offset=1000&length=6&revision=71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "bytes": 6351,
+        "sha256": "6f7b954a60cd0d42c041e4d6f78f732a28e14ca7e4160bd54cedb9c6c40d387a",
+        "revisionHeader": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "repoCommitHeader": null,
+        "etag": null,
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/1000/audio/audio.flac",
+        "bytes": 142649,
+        "sha256": "61e1697bdc0de5142e0cd76c4a14ed38086b66b9a0ab7722bd1c02aa3cebd261",
+        "revisionHeader": null,
+        "repoCommitHeader": null,
+        "etag": "\"d19dcd0f2eebe7bbad21bffda49677e8\"",
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/rows?dataset=openslr%2Flibrispeech_asr&config=clean&split=test&offset=2000&length=6&revision=71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "bytes": 6089,
+        "sha256": "dd5b7f781cb269d9d30e2c3d5340d4815a10dc21d7a1ba8a09cdf3cb45adefbb",
+        "revisionHeader": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+        "repoCommitHeader": null,
+        "etag": null,
+        "status": 200
+      },
+      {
+        "url": "https://datasets-server.huggingface.co/cached-assets/openslr/librispeech_asr/--/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/--/clean/test/2000/audio/audio.flac",
+        "bytes": 44591,
+        "sha256": "3f7d90044d1a1ec56c95e9f0ec7a5bd1f1914259b6441148ea2991a341950b77",
+        "revisionHeader": null,
+        "repoCommitHeader": null,
+        "etag": "\"42dfdf979acee323bc776350f01334d9\"",
+        "status": 200
+      }
+    ]
+  },
+  "humanAsrQualification": false
+}
