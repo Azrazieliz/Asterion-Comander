@@ -1319,7 +1319,7 @@
     },
     "attribution": "All campaign runtime/compiler/search/parser/host corrections and experimental harnesses were externally implemented. Actual native construction, source conformance, computational observations and fixture boundaries are separately recorded in the coverage/evidence. No overall intelligence, frontier or product completion claim."
   },
-  "latestEvidenceSection": "nativeVoiceFollowon",
+  "latestEvidenceSection": "comprehensiveCampaign",
   "nativeVoiceCi040": {
     "schema": "asterion.control.native-voice-status/1",
     "date": "2026-12-13",
@@ -1496,5 +1496,91 @@
       "detectorAccuracyCasesAdded": 0
     },
     "productionAcceptedModelPromotionImplemented": false
+  },
+  "comprehensiveCampaign": {
+    "schema": "asterion.control.comprehensive-implementation/1",
+    "date": "2026-12-13",
+    "branch": "pro/control-comprehensive-20261213",
+    "startingRevision": "253ea11b279ea9d6bc12c26947a12dca26526254",
+    "productionCodeCheckpoint": "397c38cf28807b5fccdfca3dd1c3691150b3b3dc",
+    "productionCodeTree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
+    "ownerClarificationPreserved": "4c0242884f33a3b45091bb1eca7738d89181a13c",
+    "status": "partially-implemented-source-integrated-focused-host-verified-not-qualified",
+    "handoff": "docs/control-native-intelligence/PRO03_COMPREHENSIVE_HANDOFF.md",
+    "evidence": "reports/control-native-intelligence/pro03_comprehensive_host_evidence.json",
+    "implemented": [
+      "Productive lexical forms, indexed composition, attributed discourse, reference alternatives, finite scope assessment, paraphrase/correction acquisition and proof-preserving translation.",
+      "Exact-cost induction, typed search indexes, dependency-aware proof closure, retained abductive answers and contradiction constraints, causal ancestor slicing.",
+      "Source-pinned repository investigations, strict baseline/candidate comparison, scientific observation revision and bounded ELF interpretation.",
+      "V3 encrypted source extents, incremental metadata persistence, reverse dependency agendas and fail-closed missing-root recovery.",
+      "Evidence-bound plan repair with exact completed receipts; new operations routed through existing durable workers and resource renewal.",
+      "Authorized whole-frame tile transport, multiscale native scene measurements, acquired visual symbol hypotheses and temporal correspondence.",
+      "Actual signed Character bindings in workspace and overlay manifestations with authored motion and source revocation.",
+      "Owner-scoped Nexus selection/stream verification and durable non-replayable signed-artifact create/receipt workflow."
+    ],
+    "connectedPaths": [
+      "Language interpretation and discourse feed native cognition.interact and the existing encrypted host context; unsupported scoped acts block unconditional execution.",
+      "Native reasoning/engineering/replan operations use durable host tasks and authenticated continuation; binary analysis is explicitly admitted.",
+      "Default cognitive runtime uses V3 incremental sources.",
+      "Live screen capture emits validated native visual scenes; recognizer remains an explicit operation, without automatic model selection.",
+      "Nexus Character selection feeds the actual Character picker, signed native binding, workspace and overlay.",
+      "Native artifact write Activity/client exists; a genuine signed-artifact producer remains an integration dependency."
+    ],
+    "preserved": {
+      "ownerClarification": "4c0242884f33a3b45091bb1eca7738d89181a13c",
+      "dotIntegration": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+      "speechRecovery": "755563efa94608b20fb0a6893ae40e9f598f1b74",
+      "wp09": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+      "sharedWp09Modified": false,
+      "speechSourceModified": false,
+      "windowsSourceModified": false,
+      "ciConfigurationModified": false,
+      "sealedEvaluationModified": false
+    },
+    "verification": {
+      "nativeHostExecuted": true,
+      "selectedJvmProductionClassesCompiledAndExercised": true,
+      "androidProviderBoundariesDoubled": true,
+      "fullApplicationJavaCompiledThisCampaign": false,
+      "countPolicy": "Separate scopes; filters overlap. Counts are not an additive benchmark total. Existing context suite passed 10 cases; a new final operational-scope case was then run alone and passed. No claim that all scopes were rerun at the final branch tip.",
+      "hostEvidenceFile": "reports/control-native-intelligence/pro03_comprehensive_host_evidence.json"
+    },
+    "qualification": {
+      "fullApplicationCompiled": false,
+      "androidBuilt": false,
+      "windowsBuilt": false,
+      "apkProduced": false,
+      "deviceExecuted": false,
+      "physicalStopVerified": false,
+      "ciLaunched": false,
+      "trainingCampaignExecuted": false,
+      "protectedEvaluationExecuted": false,
+      "generalLanguageQualified": false,
+      "generalIntelligenceQualified": false,
+      "frontierParityClaimed": false,
+      "autonomousSelfImprovementDemonstrated": false,
+      "productionMerged": false,
+      "releaseDeployed": false
+    },
+    "sourceChangesAutonomouslyDiscovered": false,
+    "historicalBookkeepingDiagnosticRemeasured": false,
+    "remainingImplementation": [
+      "Grammar and morphology remain acquired-model dependent; candidate language models are not automatically installed into conversation bootstrap.",
+      "Unsupported scoped speech acts retain scope and block operational execution.",
+      "Metadata/manifests and some task histories remain resident; no V3-to-V1/V2 downgrade or automatic pre-migration backup.",
+      "Live screen capture emits native scenes; automatic acquired-model selection and visual recognition invocation remain unimplemented.",
+      "Engineering graph calls remain conservative candidates; ELF analysis does not implement PE/Mach-O or general instruction semantics.",
+      "Native candidate comparison does not authorize promotion or prove autonomous discovery.",
+      "Elysium generalized personality/affect, qualified character voice and virtual rooms remain incomplete or unqualified.",
+      "Nexus write flow requires an actual signed-artifact producer; no general Executable enumeration or offline authority is inferred.",
+      "No new production efficiency percentage or capacity/physical acceptance claim."
+    ],
+    "migrationWarnings": [
+      "V3 replaces the authenticated root on the next persistence transaction, including expiry triggered by a read. No automatic V1/V2 backup is retained.",
+      "Pre-campaign readers cannot read V3. Downgrade needs a coherent pre-migration backup; restoring V3 needs root, all referenced extents and its encryption key.",
+      "Missing/corrupt root with retained extents fails closed; deleting retained extents to force initialization is not recovery.",
+      "Plan-repair/1 is not relabeled or resumed as /2; reconstruct a repair from original verified plan, actual observations and completed-prefix receipts without replaying actions."
+    ],
+    "integrationOwnership": "Dot retains Android compilation, physical-device qualification and release. Speech campaign, Nexus and WP09 ownership preserved."
   }
 }

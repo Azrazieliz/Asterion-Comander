@@ -1,0 +1,634 @@
+{
+  "schema": "asterion.control.comprehensive-host-evidence/1",
+  "date": "2026-12-13",
+  "timezone": "Europe/Paris",
+  "branch": "pro/control-comprehensive-20261213",
+  "base": "253ea11b279ea9d6bc12c26947a12dca26526254",
+  "productionCodeCheckpoint": "397c38cf28807b5fccdfca3dd1c3691150b3b3dc",
+  "productionCodeTree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
+  "status": "partial-source-integrated-focused-host-verified-not-qualified",
+  "provenance": "Externally authored production source changes. No autonomous discovery or accepted self-improvement claim.",
+  "toolchain": {
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "java": "OpenJDK 21.0.13.1",
+    "javaCompiler": "java -m jdk.compiler/com.sun.tools.javac.Main",
+    "jsonDependency": "org.json 20240303",
+    "androidSdkCompilation": false
+  },
+  "nativeLibraryCheck": {
+    "command": "cargo check --locked --manifest-path native/control-intelligence/Cargo.toml --lib -j1",
+    "result": "passed",
+    "existingWarningsRemain": true
+  },
+  "nativeTestInvocation": "Host cargo test --locked --manifest-path native/control-intelligence/Cargo.toml -j1 with the selected integration test or unit filter; no full qualification run.",
+  "javaInvocation": "Selected repository wrapper functions and actual JVM mains, compiled with the real Java compiler and org.json; Android/provider/native-kernel boundaries doubled where documented by each runner.",
+  "pytestSuiteExecuted": false,
+  "countPolicy": "Separate scopes; filters overlap. Counts are not an additive benchmark total. Existing context suite passed 10 cases; a new final operational-scope case was then run alone and passed. No claim that all scopes were rerun at the final branch tip.",
+  "nativeScopes": [
+    {
+      "id": "language-acquisition",
+      "tests": 29,
+      "source": "native/control-intelligence/tests/language_acquisition.rs",
+      "log": "language-translation-memory-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "23da05f741b101bce0d301e80bfef59798d314af15eaed60adb2508197c055e6"
+    },
+    {
+      "id": "language-context-before-final-regression",
+      "tests": 10,
+      "source": "native/control-intelligence/tests/language_context.rs",
+      "log": "language-translation-memory-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "b7745cd07807ac3cbd717e72eeacd8357f8e392e0c55d881c587383ca78d439b"
+    },
+    {
+      "id": "language-productive-forms",
+      "tests": 2,
+      "source": "native/control-intelligence/tests/language_productive_forms.rs",
+      "log": "language-translation-memory-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "f596495d5ca883ce8000fe197c565b1010ddad66efac72c3d90d433dc87f4425"
+    },
+    {
+      "id": "operational-scoped-meaning",
+      "tests": 1,
+      "source": "native/control-intelligence/tests/language_context.rs",
+      "log": "language-operational-scope-test.log",
+      "result": "passed",
+      "finalSourceSha256": "b7745cd07807ac3cbd717e72eeacd8357f8e392e0c55d881c587383ca78d439b"
+    },
+    {
+      "id": "existing-cognitive-workspace",
+      "tests": 14,
+      "source": "native/control-intelligence/tests/cognitive_workspace.rs",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "ed67ecb04ee54874fbfb211ebca2c7638a8878aebb29d250af3900e51f9e3036"
+    },
+    {
+      "id": "productive-search-filter",
+      "tests": 13,
+      "source": "native/control-intelligence/src/cognition",
+      "log": "productive-search-tests.log",
+      "result": "passed"
+    },
+    {
+      "id": "repository-graph-filter",
+      "tests": 4,
+      "source": "native/control-intelligence/src/cognition/engineering/repository_graph.rs",
+      "log": "productive-search-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "d6d6f742cd049378e0f3e6b549cb92dcc336d4980c15492c038411cdf5f6d1b6"
+    },
+    {
+      "id": "behavioral-induction",
+      "tests": 6,
+      "source": "native/control-intelligence/tests/behavioral_induction.rs",
+      "log": "productive-search-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "3d59bc4f3428549594e927067501ceed2723a5c3ad8a1618355e377a08158bda"
+    },
+    {
+      "id": "scoped-acquisition",
+      "tests": 7,
+      "source": "native/control-intelligence/tests/scoped_acquisition.rs",
+      "log": "productive-search-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "64f15a0379e08250137ba2104b387fab7b2f5027e58193ba116d2a29b5d505a6"
+    },
+    {
+      "id": "final-semantic-regression-filter",
+      "tests": 33,
+      "source": "native/control-intelligence/src/cognition/semantic",
+      "log": "constrained-abduction-final-tests.log",
+      "result": "passed"
+    },
+    {
+      "id": "final-binary-filter",
+      "tests": 7,
+      "source": "native/control-intelligence/src/reasoning/binary.rs",
+      "log": "final-semantic-binary-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "a9a48f6748030ef7366149bd421ccd28927aa89671387d295a9b05884f0cff9b"
+    },
+    {
+      "id": "engineering-comparison",
+      "tests": 4,
+      "source": "native/control-intelligence/tests/engineering_comparison.rs",
+      "log": "root-correctness-gate.log",
+      "result": "passed",
+      "finalSourceSha256": "032aba9ba407c21c145b90f4a1918af016574d2ec2d40ab000473f28a0ce6d04"
+    },
+    {
+      "id": "scientific-evidence-revision",
+      "tests": 3,
+      "source": "native/control-intelligence/tests/science_revision.rs",
+      "log": "root-correctness-gate.log",
+      "result": "passed",
+      "finalSourceSha256": "48cfa8ef041cf6d62d19ec87059c874659148d15e150f929ec4394f4e410eecf"
+    },
+    {
+      "id": "final-visual-acquisition-integrity",
+      "tests": 6,
+      "source": "native/control-intelligence/tests/visual_acquisition.rs",
+      "log": "visual-integrity-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "c7e88f56200b759ca9d2161fbca4c1d12edc0d4142828947793598f0ba8ef65a"
+    },
+    {
+      "id": "visual-tiles",
+      "tests": 3,
+      "source": "native/control-intelligence/tests/perception_tiles.rs",
+      "log": "visual-integrity-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "cd11b9b7421ca6b7ebb40766b3fc07991b042fddd67192f2ddebed8d6590c50f"
+    },
+    {
+      "id": "descriptor-capacity",
+      "tests": 1,
+      "source": "native/control-intelligence/src/perception/scene.rs",
+      "log": "visual-capacity-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "1b08cd87a21d6cf70f38c576dc2a5a9dee5206cbd3e8ba81e499fc4fc96df80c"
+    },
+    {
+      "id": "final-plan-repair-v2",
+      "tests": 5,
+      "source": "native/control-intelligence/src/cognition/planning/replanning.rs",
+      "log": "memory-replanning-v2-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "0eb5e5913b9f913fa03bb152fa856bc5b36573f51543d89417f6a07a2e316358"
+    },
+    {
+      "id": "signed-character-revision-pin",
+      "tests": 1,
+      "source": "native/control-intelligence/src/character/tests.rs",
+      "log": "memory-character-pin-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "c4679b45aee8f44a282ae97995e996d86b54f467ed7c946b6c429abd7b3d9ea4"
+    }
+  ],
+  "javaScopes": [
+    {
+      "id": "existing-memory",
+      "assertions": 168,
+      "source": "tests/native_control/ControlCognitiveStoreTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "71b5aa42900f7b79ab75648c0bf3c53e917ba413444706fa717824f57459719e"
+    },
+    {
+      "id": "incremental-memory",
+      "assertions": 30,
+      "source": "tests/native_control/ControlCognitiveIncrementalStoreTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "9c9cb165bf3583eb166b554678cf093d8e103b21d90c832d143fbf97fdb58a2e"
+    },
+    {
+      "id": "existing-tasks",
+      "assertions": 200,
+      "source": "tests/native_control/ControlCognitiveTasksTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "49e97bd446d438562564ea01568081c3dba2b733d7811c069c34f97103b2d85b"
+    },
+    {
+      "id": "existing-reasoning-continuation",
+      "assertions": 513,
+      "source": "tests/native_control/ControlReasoningContinuationTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "4d29c4fb2c1e2c9030c05d83f7a1c7572dda39ed8fca2e39599a23b4704273c1"
+    },
+    {
+      "id": "new-native-routing",
+      "assertions": 51,
+      "source": "tests/native_control/ControlNewContinuationRoutingTest.java",
+      "log": "native-routing-tests-final.log",
+      "result": "passed",
+      "finalSourceSha256": "a86b76f0f5658da10496b33a37baefb65712f72e53e755f86eaa0b4f993ba23e"
+    },
+    {
+      "id": "elysium-manifestation",
+      "assertions": 42,
+      "source": "tests/native_control/ElysiumManifestationHost.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "82e92fa3dc02bb89bf34f9d0ef855fc25babe3a2e73bc317d4bea1758f482f21"
+    },
+    {
+      "id": "elysium-source-authority",
+      "assertions": 13,
+      "source": "tests/native_control/ElysiumCharacterAuthorityHost.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "2e702f3d37e8f0a9b5ecd2ea20392152e26f2e939b5d0a624c148fc0d5829d50"
+    },
+    {
+      "id": "existing-character-motion",
+      "assertions": 11,
+      "source": "tests/native_control/ElysiumCharacterMotionHost.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "c9db72f2b328de0e7d0fa9a139f7d2f77fed45ac3cb8f5f29f31e4a7cfd74422"
+    },
+    {
+      "id": "screen-boundaries",
+      "assertions": 34,
+      "source": "tests/native_control/ControlScreenContextTest.java",
+      "log": "screen-host-tests-final.log",
+      "result": "passed",
+      "finalSourceSha256": "6871f398bcb51f23bccbae802a6631ada9dc08384dce49e4b3fccf4654da9474"
+    },
+    {
+      "id": "visual-tile-transport",
+      "assertions": 15,
+      "source": "tests/native_control/NativeObservationTilesTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "5f3f1ba69340f0b8406bf0b1dde9f984cdc05fcb8b4a15ce78c91c30e005e723"
+    },
+    {
+      "id": "nexus-protocol",
+      "assertions": 39,
+      "source": "tests/native_control/NexusLibraryProtocolTest.java",
+      "log": null,
+      "result": "passed",
+      "finalSourceSha256": "78ce576676f20f7aa2660194090561986371bcca70dcf9175084f0f2890bf126"
+    },
+    {
+      "id": "nexus-client",
+      "assertions": 36,
+      "source": "tests/native_control/NexusLibraryClientTest.java",
+      "log": "nexus-client-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "e75c0bb4834728c2f609d64bf6873b9d1dc1ef3e28a2279a3891aa93c84f8bf7"
+    },
+    {
+      "id": "nexus-activity",
+      "assertions": 104,
+      "source": "tests/native_control/NexusLibraryActivityTest.java",
+      "log": "nexus-activity-host-tests.log",
+      "result": "passed",
+      "finalSourceSha256": "e57b629c7bf16e9f37d54f6ee3735c74f36fea5cd34da4b8c1483c31aa6a0796"
+    }
+  ],
+  "additionalHostChecks": {
+    "characterPickerLifecycleAndDialog": "passed; these entrypoints emit no assertion count",
+    "gitDiffCheck": "passed"
+  },
+  "publishedCheckpoints": [
+    {
+      "remote": "96d65a6b6c3c4b52265a8aa7c360a2701ee413ad",
+      "local": "2a219df501df6ce8fc923095a2e11643963291f9",
+      "tree": "2fd98b4e77b9ea9b9626087c254d7a2c60f6631c",
+      "scope": "incremental encrypted memory",
+      "message": "Persist native memory sources with incremental encrypted pages and atomic recovery [skip ci]"
+    },
+    {
+      "local": "d27ba7d1d0d38985490bf614b1cdc28ce321aac1",
+      "remote": "0006aac5a39e11e097c48b2ff7e599e000fd4027",
+      "tree": "3baf50f6e2a4d84a06829c86ed1e373b0cf00bc0",
+      "scope": "Dependency agendas for retained evidence and supersession",
+      "message": "Propagate memory evidence and supersession with dependency agendas [skip ci]"
+    },
+    {
+      "local": "90b9107fd7775d4b4b60b4848e2eb0cd3424e176",
+      "remote": "72ca81504fa5924c68dd7387d783401f8fcf703e",
+      "tree": "e1a7450bf6bc1c63f065ac5f15bb52ae6e21a6eb",
+      "scope": "Productive linguistic forms and evidence-bound discourse",
+      "message": "feat: compose evidence-bound discourse and productive linguistic forms [skip ci]"
+    },
+    {
+      "local": "d3c2fbf7d534b78288547b85e606001c13957dcd",
+      "remote": "9fba94fe8e9c5ba8cd2c1c15738cfb3201ee0912",
+      "tree": "acb22bce9ac81524b385c1288b9ef31eb95dc9ba",
+      "scope": "Indexed planning, exact replanning, and cognitive continuity",
+      "message": "Index native planning and memory witnesses with exact replanning and discourse continuity [skip ci]"
+    },
+    {
+      "local": "6bb517fa63ed213247acf5c2f63df8635b630c57",
+      "remote": "a0aab853d6c01ab1c7f6cca856b62447ed4b58a9",
+      "tree": "fdbeb1c3b2588c10158243b0f954b59dddb95b08",
+      "scope": "Productive search, indexed proof closure, causal slicing, and repository investigation",
+      "message": "Implement productive native search, indexed proof closure and source-bound engineering investigation [skip ci]"
+    },
+    {
+      "local": "75c8e63f9fe6a6e045c11b091f0d4be96e9d4aa0",
+      "remote": "72f3100b820a78ded46229d21510a0bc9eeb1767",
+      "tree": "9ebc6a359bacb233853aeb2385fe4c1150879c52",
+      "scope": "Separate acquired linguistic provenance from attributed world evidence",
+      "message": "Keep linguistic provenance separate from attributed world evidence [skip ci]"
+    },
+    {
+      "local": "b54eff5f3dfa38fb92e6491f5396bb6f585c30f1",
+      "remote": "c34489ea7bff0d7bb1a6379fe2dd31dba43a933c",
+      "tree": "38b67333ec4e14099944ae5ba75e72d66dc4f6e7",
+      "scope": "Learn productive lexical meaning from ordinary paraphrases and corrections",
+      "message": "feat: acquire lexical meanings from compositional paraphrase evidence [skip ci]"
+    },
+    {
+      "local": "fd6e22e22b5da1ff3b3ffc7f59c058df09a5aa65",
+      "remote": "a5853ab1362cc2dbdb46f328b60fee0c3d4eef40",
+      "tree": "c61ac2a996742c7c86769486c6a43dc1ebe962a3",
+      "files": 1,
+      "message": "Preserve abductive query answers and independent proof alternatives [skip ci]"
+    },
+    {
+      "local": "10abe14af20e4e588a830cc13db83e0134b66cee",
+      "remote": "333d9094f25430e9577aa41322ec7bf51d685065",
+      "tree": "6324cc6bc460afb3f3e3070fd22355dce164a2af",
+      "files": 1,
+      "message": "fix: retain blocked language proof checkpoints without futile retries [skip ci]"
+    },
+    {
+      "local": "2e8cbf44776cb84b3f1e5cc831eaa57acc88962d",
+      "remote": "4b941759d6b6f3cd1fe132e13840f4bde4b08db5",
+      "tree": "60c552266e811a0c6e1901c8ee7748b37b69bad0",
+      "files": 12,
+      "message": "Bind authorized signed Characters to live Elysium manifestations and scoped Nexus selections [skip ci]"
+    },
+    {
+      "local": "4187a4b893bcf0a1fb3130d9b05be66640f7b4d2",
+      "remote": "5c85ea7c2a9eed2b86cc3d08f9632d213da4bfd4",
+      "tree": "d4864c5a711192a86399366770cd193b9ba0e540",
+      "files": 1,
+      "message": "fix: preserve scoped meanings at discourse assertion boundaries [skip ci]"
+    },
+    {
+      "local": "a94721eeaea694b3fb10d5cbfbab3934fbf60d32",
+      "remote": "a655dda7db3086412abb975b8a83c7c18b8e8ae9",
+      "tree": "5d565a264fb014751797dec57e151639dd0ef48e",
+      "files": 2,
+      "message": "fix: reserve retained source memory across contextual translation [skip ci]"
+    },
+    {
+      "local": "1251c92a0889ed71f89e9369f143609521f62652",
+      "remote": "ef2f34ef52d07152cac7da9eed5f8f352fca915e",
+      "tree": "6f221296f538cf0a6dcd58f85484b7368dde1ace",
+      "files": 3,
+      "message": "Retire Character previews when live document or Nexus source authority ends [skip ci]"
+    },
+    {
+      "local": "5d2246f6012bc1696a985827e200bf6f84b1b4d3",
+      "remote": "d4f36885248a82c10bd4aa745d392f48b0f665e6",
+      "tree": "2491c5298de540bd694679f9498af2e3b1284d34",
+      "files": 2,
+      "message": "Interpret source-pinned ELF relationships and preserve constrained abductive answers [skip ci]"
+    },
+    {
+      "local": "63912f2beb1178eb6a2c49bd361138f1fc05458b",
+      "remote": "3cb83de6b023679a8296fa34304e41f8b9686ac0",
+      "tree": "8eeb98b6f6b9e3285ca42c9a0c0a61c96a573beb",
+      "files": 2,
+      "message": "Preserve encrypted sources when an incremental memory manifest is missing [skip ci]"
+    },
+    {
+      "local": "b70321fe133e34683dc054a9ece53dcde8e50d77",
+      "remote": "8f3ccf4eacd29920d2fb223cb432c53bbc7a7e80",
+      "tree": "213c5bda6d0efe076f0f4ffede1f731eb66091ae",
+      "files": 4,
+      "message": "feat: bind acquired visual reasoning to checked native scene evidence [skip ci]"
+    },
+    {
+      "local": "28ecbcba9d4e9fd92cdc0463f875d6951e4b4894",
+      "remote": "176c85191d00805e40ba4210efaf1bf9bc009a39",
+      "tree": "4b7e43d08bfd2097e6f6192810618c399e1668b7",
+      "files": 1,
+      "message": "Pin repaired-plan evidence and exact recovery continuations before reuse [skip ci]"
+    },
+    {
+      "local": "0b5e688bec7c817766fd57274678a998a706b731",
+      "remote": "4431247f5f8698859a90481f555e901ec9690c7b",
+      "tree": "4b7e43d08bfd2097e6f6192810618c399e1668b7",
+      "files": 1,
+      "message": "Preserve owner comprehensive campaign clarification from 4c024288 [skip ci]"
+    },
+    {
+      "local": "ab3dd7a48c4a14fcb369a4273343ee7dc1426a22",
+      "remote": "78060f27e0cb821e31a9c0ffcb788c320ea25de7",
+      "tree": "6a4c854e992ec67e5609a6c8fe99d8e517cbccd6",
+      "files": 9,
+      "message": "Connect native evidence revision, implementation comparison, visual cognition and binary analysis [skip ci]"
+    },
+    {
+      "local": "66323086946f3f1a6fed9d33b76483d22007480a",
+      "remote": "601c6b9775a3882e750dd52569e5b721af0d3a53",
+      "tree": "ebfd5a5bf40cdc3b3d4481d33168e893bc5b6738",
+      "files": 5,
+      "message": "Connect retained native reasoning to durable workers and resource-aware continuation [skip ci]"
+    },
+    {
+      "local": "e674a3df6c061d9fe1e075dd9e8c338b66df6ecf",
+      "remote": "20171b29a6ad27b92e239a11020d92e37f16f7cd",
+      "tree": "c5057a3f2262a68dac0eb3a6be7cb7e9a9abc0f1",
+      "files": 5,
+      "message": "Process authorized full-frame observations through bounded native visual tiles [skip ci]"
+    },
+    {
+      "local": "066ce52ffb17c7b74ceee03ca9c9a2c9e656bb29",
+      "remote": "a681a107de3eb936abc3d7ded96fdccd6c326e17",
+      "tree": "0267564f6b30b659e5b966515400d4253dee7ebf",
+      "files": 2,
+      "message": "Verify Nexus owner lifecycle and durable write recovery boundaries on host [skip ci]"
+    },
+    {
+      "local": "f12a66bd9f9bcd3d2f8814d29b42b630e96d43da",
+      "remote": "3f25e963c362fa6a62992d16505b89154d71ec5f",
+      "tree": "784bef62f3013de5b259fafaeb71c527c3ebf795",
+      "files": 9,
+      "message": "Connect owner-scoped Nexus Library consumption and non-replayable artifact creation [skip ci]"
+    },
+    {
+      "local": "ccb3a0bf2ab64f47655cc3edd14c688579db7fb1",
+      "remote": "397c38cf28807b5fccdfca3dd1c3691150b3b3dc",
+      "tree": "59239e1425e054ac52d33f59a82ac82fe923df5b",
+      "files": 3,
+      "message": "fix: preserve scoped speech acts across operational interpretation [skip ci]"
+    }
+  ],
+  "preserved": {
+    "ownerClarification": "4c0242884f33a3b45091bb1eca7738d89181a13c",
+    "dotIntegration": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+    "speechRecovery": "755563efa94608b20fb0a6893ae40e9f598f1b74",
+    "wp09": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "sharedWp09Modified": false,
+    "speechSourceModified": false,
+    "windowsSourceModified": false,
+    "ciConfigurationModified": false,
+    "sealedEvaluationModified": false
+  },
+  "nexus": {
+    "baseline": "b89fb67adbdbd183376d861470197ec1bd6be715",
+    "rechecked": "71e4c7bc5b08f27997b0f85b13b3dc21a2cde64d",
+    "readOnly": true,
+    "contract": "asterion.control.library/1",
+    "contractSourcesByteIdentical": true,
+    "unchangedSha256": {
+      "NexusControlLibraryProvider.kt": "abc25640c8543b947226769eab2ff2c70e2c6d3c245156b15fe5667f96670a92",
+      "NexusControlLibraryConsentActivity.kt": "24a8127d7db98fd3ec4047f0fbd8fe2fa05487488716a8111d7d1a555063eee9",
+      "NexusControlGrants.kt": "9e9ba7b7d3990d49d34cc1d93a7098ab340dc5e584eda30a84eefa66c316bb69",
+      "NexusControlArtifactStore.kt": "49fead949c78b694b3e899360916a0278b38b20fed889a07f53dd219001bab5d",
+      "NexusControlSources.kt": "851b8ab9442c461104f5a5e33a452a3e989fe188e7183cc1ec451ef01f3a8159",
+      "app/src/main/AndroidManifest.xml": "a9e74ce327f9f38ce7e4432112dc19153fde8cbd2e7449304385412e71a89329",
+      "AsterionControlBridgeProvider.java": "7f0026ca254b0a5abbe8b77ca042e32dc264b2ad56a6dc46c2c79cd0061de248"
+    },
+    "ownerWriteConsentBytes": 33554432,
+    "maximumStructuralWriteRequestBytes": 67108864,
+    "runtimePinBefore": "22eafb39fc005b173a884b0941e72927b5c7f764",
+    "runtimePinAfter": "79bb15458aeb89244451159cb6ccee3118cc0d31",
+    "installedCompatibilityQualified": false
+  },
+  "qualification": {
+    "fullApplicationCompiled": false,
+    "androidBuilt": false,
+    "windowsBuilt": false,
+    "apkProduced": false,
+    "deviceExecuted": false,
+    "physicalStopVerified": false,
+    "ciLaunched": false,
+    "trainingCampaignExecuted": false,
+    "protectedEvaluationExecuted": false,
+    "generalLanguageQualified": false,
+    "generalIntelligenceQualified": false,
+    "frontierParityClaimed": false,
+    "autonomousSelfImprovementDemonstrated": false,
+    "productionMerged": false,
+    "releaseDeployed": false
+  },
+  "materialLimitations": [
+    "Grammar and morphology remain acquired-model dependent; candidate language models are not automatically installed into conversation bootstrap.",
+    "Unsupported scoped speech acts retain scope and block operational execution.",
+    "Metadata/manifests and some task histories remain resident; no V3-to-V1/V2 downgrade or automatic pre-migration backup.",
+    "Live screen capture emits native scenes; automatic acquired-model selection and visual recognition invocation remain unimplemented.",
+    "Engineering graph calls remain conservative candidates; ELF analysis does not implement PE/Mach-O or general instruction semantics.",
+    "Native candidate comparison does not authorize promotion or prove autonomous discovery.",
+    "Elysium generalized personality/affect, qualified character voice and virtual rooms remain incomplete or unqualified.",
+    "Nexus write flow requires an actual signed-artifact producer; no general Executable enumeration or offline authority is inferred.",
+    "No new production efficiency percentage or capacity/physical acceptance claim."
+  ],
+  "observedLogSummaries": [
+    {
+      "file": "constrained-abduction-final-tests.log",
+      "sha256": "60d35ee824e0f035fd0328329f7d88608e2337904e9619dec8f3dbff247ca96f",
+      "observedOutcomeLines": [
+        "test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 103 filtered out; finished in 2.23s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "final-semantic-binary-tests.log",
+      "sha256": "df74537682b020575da28d0e1b4b9a56eab3516c83c130e5869445a24b9c6a09",
+      "observedOutcomeLines": [
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 3.57s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "language-operational-scope-test.log",
+      "sha256": "6b42c4b7a8e6494912202b51b801949a68289a6185b8c1fe01992ad0d9fb4152",
+      "observedOutcomeLines": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.06s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "language-translation-memory-tests.log",
+      "sha256": "d6162e4b8720e589d773cc46b169b577e6f4bddae3ba9bb3305e8e7016d200e0",
+      "observedOutcomeLines": [
+        "test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s",
+        "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "memory-character-pin-tests.log",
+      "sha256": "99242488fd1a6b344f357edc4827fcaa123446d7bc81536294a77c7e060da7af",
+      "observedOutcomeLines": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 135 filtered out; finished in 0.52s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "memory-replanning-v2-tests.log",
+      "sha256": "47993524251c756929689b8c01b3922468ff78299178e4d8cc2476efd8d4e06d",
+      "observedOutcomeLines": [
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.19s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "native-routing-tests-final.log",
+      "sha256": "b79ff88a27603645d26ff8a36d864345fcb0e2d4223fbace7b27592fed2f0dd4",
+      "observedOutcomeLines": [
+        "New native continuation routing assertions passed: 51"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "nexus-activity-host-tests.log",
+      "sha256": "7b0eb2dd73a4f8aad65bef069be7e8bf6819533a539d40c3c8e5535910696665",
+      "observedOutcomeLines": [
+        "Nexus owner Activity lifecycle host assertions passed: 104"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "nexus-client-tests.log",
+      "sha256": "18a9836fbfa8ba20d56460d1773eb8593ac9ccf13116d773a6f9bc488799e7bf",
+      "observedOutcomeLines": [
+        "Nexus scoped client host assertions passed: 36"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "productive-search-tests.log",
+      "sha256": "aa9c186106ebedd72f7e9d946cb0623dcb5d15240fbbe2349f20293ce222a1f3",
+      "observedOutcomeLines": [
+        "test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 103 filtered out; finished in 2.34s",
+        "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 112 filtered out; finished in 0.28s",
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s",
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "root-correctness-gate.log",
+      "sha256": "fb4fd2cd6f119dae56597add1791040b7d5fe763a0e22f59f8517be698a887b2",
+      "observedOutcomeLines": [
+        "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
+        "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "screen-host-tests-final.log",
+      "sha256": "288d11e1af6550c6323751e58b802b10d673f6638ac21f765dd0763d04a40bfb",
+      "observedOutcomeLines": [
+        "Screen boundary cases passed: 34"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "visual-capacity-tests.log",
+      "sha256": "df18658456568bb953eba2c9551427137682b1da11ab063c788d29d7bd51f88e",
+      "observedOutcomeLines": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 135 filtered out; finished in 0.04s"
+      ],
+      "rawLogCommitted": false
+    },
+    {
+      "file": "visual-integrity-tests.log",
+      "sha256": "3723e8b9dc033aa8d688c62174e8281444527eb2ab1aa1d91fa049fdad6c4fba",
+      "observedOutcomeLines": [
+        "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s"
+      ],
+      "rawLogCommitted": false
+    }
+  ],
+  "hostDependencySha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+}
