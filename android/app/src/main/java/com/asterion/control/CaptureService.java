@@ -98,6 +98,38 @@ public final class CaptureService extends Service {
           frame.fresh(android.os.SystemClock.elapsedRealtime(),ControlScreenContext.FRESH_MS)?observation:null;
     }
   }
+  /** A host-only lease for precisely one already authorized observation. The
+   * lease retains metadata, not a Frame, JPEG or raster. Serialized measurements
+   * cannot create one, refresh its original clock, or cross sharing sessions. */
+  static final class ObservationLease {
+    private final CaptureService owner;
+    private final ControlScreenContext.Session observed;
+    private final long session,generation,captured;
+    private ObservationLease(Frame frame){
+      owner=captureOwner;observed=observation;session=captureSession;
+      generation=captureGeneration;captured=frame.capturedElapsedMs;
+    }
+    boolean current(){
+      synchronized(FRAME_LOCK){
+        long now=android.os.SystemClock.elapsedRealtime();
+        return authorized()&&now>=captured&&now-captured<ControlScreenContext.FRESH_MS;
+      }
+    }
+    /** Only for an already delivered, explicitly timestamped read-only view.
+     * This never admits computation or refreshes the captured observation. */
+    boolean authorized(){
+      synchronized(FRAME_LOCK){
+        return active&&owner==captureOwner&&session==captureSession&&generation==captureGeneration&&
+          observed!=null&&observed==observation&&captured>visibleAfter&&
+          android.os.SystemClock.elapsedRealtime()>=captured;
+      }
+    }
+  }
+  static ObservationLease observationLease(Frame frame){
+    synchronized(FRAME_LOCK){
+      return observationSession(frame)==null?null:new ObservationLease(frame);
+    }
+  }
   static long activeSession(){
     synchronized(FRAME_LOCK){return active?captureSession:0L;}
   }

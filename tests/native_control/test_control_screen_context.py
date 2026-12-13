@@ -122,6 +122,7 @@ final class ControlAccessibilityService{
         dumps++;String before=pkg;duringRead.run();return new AccessibilityNodeInfo(page.optJSONObject("root"),before);
     }
     JSONObject visibleScreen(CaptureService.Frame frame){return ControlScreenContext.visibleScreen(this,main,frame);}
+    JSONObject visibleScreen(CaptureService.Frame frame,java.util.function.BooleanSupplier stopped){return ControlScreenContext.visibleScreen(this,main,frame,stopped);}
 }""",
     "com/asterion/control/CaptureService.java": """package com.asterion.control;
 import android.os.SystemClock;

@@ -28,6 +28,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Shared phone-local cognition for conversation, durable workers, host operations and Elysium. */
 public final class ControlCognitionRuntime {
     private static final String SCREEN_SAMPLE="perception.screen.sample";
+    private static final String SCREEN_INTERPRET="perception.screen.interpret";
     private static volatile ControlCognitionRuntime instance;
     private final Context app;
     private final ControlCognitiveStore cognition;
@@ -196,6 +197,7 @@ public final class ControlCognitionRuntime {
     }
     private static void requireDurableOperation(String operation){
         if(SCREEN_SAMPLE.equals(operation))throw new SecurityException("screen_sample_requires_transient_owner_interaction");
+        if(SCREEN_INTERPRET.equals(operation))throw new SecurityException("screen_interpret_requires_transient_owner_interaction");
     }
     private static boolean pure(String operation){
         return operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.inspect")||operation.equals("foundation.program.execute")||operation.equals("foundation.evaluate")||
@@ -331,6 +333,7 @@ public final class ControlCognitionRuntime {
             case "memory.forget":return forgetMemory(request.getString("id"));
             case "source.acquire":return acquireSource(request);
             case SCREEN_SAMPLE:return observeScreen();
+            case SCREEN_INTERPRET:return interpretScreen(request);
             case "presence.interaction":return observePresence(request);
             case "architecture.sources":return ControlSelfSource.list(app,request);
             case "architecture.source":return ControlSelfSource.source(app,request.getString("path"));
@@ -581,6 +584,10 @@ public final class ControlCognitionRuntime {
         java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();
         if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
         return observed;
+    }
+    private JSONObject interpretScreen(JSONObject request)throws Exception{
+        if(currentExecution.get()!=null)throw new SecurityException("screen_interpret_requires_transient_owner_interaction");
+        return ControlVisualObservation.interpret(request,conversationalCancellation.get(),NativeControlKernel::call);
     }
     private JSONObject observePresence(JSONObject request)throws Exception{
         JSONObject value=new JSONObject();for(String field:new String[]{"gesture","horizontal","vertical","scale","quiet","visible"})if(request.has(field))value.put(field,request.get(field));
@@ -838,6 +845,8 @@ public final class ControlCognitionRuntime {
             {"reasoning.analyze_source","Source structure analysis"},{"evolution.optimize","Verified component evolution"},{"foundation.program.execute","Asterion native computation"}})
             out.put(new JSONObject().put("id",row[0]).put("title",row[1]).put("status",NativeControlKernel.available()?"available":"source").put("qualified",false));
         out.put(new JSONObject().put("id","memory.recall").put("title","Scoped persistent memory").put("status","available").put("qualified",false));
+        out.put(new JSONObject().put("id",SCREEN_INTERPRET).put("title","Interpret current screen with an explicitly chosen acquired visual model")
+            .put("status",NativeControlKernel.available()?"available":"source").put("transientOnly",true).put("requiresExplicitModel",true).put("qualified",false));
         out.put(new JSONObject().put("id","native.language.general").put("title","General conversational language").put("status","not_acquired").put("qualified",false));
         out.put(new JSONObject().put("id","native.voice").put("title","Native conversational voice").put("status","not_acquired").put("qualified",false));
         JSONArray memory=state.optJSONArray("memory");

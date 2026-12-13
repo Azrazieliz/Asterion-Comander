@@ -787,6 +787,9 @@ public final class ControlAccessibilityService extends AccessibilityService {
   JSONObject visibleScreen(CaptureService.Frame frame){
     return ControlScreenContext.visibleScreen(this,main,frame);
   }
+  JSONObject visibleScreen(CaptureService.Frame frame,java.util.function.BooleanSupplier stopped){
+    return ControlScreenContext.visibleScreen(this,main,frame,stopped);
+  }
   public JSONObject dump() {
     final CountDownLatch done = new CountDownLatch(1);
     final JSONObject result = new JSONObject();

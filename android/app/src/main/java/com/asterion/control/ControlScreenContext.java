@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 
 /** Local measurements only. No OCR, identification, translation or pixel uploads. */
 final class ControlScreenContext {
@@ -71,6 +72,9 @@ final class ControlScreenContext {
         JSONObject nativeObservation;
 
         Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse){
+            this(image,frame,digest,sparse,null);
+        }
+        Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse,BooleanSupplier stopped){
             elapsed=frame.capturedElapsedMs;wall=frame.capturedAtMs;this.digest=digest;
             nativeWidth=frame.nativeWidth;nativeHeight=frame.nativeHeight;
             width=image.getWidth();height=image.getHeight();
@@ -80,6 +84,7 @@ final class ControlScreenContext {
             long rTotal=0,gTotal=0,bTotal=0;int peak=0;
             try{
                 for(int iy=0;iy<rows;iy++){
+                    requireRunning(stopped);
                     int y=sparse?(2*iy+1)*height/(2*rows):iy;
                     image.getPixels(row,0,width,0,y,width,1);
                     for(int ix=0;ix<columns;ix++){
@@ -198,7 +203,8 @@ final class ControlScreenContext {
         }
     }
 
-    private static Sample decode(CaptureService.Frame frame,String digest,Session session,Sample prior)throws Exception{
+    private static Sample decode(CaptureService.Frame frame,String digest,Session session,Sample prior,BooleanSupplier stopped)throws Exception{
+        requireRunning(stopped);
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
         if(options.outWidth<1||options.outHeight<1||options.outWidth!=frame.width||options.outHeight!=frame.height
@@ -213,11 +219,12 @@ final class ControlScreenContext {
         long admittedPixels=Math.max(16,available/32);
         while((long)((options.outWidth+options.inSampleSize-1)/options.inSampleSize)
                 *((options.outHeight+options.inSampleSize-1)/options.inSampleSize)>admittedPixels)options.inSampleSize*=2;
+        requireRunning(stopped);
         Bitmap pixels=BitmapFactory.decodeByteArray(frame.jpeg,0,frame.jpeg.length,options);
         if(pixels==null)throw new IllegalStateException("screen_decode_failed");
         try{
-            Sample sample=new Sample(pixels,frame,digest,false);
-            sample.nativeObservation=nativeObservation(pixels,frame,digest,session,prior);
+            Sample sample=new Sample(pixels,frame,digest,false,stopped);
+            sample.nativeObservation=nativeObservation(pixels,frame,digest,session,prior,stopped);
             return sample;
         }
         finally{pixels.recycle();}
@@ -225,7 +232,7 @@ final class ControlScreenContext {
 
     /** Borrow the existing authorized decode; do not capture another raster.
      * Rational cell centers preserve the actual sample/native coordinate map. */
-    private static JSONObject nativeObservation(Bitmap pixels,CaptureService.Frame frame,String digest,Session session,Sample prior)throws Exception{
+    private static JSONObject nativeObservation(Bitmap pixels,CaptureService.Frame frame,String digest,Session session,Sample prior,BooleanSupplier stopped)throws Exception{
         int width=pixels.getWidth(),height=pixels.getHeight(),divisor=1;
         while((long)((width+divisor-1)/divisor)*((height+divisor-1)/divisor)>NativeObservationTransport.MAX_PIXELS
             ||(width+divisor-1)/divisor>4096||(height+divisor-1)/divisor>4096)divisor++;
@@ -233,7 +240,7 @@ final class ControlScreenContext {
         int[] rgb=new int[Math.multiplyExact(Math.multiplyExact(columns,rows),3)],line=new int[width];
         try{
             for(int y=0;y<rows;y++){
-                if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+                if(!current(frame,session,stopped))return NativeObservationTransport.unavailable("observation_authority_revoked");
                 int sourceY=(int)((2L*y+1)*height/(2L*rows));
                 pixels.getPixels(line,0,width,0,sourceY,width,1);
                 for(int x=0;x<columns;x++){
@@ -244,11 +251,11 @@ final class ControlScreenContext {
             NativeObservationTransport.Source source=new NativeObservationTransport.Source(digest,frame.generation,
                 frame.capturedElapsedMs,columns,rows,frame.nativeWidth,frame.nativeHeight);
             JSONObject previous=prior==null||prior.nativeObservation==null?null:prior.nativeObservation.optJSONObject("descriptor");
-            JSONObject coarse=NativeObservationTransport.observe(source,rgb,null,previous,()->CaptureService.observationSession(frame)==session,
+            JSONObject coarse=NativeObservationTransport.observe(source,rgb,null,previous,()->current(frame,session,stopped),
                 SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost)
                 .put("captureRaster",new JSONObject().put("decodedWidth",width).put("decodedHeight",height)
                     .put("sampleWidth",columns).put("sampleHeight",rows).put("selection","rational_cell_centers"));
-            if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+            if(!current(frame,session,stopped))return NativeObservationTransport.unavailable("observation_authority_revoked");
             NativeObservationTransport.Source detailed=new NativeObservationTransport.Source(digest,frame.generation,
                 frame.capturedElapsedMs,width,height,frame.nativeWidth,frame.nativeHeight);
             Runtime runtime=Runtime.getRuntime();long headroom=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
@@ -256,16 +263,16 @@ final class ControlScreenContext {
                 JSONObject scene=NativeObservationTransport.observeTiles(detailed,(left,top,tileWidth,tileHeight)->{
                     int[] colors=new int[Math.multiplyExact(tileWidth,tileHeight)],channels=new int[Math.multiplyExact(colors.length,3)];
                     try{
-                        if(CaptureService.observationSession(frame)!=session)throw new SecurityException("observation_authority_revoked");
+                        if(!current(frame,session,stopped))throw new SecurityException("observation_authority_revoked");
                         pixels.getPixels(colors,0,tileWidth,left,top,tileWidth,tileHeight);
-                        for(int i=0;i<colors.length;i++){int color=colors[i];channels[i*3]=(color>>>16)&255;channels[i*3+1]=(color>>>8)&255;channels[i*3+2]=color&255;}
+                        for(int i=0;i<colors.length;i++){if((i&1023)==0)requireRunning(stopped);int color=colors[i];channels[i*3]=(color>>>16)&255;channels[i*3+1]=(color>>>8)&255;channels[i*3+2]=color&255;}
                         return channels;
                     }catch(Exception failure){Arrays.fill(channels,0);throw failure;}finally{Arrays.fill(colors,0);}
-                },()->CaptureService.observationSession(frame)==session,SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost,
+                },()->current(frame,session,stopped),SystemClock::elapsedRealtime,NativeControlKernel::callPerceptionHost,
                     Math.min(headroom/2,64L<<20));
                 coarse.put("multiscaleScene",scene);
             }else coarse.put("multiscaleScene",new JSONObject().put("available",false).put("complete",false).put("blocker","current_visual_memory_grant"));
-            if(CaptureService.observationSession(frame)!=session)return NativeObservationTransport.unavailable("observation_authority_revoked");
+            if(!current(frame,session,stopped))return NativeObservationTransport.unavailable("observation_authority_revoked");
             return coarse;
         }finally{Arrays.fill(rgb,0);Arrays.fill(line,0);}
     }
@@ -285,7 +292,15 @@ final class ControlScreenContext {
      * Re-check both grants after the asynchronous Accessibility read, including
      * duplicate frames, and never return the raw hierarchy, keyboard or identity. */
     static synchronized JSONObject observe()throws Exception{
-        CaptureService.Frame frame=CaptureService.currentFrame(FRESH_MS);
+        return observe(CaptureService.currentFrame(FRESH_MS));
+    }
+    /** Use the caller's already authorized publication so a host-only receipt
+     * can bind later interpretation to exactly the frame measured here. */
+    static synchronized JSONObject observe(CaptureService.Frame frame)throws Exception{
+        return observe(frame,null);
+    }
+    static synchronized JSONObject observe(CaptureService.Frame frame,BooleanSupplier stopped)throws Exception{
+        requireRunning(stopped);
         if(frame==null)return unavailable();
         Session session=CaptureService.observationSession(frame);
         if(session==null)return unavailable();
@@ -300,12 +315,12 @@ final class ControlScreenContext {
         if(prior!=null&&(frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
             prior=null;
         boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
-        Sample sample=repeat?prior:decode(frame,digest,session,prior);
-        if(CaptureService.observationSession(frame)!=session)return unavailable();
+        Sample sample=repeat?prior:decode(frame,digest,session,prior,stopped);
+        if(!current(frame,session,stopped))return unavailable();
 
         ControlAccessibilityService access=ControlAccessibilityService.active;
-        JSONObject page=access==null||sample.nearBlack?null:access.visibleScreen(frame);
-        if(CaptureService.observationSession(frame)!=session)return unavailable();
+        JSONObject page=access==null||sample.nearBlack?null:access.visibleScreen(frame,stopped);
+        if(!current(frame,session,stopped))return unavailable();
         JSONObject result=base();
         if(page!=null&&access==ControlAccessibilityService.active)
             result.put("text_regions",page.remove("regions")).put("accessibility",page);
@@ -327,7 +342,7 @@ final class ControlScreenContext {
             .put("native_observation_reused",repeat);
         Tracker tracker=session.authorized();
         JSONObject tracking=tracker==null?null:tracker.summary(SystemClock.elapsedRealtime(),sample.elapsed);
-        if(CaptureService.observationSession(frame)!=session)return unavailable();
+        if(!current(frame,session,stopped))return unavailable();
         if(access!=ControlAccessibilityService.active)result.put("text_regions",new JSONArray())
             .put("accessibility",new JSONObject().put("available",false));
         session.previous=sample;
@@ -338,13 +353,16 @@ final class ControlScreenContext {
      * thread before touching the window and during traversal, not just before
      * posting. A timeout cannot leave a delayed task reading a later screen. */
     static JSONObject visibleScreen(ControlAccessibilityService service,Handler main,CaptureService.Frame frame){
-        AccessibleRead read=new AccessibleRead(service,frame);
+        return visibleScreen(service,main,frame,null);
+    }
+    static JSONObject visibleScreen(ControlAccessibilityService service,Handler main,CaptureService.Frame frame,BooleanSupplier stopped){
+        AccessibleRead read=new AccessibleRead(service,frame,stopped);
         FutureTask<JSONObject> task=new FutureTask<>(read::inspect);
         try{
             if(Looper.myLooper()==main.getLooper())task.run();
             else if(!main.post(task))return null;
             return task.get(Math.max(0,read.deadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
-        }catch(InterruptedException stopped){
+        }catch(InterruptedException interrupted){
             Thread.currentThread().interrupt();return null;
         }catch(ExecutionException|TimeoutException|CancellationException unavailable){
             return null;
@@ -355,22 +373,34 @@ final class ControlScreenContext {
         }
     }
 
+    private static boolean stopped(BooleanSupplier stopped){
+        try{return Thread.currentThread().isInterrupted()||(stopped!=null&&stopped.getAsBoolean());}
+        catch(RuntimeException unavailable){return true;}
+    }
+    private static void requireRunning(BooleanSupplier stopped){
+        if(stopped(stopped))throw new CancellationException("screen_observation_cancelled");
+    }
+    private static boolean current(CaptureService.Frame frame,Session session,BooleanSupplier stopped){
+        return !stopped(stopped)&&CaptureService.observationSession(frame)==session;
+    }
+
     private static final class AccessibleRead {
         final ControlAccessibilityService service;
         final CaptureService.Frame frame;
         final long deadline;
+        final BooleanSupplier stopped;
         final JSONArray regions=new JSONArray();
         volatile boolean cancelled;
         int visited,window,remaining=16384;
         String pkg;
         boolean truncated;
 
-        AccessibleRead(ControlAccessibilityService service,CaptureService.Frame frame){
-            this.service=service;this.frame=frame;
+        AccessibleRead(ControlAccessibilityService service,CaptureService.Frame frame,BooleanSupplier stopped){
+            this.service=service;this.frame=frame;this.stopped=stopped;
             deadline=Math.min(frame.capturedElapsedMs+FRESH_MS,SystemClock.elapsedRealtime()+400L);
         }
         void check(){
-            if(cancelled||SystemClock.elapsedRealtime()>=deadline||ControlAccessibilityService.active!=service||
+            if(cancelled||stopped(stopped)||SystemClock.elapsedRealtime()>=deadline||ControlAccessibilityService.active!=service||
                     CaptureService.observationSession(frame)==null)throw new CancellationException();
         }
         boolean belongs(AccessibilityNodeInfo node){
