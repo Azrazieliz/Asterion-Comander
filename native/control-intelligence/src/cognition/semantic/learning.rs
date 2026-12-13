@@ -99,7 +99,7 @@ fn standardized(rule:&Rule,serial:u64,occupied:&BTreeSet<String>)->Result<Rule,S
 }
 impl AbductState{
     fn validate(&self)->Result<(),String>{
-        if self.schema!="asterion.control.abductive-continuation/1"||self.profile!=2{return Err("E_VERSION: abductive continuation".into());}
+        if self.schema!="asterion.control.abductive-continuation/1"||self.profile!=3{return Err("E_VERSION: abductive continuation".into());}
         let mut fact_ids=BTreeSet::new();for fact in &self.facts{validate_fact(fact)?;if !fact_ids.insert(fact.id.as_str()){return Err("E_ID: duplicate abductive fact".into());}}
         let mut rule_ids=BTreeSet::new();for rule in &self.rules{validate_rule(rule)?;if !rule_ids.insert(rule.id.as_str()){return Err("E_ID: duplicate abductive rule".into());}}
         if let Some(query)=&self.query{for goal in query{goal.validate(false)?;}}
@@ -137,12 +137,36 @@ impl AbductState{
     fn resolved_proof(h:&Hypothesis)->Result<Value,String>{
         substitute(&serde_json::to_value(&h.proof).map_err(|e|e.to_string())?,&h.bindings)
     }
+    fn exclusions(&self,assumptions:&[Atom])->Result<(Vec<Value>,BTreeSet<String>),String>{
+        let mut constraints=Vec::new();let mut contradictions=BTreeSet::new();
+        for (index,assumption)in assumptions.iter().enumerate(){
+            let unresolved=assumption.arguments.iter().any(|term|!variables(term).is_empty());
+            for fact in &self.facts{if fact.epistemic.conditional(){continue;}
+                if unify_atom(&assumption.opposite(),&fact.atom,&mut Bindings::new())?{
+                    // Negative evidence about one value does not refute an
+                    // existentially unresolved value. Preserve the excluded
+                    // substitution until later evidence binds that variable.
+                    if !unresolved{contradictions.insert(assumption.key());continue;}
+                    constraints.push(json!({"constraint":"must-not-unify-with-opposite","assumption":assumption,
+                        "incompatibleObservation":fact.atom,"fact":fact.id,"sources":fact.sources}));
+                }
+            }
+            for other in assumptions.iter().skip(index+1){
+                if unify_atom(&assumption.opposite(),other,&mut Bindings::new())?{
+                    let other_unresolved=other.arguments.iter().any(|term|!variables(term).is_empty());
+                    if assumption.opposite()==*other||(!unresolved&&!other_unresolved){contradictions.insert(assumption.key());contradictions.insert(other.key());continue;}
+                    constraints.push(json!({"constraint":"must-not-unify-with-opposite","assumption":assumption,"incompatibleAssumption":other}));
+                }
+            }
+        }Ok((constraints,contradictions))
+    }
     fn enqueue(&mut self,mut h:Hypothesis)->Result<(),String>{
         h.goals=h.goals.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
         // Keep goal multiplicity and its scope. Two equal obligations can
         // have independent witnesses, and a later substitution may correlate
         // them with different positions in the original query.
         h.assumptions=h.assumptions.iter().map(|g|substitute_atom(g,&h.bindings)).collect::<Result<_,_>>()?;
+        let (_,contradictions)=self.exclusions(&h.assumptions)?;if !contradictions.is_empty(){self.contradictions.extend(contradictions);return Ok(());}
         let key=digest("control.abduction.state/2",&json!(alpha_key(&json!({"answer":self.answer(&h.bindings)?,"goals":h.goals,
             "assumptions":h.assumptions,"sources":h.sources,"rules":h.rules,"proof":Self::resolved_proof(&h)?,
             "ancestors":h.ancestors,"goalAncestors":h.goal_ancestors}))))?;
@@ -150,10 +174,11 @@ impl AbductState{
     }
     fn explain(&mut self,mut h:Hypothesis)->Result<(),String>{
         h.assumptions.sort_by_key(Atom::key);h.assumptions.dedup();
+        let (constraints,contradictions)=self.exclusions(&h.assumptions)?;if !contradictions.is_empty(){self.contradictions.extend(contradictions);return Ok(());}
         let answer=self.answer(&h.bindings)?;let proof=Self::resolved_proof(&h)?;
         let answer_key=alpha_key(&answer);
         let key=digest("control.abduction.explanation/2",&json!(alpha_key(&json!({"answer":answer,"assumptions":h.assumptions,
-            "sources":h.sources,"rules":h.rules,"proof":proof}))))?;
+            "sources":h.sources,"rules":h.rules,"proof":proof,"constraints":constraints}))))?;
         if !self.explanation_keys.insert(key.clone()){return Ok(());}
         let assumptions=h.assumptions.iter().map(Atom::key).collect::<BTreeSet<_>>();let mut minimal=true;
         for old in &mut self.explanations{
@@ -167,7 +192,7 @@ impl AbductState{
         }
         self.explanations.push(json!({"id":key,"answer":answer["query"],"queryBindings":answer["bindings"],"answerKey":answer_key,
             "assumptions":h.assumptions,"bindings":h.bindings,"sources":h.sources,"rules":h.rules,"proof":proof,
-            "minimalAssumptions":minimal,"epistemic":"hypothesis","established":false}));Ok(())
+            "minimalAssumptions":minimal,"constraints":constraints,"epistemic":"hypothesis","established":false}));Ok(())
     }
     fn step(&mut self)->Result<bool,String>{
         if let Some(mut ex)=self.expansion.clone(){
@@ -189,7 +214,7 @@ impl AbductState{
                 }
             }else if !ex.assumption_done{ex.assumption_done=true;
                 let grounded=substitute_atom(&ex.goal,&ex.node.bindings)?;
-                if !known_opposite(&grounded,&self.facts,&ex.node.bindings)?{
+                if grounded.arguments.iter().any(|term|!variables(term).is_empty())||!known_opposite(&grounded,&self.facts,&ex.node.bindings)?{
                     let mut h=ex.node.clone();h.goals=ex.rest.clone();h.proof.push(AbductProof::Assumption{goal:grounded.clone()});
                     if !h.assumptions.contains(&grounded){h.assumptions.push(grounded);}self.enqueue(h)?;
                 }else{self.contradictions.insert(grounded.key());}
@@ -225,21 +250,24 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if serde_json::to_value(facts).map_err(|e|e.to_string())?!=serde_json::to_value(&s.facts).map_err(|e|e.to_string())?{return Err("E_CHECKPOINT: cannot replace abductive facts inside a continuation".into());}}
         if let Some(value)=q.get("rules"){let rules:Vec<Rule>=decode(value,"continuation rules")?;
             if serde_json::to_value(rules).map_err(|e|e.to_string())?!=serde_json::to_value(&s.rules).map_err(|e|e.to_string())?{return Err("E_CHECKPOINT: cannot replace abductive rules inside a continuation".into());}}
-        if s.profile==0{
+        if matches!(s.profile,0|2){
             // Continue every surviving cursor. Earlier code did not store
             // query scope or discarded alternatives, so their absence cannot
             // honestly be repaired by assigning new interpretation metadata.
-            s.profile=2;s.legacy_pruning=true;s.visited.clear();
-            for node in &mut s.agenda{node.goal_ancestors=Some(vec![node.ancestors.clone();node.goals.len()]);}
-            if let Some(ex)=&mut s.expansion{ex.node.goal_ancestors=Some(vec![ex.node.ancestors.clone();ex.rest.len()]);}
-            for explanation in &mut s.explanations{explanation["legacyProofUnavailable"]=json!(true);explanation["minimalAssumptions"]=Value::Null;}
+            if s.profile==0{
+                for node in &mut s.agenda{node.goal_ancestors=Some(vec![node.ancestors.clone();node.goals.len()]);}
+                if let Some(ex)=&mut s.expansion{ex.node.goal_ancestors=Some(vec![ex.node.ancestors.clone();ex.rest.len()]);}
+                for explanation in &mut s.explanations{explanation["legacyProofUnavailable"]=json!(true);explanation["minimalAssumptions"]=Value::Null;}
+            }
+            for explanation in &mut s.explanations{explanation["legacyConstraintChecksUnavailable"]=json!(true);}
+            s.profile=3;s.legacy_pruning=true;s.visited.clear();
         }
         s
     }else{
         let facts:Vec<Fact>=decode(&q["facts"],"observed facts")?;let rules:Vec<Rule>=decode(&q["rules"],"rules")?;let goals=query_goals(&q["query"])?;
         let scopes=Some(vec![BTreeSet::new();goals.len()]);let query=Some(goals.clone());
         AbductState{schema:"asterion.control.abductive-continuation/1".into(),facts,rules,agenda:VecDeque::from([Hypothesis{goals,assumptions:vec![],bindings:Bindings::new(),sources:BTreeSet::new(),rules:vec![],ancestors:BTreeSet::new(),goal_ancestors:scopes,proof:vec![]}]),
-            expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new(),query,profile:2,legacy_pruning:false,explanation_keys:BTreeSet::new()}
+            expansion:None,explanations:vec![],visited:BTreeSet::new(),work:0,fresh:0,contradictions:BTreeSet::new(),query,profile:3,legacy_pruning:false,explanation_keys:BTreeSet::new()}
     };
     s.validate()?;
     let grant=q.get("workGrant").map_or(Ok(10000),|v|v.as_u64().ok_or("E_TYPE: workGrant"))?;
@@ -326,5 +354,22 @@ pub fn abduce(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let upgraded=abduce(&json!({"checkpoint":legacy,"workGrant":0}),&stop).unwrap();assert_eq!(upgraded["progress"]["workTotal"],paused["progress"]["workTotal"]);
         assert_eq!(upgraded["coverage"]["earlierCheckpointMayHaveDiscardedAlternatives"],true);assert_eq!(upgraded["coverage"]["originalQueryKnown"],false);
         let continued=finish(json!({"checkpoint":upgraded["checkpoint"],"query":q["query"]}),1);assert_eq!(established(&continued).len(),2);
+    }
+    #[test]fn an_unbound_assumption_keeps_exclusions_until_later_evidence_selects_a_value(){
+        let mut negative=atom("possible",json!(["excluded"]));negative["negative"]=json!(true);
+        let variable=json!({"var":"v"});let q=json!({"facts":[fact("negative",negative),fact("allowed",atom("measured",json!(["other"]))),fact("rejected",atom("measured",json!(["excluded"])))],
+            "rules":[rule("explain",vec![atom("possible",json!([variable.clone()])),atom("measured",json!([variable.clone()]))],atom("target",json!([variable])))],"query":atom("target",json!([{"var":"answer"}]))});
+        let full=finish(q.clone(),10000);let resumed=finish(q,1);assert_eq!(full["explanations"],resumed["explanations"]);
+        let explanations=full["explanations"].as_array().unwrap();
+        assert!(explanations.iter().any(|e|e["queryBindings"]["answer"]=="other"&&e["rules"]==json!(["explain"])&&e["assumptions"].as_array().unwrap().len()==1&&e["constraints"]==json!([])));
+        assert!(!explanations.iter().any(|e|e["queryBindings"]["answer"]=="excluded"&&e["rules"]==json!(["explain"])));
+        let unbound=explanations.iter().find(|e|e["constraints"].as_array().is_some_and(|c|!c.is_empty())).unwrap();
+        assert_eq!(unbound["constraints"][0]["fact"],"negative");assert_eq!(unbound["constraints"][0]["constraint"],"must-not-unify-with-opposite");
+        assert!(super::variables(&unbound["queryBindings"]["answer"]).len()>0);
+    }
+    #[test]fn mutually_opposite_assumptions_cannot_claim_a_consistent_explanation(){
+        let positive=atom("choice",json!([{"var":"same"}]));let mut negative=positive.clone();negative["negative"]=json!(true);
+        let result=finish(json!({"facts":[],"rules":[],"query":[positive,negative]}),1);
+        assert_eq!(result["explanations"],json!([]));assert_eq!(result["contradictions"].as_array().unwrap().len(),2);
     }
 }
