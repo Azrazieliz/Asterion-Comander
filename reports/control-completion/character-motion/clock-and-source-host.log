@@ -1,0 +1,5 @@
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+K01 selection, lifecycle, stale pin and explicit-mode checks PASS
+K01 picker grant, duplicate, inactive and source tests PASS
+{"schema":"asterion.control.character-motion-host/1","ok":true,"checks":11,"nativeJni":false,"androidServices":"doubles","fixture":"synthetic signed geometry, not an Elysium asset"}

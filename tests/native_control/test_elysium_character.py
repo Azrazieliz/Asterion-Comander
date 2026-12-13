@@ -453,13 +453,18 @@ def run_host(out, library=None, *options):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(contents, encoding="utf-8")
         files.append(path)
-    subprocess.run(["javac", "--release", "17", "-d", str(out), *files,
-                    SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java",
+    compiler = ["javac"] if shutil.which("javac") else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+    language = ["--release", "17"] if shutil.which("javac") else ["-source", "17", "-target", "17"]
+    subprocess.run([*compiler, *language, "-d", str(out), *files,
+                    SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java", SRC / "ElysiumCharacterMotion.java",
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
-                    HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java"],
+                    HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java",
+                    HERE / "ElysiumCharacterMotionHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
     primary = "ElysiumCharacterShrinkHost" if options else "ElysiumCharacterHost"
     classes = [primary, "ElysiumCharacterPickerHost"]
+    if not library or options == ("glb-channels",):
+        classes.append("ElysiumCharacterMotionHost")
     if options == ("multipart",):
         classes.append("ElysiumCharacterComparisonHost")
     for cls in classes:
@@ -472,7 +477,7 @@ def run_host(out, library=None, *options):
 
 
 def test_k01_selection_and_picker(tmp_path):
-    if not shutil.which("javac") or not shutil.which("java"):
+    if not shutil.which("java"):
         import pytest
         pytest.skip("JDK 17+ required")
     run_host(tmp_path)

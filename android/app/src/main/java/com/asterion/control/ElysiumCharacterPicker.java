@@ -10,6 +10,10 @@ import android.os.ParcelFileDescriptor;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -34,9 +38,52 @@ final class ElysiumCharacterPicker {
     private Uri source;
     private boolean active,picking;
     private CancellationSignal opening;
+    interface MotionScheduler extends AutoCloseable {
+        long now();
+        void after(Runnable callback,long delayMillis);
+        void cancel();
+        void close();
+    }
+    private static final class ForegroundMotionScheduler implements MotionScheduler {
+        private final Activity screen;
+        private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor(r->{
+            Thread thread=new Thread(r,"Control authored motion clock");thread.setDaemon(true);return thread;
+        });
+        private ScheduledFuture<?> pending;
+        ForegroundMotionScheduler(Activity screen){this.screen=screen;}
+        public long now(){return System.nanoTime();}
+        public void after(Runnable callback,long delayMillis){
+            cancel();pending=timer.schedule(()->screen.runOnUiThread(callback),delayMillis,TimeUnit.MILLISECONDS);
+        }
+        public void cancel(){if(pending!=null){pending.cancel(false);pending=null;}}
+        public void close(){cancel();timer.shutdownNow();}
+    }
+    private final MotionScheduler motionScheduler;
+    private ElysiumCharacterMotion motion;
+    private long motionEpoch;
+    private int displayedPhase=-1;
+    private MotionBatch motionBatch;
+    private static final class MotionBatch {
+        final Viewpoint[] targets;
+        final ElysiumCharacter.Request[] requests;
+        final CancellationSignal signal=new CancellationSignal();
+        final AtomicLong nativeToken=new AtomicLong();
+        MotionBatch(Viewpoint[] targets,int clip,int phase){
+            this.targets=targets;requests=new ElysiumCharacter.Request[targets.length];
+            for(int i=0;i<targets.length;i++)requests[i]=targets[i].state.sample(clip,phase);
+            signal.setOnCancelListener(()->{
+                try{ElysiumCharacter.cancel(nativeToken.get());}catch(LinkageError unavailable){}
+            });
+        }
+        void cancel(){signal.cancel();for(int i=0;i<targets.length;i++)targets[i].state.cancelPending(requests[i]);}
+    }
 
     ElysiumCharacterPicker(Activity screen,Runnable changed,Consumer<String> notice){
+        this(screen,changed,notice,new ForegroundMotionScheduler(screen));
+    }
+    ElysiumCharacterPicker(Activity screen,Runnable changed,Consumer<String> notice,MotionScheduler motionScheduler){
         this.screen=screen;this.changed=changed;this.notice=notice;
+        this.motionScheduler=motionScheduler;
     }
     void start(){active=true;}
     void stop(){
@@ -45,13 +92,97 @@ final class ElysiumCharacterPicker {
         // gesture only, never any previous URI, content, or pending projection.
         retire();
     }
-    void destroy(){stop();picking=false;worker.shutdownNow();}
+    void destroy(){stop();picking=false;worker.shutdownNow();motionScheduler.close();}
     ElysiumCharacter.Selected selected(){return focused.state.selected();}
     Bitmap image(){return focused.image;}
     ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
     Bitmap companionImage(){return other==null?null:other.image;}
     boolean editingB(){return editingB;}
-    boolean busy(){return projecting!=null;}
+    boolean busy(){return projecting!=null||motion!=null;}
+    boolean playing(){return motion!=null;}
+
+    void play(ElysiumCharacter.Selected expected){
+        if(!ready(expected)||expected.mode()!=ElysiumCharacter.MODEL||expected.timeline().selected()==null)return;
+        ElysiumCharacterMotion clock;
+        try{clock=new ElysiumCharacterMotion(expected,motionScheduler.now());}
+        catch(IllegalArgumentException unavailable){notice.accept(unavailable.getMessage());return;}
+        if(other!=null&&!clock.matches(other.state.selected())){
+            notice.accept("Both views must show the same signed model before playing motion.");return;
+        }
+        motion=clock;displayedPhase=-1;long epoch=++motionEpoch;
+        notice.accept("");changed.run();
+        motionScheduler.after(()->advanceMotion(epoch),0);
+    }
+    void stopMotion(){
+        if(motion==null)return;
+        stopMotionWork();
+        if(source!=null&&!readable(source))retire();
+        if(active)changed.run();
+    }
+    private void stopMotionWork(){
+        motionEpoch++;motionScheduler.cancel();
+        if(motion!=null)motion.stop();motion=null;displayedPhase=-1;
+        if(motionBatch!=null){
+            motionBatch.cancel();motionBatch=null;opening=null;projecting=null;
+        }
+    }
+    private void advanceMotion(long epoch){
+        if(epoch!=motionEpoch||motion==null||!active||motionBatch!=null)return;
+        if(source==null||!readable(source)){
+            retire();notice.accept("Document access ended. Select the file again.");changed.run();return;
+        }
+        if(!motion.matches(selected())||(other!=null&&!motion.matches(other.state.selected()))){
+            retire();notice.accept("The Character motion binding changed. Select the file again.");changed.run();return;
+        }
+        ElysiumCharacterMotion.Sample sample;
+        try{sample=motion.sample(motionScheduler.now());}
+        catch(IllegalStateException invalid){stopMotionWork();notice.accept(invalid.getMessage());changed.run();return;}
+        if(sample.phase()==displayedPhase){motionScheduler.after(()->advanceMotion(epoch),33);return;}
+        Viewpoint[] targets=other==null?new Viewpoint[]{focused}:new Viewpoint[]{focused,other};
+        MotionBatch batch=new MotionBatch(targets,motion.clip(),sample.phase());
+        motionBatch=batch;opening=batch.signal;projecting=focused;
+        Uri uri=source;
+        worker.execute(()->{
+            ElysiumCharacter.Frame[] frames=new ElysiumCharacter.Frame[targets.length];
+            Bitmap[] images=new Bitmap[targets.length];
+            String error="Could not render the authored motion. Select the Character again.";
+            try(ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",batch.signal):null){
+                if(file==null||file.getStatSize()<=0||file.getFd()<0)throw new IOException();
+                for(int i=0;i<targets.length;i++){
+                    if(batch.signal.isCanceled()||!readable(uri))throw new IOException();
+                    batch.nativeToken.set(batch.requests[i].token());
+                    frames[i]=ElysiumCharacter.project(file.getFd(),batch.requests[i]);
+                    if(batch.signal.isCanceled())return;
+                    images[i]=Bitmap.createBitmap(frames[i].argb(),frames[i].width(),frames[i].height(),Bitmap.Config.ARGB_8888);
+                }
+            }catch(RuntimeException|IOException|LinkageError failure){
+                frames=new ElysiumCharacter.Frame[targets.length];images=new Bitmap[targets.length];
+            }
+            if(batch.signal.isCanceled())return;
+            ElysiumCharacter.Frame[] result=frames;Bitmap[] rendered=images;
+            screen.runOnUiThread(()->{
+                if(epoch!=motionEpoch||motion==null||!active||motionBatch!=batch||batch.signal.isCanceled())return;
+                for(int i=0;i<targets.length;i++)if(!targets[i].state.current(batch.requests[i])){
+                    retire();notice.accept("The Character motion binding changed.");changed.run();return;
+                }
+                if(!readable(uri)){
+                    retire();notice.accept("Document access ended. Select the file again.");changed.run();return;
+                }
+                // Both cameras are published together at exactly the same signed
+                // clip/phase. A second-view failure must not expose half an update.
+                for(int i=0;i<targets.length;i++){
+                    if(!targets[i].state.accept(batch.requests[i],result[i])){
+                        retire();notice.accept(error);changed.run();return;
+                    }
+                }
+                for(int i=0;i<targets.length;i++)targets[i].image=rendered[i];
+                motionBatch=null;opening=null;projecting=null;displayedPhase=sample.phase();
+                if(sample.complete()){motion.stop();motion=null;motionScheduler.cancel();}
+                changed.run();
+                if(motion!=null)motionScheduler.after(()->advanceMotion(epoch),33);
+            });
+        });
+    }
 
     void choose(){
         if(!active||picking||busy())return;
@@ -155,6 +286,7 @@ final class ElysiumCharacterPicker {
         if(active)changed.run();
     }
     private void retire(){
+        stopMotionWork();
         focused.clear();
         if(other!=null)other.clear();
         if(projecting!=null&&projecting!=focused)projecting.clear();

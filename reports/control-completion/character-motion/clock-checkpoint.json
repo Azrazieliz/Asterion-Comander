@@ -1,0 +1,32 @@
+{
+  "schema": "asterion.control.character-motion-clock-evidence/1",
+  "date": "2026-12-13",
+  "parent": "866feabded443de1c549aa8d37c1b32e97728d0e",
+  "dotIntegrationHead": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+  "dotOverlapCheck": "git ls-remote origin refs/heads/dot/control-integration-20261212 refs/heads/dot/control-language-training-experiment-20261212",
+  "sourceSha256": {
+    "android/app/src/main/java/com/asterion/control/ElysiumCharacterMotion.java": "84504140c731cbf7fa5dc8308bec10cf94a87b6de27d969e0a54f699796545e4",
+    "android/app/src/main/java/com/asterion/control/ElysiumCharacter.java": "2f04201661765cf7a0c9d088ea174cd2515dde8099685a1fba10ea2ad45d0253",
+    "android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java": "02c0295e704b4f2ca69632f006857b4339e110f540c63b7a85bb6708f26d91cc",
+    "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java": "41e95b1a7e2c5d03c94ec0ecd3b10ea09bd36c0a07f75a85369bb6dc2fb484d1",
+    "tests/native_control/ElysiumCharacterMotionHost.java": "fdf31a255560d96326ce9dcc79203726a3f93a336d07efbc0c315e705e16a539",
+    "tests/native_control/test_elysium_character.py": "1909c4217bfb6699369ef2edd0f268f7f15dadbee630daaec632b40dc1225e1a"
+  },
+  "command": "python tests/native_control/test_elysium_character.py",
+  "result": "existing source state/picker gate passed; 11 new monotonic/source-clock checks passed",
+  "log": "clock-and-source-host.log",
+  "scope": "Java source state and clock only; JNI motion not exercised in this receipt",
+  "mechanism": "Owner selects a signed authored clip. Foreground monotonic time samples its existing 0..1000 source phase. Two camera views publish one signed source time atomically. No semantic cue or character behavior is inferred.",
+  "newContracts": [
+    "ElysiumCharacterMotion monotonic clock",
+    "ElysiumCharacter.cancelPending retains last accepted pose on Stop",
+    "ElysiumCharacterPicker.play/stopMotion and same-phase paired publication"
+  ],
+  "nativeSourceChanged": false,
+  "immutableWp09Modified": false,
+  "androidBuilt": false,
+  "deviceTested": false,
+  "actualCharacterAssetAvailable": false,
+  "autonomousBehaviorQualified": false,
+  "remainingGate": "CONTROL_CHARACTER_TEST_LIBRARY=<combined lib> cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib character::tests::jni_projects_authored_glb_rotation_and_scale -- --ignored --nocapture (existing signed synthetic GLB, production JNI, Android boundary doubles)"
+}

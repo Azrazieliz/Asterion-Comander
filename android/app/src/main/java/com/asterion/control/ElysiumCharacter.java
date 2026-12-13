@@ -201,6 +201,9 @@ final class ElysiumCharacter {
             selected.representation(),clip,0,key);
     }
     boolean current(Request request){return request!=null&&request==pending;}
+    // Stop abandons only the unpublished request. The last accepted signed
+    // pose remains visible until source access or foreground authority ends.
+    void cancelPending(Request request){if(current(request))pending=null;}
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
     // Both cursors address one signed Character, never a second cognitive
