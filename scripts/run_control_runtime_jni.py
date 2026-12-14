@@ -11,9 +11,10 @@ import pathlib
 import subprocess
 import tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report=None):
-    library=library.resolve(strict=True)
-    native_sha=hashlib.sha256(library.read_bytes()).hexdigest()
+def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report=None,compile_only=False):
+    if not compile_only:
+        library=library.resolve(strict=True)
+        native_sha=hashlib.sha256(library.read_bytes()).hexdigest()
     fixture=ROOT/"tests/native_control/test_ControlRuntimeIntegration.py";fixture_bytes=fixture.read_bytes()
     definitions=ast.parse(fixture_bytes)
     stubs=next(ast.literal_eval(node.value) for node in definitions.body if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="STUBS" for t in node.targets))
@@ -36,6 +37,9 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         subprocess.run([str(javac),"-J-XX:-UsePerfData","-cp",str(json_jar),"-d",str(classes),*sources],check=True)
         if hashlib.sha256(runtime_source.read_bytes()).hexdigest()!=runtime_source_sha:
             raise RuntimeError("Host runtime source changed during compilation")
+        if compile_only:
+            print("Compiled Java harness only. No library loaded or JNI test executed.")
+            return
         result=subprocess.run([str(java),"--enable-native-access=ALL-UNNAMED","-XX:-UsePerfData",
                         "-Dasterion.control.test.runtime-source-sha256="+runtime_source_sha,"-Djava.library.path="+str(library.parent),"-cp",str(classes)+os.pathsep+str(json_jar),"com.asterion.control."+harness],capture_output=True,text=True)
         print(result.stdout,end="");print(result.stderr,end="")
@@ -52,7 +56,12 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         return receipt
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("library","javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)
+    p.add_argument("--compile-only",action="store_true",help="Check Java harness without emitting JNI evidence")
+    p.add_argument("--library",type=pathlib.Path)
+    for name in ("javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)
     p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlRelationJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
     p.add_argument("--report",type=pathlib.Path)
-    a=p.parse_args();run(a.library,a.javac,a.java,a.json_jar,a.harness,a.report)
+    a=p.parse_args()
+    if not a.compile_only and a.library is None:p.error("JNI execution requires --library")
+    if a.compile_only and a.report is not None:p.error("Compile-only cannot produce JNI evidence")
+    run(a.library,a.javac,a.java,a.json_jar,a.harness,a.report,a.compile_only)
