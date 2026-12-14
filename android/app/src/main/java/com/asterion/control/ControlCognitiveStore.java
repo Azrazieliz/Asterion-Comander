@@ -704,6 +704,23 @@ public final class ControlCognitiveStore {
         if(value instanceof String||value instanceof Boolean||value instanceof Number)return value;
         throw new IllegalArgumentException("unsupported_accepted_statement_value");
     }
+    // Map constructors in some JSON implementations silently drop explicit
+    // nulls. Absence and null have different signatures and native semantics.
+    private static Object acceptedJson(Object value)throws Exception{
+        if(value==null)return JSONObject.NULL;
+        if(value instanceof Map)return acceptedObject(ControlAcceptedMechanisms.object(value));
+        if(value instanceof List){
+            JSONArray out=new JSONArray();
+            for(Object item:(List<?>)value)out.put(acceptedJson(item));
+            return out;
+        }
+        return value;
+    }
+    static JSONObject acceptedObject(Map<String,Object> values)throws Exception{
+        JSONObject out=new JSONObject();
+        for(Map.Entry<String,Object> field:values.entrySet())out.put(field.getKey(),acceptedJson(field.getValue()));
+        return out;
+    }
     private static Map<String,Object> acceptedRegistry(JSONObject state)throws Exception{
         if(!state.has("acceptedMechanisms"))return ControlAcceptedMechanisms.empty();
         return ControlAcceptedMechanisms.object(acceptedValue(state.getJSONObject("acceptedMechanisms")));
@@ -720,13 +737,13 @@ public final class ControlCognitiveStore {
         if(!next.has("acceptedMechanisms"))return;
         Map<String,Object> registry=acceptedRegistry(next);
         if(ControlAcceptedMechanisms.pruneSources(registry,acceptedSources(next),System.currentTimeMillis())>0)
-            next.put("acceptedMechanisms",new JSONObject(registry));
+            next.put("acceptedMechanisms",acceptedObject(registry));
     }
     JSONObject acceptedResolve(String project,String capability,String consumer,String runtime,String pinned,Object input,JSONObject grant)throws Exception{
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
                 Image image=liveImage();
-                return new JSONObject(ControlAcceptedMechanisms.resolve(acceptedRegistry(image.data),project,capability,consumer,
+                return acceptedObject(ControlAcceptedMechanisms.resolve(acceptedRegistry(image.data),project,capability,consumer,
                     runtime,pinned,acceptedValue(input),ControlAcceptedMechanisms.object(acceptedValue(grant)),acceptedSources(image.data),System.currentTimeMillis()));
             }
         }
@@ -739,7 +756,7 @@ public final class ControlCognitiveStore {
                 Map<String,Object> registry=acceptedRegistry(next);
                 String id=ControlAcceptedMechanisms.activate(registry,authority,ControlAcceptedMechanisms.object(acceptedValue(qualification)),
                     qualificationSignature,ControlAcceptedMechanisms.object(acceptedValue(decision)),decisionSignature,acceptedSources(next),validation,now);
-                next.put("acceptedMechanisms",new JSONObject(registry));
+                next.put("acceptedMechanisms",acceptedObject(registry));
                 return commit(image,next,"mechanism.accept","protected-mechanism-authority",new JSONArray().put(id),now).put("acceptedRevision",id);
             }
         }
@@ -754,7 +771,7 @@ public final class ControlCognitiveStore {
                 else if("revoke".equals(action)){ControlAcceptedMechanisms.revoke(registry,authority,body,signature,now);id=decision.getString("target");}
                 else if("withdraw-authority".equals(action)){ControlAcceptedMechanisms.withdraw(registry,authority,body,signature,now);id=authority.id;}
                 else throw new SecurityException("unsupported_protected_mechanism_decision");
-                next.put("acceptedMechanisms",new JSONObject(registry));
+                next.put("acceptedMechanisms",acceptedObject(registry));
                 return commit(image,next,"mechanism."+action,"protected-mechanism-authority",new JSONArray().put(id),now).put("acceptedRevision",id);
             }
         }

@@ -516,7 +516,7 @@ public final class ControlCognitionRuntime {
             JSONObject decision,byte[] decisionSignature)throws Exception{
         if(authority==null||!acceptedRuntimeIdentity().equals(authority.runtime))throw new SecurityException("accepted_authority_runtime_changed");
         JSONObject receipt=cognition.acceptedActivate(authority,qualification,qualificationSignature,decision,decisionSignature,mechanism->{
-            JSONObject exact=new JSONObject(mechanism);
+            JSONObject exact=ControlCognitiveStore.acceptedObject(mechanism);
             JSONObject grant=qualification.getJSONObject("resourcePolicy");
             JSONObject preparation=new JSONObject(exact.toString()).put("operation","cognition.development.mechanism.prepare")
                 .put("grant",new JSONObject().put("memoryBytes",grant.getLong("memoryBytes")));
@@ -569,7 +569,7 @@ public final class ControlCognitionRuntime {
             JSONObject binding=resolveAccepted(query,null);validateMeasurement(query,binding.getJSONObject("mechanism"));
             request.put("measurementBinding",new JSONObject().put("id",binding.getString("id"))
                 .put("sourceRoots",binding.getJSONArray("sourceRoots")));
-        }catch(SecurityException unavailable){/* no current admission in this domain */}
+        }catch(SecurityException|org.json.JSONException unavailable){/* retain the ordinary route without a usable signed binding */}
     }
     private void supplementMeasurement(JSONObject original,JSONObject result,ControlCognitiveTasks.Execution execution)throws Exception{
         JSONObject pin=original.optJSONObject("measurementBinding"),blocker=result.optJSONObject("blocker");

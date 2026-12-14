@@ -8,7 +8,6 @@ from pathlib import Path
 import shutil
 import subprocess
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 STUBS = {
@@ -77,6 +76,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
     java = str(Path(java_home) / "bin" / "java") if java_home else shutil.which("java")
     jar = os.environ.get("ASTERION_JSON_JAR", "")
     if not javac or not Path(javac).is_file() or not java or not jar or not Path(jar).is_file():
+        import pytest
         pytest.skip("Host runtime regression requires JDK + runnable org.json via ASTERION_JAVA_HOME/ASTERION_JSON_JAR")
     sources = []
     for name, text in STUBS.items():
@@ -90,9 +90,12 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
     sources.append(str(Path(__file__).with_name("ControlRuntimePersistenceTest.java")))
+    sources.append(str(Path(__file__).with_name("ControlAcceptedStorageTest.java")))
     classes = tmp_path / "classes"
     compile_result = subprocess.run([javac, "-cp", jar, "-d", str(classes), *sources], text=True, capture_output=True, timeout=60)
     assert compile_result.returncode == 0, compile_result.stdout + compile_result.stderr
+    subprocess.run([java, "-Djava.io.tmpdir=" + str(tmp_path), "-cp", str(classes) + os.pathsep + jar,
+                    "com.asterion.control.ControlAcceptedStorageTest"], check=True, timeout=30)
     result = subprocess.run([java, "-cp", str(classes) + os.pathsep + jar, "com.asterion.control.ControlRuntimeIntegrationTest"],
                             text=True, capture_output=True, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -104,3 +107,8 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
     assert recovery.returncode == 0, recovery.stdout + recovery.stderr
     assert "CONTROL_PERSISTENCE_ALL_PASS children=13 real_device=false" in recovery.stdout
     print(recovery.stdout.strip())
+
+if __name__ == "__main__":
+    import tempfile
+    with tempfile.TemporaryDirectory() as work:
+        test_real_runtime_task_memory_and_cancellation_orchestration(Path(work))

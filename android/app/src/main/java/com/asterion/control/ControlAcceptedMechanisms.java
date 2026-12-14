@@ -163,18 +163,30 @@ final class ControlAcceptedMechanisms {
             if(a.id.equals(qual(entry(r,identity(active.get(key)))).get("authority")))active.remove(key);
         consumeDecision(r,nonce,d);history(r,"withdraw-authority","",a.id,"",now);auditDecision(r,d,sig);
     }
-    private static void eligible(Map<String,Object> r,String id,String runtime,Sources sources,long now,Set<String> visiting,Set<String> checked)throws Exception{
-        if(checked.contains(id))return;
-        if(!visiting.add(id)||visiting.size()>64)throw denied("dependency_cycle_or_extent");
-        Map<String,Object> e=entry(r,id),q=qual(e);equal(pin(q),id,"accepted_body_changed");requireAuthority(r,identity(q.get("authority")));
-        if(collection(r,"revoked").containsKey(id)||!runtime.equals(q.get("runtime"))||integer(q.get("expiresAtMs"))<=now||integer(q.get("issuedAtMs"))>now||!sourceLive(q,sources,now))throw denied("accepted_revision_unavailable");
-        for(Map.Entry<String,Object> dep:object(q.get("acceptedDependencies")).entrySet()){
-            String target=identity(dep.getValue());equal(current(r,identity(dep.getKey())),target,"accepted_dependency_changed");
-            eligible(r,target,runtime,sources,now,visiting,checked);
+    // Explicit postorder traversal. Check every incoming slot, even when
+    // the revision was already verified for a different parent in this call.
+    private static void eligible(Map<String,Object> r,String id,String runtime,Sources sources,long now)throws Exception{
+        Set<String> visiting=new HashSet<>(),checked=new HashSet<>();
+        java.util.ArrayDeque<String> stack=new java.util.ArrayDeque<>();stack.push(id);
+        while(!stack.isEmpty()){
+            String node=stack.pop();
+            if(node.startsWith("/")){node=node.substring(1);visiting.remove(node);checked.add(node);continue;}
+            if(checked.contains(node))continue;
+            if(!visiting.add(node))throw denied("dependency_cycle");
+            Map<String,Object> q=qual(entry(r,node));
+            equal(pin(q),node,"accepted_body_changed");requireAuthority(r,identity(q.get("authority")));
+            if(collection(r,"revoked").containsKey(node)||!runtime.equals(q.get("runtime"))||
+                integer(q.get("expiresAtMs"))<=now||integer(q.get("issuedAtMs"))>now||!sourceLive(q,sources,now))
+                throw denied("accepted_revision_unavailable");
+            stack.push("/"+node);
+            for(Map.Entry<String,Object> dep:object(q.get("acceptedDependencies")).entrySet()){
+                String target=identity(dep.getValue()),key=identity(dep.getKey());
+                equal(current(r,key),target,"accepted_dependency_changed");
+                equal(slot(qual(entry(r,target))),key,"accepted_dependency_slot_changed");
+                stack.push(target);
+            }
         }
-        visiting.remove(id);checked.add(id);
     }
-    private static void eligible(Map<String,Object> r,String id,String runtime,Sources sources,long now)throws Exception{eligible(r,id,runtime,sources,now,new HashSet<>(),new HashSet<>());}
     private static void history(Map<String,Object> r,String action,String slot,String before,String after,long now)throws Exception{
         long epoch=Math.addExact(integer(r.get("epoch")),1);r.put("epoch",epoch);
         array(r.get("history")).add(new LinkedHashMap<>(Map.of("epoch",epoch,"action",action,"slot",slot,"before",before,"after",after,"atMs",now)));
@@ -223,10 +235,14 @@ final class ControlAcceptedMechanisms {
         collection(r,"entries").put(id,record);collection(r,"active").put(slot,id);consumeDecision(r,nonce,d);history(r,"activate",slot,prior,id,now);return id;
     }
     private static boolean dependsOnSlot(Map<String,Object> r,String id,String slot,Set<String> seen){
-        if(!seen.add(id))return false;
-        Map<String,Object> deps=object(qual(entry(r,id)).get("acceptedDependencies"));
-        if(deps.containsKey(slot))return true;
-        for(Object dep:deps.values())if(dependsOnSlot(r,identity(dep),slot,seen))return true;
+        java.util.ArrayDeque<String> queue=new java.util.ArrayDeque<>();queue.add(id);
+        while(!queue.isEmpty()){
+            String next=queue.remove();
+            if(!seen.add(next))continue;
+            Map<String,Object> deps=object(qual(entry(r,next)).get("acceptedDependencies"));
+            if(deps.containsKey(slot))return true;
+            for(Object dep:deps.values())queue.add(identity(dep));
+        }
         return false;
     }
     /** A pinned in-flight record may survive succession, not revocation,
