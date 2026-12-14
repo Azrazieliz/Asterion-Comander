@@ -579,5 +579,78 @@ final class ControlLawSearch {
         return comparison.put("model",model).put("verifiedRows",index).put("objectiveComplete",true)
             .put("completedObjective","developmental comparison and native replay only");
     }
+    private static final java.util.regex.Pattern MEASURED=java.util.regex.Pattern.compile(
+        "([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)([^0-9\\s].*)?");
+    private static final Map<String,Map<String,Integer>> SCALES=Map.of(
+        "time",Map.of("ms",1,"s",1000,"min",60000,"h",3600000),
+        "length",Map.of("mm",1,"cm",10,"m",1000,"km",1000000),
+        "mass",Map.of("mg",1,"g",1000,"kg",1000000),
+        "bytes",Map.of("B",1,"KiB",1024,"MiB",1048576));
+    private static double measured(String token,String to)throws Exception{
+        java.util.regex.Matcher m=MEASURED.matcher(token);
+        if(!m.matches())throw new IllegalArgumentException("Enter a decimal measurement and optional unit.");
+        java.math.BigDecimal decimal=new java.math.BigDecimal(m.group(1));
+        String from=m.group(2)==null?to:m.group(2);
+        if(!from.equals(to)){
+            Map<String,Integer> scales=null;
+            for(Map<String,Integer> group:SCALES.values())if(group.containsKey(from)&&group.containsKey(to))scales=group;
+            if(scales==null)throw new IllegalArgumentException("Cannot convert "+from+" to "+to+".");
+            decimal=decimal.multiply(java.math.BigDecimal.valueOf(scales.get(from)))
+                .divide(java.math.BigDecimal.valueOf(scales.get(to)),java.math.MathContext.DECIMAL128);
+        }
+        double value=decimal.doubleValue();
+        if(!Double.isFinite(value)||value==0&&decimal.signum()!=0)throw new IllegalArgumentException("Measurement outside binary64 range.");
+        return value;
+    }
+    private static JSONObject port(String declaration)throws Exception{
+        String[] parts=declaration.trim().split("\\s+");
+        if(parts.length!=2)throw new IllegalArgumentException("Each field needs a name and a unit.");
+        return new JSONObject().put("id",parts[0]).put("meaning",parts[0]).put("unit",parts[1]);
+    }
+    static JSONObject workRequest(JSONObject parent,String project,String inputs,String output,String data,String search)throws Exception{
+        JSONObject request=new JSONObject().put("operation",OP);
+        JSONArray ports=new JSONArray(),rows=new JSONArray(),probes=new JSONArray();
+        JSONObject target;
+        if(parent==null){
+            for(String line:inputs.split("\\R"))if(!line.isBlank())ports.put(port(line));
+            if(ports.length()==0)throw new IllegalArgumentException("Declare at least one input.");
+            target=port(output);request.put("project",project.isBlank()?"General":project.trim());
+        }else{
+            JSONObject prior=parent.getJSONObject("request"),result=parent.getJSONObject("result");
+            if(!OP.equals(prior.get("operation"))||!result.getBoolean("reusableForDevelopment"))throw new IllegalArgumentException("Study unavailable.");
+            ports=prior.getJSONArray("inputPorts");target=prior.getJSONObject("outputPort");
+            request.put("project",prior.getString("project")).put("reuseTask",parent.getString("id"))
+                .put("reuseRevision",result.getString("candidateRevision"));
+            if(prior.has("conversation_id"))request.put("conversation_id",prior.get("conversation_id"));
+        }
+        String[] settings=search.trim().split("\\s+");
+        if(settings.length!=3)throw new IllegalArgumentException("Specify degree, rounds and tolerance.");
+        int degree=Integer.parseInt(settings[0]),rounds=Integer.parseInt(settings[1]);
+        double tolerance=measured(settings[2],target.getString("unit"));
+        if(degree<=0||rounds<=0||tolerance<0)throw new IllegalArgumentException("Use positive search sizes and nonnegative tolerance.");
+        int number=0,fit=0,development=0,retention=0;Map<String,String> origins=new HashMap<>();
+        for(String line:data.split("\\R")){
+            number++;if(line.isBlank())continue;
+            String[] fields=line.trim().split("\\s+");boolean prospective=fields[0].equals("probe");
+            if(fields.length!=ports.length()+(prospective?1:3))throw new IllegalArgumentException("Check the values on line "+number+".");
+            JSONArray x=new JSONArray();
+            for(int i=0;i<ports.length();i++)x.put(measured(fields[i+(prospective?1:2)],ports.getJSONObject(i).getString("unit")));
+            if(prospective){probes.put(x);continue;}
+            switch(fields[0]){
+                case "fit":fit++;break;
+                case "development":development++;break;
+                case "retention":retention++;break;
+                default:throw new IllegalArgumentException("Unknown evidence partition on line "+number+".");
+            }
+            String origin=origins.putIfAbsent(fields[1],fields[0]);
+            if(origin!=null&&!origin.equals(fields[0]))throw new IllegalArgumentException("Keep source roots separate across partitions.");
+            rows.put(new JSONObject().put("id","measurement-"+number).put("partition",fields[0]).put("sourceRoot",fields[1])
+                .put("input",x).put("target",measured(fields[fields.length-1],target.getString("unit"))).put("original",line));
+        }
+        if(fit<2||development==0||retention==0)throw new IllegalArgumentException("Include two fit rows, a development row and a retention row.");
+        return request.put("degree",degree).put("rounds",rounds).put("tolerance",tolerance)
+            .put("inputPorts",ports).put("outputPort",target).put("observations",rows).put("prospectiveInputs",probes)
+            .put("representation","decimal measurements converted to approximate binary64 in the declared units");
+    }
     private ControlLawSearch(){}
 }

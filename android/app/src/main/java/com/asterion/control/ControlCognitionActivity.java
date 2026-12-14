@@ -764,6 +764,9 @@ public final class ControlCognitionActivity extends Activity {
         });
         visualWorkActions(actions,index,snapshot);
         developmentWorkActions(actions,task,snapshot);
+        if(ControlLawSearch.OP.equals(operation)&&"completed".equals(status)&&!task.optBoolean("workerActive")
+                &&!task.optBoolean("deletionPending")&&result instanceof JSONObject study&&study.optBoolean("reusableForDevelopment"))
+            addAction(actions,"Extend relationship",()->measurementStudy(task,snapshot));
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -1892,8 +1895,8 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Solve a system of equations","Reason from facts and rules","Understand source structure","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Compare measurements","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:linearTask();break;case 1:deductionTask();break;case 2:sourceTask();break;case 3:constructMechanism();break;case 4:importSource();break;case 5:inspectImplementation(0);break;case 6:measurementStudy(null,workRows);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private void inspectImplementation(int start){
         perform(()->runtime.execute(new JSONObject().put("operation","architecture.sources").put("start",start).put("limit",40)),page->{
@@ -2004,6 +2007,49 @@ public final class ControlCognitionActivity extends Activity {
             String[] halves=line.split("->",-1);if(halves.length!=2)throw new IllegalArgumentException("Each case needs input values -> output.");String[] values=halves[0].trim().split("[\\s,;]+");if(values.length!=names.size())throw new IllegalArgumentException("Every case needs one value for each declared input.");JSONObject inputs=new JSONObject();
             for(int i=0;i<values.length;i++){long number=safeInteger(values[i]);JSONArray interval=bounds.getJSONArray(names.get(i));if(number<interval.getLong(0)||number>interval.getLong(1))throw new IllegalArgumentException("Every case must lie within the declared input ranges.");inputs.put(names.get(i),number);}cases.put(new JSONObject().put("inputs",inputs).put("output",safeInteger(halves[1].trim())));
         }return cases;
+    }
+    private void measurementStudy(JSONObject parent,WorkRows captured){
+        if(!started||!alive||!"Work".equals(tab)||parent!=null&&captured!=workRows)return;
+        LinearLayout content=form();
+        EditText project=editor("Project",false),inputs=editor("Inputs · one name and unit per line",true),
+            output=editor("Output · name and unit",false),measurements=editor("Measurements · one observation per line",true),
+            settings=editor("Degree, refinement rounds and tolerance",false);
+        if(parent==null){
+            content.addView(text("Give each field a name and unit, such as length m or latency ms. Control converts compatible units and compares approximate predictions.",14,DesignSystem.MUTED,false));
+            gap(content,10);
+            for(EditText field:new EditText[]{project,inputs,output}){content.addView(field);gap(content,10);}
+            settings.setText("2 3 0.000001");
+        }else{
+            JSONObject prior=parent.optJSONObject("request"),result=parent.optJSONObject("result");
+            if(prior==null||result==null)return;
+            JSONArray ports=prior.optJSONArray("inputPorts");JSONObject target=prior.optJSONObject("outputPort");
+            if(ports==null||target==null)return;
+            StringBuilder description=new StringBuilder(prior.optString("project")).append("   ·   Retained computation\n");
+            for(int i=0;i<ports.length();i++){
+                JSONObject p=ports.optJSONObject(i);if(p==null)return;
+                description.append(p.optString("meaning")).append(" ").append(p.optString("unit")).append("   ");
+            }
+            description.append("→ ").append(target.optString("meaning")).append(" ").append(target.optString("unit"));
+            JSONObject diagnosis=result.optJSONObject("diagnosis"),probe=diagnosis==null?null:diagnosis.optJSONObject("proposedMeasurement");
+            if(probe!=null)description.append("\nUse fresh development evidence to check ").append(probe.opt("input")).append(".");
+            content.addView(text(description.toString(),15,DesignSystem.TEXT,true));gap(content,10);
+            settings.setText(prior.optInt("degree")+" "+prior.optInt("rounds")+" "+prior.optDouble("tolerance"));
+        }
+        content.addView(text("Enter partition, source ID, inputs in order and measured output. For example, fit run1 2m 40ms. Use separate sources for fit, development and retention. Add probe followed by unmeasured inputs to compare predictions.",14,DesignSystem.MUTED,false));
+        gap(content,10);content.addView(measurements);gap(content,12);
+        content.addView(text("Search degree · refinement rounds · absolute tolerance",13,DesignSystem.MUTED,true));
+        gap(content,6);content.addView(settings);gap(content,10);
+        content.addView(text("This creates a development candidate. Activation requires independent review.",13,DesignSystem.MUTED,false));
+        taskDialog(parent==null?"Compare measurements":"Extend a measured relationship",content,"Investigate",()->{
+            if(!started||!alive||!"Work".equals(tab))return;
+            try{
+                JSONObject request=ControlLawSearch.workRequest(parent,project.getText().toString(),inputs.getText().toString(),
+                    output.getText().toString(),measurements.getText().toString(),settings.getText().toString());
+                submit("Investigate "+request.getJSONObject("outputPort").getString("meaning"),request,true);
+            }catch(NumberFormatException invalid){throw new IllegalArgumentException("Check numerical values and search sizes.");}
+            catch(IllegalArgumentException invalid){throw invalid;}
+            catch(Exception unavailable){throw new IllegalArgumentException("The selected computation or its evidence is unavailable.");}
+        });
     }
     private void advancedTask(){
         LinearLayout content=form();content.addView(text("For development and reproducible experiments, submit an exact typed native request. No shell command or external intelligence is invoked.",14,DesignSystem.MUTED,false));gap(content,12);EditText objective=editor("Objective",false),payload=editor("Typed request JSON",true);content.addView(objective);gap(content,12);content.addView(payload);

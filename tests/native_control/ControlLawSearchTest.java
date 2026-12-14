@@ -70,6 +70,17 @@ public final class ControlLawSearchTest {
         }
     }
     public static void main(String[] args)throws Exception{
+        String data="fit a 1m 20ms\nfit a 200cm 0.04s\ndevelopment b 3 60\nretention c 0 0\nprobe 4";
+        JSONObject scaled=ControlLawSearch.workRequest(null,"units","length m","latency ms",data,"1 1 0.001ms");
+        JSONObject comparison=study(scaled.put("grant",new JSONObject().put("memoryBytes",1L<<23)));
+        check(comparison.getBoolean("reusableForDevelopment")&&comparison.getJSONObject("diagnosis")
+            .getJSONObject("proposedMeasurement").getDouble("candidatePrediction")==80);
+        try{ControlLawSearch.workRequest(null,"units","length m","latency ms",data.replace("200cm","200kg"),"1 1 0");
+            throw new AssertionError("incompatible measurement");}catch(IllegalArgumentException expected){}
+        JSONObject saved=new JSONObject().put("id","first").put("request",scaled).put("result",comparison);
+        JSONObject follow=ControlLawSearch.workRequest(saved,"ignored","","",data,"2 1 0.01");
+        check(follow.getString("reuseTask").equals("first")&&follow.getString("project").equals("units")&&!follow.has("retainedLaw"));
+        System.out.println("Work form unit conversion, incompatible dimension rejection and prior scope retained");
         JSONObject q=request("a",(x,y)->2*x+3*x*y),a=study(q);
         check(a.getJSONObject("diagnosis").getBoolean("jointOnlyOnMeasuredConditions"));
         check(!a.getJSONObject("diagnosis").getBoolean("causeEstablished"));
