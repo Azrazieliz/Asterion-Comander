@@ -12,7 +12,7 @@ from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from .durable_commands import fingerprint
 from .command_intents import SCRIPT_OPS, SCRIPT_BATCH, script_binding, native_command_id, batch_outcome
-from .bridge_receipt_history import ReceiptHistory, ReceiptConflict, compatible, read_receipt, fsync_directory
+from .bridge_receipt_history import ReceiptHistory, ReceiptConflict, compatible, read_receipt, fsync_directory, digest
 
 REPO='Azrazieliz/Asterion-Control-Bridge'
 URL='https://github.com/'+REPO+'.git'
@@ -544,49 +544,41 @@ def _compact_unpublished_receipts():
                           not p.endswith('.json') or
                           not NAME.fullmatch(Path(p).stem) for p in changes):
         raise RuntimeError('Unpublished non-receipt commit; refusing worktree reset')
-    terminal={'complete','error','uncertain','failed','skipped'}
+    # Unrelated upstream receipts must obey the same fence as a fast-forward.
+    # Locally changed paths are validated against the chosen result below.
+    verify_upstream_receipts(remote,exclude=changes)
+    terminal=TERMINAL_RECEIPTS
     restore={}
     for relative in changes:
         path=ROOT/relative
         if not path.is_file():
             raise RuntimeError('Unpublished receipt missing; refusing reset: '+relative)
-        try:
-            local=json.loads(path.read_bytes())
-            if not isinstance(local,dict) or local.get('id')!=path.stem or not isinstance(local.get('status'),str):
-                raise ValueError('Receipt id/status invalid')
-        except (ValueError,TypeError,UnicodeDecodeError) as exc:
-            raise RuntimeError('Invalid unpublished receipt; refusing reset: '+relative) from exc
+        local=read_receipt(path)
+        # Compare the worktree to its retained Git object; only the exact
+        # committed receipt may enter the replacement tree.
+        if digest(local)!=digest(_read_upstream_receipt(original,relative)):
+            raise ReceiptConflict("Uncommitted receipt differs from retained object")
+        chosen=local
         if git('ls-tree','-r','--name-only',remote,'--',relative)==relative:
-            published=subprocess.run(['git','show',remote+':'+relative],
-                              cwd=ROOT,check=True,capture_output=True,timeout=30).stdout
-            try:
-                existing=json.loads(published)
-                if not isinstance(existing,dict) or existing.get('id')!=path.stem:
-                    raise ValueError('Remote receipt identity mismatch')
-            except (ValueError,UnicodeDecodeError) as exc:
-                raise RuntimeError('Invalid remote receipt; refusing reset: '+relative) from exc
-            local_digest=local.get("bridge_fingerprint")
-            remote_digest=existing.get("bridge_fingerprint")
-            if local_digest and remote_digest and local_digest!=remote_digest:
-                raise RuntimeError("Conflicting immutable Bridge request; retained recovery ref")
-            if existing.get("status") in terminal and local["status"] in terminal and existing!=local:
-                raise RuntimeError("Conflicting terminal receipts; retained recovery ref for review")
-            if existing.get('status') in terminal:
+            existing=_read_upstream_receipt(remote,relative)
+            if existing['status'] in terminal:
                 if local['status'] in terminal:
                     compatible(existing,local)
                 else:
                     compatible(local,existing)
+                chosen=existing
+            elif local['status'] not in terminal and (
+                    existing['status']=='accepted' and local['status']=='running' or
+                    existing['status']==local['status']):
+                compatible(local,existing)
+                chosen=existing
+            else:
+                compatible(existing,local)
+            receipt_history().check(chosen)
+            if chosen is existing:
                 continue
-            if local['status'] not in terminal:
-                if existing['status']=='accepted' and local['status']=='running':
-                    compatible(local,existing)
-                    continue
-                if existing['status']==local['status']:
-                    compatible(existing,local)
-                    # Equivalent phase and exact binding: retain the remote
-                    # receipt rather than arbitrarily refreshing its evidence.
-                    continue
-            compatible(existing,local)
+        else:
+            receipt_history().check(chosen)
         restore[relative]=git('rev-parse',original+':'+relative)
     # Use one transient index INSIDE the existing Git metadata. Its contents
     # are reconstructable; an interrupted run leaves HEAD and receipts intact.
@@ -607,32 +599,53 @@ def _compact_unpublished_receipts():
                 'commit-tree',tree,'-p',remote,'-m','Reconcile preserved Control receipts',env=env)
         # Commit and original recovery ref are both durable before reset.
         git('reset','--hard',replacement)
+        receipt_history().scan()
     finally:
         index.unlink(missing_ok=True)
         index.with_name(index.name+'.lock').unlink(missing_ok=True)
     return len(restore)
 
 
-def verify_upstream_receipts(remote):
-    """Validate changed live-tree receipts before an upstream fast-forward.
+def _read_upstream_receipt(tree,relative):
+    """Validate an exact regular Git blob without trusting its path or extent."""
+    from .bridge_receipt_history import MAX_RECEIPT_BYTES, validate
+    entry=git('ls-tree','-r',tree,'--',relative)
+    try:
+        meta,name=entry.split('\t',1)
+        mode,kind,oid=meta.split()
+        if name!=relative or mode!='100644' or kind!='blob':
+            raise ValueError("Unexpected receipt object type")
+        if int(git('cat-file','-s',oid))>MAX_RECEIPT_BYTES:
+            raise ValueError("Receipt exceeds retained transport extent")
+        raw=subprocess.run(['git','cat-file','blob',oid],cwd=ROOT,
+                           check=True,capture_output=True,timeout=30).stdout
+        if len(raw)>MAX_RECEIPT_BYTES:
+            raise ValueError("Receipt exceeds retained transport extent")
+        return validate(Path(relative).stem,json.loads(raw))
+    except (ValueError,TypeError) as exc:
+        raise ReceiptConflict("Malformed or non-regular upstream receipt") from exc
+
+
+def verify_upstream_receipts(remote,*,exclude=()):
+    """Validate changed live-tree receipts before installing an upstream tree.
 
     Deletions do not authorize replay: the durable local index already holds
     their identities. Conflicting replacements leave the prior HEAD intact.
     """
+    excluded=set(exclude)
     for row in git('diff','--name-status','--no-renames','HEAD',remote,'--','results').splitlines():
         fields=row.split('\t')
         if len(fields)!=2:raise ReceiptConflict("Unexpected upstream receipt change")
         kind,relative=fields
+        if relative in excluded:
+            continue
         if not relative.startswith('results/') or not relative.endswith('.json') or not NAME.fullmatch(Path(relative).stem):
             continue
         target=ROOT/relative
         if kind=='D':continue
-        remote_bytes=subprocess.run(['git','show',remote+':'+relative],cwd=ROOT,
-                                    check=True,capture_output=True,timeout=30).stdout
-        from .bridge_receipt_history import validate
-        incoming=validate(target.stem,json.loads(remote_bytes))
+        incoming=_read_upstream_receipt(remote,relative)
         if target.is_file() and not compatible(read_receipt(target),incoming):
-            if read_receipt(target)!=incoming:
+            if digest(read_receipt(target))!=digest(incoming):
                 raise ReceiptConflict("Upstream receipt regressed; retained current HEAD")
         # A previous terminal tombstone also protects a later re-created file.
         receipt_history().check(incoming)

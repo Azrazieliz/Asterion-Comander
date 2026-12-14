@@ -184,7 +184,7 @@ class ReceiptHistory:
                 raise ReceiptConflict("Recorded terminal receipt changed")
             if row["phase"] == "accepted" and phase == "running":
                 raise ReceiptConflict("Receipt regressed to running")
-            if row["marker"] and phase not in TERMINAL:
+            if row["marker"]:
                 original = json.loads(row["marker"])
                 compatible(original, receipt)
             marker = row["marker"] or marker
