@@ -14,6 +14,7 @@ import time
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
 
+from .frame_admission import FrameAdmission, TimedMJPEGBuffer
 from .security import configured_token
 from .pairing import is_authorized
 from .phone_bridge import (load as load_phone_pairing, request as phone_request,
@@ -131,6 +132,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
         phone_route_epoch=0
         phone_frame_stamp=None
         phone_frame_tickets={}
+        phone_admission=FrameAdmission(_monotonic)
         next_phone_frame_id=0
 
         def retire_phone_pixels():
@@ -144,9 +146,13 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             if (stamp is None or stamp[0]!=epoch or epoch!=phone_route_epoch or
                     not _frame_current(stamp[1])):
                 raise HTTPException(409,'Wait for fresh Android screen pixels before touching the preview')
+            return stamp
 
-        async def send_phone_frame(frame,captured):
+        async def send_phone_frame(frame,admission):
             nonlocal phone_frame_stamp,next_phone_frame_id
+            if not phone_admission.current(admission) or not _frame_current(admission[1]):
+                return False
+            captured=admission[1]
             epoch=phone_route_epoch
             frame_id=None
             if phone_frame_input:
@@ -158,7 +164,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
             await websocket.send_bytes(frame)
             # If a route retired while this write awaited the socket, its
             # old image can never establish a fresh input window again.
-            if epoch==phone_route_epoch and _frame_current(captured):
+            if epoch==phone_route_epoch and phone_admission.current(admission) and _frame_current(captured):
                 stamp=(epoch,captured)
                 phone_frame_stamp=stamp
                 if frame_id is not None:
@@ -167,6 +173,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     if len(phone_frame_tickets)>=64:
                         phone_frame_tickets.pop(next(iter(phone_frame_tickets)))
                     phone_frame_tickets[frame_id]=stamp
+            return True
 
         def verify_session():
             if closed.is_set():
@@ -236,7 +243,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 if name==lan:lan_admitted_or_unreachable.set()
                                 if not response.headers.get('content-type','').lower().startswith('multipart/x-mixed-replace'):
                                     raise ValueError('Invalid native stream media type')
-                                buf=bytearray()
+                                buf=TimedMJPEGBuffer(_take_mjpeg_frame)
                                 chunks=response.aiter_bytes()
                                 deadline=time.perf_counter()+PHONE_VIDEO_IDLE_SECONDS
                                 last_push=0.0
@@ -244,27 +251,28 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                     remaining=deadline-time.perf_counter()
                                     if remaining<=0:return
                                     try:
+                                        read_admission=phone_admission.capture()
                                         chunk=await asyncio.wait_for(anext(chunks),remaining)
                                     except (StopAsyncIteration,asyncio.TimeoutError):
                                         return
                                     if closed.is_set() or name==relay and transport==lan and video_live:return
                                     verify_session()
                                     for offset in range(0,len(chunk),65536):
-                                        buf.extend(chunk[offset:offset+65536])
+                                        buf.append(chunk[offset:offset+65536],read_admission)
                                         if len(buf)>4_100_000:raise ValueError('Native stream buffer exceeded')
                                         while True:
-                                            frame=_take_mjpeg_frame(buf)
-                                            if frame is None:break
+                                            item=buf.take()
+                                            if item is None:break
+                                            frame,admission=item
                                             now=time.perf_counter()
                                             deadline=now+PHONE_VIDEO_IDLE_SECONDS
-                                            if now-last_push>=interval*0.95:
-                                                captured=_monotonic()
+                                            if now-last_push>=interval*0.95 and phone_admission.current(admission):
                                                 async with outgoing:
                                                     verify_session()
                                                     if name==relay and transport==lan and video_live:return
+                                                    if not phone_admission.current(admission) or not _frame_current(admission[1]):continue
                                                     await set_transport(name,True)
-                                                    await send_phone_frame(frame,captured)
-                                                last_push=now
+                                                    if await send_phone_frame(frame,admission):last_push=now
                     except (httpx.TransportError,ValueError):
                         # A broken display transport does not terminate other
                         # independently authorized routes. Explicit denial is
@@ -288,7 +296,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 if video_live:continue
                                 verify_session()
                                 epoch=transport_epoch
-                            captured=_monotonic()
+                                admission=phone_admission.capture()
                             try:
                                 response=await asyncio.to_thread(phone_request,'/screen',timeout=5,
                                                                   expected_pairing=phone)
@@ -310,14 +318,15 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                                 transient_failures=0
                                 async with outgoing:
                                     verify_session()
-                                    if epoch==transport_epoch and not video_live:
+                                    if (epoch==transport_epoch and not video_live and
+                                            phone_admission.current(admission) and _frame_current(admission[1])):
                                         frame=response.content
                                         if (response.headers.get('content-type','').split(';',1)[0]!='image/jpeg' or
                                             not 4<=len(frame)<=4_000_000 or
                                             not frame.startswith(b'\xff\xd8') or not frame.endswith(b'\xff\xd9')):
                                             raise ValueError('Invalid authenticated phone screen pixels')
                                         await set_transport('authenticated_snapshot_rpc',False)
-                                        await send_phone_frame(frame,captured)
+                                        await send_phone_frame(frame,admission)
                         else:
                             transient_failures=0
                         await asyncio.sleep(max(.005,snapshot_interval-(time.perf_counter()-started)))
@@ -377,7 +386,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                 await asyncio.sleep(max(.005,interval-(time.perf_counter()-start)))
 
         async def pull_actions():
-            nonlocal last_action
+            nonlocal last_action,phone_frame_stamp
             while not closed.is_set():
                 request=await websocket.receive_json()
                 if not isinstance(request,dict) or request.get('type')!='input':
@@ -400,6 +409,7 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     continue
                 last_action=now
                 phone_dispatched=False
+                admitted_input=None
                 try:
                     verify_session()
                     payload=request.get('payload')
@@ -430,15 +440,24 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                     else:
                         from .phone_bridge import PhoneInput
                         action=PhoneInput(**payload)
-                        epoch=phone_route_epoch
                         frame_id=request.get('frame_id')
-                        if action.action in PHONE_COORDINATE_ACTIONS:
-                            require_phone_pixels(epoch,frame_id)
+                        # Serialize admission with frame publication. The selected
+                        # stamp is checked again on the worker, but no other input
+                        # may use any frame from before this mutation.
+                        async with outgoing:
+                            verify_session()
+                            epoch=phone_route_epoch
+                            stamp=(require_phone_pixels(epoch,frame_id)
+                                   if action.action in PHONE_COORDINATE_ACTIONS else None)
+                            admitted_input=phone_admission.begin_input()
+                            phone_frame_stamp=None
+                            phone_frame_tickets.clear()
                         def dispatch_phone_input():
                             nonlocal phone_dispatched
                             verify_session()
-                            if action.action in PHONE_COORDINATE_ACTIONS:
-                                require_phone_pixels(epoch,frame_id)
+                            if (not phone_admission.input_current(admitted_input) or epoch!=phone_route_epoch or
+                                    (stamp is not None and not _frame_current(stamp[1]))):
+                                raise HTTPException(409,'Input authority changed before dispatch')
                             phone_dispatched=True
                             return phone_request('/input','POST',action.model_dump(exclude_none=True),9,
                                                  expected_pairing=phone)
@@ -456,6 +475,11 @@ def install_stream(app, desktop_capture, desktop_input, desktop_monitors=None, *
                         # gestures intended for the screen before that action.
                         # Require a fresh stream; never send those inputs again.
                         return
+                finally:
+                    if admitted_input is not None:
+                        # Reads begun during dispatch or before its ACK are
+                        # never allowed to mint a new input ticket.
+                        phone_admission.end_input(admitted_input)
 
         first=None
         second=None
