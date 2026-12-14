@@ -13,6 +13,7 @@ import os
 import platform
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 import sys
@@ -43,13 +44,88 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def verify_committed_checkout(root, revision, scopes):
+    """Check actual regular-file bytes against the exact committed Git blobs.
+
+    Git status alone trusts assume-unchanged/skip-worktree and filemode policy.
+    Hashing the committed source scopes neither changes the index nor interprets
+    any evaluator/fixture contents. Generated build outputs are not source.
+    """
+    root = Path(root).resolve(strict=True)
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root)
+    object_format = git("rev-parse", "--show-object-format").decode().strip()
+    if object_format not in ("sha1", "sha256"):
+        raise ValueError("Unsupported Git object format: " + object_format)
+    entries = git("ls-tree", "-rz", "--full-tree", revision, "--", *scopes).split(b"\0")
+    names = set()
+    checked_bytes = 0
+    for entry in entries:
+        if not entry:
+            continue
+        metadata, raw_name = entry.split(b"\t", 1)
+        mode, kind, expected = metadata.decode("ascii").split()
+        name = raw_name.decode("utf-8")
+        if kind != "blob" or mode not in ("100644", "100755") or name in names:
+            raise ValueError("Unsupported committed source entry: " + name)
+        names.add(name)
+        path = root / name
+        try:
+            initial = path.lstat()
+            resolved = path.resolve(strict=True)
+        except FileNotFoundError as error:
+            raise ValueError("Missing committed source: " + name) from error
+        if not stat.S_ISREG(initial.st_mode) or resolved != path:
+            raise ValueError("Nonregular or redirected committed source: " + name)
+        # Windows does not expose a POSIX executable permission bit.
+        if os.name != "nt" and (mode == "100755") != bool(initial.st_mode & 0o111):
+            raise ValueError("Committed source mode changed: " + name)
+        digest = hashlib.new(object_format)
+        digest.update(b"blob " + str(initial.st_size).encode("ascii") + b"\0")
+        def identity(info):
+            return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        size = 0
+        with path.open("rb") as stream:
+            if identity(os.fstat(stream.fileno())) != identity(initial):
+                raise ValueError("Committed source changed during open: " + name)
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size += len(chunk)
+            if identity(os.fstat(stream.fileno())) != identity(initial):
+                raise ValueError("Committed source changed during read: " + name)
+        if (identity(path.lstat()) != identity(initial) or path.resolve(strict=True) != path
+                or size != initial.st_size or digest.hexdigest() != expected):
+            raise ValueError("Committed source bytes changed: " + name)
+        checked_bytes += size
+    for scope in scopes:
+        if not any(name == scope or name.startswith(scope.rstrip("/") + "/") for name in names):
+            raise ValueError("Missing committed source scope: " + scope)
+    return {"schema": "asterion.control.committed-checkout/1", "files": len(names),
+            "bytes": checked_bytes, "gitObjectFormat": object_format,
+            "posixExecutableModesChecked": os.name != "nt", "scopes": list(scopes)}
+
+
 def source_identity(root=ROOT):
+    root = Path(root).resolve(strict=True)
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+    if Path(git("rev-parse", "--show-toplevel")).resolve() != root:
+        raise ValueError("Native identity requires the repository root")
+    revision = git("rev-parse", "HEAD")
+    tree = git("rev-parse", revision + "^{tree}")
+    source_dirs = ["native/control-intelligence/src", "shared/asterion-files/native/src"]
+    # With no exclude rules, ls-files --others includes ignored files. Target
+    # directories outside the source roots remain allowed for ordinary builds.
+    extras = subprocess.check_output(["git", "ls-files", "--others", "-z", "--", *source_dirs], cwd=root)
+    if extras:
+        raise ValueError("Uncommitted file in native source directory: " + extras.split(b"\0", 1)[0].decode("utf-8"))
     native = root / "native/control-intelligence"
     paths = list((native / "src").rglob("*.rs"))
     paths += [native / name for name in ("build.rs", "Cargo.toml", "Cargo.lock", "wp09-integration.json")]
     paths += [root / "docs/control-native-intelligence" / name for name in ("OWNER_REQUIREMENTS.md", "DESIGN_CLARIFICATIONS.md")]
+    scopes = [source_dirs[0], "shared/asterion-files"] + [
+        path.relative_to(root).as_posix() for path in paths if not path.is_relative_to(native / "src")]
+    verified = verify_committed_checkout(root, revision, scopes)
     h = hashlib.sha256(SCHEMA.encode() + b"\0")
     rows = []
     for path in sorted(paths, key=lambda p: p.relative_to(root).as_posix()):
@@ -59,12 +135,17 @@ def source_identity(root=ROOT):
         h.update(len(data).to_bytes(8, "little")); h.update(data)
         rows.append({"path": name.decode(), "sha256": hashlib.sha256(data).hexdigest()})
     integration = json.loads((native / "wp09-integration.json").read_text(encoding="utf-8"))
-    return {"controlSourceRevision": git("rev-parse", "HEAD"), "controlSourceTree": git("rev-parse", "HEAD^{tree}"),
+    shared_tree = git("rev-parse", revision + ":shared/asterion-files")
+    dirty = bool(git("status", "--porcelain", "--untracked-files=normal"))
+    if git("rev-parse", "HEAD") != revision:
+        raise ValueError("Repository HEAD changed during source verification")
+    return {"controlSourceRevision": revision, "controlSourceTree": tree,
             "wp09Revision": integration["upstreamRevision"], "wp09Tree": integration["upstreamTree"],
             "nativeAbi": NATIVE_ABI, "host": expected_host(),
-            "controlSharedTree": git("rev-parse", "HEAD:shared/asterion-files"),
+            "controlSharedTree": shared_tree,
             "explicitSourceIdentityPin": True,
-            "sourceDirtyAtBuild": "true" if git("status", "--porcelain", "--untracked-files=normal") else "false",
+            "sourceDirtyAtBuild": "true" if dirty else "false",
+            "committedCheckout": verified,
             "controlNativeInputs": {"schema": SCHEMA, "sha256": h.hexdigest(), "files": len(paths)}, "inputs": rows}
 
 
