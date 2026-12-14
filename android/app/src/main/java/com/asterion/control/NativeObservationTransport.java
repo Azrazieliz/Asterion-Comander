@@ -29,6 +29,7 @@ final class NativeObservationTransport {
         if(frame==null||reader==null||frame.width()<4||frame.height()<4||frame.width()>1000000||frame.height()>1000000
                 ||frame.nativeWidth()<1||frame.nativeHeight()<1||memoryBytes<=0)
             throw new IllegalArgumentException("Exact sampled frame and tile reader required");
+        validateSource(frame);
         String denied=denied(frame,current,clock.getAsLong());if(denied!=null)return unavailable(denied);
         int columns=(frame.width()+255)/256,rows=(frame.height()+255)/256;
         JSONArray tiles=new JSONArray();long processed=0,required=(long)frame.width()*frame.height();String blocker="";
@@ -47,10 +48,14 @@ final class NativeObservationTransport {
                 JSONObject geometry=new JSONObject().put("left",left).put("top",top).put("frameWidth",frame.width()).put("frameHeight",frame.height());
                 request=new JSONObject().put("operation","perception.scene.tile").put("source",encodedSource(source,now))
                     .put("tile",geometry).put("rgb",pixels).put("grant",new JSONObject().put("memoryBytes",memoryBytes));
+                // Hashing and encoding can outlast the capture grant. Recheck at dispatch.
+                denied=denied(frame,current,clock.getAsLong());if(denied!=null){blocker=denied;break outer;}
                 JSONObject result=nativeCall.call(request);
                 denied=denied(frame,current,clock.getAsLong());if(denied!=null){blocker=denied;break outer;}
-                if(!matches(source,pin,now,result,"asterion.control.visual-tile/1")||!sameTile(geometry,result.optJSONObject("tile")))
+                if(!matches(source,pin,now,result,"asterion.control.visual-tile/1")
+                        ||!sameTile(left,top,frame.width(),frame.height(),result.optJSONObject("tile")))
                     throw new SecurityException("native_tile_source_identity_mismatch");
+                if(!derivedTile(result))throw new SecurityException("native_tile_unsupported_claim");
                 long estimate=(long)result.toString().length()*2;
                 if(encodedBytes+estimate>memoryBytes/2){blocker="derived_scene_memory_grant";break outer;}
                 encodedBytes+=estimate;tiles.put(result);processed+=(long)width*height;
@@ -61,18 +66,25 @@ final class NativeObservationTransport {
                 if(rgb!=null)Arrays.fill(rgb,0);for(int i=pixels.length()-1;i>=0;i--)pixels.remove(i);if(request!=null)request.remove("rgb");
             }
         }
-        denied=denied(frame,current,clock.getAsLong());if(denied!=null)return unavailable(denied);
-        return new JSONObject().put("schema","asterion.control.multiscale-scene/1").put("source",encodedSource(frame,clock.getAsLong()))
+        long completed=clock.getAsLong();
+        denied=denied(frame,current,completed);if(denied!=null)return unavailable(denied);
+        return new JSONObject().put("schema","asterion.control.multiscale-scene/1").put("source",encodedSource(frame,completed))
             .put("available",tiles.length()>0).put("complete",processed==required).put("tiles",tiles).put("processedPixels",processed)
             .put("requiredPixels",required).put("requiredTiles",(long)columns*rows).put("processedTiles",tiles.length())
             .put("blocker",blocker).put("rawPixelsRetained",false).put("actionsAuthorized",false).put("ocrAvailable",false)
             .put("authorizationRechecked",true).put("uniformBorderRequired",false)
             .put("scope","Measured local contrast shapes at multiple scales over explicit tiled frame coverage");
     }
-    private static boolean sameTile(JSONObject expected,JSONObject actual)throws Exception {
-        if(actual==null)return false;
-        for(String key:new String[]{"left","top","frameWidth","frameHeight"})if(integer(expected,key)!=integer(actual,key))return false;
-        return true;
+    private static boolean sameTile(int left,int top,int frameWidth,int frameHeight,JSONObject actual)throws Exception {
+        return actual!=null&&integer(actual,"left")==left&&integer(actual,"top")==top
+            &&integer(actual,"frameWidth")==frameWidth&&integer(actual,"frameHeight")==frameHeight;
+    }
+    private static boolean derivedTile(JSONObject result) {
+        if(result.has("rgb"))return false;
+        for(String field:new String[]{"actionsAuthorized","actionAuthorized","ocrAvailable","rawPixelsRetained"})
+            if(result.has(field)&&!Boolean.FALSE.equals(result.opt(field)))return false;
+        JSONObject source=result.optJSONObject("source");
+        return source!=null&&(!source.has("rawPixelsRetained")||Boolean.FALSE.equals(source.opt("rawPixelsRetained")));
     }
 
     static JSONObject observe(Source source, int[] rgb, BooleanSupplier current,
@@ -142,15 +154,20 @@ final class NativeObservationTransport {
     }
 
     private static void validate(Source source, int[] rgb) {
-        if (source == null || rgb == null) throw new IllegalArgumentException("Observation source and RGB required");
+        if (rgb == null) throw new IllegalArgumentException("Observation source and RGB required");
+        validateSource(source);
+        long pixels = (long) source.width() * source.height();
+        if (pixels > MAX_PIXELS || rgb.length != pixels * 3)
+            throw new IllegalArgumentException("Observation RGB exceeds bounded raster or has truncated pixels");
+    }
+
+    private static void validateSource(Source source) {
+        if (source == null) throw new IllegalArgumentException("Observation source required");
         if (source.sourceId() == null || source.sourceId().isBlank() || source.sourceId().length() > 256)
             throw new IllegalArgumentException("Observation source identity required");
         if (source.generation() <= 0 || source.capturedElapsedMs() < 0 || source.width() < 1
                 || source.height() < 1 || source.nativeWidth() < 1 || source.nativeHeight() < 1)
             throw new IllegalArgumentException("Invalid observation source extent or clock");
-        long pixels = (long) source.width() * source.height();
-        if (pixels > MAX_PIXELS || rgb.length != pixels * 3)
-            throw new IllegalArgumentException("Observation RGB exceeds bounded raster or has truncated pixels");
     }
 
     private static String denied(Source source, BooleanSupplier current, long now) {
