@@ -1,0 +1,323 @@
+{
+  "schema": "asterion.control.eh01-native-execution-evidence/1",
+  "date": "2026-12-14",
+  "repository": "Azrazieliz/Asterion-Comander",
+  "branch": "work/control-eh01-native-execution-20261214",
+  "base": {
+    "commit": "d2952e469a306a7c531488b0b9e44b2b0159a95e",
+    "tree": "a9b70fb1203724483e51ba8d6c611f445c405abe",
+    "branch": "work/control-native-intelligence-expansion-20261214"
+  },
+  "production": {
+    "commit": "8f6912efb0c0aa25f8a3e13e0da034a343a18adc",
+    "tree": "222ca9f403cd0a1f5e3396dc5a25a920b82cc508",
+    "commitsAheadOfBase": 7,
+    "commitsBehindBase": 0,
+    "changedSourceAndTestPaths": 12,
+    "remoteRecursiveTreeEntries": 3485,
+    "baseRecursiveTreeEntries": 3482,
+    "treeListingTruncated": false
+  },
+  "checkpoints": [
+    {
+      "number": 1,
+      "commit": "fcce4b76ac68608f50ed76ed7a859b386414fb2a",
+      "tree": "2195f114cd37ec5db9a744b7a6620e905e791ae4",
+      "scope": "Numerical gradient input checks, composition resource accounting, pure numerical receipt binding",
+      "remoteVerified": true
+    },
+    {
+      "number": 2,
+      "commit": "f7b24795a2508dd04fe1d69f9deca86f51b2a96b",
+      "tree": "ff9319295371a071aa29262badf63bd907116eb8",
+      "scope": "Exact artifact staging and JNI evidence runner binding",
+      "remoteVerified": true
+    },
+    {
+      "number": 3,
+      "commit": "b81c65564168d0e17ec9262f31909f4a34cabf8b",
+      "tree": "6f64a8939668487e7135c8713f5e73ea85fec97e",
+      "scope": "Visual clipping and profile consistency",
+      "remoteVerified": true
+    },
+    {
+      "number": 4,
+      "commit": "8a63bf8cb777368d6f0d42f0ff494726d50286df",
+      "tree": "2e618894119066c8cd2073ea96b437ab4179e642",
+      "scope": "Retired audio sink teardown failure quarantine and tested regression",
+      "remoteVerified": true
+    },
+    {
+      "number": 5,
+      "commit": "244651dac12f215622e270311b394b7b501935b8",
+      "tree": "6fb6c83539893ca6faa9c05994823ac78132351b",
+      "scope": "Authenticated task coordinate validation and deferred obsolete extent cleanup",
+      "remoteVerified": true
+    },
+    {
+      "number": 6,
+      "commit": "4b27ba585d3654183e62b9e99462e53a30795b28",
+      "tree": "7a8565276f6e732b00c439d05ec7dec3eceddcce",
+      "scope": "Numerical continuation identity and construction scan/resource charges",
+      "remoteVerified": true
+    },
+    {
+      "number": 7,
+      "commit": "8f6912efb0c0aa25f8a3e13e0da034a343a18adc",
+      "tree": "222ca9f403cd0a1f5e3396dc5a25a920b82cc508",
+      "scope": "Actual host JVM loader regression and stricter WP09/ABI/host identity verification",
+      "remoteVerified": true
+    }
+  ],
+  "changedFileGitBlobs": {
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "872c697a0a8b05fea48392403c9b8e8f8a5ce47b",
+    "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "962290a8ff92c1667f2e8c0bfcad05e211193538",
+    "native/control-intelligence/src/cognition/development/numerical.rs": "8b81215944e76a781a58debdc59c400cbec9e12a",
+    "native/control-intelligence/src/cognition/development/numerical/blocks.rs": "f004d283dd719644295116315a6fa04d75199f82",
+    "native/control-intelligence/src/cognition/development/numerical/package.rs": "15f30bd8ded8d2fefc661aa2fc0b6c82b444c84e",
+    "native/control-intelligence/src/perception/geometry.rs": "2737571c11a05e7e6b31c48b387ebda2ac1f0abe",
+    "scripts/control_host_artifacts.py": "9d6602fd38e11528f42500eb8f756d771d42b17e",
+    "scripts/run_control_runtime_jni.py": "39dfdd9433fdfcae469a92f96f2d85dc08927585",
+    "scripts/verify_control_native_identity.py": "2d24f356339c8013a56e5428ab4b8163f942bfb0",
+    "tests/native_control/ControlCognitiveTasksTest.java": "390611b48525aa21de5feb1bba093280f34a57e9",
+    "tests/native_control/EH01VoicePlaybackRegressionTest.java": "7b89857cd32db1ad90f74d03a0495a29e6faae6e",
+    "tests/native_control/test_control_host_artifacts.py": "36931a6d03c13340982f7dc1d696d2b5ea96401b"
+  },
+  "localTestSourceSHA256": {
+    "scripts/control_host_artifacts.py": "44752edec74a675f4c14bf7d30f553a6ab05c8138a2f71d4909e1553de08c3a7",
+    "tests/native_control/test_control_host_artifacts.py": "ea98d9578ddffe303f7c023e1dc3fa522111bd2d2df90eeca257a1e124f9fdf8",
+    "tests/native_control/EH01VoicePlaybackRegressionTest.java": "b9396b4ee1623a0fb211e8c21e4dcc1029f70e6baf5d1406a6070d4a76691f81",
+    "tests/native_control/NativeVoiceIndependentLifecycleTest.java": "5449d63e3926432ad1cd8da46bab7a893941c6e920fb25b7719f700627aa049c",
+    "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "6b97a1b157b10c90bd2760e8c1371b5deded6caf08dd1b3a3657553948852491",
+    "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "6fc461392d1cf8a30978fccfd5dbb331a7874f0cfe7518b91cbeedc5c41fee18"
+  },
+  "unchangedTestSourceGitBlobs": {
+    "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "1b0f89d7258d8c11e72234ca2a577ffdc14f7c72",
+    "tests/native_control/NativeVoiceIndependentLifecycleTest.java": "6c70c1039b1dc3acdf960c73f34b0bbcdc1d98ed"
+  },
+  "wp09": {
+    "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
+    "pristineTree": "90f6bac78deae1861d5e96d285b9cf596e1a073e",
+    "actualEmbeddedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+    "embeddedTreeUnchanged": true,
+    "lockGitBlob": "fc4d53e52558cc73d2220d8c5d197ec6140a5004",
+    "lockUnchanged": true,
+    "sourceABI": 1,
+    "localFullByteMaterialization": false
+  },
+  "tools": {
+    "host": "Linux x86_64",
+    "java": "OpenJDK 21.0.12.1",
+    "javac": "21.0.12.1",
+    "javaCompilerModule": "jdk.compiler@21.0.12.1",
+    "gcc": "Debian 14.2.0-19",
+    "ld": "GNU ld 2.44",
+    "git": "2.47.3",
+    "python": "3.13.5",
+    "rustc": null,
+    "cargo": null,
+    "offlineCargoDependencies": null,
+    "androidSDK": null,
+    "gradle": null,
+    "ndk": null,
+    "jsonJavaJar": null,
+    "controlNativeLibrary": null,
+    "androidCompileSdkRequired": 37,
+    "javaRelease": 17,
+    "gitTransportFailure": "fatal: unable to access repository: Could not resolve host: github.com",
+    "remoteConnectorAccess": true
+  },
+  "verification": {
+    "hostArtifactTests": {
+      "command": "python -B /tmp/eh01/tests/native_control/test_control_host_artifacts.py -v",
+      "passed": 5,
+      "failed": 0,
+      "includesInertActualJNILoader": true,
+      "decoyReturned": 99,
+      "selectedReturned": 17,
+      "durationSeconds": 2.055,
+      "sourceBlobMatch": true
+    },
+    "audioTeardown": {
+      "baseline": {
+        "outcome": "failed",
+        "exitCode": 1,
+        "diagnostic": "AssertionError: Retired sink teardown failure was hidden",
+        "productionBlob": "b27500402c17efdfb7b40554281aa85041b57601"
+      },
+      "compileCommand": "javac --release 17 -encoding UTF-8 -d /tmp/eh01/voice/classes /tmp/eh01/voice/src/com/asterion/control/*.java",
+      "runCommand": "java -cp /tmp/eh01/voice/classes com.asterion.control.EH01VoicePlaybackRegressionTest",
+      "distinctCases": 4,
+      "consecutivePassingRuns": 5,
+      "sourceBlobMatch": true
+    },
+    "voiceLifecycle": {
+      "runCommand": "java -cp /tmp/eh01/voice/classes com.asterion.control.NativeVoiceIndependentLifecycleTest",
+      "passed": 11,
+      "failed": 0,
+      "exitCode": 0,
+      "sourceBlobMatch": true,
+      "cases": [
+        "stop_with_rejected_callbacks",
+        "revocation_with_rejected_callbacks",
+        "route_change_with_rejected_callbacks",
+        "mismatched_recognition_language",
+        "unsupported_recognition_language",
+        "truncated_input_claiming_final",
+        "null_recognition_response",
+        "late_native_finish_after_replacement",
+        "valid_controlled_final_dispatch",
+        "capture_start_with_rejected_callbacks",
+        "mute_while_native_recognition_is_processing"
+      ]
+    },
+    "distinctPassingHostScenarios": 20,
+    "voiceBoundary": "Java production runtime/playback with controlled engine, capture, dialogue and PCM sink doubles; not actual speech recognition, synthesis or device audio.",
+    "artifactBoundary": "Real JVM loader with inert GCC-built JNI marker libraries, not Control native Rust.",
+    "nativeCompilation": {
+      "executed": false,
+      "reason": "No installed rustc/cargo or offline dependency cache and no locally materialized clean repository; no compiler diagnostics available."
+    },
+    "nativeExecution": {
+      "executed": false,
+      "librarySHA256": null,
+      "nativeInputDigest": null
+    },
+    "controlJNI": {
+      "executed": false,
+      "reason": "No matching Control native library or org.json dependency."
+    },
+    "taskPersistenceRegression": {
+      "authored": true,
+      "compiled": false,
+      "executed": false,
+      "reason": "Genuine org.json JSON-Java JAR missing."
+    },
+    "fullVerificationScriptsEndToEnd": false,
+    "androidCompile": {
+      "executed": false,
+      "reason": "SDK37/NDK/Gradle and target unavailable; no authorized toolchain."
+    },
+    "protectedEvaluation": {
+      "executed": false,
+      "modified": false
+    },
+    "physical": {
+      "executed": false,
+      "openObligations": 85
+    }
+  },
+  "workPackages": [
+    {
+      "id": 1,
+      "state": "incomplete/inadequate",
+      "detail": "Remote baseline/tree verified; local clean checkout and full build input bytes unavailable."
+    },
+    {
+      "id": 2,
+      "state": "undetermined",
+      "detail": "Native source corrections published; actual compiler unavailable."
+    },
+    {
+      "id": 3,
+      "state": "incomplete/inadequate",
+      "detail": "Numerical/composition and construction corrections with authored regressions; real Rust execution outstanding."
+    },
+    {
+      "id": 4,
+      "state": "incomplete/inadequate",
+      "detail": "Host artifact identity regression executed; actual Control JNI and accepted-mechanism pipeline not executed."
+    },
+    {
+      "id": 5,
+      "state": "incomplete/inadequate",
+      "detail": "Voice Java host regressions passed; raster geometry Rust regressions and real native voice unexecuted."
+    },
+    {
+      "id": 6,
+      "state": "incomplete/inadequate",
+      "detail": "Task-root coordinate and collection correction authored; JSON-Java and Android compile prerequisites absent."
+    },
+    {
+      "id": 7,
+      "state": "incomplete/inadequate",
+      "detail": "Incremental publication and lane evidence delivered; end-to-end correction and qualification remain incomplete."
+    }
+  ],
+  "overlap": [
+    {
+      "lane": "EH03",
+      "paths": [
+        "native/control-intelligence/src/cognition/development/numerical.rs",
+        "native/control-intelligence/src/cognition/development/numerical/blocks.rs",
+        "native/control-intelligence/src/cognition/development/numerical/package.rs",
+        "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java"
+      ],
+      "scope": "Gradient validation, composition identity/accounting, construction charges, authenticated task numeric fields and obsolete span collection only."
+    },
+    {
+      "lane": "EH05",
+      "paths": [
+        "native/control-intelligence/src/perception/geometry.rs",
+        "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java"
+      ],
+      "scope": "Seam/profile validation and retired sink teardown only."
+    },
+    {
+      "lane": "shared verification",
+      "paths": [
+        "scripts/control_host_artifacts.py",
+        "scripts/run_control_runtime_jni.py",
+        "scripts/verify_control_native_identity.py"
+      ],
+      "scope": "No runtime WP09 edits; exact artifact and evidence binding."
+    }
+  ],
+  "experiments": [
+    {
+      "commit": "e70ca7809ae140da9951aef3d1ee856645c266fa",
+      "comparison": "diverged",
+      "ahead": 1,
+      "behind": 162,
+      "mergeBase": "e23e96d292dcd1ce04f41d523327f91621e472e6",
+      "integrated": false
+    },
+    {
+      "commit": "755563efa94608b20fb0a6893ae40e9f598f1b74",
+      "comparison": "diverged",
+      "ahead": 23,
+      "behind": 69,
+      "mergeBase": "253ea11b279ea9d6bc12c26947a12dca26526254",
+      "integrated": false
+    }
+  ],
+  "audit": {
+    "originalAuditSHA256Expected": "05cce8eac4e0cb1b2de3d6f9bdcca92bbd8b1a4e8daf4fe7048b033a66f5c093",
+    "originalOrderSHA256Expected": "7f088a954a2dc0d5a1d88b5422ec27587881d873ce1e093f3791b46dd91802ec",
+    "originalBytesVerified": false,
+    "completeRequirementsAndSourceCoverage": false
+  },
+  "pendingCommands": [
+    "python scripts/with_control_native_identity.py -- cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --lib cognition::development -- --test-threads=1",
+    "python scripts/with_control_native_identity.py -- cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --test development_mechanisms --test development_architecture --test development_discovery --test development_diagnosis --test development_campaign --test development_interaction --test visual_acquisition --test perception_tiles --test language_productive_forms -- --test-threads=1",
+    "python scripts/with_control_native_identity.py -- cargo build --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib -j 2",
+    "python scripts/with_control_native_identity.py -- cargo build --offline --locked --manifest-path native/control-intelligence/Cargo.toml --bin control-kernel -j 2",
+    "python scripts/verify_control_native_identity.py --kernel native/control-intelligence/target/debug/control-kernel --library native/control-intelligence/target/debug/libcontrol_intelligence.so --json-jar \"$ASTERION_JSON_JAR\" --receipt /absolute/fresh/native-identity.json",
+    "python scripts/run_control_runtime_jni.py --harness ControlRelationJniTest --library native/control-intelligence/target/debug/libcontrol_intelligence.so --java \"$ASTERION_JAVA_HOME/bin/java\" --javac \"$ASTERION_JAVA_HOME/bin/javac\" --json-jar \"$ASTERION_JSON_JAR\" --report /absolute/fresh/relation.json",
+    "CONTROL_JSON_JAR=\"$ASTERION_JSON_JAR\" CONTROL_NATIVE_LIBRARY_DIR=/absolute/verified/library-only-directory python -B tests/native_control/test_development_jni.py",
+    "python -B scripts/with_control_native_identity.py -- python -B scripts/build_control_native.py /absolute/new/native-stage --abis arm64-v8a --offline",
+    "ASTERION_CONTROL_NATIVE_DELIVERY_ROOT=/absolute/new/native-stage gradle -p android :app:compileDebugJavaWithJavac --offline --no-daemon --console=plain"
+  ],
+  "productionActivated": false,
+  "releaseBuilt": false,
+  "independentlyQualified": false,
+  "physicallyAccepted": false,
+  "signerChanged": false,
+  "dependencyVersionsChanged": false,
+  "protectedTestsModified": false,
+  "sharedRuntimeRepinned": false,
+  "peerBranchesMerged": false,
+  "liveOwnerOperations": false,
+  "ciInvoked": false,
+  "backup": "All seven production commits remotely read back and accessible on isolated branch. Publication succeeded; local full bundle not created."
+}

@@ -1,0 +1,83 @@
+# EH01 — cumulative native execution and corrective integration handoff
+
+**Status: incomplete/inadequate; not release-qualified.** Seven incremental production/correction checkpoints were published and read back. Real host Java and Python checks were executed; native Control compilation, Control JNI, complete Android compatibility and physical acceptance remain unestablished. Do not equate the inert JNI loader regression with Control JNI.
+
+## Identity and publication
+
+- Repository: `Azrazieliz/Asterion-Comander`
+- Lane: `work/control-eh01-native-execution-20261214`
+- Exact common base: `d2952e469a306a7c531488b0b9e44b2b0159a95e`; tree `a9b70fb1203724483e51ba8d6c611f445c405abe`.
+- Last production commit: `8f6912efb0c0aa25f8a3e13e0da034a343a18adc`; tree `222ca9f403cd0a1f5e3396dc5a25a920b82cc508`. Seven ahead, zero behind base; 12 changed source/test paths. This handoff and evidence are a subsequent documentation-only checkpoint.
+- Embedded WP09 tree `8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac` unchanged; original revision `0fdb60ae13975f1c1f4b2d9d5e711a82123082fe`, pristine tree `90f6bac78deae1861d5e96d285b9cf596e1a073e`. Cargo.lock blob `fc4d53e52558cc73d2220d8c5d197ec6140a5004` unchanged. Complete remote tree listings verified, not truncated; local native checkout/full byte hashing unavailable.
+- No production merge, peer merge, force-push, new corpus, CI invocation, device deployment, signer change, or protected evaluator modification.
+
+| # | Production commit | Tree | Correction |
+|---|---|---|---|
+| 1 | `fcce4b76ac68608f50ed76ed7a859b386414fb2a` | `2195f114cd37ec5db9a744b7a6620e905e791ae4` | Numerical gradient input checks, composition resource accounting, pure numerical receipt binding |
+| 2 | `f7b24795a2508dd04fe1d69f9deca86f51b2a96b` | `ff9319295371a071aa29262badf63bd907116eb8` | Exact artifact staging and JNI evidence runner binding |
+| 3 | `b81c65564168d0e17ec9262f31909f4a34cabf8b` | `6f64a8939668487e7135c8713f5e73ea85fec97e` | Visual clipping and profile consistency |
+| 4 | `8a63bf8cb777368d6f0d42f0ff494726d50286df` | `2e618894119066c8cd2073ea96b437ab4179e642` | Retired audio sink teardown failure quarantine and tested regression |
+| 5 | `244651dac12f215622e270311b394b7b501935b8` | `6fb6c83539893ca6faa9c05994823ac78132351b` | Authenticated task coordinate validation and deferred obsolete extent cleanup |
+| 6 | `4b27ba585d3654183e62b9e99462e53a30795b28` | `7a8565276f6e732b00c439d05ec7dec3eceddcce` | Numerical continuation identity and construction scan/resource charges |
+| 7 | `8f6912efb0c0aa25f8a3e13e0da034a343a18adc` | `222ca9f403cd0a1f5e3396dc5a25a920b82cc508` | Actual host JVM loader regression and stricter WP09/ABI/host identity verification |
+
+## Actual behavior changes and ownership
+
+1. **Numerical execution** (`numerical.rs`, `numerical/package.rs`): reject incorrect target dimensions and nonfinite targets; prevent producer from consuming unaccounted composition steps; preserve a positive child step grant; report producer/consumer and aggregate checked accounting. Pure package receipts bind program and input digests, completion and null blocker, with scalar admission accounting explicitly distinguished from physical measurements. Composition resume checks frozen input, producer and source identities, consumer revision, and child step receipt before/at execution; malicious re-digested inconsistent closure regression authored. Multi-output/shared parameter test expects MSE 14.5 and derivative 23 and checks finite differences, cancellation and unchanged state on invalid input. No actual Rust execution.
+2. **Tape construction** (`numerical/blocks.rs`): account for graph scans, input lookup and output lookup; separate work and estimated new-storage charges, subtract estimated resident request and avoid repeated scans of newly appended non-input nodes. Explicit construction units and estimated residency, not measured physical memory. Exact/one-below charge regressions authored. No topology expansion.
+3. **Perception** (`perception/geometry.rs`): derive incomplete-tile clipping from validated bounds and edge runs, reject contradictory hint, validate supplied axis profiles even when mixed with legacy fragments; incomplete aggregate profile remains null. Regression authored, native execution pending.
+4. **Voice** (`NativeVoicePlayback.java`): actual reproduced defect, a stale opening could hide pause/flush/close failure and permit a replacement device opening. Both teardown operations attempted independently, quarantine playback on failure, retire replacement queue and reject further begin; stale sink does not receive writes. Four controlled Java host cases executed. No new voice modality or production speech competence claim.
+5. **Task persistence** (`ControlCognitiveTasks.java`): exact integer coordinates, revision and dispatch turn validation before narrowing; reject coercion, fractional numbers and overflow. Obsolete span collection failure following successful authenticated root recovery/commit is recorded as deferred and retried on subsequent transaction, rather than invalidating intact durable root. Existing deferred state exposed. Ten malformed authenticated state cases and collection-failure recovery authored; JSON-Java dependency absent, so not compiled/executed.
+6. **Host verification** (`scripts/control_host_artifacts.py`, `run_control_runtime_jni.py`, `verify_control_native_identity.py`): stage exact library under host loader filename and exact JSON jar in isolated directory, exclusive creation and pre/post digest verification; no substitute decoy. Real Control JNI harness runner now checks exact clean source identity, native inputs, WP09 revision/tree/ABI and host before harness execution, verifies files unchanged and refuses report replacement. Java compilation uses release 17 and UTF-8; compile-only is not JNI. Actual loader regression exercised with two inert JNI libraries, not Control. End-to-end verification scripts still require Control binaries and JSON jar.
+
+Overlap: EH03 may cherry-pick numerical and task-state corrections (commits 1, 5, 6), resolving only the relevant methods/contracts; EH05 may cherry-pick geometry and retired-sink fixes (3, 4). Verification tooling (2, 7) is shared harness infrastructure. No shared WP09 runtime, Activity, manifest, native dispatch or cognitive foundation redesign. Preserve stronger peer implementations; do not merge actively changing peers. Separate language experiment `e70ca7809ae140da9951aef3d1ee856645c266fa` diverged (1 ahead/162 behind, base `e23e96d292dcd1ce04f41d523327f91621e472e6`); speech recovery `755563efa94608b20fb0a6893ae40e9f598f1b74` diverged (23 ahead/69 behind, base `253ea11b279ea9d6bc12c26947a12dca26526254`). No unverified transplant; speech and parser work overlaps the other lanes.
+
+## Host results and negative evidence
+
+| Check | Result | Boundary |
+|---|---|---|
+| Baseline audio teardown regression | Failed, exit 1: `AssertionError: Retired sink teardown failure was hidden` | Actual unchanged Java class, controlled sink |
+| Corrected audio teardown | 4 distinct cases passed, five consecutive executions | Compiled actual production Java playback, controlled sink |
+| Existing independent voice lifecycle suite | 11/11 passed | Actual Java runtime/playback, controlled engine/capture/dialogue/PCM doubles |
+| Artifact staging suite | 5/5 passed, 2.055s on last run | Actual Python, one actual JVM/GCC inert JNI marker test; decoy 99 vs selected 17 |
+| Native Rust compile/test/build | Not executed | No rustc, Cargo, cached dependencies or full local checkout |
+| Actual Control JNI or native identity | Not executed | No matching Control library, CLI or JSON-Java jar |
+| Scheduler/persistence authored regression | Not compiled/executed | Genuine JSON-Java jar unavailable |
+| Android compile-only | Not executed | Android SDK37/NDK/Gradle and target unavailable |
+
+20 distinct passing host scenarios, not 20 independently qualified intelligence capabilities. Exact tested local source SHA-256 and remote Git blob identities are in the accompanying JSON; voice runtime and existing test blobs also match. Commands actually executed in isolated extracted-source directories:
+
+```bash
+python -B /tmp/eh01/tests/native_control/test_control_host_artifacts.py -v
+javac --release 17 -encoding UTF-8 -d /tmp/eh01/voice/classes /tmp/eh01/voice/src/com/asterion/control/*.java
+java -cp /tmp/eh01/voice/classes com.asterion.control.EH01VoicePlaybackRegressionTest
+java -cp /tmp/eh01/voice/classes com.asterion.control.NativeVoiceIndependentLifecycleTest
+```
+
+Toolchain observed: Linux x86_64; OpenJDK/javac 21.0.12.1 (jdk.compiler module), GCC Debian 14.2.0-19, GNU ld 2.44, Git 2.47.3, Python 3.13.5. Local Git HTTPS failed DNS (`Could not resolve host: github.com`); authenticated repository connector succeeded for reading, publishing and remote read-back. Installed-path, filesystem and cached dependency inspection did not locate Rust/Cargo, cached dependencies, Android SDK/NDK/Gradle, matching Control library, or genuine JSON-Java jar. No unapproved downloads or owner machine actions. No native compiler diagnostics exist; no source/native library/input digest is invented. Original audit R2/work-order bytes were not available for hash verification; complete chronological requirements/source coverage was not established. Preserve that gap.
+
+## Outstanding execution, in the existing authority
+
+Use a fresh clean checkout of the published lane, provision the **already authorized** compatible Rust/Cargo/linker and offline locked dependencies, genuine JSON-Java jar, existing JDK and approved Android toolchain. Do not change dependencies simply to obtain a pass. Commands below are pending, not executed. Confirm actual artifact paths and target directory; example paths are Linux defaults. Receipts must be outside the clean checkout. Use original identity wrapper and verifier; the development JNI directory must contain only the verified selected library.
+
+```bash
+python scripts/with_control_native_identity.py -- cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --lib cognition::development -- --test-threads=1
+python scripts/with_control_native_identity.py -- cargo test --offline --locked --manifest-path native/control-intelligence/Cargo.toml -j 2 --test development_mechanisms --test development_architecture --test development_discovery --test development_diagnosis --test development_campaign --test development_interaction --test visual_acquisition --test perception_tiles --test language_productive_forms -- --test-threads=1
+python scripts/with_control_native_identity.py -- cargo build --offline --locked --manifest-path native/control-intelligence/Cargo.toml --lib -j 2
+python scripts/with_control_native_identity.py -- cargo build --offline --locked --manifest-path native/control-intelligence/Cargo.toml --bin control-kernel -j 2
+python scripts/verify_control_native_identity.py --kernel native/control-intelligence/target/debug/control-kernel --library native/control-intelligence/target/debug/libcontrol_intelligence.so --json-jar "$ASTERION_JSON_JAR" --receipt /absolute/fresh/native-identity.json
+python scripts/run_control_runtime_jni.py --harness ControlRelationJniTest --library native/control-intelligence/target/debug/libcontrol_intelligence.so --java "$ASTERION_JAVA_HOME/bin/java" --javac "$ASTERION_JAVA_HOME/bin/javac" --json-jar "$ASTERION_JSON_JAR" --report /absolute/fresh/relation.json
+CONTROL_JSON_JAR="$ASTERION_JSON_JAR" CONTROL_NATIVE_LIBRARY_DIR=/absolute/verified/library-only-directory python -B tests/native_control/test_development_jni.py
+python -B scripts/with_control_native_identity.py -- python -B scripts/build_control_native.py /absolute/new/native-stage --abis arm64-v8a --offline
+ASTERION_CONTROL_NATIVE_DELIVERY_ROOT=/absolute/new/native-stage gradle -p android :app:compileDebugJavaWithJavac --offline --no-daemon --console=plain
+```
+
+After actual compilation, fix every cumulative compiler failure and rerun affected plus adjacent native suites (voice, semantic, perception, engineering, planning, language, persistence, foundation). Exercise all numerical prepare/fit/predict/compare/expand/connect/compact/package and hybrid interruption, resource, shape and optimizer regressions through native entry points. Run actual ControlRelationJniTest and development JNI; run other existing harnesses (ControlRuntimeNativeJniTest, ControlCognitionContinuationJniTest, ControlCognitiveResourceRenewalTest, ControlCognitiveAdaptiveResourcesTest, ControlIntellectualAcquisitionJniTest), actual parser/reasoning/claim graph, resource renewal, accepted storage, visual and voice, and scheduler/store tests. Verify measured-relation Work through native predictions, protected isolated admission, ordinary conversation and rollback/withdrawal; forged authority, expired or changed scope/source/domain/dependency, stale worker results, cancellation/resume, JSON null and numeric transport. Perform actual raster-to-geometry multi-seam and audio fixture regression, not caller labels. Verify authenticated root/extent reopen, corruption, withdrawal and legacy migration. Repair actual Java/Android compile/API errors and perform approved isolated compile-only stage, not APK delivery. These remain incomplete and may expose further source defects.
+
+## Preservation, rollback and status
+
+Valid existing task schema and codec are unchanged; absent legacy dispatch turn retains prior default. Reject malformed numeric coordinates rather than silently coercing. No automatic reset of corrupt state. Back up encrypted cognition root/extents/key and authenticated task root/referenced spans/key/journals as coherent units, including any deferred collection state. Rollback by reverting exact lane commits or abandoning isolated candidate; never force-push or replace entire peer files, delete corrupt persisted data or change signer. Requalify before any activation. Original authority gates and protected results remain unchanged: historical sealed 0/12 and Pro02 0/10; all 85 physical obligations open. No evaluator access or fresh independent qualification.
+
+All seven work packages have been addressed to the extent described, **not completed**. Package 1 partial (remote source, not local toolchain); package 2 undetermined native compilation; package 3 source correction and regressions, native execution outstanding; package 4 host verification plus actual Control JNI outstanding; package 5 scoped Java host execution and unexecuted Rust visual/native voice; package 6 persistence changes uncompiled, Android unverified; package 7 source checkpoints and lane evidence delivered but end-to-end product verification incomplete. Authored and published is not compiled; controlled Java host execution is not native Control execution, protected qualification, activation, release build or physical acceptance.
+
+The separate `EH01_NATIVE_EXECUTION_EVIDENCE.json` records full path/blob identities, exact checkpoint trees, observed checks, negative evidence and pending commands. Remote commits are the preserved implementation backup; no publication failure occurred and no full local Git bundle could be created without a checkout.
