@@ -1,9 +1,10 @@
 # Maintenance: restart the existing native Control Windows agent only.
 # This script never invokes Desktop Commander, ADB or a second remote provider.
+param([string]$StateDirectory=(Join-Path $env:LOCALAPPDATA 'AsterionControl'))
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'control_worker_address.ps1')
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
+$state=[IO.Path]::GetFullPath($StateDirectory)
 $python=Join-Path $root '.venv\Scripts\python.exe'
 $secret=Join-Path $state 'control-token.txt'
 $hostFile=Join-Path $state 'agent-host.txt'
