@@ -622,7 +622,8 @@ def manage_performance_priority(data: ManagedJobPriority):
 
 @app.get('/api/v1/device-health', dependencies=[Depends(require_token)])
 def device_health():
-    return host_health()
+    from . import operational_evidence
+    return {**host_health(),'operational_evidence':operational_evidence.collect(API_STATE,_COMMAND_STORE)}
 
 @app.get('/api/v1/screen', dependencies=[Depends(require_token)])
 def screenshot(monitor: Annotated[int, Query(ge=0, le=16)] = 1,

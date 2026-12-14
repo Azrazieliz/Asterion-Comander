@@ -7,6 +7,7 @@ command is flagged OUTCOME_UNKNOWN; mutating operations are NEVER replayed.
 from __future__ import annotations
 
 import json
+import hashlib
 import hmac
 import os
 import re
@@ -71,6 +72,10 @@ def _connection():
         updated_at_ms INTEGER NOT NULL,PRIMARY KEY(session_id,step_index),
         FOREIGN KEY(session_id) REFERENCES sessions(id)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_input_pairings(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,pairing_key TEXT NOT NULL,
+        PRIMARY KEY(session_id,step_index))""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_input_effect ON session_input_receipts(state,updated_at_ms)")
     return db
 
 
@@ -294,6 +299,22 @@ def reserve_if_new(request_id: str | None, *, plan_mac: str | None = None) -> di
 def _transfer_table(db):
     db.execute("""CREATE TABLE IF NOT EXISTS transfer_receipts(
         id TEXT PRIMARY KEY, worker_epoch TEXT NOT NULL, receipt TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS transfer_capability_index(
+        pairing_key TEXT NOT NULL,direction TEXT NOT NULL,id TEXT NOT NULL,observed REAL NOT NULL,
+        PRIMARY KEY(pairing_key,direction))""")
+
+def transfer_capabilities(pairing_key):
+    if not isinstance(pairing_key,str) or not re.fullmatch(r"[a-f0-9]{64}",pairing_key):return []
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_table(db)
+            rows=db.execute("""SELECT r.receipt FROM transfer_capability_index i
+                JOIN transfer_receipts r ON r.id=i.id WHERE i.pairing_key=?""",(pairing_key,)).fetchall()
+            return [value for row in rows if isinstance(value:=json.loads(row[0]),dict)
+                    and value.get("pairing_key")==pairing_key]
+        finally:db.close()
+
 
 def save_transfer_receipt(row: dict) -> dict:
     ident=row.get("id","")
@@ -344,6 +365,16 @@ def save_transfer_receipt(row: dict) -> dict:
                         raise ValueError("Verified transfer prefix changed")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
                            (ident,_EPOCH,encoded))
+                pairing=record.get("pairing_key")
+                direction=record.get("direction")
+                stamp=record.get("updated_at")
+                if (record.get("state")=="completed" and isinstance(pairing,str)
+                        and re.fullmatch(r"[a-f0-9]{64}",pairing)
+                        and direction in ("pc_to_phone","phone_to_pc")
+                        and type(stamp) in (float,int) and stamp>0):
+                    db.execute("""INSERT INTO transfer_capability_index VALUES(?,?,?,?)
+                        ON CONFLICT(pairing_key,direction) DO UPDATE SET id=excluded.id,observed=excluded.observed
+                        WHERE excluded.observed>=transfer_capability_index.observed""",(pairing,direction,ident,stamp))
                 db.execute("COMMIT")
                 return record
             except BaseException:
@@ -458,6 +489,14 @@ def reserve_input(ident,index,device,postcondition_step=None):
                 raise ValueError("Input already reserved; inspect original outcome")
             db.execute("INSERT INTO session_input_receipts VALUES(?,?,?,?,?,?)",
                        (ident,index,device,postcondition_step,"dispatching",time.time_ns()//1000000))
+            if device=="phone" and postcondition_step is not None:
+                try:
+                    from . import phone_bridge
+                    paired=phone_bridge.load()
+                    if paired and isinstance(paired.get("token"),str):
+                        pairing=hashlib.sha256(paired["token"].encode()).hexdigest()
+                        db.execute("INSERT INTO session_input_pairings VALUES(?,?,?)",(ident,index,pairing))
+                except (OSError,ValueError,KeyError):pass
             db.commit()
         except BaseException:
             db.rollback()
@@ -497,6 +536,19 @@ def verify_input_postcondition(ident,assertion_index):
                 AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND worker_epoch=?
                     AND state IN ('running','cancelling') AND current_step=?)""",
                 (time.time_ns()//1000000,ident,assertion_index,ident,_EPOCH,assertion_index)).rowcount
+        finally:db.close()
+
+
+def last_paired_input_effect(pairing_key):
+    if not isinstance(pairing_key,str) or not re.fullmatch(r"[a-f0-9]{64}",pairing_key):return None
+    with _GUARD:
+        db=_connection()
+        try:
+            value=db.execute("""SELECT MAX(r.updated_at_ms) FROM session_input_receipts r
+                JOIN session_input_pairings p ON r.session_id=p.session_id AND r.step_index=p.step_index
+                JOIN sessions s ON s.id=r.session_id
+                WHERE p.pairing_key=? AND r.state='verified' AND s.worker_epoch=?""",(pairing_key,_EPOCH)).fetchone()
+            return value[0] if value else None
         finally:db.close()
 
 

@@ -27,6 +27,7 @@ DISPATCH_LOCK=WORKER_LOCK.with_name('control-git-bridge-dispatch.lock')
 # request arguments, user files, network endpoints or command stdout here.
 HEALTH=ROOT.parent/'control-git-bridge-health.json'
 HEALTH_STATE={'phase':'starting','last_sync_utc':None,'last_publish_utc':None,
+              'last_dispatch_utc':None,'last_local_receipt_utc':None,
               'inflight_id':None,'pending_count':None,'consecutive_errors':0,
               'windows_api_state':'unknown','git_sync_state':'unknown'}
 HEALTH_PHASES={'starting','setup','syncing','idle','processing','publishing',
@@ -38,7 +39,7 @@ def _utc_now():
 def health(phase,**fields):
     if phase not in HEALTH_PHASES:
         raise ValueError('Unsupported transport health phase')
-    allowed={'last_sync_utc','last_publish_utc','inflight_id',
+    allowed={'last_sync_utc','last_publish_utc','last_dispatch_utc','last_local_receipt_utc','inflight_id',
              'pending_count','consecutive_errors','error_kind','windows_api_state','git_sync_state'}
     if set(fields)-allowed:
         raise ValueError('Unsupported transport health metadata')
@@ -729,6 +730,8 @@ def write_result(identity,response,*,publish_now=True):
         out.flush()
         os.fsync(out.fileno())
     os.replace(pending,target)
+    if response.get('status') in TERMINAL_RECEIPTS:
+        health(HEALTH_STATE['phase'],last_local_receipt_utc=_utc_now())
     if publish_now:
         publish([Path('results')/(identity+'.json')])
     return True
@@ -911,6 +914,7 @@ def cycle(key):
         try:
             if parse_error is not None:raise parse_error
             response=run(task,key)
+            health('processing',last_dispatch_utc=_utc_now(),inflight_id=identity)
             transfer=task['op'] in TRANSFER_OPERATIONS
             folder=task['op']==FOLDER_OPERATION
             asynchronous=task['op'] in COMMAND_OPERATIONS or transfer or folder

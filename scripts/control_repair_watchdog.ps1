@@ -8,6 +8,14 @@ $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
 $gitMaintenance=Test-Path (Join-Path $state 'control-relay-maintenance.lock')
 . (Join-Path $PSScriptRoot 'control_process_ownership.ps1')
 $bridgeLog=Join-Path $state 'control-watchdog-recovery.log'
+# Independent tick evidence does not establish phone or Windows API health.
+try{
+  $target=Join-Path $state 'control-watchdog-health.json'
+  $tmp=$target+'.'+[Guid]::NewGuid().ToString('N')+'.incoming'
+  $evidence=@{schema=1;component='independent_watchdog';observed_utc=[datetimeoffset]::UtcNow.ToString('o')}|ConvertTo-Json -Compress
+  [IO.File]::WriteAllText($tmp,$evidence,(New-Object Text.UTF8Encoding($false)))
+  if(Test-Path -LiteralPath $target){[IO.File]::Replace($tmp,$target,$null)}else{[IO.File]::Move($tmp,$target)}
+}catch{if($tmp){Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue}}
 # Supervise the existing native phone relay independently. The Windows
 # command API and the phone's TLS ingress are separate failure domains.
 # Never revive a historical public forwarding/tunnel from a retained flag.
