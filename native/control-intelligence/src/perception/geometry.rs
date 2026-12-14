@@ -1,6 +1,6 @@
 //! Exact additive geometry of measured contrast components, including
 //! four-neighbour adjacency across tile seams. This is not semantic
-//! segmentation. Only moments, perimeter and tile-boundary runs are kept;
+//! segmentation. Only profiles, moments, perimeter and tile-boundary runs are kept;
 //! neither interior pixel masks nor RGB rasters are returned.
 use super::raster::{checkpoint,native_bounds};
 use serde_json::{json,Value};
@@ -53,9 +53,11 @@ fn runs(positions:&[u32])->Vec<[u32;2]>{
 }
 pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,top:u32,cancel:&AtomicBool)->Result<Value,String>{
     checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut adjacent=0u64;
+    let mut columns=vec![0u32;b[2]-b[0]];let mut rows=vec![0u32;b[3]-b[1]];
     let mut sides:[Vec<u32>;4]=std::array::from_fn(|_|vec![]);
     for(i,&p)in points.iter().enumerate(){
         if i%1024==0{checkpoint(cancel)?;}let(x,y)=(p%w,p/w);
+        columns[x-b[0]]+=1;rows[y-b[1]]+=1;
         m.add_point((x-b[0])as u128,(y-b[1])as u128);
         if x==0{sides[0].push(top+y as u32);}if y==0{sides[1].push(left+x as u32);}
         if x+1==w{sides[2].push(top+y as u32);}if y+1==h{sides[3].push(left+x as u32);}
@@ -63,7 +65,49 @@ pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,
         if y+1<h&&points.binary_search(&(p+w)).is_ok(){adjacent+=1;}
     }
     Ok(json!({"schema":"asterion.control.visual-fragment/1","moments":m.value(),"perimeter":4*points.len()as u64-2*adjacent,
-        "edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
+        "columns":columns,"rows":rows,"edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
+}
+/// The two density profiles retain one bin per actual sampled row and
+/// column. No interior mask, RGB or fitted class data is needed. Offsets
+/// make them additive even when one stroke crosses several tile boundaries.
+pub(crate) const PROFILE:&str="asterion.control.visual-profile/1";
+fn axis_counts(v:&Value,length:u32,height:u32,area:u64)->Result<Vec<u64>,String>{
+    let row=v.as_array().filter(|a|a.len()==length as usize).ok_or("E_SHAPE: measured projection length")?;
+    let counts=row.iter().map(|n|n.as_u64().filter(|x|*x>0&&*x<=height as u64)
+        .ok_or("E_INTEGRITY: connected projection density")).collect::<Result<Vec<_>,_>>()?;
+    if counts.iter().sum::<u64>()!=area{return Err("E_INTEGRITY: projection area".into());}
+    Ok(counts)
+}
+pub(crate) fn profile(v:&Value)->Result<[Vec<f64>;2],String>{
+    let axis=|k:&str|v[k].as_u64().filter(|n|*n>0&&*n<=1_000_000).map(|n|n as u32).ok_or("E_SHAPE: projection axis");
+    let (w,h)=(axis("width")?,axis("height")?);
+    let n=area(v,[0,0,w,h])?;
+    if v["schema"]!=PROFILE||!matches!(v["polarity"].as_str(),Some("dark"|"light")){
+        return Err("E_TYPE: contrast profile".into());
+    }
+    Ok([axis_counts(&v["columns"],w,h,n)?.into_iter().map(|v|v as f64/h as f64).collect(),
+        axis_counts(&v["rows"],h,w,n)?.into_iter().map(|v|v as f64/w as f64).collect()])
+}
+fn aggregate_profile(fragments:&[Fragment<'_>],indices:&[usize],b:[u32;4],n:u64,cancel:&AtomicBool)->Result<Value,String>{
+    if indices.iter().any(|&i|fragments[i].region["geometry"].get("columns").is_none()){return Ok(Value::Null);}
+    let (w,h)=(b[2]-b[0],b[3]-b[1]);
+    let mut columns=vec![0u64;w as usize];let mut rows=vec![0u64;h as usize];
+    for &i in indices{
+        checkpoint(cancel)?;let f=&fragments[i];let g=&f.region["geometry"];
+        for (axis,name,acc,sum,square) in [(0,"columns",&mut columns,f.m.x,f.m.xx),(1,"rows",&mut rows,f.m.y,f.m.yy)]{
+            let size=f.b[axis+2]-f.b[axis];let other=f.b[3-axis]-f.b[1-axis];
+            let counts=axis_counts(&g[name],size,other,f.n)?;
+            let(mut a,mut z)=(0u128,0u128);
+            for (p,value) in counts.into_iter().enumerate(){
+                if p%1024==0{checkpoint(cancel)?;}
+                acc[(f.b[axis]-b[axis])as usize+p]+=value;
+                a+=p as u128*value as u128;z+=p as u128*p as u128*value as u128;
+            }
+            if (a,z)!=(sum,square){return Err("E_INTEGRITY: projection contradicts measured moments".into());}
+        }
+    }
+    Ok(json!({"schema":PROFILE,"columns":columns,"rows":rows,"area":n,"width":w,"height":h,
+        "polarity":if fragments[indices[0]].dark{"dark"}else{"light"}}))
 }
 fn bounds(v:&Value)->Result<[u32;4],String>{
     let a=v.as_array().filter(|a|a.len()==4).ok_or("E_TYPE: measured geometry bounds")?;
@@ -168,9 +212,12 @@ pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[
         let id=if ids.len()==1{ids[0].to_owned()}else{format!("composed:{}",asterion_store::operative::digest("control.perception.fragments",&json!(ids)).map_err(|e|e.to_string())?)};
         let outer=b[0]==0||b[1]==0||b[2]==frame[0]||b[3]==frame[1];
         let clipped=outer||(!complete&&touched)||n<3;
+        let detail=aggregate_profile(&fragments,&indices,b,n,cancel)?;
+        let detail_digest=if detail.is_null(){Value::Null}else{json!(asterion_store::operative::digest("control.perception.shape",&detail).map_err(|e|e.to_string())?)};
         let alternate=if indices.len()==1{fragments[indices[0]].region["shape"].clone()}else{Value::Null};
         result.push(json!({"id":id,"bounds":b,"nativeBounds":native_bounds(b,frame[0],frame[1],native[0],native[1]),
             "shape":geometry,"descriptorDigest":descriptor_digest,"alternateShape":alternate,"area":n,
+            "profile":detail,"profileDigest":detail_digest,
             "fragments":ids,"joinedBoundaryEdges":joined.shared[root],"recognitionClipped":clipped,
             "geometryEvidence":"measured moments and exact four-neighbour seam adjacency, not semantic identity"}));
     }
@@ -206,6 +253,7 @@ mod tests{
         let groups=compose(&[([0,0,4,4],&l),([4,0,8,4],&r)],[8,4],[8,4],true,&c).unwrap().unwrap();
         assert_eq!(groups.len(),1);let g=&groups[0];
         assert_eq!(g["bounds"],json!([2,1,6,3]));assert_eq!(g["shape"]["area"],8);
+        assert_eq!(g["profile"]["columns"],json!([2,2,2,2]));assert_eq!(g["profile"]["rows"],json!([4,4]));
         assert_eq!(g["shape"]["perimeter"],12);assert_eq!(g["shape"]["moments"],json!(["12","4","28","4","6"]));
         assert_eq!(g["joinedBoundaryEdges"],2);assert_eq!(g["recognitionClipped"],false);
         let partial=compose(&[([0,0,4,4],&l)],[8,4],[8,4],false,&c).unwrap().unwrap();

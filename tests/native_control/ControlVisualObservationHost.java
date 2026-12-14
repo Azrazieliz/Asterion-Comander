@@ -43,7 +43,32 @@ public final class ControlVisualObservationHost {
     static void awaitCancel()throws Exception{
         check(NativeControlKernel.cancelled.await(2,TimeUnit.SECONDS),"running native computation receives Stop/revocation");
     }
+    static void layoutEvidence()throws Exception{
+        JSONObject view=new JSONObject().put("coverage",new JSONObject().put("complete",true)).put("modelRevision",REV);
+        JSONArray regions=new JSONArray();view.put("regions",regions);
+        int y=0;
+        for(String word:new String[]{"850ms","1s","7mm","1cm"}){
+            for(int i=word.length()-1;i>=0;i--){
+                regions.put(new JSONObject().put("state","acquired-match").put("candidateKind","glyph")
+                    .put("region","part-"+regions.length()).put("candidateLabel",word.substring(i,i+1))
+                    .put("acquisitionEligibleGeometry",true)
+                    .put("nativeBounds",new JSONArray().put(i*8).put(y).put(i*8+7).put(y+13)));
+            }
+            y+=20;
+        }
+        JSONObject measured=ControlVisualObservation.layout(view,()->false);
+        JSONArray relations=measured.getJSONArray("relations");check(relations.length()==2,"dimension separation");
+        check("<".equals(relations.getJSONObject(0).getString("relation")),"exact milliseconds to seconds");
+        check("850ms".equals(relations.getJSONObject(0).getString("upperCandidate")),"geometric reading order");
+        check(!measured.getBoolean("actionsAuthorized")&&!measured.getBoolean("textEstablished"),"candidate authority");
+        regions.getJSONObject(1).put("state","ambiguous");
+        check(ControlVisualObservation.layout(view,()->false).getJSONArray("relations").length()==1,"ambiguous number abstention");
+        denied(()->ControlVisualObservation.layout(view,()->true),"cancel before assembly");
+        view.getJSONObject("coverage").put("complete",false);
+        check(ControlVisualObservation.layout(view,()->false).getJSONArray("lines").length()==0,"no whole lines across missing tiles");
+    }
     public static void main(String[] args)throws Exception{
+        layoutEvidence();
         fresh();AtomicBoolean stop=new AtomicBoolean();JSONObject result=run(stop);
         check(result.getBoolean("ok")&&result.getJSONObject("pixels").getBoolean("available"),"measurements returned");
         check(NativeControlKernel.lastScene==result.getJSONObject("native_observation").getJSONObject("multiscaleScene"),"exact measured scene passed to recognizer");

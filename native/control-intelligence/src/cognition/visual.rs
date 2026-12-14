@@ -14,7 +14,7 @@ struct Example { id:String,source_root:String,label:String,kind:String,shape:Val
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Model { schema:String,examples:Vec<Example>,generation:u64 }
 fn cancelled(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native visual computation".into())}else{Ok(())}}
-fn shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+fn fixed_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
     if v["schema"]=="asterion.control.visual-geometry/1"{return crate::perception::geometry::geometry_shape(v);}
     if v["schema"]!="asterion.control.visual-shape/1"{return Err("E_TYPE: original native shape descriptor required".into());}
     let values=v["occupancy"].as_array().filter(|v|v.len()==64).ok_or("E_TYPE: exact 8 by 8 shape occupancy")?;
@@ -36,25 +36,65 @@ fn shape(v:&Value)->Result<(Vec<f64>,f64),String>{
     if !matches!(v["polarity"].as_str(),Some("dark"|"light")){return Err("E_TYPE: shape contrast polarity".into());}
     Ok((values,(w as f64/h as f64).ln()))
 }
-fn measured_distance(a:&(Vec<f64>,f64),b:&(Vec<f64>,f64))->f64{
-    debug_assert_eq!(a.0.len(),b.0.len());
-    (a.0.iter().zip(&b.0).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/a.0.len()as f64+(a.1-b.1).powi(2)).sqrt()
+enum Descriptor{
+    Fixed((Vec<f64>,f64)),
+    Profile([Vec<f64>;2]),
+}
+fn shape(v:&Value)->Result<Descriptor,String>{
+    if family(v)==crate::perception::geometry::PROFILE{
+        return crate::perception::geometry::profile(v).map(Descriptor::Profile);
+    }
+    fixed_shape(v).map(Descriptor::Fixed)
+}
+// Compare unscaled per-pixel densities as piecewise constant functions of
+// normalized position. A linear merge integrates the fine detail exactly
+// without resampling into a fixed grid. The cumulative term measures broad
+// shifts separately. Products of the admitted axes fit u64.
+fn projection_distance(a:&[f64],b:&[f64])->f64{
+    let (na,nb)=(a.len()as u64,b.len()as u64);
+    let(mut i,mut j,mut at)=(0usize,0usize,0u64);
+    let(mut fine,mut coarse,mut mass)=(0.,0.,0.);
+    while i<a.len()&&j<b.len(){
+        let (x,y)=((i as u64+1)*nb,(j as u64+1)*na);
+        let end=x.min(y);let width=(end-at)as f64/(na*nb)as f64;
+        let delta=a[i]-b[j];let next=mass+width*delta;
+        fine+=width*delta*delta;
+        coarse+=width*(mass*mass+mass*next+next*next)/3.;
+        mass=next;at=end;
+        if x==end{i+=1;}if y==end{j+=1;}
+    }
+    fine+coarse
+}
+fn measured_distance(a:&Descriptor,b:&Descriptor)->f64{
+    match(a,b){
+        (Descriptor::Fixed(a),Descriptor::Fixed(b))=>{
+            debug_assert_eq!(a.0.len(),b.0.len());
+            (a.0.iter().zip(&b.0).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/a.0.len()as f64+(a.1-b.1).powi(2)).sqrt()
+        }
+        (Descriptor::Profile(a),Descriptor::Profile(b))=>{
+            let aspect=|x:&[Vec<f64>;2]|(x[0].len()as f64/x[1].len()as f64).ln();
+            ((projection_distance(&a[0],&b[0])+projection_distance(&a[1],&b[1]))/2.+(aspect(a)-aspect(b)).powi(2)).sqrt()
+        }
+        _=>f64::INFINITY,
+    }
 }
 fn family(v:&Value)->&str{v["schema"].as_str().unwrap_or("")}
 fn clipped(v:&Value)->bool{
     v["recognitionClipped"].as_bool().unwrap_or_else(||v["touchesTileEdges"].as_array().is_none_or(|a|a.len()!=4||a.iter().any(|b|b.as_bool()!=Some(false))))
 }
-fn representations(v:&Value)->Result<Vec<(&str,(Vec<f64>,f64))>,String>{
+fn representations(v:&Value)->Result<Vec<(&str,Descriptor)>,String>{
     let mut result=vec![(family(&v["shape"]),shape(&v["shape"])?)];
     if v["alternateShape"].is_object(){result.push((family(&v["alternateShape"]),shape(&v["alternateShape"])?));}
+    if v["profile"].is_object(){result.push((family(&v["profile"]),shape(&v["profile"])?));}
     Ok(result)
 }
 fn seal(m:&Model)->Result<Value,String>{let v=encode(m)?;Ok(json!({"state":v,"revision":digest("control.perception.acquired-symbols",&v)?}))}
 fn open(q:&Value,cancel:&AtomicBool)->Result<Model,String>{
     if q["revision"]!=digest("control.perception.acquired-symbols",&q["state"])?{return Err("E_REVISION: acquired visual symbol model changed".into());}
     let m:Model=serde_json::from_value(q["state"].clone()).map_err(|e|format!("E_TYPE: acquired visual symbols: {e}"))?;
-    if !matches!(m.schema.as_str(),"asterion.control.visual-memory/1"|"asterion.control.visual-memory/2"){return Err("E_REVISION: acquired visual symbol schema".into());}
+    if !matches!(m.schema.as_str(),"asterion.control.visual-memory/1"|"asterion.control.visual-memory/2"|"asterion.control.visual-memory/3"){return Err("E_REVISION: acquired visual symbol schema".into());}
     if m.schema.ends_with("/1")&&m.examples.iter().any(|e|family(&e.shape)!="asterion.control.visual-shape/1"){return Err("E_REVISION: legacy model cannot contain composed geometry".into());}
+    if !m.schema.ends_with("/3")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::PROFILE){return Err("E_REVISION: profile requires v3 visual memory".into());}
     let mut ids=BTreeSet::new();for row in &m.examples{cancelled(cancel)?;validate(row)?;if !ids.insert(&row.id){return Err("E_INTEGRITY: duplicate visual example identity".into());}}
     Ok(m)
 }
@@ -80,6 +120,7 @@ fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }else{ids.insert(row.id.clone(),m.examples.len());m.examples.push(row);}
     }
     if m.examples.iter().any(|e|family(&e.shape)=="asterion.control.visual-geometry/1"){m.schema="asterion.control.visual-memory/2".into();}
+    if m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::PROFILE){m.schema="asterion.control.visual-memory/3".into();}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     if resident_bytes(&encode(&m)?)?.saturating_mul(4)>memory{return Err("E_RESOURCE: visual acquisition inventory needs a larger memory grant".into());}
     m.generation=m.generation.checked_add(1).ok_or("E_RESOURCE: visual evidence generation")?;
@@ -229,7 +270,8 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         (labels.len()as u64).saturating_mul(1024).saturating_add(evidence_bytes)).saturating_mul(3);
     // Cached validated descriptors and nearest-source/index vectors are real
     // working memory. Charge them before allocating, including an empty scene.
-    let descriptor_bytes=(m.examples.len()as u64).saturating_add(features.len()as u64).saturating_mul(1024);
+    let descriptor_bytes=feature_bytes(features)?.saturating_add(m.examples.len()as u64*1024).saturating_add(features.len()as u64*1024);
+
     if resident_bytes(q)?.saturating_mul(3).saturating_add(feature_bytes(features)?.saturating_mul(2)).saturating_add(alternatives_bytes).saturating_add(descriptor_bytes)>
         q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){
         return Err("E_RESOURCE: all visual label/evidence alternatives need a larger admitted working set".into());
@@ -278,7 +320,7 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if selected.is_some(){for value in &accepted{for root in value["sourceRoots"].as_array().unwrap(){roots.insert(root.as_str().unwrap().to_owned());}}}
         let fragments=feature.get("fragments").cloned().unwrap_or_else(||json!([feature["id"]]));
         output.push(json!({"region":feature["id"],"bounds":feature["bounds"],"nativeBounds":feature["nativeBounds"],
-            "measuredShape":feature["shape"],"measuredDescriptorDigest":feature["descriptorDigest"],
+            "measuredShape":feature["shape"],"measuredProfile":feature["profile"],"measuredProfileDigest":feature["profileDigest"],"measuredDescriptorDigest":feature["descriptorDigest"],
             "fragments":fragments,"acquisitionEligibleGeometry":!clipped,"joinedBoundaryEdges":feature["joinedBoundaryEdges"].as_u64().unwrap_or(0),
             "candidateLabel":selected.map(|v|v["label"].clone()),"candidateKind":selected.map(|v|v["kind"].clone()),
             "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if identities.len()>1{"ambiguous"}else{"unacquired"},
@@ -317,14 +359,20 @@ fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     for (i,p) in previous_shapes.iter().enumerate(){cancelled(cancel)?;for (j,r) in current_shapes.iter().enumerate(){
         cancelled(cancel)?;
         if clipped(&left[i])||clipped(&right[j]){continue;}
-        // Prefer the original occupancy representation when both singletons
-        // supply it. Otherwise require a common measured geometry family.
-        let common=p.iter().rev().find_map(|(schema,shape)|r.iter().find(|(other,_)|other==schema).map(|(_,other)|(*schema,shape,other)));
+        // When available, report projection evidence alongside the
+        // established comparison. Preserve the existing threshold semantics.
+        let common=p.iter().rev().filter(|(schema,_)|*schema!=crate::perception::geometry::PROFILE).find_map(|(schema,shape)|r.iter().find(|(other,_)|other==schema).map(|(_,other)|(*schema,shape,other)));
         let Some((representation,a,b))=common else{continue;};
-        let d=measured_distance(a,b);if d<=threshold{old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d,representation));}
+        let d=measured_distance(a,b);if d<=threshold{
+            let detail=match (p.last(),r.last()){
+                (Some((sa,x)),Some((sb,y))) if *sa==crate::perception::geometry::PROFILE&&sa==sb=>Some(measured_distance(x,y)),
+                _=>None,
+            };
+            old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d,representation,detail));
+        }
     }}
-    let correspondences=alternatives.into_iter().map(|(i,j,d,representation)|json!({"previous":left[i]["id"],"current":right[j]["id"],
-        "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,"representation":representation,
+    let correspondences=alternatives.into_iter().map(|(i,j,d,representation,detail)|json!({"previous":left[i]["id"],"current":right[j]["id"],
+        "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,"representation":representation,"profileDistance":detail,
         "relation":if old_counts[i]==1&&new_counts[j]==1{"unique-geometric-correspondence"}else{"ambiguous-geometric-correspondence"},
         "objectIdentityEstablished":false})).collect::<Vec<_>>();
     cancelled(cancel)?;

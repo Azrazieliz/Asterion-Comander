@@ -102,6 +102,8 @@ final class ControlVisualObservation {
                     interpretation=kernel.call(computation);
                     requireCurrent(lease,stopped);
                     verifyInterpretation(interpretation,scene,revision);
+                    interpretation.put("layoutHypotheses",layout(interpretation,()->stopped(stopped)||!lease.current()));
+                    requireCurrent(lease,stopped);
                 }catch(InterruptedException stoppedWork){throw stoppedWork;}
                 catch(SecurityException invalidAuthority){throw invalidAuthority;}
                 catch(Exception|LinkageError unavailable){
@@ -126,6 +128,79 @@ final class ControlVisualObservation {
         Receipt receipt=new Receipt(observed,lease,stopped,accessibility);
         if(!current(receipt))throw new SecurityException("screen_interpretation_expired_before_delivery");
         return receipt;
+    }
+    // Screen content never enters durable discourse. These hypotheses are
+    // consumed only inside the time-limited, source-checked observation.
+    private record Box(JSONObject region,int left,int top,int right,int bottom){}
+    private static JSONObject finishLine(ArrayList<Box> line,boolean common,JSONArray readings,JSONArray comparisons,
+                                         JSONObject previous,BooleanSupplier stop)throws Exception{
+        if(!common||line.isEmpty())return null;
+        line.sort(java.util.Comparator.comparingInt(Box::left));
+        StringBuilder text=new StringBuilder();JSONArray ids=new JSONArray();
+        int right=-1,top=Integer.MAX_VALUE,bottom=0;
+        for(Box box:line){
+            requireRunning(stop);JSONObject r=box.region();
+            // An uncertain or overlapping part could change a number, sign
+            // or decimal separator. Do not silently skip over it.
+            if(!"acquired-match".equals(r.opt("state"))||!"glyph".equals(r.opt("candidateKind"))||
+                !Boolean.TRUE.equals(r.opt("acquisitionEligibleGeometry"))||box.left()<right)return null;
+            String glyph=r.getString("candidateLabel");
+            if(glyph.codePointCount(0,glyph.length())!=1||Character.getType(glyph.codePointAt(0))==Character.FORMAT||
+                Character.isISOControl(glyph.codePointAt(0)))return null;
+            if(right>=0&&box.left()-right>box.bottom()-box.top())return null;
+            right=box.right();top=Math.min(top,box.top());bottom=Math.max(bottom,box.bottom());
+            ids.put(r.getString("region"));text.append(glyph);
+        }
+        JSONObject row=new JSONObject().put("regions",ids).put("candidate",text.toString())
+            .put("bounds",new JSONArray().put(line.get(0).left()).put(top).put(right).put(bottom));
+        readings.put(row);
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("^([+-]?[0-9]+(?:[.,][0-9]+)?)(mm|cm|m|km|ms|s|min|mg|g|kg)$").matcher(text);
+        if(!m.matches())return null;
+        String unit=m.group(2);
+        String dimension=switch(unit){case "mg","g","kg"->"mass";case "ms","s","min"->"time";default->"length";};
+        String factor=switch(unit){case "mm","mg","ms"->"0.001";case "cm"->"0.01";case "km","kg"->"1000";case "min"->"60";default->"1";};
+        // A single punctuation mark with three following digits is also
+        // consistent with a grouping separator. Preserve that ambiguity.
+        if(m.group(1).matches(".*[.,][0-9]{3}"))return null;
+        java.math.BigDecimal magnitude=new java.math.BigDecimal(m.group(1).replace(',','.')).multiply(new java.math.BigDecimal(factor));
+        row.put("dimension",dimension).put("unit",unit).put("normalizedDecimal",magnitude.toPlainString());
+        if(previous!=null&&dimension.equals(previous.optString("dimension"))){
+            int relation=new java.math.BigDecimal(previous.getString("normalizedDecimal")).compareTo(magnitude);
+            comparisons.put(new JSONObject().put("upper",previous.getJSONArray("regions")).put("lower",ids)
+                .put("upperCandidate",previous.getString("candidate")).put("lowerCandidate",text.toString())
+                .put("relation",relation<0?"<":relation>0?">":"=").put("dimension",dimension));
+        }
+        return row;
+    }
+    static JSONObject layout(JSONObject view,BooleanSupplier stop)throws Exception{
+        JSONArray readings=new JSONArray(),comparisons=new JSONArray();
+        JSONObject out=new JSONObject().put("lines",readings).put("relations",comparisons).put("actionsAuthorized",false)
+            .put("textEstablished",false).put("modelRevision",view.opt("modelRevision"))
+            .put("observationDigest",view.opt("observationDigest"));
+        JSONObject coverage=view.optJSONObject("coverage");JSONArray regions=view.optJSONArray("regions");
+        if(coverage==null||!Boolean.TRUE.equals(coverage.opt("complete"))||regions==null)return out;
+        ArrayList<Box> sorted=new ArrayList<>();
+        for(int i=0;i<regions.length();i++){
+            requireRunning(stop);JSONObject r=regions.getJSONObject(i);
+            JSONArray b=r.optJSONArray("nativeBounds");if(b==null||b.length()!=4)return out;
+            Box box=new Box(r,b.getInt(0),b.getInt(1),b.getInt(2),b.getInt(3));
+            if(box.left()<0||box.top()<0||box.right()<=box.left()||box.bottom()<=box.top())return out;
+            sorted.add(box);
+        }
+        sorted.sort(java.util.Comparator.comparingInt(Box::top));
+        int bottom=-1,commonEnd=Integer.MAX_VALUE;boolean common=true;
+        ArrayList<Box> line=new ArrayList<>();JSONObject previous=null;
+        for(Box b:sorted){
+            requireRunning(stop);
+            if(!line.isEmpty()&&b.top()>=bottom){
+                previous=finishLine(line,common,readings,comparisons,previous,stop);
+                line.clear();commonEnd=Integer.MAX_VALUE;common=true;
+            }
+            commonEnd=Math.min(commonEnd,b.bottom());common&=b.top()<commonEnd;
+            bottom=Math.max(bottom,b.bottom());line.add(b);
+        }
+        finishLine(line,common,readings,comparisons,previous,stop);
+        return out;
     }
     private static JSONObject signal(String operation,String id)throws Exception{
         return new JSONObject().put("operation",operation).put("requestId",id);
@@ -155,7 +230,7 @@ final class ControlVisualObservation {
         if(!(revision instanceof String)||!((String)revision).matches("[0-9a-f]{64}"))
             throw new IllegalArgumentException("sealed_acquired_visual_model_required");
         JSONObject state=model.getJSONObject("state");requireKeys(state,Set.of("schema","examples","generation"));
-        if(!"asterion.control.visual-memory/1".equals(state.optString("schema"))||!integer(state.get("generation")))
+        if(!Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3").contains(state.optString("schema",""))||!integer(state.get("generation")))
             throw new IllegalArgumentException("acquired_visual_model_schema_required");
         JSONArray examples=state.getJSONArray("examples");
         for(int i=0;i<examples.length();i++){
@@ -164,7 +239,15 @@ final class ControlVisualObservation {
             requireKeys(example,Set.of("id","sourceRoot","label","kind","shape","descriptorDigest","partition"));
             if(!"acquisition".equals(example.optString("partition")))throw new SecurityException("visual_acquisition_sources_required");
             JSONObject shape=example.getJSONObject("shape");
-            requireKeys(shape,Set.of("schema","occupancy","width","height","area","polarity"));
+            switch(shape.optString("schema","")){
+                case "asterion.control.visual-profile/1":
+                    requireKeys(shape,Set.of("schema","columns","rows","width","height","area","polarity"));break;
+                case "asterion.control.visual-geometry/1":
+                    requireKeys(shape,Set.of("schema","moments","perimeter","width","height","area","polarity"));break;
+                case "asterion.control.visual-shape/1":
+                    requireKeys(shape,Set.of("schema","occupancy","width","height","area","polarity"));break;
+                default:throw new SecurityException("unsupported_visual_representation");
+            }
         }
         // The native consumer verifies the exact revision digest, descriptor
         // digests, source evidence, dimensions and all acquired alternatives.

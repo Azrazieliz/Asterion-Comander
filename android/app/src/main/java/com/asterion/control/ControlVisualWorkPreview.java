@@ -16,7 +16,7 @@ final class ControlVisualWorkPreview {
         JSONObject model=result.optJSONObject("model"),state=model==null?null:model.optJSONObject("state");
         if(model==null||model.length()!=2||!(model.opt("revision") instanceof String revision)
             ||!revision.matches("[0-9a-f]{64}")||state==null||state.length()!=3
-            ||!"asterion.control.visual-memory/1".equals(state.opt("schema"))
+            ||!java.util.Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3").contains(state.optString("schema",""))
             ||state.optJSONArray("examples")==null||integer(state.opt("generation"))<0)return null;
         return model;
     }
@@ -73,6 +73,17 @@ final class ControlVisualWorkPreview {
         }
         text.append(matched).append(" regions with an acquired candidate; ").append(ambiguous).append(" ambiguous; ")
             .append(partial).append(" incomplete at tile boundaries; ").append(unacquired).append(" without an acquired interpretation.\n");
+        JSONObject layout=view.optJSONObject("layoutHypotheses");
+        JSONArray relations=layout==null?null:layout.optJSONArray("relations");
+        if(complete&&relations!=null&&relations.length()>0){
+            text.append("\nPossible measurements in adjacent lines");
+            for(int i=0;i<Math.min(4,relations.length());i++){
+                JSONObject row=relations.optJSONObject(i);if(row==null)continue;
+                text.append("\n").append(label(row.opt("upperCandidate"))).append(" ")
+                    .append(row.optString("relation")).append(" ").append(label(row.opt("lowerCandidate")));
+            }
+            text.append("\nThese comparisons depend on the glyph readings. Verify the original before use.\n");
+        }
         int shown=Math.min(12,regions.length());
         for(int i=0;i<shown;i++){
             JSONObject row=regions.optJSONObject(i);
