@@ -22,9 +22,13 @@ final class AssistantActionRecord {
         return value==null||value.isEmpty()?this:
             new AssistantActionRecord(requestId,appPackage,action,submission,observation,value);
     }
+    boolean mayCancel(){
+        return !java.util.Set.of("not_dispatched","partner_not_dispatched","rejected","completed","cancelled","failed").contains(submission)
+            &&!PartnerDispatchPolicy.terminal(observation)&&!"cancel_requested".equals(observation);
+    }
     String evidence(){
         return "Signed partner request "+requestId+" | "+appPackage+" / "+action+
-            " | submission: "+submission+" | provider observation: "+observation+
+            " | submission: "+submission+" | last bound provider observation: "+observation+
             " | output not independently verified."+(data.isEmpty()?"":"\nBounded historical provider-reported observation: "+data);
     }
 }

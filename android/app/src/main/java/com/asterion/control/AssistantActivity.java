@@ -487,6 +487,7 @@ public final class AssistantActivity extends Activity {
                         }
                         if(m.actionRecord!=null){
                             secondary.add(new TurnAction("Check receipt",()->session.recheck(this,c,m)));
+                            if(m.actionRecord.mayCancel())secondary.add(new TurnAction("Request cancellation",()->reviewPartnerCancellation(c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
                         }else if(!m.visual&&!sourced)try{
                             JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
@@ -1603,6 +1604,16 @@ public final class AssistantActivity extends Activity {
                 if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;
                 startActivity(new Intent(this,BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     .putExtra("assistant_search_query",query));
+            }).show();
+    }
+    private void reviewPartnerCancellation(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||message.actionRecord==null||!message.actionRecord.mayCancel())return;
+        AssistantActionRecord pinned=message.actionRecord;long revision=owner.revision;
+        new AlertDialog.Builder(this).setTitle("Request cancellation of existing operation?")
+            .setMessage(pinned.appPackage+" / "+pinned.action+"\n"+pinned.requestId+"\nOnly the owning app can confirm cancellation. No action will be replayed.")
+            .setNegativeButton("Keep operation",null).setPositiveButton("Request cancellation",(d,w)->{
+                if(idle()&&session.conversation==owner&&owner.revision==revision&&owner.messages.contains(message)&&message.actionRecord==pinned)
+                    session.cancelPartner(this,owner,message);
             }).show();
     }
     private void interpretReceipt(AssistantConversation owner,AssistantConversation.Message message){

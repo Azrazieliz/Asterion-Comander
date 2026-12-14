@@ -8,6 +8,54 @@ import org.json.JSONObject;
  * must not become model instructions or persistent history. */
 final class AssistantPartnerEvidence {
     private AssistantPartnerEvidence(){}
+    /** AppBridge has already authenticated signer and durable authority.
+     * This second fence prevents unbound outer statuses or stale replies from
+     * being promoted to provider observations in Chat/Work history. */
+    static JSONObject exact(AssistantActionRecord record,JSONObject envelope){
+        if(envelope==null||!record.requestId.equals(envelope.opt("request_id"))||
+            !record.appPackage.equals(envelope.opt("package")))return null;
+        Object state=envelope.opt("status"),ok=envelope.opt("ok");
+        JSONObject receipt=envelope.optJSONObject("result");
+        if(!(state instanceof String)||!(ok instanceof Boolean)||receipt==null||
+            !state.equals(receipt.opt("status"))||!ok.equals(receipt.opt("ok"))||
+            !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)state)||
+            !record.requestId.equals(receipt.opt("request_id"))||
+            !PartnerDispatchPolicy.matchingOptionalReceiptField(record.appPackage,receipt.has("package"),receipt.opt("package"))||
+            !PartnerDispatchPolicy.matchingOptionalReceiptField(record.action,receipt.has("action"),receipt.opt("action")))return null;
+        if(!((Boolean)ok)&&!PartnerDispatchPolicy.terminal((String)state))return null;
+        return receipt;
+    }
+    static AssistantActionRecord observe(AssistantActionRecord record,JSONObject envelope)throws Exception{
+        JSONObject receipt=exact(record,envelope);
+        if(receipt==null){
+            // Preserve a previously bound terminal/progress result as
+            // historical, not a fresh provider response. The check itself
+            // is separately marked unavailable in a bounded projection.
+            return record.withData(checkData(record,"unconfirmed"));
+        }
+        String state=receipt.getString("status");
+        if(!PartnerDispatchPolicy.canObserve(record.observation,state))
+            return record.withData(checkData(record,"conflicting"));
+        String data=capture(record, envelope);
+        AssistantActionRecord next=record.observed(state);
+        if(data.isEmpty())return next.withData(checkData(next,"confirmed"));
+        JSONObject fresh=new JSONObject(data).put("last_check","confirmed").put("last_bound_status",state);
+        return next.withData(fresh.toString());
+    }
+    private static String checkData(AssistantActionRecord record,String status)throws Exception{
+        JSONObject previous;
+        try{previous=record.data.isEmpty()?new JSONObject():new JSONObject(record.data);}
+        catch(Exception malformed){previous=new JSONObject();}
+        // Legacy stored metadata remains historical; do not allow arbitrary
+        // new provider fields to enter the evidence via this recovery path.
+        JSONObject next=new JSONObject().put("scope","provider_reported_metadata_only")
+            .put("last_check",status).put("checked_at_ms",System.currentTimeMillis())
+            .put("last_bound_status",record.observation);
+        JSONObject values=previous.optJSONObject("values");
+        if(values!=null&&previous.opt("observed_at_ms") instanceof Number)
+            next.put("values",values).put("observed_at_ms",previous.get("observed_at_ms"));
+        return next.toString();
+    }
     private static void scalars(JSONObject from,JSONObject to,String... keys)throws Exception{
         if(from==null)return;
         for(String key:keys){
@@ -34,14 +82,8 @@ final class AssistantPartnerEvidence {
         if(out.length()>0)to.put(key,out);
     }
     static String capture(AssistantActionRecord record,JSONObject envelope)throws Exception{
-        if(envelope==null||!Boolean.TRUE.equals(envelope.opt("ok"))||
-            !record.requestId.equals(envelope.opt("request_id"))||!record.appPackage.equals(envelope.opt("package"))||
-            !"completed".equals(envelope.opt("status")))return "";
-        JSONObject receipt=envelope.optJSONObject("result");
-        if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status"))||
-            !record.requestId.equals(receipt.opt("request_id"))||
-            (receipt.has("package")&&!record.appPackage.equals(receipt.opt("package")))||
-            (receipt.has("action")&&!record.action.equals(receipt.opt("action"))))return "";
+        JSONObject receipt=exact(record,envelope);
+        if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status")))return "";
         JSONObject result=new JSONObject();
         if("status".equals(record.action)||"diagnostics.summary".equals(record.action)||
            "models.status".equals(record.action)){

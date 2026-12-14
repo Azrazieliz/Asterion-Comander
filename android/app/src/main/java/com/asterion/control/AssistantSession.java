@@ -212,10 +212,9 @@ final class AssistantSession {
                 invoking=true;
                 JSONObject receipt=AppBridge.invoke(app,request);
                 observed=observed.submitted(receipt.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,receipt));
+                observed=AssistantPartnerEvidence.observe(observed,receipt);
                 JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
-                observed=observed.observed(state.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,state));
+                observed=AssistantPartnerEvidence.observe(observed,state);
             }catch(Exception failure){
                 if(!invoking)observed=observed.submitted("not_dispatched");
             }
@@ -223,16 +222,23 @@ final class AssistantSession {
         });
     }
     void recheck(Context context,AssistantConversation owner,AssistantConversation.Message message){
-        if(!canOperate(owner,message)||message.actionRecord==null)return;
+        observeOperation(context,owner,message,false);
+    }
+    void cancelPartner(Context context,AssistantConversation owner,AssistantConversation.Message message){
+        observeOperation(context,owner,message,true);
+    }
+    private void observeOperation(Context context,AssistantConversation owner,AssistantConversation.Message message,boolean cancel){
+        if(!canOperate(owner,message)||message.actionRecord==null||cancel&&!message.actionRecord.mayCancel())return;
         Context app=context.getApplicationContext();AssistantActionRecord initial=message.actionRecord;
-        actionBusy=true;status="Checking existing operation without replay";changed();
+        actionBusy=true;status=cancel?"Requesting cancellation of the exact existing operation":"Checking existing operation without replay";changed();
         work.execute(()->{
             AssistantActionRecord observed=initial;
             try{
-                JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
-                observed=initial.observed(state.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,state));
-            }catch(Exception failure){observed=initial.observed("outcome_unknown");}
+                JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,cancel);
+                observed=AssistantPartnerEvidence.observe(initial,state);
+            }catch(Exception failure){
+                try{observed=AssistantPartnerEvidence.observe(initial,null);}catch(Exception ignored){}
+            }
             finishAction(app,owner,message,observed);
         });
     }
@@ -241,7 +247,7 @@ final class AssistantSession {
             actionBusy=false;
             if(conversation!=owner||!owner.messages.contains(message)){status="Operation outcome retained by the existing bridge.";changed();return;}
             message.actionRecord=observed;owner.revision++;
-            status="Provider observation: "+observed.observation+". Output verification remains separate.";
+            status="Last bound provider observation: "+observed.observation+". Check details are historical; output verification remains separate.";
             save(app);changed();
         });
     }

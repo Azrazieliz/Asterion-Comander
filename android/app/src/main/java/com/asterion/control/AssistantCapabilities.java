@@ -65,7 +65,7 @@ final class AssistantCapabilities {
                         JSONArray offered=verified.getJSONArray("actions"),selected=new JSONArray();
                         for(int i=0;i<offered.length()&&selected.length()<12;i++){
                             JSONObject action=offered.getJSONObject(i);
-                            if(AppBridge.uniqueAction(offered,action.getString("name")))selected.put(action);
+                            if(AppBridge.uniqueAction(offered,action.getString("name"))&&assistantRoute(pkg,action.getString("name")))selected.put(action);
                         }
                         entry.put("actions",selected).put("omitted_actions",offered.length()-selected.length())
                             .put("pack_version",verified.optInt("pack_version"))
@@ -127,7 +127,15 @@ final class AssistantCapabilities {
     /** Bind the internal proposal used by both assistant and cognitive dispatch.
      * AppBridge rechecks this opaque authority against a fresh pack on invoke.
      * Never refresh a stale caller pin or expose an approval epoch to the partner. */
+    /** The currently inspected Nexus download producer accepts browser-
+     * scoped request IDs only. Chat cannot impersonate the Browser or mint
+     * a second producer route from a capability name. */
+    static boolean assistantRoute(String pkg,String action){
+        return !("com.asterion.nexus".equals(pkg)&&"download.enqueue".equals(action));
+    }
     static void validate(Context context,JSONObject proposal)throws Exception{
+        if(!assistantRoute(proposal.optString("package"),proposal.optString("action")))
+            throw new SecurityException("browser_scoped_partner_action_requires_browser_owner");
         if(!(proposal.opt("package") instanceof String)||!(proposal.opt("action") instanceof String))
             throw new SecurityException("invalid_partner_identity");
         JSONObject pack=AppBridge.capabilities(context,proposal.getString("package"));
