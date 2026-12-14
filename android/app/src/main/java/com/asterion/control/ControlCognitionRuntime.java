@@ -1054,6 +1054,7 @@ public final class ControlCognitionRuntime {
             {"cognition.development.numerical.sequence.fit","Train selected recurrent parameters with retained window state and Adam history"},
             {"cognition.development.numerical.sequence.grow","Extend typed sequence with a neutral trainable residual"},
             {"cognition.development.numerical.sequence.migrate","Preserve numerical values while explicitly pruning neutral suffixes and migrating parameter history"},
+            {"cognition.development.numerical.sequence.compare","Compare frozen recurrent revisions on disjoint evaluation and retention sequences"},
             {"cognition.development.numerical.fit","Fit native numerical candidates with retained optimizer state"},
             {"cognition.development.numerical.grow","Investigate residuals and construct zero-gated numerical successors"},
             {"cognition.development.numerical.compare","Measure numerical candidates on disjoint evidence"},

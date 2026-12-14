@@ -5,6 +5,7 @@
 use super::*;
 mod training;
 mod migration;
+mod comparison;
 
 const SCHEMA:&str="asterion.control.sequence-model/1";
 const DOMAIN:&str="control.development.sequence-model";
@@ -341,6 +342,7 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.development.numerical.sequence.fit"|"cognition.development.numerical.sequence.fit.resume"=>training::fit(q,cancel),
         "cognition.development.numerical.sequence.grow"=>training::grow(q,cancel),
         "cognition.development.numerical.sequence.migrate"=>migration::migrate(q,cancel),
+        "cognition.development.numerical.sequence.compare"|"cognition.development.numerical.sequence.compare.resume"=>comparison::execute(q,cancel),
         _=>Err("E_UNSUPPORTED: sequence development operation".into()),
     }
 }
