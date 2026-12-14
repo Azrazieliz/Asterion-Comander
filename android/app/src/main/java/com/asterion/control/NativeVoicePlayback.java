@@ -28,6 +28,11 @@ public final class NativeVoicePlayback implements AutoCloseable {
         void drained(long epoch);
         void failed(long epoch, String reason);
     }
+    @FunctionalInterface public interface Guard { void check() throws Exception; }
+    /** Coarse output envelope sampled from device-reported frames, not a phoneme,
+     * microphone observation or evidence of audible/Character fidelity. */
+    public record Presentation(long epoch, boolean active, long playedFrames, double rms) {}
+    private record Envelope(long endFrame, double rms) {}
     public enum Offer { ACCEPTED, BACKPRESSURE, STALE, FINISHED }
     public record Snapshot(long epoch, String state, long acceptedFrames, long writtenFrames,
                            long playedFrames, long droppedFrames, long firstAudioNanos,
@@ -38,6 +43,12 @@ public final class NativeVoicePlayback implements AutoCloseable {
     private final Thread worker;
     private final int maximumBufferedMillis;
     private final ArrayDeque<short[]> queue = new ArrayDeque<>();
+    private final ArrayDeque<Envelope> envelopes = new ArrayDeque<>();
+    private Guard guard;
+    private long checkedAt, advancedAt;
+    private double playedRms;
+    private static final long GUARD_INTERVAL_NS = 25_000_000L;
+    private static final long PRESENTATION_FRESH_NS = 150_000_000L;
     private long epoch;
     private int sampleRate, channels, maximumBufferedFrames, offset;
     private short[] current;
@@ -59,7 +70,9 @@ public final class NativeVoicePlayback implements AutoCloseable {
     }
 
     /** Opens a new generation fence; device creation remains off the caller thread. */
-    public long begin(int sampleRate, int channels) {
+    public long begin(int sampleRate, int channels) { return begin(sampleRate, channels, () -> {}); }
+    public long begin(int sampleRate, int channels, Guard guard) {
+        if (guard == null) throw new NullPointerException("playback guard");
         if (sampleRate < 8000 || sampleRate > 96000 || (channels != 1 && channels != 2))
             throw new IllegalArgumentException("Unsupported PCM format");
         synchronized (gate) {
@@ -72,6 +85,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
             maximumBufferedFrames = Math.toIntExact((long) sampleRate * maximumBufferedMillis / 1000);
             accepted = written = played = dropped = firstAudioNanos = stopNanos = 0;
             failure = "";
+            this.guard = guard;
+            checkedAt = advancedAt = 0; playedRms = 0;
             finished = playing = false;
             state = "buffering";
             gate.notifyAll();
@@ -93,6 +108,17 @@ public final class NativeVoicePlayback implements AutoCloseable {
             if (frames == 0) return Offer.ACCEPTED;
             if (frames > maximumBufferedFrames || accepted - played + frames > maximumBufferedFrames)
                 return Offer.BACKPRESSURE;
+            // Envelope memory shares the PCM frame bound. No samples are retained
+            // beyond the existing playback queue; one value per <=20 ms block.
+            int window = Math.max(1, sampleRate / 50);
+            for (int first = 0; first < frames; first += window) {
+                int end = Math.min(frames, first + window);
+                double squared = 0;
+                for (int i = first * channels; i < end * channels; i++) {
+                    double v = samples[i] / 32768.0; squared += v * v;
+                }
+                envelopes.addLast(new Envelope(accepted + end, Math.sqrt(squared / ((end - first) * channels))));
+            }
             queue.addLast(Arrays.copyOf(samples, samples.length));
             accepted += frames;
             gate.notifyAll();
@@ -127,6 +153,14 @@ public final class NativeVoicePlayback implements AutoCloseable {
         }
     }
 
+    public Presentation presentation() {
+        synchronized (gate) {
+            boolean current = active(epoch) && played > 0 && advancedAt != 0
+                    && System.nanoTime() - advancedAt <= PRESENTATION_FRESH_NS;
+            return new Presentation(epoch, current, played, current ? playedRms : 0);
+        }
+    }
+
     private boolean active(long token) {
         return !closed && token == epoch && (state.equals("buffering") || state.equals("speaking") || state.equals("draining"));
     }
@@ -136,6 +170,12 @@ public final class NativeVoicePlayback implements AutoCloseable {
         long observed = sink.playedFrames();
         if (observed < played || observed > written)
             throw new IllegalStateException("Invalid device playback clock");
+        if (observed > played) {
+            advancedAt = System.nanoTime();
+            while (!envelopes.isEmpty() && envelopes.peekFirst().endFrame() < observed)
+                envelopes.removeFirst();
+            playedRms = envelopes.isEmpty() ? 0 : envelopes.peekFirst().rms();
+        }
         played = observed;
     }
 
@@ -154,6 +194,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
         if (current != null) Arrays.fill(current, (short) 0);
         for (short[] chunk : queue) Arrays.fill(chunk, (short) 0);
         queue.clear();
+        envelopes.clear(); guard = null; checkedAt = advancedAt = 0; playedRms = 0;
         current = null;
         offset = 0;
         playing = false;
@@ -167,6 +208,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
             long token;
             boolean open;
             int rate, channelCount, limit;
+            Guard currentGuard;
+            boolean recheck;
             synchronized (gate) {
                 if (closed) return;
                 if (!active(epoch)) { idle(); continue; }
@@ -174,7 +217,20 @@ public final class NativeVoicePlayback implements AutoCloseable {
                 token = epoch;
                 open = sink == null && (current != null || !queue.isEmpty());
                 rate = sampleRate; channelCount = channels; limit = maximumBufferedFrames;
+                currentGuard = guard;
+                recheck = open || checkedAt == 0 || System.nanoTime() - checkedAt >= GUARD_INTERVAL_NS;
             }
+            // Never hold the playback gate while crossing the native boundary:
+            // Stop can retire the generation even if validation is still running.
+            try {
+                if (recheck) {
+                    currentGuard.check();
+                    synchronized (gate) {
+                        if (!active(token)) continue;
+                        checkedAt = System.nanoTime();
+                    }
+                }
+            } catch (Exception problem) { fail(token, problem); continue; }
             if (open) {
                 Sink created = null;
                 try {
@@ -182,8 +238,9 @@ public final class NativeVoicePlayback implements AutoCloseable {
                     // generation meanwhile. A late opened sink is never played.
                     created = factory.open(rate, channelCount, limit);
                     if (created == null) throw new IllegalStateException("Missing PCM sink");
+                    currentGuard.check();
                     synchronized (gate) {
-                        if (active(token)) { sink = created; created = null; }
+                        if (active(token)) { sink = created; created = null; checkedAt = System.nanoTime(); }
                     }
                     if (created != null) { created.pauseAndFlush(); created.close(); }
                 } catch (Exception problem) {

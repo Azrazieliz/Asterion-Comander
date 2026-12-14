@@ -9,10 +9,14 @@ import android.media.AudioTrack;
 final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
     private final AudioTrack track;
     private long wraps, lastHead;
+    private final int preferredId;
+    private int observedRoute = -1;
+    private boolean started;
     private boolean closed;
 
     /** Constructed by NativeVoicePlayback's worker, never by the main thread. */
     NativeVoiceAudioTrack(int rate, int channels, int maximumBufferedFrames, AudioDeviceInfo device) {
+        preferredId = device == null ? -1 : device.getId();
         int mask = channels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
         int minimum = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         if (minimum <= 0) throw new IllegalStateException("PCM device format unavailable");
@@ -33,14 +37,32 @@ final class NativeVoiceAudioTrack implements NativeVoicePlayback.Sink {
     }
     @Override public int write(short[] samples, int offset, int count) {
         if (closed) throw new IllegalStateException("PCM sink closed");
+        checkRoute();
         int written = track.write(samples, offset, count, AudioTrack.WRITE_NON_BLOCKING);
         if (written < 0) throw new IllegalStateException("PCM write failed:" + written);
         return written;
     }
-    @Override public void play() { track.play(); }
+    @Override public void play() { track.play(); started = true; checkRoute(); }
+    private void checkRoute() {
+        if (!started) return;
+        AudioDeviceInfo actual = track.getRoutedDevice();
+        if (actual == null) {
+            if (observedRoute != -1) throw new IllegalStateException("Audio route disconnected");
+            return;
+        }
+        int id = actual.getId();
+        if ((preferredId != -1 && preferredId != id) || (observedRoute != -1 && observedRoute != id))
+            throw new IllegalStateException("Audio route changed");
+        observedRoute = id;
+    }
     @Override public long playedFrames() {
+        checkRoute();
         long head = Integer.toUnsignedLong(track.getPlaybackHeadPosition());
-        if (head < lastHead) wraps += 1L << 32;
+        if (head < lastHead) {
+            if (lastHead < 0xf0000000L || head > 0x0fffffffL)
+                throw new IllegalStateException("Device playback clock reset");
+            wraps += 1L << 32;
+        }
         lastHead = head;
         return wraps + head;
     }

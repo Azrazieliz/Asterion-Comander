@@ -278,6 +278,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         },
         "voice.synthesis.start"=>start_synthesis(q),
         "voice.synthesis.read"=>read_synthesis(q),
+        "voice.synthesis.validatePlayback"=>validate_playback(q),
         "voice.pronunciation"=>{
             let text=q["text"].as_str().ok_or("E_TYPE: pronunciation text required")?;
             if text.len()>16384{return Err("E_RESOURCE: pronunciation turn exceeds 16384 UTF-8 bytes".into());}
@@ -330,6 +331,16 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     out["pronunciation"]=normalized_plan;out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
     if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}
     Ok(out)
+}
+fn validate_playback(q:&Value)->Result<Value,String>{
+    let(handle,slot)=lookup(q)?;check(&slot)?;
+    let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if s.synth.is_none() || !matches!(s.phase,"generating"|"generation_drained") || s.output_format!="pcm16" {
+        return Err("E_STATE: no current PCM synthesis playback".into());
+    }
+    check_recognition_lease(&s)?;check(&slot)?;
+    let mut out=summary(handle,&slot,&s);
+    out["speechCurrent"]=json!(true);Ok(out)
 }
 fn read_synthesis(q:&Value)->Result<Value,String>{
     let(handle,slot)=lookup(q)?;check(&slot)?;

@@ -195,6 +195,12 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),
             Math.toIntExact(unsignedInteger(result, "channels")));
     }
+    @Override public void validatePlayback(NativeVoiceRuntime.NativeId id) throws Exception {
+        JSONObject result = call(request("voice.synthesis.validatePlayback", id));
+        if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch()
+                || !exactBoolean(result, "speechCurrent"))
+            throw new IllegalStateException("E_ACCEPTANCE_STALE: playback lease changed");
+    }
     @Override public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximumSamples) throws Exception {
         JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples));
         long firstSample = unsignedInteger(result, "firstSample");

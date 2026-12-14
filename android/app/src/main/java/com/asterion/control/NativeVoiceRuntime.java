@@ -31,6 +31,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         /** Native accepted-model engines revalidate their signed recognition lease
          * at callback and dialogue dispatch, after the runtime epoch fence. */
         default void validateRecognitionForDispatch(NativeId id, Recognition recognition) throws Exception {}
+        default void validatePlayback(NativeId id) throws Exception {}
         Format beginSpeech(NativeId id, String text, String language, String voiceId,
                            boolean experimentalAuthorized) throws Exception;
         Chunk readSpeech(NativeId id, int maximumSamples) throws Exception;
@@ -285,7 +286,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             long output;
             synchronized (gate) {
                 if (!live(turn)) return;
-                output = playback.begin(format.sampleRate(), format.channels()); playbackEpoch = output;
+                output = playback.begin(format.sampleRate(), format.channels(), () -> engine.validatePlayback(id)); playbackEpoch = output;
             }
             long expectedSample = 0;
             while (currentId(turn) != null) {
@@ -383,6 +384,14 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     }
     public Status status() { synchronized (gate) { return snapshot(); } }
     public NativeVoicePlayback.Snapshot playbackStatus() { return playback.snapshot(); }
+    public NativeVoicePlayback.Presentation presentation(long expectedEpoch) {
+        synchronized (gate) {
+            NativeVoicePlayback.Presentation frame = playback.presentation();
+            if (expectedEpoch == epoch && playbackEpoch != 0 && frame.epoch() == playbackEpoch && state == State.SPEAKING)
+                return frame;
+            return new NativeVoicePlayback.Presentation(0, false, 0, 0);
+        }
+    }
 
     private long replace(String selectedLanguage) {
         stop();
