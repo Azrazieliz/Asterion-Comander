@@ -325,7 +325,7 @@ def save_transfer_receipt(row: dict) -> dict:
             "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
             "cancellation_requested","stop_requested","stop_requested_at","remote_cancel_dispatched",
-            "publication_admitted","reconcile_only",
+            "publication_admitted","reconcile_only","batch_parent_id",
             "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
@@ -350,7 +350,7 @@ def save_transfer_receipt(row: dict) -> dict:
                     # silently replace the authorized source or phone.
                     for field in ("direction","source_key","pairing_key","destination_key","destination_parent_key","export_id",
                                   "phone_transfer_id","sha256","transfer_protocol","staging_file_key","prepared_bundle_sha256",
-                                  "expected_export_name","expected_export_size","expected_export_sha256"):
+                                  "expected_export_name","expected_export_size","expected_export_sha256","batch_parent_id"):
                         if field in previous and previous[field]!=record.get(field):
                             raise ValueError("Transfer receipt identity changed")
                     # Stop is a durable, irreversible withdrawal of mutation authority.
@@ -372,6 +372,16 @@ def save_transfer_receipt(row: dict) -> dict:
                          (record.get("bytes_sent",0)==previous.get("bytes_sent",0) and
                           record["prefix_sha256"]!=previous["prefix_sha256"]))):
                         raise ValueError("Verified transfer prefix changed")
+                parent_id=record.get("batch_parent_id")
+                if parent_id is not None:
+                    parent=db.execute("SELECT receipt FROM transfer_batches WHERE id=?",(parent_id,)).fetchone()
+                    if parent is None or not _batch_child_matches(json.loads(parent[0]),record):
+                        raise ValueError("Transfer does not match the admitted batch child")
+                    stopped=db.execute("SELECT requested FROM transfer_batch_stops WHERE id=?",(parent_id,)).fetchone()
+                    if stopped:
+                        if not prior:raise BatchStopConflict("Batch Stop retained; no child admitted")
+                        record["stop_requested"]=True
+                        record.setdefault("stop_requested_at",stopped[0])
                 encoded=json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False)
                 if len(encoded.encode("utf-8"))>16384:raise ValueError("Transfer receipt exceeds metadata budget")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
@@ -424,6 +434,75 @@ def _batch_payload(record):
     return encoded
 
 
+    db.execute("""CREATE TABLE IF NOT EXISTS transfer_batch_stops(
+        id TEXT PRIMARY KEY, requested REAL NOT NULL)""")
+
+
+class BatchStopConflict(ValueError):
+    """The retained parent withdrawal prohibits new child admission."""
+
+
+def _batch_child_matches(parent,child):
+    if (parent.get("pairing_key")!=child.get("pairing_key")
+            or parent.get("direction")!=child.get("direction")
+            or child.get("batch_parent_id",parent.get("id"))!=parent.get("id")):
+        return False
+    matches=[m for m in parent.get("children",[]) if m.get("id")==child.get("id")]
+    if len(matches)!=1:return False
+    member=matches[0]
+    if parent["direction"]=="pc_to_phone":
+        return (member.get("source_key") is not None and member["source_key"]==child.get("source_key")
+                and member.get("name")==child.get("android_name")
+                and member.get("size")==child.get("size"))
+    return (parent["direction"]=="phone_to_pc"
+            and all(member.get(k) is not None and member[k]==child.get(k)
+                    for k in ("destination_key","destination_parent_key","export_id"))
+            and member.get("name")==child.get("pc_name")
+            and member.get("size")==child.get("expected_export_size")
+            and member.get("expected_sha256")==child.get("expected_export_sha256"))
+
+
+def request_transfer_batch_stop(ident):
+    """Commit a one-way parent fence and matching child withdrawals atomically.
+
+    The worker revision is independent of the withdrawal, so it can still
+    record a terminal outcome. No transport call occurs inside this transaction.
+    """
+    with _GUARD:
+        db=_connection()
+        try:
+            _transfer_table(db);_transfer_batch_table(db)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("SELECT receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
+                if not row:
+                    db.execute("COMMIT");return None
+                parent=json.loads(row[0])
+                if parent.get("state") in ("completed","failed","cancelled"):
+                    db.execute("COMMIT");return {"accepted":False,"children":[]}
+                now=time.time()
+                db.execute("INSERT OR IGNORE INTO transfer_batch_stops VALUES(?,?)",(ident,now))
+                requested=db.execute("SELECT requested FROM transfer_batch_stops WHERE id=?",(ident,)).fetchone()[0]
+                children=[]
+                for member in parent["children"]:
+                    child_id=member["id"]
+                    saved=db.execute("SELECT receipt FROM transfer_receipts WHERE id=?",(child_id,)).fetchone()
+                    if not saved:continue
+                    child=json.loads(saved[0])
+                    if not _batch_child_matches(parent,child) or child.get("state") in ("completed","failed","cancelled"):
+                        continue
+                    child["stop_requested"]=True
+                    child.setdefault("stop_requested_at",requested)
+                    db.execute("UPDATE transfer_receipts SET receipt=? WHERE id=?",
+                               (json.dumps(child,ensure_ascii=False,separators=(",",":"),allow_nan=False),child_id))
+                    children.append(child_id)
+                db.execute("COMMIT")
+                return {"accepted":True,"children":children}
+            except BaseException:
+                db.execute("ROLLBACK");raise
+        finally:db.close()
+
+
 def read_transfer_batch(ident):
     if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
         return None
@@ -431,8 +510,12 @@ def read_transfer_batch(ident):
         db=_connection()
         try:
             _transfer_batch_table(db)
-            row=db.execute("SELECT revision,receipt FROM transfer_batches WHERE id=?",(ident,)).fetchone()
-            return (row[0],json.loads(row[1])) if row else None
+            row=db.execute("SELECT b.revision,b.receipt,s.requested FROM transfer_batches b LEFT JOIN transfer_batch_stops s ON b.id=s.id WHERE b.id=?",(ident,)).fetchone()
+            if not row:return None
+            receipt=json.loads(row[1])
+            if row[2] is not None:
+                receipt.update(stop_requested=True,stop_requested_at=row[2])
+            return row[0],receipt
         finally:db.close()
 
 
