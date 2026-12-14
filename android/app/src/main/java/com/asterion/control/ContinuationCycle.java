@@ -524,7 +524,7 @@ final class ContinuationCycle {
     state.put("state","queueing").put("checkpoint",checkpointId)
       .put("queue_body",body)
       .put("queue_prior_checkpoint",prior.optString("last_checkpoint",""))
-      .put("queue_prior_sequence",prior.optInt("sequence",0))
+      .put("queue_prior_sequence",prior.optLong("sequence",0))
       .put("queue_prior_state",prior.optString("state","idle"));
     save();
     return reconcileQueue();
@@ -541,13 +541,13 @@ final class ContinuationCycle {
         if(body==null||!checkpoint.equals(body.optString("checkpoint_id"))||
            !CycleRecoveryPolicy.unchangedBeforeQueue(
              state.optString("queue_prior_checkpoint",""),
-             state.optInt("queue_prior_sequence",-1),
+             state.optLong("queue_prior_sequence",-1),
              state.optString("queue_prior_state",""),
-             other.optString("last_checkpoint",""),other.optInt("sequence",0),
+             other.optString("last_checkpoint",""),other.optLong("sequence",0),
              other.optString("state","idle")))
           throw new IllegalStateException("Queue identity or prior ledger changed");
         ledger.queueCycle(body,state.optString("queue_prior_checkpoint",""),
-            state.optInt("queue_prior_sequence",-1),state.optString("queue_prior_state",""));
+            state.optLong("queue_prior_sequence",-1),state.optString("queue_prior_state",""));
         other=ledger.status();
       }
       if(!checkpoint.equals(other.optString("last_checkpoint","")))

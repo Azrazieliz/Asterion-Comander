@@ -1,13 +1,8 @@
 package com.asterion.control;
 
 import android.content.Context;
-import android.util.AtomicFile;
 import org.json.JSONObject;
 import org.json.JSONArray;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Phone-owned, opt-in continuation checkpoint ledger.
@@ -27,11 +22,21 @@ final class ContinuationLedger {
     if (singleton == null) singleton = new ContinuationLedger(context.getApplicationContext());
     return singleton;
   }
-  private final AtomicFile store;
+  private final ContinuationJournal journal;
   private JSONObject state;
+  private boolean storageUnavailable;
   private ContinuationLedger(Context context) {
-    store = new AtomicFile(new File(context.getNoBackupFilesDir(), FILE));
-    state = read();
+    ContinuationJournal opened=null;
+    try{opened=ContinuationJournal.open(context,fresh());state=opened.read();}
+    catch(Exception failure){storageUnavailable=true;state=unavailable();}
+    journal=opened;
+  }
+  private JSONObject unavailable(){
+    try{return fresh().put("state","requires_manual_review").put("last_error","Continuation journal unavailable; original records preserved").put("storage_available",false);}
+    catch(Exception impossible){return fresh();}
+  }
+  private void requireStorage(){
+    if(storageUnavailable||journal==null)throw new IllegalStateException("Continuation journal unavailable; no replay or reset");
   }
   private JSONObject fresh() {
     JSONObject j = new JSONObject();
@@ -41,24 +46,23 @@ final class ContinuationLedger {
     } catch (Exception ignored) {}
     return j;
   }
-  private JSONObject read() {
-    try (FileInputStream in = store.openRead()) {
-      return new JSONObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-    } catch (Exception ignored) { return fresh(); }
+  private void persist()throws Exception{persist(null);}
+  private void persist(String fingerprint)throws Exception{
+    requireStorage();
+    try{journal.save(state,fingerprint);}
+    catch(Exception failure){storageUnavailable=true;state=unavailable();throw failure;}
   }
-  private void persist() throws Exception {
-    FileOutputStream out = store.startWrite();
-    try {
-      out.write(state.toString().getBytes(StandardCharsets.UTF_8));
-      out.flush();
-      store.finishWrite(out);
-    } catch (Exception e) { store.failWrite(out); throw e; }
-  }
-  synchronized JSONObject status() throws Exception {
-    // Do not leak a queued prompt to an unauthenticated UI screen.
-    return new JSONObject(state.toString());
+  synchronized JSONObject status()throws Exception{
+    if(storageUnavailable||journal==null)return unavailable();
+    JSONObject result=new JSONObject(state.toString());
+    // The local state machine owns the pending message; status does not
+    // disclose its contents to remote observers.
+    JSONObject pending=result.optJSONObject("pending");if(pending!=null)pending.remove("message");
+    return result.put("history",journal.preview()).put("history_total",journal.count())
+      .put("history_is_preview",true).put("storage_available",true);
   }
   synchronized JSONObject configure(boolean enabled) throws Exception {
+    requireStorage();
     String current=state.optString("state","idle");
     if(!enabled && !"paused".equals(current)){
       state.put("paused_previous_state",current).put("state","paused");
@@ -73,13 +77,14 @@ final class ContinuationLedger {
   synchronized JSONObject queue(JSONObject body) throws Exception {
     return queueBounded(body,MAX_PROMPT);
   }
-  synchronized JSONObject queueCycle(JSONObject body,String prior,int sequence,String phase) throws Exception {
+  synchronized JSONObject queueCycle(JSONObject body,String prior,long sequence,String phase) throws Exception {
     if(!CycleRecoveryPolicy.unchangedBeforeQueue(prior,sequence,phase,
-        state.optString("last_checkpoint",""),state.optInt("sequence",0),state.optString("state","idle")))
+        state.optString("last_checkpoint",""),state.optLong("sequence",0),state.optString("state","idle")))
       throw new IllegalStateException("Continuation ledger changed before durable queue");
     return queueBounded(body,MAX_CYCLE_PROMPT);
   }
   private JSONObject queueBounded(JSONObject body,int maxPrompt) throws Exception {
+    requireStorage();
     if (!state.optBoolean("enabled")) throw new IllegalStateException("Owner has not enabled ChatGPT continuation on this Android phone");
     String project = body.optString("project", "").trim();
     String checkpoint = body.optString("checkpoint_id", "").trim();
@@ -92,11 +97,14 @@ final class ContinuationLedger {
       throw new IllegalArgumentException("Priority tier must be 5*, 6* or 7*");
     if (spec.length() < 3 || spec.length() > 250 || text.isEmpty() || text.length() > maxPrompt)
       throw new IllegalArgumentException("Invalid spec reference or continuation message");
-    JSONArray history=state.optJSONArray("history");
-    if(history!=null)for(int i=0;i<history.length();i++)
-      if(checkpoint.equals(history.optString(i)))
-        return new JSONObject().put("ok",true).put("duplicate",true)
-          .put("state",state.optString("state"));
+    String fingerprint=ContinuationJournal.sha(new JSONArray().put(project).put(checkpoint).put(tier).put(spec).put(text).toString());
+    JSONObject prior=journal.find(checkpoint);
+    if(prior!=null){
+      if(!prior.optBoolean("legacy_identity_only")&&!fingerprint.equals(prior.optString("request_sha256")))
+        throw new IllegalStateException("Checkpoint identity already used for a different request");
+      return new JSONObject().put("ok",true).put("duplicate",true).put("checkpoint_id",checkpoint)
+        .put("request_identity_verified",!prior.optBoolean("legacy_identity_only")).put("state",state.optString("state"));
+    }
     String before=state.optString("state","idle");
     if(!("idle".equals(before)||"acknowledged".equals(before)||
          "cancelled".equals(before)||"failed".equals(before)))
@@ -120,19 +128,15 @@ final class ContinuationLedger {
     JSONObject item = new JSONObject().put("project", project).put("checkpoint_id", checkpoint)
       .put("priority_tier", tier).put("spec_reference", spec).put("message", envelope)
       .put("queued_at_ms", System.currentTimeMillis());
-    if(history==null)history=new JSONArray();
-    JSONArray kept=new JSONArray();
-    for(int i=Math.max(0,history.length()-62);i<history.length();i++)
-      kept.put(history.optString(i));
-    kept.put(checkpoint);
-    state.put("history",kept);
-    state.put("pending", item).put("state", "queued").put("last_checkpoint", checkpoint)
-      .put("sequence", state.optInt("sequence", 0) + 1).put("last_error", "")
-      .put("attempt_count",0).put("last_attempt_ms",0);
-    persist();
+    state.put("pending",item).put("state","queued").put("last_checkpoint",checkpoint)
+      .put("sequence",Math.addExact(state.getLong("sequence"),1L)).put("last_error","")
+      .put("attempt_count",0).put("last_attempt_ms",0).put("uncertain_send",false);
+    state.remove("response_receipt");state.remove("response_observed_ms");
+    persist(fingerprint);
     return new JSONObject().put("ok", true).put("state", "queued").put("checkpoint_id", checkpoint);
   }
   synchronized JSONObject dispatch() throws Exception {
+    requireStorage();
     if (!state.optBoolean("enabled")) throw new IllegalStateException("Continuation disabled on phone");
     if (!"queued".equals(state.optString("state")) || !state.has("pending"))
       throw new IllegalStateException("No queued checkpoint");
@@ -158,13 +162,13 @@ final class ContinuationLedger {
     }
     String message = state.getJSONObject("pending").getString("message");
     // Save dispatching BEFORE touching another app: a crash cannot cause replay.
-    state.put("state", "dispatching")
+    state.put("state", "dispatching").put("uncertain_send",true)
          .put("attempt_count", attempts+1)
          .put("last_attempt_ms",System.currentTimeMillis());
     persist();
     JSONObject outcome = service.sendChatMessage(message);
     if (outcome.optBoolean("sent")) {
-      state.put("state", "submitted_unverified")
+      state.put("state", "submitted_unverified").put("uncertain_send",false)
         .put("last_submit_ms", System.currentTimeMillis()).put("last_error", "");
       state.remove("pending");
     } else if(outcome.optBoolean("uncertain")) {
@@ -175,7 +179,7 @@ final class ContinuationLedger {
       // Transient composer/UI delays can be retried by a new ChatGPT window
       // event. A conflicting user draft is never overwritten or retried.
       boolean conflict=reason.contains("user text")||reason.contains("refusing to overwrite");
-      state.put("state", conflict?"requires_manual_review":"queued")
+      state.put("state", conflict?"requires_manual_review":"queued").put("uncertain_send",false)
         .put("last_error",reason);
     }
     persist();
@@ -187,6 +191,7 @@ final class ContinuationLedger {
    * the transport. The phone cannot infer model processing from UI clicks.
    */
   synchronized JSONObject acknowledge(String checkpoint,String receipt) throws Exception {
+    requireStorage();
     String current=state.optString("state");
     if(!("submitted_unverified".equals(current)||
          ("paused".equals(current)&&"submitted_unverified".equals(state.optString("paused_previous_state")))) ||
@@ -196,6 +201,7 @@ final class ContinuationLedger {
       throw new IllegalArgumentException("Response evidence marker required (8-512 characters)");
     state.put("state",state.optBoolean("enabled")?"acknowledged":"paused")
          .put("paused_previous_state",state.optBoolean("enabled")?"":"acknowledged")
+         .put("uncertain_send",false)
          .put("response_observed_ms",System.currentTimeMillis())
          .put("response_receipt",receipt);
     persist();
@@ -212,6 +218,7 @@ final class ContinuationLedger {
    * performed here so a remote method cannot declare itself acknowledged.
    */
   synchronized JSONObject reconcileObservedReply(String checkpoint) throws Exception {
+    requireStorage();
     String current=state.optString("state","");
     if(!("requires_manual_review".equals(current)||
          "dispatching".equals(current)))
@@ -230,6 +237,7 @@ final class ContinuationLedger {
     long now=System.currentTimeMillis();
     state.put("state",state.optBoolean("enabled")?"acknowledged":"paused")
       .put("paused_previous_state",state.optBoolean("enabled")?"":"acknowledged")
+      .put("uncertain_send",false)
       .put("response_observed_ms",now)
       .put("response_receipt","accessibility-uncertain-send-reconciled-"+checkpoint+"-"+now)
       .put("last_error","");
@@ -241,8 +249,11 @@ final class ContinuationLedger {
   }
 
   synchronized JSONObject cancel() throws Exception {
+    requireStorage();
     String current=state.optString("state");
-    if("dispatching".equals(current) || "submitted_unverified".equals(current))
+    String effective="paused".equals(current)?state.optString("paused_previous_state"):current;
+    if("dispatching".equals(effective)||"submitted_unverified".equals(effective)||
+       ("requires_manual_review".equals(effective)&&state.optBoolean("uncertain_send",true)))
       throw new IllegalStateException("A send may already have happened; inspect before cancelling");
     if("queued".equals(current)||"failed".equals(current)||"requires_manual_review".equals(current)||
        ("paused".equals(current)&&"queued".equals(state.optString("paused_previous_state")))){
@@ -254,9 +265,10 @@ final class ContinuationLedger {
     return new JSONObject().put("ok",true).put("state",state.optString("state"));
   }
   synchronized JSONObject recover() throws Exception {
+    requireStorage();
     // A previous dispatch might have sent the message before a crash; NEVER replay it.
     if ("dispatching".equals(state.optString("state"))) {
-      state.put("state", "requires_manual_review");
+      state.put("state", "requires_manual_review").put("uncertain_send",true);
       persist();
     }
     return status();

@@ -3,8 +3,8 @@ package com.asterion.control;
 /** Recovery of the existing phone-owned continuation ledger, not a new executor. */
 final class CycleRecoveryPolicy {
   private CycleRecoveryPolicy(){}
-  static boolean unchangedBeforeQueue(String prior,int sequence,String phase,
-                                      String current,int currentSequence,String currentPhase){
+  static boolean unchangedBeforeQueue(String prior,long sequence,String phase,
+                                      String current,long currentSequence,String currentPhase){
     return prior!=null&&prior.equals(current)&&sequence>=0&&sequence==currentSequence&&
       phase!=null&&phase.equals(currentPhase)&&
       ("idle".equals(phase)||"acknowledged".equals(phase)||"cancelled".equals(phase)||"failed".equals(phase));
