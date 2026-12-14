@@ -14,6 +14,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
+sys.dont_write_bytecode = True
+from control_host_artifacts import host_library_name, stage_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "asterion.control.native-inputs/1"
@@ -85,18 +88,20 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="control-identity-") as temporary:
         tmp = Path(temporary)
         libdir = tmp / "lib"; libdir.mkdir()
-        selected = libdir / "libcontrol_intelligence.so"
-        shutil.copyfile(paths[1], selected)
-        if sha(selected) != before[str(paths[1])]:
-            raise ValueError("Library changed during immutable probe preparation")
+        selected = stage_artifact(paths[1], libdir / host_library_name())
+        dependency = stage_artifact(paths[2], tmp / "json-java.jar")
+        if selected.sha256 != before[str(paths[1])] or dependency.sha256 != before[str(paths[2])]:
+            raise ValueError("Library or JSON dependency changed during immutable probe preparation")
         sources = [ROOT / "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
                    ROOT / "tests/native_control/ControlNativeBuildIdentityProbe.java"]
         subprocess.run([java, "-XX:-UsePerfData", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17", "-target", "17",
-                        "-cp", str(paths[2]), "-d", str(tmp), *map(str, sources)], check=True, capture_output=True, timeout=30)
+                        "-cp", str(dependency.staged), "-d", str(tmp), *map(str, sources)], check=True, capture_output=True, timeout=30)
         result = subprocess.run([java, "--enable-native-access=ALL-UNNAMED", "-XX:-UsePerfData", "-Djava.library.path=" + str(libdir),
-                                 "-cp", str(tmp) + os.pathsep + str(paths[2]), "com.asterion.control.ControlNativeBuildIdentityProbe"],
+                                 "-cp", str(tmp) + os.pathsep + str(dependency.staged), "com.asterion.control.ControlNativeBuildIdentityProbe"],
                                 check=True, capture_output=True, text=True, timeout=30)
         jni = json.loads(result.stdout.strip())
+        if not selected.unchanged() or not dependency.unchanged():
+            raise ValueError("Staged JNI library or JSON dependency changed during probe")
     if expected != source_identity() or before != {str(p): sha(p) for p in paths}:
         raise ValueError("Source or selected native artifact changed during identity verification")
     cli_errors, jni_errors = mismatches(cli, expected), mismatches(jni, expected)
