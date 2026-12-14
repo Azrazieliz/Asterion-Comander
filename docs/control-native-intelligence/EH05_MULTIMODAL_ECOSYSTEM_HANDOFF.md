@@ -20,7 +20,10 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Host playback/presentation regression | `1fe4f3006763bae1dc0069c7fba1722900531854` | `61a75f15ea9ced7540d7793ef597b92948886f6d` |
 | Exact partner observations and scoped cancellation | `a0323d623e0815912cf0a3d72fe209840f38e4a3` | `474f74bba5b7f404f2e9d359d6785cc36552d546` |
 
-Current material source checkpoint: `a0323d623e0815912cf0a3d72fe209840f38e4a3`; tree `474f74bba5b7f404f2e9d359d6785cc36552d546`. This handoff is a documentation-only descendant.
+| Intermediate handoff | `bfe677c2c6d1c431dc39394469cdd7781412bd3d` | `87b1f1ba61f00c9158335109650dd83848e1d2da` |
+| Related original verification and transient text consumption | `67078a728dd33cc8e77e21b439acb3fadf616d5a` | `4ca8f3871d25cdbb115d18cb691c63315fc44b6e` |
+
+Current production source checkpoint: `67078a728dd33cc8e77e21b439acb3fadf616d5a`; tree `4ca8f3871d25cdbb115d18cb691c63315fc44b6e`. This handoff/regression commit descends from it.
 
 Each material publication used GitHub tree creation, commit creation and non-forced expected-head ref update, followed by ref/commit/tree retrieval; exact tree matched. No direct Git transport: github.com DNS failed in the local container. No Rust/Cargo or Android SDK available. No fabricated native compile or qualification.
 
@@ -61,6 +64,18 @@ for i in 1 2 3; do java -cp classes com.asterion.control.EH05VoicePresentationTe
 ```
 
 Exact production blobs verified via local git hash-object: NativeVoicePlayback.java `365e6acf50e950e87fd0f97b5eda8f873f2ebc5b`, NativeReadbackText.java `4b9aec6a04fec7c9f3e9dd182ae95851baaba4ca`, regression `9997b641ba7c88ce00eff466a38c9ac6a4d9e703`. Real queue implementation; explicit sink/device-clock/authority doubles. Includes copied PCM RMS, silent PCM, queued vs observed distinction, revocation during drain, blocked guard Stop, stale epoch, flush/drop, exact completion and fenced prose. Not native recognition, physical speaker, signed live lease or Android lifecycle execution.
+
+## Related original consumption
+
+Nexus related-original items now have a real verification action: complete byte extent and SHA-256, with cancellation and a fresh exact scope inventory/parent pin after reading. Explicitly selected UTF-8 plain text/Markdown/CSV up to the preview consumer's 128 KiB bound is decoded strictly and displayed as literal text (not rendered markup, formula execution, model context or a persisted file); other sizes/formats retain a full-stream verification action with no preview claim. Preview is cleared on pause/close/revocation, with current source/parent checks and a local timeout. The 512 MiB provider read limit is unchanged. No new read authority, offline grant or K02–K07/E01–E09 access invented.
+
+```sh
+javac -encoding UTF-8 -d classes com/asterion/control/NexusOriginalText.java com/asterion/control/NexusVerifiedStream.java com/asterion/control/EH05OriginalTextTest.java
+java -cp classes com.asterion.control.EH05OriginalTextTest
+# EH05 related original text checks: 15
+```
+
+Actual host checks on exact production blobs `d36a5523e2b9c3c31365d48c0fc6baaf49ac4915` and `f21216d4a355cf6f6c4d89b7470fbabec5dd15b0`; regression blob `e14e84b0c2ccceb1f1ceb37aedc741ed5b2f489d`. Inert UTF-8 multilingual text, literal markup, invalid UTF-8/control bytes, unsupported type/extent, digest and extent mismatch, final revocation, exact maximum-size read. Android dialog/provider rechecks uncompiled and not physically executed.
 
 ## Qualification and migration
 
