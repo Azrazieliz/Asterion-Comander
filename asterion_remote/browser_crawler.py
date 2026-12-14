@@ -9,6 +9,7 @@ and DNS-rebinding SSRF targets. No cookies, credentials or paid service.
 from __future__ import annotations
 
 import hashlib
+import codecs
 import http.client
 import ipaddress
 import re
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -71,31 +72,83 @@ class _PinnedHttps(http.client.HTTPSConnection):
             raise
 
 
-def validated_public_https(url: str) -> tuple[str, str, str]:
-    if not isinstance(url, str) or len(url) > 2048 or any(ord(x) < 32 for x in url):
-        raise HTTPException(422, "Invalid public HTTPS URL")
+_CREDENTIAL_PARAMETERS = frozenset({
+    "access_token", "id_token", "refresh_token", "api_key", "apikey",
+    "authorization", "password", "passwd", "client_secret", "session_id",
+    "sessionid", "signature", "x-amz-signature", "x-goog-signature",
+})
+_TRANSITION_NETWORKS = tuple(ipaddress.ip_network(x) for x in (
+    "2002::/16", "2001::/32", "64:ff9b::/96", "64:ff9b:1::/48"
+))
+
+
+def _public_address(value: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None or any(addr in net for net in _TRANSITION_NETWORKS):
+            return False
+    return addr.is_global and not addr.is_multicast and not addr.is_reserved
+
+
+def _normalized_url(url: str, *, https_only: bool = True) -> str:
+    """Normalize network identity without DNS or weakening the exact query."""
+    if (not isinstance(url, str) or not 8 <= len(url) <= 2048
+            or "\\" in url or any(ord(x) <= 32 or ord(x) == 127 for x in url)):
+        raise HTTPException(422, "Invalid public URL")
     try:
         parsed = urlsplit(url)
         host = parsed.hostname
         port = parsed.port
-    except ValueError as exc:
+        if parsed.scheme.lower() not in (("https",) if https_only else ("https", "http")) or not host:
+            raise HTTPException(422, "Only credential-free HTTPS websites are crawlable")
+        # Empty userinfo is still userinfo. Percent-encoded hostname
+        # delimiters and IPv6 zone identifiers are not public DNS names.
+        if parsed.username is not None or parsed.password is not None or "%" in host:
+            raise HTTPException(422, "Credential-bearing or scoped URL is not crawlable")
+        default_port = 443 if parsed.scheme.lower() == "https" else 80
+        if port not in (None, default_port):
+            raise HTTPException(422, "Nonstandard website ports are not crawlable")
+        try:
+            literal = ipaddress.ip_address(host)
+        except ValueError:
+            host = host.rstrip(".").encode("idna").decode("ascii").lower()
+            if (not host or len(host) > 253 or not all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                for label in host.split(".")
+            )):
+                raise HTTPException(422, "Malformed public hostname")
+            netloc = host
+        else:
+            if not _public_address(str(literal)):
+                raise HTTPException(403, "Private, reserved or transition addresses are not crawlable")
+            netloc = "[" + literal.compressed + "]" if literal.version == 6 else literal.compressed
+        if host == "onion" or host.endswith(".onion"):
+            raise HTTPException(403, "Onion services require separate Tor Browser routing")
+        # Signed, credentialed and session-bearing URLs belong to the
+        # separately authorized browser/download path, never public research.
+        if any(key.casefold() in _CREDENTIAL_PARAMETERS for key, _ in
+               parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=256)):
+            raise HTTPException(422, "Credential-bearing URL is not public research")
+        normalized = urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
+        if len(normalized) > 2048:
+            raise HTTPException(422, "Normalized public URL exceeds input budget")
+        return normalized
+    except (ValueError, UnicodeError) as exc:
         raise HTTPException(422, "Malformed public URL") from exc
-    if parsed.scheme.lower() != "https" or not host or parsed.username or parsed.password:
-        raise HTTPException(422, "Only credential-free HTTPS websites are crawlable")
-    if host.lower().rstrip(".").endswith(".onion") or host.lower().rstrip(".") == "onion":
-        raise HTTPException(403, "Onion services require separate Tor Browser routing")
-    if port not in (None, 443):
-        raise HTTPException(422, "Nonstandard website ports are not crawlable")
-    if parsed.fragment:
-        parsed = parsed._replace(fragment="")
+
+
+def validated_public_https(url: str) -> tuple[str, str, str]:
+    parsed = urlsplit(_normalized_url(url))
+    host = parsed.hostname
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise HTTPException(502, "Public website DNS lookup failed") from exc
     resolved = [row[4][0] for row in addresses]
-    if not resolved or any(not ipaddress.ip_address(ip).is_global or
-                           ipaddress.ip_address(ip).is_multicast or
-                           ipaddress.ip_address(ip).is_reserved for ip in resolved):
+    if not resolved or not all(_public_address(ip) for ip in resolved):
         raise HTTPException(403, "Private, reserved or mixed-address hosts are not crawlable")
     path = urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
     return host, resolved[0], path
@@ -116,17 +169,41 @@ def _fetch(url: str, limit: int) -> Fetched:
     conn = _PinnedHttps(host, ip, timeout=9.0)
     try:
         conn.request("GET", path, headers={
-            "Host": host, "User-Agent": USER_AGENT,
+            "Host": "[" + host + "]" if ":" in host else host, "User-Agent": USER_AGENT,
             "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1",
             "Accept-Encoding": "identity",
-            "Cookie": "",
         })
         response = conn.getresponse()
-        raw = response.read(limit + 1)
-        if len(raw) > limit:
+        pairs = response.getheaders()
+        headers = {k.lower(): v for k, v in pairs}
+        lengths = [v.strip() for k, v in pairs if k.lower() == "content-length"]
+        if lengths and (len(set(lengths)) != 1 or not lengths[0].isdigit() or len(lengths[0]) > 18):
+            raise HTTPException(502, "Ambiguous public response extent")
+        declared = int(lengths[0]) if lengths else None
+        if response.status in (301, 302, 303, 307, 308):
+            # The redirect's body is not evidence and is not needed to
+            # validate the next public destination.
+            return Fetched(response.status, b"", headers)
+        if headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+            raise HTTPException(415, "Unexpected encoded response; static capture declined")
+        if declared is not None and declared > limit:
             raise HTTPException(413, "Public page exceeds bounded capture size")
-        headers = {k.lower(): v for k, v in response.getheaders()}
-        return Fetched(response.status, raw, headers)
+        if lengths and "transfer-encoding" in headers:
+            raise HTTPException(502, "Ambiguous public response framing")
+        deadline = time.monotonic() + 18.0
+        body = bytearray()
+        while len(body) <= limit:
+            if time.monotonic() >= deadline:
+                raise HTTPException(504, "Public response body deadline exceeded")
+            block = response.read1(min(65536, limit + 1 - len(body)))
+            if not block:
+                break
+            body.extend(block)
+        if len(body) > limit:
+            raise HTTPException(413, "Public page exceeds bounded capture size")
+        if declared is not None and len(body) != declared:
+            raise HTTPException(502, "Public response ended before its declared extent")
+        return Fetched(response.status, bytes(body), headers)
     except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
         raise HTTPException(502, "Verified public website request failed: "
                             + type(exc).__name__) from exc
@@ -135,6 +212,12 @@ def _fetch(url: str, limit: int) -> Fetched:
 
 
 class _Extract(HTMLParser):
+    _INERT = frozenset(("script", "style", "noscript", "template"))
+    _BLOCKS = frozenset(("address", "article", "aside", "blockquote", "caption",
+        "dd", "div", "dl", "dt", "figcaption", "footer", "form", "h1", "h2",
+        "h3", "h4", "h5", "h6", "header", "li", "main", "nav", "p", "pre",
+        "section", "td", "th", "tr"))
+
     def __init__(self, origin: str):
         super().__init__(convert_charrefs=True)
         self.origin = origin
@@ -143,51 +226,115 @@ class _Extract(HTMLParser):
         self.links: list[dict] = []
         self.media: list[dict] = []
         self.published: str | None = None
+        self.modified: str | None = None
         self._title = False
-        self._skip = 0
+        self._inert: list[str] = []
+        self._head = False
+        self._block_stack: list[str] = []
+        self._span_start = 0
+        self._chars = 0
+        self._span_kind = "text"
+        self.spans: list[dict] = []
+        self.links_omitted = 0
+        self.media_omitted = 0
+
+    def _boundary(self):
+        if self._chars > self._span_start:
+            self.spans.append({"kind": self._span_kind, "start": self._span_start, "end": self._chars})
+        self._span_start = self._chars + (1 if self.words else 0)
+
+    def _kind(self):
+        return self._block_stack[-1] if self._block_stack else "text"
+
+    def _reference(self, value: str) -> str | None:
+        try:
+            return _normalized_url(urljoin(self.origin, value), https_only=False)
+        except (HTTPException, ValueError, UnicodeError):
+            return None
 
     def handle_starttag(self, tag, attrs):
         attrs = {key: value or "" for key, value in attrs}
-        if tag in ("script", "style", "noscript", "template"):
-            self._skip += 1
+        if tag in self._INERT:
+            self._inert.append(tag)
             return
-        if self._skip:
+        if self._inert:
             return
+        if tag == "head":
+            self._head = True
         if tag == "title":
             self._title = True
-        if tag == "meta" and attrs.get("property", "").lower() in (
-                "article:published_time", "article:modified_time"):
-            self.published = self.published or attrs.get("content")
-        if tag == "a" and len(self.links) < 60 and attrs.get("href"):
-            url = urljoin(self.origin, attrs["href"])
-            if urlsplit(url).scheme in ("http", "https"):
+        if tag == "meta":
+            prop = attrs.get("property", "").lower()
+            if prop == "article:published_time":
+                self.published = self.published or attrs.get("content")
+            if prop == "article:modified_time":
+                self.modified = self.modified or attrs.get("content")
+        if tag in self._BLOCKS and not self._head:
+            self._boundary()
+            self._block_stack.append(tag)
+            self._span_kind = tag
+        if tag == "a" and attrs.get("href"):
+            url = self._reference(attrs["href"])
+            if url is not None and len(self.links) < 60:
                 self.links.append({"url": url, "label": (attrs.get("title") or "")[:120]})
-        if tag in ("img", "video", "audio", "source") and len(self.media) < 50:
+            else:
+                self.links_omitted += 1
+        if tag in ("img", "video", "audio", "source"):
             raw = attrs.get("src") or attrs.get("data-src")
             if raw:
-                url = urljoin(self.origin, raw)
-                if urlsplit(url).scheme in ("http", "https"):
-                    self.media.append({"kind": tag, "url": url,
-                                       "alt": (attrs.get("alt") or "")[:160]})
+                url = self._reference(raw)
+                if url is not None and len(self.media) < 50:
+                    self.media.append({"kind": tag, "url": url, "alt": (attrs.get("alt") or "")[:160]})
+                else:
+                    self.media_omitted += 1
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style", "noscript", "template"):
-            self._skip = max(0, self._skip - 1)
-        if self._skip:
+        if tag in self._INERT and self._inert and tag == self._inert[-1]:
+            self._inert.pop()
+            return
+        if self._inert:
             return
         if tag == "title":
             self._title = False
+        if tag == "head":
+            self._head = False
+        if tag in self._BLOCKS and tag in self._block_stack:
+            self._boundary()
+            while self._block_stack:
+                if self._block_stack.pop() == tag:
+                    break
+            self._span_kind = self._kind()
 
     def handle_data(self, data):
-        if self._skip:
+        if self._inert:
             return
         val = " ".join(data.split())
         if not val:
             return
         if self._title:
             self.title.append(val)
-        else:
+        elif not self._head:
+            self._chars += len(val) + (1 if self.words else 0)
             self.words.append(val)
+
+    def close(self):
+        super().close()
+        self._boundary()
+
+
+def _media_type(value: str) -> tuple[str, str]:
+    from email.message import Message
+    msg = Message()
+    msg["content-type"] = value
+    mime = value.split(";", 1)[0].strip().lower()
+    if mime not in ("text/html", "application/xhtml+xml", "text/plain"):
+        raise HTTPException(415, "Non-document media belongs to the partner app or Download Manager")
+    charset = msg.get_content_charset() or "utf-8"
+    try:
+        charset = codecs.lookup(charset).name
+    except LookupError:
+        charset = "utf-8"
+    return mime, charset
 
 
 def _robots(url: str) -> str:
@@ -207,13 +354,15 @@ def _robots(url: str) -> str:
 
 def capture_public(url: str, text_limit: int = 20_000) -> dict:
     """Bounded public HTTP capture. Does NOT execute JavaScript or submit forms."""
+    if not 1000 <= text_limit <= 50_000:
+        raise HTTPException(422, "Invalid extraction limit")
+    url = _normalized_url(url)
     original = url
     visited: set[str] = set()
     redirects = 0
     for _ in range(5):
+        url = _normalized_url(url)
         validated_public_https(url)
-        parts = urlsplit(url)
-        url = urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
         if url in visited:
             raise HTTPException(409, "Website redirect loop")
         visited.add(url)
@@ -223,32 +372,38 @@ def capture_public(url: str, text_limit: int = 20_000) -> dict:
             location = fetched.headers.get("location", "")
             if not location:
                 raise HTTPException(502, "Redirect missing destination")
-            url = urljoin(url, location)
+            try:
+                url = _normalized_url(urljoin(url, location))
+            except ValueError as exc:
+                raise HTTPException(422, "Malformed redirect") from exc
             redirects += 1
             continue
         if fetched.status != 200:
             raise HTTPException(502, "Remote HTTP status " + str(fetched.status)
                                 + "; not classified as geographic blocking")
-        content_type = fetched.headers.get("content-type", "").lower()
-        if not any(kind in content_type for kind in ("text/html", "application/xhtml+xml", "text/plain")):
-            raise HTTPException(415, "Non-document media belongs to the partner app or Download Manager")
-        charset = "utf-8"
-        match = re.search(r"charset=([a-z0-9_-]+)", content_type)
-        if match:
-            charset = match.group(1)
-        try:
-            decoded = fetched.content.decode(charset, "replace")
-        except LookupError:
-            decoded = fetched.content.decode("utf-8", "replace")
+        mime, charset = _media_type(fetched.headers.get("content-type", ""))
+        decoded = fetched.content.decode(charset, "replace")
         extraction = _Extract(url)
-        if "text/html" in content_type or "xhtml" in content_type:
+        if mime in ("text/html", "application/xhtml+xml"):
             extraction.feed(decoded)
+            extraction.close()
             title = " ".join(extraction.title)[:300]
-            text = " ".join(extraction.words)
+            full_text = " ".join(extraction.words)
         else:
             title = urlsplit(url).hostname or ""
-            text = decoded
-        text = text[:text_limit]
+            full_text = decoded
+            extraction.spans = [{"kind": "text", "start": 0, "end": len(full_text)}]
+        text = full_text[:text_limit]
+        spans = []
+        for span in extraction.spans:
+            if span["start"] >= len(text):
+                break
+            end = min(span["end"], len(text))
+            if end > span["start"]:
+                spans.append({"kind": span["kind"], "start": span["start"], "end": end,
+                              "sha256": hashlib.sha256(text[span["start"]:end].encode()).hexdigest()})
+        raw_digest = hashlib.sha256(fetched.content).hexdigest()
+        text_digest = hashlib.sha256(text.encode()).hexdigest()
         return {
             "ok": True,
             "original_url": original,
@@ -265,8 +420,20 @@ def capture_public(url: str, text_limit: int = 20_000) -> dict:
             "links": extraction.links,
             "media": extraction.media,
             "published_claim": extraction.published,
-            "content_sha256": hashlib.sha256(fetched.content).hexdigest(),
-            "extraction_method": "htmlparser_visible_text_v1",
+            "modified_claim": extraction.modified,
+            "content_sha256": raw_digest,
+            "text_sha256": text_digest,
+            "source_bytes": len(fetched.content),
+            "extracted_chars": len(full_text),
+            "returned_chars": len(text),
+            "text_truncated": len(text) < len(full_text),
+            "charset": charset,
+            "decode_replacement_chars": decoded.count("\ufffd"),
+            "spans": spans,
+            "link_metadata_omitted": extraction.links_omitted,
+            "media_metadata_omitted": extraction.media_omitted,
+            "references_network_verified": False,
+            "extraction_method": "htmlparser_structured_text_v2",
             "extraction_limit": "static HTML text approximation; CSS visibility not evaluated",
             "identity_authenticated": False,
             "provenance": "observed_http_content_not_verified_truth",
@@ -312,13 +479,7 @@ def research_sources(urls: list[str], terms: list[str], text_limit: int = 20_000
             cleaned.append(value)
     unique = []
     for url in urls:
-        if not isinstance(url, str) or not 8 <= len(url) <= 2048:
-            raise HTTPException(422, "Invalid source URL")
-        try:
-            parts = urlsplit(url)
-            key = urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
-        except ValueError as exc:
-            raise HTTPException(422, "Malformed source URL") from exc
+        key = _normalized_url(url)
         if key not in unique:
             unique.append(key)
     results = [None] * len(unique)
@@ -332,6 +493,9 @@ def research_sources(urls: list[str], terms: list[str], text_limit: int = 20_000
                 captured = future.result()
                 captured["citation_id"] = citation
                 captured["excerpts"] = _source_excerpt(captured["text"], cleaned)
+                for excerpt in captured["excerpts"]:
+                    excerpt["source_content_sha256"] = captured["content_sha256"]
+                    excerpt["source_text_sha256"] = captured.get("text_sha256", hashlib.sha256(captured["text"].encode()).hexdigest())
                 results[i] = captured
             except HTTPException as exc:
                 results[i] = {"ok": False, "citation_id": citation,
@@ -355,6 +519,8 @@ def research_sources(urls: list[str], terms: list[str], text_limit: int = 20_000
     return {"ok": bool(successful), "requested": len(urls), "unique": len(unique),
             "captured": len(successful), "sources": results,
             "comparison": comparisons,
+            "coverage": [{"citation_id": item["citation_id"], "text_truncated": item.get("text_truncated"),
+                          "absence_is_evidence_of_absence": False} for item in successful],
             "scope": "literal term matches in bounded static captures, not claim verification"}
 
 
