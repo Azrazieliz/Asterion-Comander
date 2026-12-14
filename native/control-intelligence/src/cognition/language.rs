@@ -25,6 +25,7 @@ use std::{collections::BTreeMap, sync::atomic::{AtomicBool, Ordering}};
 #[path="language/parser.rs"] mod parser;
 #[path="language/translation.rs"] mod translation;
 #[path="language/learning.rs"] mod learning;
+#[path="language/document.rs"] mod document;
 
 pub type Features = BTreeMap<String, String>;
 
@@ -90,6 +91,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
         "cognition.language.interpret" => interpret(request,cancel),
+        "cognition.language.document.acquire" => document::acquire(request,cancel),
         "cognition.language.context.acquire" => discourse::acquire_context(request),
         "cognition.language.context.retract" => discourse::retract(request),
         "cognition.language.realize" => realize(request, cancel),
