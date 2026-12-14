@@ -28,7 +28,12 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Source-balanced visual class distribution | `3148c8ebdeac7deb5947e454c28966276c19ed27` | `1dc6399eeb2e95a7bafc4e5df1fdbf978cdab188` |
 | Exact receipt provenance migration | `f7627b9dd5a26cfe19bcd05fa13ea504af2683e5` | `c723e02db3e3b501489924a85d4fac36111d406a` |
 
-Current production source checkpoint: `f7627b9dd5a26cfe19bcd05fa13ea504af2683e5`; tree `c723e02db3e3b501489924a85d4fac36111d406a`. This handoff is a documentation-only descendant.
+| Recognition/receipt migration handoff | `2f28599ecd0e2154ba0e3ea64bd319503ac7b8b0` | `141e265b469c127c58158794335c977e561269de` |
+| Signed local manifestation rotation and view adoption | `3865cf7fe99e6610231d7db89d266b8b60a687bc` | `12fcecba870403c87cc0dc6ea144cf099c25267e` |
+| Native UTF-8 source-bound artifact edits and editor | `841f3cb77a58502511a16f6ad009f8b2966823d7` | `495f269c2ef4c6637b07b028f9fbf59138d99c3a` |
+| Standalone artifact compatibility and shared UTF-8 validation | `14d5f928535aea2a314bc3f1d9cd6d1e5686c1ee` | `be93a31d289c0414c2a94c9d0761e4db879b457a` |
+
+Current production source checkpoint: `14d5f928535aea2a314bc3f1d9cd6d1e5686c1ee`; tree `be93a31d289c0414c2a94c9d0761e4db879b457a`. This handoff/regression commit descends from it.
 
 Each material publication used GitHub tree creation, commit creation and non-forced expected-head ref update, followed by ref/commit/tree retrieval; exact tree matched. No direct Git transport: github.com DNS failed in the local container. No Rust/Cargo or Android SDK available. No fabricated native compile or qualification.
 
@@ -87,6 +92,21 @@ Actual host checks on exact production blobs `d36a5523e2b9c3c31365d48c0fc6baaf49
 The v5 model selection consumer now accepts the new sealed schema. Temporal projection evidence searches by representation family rather than assuming it is the last descriptor. Native visual recognition uses both localized source-disjoint nearest support and source-balanced class distribution support (each acquisition source receives equal weight, even with repeated examples). Leave-one-source-out radii derive from admitted examples; conflicting nearest identities remain ambiguous, insufficient distribution support is explicitly reported. Native pixel fixture regression computes distances/radii independently. This is acquisition fit, not independent calibration, generalized vision or confirmed OCR. Native and Android execution remain unavailable.
 
 Partner receipt history now marks newly exact request-bound observations separately from legacy/unconfirmed status. Older metadata is not certified retroactively and cannot prevent a fresh exact observation from reconciling; an unavailable or conflicting later check preserves the last exact bound result and its historical typed values. The regression `tests/native_control/EH05PartnerObservationTest.java` covers explicit response doubles, legacy migration, mismatched request/status, exact state, cancellation eligibility, rejected free-form data, terminal conflict and withdrawal. Authored, not executed: Android/org.json dependency absent in the host environment. It would not by itself prove a live signed provider.
+
+## Manifestation interaction and native text artifacts
+
+- The existing Elysium controller now supports per-surface, explicit rotation of its exact signed model revision through the same native projection and frame acceptance. Workspace controls and overlay accessibility actions use this path; the owner can explicitly adopt the successfully presented view to the shared selection. Persisted document selection retains only its already granted access; scoped Nexus remains transient. Rendering measurements distinguish a real current projection from unavailable/placeholder frames. Android/JNI not executed; no new Character asset, voice, or identity.
+- Native artifact host adds a bounded 256 KiB UTF-8 byte-range revision operation for plain text, Markdown, HTML source, CSS, JSON/XML/TSV source. Exact SHA-256, ordered nonoverlapping code-point boundary offsets, expected source text, bounded output and cancellation checks. Nothing is interpreted as executable or automatically saved. The Java editor forms an exact Unicode-safe minimal contiguous edit, verifies returned bytes independently against the owner's entire edited text and its returned digest, preserves parent hash and uses existing explicit document export and readback. Closing the editor suppresses stale completion; the existing synchronous JNI artifact host is bounded and not itself asynchronously interruptible. Native tests authored for Unicode/CRLF/literal HTML, stale spans, overlapping edits and cancellation; unrun.
+
+```sh
+javac -encoding UTF-8 -d classes com/asterion/control/AssistantArtifact.java com/asterion/control/AssistantTextPatch.java com/asterion/control/EH05TextArtifactTest.java com/asterion/control/NexusVerifiedStream.java com/asterion/control/EH05ArtifactStreamTest.java
+java -cp classes com.asterion.control.EH05TextArtifactTest
+# EH05 text artifact checks: 628
+java -cp classes com.asterion.control.EH05ArtifactStreamTest
+# EH05 stream and artifact identity checks: 86
+```
+
+Actual OpenJDK host compilation/execution. Exact Java artifact blob `bcb4aa55f6ec77ea7d643f172bafb1689d6a7414`, patch blob `56d4861ae4a12b3d149e3b105d4bbd1dc53f26d6`, regression blob `043ac90456c087fe5afeffbeee8ada2e240c4a45`. Deterministic reconstruction fixture (not native output) checks exact UTF-8 offset/expected-span, supplementary characters, insert/delete, 200 generated edit pairs, wrong digest, tampered result, invalid UTF-16/NUL/extent and exact revision lineage. Earlier stream/identity suite reran against the updated artifact class. Does not qualify the native codec or Android UI.
 
 ## Qualification and migration
 
