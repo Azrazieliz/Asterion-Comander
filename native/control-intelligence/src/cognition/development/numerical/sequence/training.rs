@@ -30,6 +30,7 @@ struct Observation{
 struct Fit{
     model:SequenceModel,initial_revision:String,initial_updates:u64,
     observations:Vec<Observation>,selected:BTreeSet<String>,objective:Objective,
+    #[serde(default)] output_scales:Vec<f64>,
     window:usize,epochs:u64,epoch:u64,observation:usize,offset:usize,
     hidden:Vec<Vec<f64>>,last_loss:Option<f64>,
 }
@@ -51,6 +52,9 @@ fn validate_observations(m:&SequenceModel,obs:&[Observation],partition:&str,c:&A
     }
     Ok(())
 }
+fn scales_valid(m:&SequenceModel,scales:&[f64])->bool{
+    scales.len()==output_ports(m).len()&&scales.iter().all(|v|v.is_finite()&&*v>0.)
+}
 fn selected_valid(m:&SequenceModel,selected:&BTreeSet<String>)->bool{
     !selected.is_empty()&&selected.iter().all(|id|m.layers.iter().flat_map(|l|&l.parameters).any(|p|&p.id==id&&p.trainable))
 }
@@ -67,6 +71,7 @@ fn validate_fit(s:&Fit,c:&AtomicBool)->Result<(),String>{
         (s.epoch==s.epochs&&(s.observation!=0||s.offset!=0))||
         s.model.predecessor.as_ref()!=Some(&s.initial_revision)||s.initial_revision.is_empty()||
         !state_valid(&s.model,&s.hidden)||!selected_valid(&s.model,&s.selected)||!s.objective.valid()||
+        !scales_valid(&s.model,&s.output_scales)||
         completed(s).and_then(|n|n.checked_add(s.initial_updates))!=Some(s.model.updates)||
         s.last_loss.is_some_and(|x|!x.is_finite()||x<0.){
         return Err("E_REVISION: fitting state, frozen objective or update cursor changed".into());
@@ -81,10 +86,16 @@ fn begin(q:&Value,c:&AtomicBool)->Result<Fit,String>{
     let selected=if let Some(v)=q.get("selectedParameters"){decode(v)?}else{
         model.layers.iter().flat_map(|l|&l.parameters).filter(|p|p.trainable).map(|p|p.id.clone()).collect()
     };
+    let output_scales=if let Some(v)=q.get("outputScales"){decode(v)?}else{
+        if output_ports(&model).iter().any(|p|p.unit!="1"){
+            return Err("E_UNIT: explicitly supply positive outputScales in each output axis unit".into());
+        }
+        vec![1.;output_ports(&model).len()]
+    };
     let initial_updates=model.updates;let hidden=zero_state(&model);
     model.predecessor=Some(revision.clone());
     let s=Fit{model,initial_revision:revision,initial_updates,observations:decode(&q["observations"])?,
-        selected,objective:decode(&q["objective"])?,window:decode(&q["window"])?,epochs:decode(&q["epochs"])?,
+        selected,objective:decode(&q["objective"])?,output_scales,window:decode(&q["window"])?,epochs:decode(&q["epochs"])?,
         epoch:0,observation:0,offset:0,hidden,last_loss:None};
     validate_fit(&s,c)?;Ok(s)
 }
@@ -92,7 +103,8 @@ fn begin(q:&Value,c:&AtomicBool)->Result<Fit,String>{
 // Future adjoints cross recurrent layers in reverse time, and ordinary
 // upstream adjoints cross layers within the same time step.
 fn gradients(m:&SequenceModel,input:&[Vec<f64>],target:&[Vec<f64>],initial:&[Vec<f64>],
-    objective:&Objective,c:&AtomicBool)->Result<(Vec<Vec<f64>>,Vec<Vec<f64>>,f64),String>{
+    objective:&Objective,output_scales:&[f64],c:&AtomicBool)->Result<(Vec<Vec<f64>>,Vec<Vec<f64>>,f64),String>{
+    if !scales_valid(m,output_scales){return Err("E_UNIT: invalid objective scales".into());}
     if input.is_empty()||input.len()!=target.len(){return Err("E_DOMAIN: complete acquisition window required".into());}
     let mut states=Vec::with_capacity(input.len().saturating_add(1));
     states.push(initial.to_vec());
@@ -110,9 +122,10 @@ fn gradients(m:&SequenceModel,input:&[Vec<f64>],target:&[Vec<f64>],initial:&[Vec
         let mut current=future;
         if !input_valid(&target[t],output_ports(m).len()){return Err("E_DOMAIN: target row".into());}
         for (j,&expected) in target[t].iter().enumerate(){
-            let (l,d)=objective.evaluate(finite(states[t+1][last][j]-expected)?)?;
+            let axis_scale=output_scales[j];
+            let (l,d)=objective.evaluate(finite(finite(states[t+1][last][j]-expected)?/axis_scale)?)?;
             add(&mut loss,l/scale)?;
-            add(&mut current[last][j],d/scale)?;
+            add(&mut current[last][j],finite(d/axis_scale/scale)?)?;
         }
         future=zero_state(m);
         for i in (0..m.layers.len()).rev(){
@@ -154,7 +167,7 @@ fn gradients(m:&SequenceModel,input:&[Vec<f64>],target:&[Vec<f64>],initial:&[Vec
 }
 fn fit_window(s:&mut Fit,end:usize,c:&AtomicBool)->Result<(),String>{
     let o=&s.observations[s.observation];
-    let (g,hidden,loss)=gradients(&s.model,&o.input[s.offset..end],&o.target[s.offset..end],&s.hidden,&s.objective,c)?;
+    let (g,hidden,loss)=gradients(&s.model,&o.input[s.offset..end],&o.target[s.offset..end],&s.hidden,&s.objective,&s.output_scales,c)?;
     let mut next=s.model.layers.clone();
     let a=&s.model.optimizer;
     for (layer,gradient) in next.iter_mut().zip(g){
@@ -182,11 +195,17 @@ fn fit_window(s:&mut Fit,end:usize,c:&AtomicBool)->Result<(),String>{
 }
 pub(super) fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let mut s=if q["operation"]=="cognition.development.numerical.sequence.fit.resume"{
-        if ["model","observations","selectedParameters","objective","window","epochs"].iter().any(|k|q.get(*k).is_some()){
+        if ["model","observations","selectedParameters","objective","outputScales","window","epochs"].iter().any(|k|q.get(*k).is_some()){
             return Err("E_REVISION: cannot replace sequence fit scope on resume".into());
         }
         let state:String=unseal(DOMAIN_FIT,&q["checkpoint"])?;
         let s:Fit=serde_json::from_str(&state).map_err(|e|format!("E_SCHEMA: fit state: {e}"))?;
+        // Previously emitted dimensionless fit cursors retain their original
+        // objective scale. A dimensional legacy cursor cannot be reinterpreted.
+        let mut s=s;
+        if s.output_scales.is_empty()&&output_ports(&s.model).iter().all(|p|p.unit=="1"){
+            s.output_scales=vec![1.;output_ports(&s.model).len()];
+        }
         validate_fit(&s,c)?;s
     }else{begin(q,c)?};
     let before=s.model.updates;let mut spent=0u64;let mut blocker=json!({"kind":"renewable-step-grant"});
@@ -218,7 +237,7 @@ pub(super) fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
         "model":if complete{seal_model(&s.model)?}else{Value::Null},"checkpoint":checkpoint,
         "progress":{"zeroProgress":s.model.updates==before,"windowsThisGrant":s.model.updates-before,"epoch":s.epoch,
             "observationCursor":s.observation,"rowCursor":s.offset,"updatesTotal":s.model.updates,"lastPreUpdateLoss":s.last_loss},
-        "receipt":{"admissionUnitsThisGrant":spent,"objective":s.objective,"gradientBoundary":"truncated_bptt",
+        "receipt":{"admissionUnitsThisGrant":spent,"objective":s.objective,"outputScales":s.output_scales,"gradientBoundary":"truncated_bptt",
             "stateAcrossUpdates":"retained_prior_weights","physicalMemoryMeasured":false},
         "blocker":if complete{Value::Null}else{blocker},"independentQualification":false,"activationAuthorized":false}))
 }
@@ -234,7 +253,7 @@ pub(super) fn grow(q:&Value,c:&AtomicBool)->Result<Value,String>{
     if sources.is_empty()||m.layers.iter().any(|l|l.id==id){return Err("E_PROVENANCE: unique successor layer and source roots".into());}
     let axes=output_ports(&m).to_vec();
     let recurrent=q["recurrent"].as_bool().ok_or("E_TYPE: explicit recurrent policy")?;
-    let mut layer=Layer{id:id.clone(),output_ports:axes.clone(),activation:Activation::Linear,recurrent,residual:true,parameters:Vec::new()};
+    let mut layer=Layer{id:id.clone(),output_ports:axes.clone(),activation:Activation::Linear,recurrent,residual:true,parameters:Vec::new(),coefficient_units:Vec::new()};
     let n=stride(axes.len(),&layer)?.checked_mul(axes.len()).ok_or("E_RESOURCE: successor extent")?;
     if (n as u64).saturating_mul(512)>memory(q)||(n as u64).saturating_mul(16)>work(q){
         return Err("E_RESOURCE: sequence successor grant".into());
@@ -246,6 +265,7 @@ pub(super) fn grow(q:&Value,c:&AtomicBool)->Result<Value,String>{
         selected.push(pid.clone());
         layer.parameters.push(Parameter{id:pid,value:0.,trainable:true,first:0.,second:0.,clock:0});
     }
+    if axes.iter().any(|p|p.unit!="1"){layer.coefficient_units=coefficient_units(&axes,&layer);}
     m.layers.push(layer);m.predecessor=Some(prior);m.source_roots.extend(sources);validate_sequence(&m,c)?;
     let result=seal_model(&m)?;
     if resident_bytes(&result)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: successor residency".into());}
@@ -263,12 +283,12 @@ mod tests{
         let input=vec![vec![0.4],vec![-0.7],vec![0.9]];
         let target=vec![vec![0.3],vec![0.2],vec![0.6]];
         let initial=zero_state(&m);
-        let (g,_,_)=gradients(&m,&input,&target,&initial,&Objective::MeanSquare,&c).unwrap();
+        let (g,_,_)=gradients(&m,&input,&target,&initial,&Objective::MeanSquare,&[1.],&c).unwrap();
         for j in 0..m.layers[0].parameters.len(){
             let mut probe=m.clone();probe.layers[0].parameters[j].value+=1e-6;
-            let high=gradients(&probe,&input,&target,&initial,&Objective::MeanSquare,&c).unwrap().2;
+            let high=gradients(&probe,&input,&target,&initial,&Objective::MeanSquare,&[1.],&c).unwrap().2;
             probe.layers[0].parameters[j].value-=2e-6;
-            let low=gradients(&probe,&input,&target,&initial,&Objective::MeanSquare,&c).unwrap().2;
+            let low=gradients(&probe,&input,&target,&initial,&Objective::MeanSquare,&[1.],&c).unwrap().2;
             assert!((g[0][j]-(high-low)/2e-6).abs()<1e-6);
         }
     }

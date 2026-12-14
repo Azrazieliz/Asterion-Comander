@@ -4,6 +4,7 @@
 //! registry still owns qualification; this module has no effect authority.
 use super::*;
 mod training;
+mod migration;
 
 const SCHEMA:&str="asterion.control.sequence-model/1";
 const DOMAIN:&str="control.development.sequence-model";
@@ -26,6 +27,25 @@ struct Layer {
     // Output-major affine coefficients, including recurrent inputs and bias
     // last. Each slot has a persistent identity and its own Adam clock.
     parameters:Vec<Parameter>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    coefficient_units:Vec<CoefficientUnit>,
+}
+
+// Unit symbols are identity-bearing. A ratio is structural, not a string
+// expression, and this lane does not implicitly convert unlike units.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct CoefficientUnit { numerator:String, denominator:String }
+
+fn coefficient_units(input:&[Port],layer:&Layer)->Vec<CoefficientUnit>{
+    let mut result=Vec::new();
+    for out in &layer.output_ports{
+        for p in input.iter().chain(layer.output_ports.iter().filter(|_|layer.recurrent)){
+            result.push(CoefficientUnit{numerator:out.unit.clone(),denominator:p.unit.clone()});
+        }
+        result.push(CoefficientUnit{numerator:out.unit.clone(),denominator:"1".into()});
+    }
+    result
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,6 +88,10 @@ fn validate_sequence(m:&SequenceModel,cancel:&AtomicBool)->Result<(),String>{
             (layer.residual&&previous!=&layer.output_ports)||
             stride(previous.len(),layer)?.checked_mul(layer.output_ports.len())!=Some(layer.parameters.len()){
             return Err("E_SHAPE: sequence layer axes, units, identities or extent".into());
+        }
+        let dimensionless=previous.iter().chain(&layer.output_ports).all(|p|p.unit=="1");
+        if !(dimensionless&&layer.coefficient_units.is_empty())&&layer.coefficient_units!=coefficient_units(previous,layer){
+            return Err("E_UNIT: explicit affine coefficient ratios must match exact input, recurrent and output axes".into());
         }
         for p in &layer.parameters{
             stop(cancel)?;
@@ -316,6 +340,7 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.development.numerical.sequence.package"=>prepare_package(q,cancel),
         "cognition.development.numerical.sequence.fit"|"cognition.development.numerical.sequence.fit.resume"=>training::fit(q,cancel),
         "cognition.development.numerical.sequence.grow"=>training::grow(q,cancel),
+        "cognition.development.numerical.sequence.migrate"=>migration::migrate(q,cancel),
         _=>Err("E_UNSUPPORTED: sequence development operation".into()),
     }
 }
@@ -329,7 +354,7 @@ mod tests{
         SequenceModel{schema:SCHEMA.into(),input_ports:vec![port("input")],
             layers:vec![Layer{id:"accumulate".into(),output_ports:vec![port("sum")],
                 activation:Activation::Linear,recurrent:true,residual:false,
-                parameters:vec![parameter("x",1.),parameter("h",1.),parameter("b",0.)]}],
+                parameters:vec![parameter("x",1.),parameter("h",1.),parameter("b",0.)],coefficient_units:vec![]}],
             optimizer:Adam{learning_rate:0.01,beta1:0.9,beta2:0.999,epsilon:1e-8},
             updates:0,source_roots:BTreeSet::from(["development".into()]),predecessor:None}
     }
