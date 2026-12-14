@@ -82,6 +82,7 @@ final class TransferStore {
     JSONObject finalReceipt=null;
     long completedAt=0;
     boolean commitStarted=false;
+    boolean appendActive=false;
     volatile boolean cancelRequested=false;
     boolean releaseStarted=false;
     boolean pendingVerified=false;
@@ -184,6 +185,7 @@ final class TransferStore {
             }catch(Exception e){
               flagUncertainAppend(job,"staging_recovery_unverified");throw e;
             }
+          if(job.cancelRequested)finishCancellation(job);
         }else if("verify".equals(action)){
           job.commitStarted=true;publisher.execute(()->commitInBackground(job));
         }else if("reconcile".equals(action)){
@@ -371,6 +373,7 @@ final class TransferStore {
     long now=System.currentTimeMillis();
     jobs.entrySet().removeIf(e->{
       Job j=e.getValue();
+      if(j.appendActive)return false;
       if("publishing".equals(j.phase)||"verifying".equals(j.phase)||"outcome_unknown".equals(j.phase))
         return false;
       // V2 caller IDs are replay barriers. Expire unused staging, not its
@@ -444,7 +447,7 @@ final class TransferStore {
       for(Job existing:jobs.values()){
         if(existing.name.equals(name)&&existing.size==size&&existing.expected.equals(digest)
            &&!"cancelled".equals(existing.phase)){
-          existing.created=System.currentTimeMillis();persist(existing);
+          if(!existing.appendActive&&!existing.cancelRequested){existing.created=System.currentTimeMillis();persist(existing);}
           return status(existing.id).put("resumed",true).put("stored_location","Downloads/Asterion Control");
         }
       }
@@ -484,52 +487,69 @@ final class TransferStore {
     // receipt. Restart can compare that receipt to actual staging bytes.
   }
 
-  synchronized JSONObject append(String id,long offset,InputStream in,int length)throws Exception {
-    if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
-    Job job=get(id);
-    if(!"receiving".equals(job.phase))
-      throw new IllegalStateException("Transfer is not accepting additional chunks");
-    if(offset!=job.written)throw new IllegalArgumentException("Unexpected chunk offset");
-    if(length<1||length>CHUNK_MAX||job.written+length>job.size)
-      throw new IllegalArgumentException("Invalid chunk size");
-    byte[] buf=new byte[65536];int remaining=length;
-    if(!job.path.isFile()||job.path.length()!=job.written)
-      throw new IllegalStateException("Transfer staging length changed");
-    try(RandomAccessFile out=new RandomAccessFile(job.path,"rw")){
-      if(out.length()!=offset)throw new IllegalStateException("Transfer staging length changed");
-      out.seek(offset);
-      try{
-        while(remaining>0){
-          int n=in.read(buf,0,Math.min(buf.length,remaining));
-          if(n<=0)throw new IllegalArgumentException("Truncated file chunk");
-          out.write(buf,0,n);remaining-=n;
-        }
-        if(out.length()!=offset+length)throw new IllegalStateException("Transfer chunk extent changed");
-        out.getFD().sync();
-      }catch(Exception packetFailure){
-        // No journal write was attempted; this suffix is definitely not
-        // committed. Keep the same offset for an exact retry.
+  JSONObject append(String id,long offset,InputStream in,int length)throws Exception {
+    final Job job;
+    // Reserve only this job's append slot. Neither stream reads, file writes
+    // nor data fsync are performed while holding the inventory monitor.
+    synchronized(this){
+      if(!journalHealthy)throw new IllegalStateException("Transfer journal requires local review");
+      job=get(id);
+      if(!"receiving".equals(job.phase)||job.cancelRequested||job.appendActive)
+        throw new IllegalStateException("Transfer is not accepting an additional chunk");
+      if(offset!=job.written)throw new IllegalArgumentException("Unexpected chunk offset");
+      if(length<1||length>CHUNK_MAX||length>job.size-job.written)
+        throw new IllegalArgumentException("Invalid chunk size");
+      job.appendActive=true;
+    }
+    boolean checkpointAttempted=false;
+    try{
+      byte[] buf=new byte[65536];int remaining=length;
+      if(!job.path.isFile()||job.path.length()!=offset)
+        throw new IllegalStateException("Transfer staging length changed");
+      try(RandomAccessFile out=new RandomAccessFile(job.path,"rw")){
+        if(out.length()!=offset)throw new IllegalStateException("Transfer staging length changed");
+        out.seek(offset);
         try{
-          truncateUncommitted(out,offset);
-        }catch(Exception rollbackFailure){
-          flagUncertainAppend(job,"staging_rollback_unverified");
-          throw rollbackFailure;
+          while(remaining>0){
+            checkCancellation(job);
+            int n=in.read(buf,0,Math.min(buf.length,remaining));
+            if(n<=0)throw new IllegalArgumentException("Truncated file chunk");
+            checkCancellation(job);out.write(buf,0,n);remaining-=n;
+          }
+          if(out.length()!=offset+length)throw new IllegalStateException("Transfer chunk extent changed");
+          out.getFD().sync();
+          synchronized(this){
+            checkCancellation(job);
+            if(!journalHealthy||!"receiving".equals(job.phase)||job.written!=offset)
+              throw new IllegalStateException("Transfer checkpoint authority changed");
+            long previousCreated=job.created;
+            job.written=offset+length;job.created=System.currentTimeMillis();
+            checkpointAttempted=true;
+            try{persist(job);}catch(Exception receiptFailure){
+              // A receipt write may already have reached disk. Never truncate
+              // a suffix that a durable receipt might have committed.
+              job.written=offset;job.created=previousCreated;
+              flagUncertainAppend(job,"chunk_checkpoint_outcome_unknown");throw receiptFailure;
+            }
+            return new JSONObject().put("id",id).put("received",job.written).put("total",job.size);
+          }
+        }catch(Exception packetFailure){
+          if(!checkpointAttempted){
+            try{truncateUncommitted(out,offset);}
+            catch(Exception rollbackFailure){
+              synchronized(this){flagUncertainAppend(job,"staging_rollback_unverified");}
+              throw rollbackFailure;
+            }
+          }
+          throw packetFailure;
         }
-        throw packetFailure;
       }
-      long previousCreated=job.created;
-      job.written=offset+length;job.created=System.currentTimeMillis();
-      try{
-        persist(job);
-      }catch(Exception receiptFailure){
-        // Publication may have reached disk even if readback failed. Do
-        // not truncate bytes that the durable receipt may already claim.
-        job.written=offset;job.created=previousCreated;
-        flagUncertainAppend(job,"chunk_checkpoint_outcome_unknown");
-        throw receiptFailure;
+    }finally{
+      synchronized(this){
+        job.appendActive=false;
+        if(job.cancelRequested&&"receiving".equals(job.phase))finishCancellation(job);
       }
     }
-    return new JSONObject().put("id",id).put("received",job.written).put("total",job.size);
   }
 
   synchronized JSONObject status(String id)throws Exception {
@@ -545,7 +565,8 @@ final class TransferStore {
     }
     if("failed".equals(job.phase)||"outcome_unknown".equals(job.phase))
       response.put("error_code",job.failureCode);
-    if(job.cancelRequested&&("verifying".equals(job.phase)||"publishing".equals(job.phase)||
+    if(job.appendActive)response.put("append_active",true);
+    if(job.cancelRequested&&("receiving".equals(job.phase)||"verifying".equals(job.phase)||"publishing".equals(job.phase)||
        "outcome_unknown".equals(job.phase)))
       response.put("cancellation_requested",true);
     return response;
@@ -559,7 +580,7 @@ final class TransferStore {
    */
   synchronized JSONObject finish(String id)throws Exception {
     Job job=get(id);
-    if("cancelled".equals(job.phase))return status(id);
+    if("cancelled".equals(job.phase)||job.appendActive||job.cancelRequested)return status(id);
     if(job.written!=job.size)
       throw new IllegalArgumentException("File transfer incomplete");
     if("completed".equals(job.phase)&&job.finalReceipt!=null)
@@ -710,7 +731,7 @@ final class TransferStore {
         .put("id",id).put("reason",job.releaseStarted||"completed".equals(job.phase)?
           "publication_release_may_have_started":"transfer_outcome_requires_reconciliation");
     if("cancelled".equals(job.phase))return new JSONObject().put("cancelled",true).put("id",id);
-    if(job.commitStarted||"verifying".equals(job.phase)||"publishing".equals(job.phase)){
+    if(job.appendActive||job.commitStarted||"verifying".equals(job.phase)||"publishing".equals(job.phase)){
       if(!job.cancelRequested){
         try{persist(job,true);}catch(Exception failure){journalHealthy=false;throw failure;}
         job.cancelRequested=true;
