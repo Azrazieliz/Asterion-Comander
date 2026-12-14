@@ -43,12 +43,13 @@ public final class EH01VoiceTerminalRegressionTest {
         final Engine engine;
         final AtomicReference<NativeVoiceRuntime> owner = new AtomicReference<>();
         final AtomicBoolean closeAtTerminal = new AtomicBoolean(), terminalBeforeCaptureStopped = new AtomicBoolean();
-        final AtomicInteger captureStops = new AtomicInteger(), sinkOpens = new AtomicInteger();
+        final AtomicInteger captureStops = new AtomicInteger(), sinkOpens = new AtomicInteger(), activeNotifications = new AtomicInteger();
         final CountDownLatch terminal = new CountDownLatch(1), captureRetiring = new CountDownLatch(1), releaseCapture = new CountDownLatch(1);
         final AtomicBoolean blockCapture = new AtomicBoolean();
         final AtomicReference<NativeVoiceRuntime.Status> receipt = new AtomicReference<>();
         final NativeVoiceRuntime runtime;
-        Fixture(boolean empty) {
+        Fixture(boolean empty) { this(empty, Runnable::run); }
+        Fixture(boolean empty, java.util.concurrent.Executor callbacks) {
             engine = new Engine(empty);
             runtime = new NativeVoiceRuntime(engine, new NativeVoiceRuntime.Dialogue() {
                 public boolean submit(long epoch, String text, String language, Reply reply) { throw new AssertionError("Unexpected dialogue"); }
@@ -73,7 +74,10 @@ public final class EH01VoiceTerminalRegressionTest {
                 };
             }, new NativeVoiceRuntime.Listener() {
                 public void changed(NativeVoiceRuntime.Status status) {
-                    if (status.epoch() == 0 || (status.state() != NativeVoiceRuntime.State.STOPPED && status.state() != NativeVoiceRuntime.State.FAILED)) return;
+                    if (status.epoch() == 0) return;
+                    if (status.state() != NativeVoiceRuntime.State.STOPPED && status.state() != NativeVoiceRuntime.State.FAILED) {
+                        activeNotifications.incrementAndGet(); return;
+                    }
                     receipt.set(status);
                     if (closeAtTerminal.getAndSet(false)) {
                         if (captureStops.get() == 0) terminalBeforeCaptureStopped.set(true);
@@ -82,7 +86,7 @@ public final class EH01VoiceTerminalRegressionTest {
                     terminal.countDown();
                 }
                 public void recognized(long epoch, NativeVoiceRuntime.Recognition value) { throw new AssertionError("Unexpected recognition"); }
-            }, Runnable::run);
+            }, callbacks);
             owner.set(runtime);
         }
         public void close() { releaseCapture.countDown(); runtime.close(); }
@@ -143,6 +147,33 @@ public final class EH01VoiceTerminalRegressionTest {
             require(f.runtime.speak("replacement", "en") > turn, "Completed teardown blocked valid replacement");
         }
     }
+    static void staleQueuedStatusDuringTeardown() throws Exception {
+        java.util.concurrent.ConcurrentLinkedQueue<Runnable> callbacks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        try (Fixture f = new Fixture(false, callbacks::add)) {
+            f.runtime.microphonePermission(true);
+            long turn = f.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            require(f.runtime.captureStarted(turn), "Capture start rejected");
+            require(f.runtime.input(turn, 0, new short[160]), "PCM admission rejected");
+            await(f.engine.input, "Native input never executed");
+            f.blockCapture.set(true);
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Thread stopper = new Thread(() -> { try { f.runtime.stop(); } catch (Throwable problem) { failure.set(problem); } });
+            stopper.start();
+            try {
+                await(f.captureRetiring, "Capture stop not reached");
+                require(!callbacks.isEmpty(), "No queued pre-stop status to challenge");
+                for (Runnable action; (action = callbacks.poll()) != null;) action.run();
+                require(f.activeNotifications.get() == 0, "Retiring capture published stale active status");
+                require(f.terminal.getCount() == 1, "Terminal status preceded capture retirement");
+            } finally { f.releaseCapture.countDown(); stopper.join(3000); }
+            require(!stopper.isAlive() && failure.get() == null, "Retirement failed");
+            for (Runnable action; (action = callbacks.poll()) != null;) action.run();
+            await(f.terminal, "Final terminal status was lost");
+            await(f.engine.retired, "Native cancellation missing");
+            require(f.receipt.get().epoch() == turn && f.receipt.get().state() == NativeVoiceRuntime.State.STOPPED,
+                    "Terminal status lost retired turn identity");
+        }
+    }
     static void missingSession() throws Exception {
         try (Fixture f = new Fixture(false)) {
             f.engine.missingOpen = true;
@@ -155,7 +186,8 @@ public final class EH01VoiceTerminalRegressionTest {
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("reentrant")) closeFromTerminalCallback();
         else if (args.length == 1 && args[0].equals("empty")) emptySpeech(true);
-        else { closeFromTerminalCallback(); emptySpeech(true); emptySpeech(false); replacementDuringTeardown(); missingSession(); }
-        System.out.println("EH01 voice terminal regression: 5 host scenarios passed");
+        else if (args.length == 1 && args[0].equals("queued")) staleQueuedStatusDuringTeardown();
+        else { closeFromTerminalCallback(); emptySpeech(true); emptySpeech(false); replacementDuringTeardown(); missingSession(); staleQueuedStatusDuringTeardown(); }
+        System.out.println("EH01 voice terminal regression: 6 host scenarios passed");
     }
 }

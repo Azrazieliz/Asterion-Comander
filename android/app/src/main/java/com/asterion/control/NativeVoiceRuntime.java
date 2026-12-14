@@ -426,7 +426,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         try {
             callbacks.execute(() -> {
                 synchronized (gate) {
-                    if (turn != epoch || sequence != notification) return;
+                    if (retiring || turn != epoch || sequence != notification) return;
                     try { listener.changed(value); }
                     catch (RuntimeException failed) { listenerFailure(turn); }
                 }
