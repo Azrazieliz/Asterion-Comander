@@ -3,11 +3,18 @@
 //! recognized words, understandable speech, or a Character voice identity.
 pub mod input;
 pub mod decoder;
+pub mod prefix_beam;
 pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;
 pub mod sequence;
+pub mod temporal;
+pub mod temporal_evidence;
+pub mod temporal_confidence;
+pub mod temporal_artifact;
+pub mod temporal_admission;
 pub mod resample;
+pub mod source_profile;
 pub mod synthesis;
 pub mod wav_stream;
 mod session;
@@ -22,7 +29,8 @@ pub fn inspect() -> Value {
         "acousticScoringProducer":"native-evidence-fitted-logmel-symbol-distance/1",
         "utteranceScoringProducer":"native-causal-context-tanh-ctc/1",
         "scoringCandidateAdmission":"hash-pinned-development-evaluation-only",
-        "recognitionBlocker":"No authorized human-fitted acoustic symbol artifact and independent human evaluation are installed; recognition remains disabled.",
+        "recognitionBlocker":"No independently authorized accepted artifact is configured by the host; unbound recognition remains disabled.",
+        "temporalAdmission":temporal_admission::inspect(),
         "synthesis":"experimental-original-source-filter",
         "synthesisIntelligibilityVerified":false,
         "characterVoiceAvailable":false,

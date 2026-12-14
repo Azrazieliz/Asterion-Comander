@@ -25,8 +25,12 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                          boolean microphoneStateUncertain, String language, String replyOrigin, String reason) {}
     public interface Engine {
         NativeId open(int sampleRate, int channels, String language) throws Exception;
+        default NativeId openSynthesis(String language) throws Exception { return open(16000, 1, language); }
         void input(NativeId id, long firstSample, short[] pcm) throws Exception;
         Recognition finish(NativeId id, boolean truncated) throws Exception;
+        /** Native accepted-model engines revalidate their signed recognition lease
+         * at callback and dialogue dispatch, after the runtime epoch fence. */
+        default void validateRecognitionForDispatch(NativeId id, Recognition recognition) throws Exception {}
         Format beginSpeech(NativeId id, String text, String language, String voiceId,
                            boolean experimentalAuthorized) throws Exception;
         Chunk readSpeech(NativeId id, int maximumSamples) throws Exception;
@@ -201,6 +205,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 callbacks.execute(() -> {
                     synchronized (gate) {
                         if (!live(turn)) return;
+                        try { engine.validateRecognitionForDispatch(id, result); }
+                        catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                         try { listener.recognized(turn, result); }
                         catch (RuntimeException failed) { listenerFailure(turn); return; }
                         if (!live(turn)) return;
@@ -213,12 +219,16 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                     // executor, after scheduling, so Stop cannot dispatch later.
                     synchronized (gate) {
                         if (!live(turn)) return;
+                        try { engine.validateRecognitionForDispatch(id, result); }
+                        catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                         pendingReply = true;
                         final boolean accepted;
                         try { accepted = dialogue.submit(turn, result.transcript(), result.language(), new Dialogue.Reply() {
                             @Override public void complete(String text) {
                                 synchronized (gate) {
                                     if (!live(turn) || !pendingReply) return;
+                                    try { engine.validateRecognitionForDispatch(id, result); }
+                                    catch (Exception problem) { pendingReply = false; terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
                                     pendingReply = false;
                                     replyOrigin = "canonical_control_dialogue"; publish(turn);
                                 }
@@ -245,16 +255,19 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             long turn = replace(selectedLanguage);
             state = State.PROCESSING; replyOrigin = "explicit_text"; publish(turn);
             enqueueWork(turn, () -> {
-                if (open(turn, 16000, 1, selectedLanguage)) synthesize(turn, text, selectedLanguage);
+                if (open(turn, 16000, 1, selectedLanguage, true)) synthesize(turn, text, selectedLanguage);
             });
             return turn;
         }
     }
 
     private boolean open(long turn, int rate, int channels, String selectedLanguage) {
+        return open(turn, rate, channels, selectedLanguage, false);
+    }
+    private boolean open(long turn, int rate, int channels, String selectedLanguage, boolean synthesisOnly) {
         try {
             synchronized (gate) { if (!live(turn)) return false; }
-            NativeId opened = engine.open(rate, channels, selectedLanguage);
+            NativeId opened = synthesisOnly ? engine.openSynthesis(selectedLanguage) : engine.open(rate, channels, selectedLanguage);
             synchronized (gate) {
                 if (live(turn)) { nativeId = opened; return true; }
             }
