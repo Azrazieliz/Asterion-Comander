@@ -370,7 +370,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             JSONObject advance=copy(supplied);String action=advance.optString("action"),operation;Set<String> fields;
             switch(action){
                 case "reuse":operation="cognition.development.reuse";fields=Set.of("action","candidateProgramDigest");break;
-                case "next":operation="cognition.development.discover.next";fields=Set.of("action","objectiveId","grammar","observations","contract","absoluteTolerances","reuseRevisions");break;
+                case "next":operation="cognition.development.discover.next";fields=Set.of("action","objectiveId","grammar","observations","contract","absoluteTolerances","reuseRevisions","constructProductions");break;
                 case "refine":operation="cognition.development.discover.refine";fields=Set.of("action","observations","grammar","absoluteTolerances");break;
                 case "hypotheses":operation="cognition.development.discover.hypotheses";fields=Set.of("action");break;
                 case "continue":operation="cognition.development.discover.resume";fields=Set.of("action");break;
@@ -1452,7 +1452,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     // discloses a ciphertext hash only. Plaintext identities stay inside the
     // authenticated root. Content-defined cuts resynchronise after an edit.
     private static final String PAGE_FORMAT="asterion.control.task-spans/1";
-    private static final int PAGE_MAX=64*1024;
+    private static final int PAGE_MAX=ControlTaskSpanWindows.PAGE_MAX;
     private Map<String,String> retainedSpans=new HashMap<>();
     // Nested payloads are detached at admission and replaced as a unit.
     // Transactions only edit row fields. Identity comparisons here are
@@ -1542,15 +1542,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }
             String encoded=row.toString();
             if(encoded.length()<PAGE_MAX/2)continue;
-            byte[] data=encoded.getBytes(StandardCharsets.UTF_8);
             JSONArray refs=new JSONArray();
-            for(int start=0,end;start<data.length;start=end){
-                int hash=0;end=start;
-                do{
-                    int value=(data[end++]&255)*0x9e3779b9;
-                    hash=(hash<<1)+(value^(value>>>16));
-                }while(end<data.length&&end-start<PAGE_MAX&&(end-start<8192||(hash&16383)!=0));
-                byte[] page=java.util.Arrays.copyOfRange(data,start,end);
+            long bytes=ControlTaskSpanWindows.encode(encoded,page->{
                 String id=sha(page),cipher=next.get(id);
                 if(cipher==null){
                     cipher=retainedSpans.get(id);
@@ -1559,9 +1552,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     next.put(id,cipher);
                 }
                 refs.put(id);
-            }
-            staged.put(taskId,new TaskSpanRow(row,refs,data.length));
-            index.put(new JSONObject().put("position",i).put("bytes",data.length).put("refs",refs));
+            });
+            staged.put(taskId,new TaskSpanRow(row,refs,bytes));
+            index.put(new JSONObject().put("position",i).put("bytes",bytes).put("refs",refs));
             rows.put(i,JSONObject.NULL);
         }
         if(index.length()==0)return content;
@@ -1579,16 +1572,13 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             if(position<0||position>=rows.length()||!rows.isNull(position))throw new IOException("invalid_task_position");
             JSONArray refs=entry.getJSONArray("refs");long length=entry.getLong("bytes");
             if(length<=0||length>Integer.MAX_VALUE||length>(long)refs.length()*PAGE_MAX)throw new IOException("invalid_task_size");
-            byte[] data=new byte[(int)length];int offset=0;
-            for(int j=0;j<refs.length();j++){
+            String decoded=ControlTaskSpanWindows.decode(length,refs.length(),j->{
                 String id=refs.getString(j),cipher=spans.getString(id);
                 byte[] plain=codec.open(verifiedSpan(cipher));
-                if(plain==null||plain.length==0||plain.length>Math.min(PAGE_MAX,data.length-offset)||!sha(plain).equals(id))
-                    throw new IOException("invalid_task_span");
-                System.arraycopy(plain,0,data,offset,plain.length);offset+=plain.length;used.put(id,cipher);
-            }
-            if(offset!=data.length)throw new IOException("incomplete_task_spans");
-            rows.put(position,new JSONObject(new String(data,StandardCharsets.UTF_8)));
+                if(plain==null||!sha(plain).equals(id))throw new IOException("invalid_task_span");
+                used.put(id,cipher);return plain;
+            });
+            rows.put(position,new JSONObject(decoded));
         }
         if(used.size()!=spans.length())throw new IOException("unreachable_task_span");
         retainedSpans=used;return content;
