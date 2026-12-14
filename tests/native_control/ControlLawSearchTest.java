@@ -1,5 +1,7 @@
 package com.asterion.control;
 import org.json.*;
+import static com.asterion.control.ControlCognitiveTasksTest.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleBinaryOperator;
 
@@ -28,18 +30,52 @@ public final class ControlLawSearchTest {
         for(int i=0;i<100;i++){
             JSONObject move=ControlLawSearch.slice(q,cursor,()->false);
             if(move.getBoolean("complete"))return move;
+            check(!move.has("blocker"));
             check(!move.getJSONObject("progress").getBoolean("zeroProgress"));
             cursor=new JSONObject(move.getJSONObject("checkpoint").toString());
         }
         throw new AssertionError("cursor did not advance");
     }
     private static void check(boolean value){if(!value)throw new AssertionError();}
+    // Exercise real durable slices. Pause after a committed frontier, reopen
+    // and fail at the native boundary so no fake receipt releases the result.
+    private static void scheduled(String revision)throws Exception{
+        java.io.File file=java.nio.file.Files.createTempDirectory("law-recovery").toFile();
+        CountDownLatch reached=new CountDownLatch(1),release=new CountDownLatch(1);
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->{
+            if(calls.incrementAndGet()==3){reached.countDown();release.await(10,TimeUnit.SECONDS);e.checkCancelled();}
+            return ControlNativeCognition.runComputation(r.put("requestId","test-"+e.attempt()),e,
+                slice->ControlLawSearch.run(slice,e::cancelled,child->{
+                    check("cognition.development.numerical.prepare".equals(child.getString("operation")));
+                    check(child.getJSONObject("model").getJSONArray("parameters").length()==2);
+                    throw new IllegalStateException("native_boundary_intentionally_unavailable");
+                })).put("ok",true);
+        };
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(file,handler,codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health());tasks.setExecutionAvailable(true);
+            tasks.submit(new JSONObject().put("id","discover").put("objective","Compare observed allocations")
+                .put("request",request("a",(x,y)->2*x+3*x*y)).put("memoryBytes",64L<<20).put("replaySafe",true));
+            if(!reached.await(5,TimeUnit.SECONDS))throw new AssertionError(tasks.task("discover"));tasks.pause("discover");release.countDown();
+            JSONObject row=awaitState(tasks,"discover","paused");
+            check(row.getJSONObject("checkpoint").getJSONObject("nativeProgress").getInt("trials")==4);
+        }
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(file,handler,codec())){
+            tasks.setWorkerLimit(1);tasks.updateHealth(health());tasks.setExecutionAvailable(true);tasks.resume("discover");
+            JSONObject row=awaitState(tasks,"discover","failed");
+            JSONObject state=row.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");
+            check(state.getInt("trials")==12&&revision.equals(state.getJSONObject("comparison").get("candidateRevision")));
+            check(!row.optBoolean("objectiveComplete")&&!row.has("completedAt")&&calls.get()==8);
+            System.out.println("Durable search restored trial 4, reached 12 with identical candidate and stopped before unavailable native verification");
+        }
+    }
     public static void main(String[] args)throws Exception{
         JSONObject q=request("a",(x,y)->2*x+3*x*y),a=study(q);
         check(a.getJSONObject("diagnosis").getBoolean("jointOnlyOnMeasuredConditions"));
         check(!a.getJSONObject("diagnosis").getBoolean("causeEstablished"));
         check(a.getBoolean("reusableForDevelopment"));
         check(a.getLong("trials")==12);
+        scheduled(a.getString("candidateRevision"));
         q.getJSONObject("grant").put("steps",99);
         check(a.getString("candidateRevision").equals(study(q).getString("candidateRevision")));
         JSONObject b=study(request("b",(x,y)->2*x+3*x*y+y*y).put("rounds",1).put("retainedLaw",a.get("candidate")));

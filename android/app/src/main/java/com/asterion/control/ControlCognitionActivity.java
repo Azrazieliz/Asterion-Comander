@@ -738,7 +738,16 @@ public final class ControlCognitionActivity extends Activity {
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
         String steps=TaskControls.savedProofSteps(task);
         if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
-        JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
+        JSONObject checkpoint=task.optJSONObject("checkpoint");
+        if(checkpoint!=null){
+            String detail=checkpoint.optString("message",checkpoint.optString("stage",""));
+            JSONObject progress=checkpoint.optJSONObject("nativeProgress");
+            if(ControlLawSearch.OP.equals(operation)&&progress!=null&&!task.optBoolean("objectiveComplete")){
+                detail=human(progress.optString("phase","investigating"))+"  ·  "+progress.optLong("trials")+" trials"+
+                    "  ·  "+progress.optInt("round")+" refinements  ·  "+progress.optInt("verifiedRows")+" native predictions checked";
+            }
+            if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}
+        }
         Object result=task.opt("result");if(result!=null&&result!=JSONObject.NULL){gap(c,12);TextView summary=text(workResultPreview(operation,task,1200),14,DesignSystem.TEXT,false);summary.setTextIsSelectable(true);c.addView(summary);}
         gap(c,12);HorizontalScrollView actionsScroll=new HorizontalScrollView(this);actionsScroll.setHorizontalScrollBarEnabled(false);LinearLayout actions=DesignSystem.horizontal(this);
         if(!controls.primary().isBlank())addAction(actions,human(controls.primary()),()->taskAction(id,controls.primary()));

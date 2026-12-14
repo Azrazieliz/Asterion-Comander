@@ -217,7 +217,8 @@ final class ControlLawSearch {
     }
     private static JSONObject suspend(JSONObject state,long used,String phase)throws Exception{
         JSONObject progress=new JSONObject().put("phase",phase).put("zeroProgress",used==0).put("trialsThisGrant",used)
-            .put("trials",state.optLong("trials")).put("round",state.optInt("round"));
+            .put("trials",state.optLong("trials")).put("round",state.optInt("round"))
+            .put("verifiedRows",state.optInt("verifiedRows"));
         return new JSONObject().put("schema",SCHEMA).put("state","suspended").put("complete",false)
             .put("checkpoint",state).put("progress",progress).put("objectiveComplete",false);
     }
@@ -251,7 +252,9 @@ final class ControlLawSearch {
     }
     static JSONObject slice(JSONObject q,JSONObject state,BooleanSupplier stop)throws Exception{
         live(stop);JSONObject grant=q.getJSONObject("grant");long bytes=grant.getLong("memoryBytes");
-        if(q.toString().length()*48L>bytes)return suspend(state,0,"memory");
+        long minimum=48L*(q.toString().length()+(long)state.toString().length());
+        if(minimum>bytes)return suspend(state,0,"memory").put("blocker",new JSONObject().put("kind","memory")
+            .put("minimumMemoryBytes",minimum));
         Data d=new Data(q,state,stop);
         JSONArray terms=state.optJSONArray("terms");
         if(terms==null){terms=new JSONArray(d.prior.toString());state.put("terms",terms);}
@@ -265,7 +268,8 @@ final class ControlLawSearch {
             cost=Math.multiplyExact(cost,d.rows.size());
             if(steps<=done||work<cost){
                 state.put("slots",slots);
-                return suspend(state,done,"enumerate").put("blocker",new JSONObject().put("kind","primitive-grant").put("requestedPrimitiveWork",cost));
+                if(done>0)return suspend(state,done,"enumerate");
+                return suspend(state,0,"enumerate").put("blocker",new JSONObject().put("kind","primitive-grant").put("requestedPrimitiveWork",cost));
             }
             work-=cost;done++;
             JSONObject best=state.optJSONObject("best");
@@ -287,7 +291,8 @@ final class ControlLawSearch {
         long units=Math.multiplyExact(reports,64L+terms.toString().length());
         if(reports>bytes/4096||units>work){
             state.put("round",d.rounds).put("slots",slots);
-            return suspend(state,done,"matched-comparison").put("blocker",new JSONObject()
+            if(done>0)return suspend(state,done,"matched-comparison");
+            return suspend(state,0,"matched-comparison").put("blocker",new JSONObject()
                 .put("kind",reports>bytes/4096?"memory":"primitive-grant").put("requestedPrimitiveWork",units)
                 .put("minimumMemoryBytes",Math.multiplyExact(reports,4096)));
         }
@@ -348,6 +353,7 @@ final class ControlLawSearch {
                 throw new SecurityException("native_prediction_diverged");
             state.put("verifiedRows",++index);
             if(index<rows.length())return suspend(state,1,"verify-native-output");
+            if(state.has("repositoryReport"))return suspend(state,1,"forecast");
         }
         if(state.has("repositoryReport")){
             JSONObject report=state.getJSONObject("repositoryReport");
