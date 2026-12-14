@@ -12,6 +12,16 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Native CSV interpretation and editing | `eed1d76913800e60d16960e4f885640232aecc32` | `2b14aa7f1c1bc91d058f155c0b7491a345ccef7e` |
 | Paged artifact editor and read-back export | `01109cb8afa7a72092f32aecce997a6979d0a661` | `311995098fe6eb6898d5c3b5fd792c788ee3927b` |
 
+| Host verified stream/artifact regression and initial handoff | `355a03479c05afd30ad5f6fbd34ad5fe524a9804` | `1be4ab01453214bafceada6c94b0be3d30f48509` |
+| Native playback lease and measured presentation | `3fe41292bd1c79dec4101a0a2f93757f15d20847` | `bc1ed17f1cb1c673fc61ea0665f83cece939beef` |
+| Explicit local answer readback and manifestation presentation | `5cc1fd66d74a8d8231f55cef4420e8d0c04c0034` | `43793424ec5e1259443c245f6cd7a273e8ecc944` |
+| Character scope invalidation and expiry | `911a775bb59dc3d0a3586f6d394103a91ed81578` | `38961619df6f2a6b4d06919bd29ea159221f609b` |
+| Original-pixel joint spatial moments | `b9ead8143e2c543a2743800269d17fb91a64b7b5` | `b85c5b80e8309e95237790ad8ee356241c1bc289` |
+| Host playback/presentation regression | `1fe4f3006763bae1dc0069c7fba1722900531854` | `61a75f15ea9ced7540d7793ef597b92948886f6d` |
+| Exact partner observations and scoped cancellation | `a0323d623e0815912cf0a3d72fe209840f38e4a3` | `474f74bba5b7f404f2e9d359d6785cc36552d546` |
+
+Current material source checkpoint: `a0323d623e0815912cf0a3d72fe209840f38e4a3`; tree `474f74bba5b7f404f2e9d359d6785cc36552d546`. This handoff is a documentation-only descendant.
+
 Each material publication used GitHub tree creation, commit creation and non-forced expected-head ref update, followed by ref/commit/tree retrieval; exact tree matched. No direct Git transport: github.com DNS failed in the local container. No Rust/Cargo or Android SDK available. No fabricated native compile or qualification.
 
 ## Source and actual behavior
@@ -33,6 +43,30 @@ java -cp classes com.asterion.control.EH05ArtifactStreamTest
 ```
 
 OpenJDK 21.0.12.1. Inert data only. Real 4 MiB+73-byte stream copy/extent/digest/cancellation, wrong digest, early EOF, trailing byte, zero-progress, failed output, cancellation at final callback; exact edited-byte hash, defensive copies, parent content identity and invalid UTF-16 rejection. This does not execute Android scope/renderer, JNI, CSV parsing or installed providers. Focused source tests are not independent acceptance.
+
+## Subsequent material implementation
+
+- Voice: native session operation validates current accepted synthesis lease throughout actual PCM playback and drain; Java engine checks exact session identity. Playback polls the guard outside the queue lock, retires invalid epochs, flushes unplayed bytes and permits Stop while authorization is blocked. AudioTrack rejects observed route replacement and playback-clock regression; actual route and device behavior not exercised. Presentation computes bounded RMS from copied PCM and reports only device-clock-observed frames, not generated or queued bytes.
+- Assistant/Elysium: completed answer readback requires explicit owner confirmation and exact message, locale, revision and foreground lifecycle. Fenced payloads are omitted; experimental generic en/fr formant output is identified as such, with no recognition, system fallback, microphone or Character-identity claim. Generic procedural Elysium uses measured presentation amplitude; canonical signed Character projection is not fabricated or replaced by a generic avatar. Signed Character source replacement/expiry invalidates manifestations; expiry registration and cache retirement are coordinated.
+- Visual: exact third/fourth-order joint spatial moments measured from original pixels, additive tile translation and continuous pixel-cell integration for replicated scale normalization. Visual memory v5 is added alongside previous accepted families; native tests for translation, replicated scale and distinct joint distributions authored, not run. Not semantic recognition, OCR qualification or motion understanding.
+- Partners: current exact signed request/package/action/status/boolean observations must bind both outer and nested receipts; retain prior bound observations when a check is unavailable/conflicting, with historical rather than fresh evidence. Explicit owner cancellation revalidates exact message revision and uses existing operation, never replays invocation. No partner dispatch occurred during this campaign.
+- Read-only partner source check: Nexus `2f4a9aefda262db1942501ab5fe89e6fd5587295`, signed download source blob `58952be8cfb862e15d7adf84de78a09377c7c12c` accepts browser-scoped request IDs; the Chat route is excluded, not circumvented. Bridge provider blob `937d58fcaa3b08aa13ce696fc78ebb40819c82c2`; Rounder inventory bridge blob `b7513936d01a772d6bcbd3d8df84dddea8bbf686` lacks bound operation receipt, therefore no qualified typed observation. Nexus-own typed receipt implementation blob `255c36dc23c7257b400e5492aa559193e1f47014` is not Control authority. Downloader awaiting-approval/needs-auth compatibility remains a cross-lane contract question, not an accepted status invented locally.
+
+## Additional actual host verification
+
+```sh
+javac -encoding UTF-8 -d classes com/asterion/control/NativeVoicePlayback.java com/asterion/control/NativeReadbackText.java com/asterion/control/EH05VoicePresentationTest.java
+for i in 1 2 3; do java -cp classes com.asterion.control.EH05VoicePresentationTest; done
+# EH05 voice presentation checks: 26 (each of three executions)
+```
+
+Exact production blobs verified via local git hash-object: NativeVoicePlayback.java `365e6acf50e950e87fd0f97b5eda8f873f2ebc5b`, NativeReadbackText.java `4b9aec6a04fec7c9f3e9dd182ae95851baaba4ca`, regression `9997b641ba7c88ce00eff466a38c9ac6a4d9e703`. Real queue implementation; explicit sink/device-clock/authority doubles. Includes copied PCM RMS, silent PCM, queued vs observed distinction, revocation during drain, blocked guard Stop, stale epoch, flush/drop, exact completion and fenced prose. Not native recognition, physical speaker, signed live lease or Android lifecycle execution.
+
+## Qualification and migration
+
+All seven work packages have source/evidence work, but none may be declared complete on this evidence alone. Implemented source and host-subset verification are distinct from native build, Android build, protected evaluation, owner-device evidence and release acceptance. No protected gates were changed. Existing negative evaluation remains negative; absent provider/owner trust evidence is undetermined rather than passed. No device operation, partner execution, new corpus, signing key or acceptance authority created. Historical unbound partner receipts must not be retroactively promoted to live evidence.
+
+Integrate by review of these ordered commits against actual common and concurrent branches; coordinate overlap with EH01/EH03/EH04 rather than wholesale cherry-picking stale snapshots. Preserve existing visual state decoders and migration handling; v5 evidence must not be opened as an older state without explicit compatible conversion. Rollback must retire active voice/source epochs and not discard signed owner records or replay operations; preserve independently committed artifacts and old receipts. No production rollback or migration was executed here.
 
 ## Remaining / coordination
 
