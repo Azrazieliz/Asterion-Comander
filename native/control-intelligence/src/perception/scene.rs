@@ -63,7 +63,7 @@ pub(super) fn invoke(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut hash=Sha256::new();hash.update(s.width.to_le_bytes());hash.update(s.height.to_le_bytes());hash.update(&rgb.0);s.pixel_sha256=format!("{:x}",hash.finalize());
     if q["source"].get("pixelSha256").is_some_and(|v|v!=&json!(s.pixel_sha256)){return Err("E_INTEGRITY: tile raster changed".into());}
     let (mut mask,luminance)=threshold(&rgb.0,w,h,cancel)?;
-    let mut regions=vec![];let mut discarded=0usize;let mut contrast_pixels=0usize;
+    let mut regions=vec![];let mut discarded=0usize;let mut contrast_pixels=0usize;let mut feature_memory=0u64;
     for start in 0..n{
         if start%1024==0{checkpoint(cancel)?;}let polarity=mask[start];if polarity==0{continue;}
         let mut pending=VecDeque::from([start]);mask[start]=0;let mut points=vec![];
@@ -76,8 +76,11 @@ pub(super) fn invoke(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 if mask[neighbour]==polarity{mask[neighbour]=0;pending.push_back(neighbour);}
             }
         }
-        contrast_pixels+=points.len();if points.len()<3{discarded+=points.len();continue;}
-        if reserve.saturating_add((regions.len()as u64+1).saturating_mul(8192))>memory{
+        contrast_pixels+=points.len();
+        // Keep subminimum components only at a tile edge, where an adjacent
+        // measured fragment can establish the larger connected shape.
+        if points.len()<3&&bounds[0]!=0&&bounds[1]!=0&&bounds[2]!=w&&bounds[3]!=h{discarded+=points.len();continue;}
+        if reserve.saturating_add(feature_memory).saturating_add(8192)>memory{
             return Err("E_RESOURCE: scene feature inventory exceeds admitted memory; retry this exact tile with a larger grant".into());
         }
         let (bw,bh)=(bounds[2]-bounds[0],bounds[3]-bounds[1]);let mut cells=[0u32;64];let capacity=cell_capacities(bw,bh);
@@ -87,11 +90,16 @@ pub(super) fn invoke(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let shape=json!({"schema":"asterion.control.visual-shape/1","occupancy":occupancy,"width":bw,"height":bh,
             "area":points.len(),"polarity":if polarity==1{"dark"}else{"light"}});
         let descriptor_digest=asterion_store::operative::digest("control.perception.shape",&shape).map_err(|e|e.to_string())?;
-        regions.push(json!({"id":format!("tile:{left}:{top}:{}:{}",&s.pixel_sha256[..12],regions.len()),"bounds":whole,
+        let geometry=super::geometry::fragment(&mut points,w,h,bounds,left,top,cancel)?;
+        let region=json!({"id":format!("tile:{left}:{top}:{}:{}",&s.pixel_sha256[..12],regions.len()),"bounds":whole,
             "nativeBounds":native_bounds(whole,fw,fh,s.native_width,s.native_height),"shape":shape,"descriptorDigest":descriptor_digest,
             "area":points.len(),"meanRgb":color.map(|c|c/points.len()as u64),"meanLuminance":intensity/points.len()as u64,
             "touchesTileEdges":[bounds[0]==0,bounds[1]==0,bounds[2]==w,bounds[3]==h],"semanticClass":null,
-            "evidence":"four-connected local-contrast agreement at multiple scales"}));
+            "geometry":geometry,"evidence":"four-connected local-contrast agreement at multiple scales"});
+        let cost=(serde_json::to_vec(&region).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8).max(8192);
+        feature_memory=feature_memory.saturating_add(cost);
+        if reserve.saturating_add(feature_memory)>memory{return Err("E_RESOURCE: measured geometry exceeds the exact tile grant".into());}
+        regions.push(region);
     }
     drop(rgb);mask.fill(0);
     // Reading order is a geometric hypothesis. Keep exact source boxes and
@@ -116,7 +124,7 @@ pub(super) fn invoke(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "contrastPixels":contrast_pixels,"discardedNoisePixels":discarded,"processedPixels":n,"tilePixelLimit":MAX_PIXELS,
         "uniformBorderRequired":false,"scales":[7,15,31],"contrastThreshold":16,"minimumScaleAgreement":2,
         "rawPixelsRetained":false,"ocrAvailable":false,"actionsAuthorized":false,"generalVisualSemantics":false,
-        "limitations":["Local contrast components are not semantic objects.","Tile-edge components may belong to shapes continuing in adjacent tiles.",
+        "limitations":["Local contrast components are not semantic objects.","Tile-edge components retain exact boundary runs for measured adjacent-tile composition; local thresholds may still split shapes.",
             "Only supplied sampled pixels were processed; unobserved resolution is not reconstructed.","Geometric reading-order hypotheses need acquired visual and linguistic evidence."]}))
 }
 

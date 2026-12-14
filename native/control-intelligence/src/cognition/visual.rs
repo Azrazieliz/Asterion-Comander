@@ -15,6 +15,7 @@ struct Example { id:String,source_root:String,label:String,kind:String,shape:Val
 struct Model { schema:String,examples:Vec<Example>,generation:u64 }
 fn cancelled(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native visual computation".into())}else{Ok(())}}
 fn shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+    if v["schema"]=="asterion.control.visual-geometry/1"{return crate::perception::geometry::geometry_shape(v);}
     if v["schema"]!="asterion.control.visual-shape/1"{return Err("E_TYPE: original native shape descriptor required".into());}
     let values=v["occupancy"].as_array().filter(|v|v.len()==64).ok_or("E_TYPE: exact 8 by 8 shape occupancy")?;
     let values=values.iter().map(|v|v.as_u64().filter(|n|*n<=255).map(|n|n as f64/255.).ok_or_else(||"E_TYPE: shape occupancy byte".to_owned())).collect::<Result<Vec<_>,_>>()?;
@@ -36,13 +37,24 @@ fn shape(v:&Value)->Result<(Vec<f64>,f64),String>{
     Ok((values,(w as f64/h as f64).ln()))
 }
 fn measured_distance(a:&(Vec<f64>,f64),b:&(Vec<f64>,f64))->f64{
-    (a.0.iter().zip(&b.0).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/64.+(a.1-b.1).powi(2)).sqrt()
+    debug_assert_eq!(a.0.len(),b.0.len());
+    (a.0.iter().zip(&b.0).map(|(x,y)|(x-y).powi(2)).sum::<f64>()/a.0.len()as f64+(a.1-b.1).powi(2)).sqrt()
+}
+fn family(v:&Value)->&str{v["schema"].as_str().unwrap_or("")}
+fn clipped(v:&Value)->bool{
+    v["recognitionClipped"].as_bool().unwrap_or_else(||v["touchesTileEdges"].as_array().is_none_or(|a|a.len()!=4||a.iter().any(|b|b.as_bool()!=Some(false))))
+}
+fn representations(v:&Value)->Result<Vec<(&str,(Vec<f64>,f64))>,String>{
+    let mut result=vec![(family(&v["shape"]),shape(&v["shape"])?)];
+    if v["alternateShape"].is_object(){result.push((family(&v["alternateShape"]),shape(&v["alternateShape"])?));}
+    Ok(result)
 }
 fn seal(m:&Model)->Result<Value,String>{let v=encode(m)?;Ok(json!({"state":v,"revision":digest("control.perception.acquired-symbols",&v)?}))}
 fn open(q:&Value,cancel:&AtomicBool)->Result<Model,String>{
     if q["revision"]!=digest("control.perception.acquired-symbols",&q["state"])?{return Err("E_REVISION: acquired visual symbol model changed".into());}
     let m:Model=serde_json::from_value(q["state"].clone()).map_err(|e|format!("E_TYPE: acquired visual symbols: {e}"))?;
-    if m.schema!="asterion.control.visual-memory/1"{return Err("E_REVISION: acquired visual symbol schema".into());}
+    if !matches!(m.schema.as_str(),"asterion.control.visual-memory/1"|"asterion.control.visual-memory/2"){return Err("E_REVISION: acquired visual symbol schema".into());}
+    if m.schema.ends_with("/1")&&m.examples.iter().any(|e|family(&e.shape)!="asterion.control.visual-shape/1"){return Err("E_REVISION: legacy model cannot contain composed geometry".into());}
     let mut ids=BTreeSet::new();for row in &m.examples{cancelled(cancel)?;validate(row)?;if !ids.insert(&row.id){return Err("E_INTEGRITY: duplicate visual example identity".into());}}
     Ok(m)
 }
@@ -67,6 +79,7 @@ fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if encode(&m.examples[i])?!=encode(&row)?{return Err("E_REVISION: immutable visual evidence changed; retract source and acquire a new identity".into());}
         }else{ids.insert(row.id.clone(),m.examples.len());m.examples.push(row);}
     }
+    if m.examples.iter().any(|e|family(&e.shape)=="asterion.control.visual-geometry/1"){m.schema="asterion.control.visual-memory/2".into();}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     if resident_bytes(&encode(&m)?)?.saturating_mul(4)>memory{return Err("E_RESOURCE: visual acquisition inventory needs a larger memory grant".into());}
     m.generation=m.generation.checked_add(1).ok_or("E_RESOURCE: visual evidence generation")?;
@@ -116,12 +129,13 @@ fn observed_tile<'a>(v:&'a Value,ids:&mut BTreeSet<&'a str>,cancel:&AtomicBool)-
         let id=region["id"].as_str().filter(|s|!s.is_empty()&&s.len()<=256&&!s.chars().any(char::is_control)).ok_or("E_TYPE: measured region identity")?;
         if !ids.insert(id){return Err("E_INTEGRITY: duplicate visual region identity".into());}
         if region["descriptorDigest"]!=digest("control.perception.shape",&region["shape"])?{return Err("E_INTEGRITY: observed visual feature changed".into());}
+        if family(&region["shape"])!="asterion.control.visual-shape/1"{return Err("E_TYPE: raw tile occupancy representation required".into());}
         shape(&region["shape"])?;
         let raw=region["bounds"].as_array().filter(|a|a.len()==4).ok_or("E_TYPE: sampled visual region bounds")?;let mut b=[0u32;4];
         for(i,n)in raw.iter().enumerate(){b[i]=n.as_u64().filter(|n|*n<=1_000_000).ok_or("E_TYPE: exact bounded visual coordinate")?as u32;}
         if b[0]>=b[2]||b[1]>=b[3]||b[0]<left||b[1]<top||b[2]>bounds[2]||b[3]>bounds[3]{return Err("E_INTEGRITY: visual region outside its actual tile".into());}
         let count=integer(region,"area")?;
-        if region["shape"]["width"]!=b[2]-b[0]||region["shape"]["height"]!=b[3]-b[1]||region["shape"]["area"]!=count||count<3{
+        if region["shape"]["width"]!=b[2]-b[0]||region["shape"]["height"]!=b[3]-b[1]||region["shape"]["area"]!=count||count==0||count<3&&region["geometry"]["smallSeamFragment"]!=true{
             return Err("E_INTEGRITY: measured region shape extent or area differs from source bounds".into());
         }
         let native=crate::perception::raster::native_bounds(b,fw,fh,source.native_width,source.native_height);
@@ -188,11 +202,24 @@ fn observation<'a>(v:&'a Value,cancel:&AtomicBool)->Result<Observation<'a>,Strin
     let regions=tiles.iter().flat_map(|t|t.regions.iter().copied()).collect();
     Ok(Observation{source,frame,regions,tiles,coverage,content_digest})
 }
+// Old observations without seam receipts stay in their original representation.
+// Do not compare incomparable descriptor families or invent missing samples.
+fn composed(observed:&Observation<'_>,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    let tiles=observed.tiles.iter().map(|t|(t.bounds,t.regions.as_slice())).collect::<Vec<_>>();
+    let native=[observed.source.native_width,observed.source.native_height];
+    if let Some(groups)=crate::perception::geometry::compose(&tiles,observed.frame,native,observed.coverage["complete"]==true,cancel)?{
+        return Ok(groups);
+    }
+    Ok(observed.regions.iter().map(|v|(*v).clone()).collect())
+}
+fn feature_bytes(features:&[Value])->Result<u64,String>{
+    features.iter().try_fold(0u64,|sum,value|Ok(sum.saturating_add(resident_bytes(value)?)))
+}
 fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if resident_bytes(q)?.saturating_mul(3)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: visual recognition working set".into());}
-    let m=open(&q["model"],cancel)?;let observed=observation(&q["observation"],cancel)?;let features=&observed.regions;
-    let mut labels:BTreeMap<(String,String),Vec<usize>>=BTreeMap::new();
-    for (i,e) in m.examples.iter().enumerate(){cancelled(cancel)?;labels.entry((e.kind.clone(),e.label.clone())).or_default().push(i);}
+    let m=open(&q["model"],cancel)?;let observed=observation(&q["observation"],cancel)?;let features=&composed(&observed,cancel)?;
+    let mut labels:BTreeMap<(String,String,String),Vec<usize>>=BTreeMap::new();
+    for (i,e) in m.examples.iter().enumerate(){cancelled(cancel)?;labels.entry((e.kind.clone(),e.label.clone(),family(&e.shape).to_owned())).or_default().push(i);}
     // Every alternative retains its actual evidence. Account for the product
     // of observed regions and acquired label/source inventories before creating
     // output, rather than only charging the much smaller input JSON.
@@ -203,7 +230,7 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // Cached validated descriptors and nearest-source/index vectors are real
     // working memory. Charge them before allocating, including an empty scene.
     let descriptor_bytes=(m.examples.len()as u64).saturating_add(features.len()as u64).saturating_mul(1024);
-    if resident_bytes(q)?.saturating_mul(3).saturating_add(alternatives_bytes).saturating_add(descriptor_bytes)>
+    if resident_bytes(q)?.saturating_mul(3).saturating_add(feature_bytes(features)?.saturating_mul(2)).saturating_add(alternatives_bytes).saturating_add(descriptor_bytes)>
         q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){
         return Err("E_RESOURCE: all visual label/evidence alternatives need a larger admitted working set".into());
     }
@@ -212,7 +239,7 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut measured=Vec::with_capacity(m.examples.len());
     for e in &m.examples{cancelled(cancel)?;measured.push(shape(&e.shape)?);}
     let mut observed_shapes=Vec::with_capacity(features.len());
-    for feature in features{cancelled(cancel)?;observed_shapes.push(shape(&feature["shape"])?);}
+    for feature in features{cancelled(cancel)?;observed_shapes.push(representations(feature)?);}
     // Infer a geometric envelope from distinct acquisition source groups.
     // Single-source memorization never becomes a recognized symbol.
     let mut envelopes=BTreeMap::new();
@@ -230,27 +257,32 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }envelopes.insert(label.clone(),(sources.len(),radius));
     }
     let mut output=vec![];let mut roots=BTreeSet::new();
-    for (feature_index,&feature) in features.iter().enumerate(){cancelled(cancel)?;
+    for (feature_index,feature) in features.iter().enumerate(){cancelled(cancel)?;
         // Observation admission already checked both the shape digest and the
         // enclosing source/tile/region content digest before semantic use.
         let mut alternatives=vec![];
-        let clipped=feature["touchesTileEdges"].as_array().is_none_or(|a|a.len()!=4||a.iter().any(|b|b.as_bool()!=Some(false)));
+        let clipped=clipped(feature);
         for (label,examples) in &labels{
             cancelled(cancel)?;
+            let Some((_,descriptor))=observed_shapes[feature_index].iter().find(|(schema,_)|*schema==label.2.as_str())else{continue;};
             let (groups,radius)=envelopes[label];let mut nearest=f64::INFINITY;let mut evidence=vec![];
-            for &i in examples{cancelled(cancel)?;let e=&m.examples[i];let d=measured_distance(&observed_shapes[feature_index],&measured[i]);if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}}
-            alternatives.push(json!({"kind":label.0,"label":label.1,"distance":nearest,"acquiredRadius":radius,"sourceGroups":groups,
+            for &i in examples{cancelled(cancel)?;let e=&m.examples[i];let d=measured_distance(descriptor,&measured[i]);if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}}
+            alternatives.push(json!({"kind":label.0,"label":label.1,"representation":label.2,"distance":nearest,"acquiredRadius":radius,"sourceGroups":groups,
                 "withinAcquiredEnvelope":groups>=2&&nearest<=radius&&!clipped,"nearestEvidence":evidence,
                 "sourceRoots":examples.iter().map(|&i|m.examples[i].source_root.clone()).collect::<BTreeSet<_>>()}));
         }
         alternatives.sort_by(|a,b|a["distance"].as_f64().unwrap().total_cmp(&b["distance"].as_f64().unwrap()));
         let accepted:Vec<_>=alternatives.iter().filter(|v|v["withinAcquiredEnvelope"]==true).collect();
-        let selected=if accepted.len()==1{Some(accepted[0])}else{None};
-        if let Some(value)=selected{for root in value["sourceRoots"].as_array().unwrap(){roots.insert(root.as_str().unwrap().to_owned());}}
+        let identities=accepted.iter().map(|v|(v["kind"].as_str().unwrap(),v["label"].as_str().unwrap())).collect::<BTreeSet<_>>();
+        let selected=if identities.len()==1{Some(accepted[0])}else{None};
+        if selected.is_some(){for value in &accepted{for root in value["sourceRoots"].as_array().unwrap(){roots.insert(root.as_str().unwrap().to_owned());}}}
+        let fragments=feature.get("fragments").cloned().unwrap_or_else(||json!([feature["id"]]));
         output.push(json!({"region":feature["id"],"bounds":feature["bounds"],"nativeBounds":feature["nativeBounds"],
+            "measuredShape":feature["shape"],"measuredDescriptorDigest":feature["descriptorDigest"],
+            "fragments":fragments,"acquisitionEligibleGeometry":!clipped,"joinedBoundaryEdges":feature["joinedBoundaryEdges"].as_u64().unwrap_or(0),
             "candidateLabel":selected.map(|v|v["label"].clone()),"candidateKind":selected.map(|v|v["kind"].clone()),
-            "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if accepted.len()>1{"ambiguous"}else{"unacquired"},
-            "alternatives":alternatives,"independentlyCalibrated":false}));
+            "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if identities.len()>1{"ambiguous"}else{"unacquired"},
+            "unavailableRepresentationGroups":labels.len()-alternatives.len(),"alternatives":alternatives,"independentlyCalibrated":false}));
     }
     let glyphs:Vec<_>=output.iter().filter(|r|r["candidateKind"]=="glyph").cloned().collect();
     Ok(json!({"state":"interpreted","schema":"asterion.control.visual-interpretation/1","modelRevision":q["model"]["revision"],
@@ -273,21 +305,26 @@ fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             return Err("E_INTEGRITY: conflicting source pixels in the same captured tile".into());
         }}
     }
-    let left=&old.regions;let right=&new.regions;
+    let left=&composed(&old,cancel)?;let right=&composed(&new,cancel)?;
     let threshold=q["maximumShapeDistance"].as_f64().unwrap_or(0.25);
     if !threshold.is_finite()||threshold<0.{return Err("E_TYPE: nonnegative explicit geometric distance threshold".into());}
     let descriptor_bytes=(left.len()as u64).saturating_add(right.len()as u64).saturating_mul(1024);
-    if resident_bytes(q)?.saturating_mul(3).saturating_add((left.len()as u64).saturating_mul(right.len()as u64).saturating_mul(1024)).saturating_add(descriptor_bytes)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: temporal alternatives need a larger admitted working set".into());}
+    if resident_bytes(q)?.saturating_mul(3).saturating_add(feature_bytes(left)?.saturating_add(feature_bytes(right)?).saturating_mul(2)).saturating_add((left.len()as u64).saturating_mul(right.len()as u64).saturating_mul(1024)).saturating_add(descriptor_bytes)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: temporal alternatives need a larger admitted working set".into());}
     let mut previous_shapes=Vec::with_capacity(left.len());let mut current_shapes=Vec::with_capacity(right.len());
-    for region in left{cancelled(cancel)?;previous_shapes.push(shape(&region["shape"])?);}
-    for region in right{cancelled(cancel)?;current_shapes.push(shape(&region["shape"])?);}
+    for region in left{cancelled(cancel)?;previous_shapes.push(representations(region)?);}
+    for region in right{cancelled(cancel)?;current_shapes.push(representations(region)?);}
     let mut alternatives=vec![];let mut old_counts=vec![0usize;left.len()];let mut new_counts=vec![0usize;right.len()];
     for (i,p) in previous_shapes.iter().enumerate(){cancelled(cancel)?;for (j,r) in current_shapes.iter().enumerate(){
         cancelled(cancel)?;
-        let d=measured_distance(p,r);if d<=threshold{old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d));}
+        if clipped(&left[i])||clipped(&right[j]){continue;}
+        // Prefer the original occupancy representation when both singletons
+        // supply it. Otherwise require a common measured geometry family.
+        let common=p.iter().rev().find_map(|(schema,shape)|r.iter().find(|(other,_)|other==schema).map(|(_,other)|(*schema,shape,other)));
+        let Some((representation,a,b))=common else{continue;};
+        let d=measured_distance(a,b);if d<=threshold{old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d,representation));}
     }}
-    let correspondences=alternatives.into_iter().map(|(i,j,d)|json!({"previous":left[i]["id"],"current":right[j]["id"],
-        "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,
+    let correspondences=alternatives.into_iter().map(|(i,j,d,representation)|json!({"previous":left[i]["id"],"current":right[j]["id"],
+        "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,"representation":representation,
         "relation":if old_counts[i]==1&&new_counts[j]==1{"unique-geometric-correspondence"}else{"ambiguous-geometric-correspondence"},
         "objectIdentityEstablished":false})).collect::<Vec<_>>();
     cancelled(cancel)?;

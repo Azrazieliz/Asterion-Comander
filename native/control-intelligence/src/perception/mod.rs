@@ -8,6 +8,7 @@
 
 mod document;
 mod scene;
+pub(crate) mod geometry;
 pub mod raster;
 
 use raster::{Geometry, Region, MAX_PIXELS, MAX_REGIONS};

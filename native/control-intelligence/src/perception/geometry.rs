@@ -1,0 +1,223 @@
+//! Exact additive geometry of measured contrast components, including
+//! four-neighbour adjacency across tile seams. This is not semantic
+//! segmentation. Only moments, perimeter and tile-boundary runs are kept;
+//! neither interior pixel masks nor RGB rasters are returned.
+use super::raster::{checkpoint,native_bounds};
+use serde_json::{json,Value};
+use std::{collections::BTreeMap,sync::atomic::AtomicBool};
+
+const SCHEMA:&str="asterion.control.visual-geometry/1";
+
+#[derive(Clone,Copy,Debug,Default)]
+struct Moments{ x:u128,y:u128,xx:u128,yy:u128,xy:u128 }
+impl Moments{
+    fn add_point(&mut self,x:u128,y:u128){self.x+=x;self.y+=y;self.xx+=x*x;self.yy+=y*y;self.xy+=x*y;}
+    fn translated(&mut self,m:Self,n:u128,dx:u128,dy:u128){
+        self.x+=m.x+n*dx;self.y+=m.y+n*dy;
+        self.xx+=m.xx+2*dx*m.x+n*dx*dx;
+        self.yy+=m.yy+2*dy*m.y+n*dy*dy;
+        self.xy+=m.xy+dx*m.y+dy*m.x+n*dx*dy;
+    }
+    fn value(self)->Value{json!([self.x.to_string(),self.y.to_string(),self.xx.to_string(),self.yy.to_string(),self.xy.to_string()])}
+    fn parse(value:&Value,w:u64,h:u64,n:u64)->Result<Self,String>{
+        let row=value.as_array().filter(|a|a.len()==5).ok_or("E_TYPE: five additive visual moments")?;
+        let mut a=[0u128;5];for(i,v)in row.iter().enumerate(){
+            let s=v.as_str().filter(|s|!s.is_empty()&&s.len()<=38&&s.bytes().all(|c|c.is_ascii_digit())).ok_or("E_TYPE: canonical visual moment integer")?;
+            a[i]=s.parse().map_err(|_|"E_TYPE: visual moment integer")?;
+            if a[i].to_string()!=s{return Err("E_TYPE: noncanonical visual moment integer".into());}
+        }
+        let m=Self{x:a[0],y:a[1],xx:a[2],yy:a[3],xy:a[4]};
+        let(w,h,n)=((w-1)as u128,(h-1)as u128,n as u128);
+        if m.x>n*w||m.y>n*h||m.xx>w*m.x||m.yy>h*m.y||m.xy>(w*m.y).min(h*m.x)
+            ||m.xx*n<m.x*m.x||m.yy*n<m.y*m.y{
+            return Err("E_INTEGRITY: impossible visual moment extent".into());
+        }
+        // Positive semidefiniteness without overflowing the squared u128
+        // covariance of a large frame. These normalized comparisons are
+        // sanity checks, not independent source authentication.
+        let z=n as f64;let vx=m.xx as f64/z-(m.x as f64/z).powi(2);
+        let vy=m.yy as f64/z-(m.y as f64/z).powi(2);
+        let c=m.xy as f64/z-(m.x as f64/z)*(m.y as f64/z);
+        let sx=(w as f64).max(1.);let sy=(h as f64).max(1.);
+        if (c/(sx*sy)).powi(2)>(vx/(sx*sx)).max(0.)*(vy/(sy*sy)).max(0.)+1e-10{
+            return Err("E_INTEGRITY: impossible visual covariance".into());
+        }Ok(m)
+    }
+}
+fn runs(positions:&[u32])->Vec<[u32;2]>{
+    let mut result:Vec<[u32;2]>=vec![];
+    for &p in positions{
+        if let Some(last)=result.last_mut(){if last[1]==p{last[1]+=1;continue;}}
+        result.push([p,p+1]);
+    }result
+}
+pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,top:u32,cancel:&AtomicBool)->Result<Value,String>{
+    checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut adjacent=0u64;
+    let mut sides:[Vec<u32>;4]=std::array::from_fn(|_|vec![]);
+    for(i,&p)in points.iter().enumerate(){
+        if i%1024==0{checkpoint(cancel)?;}let(x,y)=(p%w,p/w);
+        m.add_point((x-b[0])as u128,(y-b[1])as u128);
+        if x==0{sides[0].push(top+y as u32);}if y==0{sides[1].push(left+x as u32);}
+        if x+1==w{sides[2].push(top+y as u32);}if y+1==h{sides[3].push(left+x as u32);}
+        if x+1<w&&points.get(i+1)==Some(&(p+1)){adjacent+=1;}
+        if y+1<h&&points.binary_search(&(p+w)).is_ok(){adjacent+=1;}
+    }
+    Ok(json!({"schema":"asterion.control.visual-fragment/1","moments":m.value(),"perimeter":4*points.len()as u64-2*adjacent,
+        "edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
+}
+fn bounds(v:&Value)->Result<[u32;4],String>{
+    let a=v.as_array().filter(|a|a.len()==4).ok_or("E_TYPE: measured geometry bounds")?;
+    let mut b=[0u32;4];for(i,x)in a.iter().enumerate(){b[i]=x.as_u64().filter(|n|*n<=1_000_000).ok_or("E_TYPE: geometry coordinate")?as u32;}
+    if b[0]>=b[2]||b[1]>=b[3]{return Err("E_INTEGRITY: empty measured geometry".into());}Ok(b)
+}
+fn area(v:&Value,b:[u32;4])->Result<u64,String>{
+    v["area"].as_u64().filter(|n|*n>0&&*n<=(b[2]-b[0])as u64*(b[3]-b[1])as u64).ok_or_else(||"E_INTEGRITY: geometry area".into())
+}
+fn perimeter(v:&Value,b:[u32;4],n:u64)->Result<u64,String>{
+    let min=2*((b[2]-b[0])as u64+(b[3]-b[1])as u64);
+    v.as_u64().filter(|p|*p>=min&&*p<=2*n+2&&*p%2==0).ok_or_else(||"E_INTEGRITY: connected geometry perimeter".into())
+}
+#[derive(Clone,Copy)]
+struct Run{lo:u32,hi:u32,index:usize,dark:bool}
+type SeamKey=(u8,u32);
+struct Fragment<'a>{region:&'a Value,b:[u32;4],n:u64,m:Moments,p:u64,dark:bool}
+fn parse_fragment<'a>(v:&'a Value,t:[u32;4],index:usize,seams:&mut BTreeMap<SeamKey,[Vec<Run>;2]>)->Result<Fragment<'a>,String>{
+    let b=bounds(&v["bounds"])?;let n=area(v,b)?;
+    if b[0]<t[0]||b[1]<t[1]||b[2]>t[2]||b[3]>t[3]{return Err("E_INTEGRITY: fragment outside measured tile".into());}
+    let g=&v["geometry"];if g["schema"]!="asterion.control.visual-fragment/1"{return Err("E_TYPE: measured fragment geometry".into());}
+    let m=Moments::parse(&g["moments"],(b[2]-b[0])as u64,(b[3]-b[1])as u64,n)?;
+    let p=perimeter(&g["perimeter"],b,n)?;
+    let dark=match v["shape"]["polarity"].as_str(){Some("dark")=>true,Some("light")=>false,_=>return Err("E_TYPE: geometry polarity".into())};
+    let sides=g["edgeRuns"].as_array().filter(|a|a.len()==4).ok_or("E_TYPE: four exact tile-edge run lists")?;
+    let touching=[b[0]==t[0],b[1]==t[1],b[2]==t[2],b[3]==t[3]];
+    if g["smallSeamFragment"]!=(n<3)||n<3&&!touching.iter().any(|x|*x){return Err("E_INTEGRITY: subminimum geometry not supported by a tile seam".into());}
+    let mut edge_total=0u64;
+    for(i,side)in sides.iter().enumerate(){
+        let a=side.as_array().ok_or("E_TYPE: exact edge run array")?;
+        if a.is_empty()==touching[i]{return Err("E_INTEGRITY: edge runs contradict tile contact".into());}
+        let (axis,coordinate,low,high)=if i%2==0{(0,t[i],b[1],b[3])}else{(1,t[i],b[0],b[2])};
+        let mut last=None;let mut total=0u64;
+        for span in a{
+            let pair=span.as_array().filter(|a|a.len()==2).ok_or("E_TYPE: half-open edge run")?;
+            let lo=pair[0].as_u64().filter(|n|*n<=1_000_000).ok_or("E_TYPE: edge run start")?as u32;
+            let hi=pair[1].as_u64().filter(|n|*n<=1_000_000).ok_or("E_TYPE: edge run end")?as u32;
+            if lo<low||hi>high||lo>=hi||last.is_some_and(|x|lo<=x){return Err("E_INTEGRITY: noncanonical or out-of-bounds edge runs".into());}
+            last=Some(hi);total+=(hi-lo)as u64;
+            seams.entry((axis,coordinate)).or_default()[(i>=2)as usize].push(Run{lo,hi,index,dark});
+        }
+        if total>n{return Err("E_INTEGRITY: edge run exceeds component area".into());}
+        edge_total+=total;
+    }
+    if edge_total>p{return Err("E_INTEGRITY: edge run exceeds measured perimeter".into());}
+    Ok(Fragment{region:v,b,n,m,p,dark})
+}
+struct Union{parent:Vec<usize>,size:Vec<usize>,shared:Vec<u64>}
+impl Union{
+    fn new(n:usize)->Self{Self{parent:(0..n).collect(),size:vec![1;n],shared:vec![0;n]}}
+    fn root(&mut self,mut x:usize)->usize{while self.parent[x]!=x{let grandparent=self.parent[self.parent[x]];self.parent[x]=grandparent;x=grandparent;}x}
+    fn join(&mut self,a:usize,b:usize,n:u64){
+        let(mut a,mut b)=(self.root(a),self.root(b));if a==b{self.shared[a]+=n;return;}
+        if self.size[a]<self.size[b]{std::mem::swap(&mut a,&mut b);}
+        let other_size=self.size[b];let other_shared=self.shared[b];self.parent[b]=a;self.size[a]+=other_size;self.shared[a]+=other_shared+n;
+    }
+}
+/// Compose only admitted, nonoverlapping tiles. Old descriptors are retained
+/// as a separate representation rather than inventing missing seam data.
+/// Caller has already validated tile/content digests and capture identity.
+pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[u32;2],complete:bool,cancel:&AtomicBool)->Result<Option<Vec<Value>>,String>{
+    let mut present=false;let mut absent=false;
+    for(_,regions)in tiles{for region in *regions{checkpoint(cancel)?;if region.get("geometry").is_some(){present=true;}else{absent=true;}}}
+    if present&&absent{return Err("E_REVISION: mixed visual tile geometry representations; reacquire the complete frame".into());}
+    if absent{return Ok(None);}
+    let mut fragments=vec![];let mut seams:BTreeMap<SeamKey,[Vec<Run>;2]>=BTreeMap::new();
+    for(t,rs)in tiles{for &region in *rs{checkpoint(cancel)?;let index=fragments.len();fragments.push(parse_fragment(region,*t,index,&mut seams)?);}}
+    let mut joined=Union::new(fragments.len());
+    for sides in seams.values_mut(){
+        checkpoint(cancel)?;
+        for side in sides.iter_mut(){side.sort_unstable_by_key(|r|(r.lo,r.hi));if side.windows(2).any(|p|p[0].hi>p[1].lo){return Err("E_INTEGRITY: overlapping measured runs on one side of a tile boundary".into());}}
+        let(mut i,mut j)=(0,0);
+        while i<sides[0].len()&&j<sides[1].len(){
+            checkpoint(cancel)?;let(a,b)=(sides[0][i],sides[1][j]);let overlap=a.hi.min(b.hi).saturating_sub(a.lo.max(b.lo));
+            if overlap>0&&a.dark==b.dark{joined.join(a.index,b.index,overlap as u64);}
+            if a.hi<=b.hi{i+=1;}if b.hi<=a.hi{j+=1;}
+        }
+    }
+    let mut groups:BTreeMap<usize,Vec<usize>>=BTreeMap::new();
+    for i in 0..fragments.len(){checkpoint(cancel)?;groups.entry(joined.root(i)).or_default().push(i);}
+    let mut result=vec![];
+    for(root,indices)in groups{
+        checkpoint(cancel)?;let mut b=[frame[0],frame[1],0,0];let mut n=0u64;let mut p=0u64;
+        let mut ids=vec![];let mut touched=false;
+        for &i in &indices{
+            let f=&fragments[i];b[0]=b[0].min(f.b[0]);b[1]=b[1].min(f.b[1]);b[2]=b[2].max(f.b[2]);b[3]=b[3].max(f.b[3]);n+=f.n;p+=f.p;
+            ids.push(f.region["id"].as_str().ok_or("E_TYPE: measured geometry fragment identity")?);
+            touched|=f.region["touchesTileEdges"].as_array().is_none_or(|a|a.iter().any(|v|v.as_bool()!=Some(false)));
+        }
+        // Only exact four-neighbour links remove perimeter edges. A clipped
+        // or absent neighbour is never filled in.
+        p=p.checked_sub(2*joined.shared[root]).ok_or("E_INTEGRITY: seam perimeter accounting")?;
+        let mut m=Moments::default();
+        for &i in &indices{checkpoint(cancel)?;let f=&fragments[i];m.translated(f.m,f.n as u128,(f.b[0]-b[0])as u128,(f.b[1]-b[1])as u128);}
+        ids.sort_unstable();
+        let geometry=json!({"schema":SCHEMA,"width":b[2]-b[0],"height":b[3]-b[1],"area":n,
+            "moments":m.value(),"perimeter":p,"polarity":if fragments[indices[0]].dark{"dark"}else{"light"}});
+        // Validate the aggregate with the same representation decoder used
+        // for acquired examples. Digest is integrity, not capture authority.
+        geometry_shape(&geometry)?;
+        let descriptor_digest=asterion_store::operative::digest("control.perception.shape",&geometry).map_err(|e|e.to_string())?;
+        let id=if ids.len()==1{ids[0].to_owned()}else{format!("composed:{}",asterion_store::operative::digest("control.perception.fragments",&json!(ids)).map_err(|e|e.to_string())?)};
+        let outer=b[0]==0||b[1]==0||b[2]==frame[0]||b[3]==frame[1];
+        let clipped=outer||(!complete&&touched)||n<3;
+        let alternate=if indices.len()==1{fragments[indices[0]].region["shape"].clone()}else{Value::Null};
+        result.push(json!({"id":id,"bounds":b,"nativeBounds":native_bounds(b,frame[0],frame[1],native[0],native[1]),
+            "shape":geometry,"descriptorDigest":descriptor_digest,"alternateShape":alternate,"area":n,
+            "fragments":ids,"joinedBoundaryEdges":joined.shared[root],"recognitionClipped":clipped,
+            "geometryEvidence":"measured moments and exact four-neighbour seam adjacency, not semantic identity"}));
+    }
+    result.sort_by_key(|v|(v["bounds"][1].as_u64().unwrap_or(0),v["bounds"][0].as_u64().unwrap_or(0)));
+    Ok(Some(result))
+}
+/// Validated, scale-normalized shape family. This representation deliberately
+/// cannot be compared directly to the older 8x8 occupancy representation.
+pub(crate) fn geometry_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+    if v["schema"]!=SCHEMA{return Err("E_TYPE: composed visual geometry descriptor".into());}
+    let w=v["width"].as_u64().filter(|n|*n>0&&*n<=1_000_000).ok_or("E_TYPE: geometry width")?;
+    let h=v["height"].as_u64().filter(|n|*n>0&&*n<=1_000_000).ok_or("E_TYPE: geometry height")?;
+    let b=[0,0,w as u32,h as u32];let n=area(v,b)?;let p=perimeter(&v["perimeter"],b,n)?;
+    let m=Moments::parse(&v["moments"],w,h,n)?;
+    if !matches!(v["polarity"].as_str(),Some("dark"|"light")){return Err("E_TYPE: geometry polarity".into());}
+    let(w,h,n)=(w as f64,h as f64,n as f64);
+    let(x,y)=(m.x as f64/n,m.y as f64/n);
+    Ok((vec![n/(w*h),(x+0.5)/w,(y+0.5)/h,
+        (m.xx as f64/n-x*x).max(0.)/(w*w),(m.yy as f64/n-y*y).max(0.)/(h*h),
+        (m.xy as f64/n-x*y)/(w*h),(p as f64/(2.*(w+h))).ln()],(w/h).ln()))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn exact_seam_and_additive_translation(){
+        let c=AtomicBool::new(false);
+        // left tile: pixels x=2,3 at y=1,2. right tile: x=0,1 at y=1,2.
+        let mut a=vec![6,7,10,11];let mut b=vec![4,5,8,9];
+        let left=json!({"id":"left","bounds":[2,1,4,3],"area":4,"shape":{"polarity":"dark"},"touchesTileEdges":[false,false,true,false],"geometry":fragment(&mut a,4,4,[2,1,4,3],0,0,&c).unwrap()});
+        let right=json!({"id":"right","bounds":[4,1,6,3],"area":4,"shape":{"polarity":"dark"},"touchesTileEdges":[true,false,false,false],"geometry":fragment(&mut b,4,4,[0,1,2,3],4,0,&c).unwrap()});
+        let l=[&left];let r=[&right];
+        let groups=compose(&[([0,0,4,4],&l),([4,0,8,4],&r)],[8,4],[8,4],true,&c).unwrap().unwrap();
+        assert_eq!(groups.len(),1);let g=&groups[0];
+        assert_eq!(g["bounds"],json!([2,1,6,3]));assert_eq!(g["shape"]["area"],8);
+        assert_eq!(g["shape"]["perimeter"],12);assert_eq!(g["shape"]["moments"],json!(["12","4","28","4","6"]));
+        assert_eq!(g["joinedBoundaryEdges"],2);assert_eq!(g["recognitionClipped"],false);
+        let partial=compose(&[([0,0,4,4],&l)],[8,4],[8,4],false,&c).unwrap().unwrap();
+        assert_eq!(partial[0]["recognitionClipped"],true);assert_eq!(partial[0]["shape"]["area"],4);
+    }
+    #[test]fn opposite_polarities_and_corrupted_run_are_not_joined(){
+        let c=AtomicBool::new(false);let mut a=vec![6,7,10,11];let mut b=vec![4,5,8,9];
+        let left=json!({"id":"left","bounds":[2,1,4,3],"area":4,"shape":{"polarity":"dark"},"touchesTileEdges":[false,false,true,false],"geometry":fragment(&mut a,4,4,[2,1,4,3],0,0,&c).unwrap()});
+        let mut right=json!({"id":"right","bounds":[4,1,6,3],"area":4,"shape":{"polarity":"light"},"touchesTileEdges":[true,false,false,false],"geometry":fragment(&mut b,4,4,[0,1,2,3],4,0,&c).unwrap()});
+        let l=[&left];let r=[&right];
+        assert_eq!(compose(&[([0,0,4,4],&l),([4,0,8,4],&r)],[8,4],[8,4],true,&c).unwrap().unwrap().len(),2);
+        right["geometry"]["edgeRuns"][0]=json!([[0,99]]);
+        let r=[&right];assert!(compose(&[([0,0,4,4],&l),([4,0,8,4],&r)],[8,4],[8,4],true,&c).is_err());
+    }
+}

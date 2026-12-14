@@ -137,3 +137,47 @@ fn scene(tiles:Vec<Value>,complete:bool)->Value{
     }
     assert_eq!(result["actionsAuthorized"],false);assert_eq!(result["independentQualification"],false);
 }
+
+
+fn seam_scene(id:&str,x0:u32,captured:u64,partial:bool)->Value{
+    let mut tiles=vec![];
+    for left in [0,16]{
+        if partial&&left==16{break;}
+        let mut pixels=vec![];
+        for y in 0..32{for x in left..left+16{
+            let v=if (x0..x0+4).contains(&x)&&(7..25).contains(&y){0}else{240};pixels.extend([v,v,v]);
+        }}
+        tiles.push(perception::invoke_host(&json!({"operation":"perception.scene.tile","source":{"sourceId":id,"generation":7,
+            "capturedElapsedMs":captured,"nowElapsedMs":captured+10,"width":16,"height":32,"nativeWidth":32,"nativeHeight":32},
+            "tile":{"left":left,"top":0,"frameWidth":32,"frameHeight":32},"rgb":pixels})).unwrap());
+    }
+    let count=tiles.len();
+    json!({"schema":"asterion.control.multiscale-scene/1","source":{"sourceId":id,"generation":7,
+        "capturedElapsedMs":captured,"nowElapsedMs":captured+20,"width":32,"height":32,"nativeWidth":32,"nativeHeight":32},
+        "tiles":tiles,"complete":!partial,"available":true,"processedPixels":count*512,"requiredPixels":1024,
+        "requiredTiles":2,"processedTiles":count,"rawPixelsRetained":false,"actionsAuthorized":false})
+}
+#[test]fn measured_cross_seam_shape_is_acquired_and_recognized_by_the_real_consumer(){
+    let a=seam_scene("measured-a",14,1000,false);let b=seam_scene("measured-b",14,1100,false);
+    let mut examples=vec![];
+    for (i,observation)in [&a,&b].iter().enumerate(){
+        let report=recognize(observation).unwrap();
+        let region=report["regions"].as_array().unwrap().iter().find(|r|r["bounds"]==json!([14,7,18,25])&&r["measuredShape"]["polarity"]=="dark").unwrap();
+        assert_eq!(region["fragments"].as_array().unwrap().len(),2);
+        assert_eq!(region["measuredShape"]["area"],72);
+        assert_eq!(region["joinedBoundaryEdges"],18);
+        assert_eq!(region["measuredShape"]["perimeter"],44);
+        examples.push(json!({"id":format!("seam-{i}"),"sourceRoot":observation["source"]["sourceId"],
+            "label":"I","kind":"glyph","partition":"acquisition","shape":region["measuredShape"],"descriptorDigest":region["measuredDescriptorDigest"]}));
+    }
+    let acquired=call(json!({"operation":"cognition.visual.learn","examples":examples}));
+    assert_eq!(acquired["model"]["state"]["schema"],"asterion.control.visual-memory/2");
+    let result=call(json!({"operation":"cognition.visual.recognize","model":acquired["model"],"observation":b}));
+    assert!(result["glyphCandidates"].as_array().unwrap().iter().any(|r|r["candidateLabel"]=="I"&&r["bounds"]==json!([14,7,18,25])));
+    assert_eq!(result["independentQualification"],false);
+    let partial=seam_scene("partial",14,1200,true);
+    let result=call(json!({"operation":"cognition.visual.recognize","model":acquired["model"],"observation":partial}));
+    assert_eq!(result["coverage"]["complete"],false);
+    assert!(result["glyphCandidates"].as_array().unwrap().is_empty());
+    assert!(result["regions"].as_array().unwrap().iter().any(|r|r["state"]=="incomplete-tile-shape"));
+}
