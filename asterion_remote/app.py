@@ -6,6 +6,7 @@ For devices owned by the operator or explicitly authorized for remote access.
 from __future__ import annotations
 
 import io
+import json
 import os
 import platform
 import re
@@ -24,6 +25,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .command_contract import PC_COMMAND_MAX_CHARS
+from .durable_commands import (DurableJobs, JobConflict, JobCapacity, JobMissing,
+                               JobUnavailable, command_fingerprint)
+from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from .security import configured_token, require_token
 from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
@@ -48,7 +52,10 @@ ADB_EXE = os.getenv('ASTERION_ADB', 'adb')
 MAX_READ = 2_000_000
 MAX_UPLOAD = int(os.getenv('ASTERION_UPLOAD_LIMIT_BYTES', '0'))  # 0 disables size limit; streamed to disk
 COMMAND_LOCK = Lock()
-COMMANDS: dict[str, dict] = {}
+_COMMAND_STORE = None
+_API_OWNERSHIP = None
+_API_EPOCH = None
+API_STATE = Path(os.getenv('ASTERION_CONTROL_STATE', str(Path.home()/'.asterion-control'))).resolve()
 STATIC = Path(__file__).parent / 'static'
 
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
@@ -66,13 +73,40 @@ app.include_router(pairing_router)
 
 @app.on_event('startup')
 def check_config():
+    global _API_OWNERSHIP, _COMMAND_STORE, _API_EPOCH
     configured_token()
-    if os.getenv('ASTERION_ENABLE_DISCOVERY') == '1':
-        create_code()
-        start_discovery()
     if not ROOT.is_dir():
         raise RuntimeError(f'ASTERION_REMOTE_ROOT not a directory: {ROOT}')
-    workflow_automation.start_worker(safe_path)
+    # Claim the owner-state API lifetime before changing pairing or publishing
+    # a process descriptor. A losing launch cannot replace live identity.
+    ownership=worker_process_lock(API_STATE/'command-api.lock')
+    try:
+        ownership.__enter__()
+    except WorkerAlreadyRunning as exc:
+        raise RuntimeError('Another native command API owns this state') from exc
+    try:
+        import psutil
+        _COMMAND_STORE=DurableJobs(RUNTIME)
+        _API_EPOCH=uuid.uuid4().hex
+        descriptor={"schema":1,"id":_API_EPOCH,"pid":os.getpid(),
+                    "process_created":psutil.Process(os.getpid()).create_time(),
+                    "runtime":str(RUNTIME.resolve()),"state":str(API_STATE)}
+        API_STATE.mkdir(parents=True,exist_ok=True)
+        target=API_STATE/'command-api-owner.json'
+        temp=target.with_suffix('.incoming')
+        with temp.open('w',encoding='utf-8') as out:
+            json.dump(descriptor,out,separators=(',',':'))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp,target)
+        if os.getenv('ASTERION_ENABLE_DISCOVERY') == '1':
+            create_code()
+            start_discovery()
+        workflow_automation.start_worker(safe_path)
+        _API_OWNERSHIP=ownership
+    except BaseException:
+        ownership.__exit__(None,None,None)
+        raise
 
 
 def safe_path(value: str) -> Path:
@@ -132,7 +166,8 @@ def renew_phone_address(data: Renewal, request: Request):
 def health():
     return {'ok': True, 'app': 'Asterion Control', 'version': '0.8.0', 'os': platform.system(),
             'host': platform.node(), 'root': str(ROOT), 'shell': ALLOW_SHELL,
-            'android_shell': ALLOW_ADB_SHELL,
+            'android_shell': ALLOW_ADB_SHELL, 'durable_command_contract': 1,
+            'command_api_epoch': _API_EPOCH,
             'capabilities': ['files', 'commands', 'processes', 'system', 'desktop_screen',
                              'desktop_input', 'android_adb', 'android_screen', 'android_input', 'native_android_agent', 'live_websocket_stream']}
 
@@ -348,80 +383,58 @@ def search_files(q: str = Query(min_length=1, max_length=120), path: str = '.', 
 class CommandRequest(BaseModel):
     command: str = Field(min_length=1, max_length=PC_COMMAND_MAX_CHARS)
     cwd: str = '.'
+    request_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+
+
+def _command_store():
+    global _COMMAND_STORE
+    if _COMMAND_STORE is None or _COMMAND_STORE.root != RUNTIME.resolve():
+        _COMMAND_STORE=DurableJobs(RUNTIME)
+    return _COMMAND_STORE
+
+
+def _command_call(operation):
+    try:
+        return operation(_command_store())
+    except JobMissing as exc:
+        raise HTTPException(404,str(exc)) from exc
+    except JobConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    except JobCapacity as exc:
+        raise HTTPException(429,str(exc),headers={'Retry-After':'10'}) from exc
+    except JobUnavailable as exc:
+        raise HTTPException(503,str(exc)) from exc
 
 
 @app.post('/api/v1/commands', dependencies=[Depends(require_token)])
 def launch_command(data: CommandRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
+    cwd=safe_path(data.cwd)
     if not cwd.is_dir():
         raise HTTPException(404, 'Working directory not found')
-    with COMMAND_LOCK:
-        if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
-            raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
-        jobid = uuid.uuid4().hex
-        logs = RUNTIME / 'processes'
-        logs.mkdir(parents=True, exist_ok=True)
-        logfile = logs / f'{jobid}.log'
-        with logfile.open('wb') as out:
-            proc = subprocess.Popen(data.command, shell=True, cwd=cwd, stdout=out,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != 'nt',
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time()}
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
+    return _command_call(lambda store:store.submit(
+        {"kind":"shell","command":data.command,"cwd":str(cwd)},
+        data.request_id,command_fingerprint(data.command,data.cwd)))
 
 
 @app.get('/api/v1/commands', dependencies=[Depends(require_token)])
-def list_commands():
-    with COMMAND_LOCK:
-        return {'items': [{'id': k, 'pid': v['proc'].pid,
-                           'status': 'running' if v['proc'].poll() is None else 'finished'}
-                          for k, v in COMMANDS.items()]}
+def list_commands(limit: int = Query(200, ge=1, le=1000),
+                  before: str | None = Query(None, pattern=r'^[a-f0-9]{32}$')):
+    return _command_call(lambda store:store.inventory(limit,before))
 
 
 @app.get('/api/v1/commands/{jobid}', dependencies=[Depends(require_token)])
 def command_status(jobid: str):
-    with COMMAND_LOCK:
-        row = COMMANDS.get(jobid)
-    if not row:
-        raise HTTPException(404, 'Unknown job')
-    proc, log = row['proc'], row['log']
-    with log.open('rb') as f:
-        f.seek(max(0, log.stat().st_size - 64000))
-        output = f.read().decode('utf-8', 'replace')
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running' if proc.poll() is None else 'finished',
-            'exit_code': proc.poll(), 'output': output}
+    return _command_call(lambda store:store.status(jobid))
 
 
 @app.post('/api/v1/commands/{jobid}/stop', dependencies=[Depends(require_token)])
 def stop_command(jobid: str):
-    with COMMAND_LOCK:
-        row = COMMANDS.get(jobid)
-    if not row:
-        raise HTTPException(404, 'Unknown job')
-    if row['proc'].poll() is None:
-        if os.name == 'nt':
-            try:
-                stopped = subprocess.run(
-                    ['taskkill', '/PID', str(row['proc'].pid), '/T', '/F'],
-                    capture_output=True, timeout=10,
-                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            except subprocess.TimeoutExpired as exc:
-                raise HTTPException(504, 'Managed command stop timed out') from exc
-            if stopped.returncode != 0 and row['proc'].poll() is None:
-                raise HTTPException(409, 'Managed command process tree was not terminated')
-        else:
-            import signal
-            os.killpg(row['proc'].pid, signal.SIGTERM)
-        try:
-            row['proc'].wait(timeout=2)
-        except subprocess.TimeoutExpired as exc:
-            raise HTTPException(409, 'Managed command is still running after stop') from exc
-    if row['proc'].poll() is None:
-        raise HTTPException(409, 'Managed command is still running')
-    return {'ok': True}
+    result=_command_call(lambda store:store.stop(jobid))
+    if result.get("ok") is not True:
+        raise HTTPException(409,"Stop retained; exact terminal receipt not yet available")
+    return result
 
 
 
@@ -436,48 +449,39 @@ def internal_scripts():
 def run_saved_script(data: ScriptRun):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
+    cwd=safe_path(data.cwd)
     if not cwd.is_dir():
         raise HTTPException(404, 'Working directory not found')
-    return _launch_argv(script_command(data.script_id, data.arguments), cwd)
+    return _launch_argv(script_command(data.script_id,data.arguments),cwd,data.request_id)
 
 
 @app.post('/api/v1/internal/scripts/batch', dependencies=[Depends(require_token)])
 def run_saved_scripts(data: BatchRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    # The existing process limit is deliberately respected. Sequence mode
-    # is an explicit chain of batch jobs, not an implicit autonomous agent.
-    if data.mode == 'parallel' and len(data.jobs) > 4:
-        raise HTTPException(422, 'At most four simultaneous jobs supported')
-    cmds = []
+    cmds=[]
     for job in data.jobs:
-        cwd = safe_path(job.cwd)
+        cwd=safe_path(job.cwd)
         if not cwd.is_dir():
             raise HTTPException(404, 'Working directory not found')
-        cmds.append((script_command(job.script_id, job.arguments), cwd))
-    if data.mode == 'sequential':
-        # For durable unattended chaining, use a single explicitly-authored
-        # Python script; sequential service orchestration is not yet implemented.
-        raise HTTPException(501, 'Sequential batches not implemented; use a saved wrapper script')
-    return {'jobs': [_launch_argv(argv, cwd) for argv,cwd in cmds]}
+        cmds.append({"kind":"argv","command":script_command(job.script_id,job.arguments),
+                     "cwd":str(cwd)})
+    return _command_call(lambda store:store.submit_batch(cmds,data.mode,data.request_id))
 
 
-def _launch_argv(argv: list[str], cwd: Path) -> dict:
-    with COMMAND_LOCK:
-        if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
-            raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
-        jobid = uuid.uuid4().hex
-        logs = RUNTIME / 'processes'
-        logs.mkdir(parents=True, exist_ok=True)
-        logfile = logs / f'{jobid}.log'
-        with logfile.open('wb') as out:
-            proc = subprocess.Popen(argv, shell=False, cwd=cwd, stdout=out,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != 'nt',
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time(), 'argv': argv}
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
+@app.get('/api/v1/internal/scripts/batch/{batch_id}', dependencies=[Depends(require_token)])
+def saved_batch_status(batch_id: str):
+    return _command_call(lambda store:store.batch_status(batch_id))
+
+
+@app.post('/api/v1/internal/scripts/batch/{batch_id}/stop', dependencies=[Depends(require_token)])
+def saved_batch_stop(batch_id: str):
+    return _command_call(lambda store:store.stop_batch(batch_id))
+
+
+def _launch_argv(argv: list[str], cwd: Path, request_id=None) -> dict:
+    return _command_call(lambda store:store.submit(
+        {"kind":"argv","command":argv,"cwd":str(cwd)},request_id))
 
 
 # Real Windows performance actions only touch jobs launched and tracked by Control.
@@ -488,67 +492,20 @@ class ManagedJobPriority(BaseModel):
 
 @app.get('/api/v1/performance/jobs', dependencies=[Depends(require_token)])
 def managed_performance_status():
-    rows = []
-    with COMMAND_LOCK:
-        for key, item in COMMANDS.items():
-            proc = item['proc']
-            if proc.poll() is None:
-                rows.append({
-                    'id': key, 'pid': proc.pid, 'running': True,
-                    'priority_reduced_by_control': '_perf_saved_priority' in item
-                })
-    return {
-        'ok': True, 'managed_jobs_running': len(rows), 'jobs': rows,
-        'adjustment_supported': os.name == 'nt',
-        'scope': 'control_started_jobs_only', 'unrelated_apps_changed': False
-    }
+    inventory=_command_call(lambda store:store.inventory())
+    rows=[{"id":row["id"],"pid":row["pid"],"running":True,
+           "priority_reduced_by_control":row["priority_reduced_by_control"]}
+          for row in inventory["items"] if row["phase"]=="running"]
+    return {"ok":True,"managed_jobs_running":len(rows),"jobs":rows,
+            "adjustment_supported":os.name=="nt",
+            "scope":"control_started_jobs_only","unrelated_apps_changed":False}
 
 
 @app.post('/api/v1/performance/jobs', dependencies=[Depends(require_token)])
 def manage_performance_priority(data: ManagedJobPriority):
-    if os.name != 'nt':
-        raise HTTPException(503, 'Job priority adjustment is available only on Windows')
-    try:
-        import psutil
-    except ImportError as exc:
-        raise HTTPException(503, 'psutil is required for process priority control') from exc
-    applied, skipped = [], []
-    with COMMAND_LOCK:
-        for key, item in COMMANDS.items():
-            proc = item['proc']
-            if proc.poll() is not None:
-                continue
-            try:
-                target = psutil.Process(proc.pid)
-                current = target.nice()
-                if data.mode == 'favor_foreground':
-                    if '_perf_saved_priority' not in item:
-                        if current == psutil.BELOW_NORMAL_PRIORITY_CLASS:
-                            skipped.append({'id': key, 'reason': 'already_lowered'})
-                            continue
-                        target.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-                        item['_perf_saved_priority'] = current
-                        applied.append({'id': key, 'pid': proc.pid, 'action': 'lowered'})
-                    else:
-                        skipped.append({'id': key, 'reason': 'already_managed'})
-                elif '_perf_saved_priority' in item:
-                    # Do not override a subsequent owner/manual change.
-                    if current != psutil.BELOW_NORMAL_PRIORITY_CLASS:
-                        skipped.append({'id': key, 'reason': 'priority_changed_elsewhere'})
-                        continue
-                    target.nice(item['_perf_saved_priority'])
-                    del item['_perf_saved_priority']
-                    applied.append({'id': key, 'pid': proc.pid, 'action': 'restored'})
-                else:
-                    skipped.append({'id': key, 'reason': 'not_managed'})
-            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError) as exc:
-                skipped.append({'id': key, 'reason': type(exc).__name__})
-    return {
-        'ok': True, 'mode': data.mode,
-        'applied': applied, 'skipped': skipped,
-        'scope': 'control_started_jobs_only',
-        'unrelated_apps_changed': False
-    }
+    if os.name!="nt":
+        raise HTTPException(503,"Job priority adjustment is available only on Windows")
+    return _command_call(lambda store:store.request_priority(data.mode))
 
 
 @app.get('/api/v1/device-health', dependencies=[Depends(require_token)])
@@ -951,5 +908,11 @@ install_stream(app,_desktop_jpeg,_desktop_ws_input,monitors,desktop_capture_boun
 
 @app.on_event('shutdown')
 def stop_lan_discovery():
-    workflow_automation.stop_worker()
-    stop_discovery()
+    global _API_OWNERSHIP
+    try:
+        workflow_automation.stop_worker()
+        stop_discovery()
+    finally:
+        if _API_OWNERSHIP is not None:
+            _API_OWNERSHIP.__exit__(None,None,None)
+            _API_OWNERSHIP=None
