@@ -72,6 +72,13 @@ public final class ControlVisualObservationHost {
         fresh();AtomicBoolean stop=new AtomicBoolean();JSONObject result=run(stop);
         check(result.getBoolean("ok")&&result.getJSONObject("pixels").getBoolean("available"),"measurements returned");
         check(NativeControlKernel.lastScene==result.getJSONObject("native_observation").getJSONObject("multiscaleScene"),"exact measured scene passed to recognizer");
+        JSONObject scene=NativeControlKernel.lastScene;
+        check(scene.getString("pixelSource").equals("capture_native_raster")&&scene.getJSONObject("source").getInt("width")==32
+            &&scene.getJSONObject("source").getInt("height")==32,"detailed native extent, not JPEG dimensions");
+        String expected=NativeObservationTransport.pixelDigest(32,32,java.util.stream.IntStream.range(0,32*32*3)
+            .map(i->new int[]{0x12,0x34,0x56}[i%3]).toArray());
+        check(scene.getJSONArray("tiles").getJSONObject(0).getJSONObject("source").getString("pixelSha256").equals(expected),
+            "native tile received the distinct synthetic original raster rather than preview");
         check(NativeControlKernel.lastRequest.getJSONObject("model").getString("revision").equals(REV),"exact chosen model");
         check(NativeControlKernel.lastRequest.length()==5&&NativeControlKernel.lastRequest.getJSONObject("grant").getLong("memoryBytes")>0,"host chooses bounded grant");
         check(result.getJSONObject("visualInterpretation").getJSONArray("regions").getJSONObject(0).getJSONArray("alternatives").length()==2,"uncertain alternatives retained");

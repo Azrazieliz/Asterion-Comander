@@ -366,6 +366,58 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "textCompositionRequired":true,"semanticActionIdentityEstablished":false,"generalVisualUnderstanding":false,
         "independentQualification":false,"actionsAuthorized":false,"rawPixelsRetained":false}))
 }
+// Temporal context can disambiguate geometrically identical alternatives
+// only as a measured, conditional hypothesis. Fit axis-aligned motion to
+// mutually unique shape anchors, never to the ambiguous pairs being ranked.
+#[derive(Clone,Copy,Debug)]
+struct TemporalAxis { scale:f64, offset:f64, residual:f64 }
+#[derive(Clone,Copy,Debug)]
+struct TemporalTransform { x:TemporalAxis,y:TemporalAxis }
+fn temporal_bounds(region:&Value)->Result<[f64;4],String>{
+    let a=region["nativeBounds"].as_array().filter(|v|v.len()==4).ok_or("E_INTEGRITY: temporal native bounds")?;
+    let mut b=[0.;4];for(i,v)in a.iter().enumerate(){b[i]=v.as_u64().filter(|n|*n<=1_000_000).ok_or("E_INTEGRITY: temporal native coordinate")? as f64;}
+    if b[2]<=b[0]||b[3]<=b[1]{return Err("E_INTEGRITY: empty temporal native bounds".into());}Ok(b)
+}
+fn axis_residual(scale:f64,offset:f64,points:&[(f64,f64)])->f64{
+    points.iter().map(|(a,b)|(a*scale+offset-b).abs()).fold(0.,f64::max)
+}
+fn fit_temporal_axis(points:&[(f64,f64)],separated:bool,tolerance:f64)->Option<TemporalAxis>{
+    if points.len()<4{return None;}
+    let n=points.len() as f64;
+    let offset=points.iter().map(|(a,b)|b-a).sum::<f64>()/n;
+    let residual=axis_residual(1.,offset,points);
+    if residual<=tolerance{return Some(TemporalAxis{scale:1.,offset,residual});}
+    // Endpoints alone can fit scale to a single shape. Require independently
+    // separated anchor centers on this axis before allowing scale.
+    if !separated{return None;}
+    let mx=points.iter().map(|(a,_)|a).sum::<f64>()/n;
+    let my=points.iter().map(|(_,b)|b).sum::<f64>()/n;
+    let variance=points.iter().map(|(a,_)|(a-mx).powi(2)).sum::<f64>();
+    if variance<=0.{return None;}
+    let scale=points.iter().map(|(a,b)|(a-mx)*(b-my)).sum::<f64>()/variance;
+    let offset=my-scale*mx;
+    let residual=axis_residual(scale,offset,points);
+    if !scale.is_finite()||scale<=0.||!offset.is_finite()||residual>tolerance{return None;}
+    Some(TemporalAxis{scale,offset,residual})
+}
+fn temporal_transform(anchors:&[([f64;4],[f64;4])],tol:[f64;2],cancel:&AtomicBool)->Result<Option<TemporalTransform>,String>{
+    if anchors.len()<2{return Ok(None);}
+    let mut axes=[Vec::new(),Vec::new()];
+    let mut min=[f64::INFINITY;2];let mut max=[f64::NEG_INFINITY;2];
+    for(a,b)in anchors{cancelled(cancel)?;for axis in 0..2{
+        let center=(a[axis]+a[axis+2])/2.;min[axis]=min[axis].min(center);max[axis]=max[axis].max(center);
+        axes[axis].push((a[axis],b[axis]));axes[axis].push((a[axis+2],b[axis+2]));
+    }}
+    let separated=[max[0]-min[0]>tol[0]*2.,max[1]-min[1]>tol[1]*2.];
+    if !separated[0]&&!separated[1]{return Ok(None);}
+    let Some(x)=fit_temporal_axis(&axes[0],separated[0],tol[0])else{return Ok(None);};
+    let Some(y)=fit_temporal_axis(&axes[1],separated[1],tol[1])else{return Ok(None);};
+    Ok(Some(TemporalTransform{x,y}))
+}
+fn contextual_residual(a:[f64;4],b:[f64;4],t:TemporalTransform)->[f64;2]{
+    [(a[0]*t.x.scale+t.x.offset-b[0]).abs().max((a[2]*t.x.scale+t.x.offset-b[2]).abs()),
+     (a[1]*t.y.scale+t.y.offset-b[1]).abs().max((a[3]*t.y.scale+t.y.offset-b[3]).abs())]
+}
 fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if resident_bytes(q)?.saturating_mul(3)>q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20){return Err("E_RESOURCE: temporal visual working set".into());}
     let old=observation(&q["previous"],cancel)?;let new=observation(&q["current"],cancel)?;let(a,b)=(old.source,new.source);
@@ -404,13 +456,55 @@ fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d,representation,detail));
         }
     }}
-    let correspondences=alternatives.into_iter().map(|(i,j,d,representation,detail)|json!({"previous":left[i]["id"],"current":right[j]["id"],
-        "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,"representation":representation,"profileDistance":detail,
-        "relation":if old_counts[i]==1&&new_counts[j]==1{"unique-geometric-correspondence"}else{"ambiguous-geometric-correspondence"},
-        "objectIdentityEstablished":false})).collect::<Vec<_>>();
+    let left_bounds=left.iter().map(temporal_bounds).collect::<Result<Vec<_>,_>>()?;
+    let right_bounds=right.iter().map(temporal_bounds).collect::<Result<Vec<_>,_>>()?;
+    // One sampled-pixel uncertainty on each of the two measurements. Never
+    // pretend a resized observation supplies sub-native-pixel precision.
+    let tol=[2.*(a.native_width as f64/old.frame[0]as f64).max(1.),
+             2.*(a.native_height as f64/old.frame[1]as f64).max(1.)];
+    let mut anchors=vec![];let mut anchor_ids=vec![];
+    for &(i,j,_,_,_) in &alternatives{
+        cancelled(cancel)?;
+        if old_counts[i]==1&&new_counts[j]==1{
+            anchors.push((left_bounds[i],right_bounds[j]));
+            anchor_ids.push(json!({"previous":left[i]["id"],"current":right[j]["id"]}));
+        }
+    }
+    let transform=if current>previous{temporal_transform(&anchors,tol,cancel)?}else{None};
+    let mut contextual_old=vec![0usize;left.len()];let mut contextual_new=vec![0usize;right.len()];
+    let mut residuals=Vec::with_capacity(alternatives.len());
+    for &(i,j,_,_,_) in &alternatives{
+        cancelled(cancel)?;
+        let residual=transform.map(|t|contextual_residual(left_bounds[i],right_bounds[j],t));
+        if residual.is_some_and(|r|r[0]<=tol[0]&&r[1]<=tol[1]){
+            contextual_old[i]+=1;contextual_new[j]+=1;
+        }
+        residuals.push(residual);
+    }
+    let mut correspondences=Vec::with_capacity(alternatives.len());
+    for ((i,j,d,representation,detail),residual) in alternatives.into_iter().zip(residuals){
+        cancelled(cancel)?;
+        let fits=residual.is_some_and(|r|r[0]<=tol[0]&&r[1]<=tol[1]);
+        let l=left_bounds[i];let r=right_bounds[j];
+        correspondences.push(json!({"previous":left[i]["id"],"current":right[j]["id"],
+            "previousBounds":left[i]["nativeBounds"],"currentBounds":right[j]["nativeBounds"],"shapeDistance":d,
+            "representation":representation,"profileDistance":detail,
+            "relation":if old_counts[i]==1&&new_counts[j]==1{"unique-geometric-correspondence"}else{"ambiguous-geometric-correspondence"},
+            "conditionalTransformResidualNativePixels":residual,
+            "contextualRelation":if transform.is_none(){"unavailable"}else if !fits{"inconsistent-with-anchor-transform"}
+                else if contextual_old[i]==1&&contextual_new[j]==1{"reciprocal-conditional-correspondence"}else{"ambiguous-within-anchor-transform"},
+            "candidateCenterDisplacementNativePixels":[(r[0]+r[2]-l[0]-l[2])/2.,(r[1]+r[3]-l[1]-l[3])/2.],
+            "objectIdentityEstablished":false}));
+    }
+    let transform_evidence=transform.map(|t|json!({
+        "method":"mutually_unique_shape_anchor_edges","anchors":anchor_ids,"scale":[t.x.scale,t.y.scale],
+        "offsetNativePixels":[t.x.offset,t.y.offset],"maximumAnchorResidualNativePixels":[t.x.residual,t.y.residual],
+        "toleranceNativePixels":tol,"wholeSceneMotionEstablished":false,"objectIdentityEstablished":false
+    }));
     cancelled(cancel)?;
     Ok(json!({"state":"compared","schema":"asterion.control.visual-temporal/1","previousSource":a.value,"currentSource":b.value,
         "intervalMs":current-previous,"correspondences":correspondences,"distanceThreshold":threshold,
+        "geometricTransformHypothesis":transform_evidence,"allShapeAlternativesRetained":true,
         "previousCoverage":old.coverage,"currentCoverage":new.coverage,"previousObservationDigest":old.content_digest,"currentObservationDigest":new.content_digest,
         "digestEstablishesCaptureAuthority":false,
         "unmatchedPrevious":left.iter().enumerate().filter(|(i,_)|old_counts[*i]==0).map(|(_,r)|r["id"].clone()).collect::<Vec<_>>(),
@@ -422,5 +516,32 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.visual.learn"|"cognition.visual.retract"=>learn(q,cancel),
         "cognition.visual.recognize"=>recognize(q,cancel),"cognition.visual.track"=>track(q,cancel),
         _=>Err("E_OPERATION: native acquired visual operation".into())
+    }
+}
+
+
+#[cfg(test)]
+mod contextual_temporal_tests{
+    use super::*;
+    #[test]
+    fn repeated_shapes_use_independent_anchor_context_without_identity(){
+        let cancel=AtomicBool::new(false);
+        let anchors=[([10.,10.,20.,20.],[30.,40.,40.,50.]),([80.,65.,95.,75.],[100.,95.,115.,105.])];
+        let t=temporal_transform(&anchors,[2.,2.],&cancel).unwrap().unwrap();
+        assert_eq!((t.x.scale,t.y.scale,t.x.offset,t.y.offset),(1.,1.,20.,30.));
+        assert_eq!(contextual_residual([40.,40.,50.,50.],[60.,70.,70.,80.],t),[0.,0.]);
+        assert!(contextual_residual([40.,40.,50.,50.],[85.,70.,95.,80.],t)[0]>2.);
+        assert!(temporal_transform(&anchors[..1],[2.,2.],&cancel).unwrap().is_none());
+    }
+    #[test]
+    fn independent_scale_and_inconsistent_anchors(){
+        let cancel=AtomicBool::new(false);
+        let anchors=[([10.,10.,20.,20.],[25.,37.,45.,67.]),([50.,60.,70.,80.],[105.,187.,145.,247.])];
+        let t=temporal_transform(&anchors,[2.,2.],&cancel).unwrap().unwrap();
+        assert!((t.x.scale-2.).abs()<1e-10&&(t.y.scale-3.).abs()<1e-10);
+        let inconsistent=[anchors[0],anchors[1],([80.,90.,90.,100.],[60.,40.,70.,50.])];
+        assert!(temporal_transform(&inconsistent,[2.,2.],&cancel).unwrap().is_none());
+        cancel.store(true,Ordering::Release);
+        assert!(temporal_transform(&anchors,[2.,2.],&cancel).is_err());
     }
 }
