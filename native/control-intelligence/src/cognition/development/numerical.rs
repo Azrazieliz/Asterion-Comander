@@ -399,8 +399,13 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             serde_json::from_str(raw.as_str().ok_or("E_SCHEMA: numerical closure")?)
                 .map_err(|_|"E_SCHEMA: invalid numerical closure")?
         }else{saved};
-        if state["schema"]!=COMPOSE || state["inner"]["state"]["input"]!=state["producer"]["input"]{
-            return Err("E_INTEGRITY: numerical composition frozen input".into());
+        let producer=&state["producer"];
+        if state["schema"]!=COMPOSE || state["inner"]["state"]["input"]!=producer["input"] ||
+            state["inner"]["state"]["mechanism"]["revision"]!=producer["consumerRevision"] ||
+            producer["revision"].as_str().is_none_or(|v|v.is_empty()) ||
+            producer["revision"]!=producer["input"]["numericalRevision"] ||
+            producer["sourceRoots"]!=producer["input"]["sourceRoots"] {
+            return Err("E_INTEGRITY: numerical composition frozen producer or consumer".into());
         }
         (state["producer"].clone(),json!({"checkpoint":state["inner"],"grant":grant}),0)
     }else{
@@ -434,7 +439,7 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let closure=serde_json::to_string(&json!({"schema":COMPOSE,"producer":producer,"inner":inner})).map_err(|e|e.to_string())?;
     let checkpoint=sealed(COMPOSE_DOMAIN,&json!({"schema":COMPOSE,"closureJson":closure}))?;
     if resident_bytes(&checkpoint)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: composition checkpoint residency".into());}
-    let advanced=result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0);
+    let advanced=result["receipt"]["nativeStepsThisGrant"].as_u64().ok_or("E_INVARIANT: composition child step receipt")?;
     Ok(json!({"state":result["state"],"complete":result["complete"],"producer":producer,"consumer":result,
         "checkpoint":checkpoint,"blocker":result["blocker"],
         "receipt":{"producerAdmissionUnitsThisGrant":producer_units,
@@ -568,6 +573,48 @@ mod tests{
         c.store(true,Ordering::Release);
         assert!(train_row(&mut m,&row,&selected,&c).is_err());
         assert_eq!(before,encode(&m).unwrap());
+    }
+    #[test]fn composition_charges_producer_once_and_rejects_relabelled_closures(){
+        let c=AtomicBool::new(false);let mut m=sample();m.parameters[0].value=3.;
+        let model=sealed(MODEL_DOMAIN,&m).unwrap();
+        let consumer=crate::cognition::development::make_mechanism(&json!({
+            "id":"route","program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1",
+                "body":{"op":"if","condition":{"op":"const","value":true},"then":{"op":"input","path":"/numeric"},
+                    "else":{"op":"const","value":[]}}},
+            "contract":{"numericInputPorts":m.output_ports,"inputTypes":{"/numeric":"array"},"outputType":"array"},
+            "sourceRoots":["downstream"]})).unwrap();
+        let mut q=json!({"operation":"cognition.development.numerical.compose",
+            "model":model,"input":[4],"consumer":consumer,"grant":{"steps":1}});
+        assert!(execute(&q,&c).is_err());
+        q["grant"]["steps"]=json!(2);
+        let first=execute(&q,&c).unwrap();
+        assert_eq!(first["state"],"suspended");
+        assert_eq!(first["receipt"]["producerStepsThisGrant"],1);
+        assert_eq!(first["receipt"]["producerAdmissionUnitsThisGrant"],cost(&m));
+        assert!(first["receipt"]["nativeStepsThisGrant"].as_u64().unwrap()<=2);
+        let child=&first["receipt"]["consumer"];
+        assert_eq!(first["receipt"]["primitiveWorkThisGrant"].as_u64().unwrap(),
+            child["primitiveWorkThisGrant"].as_u64().unwrap()+cost(&m));
+        let next=execute(&json!({"operation":"cognition.development.numerical.compose.resume",
+            "checkpoint":first["checkpoint"]}),&c).unwrap();
+        assert_eq!(next["state"],"completed");
+        assert_eq!(next["consumer"]["result"],json!([12.0]));
+        assert_eq!(next["receipt"]["producerStepsThisGrant"],0);
+        assert_eq!(next["receipt"]["producerAdmissionUnitsThisGrant"],0);
+        q["grant"]["steps"]=json!(512);
+        let full=execute(&q,&c).unwrap();
+        assert_eq!(full["consumer"]["result"],next["consumer"]["result"]);
+        for k in ["nativeStepsTotal","primitiveWorkTotal"]{
+            assert_eq!(full["receipt"]["consumer"][k],next["receipt"]["consumer"][k]);
+        }
+        let closure=first["checkpoint"]["state"]["closureJson"].as_str().unwrap();
+        let mut bad:Value=serde_json::from_str(closure).unwrap();
+        // Even a freshly digested but structurally inconsistent trusted
+        // checkpoint is refused; public checkpoint authority is unchanged.
+        bad["producer"]["revision"]=json!("unrelated");
+        let checkpoint=sealed(COMPOSE_DOMAIN,&json!({"schema":COMPOSE,
+            "closureJson":serde_json::to_string(&bad).unwrap()})).unwrap();
+        assert!(execute(&json!({"operation":"cognition.development.numerical.compose.resume","checkpoint":checkpoint}),&c).is_err());
     }
     #[test]fn public_checkpoint_is_not_authority(){
         assert!(crate::dispatch(json!({"operation":"cognition.development.numerical.fit.resume","checkpoint":{}})).is_err());
