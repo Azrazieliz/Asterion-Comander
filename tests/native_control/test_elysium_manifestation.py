@@ -93,7 +93,7 @@ public class ParcelFileDescriptor implements AutoCloseable {final Runnable close
     "android/graphics/Bitmap.java": """package android.graphics;
 public record Bitmap(int[] argb,int width,int height) {public enum Config{ARGB_8888}
  public static Bitmap createBitmap(int[] pixels,int w,int h,Config config){return new Bitmap(pixels.clone(),w,h);}
- public int getWidth(){return width;}public int getHeight(){return height;}}
+ public int getWidth(){return width;}public int getHeight(){return height;}public void recycle(){java.util.Arrays.fill(argb,0);}}
 """,
     "android/graphics/RectF.java": "package android.graphics; public record RectF(float left,float top,float right,float bottom){}",
     "android/graphics/Paint.java": """package android.graphics;
@@ -103,7 +103,8 @@ public class Paint {public static final int ANTI_ALIAS_FLAG=1,FILTER_BITMAP_FLAG
     "android/graphics/Canvas.java": """package android.graphics;
 public class Canvas {public Bitmap bitmap;public RectF rectangle;public final java.util.List<String> text=new java.util.ArrayList<>();
  public void drawBitmap(Bitmap b,Object source,RectF target,Paint paint){bitmap=b;rectangle=target;}
- public void drawText(String value,float x,float y,Paint p){text.add(value);}}
+ public void drawText(String value,float x,float y,Paint p){text.add(value);}
+ public void drawRoundRect(float l,float t,float r,float b,float rx,float ry,Paint p){}}
 """,
     "com/asterion/control/ElysiumPresenceView.java": """package com.asterion.control;
 class ElysiumPresenceView {enum Surface{WORKSPACE,OVERLAY}record Frame(String state){}
@@ -112,12 +113,18 @@ class ElysiumPresenceView {enum Surface{WORKSPACE,OVERLAY}record Frame(String st
  void bindFrame(Frame f,boolean quiet){description=f.state();}void setQuiet(boolean q){description="quiet "+q;}
  void setContentDescription(CharSequence s){description=s;}CharSequence getContentDescription(){return description;}
  int getWidth(){return 112;}int getHeight(){return 160;}void invalidate(){invalidations++;}
+ float voiceAmplitude(){return (float)ElysiumVoicePresentation.amplitude();}
+ void continueVoicePresentation(){}
  protected void onDraw(android.graphics.Canvas c){baseDraws++;}
  public org.json.JSONObject renderingMeasurements(){return new org.json.JSONObject();}}
 """,
     "com/asterion/control/ElysiumOverlayService.java": "package com.asterion.control; class ElysiumOverlayService {static final String PREFERENCES=\"presence\";}",
     "com/asterion/control/NexusLibraryClient.java": """package com.asterion.control;
 class NexusLibraryClient {static boolean live;static boolean hasLiveRead(android.content.Context c,android.net.Uri uri){return live&&"com.asterion.nexus.control-library".equals(uri.getAuthority());}
+ static android.os.ParcelFileDescriptor openCharacter(android.content.Context c,android.net.Uri uri,android.os.CancellationSignal signal)throws java.io.IOException{
+  if("com.asterion.nexus.control-library".equals(uri.getAuthority())&&!hasLiveRead(c,uri))throw new SecurityException();
+  return c.getContentResolver().openFileDescriptor(uri,"r",signal);
+ }
  static org.json.JSONObject descriptor(android.content.Context c,android.net.Uri uri){if(!hasLiveRead(c,uri))throw new SecurityException();String value=uri.toString();return new org.json.JSONObject().put("revision",value.substring(value.lastIndexOf('/')+1));}}
 """,
 }
@@ -137,7 +144,7 @@ def run_host(out):
         files.append(str(target))
     compiler = [javac] if javac else [java, "-m", "jdk.compiler/com.sun.tools.javac.Main"]
     subprocess.run(compiler + ["-encoding", "UTF-8", "-cp", jar, "-d", str(out), *files,
-        *[str(SRC / (name + ".java")) for name in ("ElysiumCharacter", "ElysiumCharacterMotion", "ElysiumCharacterBinding", "ElysiumManifestation", "ElysiumManifestationView")],
+        *[str(SRC / (name + ".java")) for name in ("ElysiumCharacter", "ElysiumCharacterMotion", "ElysiumPlaybackClock", "ElysiumVoicePresentation", "NativeVoicePlayback", "NativeVoiceRuntime", "ElysiumCharacterBinding", "ElysiumManifestation", "ElysiumManifestationView")],
         str(Path(__file__).with_name("ElysiumManifestationHost.java"))], check=True, timeout=60)
     subprocess.run([java, "-cp", str(out) + os.pathsep + jar, "com.asterion.control.ElysiumManifestationHost"], check=True, timeout=60)
 

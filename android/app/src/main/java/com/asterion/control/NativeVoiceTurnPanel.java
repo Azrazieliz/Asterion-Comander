@@ -28,6 +28,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     private NativeVoiceKernelEngine.ActiveBinding binding;
     private NativeVoiceRuntime runtime;
     private long epoch;
+    private boolean restoringMicPreference;
     private final Runnable monitor=this::monitor;
     NativeVoiceTurnPanel(Activity owner){
         this.owner=owner;microphone=new NativeVoiceMicrophone(owner);
@@ -49,11 +50,15 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         dialog=new AlertDialog.Builder(owner).setTitle("Native speech").setView(content).setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->close());
         micEnabled.setOnCheckedChangeListener((v,enabled)->{
-            if(!NativeVoiceMicrophone.setOwnerEnabled(owner,enabled)){
-                micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));
-                state.setText("Microphone preference could not be saved.");return;
-            }
+            if(restoringMicPreference)return;
+            // A failed preference write must not prolong an active turn.
             if(!enabled&&runtime!=null)runtime.microphoneMuted(true);
+            if(!NativeVoiceMicrophone.setOwnerEnabled(owner,enabled)){
+                restoringMicPreference=true;
+                try{micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));}
+                finally{restoringMicPreference=false;}
+                updateStart();state.setText("Microphone preference could not be saved. Stop was requested for any active turn.");return;
+            }
             updateStart();
         });
         start.setOnClickListener(v->start());

@@ -35,5 +35,5 @@ final class ElysiumVoicePresentation {
         NativeVoicePlayback.Presentation p=b.runtime().presentation(b.epoch());
         return p.active()?p.rms():0;
     }
-    private static void notifyObservers(){for(Runnable observer:new ArrayList<>(observers))observer.run();}
+    private static void notifyObservers(){for(Runnable observer:new ArrayList<>(observers))try{observer.run();}catch(RuntimeException ignored){/* one stale surface cannot prevent another from retiring */}}
 }

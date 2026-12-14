@@ -477,7 +477,7 @@ def run_host(out, library=None, *options):
     compiler = ["javac"] if shutil.which("javac") else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
     language = ["--release", "17"] if shutil.which("javac") else ["-source", "17", "-target", "17"]
     subprocess.run([*compiler, *language, "-d", str(out), *files,
-                    SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java", SRC / "ElysiumCharacterMotion.java",
+                    SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java", SRC / "ElysiumCharacterMotion.java", SRC / "ElysiumPlaybackClock.java",
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
                     HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java",
                     HERE / "ElysiumCharacterMotionHost.java", HERE / "ElysiumCharacterAuthorityHost.java"],

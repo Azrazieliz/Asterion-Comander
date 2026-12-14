@@ -354,7 +354,7 @@ final class ControlScreenContext {
         // The one-shot path has the same freshness boundary as preview
         // tracking. A new baseline must not imply changes or byte equality
         // across a delivery gap, even if the sharing generation is unchanged.
-        if(prior!=null&&(frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
+        if(prior!=null&&(prior.lease==null||!prior.lease.current()||frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
             prior=null;
         boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
         Sample sample=repeat?prior:decode(frame,digest,session,prior,stopped);
@@ -366,6 +366,8 @@ final class ControlScreenContext {
         JSONObject result=base();
         if(page!=null&&access==ControlAccessibilityService.active)
             result.put("text_regions",page.remove("regions")).put("accessibility",page);
+        // Accessibility and decoding can outlast the first sample's separate grant.
+        if(prior!=null&&(prior.lease==null||!prior.lease.current()))return unavailable();
         boolean comparable=sample.comparable(prior);
         JSONObject measured=new JSONObject().put("available",true).put("same_observation",repeat).put("sha256",digest)
             .put("captured_at_ms",sample.wall).put("generation",frame.generation)
@@ -387,7 +389,9 @@ final class ControlScreenContext {
         if(!current(frame,session,stopped))return unavailable();
         if(access!=ControlAccessibilityService.active)result.put("text_regions",new JSONArray())
             .put("accessibility",new JSONObject().put("available",false));
+        if(prior!=null&&!prior.lease.current())return unavailable();
         if(!repeat)sample.lease=CaptureService.observationLease(frame);
+        if(sample.lease==null||!sample.lease.current())return unavailable();
         session.previous=sample;
         return result.put("change_tracking",tracker!=null&&tracker==session.authorized()?
             tracking:new JSONObject().put("enabled",false));

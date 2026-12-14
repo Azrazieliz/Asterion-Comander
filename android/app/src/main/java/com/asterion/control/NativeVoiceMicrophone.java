@@ -47,8 +47,9 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
         catch(RuntimeException unavailable){return false;}
     }
     static boolean setOwnerEnabled(Context owner,boolean enabled){
-        return owner.getSharedPreferences(ElysiumOverlayService.PREFERENCES,Context.MODE_PRIVATE)
-            .edit().putBoolean(MIC_OFF,!enabled).commit();
+        try{return owner.getSharedPreferences(ElysiumOverlayService.PREFERENCES,Context.MODE_PRIVATE)
+            .edit().putBoolean(MIC_OFF,!enabled).commit();}
+        catch(RuntimeException unavailable){return false;}
     }
     static boolean available(Context owner){
         try{
