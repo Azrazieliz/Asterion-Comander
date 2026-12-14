@@ -8,6 +8,7 @@ import java.util.Locale;
  * stay with their owning specialist engines; this is only native text export.
  */
 final class AssistantArtifact {
+    static final int MAX_TEXT_BYTES=256*1024;
     final String filename,mime,sha256,parentSha256;
     private final byte[] bytes;
     private AssistantArtifact(String filename,String mime,byte[] bytes,String parent){
@@ -29,6 +30,13 @@ final class AssistantArtifact {
             throw new IllegalArgumentException("Invalid edited CSV revision");
         return new AssistantArtifact("asterion-edited.csv","text/csv",result.clone(),parent.sha256);
     }
+    static byte[] exactUtf8(String value){
+        if(value==null||value.indexOf(0)>=0||!StandardCharsets.UTF_8.newEncoder().canEncode(value))
+            throw new IllegalArgumentException("Invalid UTF-8 text");
+        byte[] raw=value.getBytes(StandardCharsets.UTF_8);
+        if(raw.length==0||raw.length>MAX_TEXT_BYTES)throw new IllegalArgumentException("Text artifact byte extent");
+        return raw;
+    }
     boolean editableText(){
         return java.util.Set.of("text/plain","text/markdown","text/html","text/css","application/json","application/xml",
             "text/tab-separated-values").contains(mime);
@@ -36,12 +44,12 @@ final class AssistantArtifact {
     String inertText(){
         if(!editableText())throw new IllegalArgumentException("Not a text artifact");
         String text=new String(bytes,StandardCharsets.UTF_8);
-        if(!verified(AssistantTextPatch.utf8(text)))throw new SecurityException("Invalid original text bytes");
+        if(!verified(exactUtf8(text)))throw new SecurityException("Invalid original text bytes");
         return text;
     }
     static AssistantArtifact editedText(AssistantArtifact parent,byte[] result,String expected,String ownerText){
         if(parent==null||!parent.editableText()||result==null||!digest(result).equals(expected)||
-            !MessageDigest.isEqual(result,AssistantTextPatch.utf8(ownerText)))
+            !MessageDigest.isEqual(result,exactUtf8(ownerText)))
             throw new SecurityException("Edited text differs from the exact owner revision");
         int dot=parent.filename.lastIndexOf('.');
         if(dot<=0)throw new IllegalArgumentException("Artifact filename");

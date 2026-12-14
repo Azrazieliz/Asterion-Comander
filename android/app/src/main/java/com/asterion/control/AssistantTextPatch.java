@@ -5,15 +5,11 @@ import java.nio.charset.StandardCharsets;
 /** Minimal contiguous owner edit at complete Unicode code-point boundaries.
  * Native verifies original UTF-8 byte offsets and the exact expected span. */
 final class AssistantTextPatch {
-    static final int MAX_BYTES=256*1024;
+    static final int MAX_BYTES=AssistantArtifact.MAX_TEXT_BYTES;
     record Patch(int start,int end,String expected,String replacement){}
     private AssistantTextPatch(){}
     static byte[] utf8(String value){
-        if(value==null||value.indexOf(0)>=0||!StandardCharsets.UTF_8.newEncoder().canEncode(value))
-            throw new IllegalArgumentException("Invalid UTF-8 text");
-        byte[] raw=value.getBytes(StandardCharsets.UTF_8);
-        if(raw.length==0||raw.length>MAX_BYTES)throw new IllegalArgumentException("Text artifact byte extent");
-        return raw;
+        return AssistantArtifact.exactUtf8(value);
     }
     static Patch between(String source,String edited){
         utf8(source);utf8(edited);
