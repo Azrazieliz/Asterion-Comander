@@ -9,14 +9,14 @@
     "branch": "work/control-native-intelligence-expansion-20261214"
   },
   "production": {
-    "commit": "f8351649d377f2e061a19827e8f3525f9b4115da",
-    "tree": "f5de468bc0b5b6e3211142197715f1be56110f90",
-    "commitsAheadOfBase": 16,
+    "commit": "ca0d691049657b4aa63f7f28d998b9005c5472b6",
+    "tree": "71b8a70587ca0e9e8cc0f35ddb56fe9c3dd49471",
+    "commitsAheadOfBase": 20,
     "commitsBehindBase": 0,
-    "implementationCommits": 15,
-    "documentationCommitsBeforeThisHandoff": 1,
-    "changedSourceAndTestPaths": 17,
-    "remoteRecursiveTreeEntries": 3489,
+    "implementationCommits": 18,
+    "documentationCommitsBeforeThisHandoff": 2,
+    "changedSourceAndTestPaths": 22,
+    "remoteRecursiveTreeEntries": 3491,
     "baseRecursiveTreeEntries": 3482,
     "treeListingTruncated": false
   },
@@ -141,11 +141,44 @@
       "scope": "Suppress queued active callbacks during capture retirement; reproduced regression",
       "remoteVerified": true,
       "documentationOnly": false
+    },
+    {
+      "number": 17,
+      "commit": "96ee37bff82e056f3a88fe0e0d15e13c320a2ed5",
+      "tree": "1a8513e0cf30eb0e219f9dc258eabf622fcd5c7b",
+      "scope": "Second cumulative handoff and evidence (documentation only)",
+      "remoteVerified": true,
+      "documentationOnly": true
+    },
+    {
+      "number": 18,
+      "commit": "1a5fa7febce963d9f0d0fe9e40f67f0f51745258",
+      "tree": "2d701aed95c3ddf0f33159f0dd5a090e59ca9a00",
+      "scope": "Exact typed resource telemetry and renewal freshness; genuine JSON core host regression",
+      "remoteVerified": true,
+      "documentationOnly": false
+    },
+    {
+      "number": 19,
+      "commit": "f9de09639ba4707666744a0ecc83984d8430a2ef",
+      "tree": "59a9b77456dfa6da50d54156cafff844031bedd7",
+      "scope": "Tiled observation publication freshness, immutable geometry, source and claim admission",
+      "remoteVerified": true,
+      "documentationOnly": false
+    },
+    {
+      "number": 20,
+      "commit": "ca0d691049657b4aa63f7f28d998b9005c5472b6",
+      "tree": "71b8a70587ca0e9e8cc0f35ddb56fe9c3dd49471",
+      "scope": "Existing observation and resource test runners execute new independent regressions",
+      "remoteVerified": true,
+      "documentationOnly": false
     }
   ],
   "changedFileGitBlobs": {
-    "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "ebbac165dc898619724abacd202a6be0ec926596",
-    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "2a9afa6da31bbb6b40e62150e2e310a4ee35c79d",
+    "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "98c0f3c73c092b466210e37203e4188c4263c21c",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "eb2dca6f03807d7a9354a34576f15e313825aeee",
+    "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "09cd5c50e57fc1404f4934631323393183b5bcb4",
     "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "962290a8ff92c1667f2e8c0bfcad05e211193538",
     "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java": "e781f71c9068df8e4e68471c1a5bf50652d1b218",
     "native/control-intelligence/src/cognition/development/numerical.rs": "f4dc9071b16443bd70ccf399bf2b736d8667f262",
@@ -154,11 +187,15 @@
     "native/control-intelligence/src/perception/geometry.rs": "2737571c11a05e7e6b31c48b387ebda2ac1f0abe",
     "scripts/control_host_artifacts.py": "9d6602fd38e11528f42500eb8f756d771d42b17e",
     "scripts/run_control_runtime_jni.py": "29c8ccb0c4626fa78f15368a9cc7184349e50ad7",
+    "scripts/run_native_observation_host.py": "eab34b8dca2e9fe39cb336d91888f84be80f74c3",
     "scripts/run_native_voice_host.py": "d98507e6f540f9684c6d467e49ad42b5ce860e1a",
     "scripts/verify_control_native_identity.py": "e02d45df9475df37e5d15de06f52606e1b9fbc75",
     "tests/native_control/ControlCognitiveTasksTest.java": "c79c30c4190f59355171f61b542d94d1fbcf213d",
+    "tests/native_control/EH01ObservationPublicationTest.java": "a6b20ab6a1a8bff3276543be0492a2aa52899e03",
+    "tests/native_control/EH01ResourceAdmissionRegressionTest.java": "ac9743a096b3474f58ea6d11eb4917e3cb888669",
     "tests/native_control/EH01VoicePlaybackRegressionTest.java": "7b89857cd32db1ad90f74d03a0495a29e6faae6e",
     "tests/native_control/EH01VoiceTerminalRegressionTest.java": "7214de65613a027cf8488b58a80524783808fbbf",
+    "tests/native_control/test_cognitive_tasks.py": "a39ff51d6257dde58953ef2e57a33d82a63b55e9",
     "tests/native_control/test_control_host_artifacts.py": "36931a6d03c13340982f7dc1d696d2b5ea96401b",
     "tests/native_control/test_eh01_source_checkout.py": "44139d7bac7be36a746b6bc1c908887fc074089f"
   },
@@ -173,11 +210,21 @@
     "tests/native_control/NativeVoiceRuntimeTest.java": "d86d4c8a5405edd7b04f3a7f7268363637ed113c36be49992eca1fe45876479f",
     "scripts/run_native_voice_host.py": "cad42d28d94d886eea6f6fe80f1ac6e280da0940676880182994e89adbc065d8",
     "scripts/verify_control_native_identity.py": "1174ee2e3e6f2455c4780ff7f95741f0801e323f7423300d8bc7f0703587d195",
-    "tests/native_control/test_eh01_source_checkout.py": "93b26c9d70b230a57a060209ebcb5434e934931400cb632ecc4613ab68d7d506"
+    "tests/native_control/test_eh01_source_checkout.py": "93b26c9d70b230a57a060209ebcb5434e934931400cb632ecc4613ab68d7d506",
+    "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java": "a58a8a5e6e3f5cf7ca2832bf48fb802ae854e6da2c2ca15d53f1533a98565789",
+    "tests/native_control/EH01ResourceAdmissionRegressionTest.java": "e2ad49e82466081bb8693cd2aea2fa79e1da1cc5c814b9c197f73b5b34eeb6eb",
+    "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java": "b9bb35d836c79cc3127d5b90aea98606fdd950a522b41e0f4e554bbc30164a27",
+    "tests/native_control/EH01ObservationPublicationTest.java": "bf56ac0bfd3057a58b897263d76cd8defef874f0fb6d8643b28362ef0c6b35e0",
+    "tests/native_control/NativeObservationTilesTest.java": "5f3f1ba69340f0b8406bf0b1dde9f984cdc05fcb8b4a15ce78c91c30e005e723",
+    "tests/native_control/NativeObservationTransportTest.java": "a7664391e00491e41a230159a9d3c6a2cb1afec0434e70a6f9136ad294b266da",
+    "scripts/run_native_observation_host.py": "e4c2b4462a7e92ea9be3ae5f4108ce66ea888911677809fab18732c6145475d7",
+    "tests/native_control/test_cognitive_tasks.py": "f08e3bf666618b7c04bd10a93e5449a2a06d629772611e5ad5ba2a5a82065657"
   },
   "unchangedTestSourceGitBlobs": {
     "tests/native_control/NativeVoiceIndependentLifecycleTest.java": "6c70c1039b1dc3acdf960c73f34b0bbcdc1d98ed",
-    "tests/native_control/NativeVoiceRuntimeTest.java": "426db3724b100d57467568512b6fb112bde06e96"
+    "tests/native_control/NativeVoiceRuntimeTest.java": "426db3724b100d57467568512b6fb112bde06e96",
+    "tests/native_control/NativeObservationTilesTest.java": "6115b83e481ce132f484ad674c25fd454de56b69",
+    "tests/native_control/NativeObservationTransportTest.java": "86ab1ed9b1154ea3f3a76a51bd3799ac3882ea12"
   },
   "wp09": {
     "revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe",
@@ -204,7 +251,21 @@
     "androidSDK": null,
     "gradle": null,
     "ndk": null,
-    "jsonJavaJar": null,
+    "jsonJavaJar": {
+      "availableForFocusedHostTests": true,
+      "sourceRevision": "5d39c6f0b75cd16f9ce780445d7966836cd54b5e",
+      "sourceRepository": "https://github.com/stleary/JSON-java",
+      "sourceTree": "70f8d89e9e6cfe011d2c50ce217754d7c0dae6e3",
+      "artifact": "json-java-core-5d39c6f.jar",
+      "sha256": "406d936e4515f64e39412ba37b7b0a400efb8c8f590951032f60d259b0435521",
+      "bytes": 39956,
+      "license": "Public Domain",
+      "classes": 13,
+      "exactUpstreamSourceFiles": 6,
+      "commentWhitespaceCompactedFiles": 7,
+      "fullPreviousJarReproduced": false,
+      "productionDependencyChanged": false
+    },
     "controlNativeLibrary": null,
     "androidCompileSdkRequired": 37,
     "javaRelease": 17,
@@ -282,7 +343,7 @@
       "authored": true,
       "compiled": false,
       "executed": false,
-      "reason": "Genuine org.json JSON-Java JAR missing.",
+      "reason": "Complete scheduler source checkout unavailable; text-only recovery of full exact class was unsuccessful. Core JSON-java now recovered and separately tested; full scheduler and persistence tests remain unexecuted.",
       "liveRootLossOrReplacementCasesAuthored": 4
     },
     "fullVerificationScriptsEndToEnd": false,
@@ -352,23 +413,53 @@
     "scenarioCountBoundary": "Sum of 5 artifact tests, 4 late-sink scenarios, 11 independent lifecycle scenarios, 6 terminal scenarios, and 10 committed-source tests. The broader 117 assertions are reported separately because coverage overlaps. No count is an intelligence qualification.",
     "resourceAdmissionRegression": {
       "authored": true,
-      "compiled": false,
-      "executed": false,
-      "reason": "No genuine org.json JSON-Java jar.",
-      "cases": 5
+      "compiled": true,
+      "executed": true,
+      "assertions": 18,
+      "priorBoundaryAssertionsIncluded": 6,
+      "baselineNegative": "Out-of-range BigInteger thermal telemetry narrowed to zero; Expected invalid_resource_telemetry, got true/admitted",
+      "productionBlobVerified": true,
+      "javaRelease": 17,
+      "normalRunner": "1 passed, 1 deselected",
+      "automaticResourceDecisionCallsiteAuthoredNotCompiled": true
     },
     "numericalContinuationRegression": {
       "authored": true,
       "compiled": false,
       "executed": false,
       "reason": "No Rust/Cargo and locked dependencies."
+    },
+    "visualHost": {
+      "compiled": true,
+      "executed": true,
+      "singleObservationAssertions": 89,
+      "existingTiledAssertions": 15,
+      "newPublicationCases": 10,
+      "baselineNegative": "AssertionError: Published tiled observation after final freshness check with stale timestamp",
+      "nativeResponses": "controlled doubles",
+      "strictRelease": 17,
+      "productionBlobVerified": true,
+      "actualNativeGeometry": false,
+      "retainedScreenCasesExecuted": false,
+      "android": false,
+      "sensors": false,
+      "runner": "python -B scripts/run_native_observation_host.py --json-jar \"$ASTERION_JSON_JAR\" --javac /usr/bin/javac --java /usr/bin/java --strict-release"
+    },
+    "additionalHostAssertionAccounting": "18 resource assertions and 10 new tile publication cases executed; additionally 89+15 existing visual transport assertions. Counts not combined with earlier 36 named scenarios or 117 overlapping voice assertions.",
+    "hostVerificationKit": {
+      "filename": "EH01_HOST_VERIFICATION_KIT_20261214.zip",
+      "sha256": "9790c47d83c1c4d2a3013c4e44252f9de579396947dd025fb13383c02b5dc631",
+      "bytes": 84873,
+      "entries": 25,
+      "archiveValidated": true,
+      "scope": "Public-domain recovered JSON core JAR and source/provenance, exact selected host production and test files and runners. Downloadable conversation artifact, not full repo/native binary."
     }
   },
   "workPackages": [
     {
       "id": 1,
       "state": "incomplete/inadequate",
-      "detail": "Remote baseline/tree verified and committed-source gate tested on disposable repositories; genuine clean native checkout and toolchain unavailable."
+      "detail": "Remote baseline/tree verified and committed-source gate tested; exact prior JSON-java core dependency recovered and compiled. Genuine clean native checkout, Rust/Cargo/offline dependencies unavailable."
     },
     {
       "id": 2,
@@ -388,12 +479,12 @@
     {
       "id": 5,
       "state": "incomplete/inadequate",
-      "detail": "Four actual Java host harnesses passed against production classes and controlled doubles; native visual and voice unexecuted."
+      "detail": "Four actual Java voice host harnesses and three visual transport suites passed against production classes with controlled doubles; actual native raster/geometry and native voice unexecuted."
     },
     {
       "id": 6,
       "state": "incomplete/inadequate",
-      "detail": "Task coordinate, collection, live root integrity and resource overflow corrections authored; JSON-Java and Android compile prerequisites absent."
+      "detail": "Actual policy compiled and passed 18 focused assertions; scheduler callsite, persistence changes and entire scheduler suite remain uncompiled because full source checkout unavailable. Android compile unverified."
     },
     {
       "id": 7,
@@ -411,16 +502,17 @@
         "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java",
         "android/app/src/main/java/com/asterion/control/ControlAttentionPolicy.java"
       ],
-      "scope": "Gradient validation, composition identity/accounting, construction charges, retained fit histories and hybrid cursor, task root numeric integrity, obsolete span collection, live root protection and overflow-safe existing admission only."
+      "scope": "Gradient validation, composition identity/accounting, construction charges, retained fit histories and hybrid cursor, task root numeric integrity, obsolete span collection, live root protection and overflow-safe existing admission only. Checkpoint 18 exact typed telemetry and shared freshness predicate; automatic resource renewal uses that predicate."
     },
     {
       "lane": "EH05",
       "paths": [
         "native/control-intelligence/src/perception/geometry.rs",
         "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java",
-        "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java"
+        "android/app/src/main/java/com/asterion/control/NativeVoiceRuntime.java",
+        "android/app/src/main/java/com/asterion/control/NativeObservationTransport.java"
       ],
-      "scope": "Seam/profile validation, retired sink teardown, reentrant terminal retirement, missing session/empty PCM refusal and queued callback suppression."
+      "scope": "Seam/profile validation, retired sink teardown, reentrant terminal retirement, missing session/empty PCM refusal and queued callback suppression. Checkpoint 19 narrowly corrects tile dispatch/publication and immutable response identity; no new perception capability."
     },
     {
       "lane": "shared verification",
@@ -428,9 +520,11 @@
         "scripts/control_host_artifacts.py",
         "scripts/run_control_runtime_jni.py",
         "scripts/verify_control_native_identity.py",
-        "scripts/run_native_voice_host.py"
+        "scripts/run_native_voice_host.py",
+        "scripts/run_native_observation_host.py",
+        "tests/native_control/test_cognitive_tasks.py"
       ],
-      "scope": "No runtime WP09 edits; exact artifact and committed native/Java/fixture source binding, cumulative existing Java voice regression invocation."
+      "scope": "No runtime WP09 edits; exact artifact and committed native/Java/fixture source binding, cumulative existing Java voice regression invocation. Checkpoint 20 integrates actual independent resource and observation fixtures."
     }
   ],
   "experiments": [
@@ -479,5 +573,5 @@
   "peerBranchesMerged": false,
   "liveOwnerOperations": false,
   "ciInvoked": false,
-  "backup": "All 15 implementation commits and the initial documentation checkpoint remotely read back and accessible on isolated branch. Final evidence is a subsequent documentation-only checkpoint. No full local bundle created because checkout unavailable."
+  "backup": "All 18 implementation/correction checkpoints and two prior documentation checkpoints published and remotely read back; updated handoff follows. Focused offline host kit delivered separately, SHA256 recorded above. No full local bundle because clean checkout unavailable. No publication failure."
 }
