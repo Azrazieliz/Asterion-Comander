@@ -93,10 +93,16 @@ public final class ElysiumOverlayService extends Service {
                 for(Gesture.Nudge direction:Gesture.Nudge.values())
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(direction.action,direction.label));
                 info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000005,"Toggle Elysium quiet mode"));
+                if(embodiment!=null&&embodiment.canRotate()){
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000006,"Rotate signed Character left"));
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01000007,"Rotate signed Character right"));
+                }
             }
             @Override public boolean performAccessibilityAction(View host,int action,android.os.Bundle args){
                 if(action==AccessibilityNodeInfo.ACTION_DISMISS){hide();return true;}
                 if(action==0x01000005){setQuiet(!settings.getBoolean("quiet",false));return true;}
+                if(action==0x01000006||action==0x01000007)
+                    return embodiment!=null&&embodiment.rotate(action==0x01000006?-1:1);
                 for(Gesture.Nudge direction:Gesture.Nudge.values())if(action==direction.action){
                     cancelGesture(true);
                     // Round the positive distance once. Rounding signed dp values

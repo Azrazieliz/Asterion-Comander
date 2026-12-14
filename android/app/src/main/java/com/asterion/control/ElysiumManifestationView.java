@@ -52,12 +52,13 @@ final class ElysiumManifestationView extends ElysiumPresenceView {
             canvas.drawRoundRect((getWidth()-w)/2,getHeight()-h*2,(getWidth()+w)/2,getHeight()-h,h/2,h/2,imagePaint);
         }
         continueVoicePresentation();
-        canonicalFrames++;canonicalDrawNanos+=System.nanoTime()-start;
+        if(character!=null){canonicalFrames++;canonicalDrawNanos+=System.nanoTime()-start;}
     }
     @Override public JSONObject renderingMeasurements(){
         JSONObject out=super.renderingMeasurements();
         try{return out.put("characterConfigured",configured).put("canonicalFrames",canonicalFrames).put("canonicalDrawNanos",canonicalDrawNanos)
-            .put("projectionSource","current authorized signed K01 native renderer");}
+            .put("projectionAvailable",configured&&character!=null)
+            .put("projectionSource",configured&&character!=null?"current authorized signed K01 native renderer":"no current signed projection");}
         catch(org.json.JSONException impossible){throw new IllegalStateException(impossible);}
     }
 }

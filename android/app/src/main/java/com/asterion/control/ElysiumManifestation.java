@@ -19,9 +19,9 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Explicit Character selection shared by visible manifestations. No source
- * bytes are copied, no sensor is opened, no model is substituted, and no voice
- * or file-execution authority is implied by a representation choice. */
+/** Explicit Character selection shared by visible manifestations. Scoped
+ * Nexus content is consumed from its verified transient read stage; no sensor
+ * is opened, model substituted, or voice/file-execution authority implied. */
 final class ElysiumManifestation {
     private static final String SELECTION="character_selection",CONFIGURED="character_configured",UNAVAILABLE="character_unavailable";
     private static ElysiumManifestation shared;
@@ -92,6 +92,25 @@ final class ElysiumManifestation {
         binding=next;configured=true;unavailable="";playing=false;motionWaiting.clear();changed();
         return persistent?"Elysium now uses this signed Character revision.":"Elysium uses this Character while document access lasts. Select it again after restarting Control.";
     }
+    /** Adopt an already accepted local projection without acquiring a new
+     * source grant, changing signed content or inventing an authored pose. */
+    private String adoptProjection(ElysiumCharacterBinding expected,ElysiumCharacter.Selected rendered)throws Exception{
+        main();
+        if(binding!=expected||playing||!unavailable.isEmpty()||!readable(expected)||rendered==null)
+            throw new SecurityException("The selected Character or presentation changed.");
+        ElysiumCharacter.Selected old=expected.selected;
+        if(!old.revision().equals(rendered.revision())||!old.namespace().equals(rendered.namespace())||
+            !old.identity().equals(rendered.identity())||!old.form().equals(rendered.form())||
+            !old.representation().equals(rendered.representation())||old.mode()!=rendered.mode()||
+            old.candidates()!=rendered.candidates()||!old.timeline().clips().equals(rendered.timeline().clips()))
+            throw new SecurityException("The projection is not part of this signed Character selection.");
+        ElysiumCharacterBinding next=new ElysiumCharacterBinding(expected.uri,rendered,expected.persistent);
+        SharedPreferences.Editor edit=preferences.edit();
+        if(next.persistent)edit.putString(SELECTION,next.json().toString());else edit.remove(SELECTION);
+        if(!edit.commit())throw new IOException("Could not retain the accepted pose.");
+        binding=next;motionWaiting.clear();changed();
+        return next.persistent?"Accepted model view saved for Elysium.":"Accepted model view shared while the current source access lasts.";
+    }
     void clear(){
         main();if(!preferences.edit().remove(SELECTION).putBoolean(CONFIGURED,false).putBoolean(UNAVAILABLE,false).commit())
             throw new IllegalStateException("Could not clear the Character selection.");
@@ -138,6 +157,22 @@ final class ElysiumManifestation {
         private int displayedPhase=-1;
         Controller(Context context,ElysiumManifestationView view){this.context=context;this.view=view;owner=ElysiumManifestation.get(context);}
         void start(){main();if(closed||active)return;active=true;owner.attach(this);}
+        boolean canRotate(){
+            main();return active&&!closed&&opening==null&&binding!=null&&binding.binding()!=null&&
+                !binding.playing()&&binding.unavailable().isEmpty()&&state.selected()!=null&&
+                state.selected().mode()==ElysiumCharacter.MODEL&&owner.snapshot().binding()==binding.binding()&&owner.readable(binding.binding());
+        }
+        /** One gesture, one exact pinned native projection. Never changes the
+         * shared selection until an explicit adoption of an accepted frame. */
+        boolean rotate(int delta){
+            main();if((delta!=1&&delta!=-1)||!canRotate())return false;
+            ElysiumCharacter.Request request=state.switchTo(ElysiumCharacter.MODEL,delta);
+            project(request,localEpoch,false);return true;
+        }
+        String adoptView()throws Exception{
+            main();if(!canRotate())throw new IllegalStateException("Wait for a verified model view first.");
+            return owner.adoptProjection(binding.binding(),state.selected());
+        }
         void stop(){main();if(!active)return;active=false;owner.detach(this);retire(true);view.character(binding!=null&&binding.configured(),null,"inactive");}
         private void cancelWork(){
             localEpoch++;ui.removeCallbacks(heartbeat);

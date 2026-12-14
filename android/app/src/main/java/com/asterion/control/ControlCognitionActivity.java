@@ -1697,6 +1697,18 @@ public final class ControlCognitionActivity extends Activity {
             gap(panel,10);panel.addView(text("Elysium uses: "+characters.presenceLabel(),14,DesignSystem.MUTED,false));
             if(characters.presencePlaying()){gap(panel,8);panel.addView(button("Stop presence motion",characters::stopPresenceMotion));}
             else if(characters.presenceCanPlay()){gap(panel,8);panel.addView(button("Play presence motion",characters::playPresence));}
+            ElysiumManifestation.Snapshot visible=ElysiumManifestation.get(this).snapshot();
+            if(embodiment!=null&&visible.binding()!=null&&visible.binding().selected.mode()==ElysiumCharacter.MODEL&&
+                !visible.playing()&&visible.unavailable().isEmpty()){
+                gap(panel,8);panel.addView(text("Rotate the visible signed model. This view stays local until you adopt it.",13,DesignSystem.MUTED,false));
+                LinearLayout turns=DesignSystem.horizontal(this);
+                turns.addView(button("Turn left",()->{if(!embodiment.rotate(-1))showNotice("Wait for an accessible signed model view.");}),new LinearLayout.LayoutParams(0,-2,1));
+                turns.addView(button("Turn right",()->{if(!embodiment.rotate(1))showNotice("Wait for an accessible signed model view.");}),new LinearLayout.LayoutParams(0,-2,1));
+                panel.addView(turns);
+                gap(panel,8);panel.addView(button("Adopt visible model view",()->{
+                    try{showNotice(embodiment.adoptView());}catch(Exception ended){showNotice("The model view is unavailable or still rendering.");}
+                }));
+            }
             gap(panel,8);panel.addView(button("Stop using Character",characters::clearPresence));
         }
         gap(panel,10);
