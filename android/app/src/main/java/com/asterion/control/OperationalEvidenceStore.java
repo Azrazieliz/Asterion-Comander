@@ -72,9 +72,14 @@ final class OperationalEvidenceStore {
     if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)>MAX_BYTES)
       throw new IOException("Operational evidence file invalid");
     try(InputStream in=Files.newInputStream(path)){
-      byte[] data=in.readNBytes(MAX_BYTES+1);
-      if(data.length>MAX_BYTES)throw new IOException("Operational evidence too large");
-      return data;
+      ByteArrayOutputStream data=new ByteArrayOutputStream();
+      byte[] buffer=new byte[4096];
+      int count;
+      while((count=in.read(buffer))!=-1){
+        if(data.size()+count>MAX_BYTES)throw new IOException("Operational evidence too large");
+        data.write(buffer,0,count);
+      }
+      return data.toByteArray();
     }
   }
   OperationalConnectionEvidence.Snapshot read()throws Exception{

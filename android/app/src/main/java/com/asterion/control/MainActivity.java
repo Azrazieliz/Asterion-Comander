@@ -158,7 +158,7 @@ public final class MainActivity extends Activity {
   private final OperationalConnectionEvidence connectionEvidence=new OperationalConnectionEvidence();
   private OperationalEvidenceStore connectionHistory;
   private static final ExecutorService EVIDENCE_IO=Executors.newSingleThreadExecutor();
-  private boolean evidenceWritePending=false;
+  private boolean evidenceWritePending=false,evidenceHistoryLoaded=false;
   private long lastEvidenceWrite=0;
   private String evidenceHistoryStatus="Reading retained observations";
   private String windowsEvidenceLabel="Windows API not checked",windowsEvidenceMetrics="Windows telemetry unavailable";
@@ -186,13 +186,15 @@ public final class MainActivity extends Activity {
       try{retained=connectionHistory.read();}catch(Exception unavailable){status="Retained observations require review; original preserved";}
       final OperationalConnectionEvidence.Snapshot old=retained;final String result=status;
       runOnUiThread(()->{
-        if(destroyed||!paired.equals(evidencePairing()))return;
-        connectionEvidence.restore(old,paired);evidenceHistoryStatus=result;renderOperationalConnection();
+        if(destroyed)return;
+        evidenceHistoryLoaded=true;
+        if(paired.equals(evidencePairing()))connectionEvidence.restore(old,paired);
+        evidenceHistoryStatus=result;renderOperationalConnection();
       });
     });
   }
   private void persistConnectionHistory(){
-    if(connectionHistory==null||evidenceWritePending||destroyed)return;
+    if(connectionHistory==null||!evidenceHistoryLoaded||evidenceWritePending||destroyed)return;
     long now=android.os.SystemClock.elapsedRealtime();
     if(lastEvidenceWrite!=0&&now-lastEvidenceWrite<10000)return;
     lastEvidenceWrite=now;evidenceWritePending=true;
@@ -205,8 +207,11 @@ public final class MainActivity extends Activity {
     });
   }
   private void observed(String scope,OperationalConnectionEvidence.Capability cap,boolean available,long at,long age,String source){
+    long now=android.os.SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+    long delta=now-at;
+    if(at<0||delta<0||delta>=wall)return;
     connectionEvidence.observe(scope,cap,available?OperationalConnectionEvidence.State.AVAILABLE:
-      OperationalConnectionEvidence.State.UNAVAILABLE,at,age,source);
+      OperationalConnectionEvidence.State.UNAVAILABLE,at,age,source,wall-delta);
   }
   private void acceptComponentEvidence(String scope,JSONObject report,long probeStarted){
     if(report.optInt("schema",-1)!=1)return;
@@ -285,7 +290,8 @@ public final class MainActivity extends Activity {
   }
   private long lastHostRefresh=0;
   private boolean recentPhoneRoundtrip(){
-    return AgentService.running&&available(OperationalConnectionEvidence.Capability.WINDOWS_PHONE);
+    return AgentService.running&&available(OperationalConnectionEvidence.Capability.WINDOWS_API)
+      &&available(OperationalConnectionEvidence.Capability.WINDOWS_PHONE);
   }
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;

@@ -21,8 +21,10 @@ final class OperationalConnectionEvidence {
   }
   enum State { AVAILABLE, UNAVAILABLE, UNKNOWN, STALE }
   static final class Observation {
-    final State state; final long elapsed; final String source; final long freshness;
-    Observation(State state,long elapsed,String source,long freshness){this.state=state;this.elapsed=elapsed;this.source=source;this.freshness=freshness;}
+    final State state; final long elapsed,wall; final String source; final long freshness;
+    Observation(State state,long elapsed,String source,long freshness,long wall){
+      this.state=state;this.elapsed=elapsed;this.source=source;this.freshness=freshness;this.wall=wall;
+    }
   }
   static final class Historical {
     final State state; final long wall, freshness; final String source, route;
@@ -67,8 +69,17 @@ final class OperationalConnectionEvidence {
     for(Map.Entry<Capability,Observation> item:rows.entrySet()){
       Observation observation=item.getValue();
       long age=elapsed-observation.elapsed;
-      if(age<0||wall<=age)continue;
-      history.put(item.getKey(),new Historical(observation.state,wall-age,observation.freshness,
+      if(age<0)continue;
+      long origin=observation.wall;
+      if(origin<=0){
+        if(wall<=age)continue;
+        origin=wall-age;
+        // Legacy local callers can omit wall time. Freeze their first
+        // conversion rather than recomputing it on every later rendering.
+        item.setValue(new Observation(observation.state,observation.elapsed,observation.source,
+          observation.freshness,origin));
+      }
+      history.put(item.getKey(),new Historical(observation.state,origin,observation.freshness,
         persistentSource(observation.source),route));
     }
   }
@@ -76,7 +87,7 @@ final class OperationalConnectionEvidence {
   // able to turn arbitrary text, endpoint names or credentials into a log.
   static String persistentSource(String source){
     if(source==null)return "unknown source";
-    for(String known:new String[]{"local configuration","local service","local listener","projection state",
+    for(String known:new String[]{"unknown source","unrecognized observation source","local configuration","local service","local listener","projection state",
       "local projection","accessibility","Android network","Android validation","OS network inventory",
       "authenticated native relay","native pong","authenticated telemetry request","device-health",
       "native reverse RPC","paired LAN","Windows phone probe","paired dashboard DOM observation",
@@ -100,10 +111,18 @@ final class OperationalConnectionEvidence {
     return true;
   }
   synchronized boolean observe(String admitted,Capability cap,State state,long elapsed,long freshness,String source){
-    if(!scope.equals(admitted)||elapsed<0||freshness<=0||freshness>600000||state==null||source==null)return false;
+    return observe(admitted,cap,state,elapsed,freshness,source,0);
+  }
+  synchronized boolean observe(String admitted,Capability cap,State state,long elapsed,long freshness,String source,long wall){
+    if(!scope.equals(admitted)||cap==null||elapsed<0||wall<0||freshness<=0||freshness>600000||
+        (state!=State.AVAILABLE&&state!=State.UNAVAILABLE)||source==null)return false;
     Observation prior=rows.get(cap);
     if(prior!=null&&elapsed<prior.elapsed)return false;
-    rows.put(cap,new Observation(state,elapsed,source,freshness));return true;
+    // A repeated observation of the same event cannot renew its timestamp,
+    // lifetime or verdict. This also suppresses contradictory equal-time rows.
+    if(prior!=null&&elapsed==prior.elapsed)
+      return prior.state==state&&prior.freshness==freshness&&prior.source.equals(persistentSource(source));
+    rows.put(cap,new Observation(state,elapsed,persistentSource(source),freshness,wall));return true;
   }
   synchronized State state(Capability cap,long now){
     Observation item=rows.get(cap);

@@ -14,6 +14,19 @@ public final class OperationalEvidenceStoreTest {
       e.observe("route-a",OperationalConnectionEvidence.Capability.NATIVE_WSS,OperationalConnectionEvidence.State.UNAVAILABLE,90,100,"authenticated native relay");
       OperationalEvidenceStore store=new OperationalEvidenceStore(file.toFile());
       assert store.write(e.snapshot(100,100000));
+      long original=store.read().records.get(OperationalConnectionEvidence.Capability.WINDOWS_API).wall;
+      assert original==99980;
+      // Wall clock corrections must never re-age existing evidence.
+      assert store.write(e.snapshot(150,900000));
+      assert store.read().records.get(OperationalConnectionEvidence.Capability.WINDOWS_API).wall==original;
+      assert !e.observe("route-a",OperationalConnectionEvidence.Capability.WINDOWS_API,
+        OperationalConnectionEvidence.State.UNAVAILABLE,80,600000,"authenticated telemetry request",900000);
+      assert e.state(OperationalConnectionEvidence.Capability.WINDOWS_API,181)==OperationalConnectionEvidence.State.STALE;
+      assert e.observe("route-a",OperationalConnectionEvidence.Capability.PHONE_FRAME,
+        OperationalConnectionEvidence.State.AVAILABLE,150,100,"untrusted external text",120000);
+      assert store.write(e.snapshot(160,900010));
+      assert store.read().records.get(OperationalConnectionEvidence.Capability.PHONE_FRAME).wall==120000;
+      assert store.read().records.get(OperationalConnectionEvidence.Capability.PHONE_FRAME).source.equals("unrecognized observation source");
       OperationalConnectionEvidence fresh=new OperationalConnectionEvidence();
       fresh.scope("route-b",paired,200,100100);
       assert fresh.restore(store.read(),paired);
