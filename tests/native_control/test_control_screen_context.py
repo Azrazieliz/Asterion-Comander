@@ -149,6 +149,15 @@ final class CaptureService{
         return frame!=null&&frame.fresh(SystemClock.now,ttl)?frame:null;
     }
     static boolean currentCaptureGeneration(Frame frame){return posted!=null&&frame.generation==posted.generation;}
+    // Explicit synthetic native raster, independent of the JPEG preview.
+    static int[] copyObservationRaster(Frame frame,long grant){
+        if(frame!=posted||observationSession(frame)==null||(long)frame.nativeWidth*frame.nativeHeight>grant/4)return null;
+        return new int[frame.nativeWidth*frame.nativeHeight];
+    }
+    static int[] copyObservationTile(Frame frame,int x,int y,int w,int h){
+        if(frame!=posted||observationSession(frame)==null)throw new IllegalStateException("E_NATIVE_FRAME_REPLACED");
+        return new int[w*h];
+    }
 }"""
 }
 

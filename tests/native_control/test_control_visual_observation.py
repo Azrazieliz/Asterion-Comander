@@ -54,6 +54,15 @@ final class CaptureService {
  static void start(Frame frame){synchronized(FRAME_LOCK){active=true;captureOwner=new CaptureService();
   captureGeneration=frame.generation;captureSession++;visibleAfter=-1;published=frame;
   observation=new ControlScreenContext.Session(frame.generation);}}
+ // Synthetic original raster intentionally differs from encoded preview.
+ static int[] copyObservationRaster(Frame frame,long grant){
+  if(frame!=published||observationSession(frame)==null||(long)frame.nativeWidth*frame.nativeHeight>grant/4)return null;
+  int[] pixels=new int[frame.nativeWidth*frame.nativeHeight];java.util.Arrays.fill(pixels,0xff123456);return pixels;
+ }
+ static int[] copyObservationTile(Frame frame,int x,int y,int w,int h){
+  if(frame!=published||observationSession(frame)==null)throw new IllegalStateException("E_NATIVE_FRAME_REPLACED");
+  int[] pixels=new int[w*h];java.util.Arrays.fill(pixels,0xff123456);return pixels;
+ }
 """ + methods + "\n}"
     doubles["com/asterion/control/NativeControlKernel.java"] = """package com.asterion.control;
 import org.json.*;import java.util.concurrent.*;

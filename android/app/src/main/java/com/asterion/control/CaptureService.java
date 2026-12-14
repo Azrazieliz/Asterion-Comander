@@ -154,6 +154,41 @@ public final class CaptureService extends Service {
     return left>=0&&top>=0&&w>0&&h>0&&(long)w*h<=131072L&&
       (long)left+w<=fullW&&(long)top+h<=fullH;
   }
+  /** Copy only the exact, still-authorized publication into a one-shot
+   * observation's caller-owned buffer. The buffer excludes row padding.
+   * Neither the capture service nor the cognition session retains it. */
+  static int[] copyObservationRaster(Frame expected,long byteGrant){
+    synchronized(FRAME_LOCK){
+      if(expected==null||expected!=published||nativePixels==null||observationSession(expected)==null)return null;
+      long count=(long)expected.nativeWidth*expected.nativeHeight;
+      if(count<=0||count>Integer.MAX_VALUE||count>byteGrant/Integer.BYTES||
+          nativePixels.getWidth()<expected.nativeWidth||nativePixels.getHeight()!=expected.nativeHeight)return null;
+      int[] pixels=new int[(int)count];
+      try{
+        nativePixels.getPixels(pixels,0,expected.nativeWidth,0,0,expected.nativeWidth,expected.nativeHeight);
+        if(observationSession(expected)==null){java.util.Arrays.fill(pixels,0);return null;}
+        return pixels;
+      }catch(RuntimeException failure){java.util.Arrays.fill(pixels,0);throw failure;}
+    }
+  }
+
+  /** Low-memory fallback: one exact native tile, never a later frame.
+   * Subsequent tiles may be unavailable when the publication changes. */
+  static int[] copyObservationTile(Frame expected,int left,int top,int w,int h){
+    synchronized(FRAME_LOCK){
+      if(expected==null||expected!=published||nativePixels==null||observationSession(expected)==null)
+        throw new IllegalStateException("E_NATIVE_FRAME_REPLACED");
+      if(!detailBounds(left,top,w,h,expected.nativeWidth,expected.nativeHeight)||
+          (long)w*h>NativeObservationTransport.MAX_PIXELS)
+        throw new IllegalArgumentException("Invalid observation tile");
+      int[] pixels=new int[w*h];
+      try{
+        nativePixels.getPixels(pixels,0,w,left,top,w,h);
+        if(observationSession(expected)==null)throw new SecurityException("E_OBSERVATION_REVOKED");
+        return pixels;
+      }catch(RuntimeException failure){java.util.Arrays.fill(pixels,0);throw failure;}
+    }
+  }
   /** Pixel-exact lossless region from the current consented raster.
    * 128Ki pixels cap bounds CPU, memory and the existing inline transport. */
   static byte[] detailPng(int left,int top,int w,int h)throws Exception{
