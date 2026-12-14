@@ -57,7 +57,8 @@ final class AssistantArtifactExport {
         switch(outcome){
             case CANCELLED: receipt="Export cancelled. Control wrote no file contents.";break;
             case REFUSED: receipt="Export not started. The answer or selected document could not be verified.";break;
-            case VERIFIED: receipt="Selected document saved and read-back verified ("+expected.artifact.size()+" bytes).";break;
+            case VERIFIED: receipt="Selected document saved and read-back verified ("+expected.artifact.size()+" bytes). SHA-256: "+expected.artifact.sha256+
+                (expected.artifact.parentSha256.isEmpty()?"":" · Edited from "+expected.artifact.parentSha256);break;
             case UNVERIFIED: receipt="Export could not be verified. The selected document may be empty or partial.";break;
         }
         active=null;writing=false;return true;

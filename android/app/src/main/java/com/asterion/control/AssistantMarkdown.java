@@ -116,6 +116,13 @@ final class AssistantMarkdown {
                     save.setGravity(android.view.Gravity.CENTER);save.setPadding(dp(c,12),0,dp(c,12),0);
                     DesignSystem.clickable(save,c,panel,muted,10);
                     save.setOnClickListener(v->export.accept(artifact));actions.addView(save);
+                    if("text/csv".equals(artifact.mime)){
+                        TextView table=DesignSystem.text(c,"Edit table",14,text,true);table.setMinHeight(dp(c,48));
+                        table.setGravity(android.view.Gravity.CENTER);table.setPadding(dp(c,12),0,dp(c,12),0);
+                        DesignSystem.clickable(table,c,panel,muted,10);
+                        table.setOnClickListener(v->AssistantCsvEditor.open(c,artifact,export,text,muted,panel));
+                        actions.addView(table);
+                    }
                 }
                 box.addView(actions);HorizontalScrollView scroll=new HorizontalScrollView(c);
                 TextView body=DesignSystem.text(c,value,14,text,false);body.setTypeface(Typeface.MONOSPACE);body.setTextIsSelectable(true);

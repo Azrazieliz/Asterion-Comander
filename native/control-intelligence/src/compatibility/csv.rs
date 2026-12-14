@@ -31,7 +31,7 @@ pub fn parse(input:&[u8],cancel:&AtomicBool)->Result<Table,String>{
     let(mut mode,mut at,mut cells)=(Field::Start,0,0);
     let mut ended=false;
     while at<source.len(){
-        if at%1024==0{check(cancel)?;}
+        if at%1024<2{check(cancel)?;}
         let b=source[at];at+=1;
         if mode==Field::Quoted{
             if b==b'"'{mode=Field::AfterQuote;}else{cell.push(b);}
@@ -100,8 +100,8 @@ pub(super) fn invoke(q:&Value,op:&str,label:&str,raw:&[u8],hash:&str,cancel:&Ato
             let before=obj.get("expected").and_then(Value::as_str).ok_or("E_TYPE: expected original cell required")?;
             let after=obj.get("text").and_then(Value::as_str).filter(|s|s.len()<=MAX_FILE_BYTES&&!s.as_bytes().contains(&0)).ok_or("E_TYPE: UTF-8 replacement cell required")?;
             let cell=table.rows.get_mut(r).and_then(|row|row.get_mut(c)).ok_or("E_TYPE: CSV cell outside source")?;
-            if cell!=before{return Err("E_INTEGRITY: CSV edit source cell changed".into());}
-            if cell!=after{*cell=after.to_owned();changed+=1;}
+            if cell.as_str()!=before{return Err("E_INTEGRITY: CSV edit source cell changed".into());}
+            if cell.as_str()!=after{*cell=after.to_owned();changed+=1;}
         }
     }else if op!="artifact.csv.decode"{return Err("E_UNSUPPORTED: CSV operation".into());}
     let columns=table.rows.iter().map(Vec::len).max().unwrap_or(0);
