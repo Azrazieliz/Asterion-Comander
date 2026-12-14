@@ -5,7 +5,19 @@ import java.util.ArrayList;
 /** Main-thread presentation bridge. It publishes only device-clock-derived
  * amplitude, never source text, captured audio, phonemes or Character identity. */
 final class ElysiumVoicePresentation {
-    private record Binding(NativeVoiceRuntime runtime,long epoch){}
+    record Binding(NativeVoiceRuntime runtime,long epoch){}
+    record Clock(String state,long playbackEpoch,long playedFrames,int sampleRate){}
+    static Binding currentBinding(){return binding;}
+    static Clock clock(Binding expected){
+        if(expected==null||binding!=expected)return new Clock("ended",0,0,0);
+        NativeVoiceRuntime.Status status=expected.runtime().status();
+        if(status.epoch()!=expected.epoch()||status.state()==NativeVoiceRuntime.State.STOPPED||
+            status.state()==NativeVoiceRuntime.State.FAILED||status.state()==NativeVoiceRuntime.State.INTERRUPTED)
+            return new Clock("ended",0,0,0);
+        NativeVoicePlayback.Presentation p=expected.runtime().presentation(expected.epoch());
+        if(!p.active())return new Clock("waiting",p.epoch(),p.playedFrames(),p.sampleRate());
+        return new Clock("played",p.epoch(),p.playedFrames(),p.sampleRate());
+    }
     private static Binding binding;
     private static final ArrayList<Runnable> observers=new ArrayList<>();
     private ElysiumVoicePresentation(){}

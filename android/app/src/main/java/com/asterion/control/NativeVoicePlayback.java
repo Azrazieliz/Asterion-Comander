@@ -31,7 +31,9 @@ public final class NativeVoicePlayback implements AutoCloseable {
     @FunctionalInterface public interface Guard { void check() throws Exception; }
     /** Coarse output envelope sampled from device-reported frames, not a phoneme,
      * microphone observation or evidence of audible/Character fidelity. */
-    public record Presentation(long epoch, boolean active, long playedFrames, double rms) {}
+    public record Presentation(long epoch, boolean active, long playedFrames, double rms,int sampleRate) {
+        public Presentation(long epoch,boolean active,long playedFrames,double rms){this(epoch,active,playedFrames,rms,0);}
+    }
     private record Envelope(long endFrame, double rms) {}
     public enum Offer { ACCEPTED, BACKPRESSURE, STALE, FINISHED }
     public record Snapshot(long epoch, String state, long acceptedFrames, long writtenFrames,
@@ -157,7 +159,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
         synchronized (gate) {
             boolean current = active(epoch) && played > 0 && advancedAt != 0
                     && System.nanoTime() - advancedAt <= PRESENTATION_FRESH_NS;
-            return new Presentation(epoch, current, played, current ? playedRms : 0);
+            return new Presentation(epoch, current, played, current ? playedRms : 0,sampleRate);
         }
     }
 

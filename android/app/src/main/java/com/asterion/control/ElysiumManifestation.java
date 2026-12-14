@@ -28,7 +28,8 @@ final class ElysiumManifestation {
     static synchronized ElysiumManifestation get(Context owner){
         if(shared==null)shared=new ElysiumManifestation(owner.getApplicationContext());return shared;
     }
-    record Snapshot(long epoch,ElysiumCharacterBinding binding,boolean configured,String unavailable,boolean playing,long motionOrigin){}
+    record Snapshot(long epoch,ElysiumCharacterBinding binding,boolean configured,String unavailable,boolean playing,long motionOrigin,
+                    ElysiumVoicePresentation.Binding voiceClock){}
     interface Listener {void changed(Snapshot current);}
     private final Context context;
     private final SharedPreferences preferences;
@@ -38,6 +39,8 @@ final class ElysiumManifestation {
     private boolean configured,playing;
     private String unavailable="";
     private long epoch,motionOrigin;
+    private ElysiumVoicePresentation.Binding voiceClock;
+    private final Runnable voiceChanged=()->{if(voiceClock!=null&&ElysiumVoicePresentation.currentBinding()!=voiceClock)stopMotion();};
     private ElysiumManifestation(Context context){
         this.context=context;preferences=context.getSharedPreferences(ElysiumOverlayService.PREFERENCES,Context.MODE_PRIVATE);
         configured=preferences.getBoolean(CONFIGURED,false);
@@ -47,7 +50,7 @@ final class ElysiumManifestation {
         if(preferences.getBoolean(UNAVAILABLE,false)||configured&&binding==null)unavailable="Select the Character again";
     }
     private static void main(){if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Character selection requires its UI owner.");}
-    Snapshot snapshot(){main();return new Snapshot(epoch,binding,configured,unavailable,playing,motionOrigin);}
+    Snapshot snapshot(){main();return new Snapshot(epoch,binding,configured,unavailable,playing,motionOrigin,voiceClock);}
     void attach(Listener listener){main();listeners.add(listener);if(playing&&listener instanceof Controller)motionWaiting.add(listener);try{listener.changed(snapshot());}catch(RuntimeException ignored){}}
     void detach(Listener listener){main();listeners.remove(listener);motionWaiting.remove(listener);if(playing&&motionWaiting.isEmpty())stopMotion();}
     private void changed(){
@@ -89,7 +92,7 @@ final class ElysiumManifestation {
             if(acquired)try{context.getContentResolver().releasePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(RuntimeException ignored){}
             throw new IOException("Could not retain the Character selection.");
         }
-        binding=next;configured=true;unavailable="";playing=false;motionWaiting.clear();changed();
+        retireVoiceClock();binding=next;configured=true;unavailable="";playing=false;motionWaiting.clear();changed();
         return persistent?"Elysium now uses this signed Character revision.":"Elysium uses this Character while document access lasts. Select it again after restarting Control.";
     }
     /** Adopt an already accepted local projection without acquiring a new
@@ -114,13 +117,13 @@ final class ElysiumManifestation {
     void clear(){
         main();if(!preferences.edit().remove(SELECTION).putBoolean(CONFIGURED,false).putBoolean(UNAVAILABLE,false).commit())
             throw new IllegalStateException("Could not clear the Character selection.");
-        binding=null;configured=false;playing=false;motionWaiting.clear();unavailable="";changed();
+        retireVoiceClock();binding=null;configured=false;playing=false;motionWaiting.clear();unavailable="";changed();
         // A platform document grant can also serve the owner's independent
         // document work. Clearing manifestation does not revoke unrelated uses.
     }
     void invalidate(ElysiumCharacterBinding expected,String detail){
         main();if(binding!=expected||!unavailable.isEmpty())return;
-        playing=false;motionWaiting.clear();unavailable=detail;preferences.edit().putBoolean(UNAVAILABLE,true).apply();changed();
+        retireVoiceClock();playing=false;motionWaiting.clear();unavailable=detail;preferences.edit().putBoolean(UNAVAILABLE,true).apply();changed();
     }
     void play(){
         main();if(binding==null||!unavailable.isEmpty()||!readable(binding)||binding.selected.timeline().selected()==null)
@@ -129,12 +132,26 @@ final class ElysiumManifestation {
         motionOrigin=System.nanoTime();new ElysiumCharacterMotion(binding.selected,motionOrigin);
         motionWaiting.clear();for(Listener listener:listeners)if(listener instanceof Controller)motionWaiting.add(listener);
         if(motionWaiting.isEmpty())throw new IllegalStateException("No visible Character manifestation.");
-        playing=true;changed();
+        retireVoiceClock();playing=true;changed();
     }
-    void stopMotion(){main();motionWaiting.clear();if(playing){playing=false;changed();}}
+    private void retireVoiceClock(){voiceClock=null;ElysiumVoicePresentation.detach(voiceChanged);}
+    /** A separate explicit presentation gesture may use an existing native
+     * voice turn's actual PCM clock. It does not choose a Character voice,
+     * synthesize an expression, select a clip, or start a microphone. */
+    void playWithVoice(){
+        main();ElysiumVoicePresentation.Binding clock=ElysiumVoicePresentation.currentBinding();
+        if(clock==null||"ended".equals(ElysiumVoicePresentation.clock(clock).state())||
+            binding==null||!unavailable.isEmpty()||!readable(binding)||binding.selected.timeline().selected()==null)
+            throw new IllegalStateException("An authorized authored Character clip and current native turn are required.");
+        motionOrigin=System.nanoTime();new ElysiumCharacterMotion(binding.selected,motionOrigin);
+        motionWaiting.clear();for(Listener listener:listeners)if(listener instanceof Controller)motionWaiting.add(listener);
+        if(motionWaiting.isEmpty())throw new IllegalStateException("No visible Character manifestation.");
+        retireVoiceClock();voiceClock=clock;ElysiumVoicePresentation.attach(voiceChanged);playing=true;changed();
+    }
+    void stopMotion(){main();retireVoiceClock();motionWaiting.clear();if(playing){playing=false;changed();}}
     private void completed(Controller surface,ElysiumCharacterBinding expected,long origin){
         main();if(binding!=expected||!playing||origin!=motionOrigin)return;
-        motionWaiting.remove(surface);if(motionWaiting.isEmpty()){playing=false;changed();}
+        motionWaiting.remove(surface);if(motionWaiting.isEmpty()){retireVoiceClock();playing=false;changed();}
     }
 
     /** Each visible surface has its own native reservation and bitmap. Shared
@@ -153,7 +170,7 @@ final class ElysiumManifestation {
         private ContentObserver sourceObserver;
         private ElysiumCharacter.Projection reservation;
         private ElysiumCharacterMotion motion;
-        private long localEpoch;
+        private long localEpoch,voicePlaybackEpoch;
         private int displayedPhase=-1;
         Controller(Context context,ElysiumManifestationView view){this.context=context;this.view=view;owner=ElysiumManifestation.get(context);}
         void start(){main();if(closed||active)return;active=true;owner.attach(this);}
@@ -180,7 +197,7 @@ final class ElysiumManifestation {
             if(checking!=null){checking.cancel();checking=null;}
             if(sourceObserver!=null){try{context.getContentResolver().unregisterContentObserver(sourceObserver);}catch(RuntimeException ignored){}sourceObserver=null;}
             if(reservation!=null){reservation.close();reservation=null;}
-            if(motion!=null)motion.stop();motion=null;
+            if(motion!=null)motion.stop();motion=null;voicePlaybackEpoch=0;
         }
         private void retire(boolean erase){cancelWork();state.clear();displayedPhase=-1;if(erase)view.character(binding!=null&&binding.configured(),null,"loading");}
         @Override public void changed(Snapshot next){
@@ -264,8 +281,21 @@ final class ElysiumManifestation {
         private void advanceMotion(long ticket){
             if(!active||ticket!=localEpoch||motion==null||binding==null||!binding.playing())return;
             ElysiumCharacterMotion.Sample sample;
-            try{if(!motion.matches(state.selected()))throw new IllegalStateException();sample=motion.sample(System.nanoTime());}
-            catch(RuntimeException invalid){owner.invalidate(binding.binding(),"Authored motion binding changed");return;}
+            try{
+                if(!motion.matches(state.selected()))throw new IllegalStateException();
+                if(binding.voiceClock()!=null){
+                    ElysiumVoicePresentation.Clock clock=ElysiumVoicePresentation.clock(binding.voiceClock());
+                    if("ended".equals(clock.state())){owner.stopMotion();return;}
+                    if(!"played".equals(clock.state())){ui.postDelayed(()->advanceMotion(ticket),33);return;}
+                    if(voicePlaybackEpoch!=0&&voicePlaybackEpoch!=clock.playbackEpoch()){owner.stopMotion();return;}
+                    voicePlaybackEpoch=clock.playbackEpoch();
+                    sample=motion.samplePlayedFrames(clock.playedFrames(),clock.sampleRate());
+                }else sample=motion.sample(System.nanoTime());
+            }catch(RuntimeException invalid){
+                if(binding.voiceClock()!=null)owner.stopMotion();
+                else owner.invalidate(binding.binding(),"Authored motion binding changed");
+                return;
+            }
             if(sample.phase()==displayedPhase){if(!sample.complete())ui.postDelayed(()->advanceMotion(ticket),33);else owner.completed(this,binding.binding(),binding.motionOrigin());return;}
             displayedPhase=sample.phase();
             ElysiumCharacter.Request request=state.sample(motion.clip(),sample.phase());

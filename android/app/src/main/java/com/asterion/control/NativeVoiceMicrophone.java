@@ -41,10 +41,19 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
     static boolean permission(Context owner){
         return owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
     }
+    private static final String MIC_OFF="native_foreground_microphone_off";
+    static boolean ownerEnabled(Context owner){
+        try{return !owner.getSharedPreferences(ElysiumOverlayService.PREFERENCES,Context.MODE_PRIVATE).getBoolean(MIC_OFF,true);}
+        catch(RuntimeException unavailable){return false;}
+    }
+    static boolean setOwnerEnabled(Context owner,boolean enabled){
+        return owner.getSharedPreferences(ElysiumOverlayService.PREFERENCES,Context.MODE_PRIVATE)
+            .edit().putBoolean(MIC_OFF,!enabled).commit();
+    }
     static boolean available(Context owner){
         try{
             AudioManager audio=owner.getSystemService(AudioManager.class);
-            return permission(owner)&&audio!=null&&!audio.isMicrophoneMute()&&VoiceDialogueService.active==null&&
+            return ownerEnabled(owner)&&permission(owner)&&audio!=null&&!audio.isMicrophoneMute()&&VoiceDialogueService.active==null&&
                 VoiceDialogueService.nativeOwnerRoute(owner);
         }catch(RuntimeException unavailable){return false;}
     }

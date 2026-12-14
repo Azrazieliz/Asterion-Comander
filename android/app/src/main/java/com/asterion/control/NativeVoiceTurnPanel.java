@@ -22,6 +22,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     private final AlertDialog dialog;
     private final TextView readiness,state,heard;
     private final Button start,finish,stop;
+    private final android.widget.CheckBox micEnabled,linkedClip;
     private final NativeVoiceMicrophone microphone;
     private volatile boolean closed;
     private NativeVoiceKernelEngine.ActiveBinding binding;
@@ -37,11 +38,24 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         state=DesignSystem.text(owner,"Microphone closed.",15,DesignSystem.TEXT,true);content.addView(state);
         state.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         heard=DesignSystem.text(owner,"",14,DesignSystem.TEXT,false);heard.setSaveEnabled(false);content.addView(heard);
+        micEnabled=new android.widget.CheckBox(owner);micEnabled.setText("Allow microphone for explicit native turns");
+        micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));content.addView(micEnabled);
+        linkedClip=new android.widget.CheckBox(owner);
+        linkedClip.setText("Drive the selected signed Character clip with played PCM (not lip synchronization)");
+        linkedClip.setChecked(false);content.addView(linkedClip);
         start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
         finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
         stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
         dialog=new AlertDialog.Builder(owner).setTitle("Native speech").setView(content).setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->close());
+        micEnabled.setOnCheckedChangeListener((v,enabled)->{
+            if(!NativeVoiceMicrophone.setOwnerEnabled(owner,enabled)){
+                micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));
+                state.setText("Microphone preference could not be saved.");return;
+            }
+            if(!enabled&&runtime!=null)runtime.microphoneMuted(true);
+            updateStart();
+        });
         start.setOnClickListener(v->start());
         finish.setOnClickListener(v->{if(runtime!=null){microphone.finish(epoch);finish.setEnabled(false);state.setText("Closing the owner utterance…");}});
         stop.setOnClickListener(v->{if(runtime!=null)runtime.stop();});
@@ -82,6 +96,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             epoch=next.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
             start.setEnabled(false);stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
             ElysiumVoicePresentation.bind(next,epoch);
+            if(linkedClip.isChecked())ElysiumManifestation.get(owner).playWithVoice();
+            linkedClip.setEnabled(false);
             microphone.begin(next,epoch,binding,this::voiceAllowed);
             ui.post(monitor);
         }catch(RuntimeException failed){retireRuntime();state.setText("Native voice turn could not open. No fallback was used.");refreshBinding();}
@@ -126,7 +142,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         }
     }
     private void retireRuntime(){
-        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
+        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);linkedClip.setEnabled(true);
         NativeVoiceRuntime old=runtime;runtime=null;epoch=0;
         if(old!=null){ElysiumVoicePresentation.clear(old);old.close();}
     }
