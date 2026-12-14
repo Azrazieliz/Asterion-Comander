@@ -1,6 +1,9 @@
 package com.asterion.control;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -25,6 +28,20 @@ public final class NexusLibraryActivity extends Activity {
     private static final int CONSENT=7402;
     private State state;
     private LinearLayout body;
+    private final Handler previewHandler=new Handler(Looper.getMainLooper());
+    private boolean foreground;
+    private AlertDialog preview;
+    private TextView previewText;
+    private CancellationSignal previewStop;
+    private Runnable previewCheck;
+    @Override protected void onResume(){super.onResume();foreground=true;}
+    @Override protected void onPause(){foreground=false;dismissOriginal();super.onPause();}
+    private void dismissOriginal(){
+        if(previewStop!=null)previewStop.cancel();previewStop=null;
+        if(previewCheck!=null)previewHandler.removeCallbacks(previewCheck);previewCheck=null;
+        if(previewText!=null)previewText.setText("");previewText=null;
+        AlertDialog old=preview;preview=null;if(old!=null)old.dismiss();
+    }
     private static final class State {
         final ExecutorService worker=Executors.newSingleThreadExecutor();
         volatile NexusLibraryActivity screen;
@@ -99,7 +116,11 @@ public final class NexusLibraryActivity extends Activity {
             for(NexusLibraryProtocol.Item item:state.items.values()){
                 String label=("K01".equals(item.type)?"Character":"Related original")+" · "+item.revision.substring(0,12);
                 if("K01".equals(item.type))button(label,!state.busy,v->verify(item));
-                else text(label+" · "+item.bytes+" bytes",14);
+                else{
+                    text(label+" · "+item.bytes+" bytes · "+item.mime,14);
+                    boolean supported=NexusOriginalText.supports(item.mime,item.bytes);
+                    button(supported?"Read verified original":"Verify original bytes",!state.busy,v->readOriginal(item,supported));
+                }
             }
         }else{
             text(state.artifact==null?"Signed artifact":state.artifact.getName(),18);
@@ -178,6 +199,73 @@ public final class NexusLibraryActivity extends Activity {
             finally{current.busy=false;current.show();}
         });
     }
+    private void readOriginal(NexusLibraryProtocol.Item item,boolean showText){
+        if(state.busy||state.session==null||!foreground||!"original".equals(item.type))return;
+        dismissOriginal();
+        final State current=state;final NexusLibraryClient.Session source=current.session;
+        final CancellationSignal stop=new CancellationSignal();
+        current.stop=stop;current.busy=true;previewStop=stop;
+        current.notice="Verifying the complete related original…";render();
+        current.worker.execute(()->{
+            try{
+                NexusLibraryClient.Progress progress=(done,total)->{
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(done==total||now-current.lastProgress>=250){
+                        current.lastProgress=now;current.notice="Verifying original · "+done+"/"+total+" bytes";current.show();
+                    }
+                };
+                String decoded;
+                if(showText)decoded=source.previewOriginal(item,stop,progress);
+                else{source.verify(item,stop,progress);decoded=null;}
+                stop.throwIfCanceled();
+                current.notice="Original extent and SHA-256 verified. "+(showText?"Transient text preview only.":"This format or size has no text preview.");
+                runOnUiThread(()->{
+                    if(!foreground||current.screen!=this||current.terminal||current.session!=source||
+                        previewStop!=stop||stop.isCanceled())return;
+                    if(decoded!=null)showOriginal(source,item,stop,decoded);
+                    else previewStop=null;
+                });
+            }catch(Exception failure){current.fail(failure);}
+            finally{current.busy=false;current.show();}
+        });
+    }
+    private void showOriginal(NexusLibraryClient.Session source,NexusLibraryProtocol.Item item,
+                              CancellationSignal stop,String decoded){
+        if(!foreground||stop.isCanceled()||previewStop!=stop)return;
+        // Plain TextView only; no links, script, markdown execution, clipboard
+        // or model-context ingestion. A dialog never outlives the read scope.
+        TextView value=new TextView(this);value.setTextIsSelectable(false);
+        value.setSaveEnabled(false);value.setFreezesText(false);value.setText(decoded);value.setPadding(24,16,24,16);
+        value.setFilterTouchesWhenObscured(true);
+        ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(value);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Verified related original")
+            .setView(scroll).setPositiveButton("Close",null).create();
+        preview=dialog;previewText=value;
+        dialog.setOnDismissListener(d->{if(preview==dialog)dismissOriginal();});
+        dialog.show();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // Keep checking the exact source pin and parent, not just local expiry.
+        // If a remote check is delayed, erase the preview on a local deadline.
+        previewCheck=new Runnable(){
+            @Override public void run(){
+                if(preview!=dialog||stop.isCanceled()||!foreground)return;
+                Runnable deadline=()->{if(preview==dialog)dismissOriginal();};
+                previewHandler.postDelayed(deadline,3000);
+                try{state.worker.execute(()->{
+                    boolean valid=false;
+                    try{source.requireOriginalCurrent(item,stop);valid=true;}catch(Exception ignored){}
+                    final boolean live=valid;
+                    previewHandler.post(()->{
+                        previewHandler.removeCallbacks(deadline);
+                        if(preview!=dialog)return;
+                        if(!live||!foreground||stop.isCanceled()||state.session!=source)dismissOriginal();
+                        else previewHandler.postDelayed(this,750);
+                    });
+                });}catch(RuntimeException unavailable){previewHandler.removeCallbacks(deadline);dismissOriginal();}
+            }
+        };
+        previewHandler.post(previewCheck);
+    }
     private void recover(){
         if(state.busy||state.session==null||state.writeRequest==null)return;
         state.busy=true;state.stop=new CancellationSignal();final State current=state;
@@ -187,6 +275,7 @@ public final class NexusLibraryActivity extends Activity {
         }catch(Exception failure){current.fail(failure);}finally{current.busy=false;current.show();}});render();
     }
     private void closeAccess(){
+        dismissOriginal();
         NexusLibraryClient.Session session;
         synchronized(state){state.terminal=true;state.stop.cancel();session=state.session;state.session=null;state.items=Map.of();}
         if(session!=null){
@@ -195,6 +284,7 @@ public final class NexusLibraryActivity extends Activity {
         }
     }
     @Override public void onDestroy(){
+        dismissOriginal();previewHandler.removeCallbacksAndMessages(null);
         if(state!=null&&state.screen==this)state.screen=null;
         if(!isChangingConfigurations()&&state!=null){
             synchronized(state){state.terminal=true;state.stop.cancel();}

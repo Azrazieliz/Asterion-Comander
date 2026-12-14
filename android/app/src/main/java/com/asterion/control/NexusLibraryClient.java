@@ -291,6 +291,30 @@ final class NexusLibraryClient {
                 throw failure;
             }
         }
+        /** No original bytes are retained in a file, transferred to another
+         * app, interpreted as instructions, or admitted as cognition. */
+        String previewOriginal(NexusLibraryProtocol.Item item,CancellationSignal stop,Progress progress)throws Exception{
+            NexusLibraryProtocol.require("original".equals(item.type)&&NexusOriginalText.supports(item.mime,item.bytes),
+                "Unsupported related original preview");
+            Uri uri=address(item);check(stop);
+            try(ParcelFileDescriptor file=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
+                NexusLibraryProtocol.require(file!=null&&file.getStatSize()==item.bytes,"Nexus original extent changed");
+                if(stop!=null)stop.setOnCancelListener(()->{try{file.close();}catch(Exception ignored){}});
+                String text;
+                try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(file)){
+                    text=NexusOriginalText.read(input,item.mime,item.bytes,item.sha256,()->check(stop),
+                        progress==null?null:progress::bytes);
+                }finally{if(stop!=null)stop.setOnCancelListener(null);}
+                requireOriginalCurrent(item,stop);
+                return text;
+            }catch(SecurityException revoked){retire();throw revoked;}
+        }
+        void requireOriginalCurrent(NexusLibraryProtocol.Item item,CancellationSignal stop)throws Exception{
+            check(stop);
+            NexusLibraryProtocol.require("original".equals(item.type)&&item.same(list(stop).get(item.id)),
+                "Nexus original or parent changed");
+            check(stop);
+        }
         private void materialize(NexusLibraryProtocol.Item item,Uri uri,CancellationSignal stop,Progress progress)throws Exception{
             // The provider contract retains its full read extent. The local
             // stage requires available private storage; it never silently truncates.
