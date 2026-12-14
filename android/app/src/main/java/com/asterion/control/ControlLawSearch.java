@@ -88,6 +88,11 @@ final class ControlLawSearch {
             if(report!=null){
                 JSONArray pins=report.getJSONArray("sourcePins");
                 for(int i=0;i<pins.length();i++)sources.add(text(pins.getJSONObject(i),"sourceRoot"));
+                JSONArray edges=report.getJSONArray("relationships");
+                for(int i=0;i<edges.length();i++){
+                    live(stop);JSONObject evidence=edges.getJSONObject(i).optJSONObject("evidence");
+                    if(evidence!=null&&evidence.has("sourceRoot"))sources.add(text(evidence,"sourceRoot"));
+                }
                 JSONArray traces=report.getJSONObject("traceEvidence").getJSONArray("sources");
                 for(int i=0;i<traces.length();i++)sources.add(text(traces.getJSONObject(i),"sourceRoot"));
             }
@@ -304,6 +309,84 @@ final class ControlLawSearch {
         }
         return best;
     }
+    // The host imports the frozen predictions only from a prior completed
+    // investigation. New evidence cannot edit their tolerance or identity.
+    static JSONObject review(JSONObject proposal,JSONArray observations,JSONArray oldSources,BooleanSupplier stop)throws Exception{
+        Set<String> exposed=new HashSet<>();
+        for(int i=0;i<oldSources.length();i++)exposed.add(oldSources.getString(i));
+        JSONArray matches=new JSONArray(),excluded=new JSONArray();
+        double tolerance=number(proposal.get("tolerance")),candidate=number(proposal.get("candidatePrediction")),
+            control=number(proposal.get("controlPrediction"));
+        String input=pin(proposal.get("input"));
+        boolean supports=false,opposes=false,neither=false;
+        for(int i=0;i<observations.length();i++){
+            live(stop);JSONObject row=observations.getJSONObject(i);
+            if(!input.equals(pin(row.get("input"))))continue;
+            boolean shared=exposed.contains(text(row,"sourceRoot"));
+            JSONArray roots=row.optJSONArray("sourceRoots");
+            if(roots!=null)for(int j=0;j<roots.length();j++)shared|=exposed.contains(roots.getString(j));
+            if(shared||!"development".equals(row.get("partition"))){excluded.put(text(row,"id"));continue;}
+            double target=number(row.get("target"));
+            boolean a=Math.abs(candidate-target)<=tolerance,b=Math.abs(control-target)<=tolerance;
+            supports|=a&&!b;opposes|=b&&!a;neither|=(!a&&!b);
+            matches.put(new JSONObject().put("id",text(row,"id")).put("sourceRoot",text(row,"sourceRoot"))
+                .put("observed",target).put("candidatePassed",a).put("controlPassed",b));
+        }
+        String status=matches.length()==0?"awaiting-fresh-observation":
+            supports&&opposes||neither&&(supports||opposes)?"conflicting-observations":
+            neither?"both-refuted":opposes?"control-supported":supports?"candidate-supported":"inconclusive";
+        return new JSONObject().put("state",status).put("observations",matches).put("excluded",excluded)
+            .put("frozen",proposal).put("independentQualification",false).put("causalAttribution",false);
+    }
+    // Trace signatures are observational equivalence classes. Compare
+    // coverage splits; don't mistake localization or rechecking a receipt
+    // for a causal intervention on a live repository.
+    static JSONObject investigateCoverage(JSONObject report,BooleanSupplier stop)throws Exception{
+        JSONArray suspects=report.getJSONArray("rootCauseHypotheses"),required=report.getJSONArray("regressionObligations");
+        TreeMap<String,TreeSet<String>> coverage=new TreeMap<>();
+        TreeMap<String,JSONArray> same=new TreeMap<>();
+        TreeSet<String> passing=new TreeSet<>(),uncovered=new TreeSet<>(),nodes=new TreeSet<>();
+        for(int i=0;i<suspects.length();i++){
+            live(stop);JSONObject row=suspects.getJSONObject(i);String id=text(row.getJSONObject("node"),"id");
+            if(!nodes.add(id))throw new SecurityException("duplicate_suspect");
+            TreeSet<String> hits=new TreeSet<>();
+            for(String key:List.of("failedTraces","passingTraces")){
+                JSONArray traces=row.getJSONArray(key);
+                for(int j=0;j<traces.length();j++){
+                    live(stop);String trace=traces.getString(j);
+                    hits.add(trace);coverage.computeIfAbsent(trace,unused->new TreeSet<>()).add(id);
+                    if(key.equals("passingTraces"))passing.add(trace);
+                }
+            }
+            same.computeIfAbsent(new JSONArray(hits).toString(),unused->new JSONArray()).put(id);
+        }
+        for(int i=0;i<required.length();i++){
+            live(stop);JSONObject item=required.getJSONObject(i);
+            if("acquire-uncovered-regression-evidence".equals(item.getString("kind")))
+                uncovered.add(text(item.getJSONObject("node"),"id"));
+            JSONArray tests=item.optJSONArray("passingTraceIds");
+            if(tests!=null)for(int j=0;j<tests.length();j++)passing.add(tests.getString(j));
+        }
+        JSONArray indistinguishable=new JSONArray();
+        for(JSONArray group:same.values())if(group.length()>1)indistinguishable.put(group);
+        long best=0;String contrast=null;
+        for(Map.Entry<String,TreeSet<String>> entry:coverage.entrySet()){
+            live(stop);long yes=entry.getValue().size(),separated=yes*(nodes.size()-yes);
+            if(separated>best){best=separated;contrast=entry.getKey();}
+        }
+        JSONObject plan=new JSONObject().put("snapshotDigest",text(report,"snapshotDigest")).put("coveredHypotheses",nodes.size())
+            .put("indistinguishable",indistinguishable).put("retainPassingTraces",new JSONArray(passing))
+            .put("uncoveredNodes",new JSONArray(uncovered)).put("separatedPairs",best)
+            .put("executionAuthorized",false).put("defectProven",false).put("outcomeObserved",false);
+        if(contrast!=null){
+            TreeSet<String> other=new TreeSet<>(nodes);other.removeAll(coverage.get(contrast));
+            plan.put("contrastTrace",contrast).put("reached",new JSONArray(coverage.get(contrast))).put("notReached",new JSONArray(other));
+        }
+        return plan.put("nextInvestigation",indistinguishable.length()>0?"Collect independent coverage that separates the unresolved source locations":
+            contrast!=null?"Compare the most discriminating trace on the original and a candidate revision":
+            !uncovered.isEmpty()?"Acquire evidence for the uncovered change impact":
+            nodes.size()==1?"Reproduce the observed failure with the source location isolated":"Acquire a revision-bound failing trace");
+    }
     private static JSONObject finish(Data d,JSONObject state,JSONArray terms)throws Exception{
         JSONArray greedy=terms;
         JSONObject optimizer=projection(d,greedy);
@@ -419,9 +502,27 @@ final class ControlLawSearch {
             state.remove("repositoryCursor");state.put("repositoryReport",result.getJSONObject("report"));
             return suspend(state,1,"formulate");
         }
+        if(state.has("repositoryReport")&&!state.has("sourceInvestigation")){
+            JSONObject report=state.getJSONObject("repositoryReport");
+            long footprint=Math.multiplyExact((long)report.toString().length(),96L);
+            if(footprint>grant.getLong("memoryBytes"))return suspend(state,0,"trace-contrast")
+                .put("blocker",new JSONObject().put("kind","memory").put("minimumMemoryBytes",footprint));
+            state.put("sourceInvestigation",investigateCoverage(report,stop));
+            return suspend(state,1,"compare-architectures");
+        }
         if(!state.has("comparison")){
             JSONObject comparison=slice(q,state,stop);
             if(!comparison.optBoolean("complete"))return comparison;
+            comparison.put("sourceInvestigation",state.optJSONObject("sourceInvestigation"));
+            if(q.has("frozenMeasurement")){
+                JSONObject appraisal=review(q.getJSONObject("frozenMeasurement"),q.getJSONArray("observations"),
+                    q.getJSONObject("retainedLaw").getJSONArray("sourceRoots"),stop);
+                comparison.getJSONObject("diagnosis").put("priorPredictionReview",appraisal);
+                if(Set.of("conflicting-observations","both-refuted","control-supported").contains(appraisal.getString("state"))){
+                    comparison.put("reusableForDevelopment",false);
+                    comparison.getJSONObject("diagnosis").put("nextInvestigation","Reconcile the failed prospective prediction before reuse");
+                }
+            }
             state.put("comparison",comparison);
             return suspend(state,1,"prepare-native-model");
         }

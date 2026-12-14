@@ -244,7 +244,7 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);requireDurableOperation(operation);
         if(nativeComputation(operation))request.put("operation",operation);
         if(ControlLawSearch.OP.equals(operation)){
-            if(request.has("checkpoint")||request.has("retainedLaw")||request.has("repositoryCursor")||request.has("model"))
+            if(request.has("checkpoint")||request.has("retainedLaw")||request.has("frozenMeasurement")||request.has("repositoryCursor")||request.has("model"))
                 throw new SecurityException("host_owned_investigation_state");
             if(request.has("reuseTask")){
                 String parent=request.getString("reuseTask");JSONObject task=tasks.task(parent);
@@ -257,6 +257,9 @@ public final class ControlCognitionRuntime {
                     !result.getString("candidateRevision").equals(ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(result.get("candidate")))))
                     throw new SecurityException("incompatible_development_dependency");
                 request.put("retainedLaw",result.getJSONObject("candidate"));
+                JSONObject diagnosis=result.optJSONObject("diagnosis");
+                if(diagnosis!=null&&diagnosis.has("proposedMeasurement"))
+                    request.put("frozenMeasurement",diagnosis.getJSONObject("proposedMeasurement"));
                 JSONArray dependencies=spec.optJSONArray("dependencies");if(dependencies==null)dependencies=new JSONArray();
                 boolean present=false;for(int i=0;i<dependencies.length();i++)present|=parent.equals(dependencies.getString(i));
                 if(!present)dependencies.put(parent);spec.put("dependencies",dependencies);

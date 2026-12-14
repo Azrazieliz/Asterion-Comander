@@ -102,6 +102,26 @@ public final class ControlLawSearchTest {
         check(Math.abs(proposed.getDouble("candidatePrediction")-13)<1e-10);
         System.out.println("Correlated observations, greedy failures "+qr.getJSONObject("greedy").getJSONArray("failed").length()+
             ", refit failures 0, proposed [9,-7], prediction "+proposed.get("candidatePrediction"));
+        JSONArray received=new JSONArray(),old=refit.getJSONObject("candidate").getJSONArray("sourceRoots");
+        observation(received,"corr","development",9,-7,(x,y)->13);
+        check("awaiting-fresh-observation".equals(ControlLawSearch.review(proposed,received,old,()->false).get("state")));
+        observation(received,"later","development",9,-7,(x,y)->13);
+        check("candidate-supported".equals(ControlLawSearch.review(proposed,received,old,()->false).get("state")));
+        observation(received,"dispute","development",9,-7,(x,y)->99);
+        check("conflicting-observations".equals(ControlLawSearch.review(proposed,received,old,()->false).get("state")));
+        JSONArray suspects=new JSONArray();
+        for(String name:java.util.List.of("read","parse","count","show")){
+            JSONArray hits=new JSONArray().put("failed-full");
+            if(name.equals("read")||name.equals("parse"))hits.put("failed-prefix");
+            suspects.put(new JSONObject().put("node",new JSONObject().put("id",name)).put("failedTraces",hits)
+                .put("passingTraces",name.equals("show")?new JSONArray().put("passed"):new JSONArray()));
+        }
+        JSONObject plan=ControlLawSearch.investigateCoverage(new JSONObject().put("rootCauseHypotheses",suspects)
+            .put("regressionObligations",new JSONArray()).put("snapshotDigest","development only"),()->false);
+        check(plan.getInt("separatedPairs")==4&&plan.getString("contrastTrace").equals("failed-prefix"));
+        check(!plan.getBoolean("defectProven")&&plan.getJSONArray("indistinguishable").length()==1);
+        check(plan.getJSONArray("retainPassingTraces").getString(0).equals("passed"));
+        System.out.println("Proposed measurement review excluded exposed data, preserved conflict and separated 4 synthetic coverage pairs");
         JSONObject forget=request("forget",(x,y)->x*y);
         forget.getJSONArray("observations").getJSONObject(27).put("input",new JSONArray().put(7).put(2));
         JSONObject bad=study(forget);check(!bad.getBoolean("reusableForDevelopment"));
