@@ -123,7 +123,7 @@ final class ControlCognitionRuntime {
         files.append(str(dest))
     compiler = [javac] if javac else [java, "-m", "jdk.compiler/com.sun.tools.javac.Main"]
     subprocess.run(compiler + ["-encoding", "UTF-8", "-cp", jar, "-d", str(out), *files,
-        *[str(SRC / (name + ".java")) for name in ("ControlScreenContext", "NativeObservationTransport", "PhoneDisplayPolicy", "ControlVisualObservation")],
+        *[str(SRC / (name + ".java")) for name in ("ControlScreenContext", "NativeObservationTransport", "PhoneDisplayPolicy", "ControlVisualObservation", "ControlVisualLineLayout")],
         str(Path(__file__).with_name("ControlVisualObservationHost.java"))], check=True, timeout=60)
     subprocess.run([java, "-Djava.awt.headless=true", "-cp", str(out) + os.pathsep + jar,
                     "com.asterion.control.ControlVisualObservationHost"], check=True, timeout=60)

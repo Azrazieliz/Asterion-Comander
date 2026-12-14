@@ -84,6 +84,40 @@ final class ControlVisualWorkPreview {
             }
             text.append("\nThese comparisons depend on the glyph readings. Verify the original before use.\n");
         }
+        JSONArray groups=layout==null?null:layout.optJSONArray("horizontalGroups");
+        if(complete&&groups!=null){
+            int separated=0,unresolved=0,listed=0;
+            for(int i=0;i<groups.length();i++){
+                JSONObject group=groups.optJSONObject(i);if(group==null)continue;
+                String state=group.optString("state");
+                if("separated_runs".equals(state)){
+                    separated++;
+                    if(listed++<4){
+                        JSONArray runs=group.optJSONArray("runs");
+                        text.append("\nSeparate candidate runs (not established reading order): ");
+                        for(int j=0;runs!=null&&j<Math.min(6,runs.length());j++){
+                            JSONObject run=runs.optJSONObject(j);if(run==null)continue;
+                            if(j>0)text.append(" | ");
+                            text.append(label(run.opt("candidate")));
+                        }
+                        if(runs!=null&&runs.length()>6)text.append(" | …");
+                    }
+                }else if(!"single_run".equals(state))unresolved++;
+            }
+            if(separated>0||unresolved>0)
+                text.append("\n").append(separated).append(" separated horizontal groups; ").append(unresolved)
+                    .append(" unresolved groups. Measured gaps and region identities remain in read-only details.\n");
+        }
+        JSONArray associations=layout==null?null:layout.optJSONArray("quantityAssociations");
+        if(complete&&associations!=null&&associations.length()>0){
+            text.append("\nPossible nearby number and unit fragments (not established quantities):");
+            for(int i=0;i<Math.min(4,associations.length());i++){
+                JSONObject association=associations.optJSONObject(i);if(association==null)continue;
+                JSONObject number=association.optJSONObject("numberRun"),unit=association.optJSONObject("unitRun");
+                if(number!=null&&unit!=null)text.append("\n").append(label(number.opt("candidate"))).append(" | ").append(label(unit.opt("candidate")));
+            }
+            text.append("\n");
+        }
         int shown=Math.min(12,regions.length());
         for(int i=0;i<shown;i++){
             JSONObject row=regions.optJSONObject(i);

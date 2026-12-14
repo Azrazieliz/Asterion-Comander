@@ -132,27 +132,59 @@ final class ControlVisualObservation {
     // Screen content never enters durable discourse. These hypotheses are
     // consumed only inside the time-limited, source-checked observation.
     private record Box(JSONObject region,int left,int top,int right,int bottom){}
+    private static JSONArray bounds(int left,int top,int right,int bottom){
+        return new JSONArray().put(left).put(top).put(right).put(bottom);
+    }
+    private static JSONObject runEvidence(ControlVisualLineLayout.Run run)throws Exception{
+        JSONArray ids=new JSONArray();
+        for(ControlVisualLineLayout.Glyph glyph:run.glyphs())ids.put(glyph.id());
+        return new JSONObject().put("regions",ids).put("candidate",run.candidate())
+            .put("bounds",bounds(run.left(),run.top(),run.right(),run.bottom()));
+    }
     private static JSONObject finishLine(ArrayList<Box> line,boolean common,JSONArray readings,JSONArray comparisons,
-                                         JSONObject previous,BooleanSupplier stop)throws Exception{
-        if(!common||line.isEmpty())return null;
-        line.sort(java.util.Comparator.comparingInt(Box::left));
-        StringBuilder text=new StringBuilder();JSONArray ids=new JSONArray();
-        int right=-1,top=Integer.MAX_VALUE,bottom=0;
+                                         JSONArray groups,JSONArray associations,JSONObject previous,BooleanSupplier stop)throws Exception{
+        if(line.isEmpty())return null;
+        JSONArray members=new JSONArray();ArrayList<ControlVisualLineLayout.Glyph> glyphs=new ArrayList<>();
+        boolean eligible=true;
         for(Box box:line){
             requireRunning(stop);JSONObject r=box.region();
-            // An uncertain or overlapping part could change a number, sign
-            // or decimal separator. Do not silently skip over it.
+            String id=r.getString("region");members.put(id);
             if(!"acquired-match".equals(r.opt("state"))||!"glyph".equals(r.opt("candidateKind"))||
-                !Boolean.TRUE.equals(r.opt("acquisitionEligibleGeometry"))||box.left()<right)return null;
-            String glyph=r.getString("candidateLabel");
-            if(glyph.codePointCount(0,glyph.length())!=1||Character.getType(glyph.codePointAt(0))==Character.FORMAT||
-                Character.isISOControl(glyph.codePointAt(0)))return null;
-            if(right>=0&&box.left()-right>box.bottom()-box.top())return null;
-            right=box.right();top=Math.min(top,box.top());bottom=Math.max(bottom,box.bottom());
-            ids.put(r.getString("region"));text.append(glyph);
+                !Boolean.TRUE.equals(r.opt("acquisitionEligibleGeometry"))||!(r.opt("candidateLabel") instanceof String)){
+                eligible=false;continue;
+            }
+            glyphs.add(new ControlVisualLineLayout.Glyph(id,r.getString("candidateLabel"),box.left(),box.top(),box.right(),box.bottom()));
         }
-        JSONObject row=new JSONObject().put("regions",ids).put("candidate",text.toString())
-            .put("bounds",new JSONArray().put(line.get(0).left()).put(top).put(right).put(bottom));
+        JSONObject group=new JSONObject().put("regions",members).put("readingEstablished",false)
+            .put("state",!common?"no_common_baseline_band":"unconfirmed_glyphs");
+        groups.put(group);
+        // Missing or ambiguous components may change the reading of every
+        // run. Never silently omit them from a concatenated candidate.
+        if(!common||!eligible)return null;
+        ControlVisualLineLayout.Result measured=ControlVisualLineLayout.measure(glyphs,stop);
+        JSONArray runs=new JSONArray(),gaps=new JSONArray();
+        for(ControlVisualLineLayout.Run run:measured.runs()){
+            requireRunning(stop);runs.put(runEvidence(run));
+        }
+        for(ControlVisualLineLayout.Gap gap:measured.gaps()){
+            requireRunning(stop);gaps.put(new JSONObject().put("before",gap.before()).put("after",gap.after())
+                .put("pixels",gap.pixels()).put("followingGlyphHeight",gap.followingHeight()).put("separated",gap.separated()));
+        }
+        group.put("state",measured.state()).put("runs",runs).put("gaps",gaps);
+        if(measured.runs().size()!=1){
+            // A geometric association is not a reading or a quantity. A
+            // separated number and unit might be distinct columns.
+            if(measured.runs().size()==2){
+                String number=measured.runs().get(0).candidate(),unit=measured.runs().get(1).candidate();
+                if(number.matches("^[+-]?[0-9]+(?:[.,][0-9]+)?$")&&
+                    Set.of("mm","cm","m","km","ms","s","min","mg","g","kg").contains(unit))
+                    associations.put(new JSONObject().put("numberRun",runs.getJSONObject(0)).put("unitRun",runs.getJSONObject(1))
+                        .put("state","geometric_association_only").put("quantityEstablished",false));
+            }
+            return null;
+        }
+        JSONObject row=runs.getJSONObject(0);
+        String text=row.getString("candidate");JSONArray ids=row.getJSONArray("regions");
         readings.put(row);
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("^([+-]?[0-9]+(?:[.,][0-9]+)?)(mm|cm|m|km|ms|s|min|mg|g|kg)$").matcher(text);
         if(!m.matches())return null;
@@ -173,8 +205,9 @@ final class ControlVisualObservation {
         return row;
     }
     static JSONObject layout(JSONObject view,BooleanSupplier stop)throws Exception{
-        JSONArray readings=new JSONArray(),comparisons=new JSONArray();
-        JSONObject out=new JSONObject().put("lines",readings).put("relations",comparisons).put("actionsAuthorized",false)
+        JSONArray readings=new JSONArray(),comparisons=new JSONArray(),groups=new JSONArray(),associations=new JSONArray();
+        JSONObject out=new JSONObject().put("lines",readings).put("relations",comparisons)
+            .put("horizontalGroups",groups).put("quantityAssociations",associations).put("actionsAuthorized",false)
             .put("textEstablished",false).put("modelRevision",view.opt("modelRevision"))
             .put("observationDigest",view.opt("observationDigest"));
         JSONObject coverage=view.optJSONObject("coverage");JSONArray regions=view.optJSONArray("regions");
@@ -193,13 +226,13 @@ final class ControlVisualObservation {
         for(Box b:sorted){
             requireRunning(stop);
             if(!line.isEmpty()&&b.top()>=bottom){
-                previous=finishLine(line,common,readings,comparisons,previous,stop);
+                previous=finishLine(line,common,readings,comparisons,groups,associations,previous,stop);
                 line.clear();commonEnd=Integer.MAX_VALUE;common=true;
             }
             commonEnd=Math.min(commonEnd,b.bottom());common&=b.top()<commonEnd;
             bottom=Math.max(bottom,b.bottom());line.add(b);
         }
-        finishLine(line,common,readings,comparisons,previous,stop);
+        finishLine(line,common,readings,comparisons,groups,associations,previous,stop);
         return out;
     }
     private static JSONObject signal(String operation,String id)throws Exception{
