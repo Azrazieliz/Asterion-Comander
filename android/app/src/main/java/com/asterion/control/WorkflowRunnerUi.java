@@ -51,8 +51,15 @@ final class WorkflowRunnerUi {
     private boolean pendingMatched,receiptUnreadable;
     private final Runnable poll=()->work(()->{readRetainedReceipt();notice="";});
 
-    static void show(Activity owner){
-        try{new WorkflowRunnerUi(owner).open();}
+    static void show(Activity owner){show(owner,null);}
+    /** Voice supplies a review candidate only. Existing exact details, approval,
+     * retained receipt and explicit Execute once controls remain authoritative. */
+    static void show(Activity owner,VoiceWorkflowIntent intent){
+        try{
+            WorkflowRunnerUi ui=new WorkflowRunnerUi(owner);
+            if(intent!=null)ui.selected=intent.workflowId();
+            ui.open();
+        }
         catch(Exception unavailable){new AlertDialog.Builder(owner).setTitle("Workflow execution")
             .setMessage("Existing Windows pairing is unavailable. Restore the authorized connection first.")
             .setPositiveButton("Close",null).show();}
@@ -73,7 +80,7 @@ final class WorkflowRunnerUi {
         return origin.equals(pairing.getString("url","").replaceAll("/+$",""))&&key.equals(pairing.getString("token",""));
     }
     private boolean visible(){return !closed&&!owner.isFinishing()&&!owner.isDestroyed();}
-    private static boolean skillId(String value){return value!=null&&value.matches("[a-z][a-z0-9_:-]{3,71}");}
+    private static boolean skillId(String value){return VoiceWorkflowIntent.validId(value);}
     private static boolean nativeId(String value){return value!=null&&value.matches("[a-f0-9]{32}");}
     private static boolean terminal(String value){
         return java.util.Set.of("completed","failed","cancelled","timed_out","outcome_unknown").contains(value);

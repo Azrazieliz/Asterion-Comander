@@ -30,10 +30,14 @@ final class NativeVoiceControl {
     }
     static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
             NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener){
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext()));
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue){
         Context owner=context.getApplicationContext();
         Handler main=new Handler(Looper.getMainLooper());
         NativeVoiceRuntime runtime=new NativeVoiceRuntime(NativeVoiceKernelEngine.forActiveBinding(binding),
-            new CanonicalDialogue(owner),capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+            dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
             listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
         refreshMicrophonePermission(owner,runtime);
         return runtime;

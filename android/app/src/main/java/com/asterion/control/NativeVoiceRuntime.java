@@ -39,7 +39,11 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         void close(NativeId id) throws Exception;
     }
     public interface Dialogue {
-        interface Reply { void complete(String text); void failed(String reason); }
+        interface Reply {
+            void complete(String text);
+            void failed(String reason);
+            default void reviewRequired(){failed("owner_review_required");}
+        }
         boolean submit(long epoch, String text, String language, Reply reply);
         void cancel(long epoch);
     }
@@ -253,6 +257,15 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                                     replyOrigin = "canonical_control_dialogue"; publish(turn);
                                 }
                                 enqueueWork(turn, () -> synthesize(turn, text, result.language()));
+                            }
+                            @Override public void reviewRequired(){
+                                synchronized(gate){
+                                    if(!live(turn)||!pendingReply)return;
+                                    try{engine.validateRecognitionForDispatch(id,result);}
+                                    catch(Exception problem){pendingReply=false;terminate(turn,State.FAILED,engineFailure("recognition_authority_retired",problem));return;}
+                                    pendingReply=false;replyOrigin="review_only";
+                                    terminate(turn,State.STOPPED,"owner_review_required");
+                                }
                             }
                             @Override public void failed(String problem) {
                                 synchronized (gate) {

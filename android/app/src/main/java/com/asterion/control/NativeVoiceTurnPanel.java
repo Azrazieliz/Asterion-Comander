@@ -21,8 +21,10 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     });
     private final AlertDialog dialog;
     private final TextView readiness,state,heard;
-    private final Button start,finish,stop;
-    private final android.widget.CheckBox micEnabled,linkedClip;
+    private final Button start,finish,stop,openWorkflow;
+    private final android.widget.CheckBox micEnabled,linkedClip,workflowMode;
+    private VoiceWorkflowIntent workflowCandidate;
+    private long workflowEpoch;
     private final NativeVoiceMicrophone microphone;
     private volatile boolean closed;
     private NativeVoiceKernelEngine.ActiveBinding binding;
@@ -44,6 +46,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         linkedClip=new android.widget.CheckBox(owner);
         linkedClip.setText("Drive the selected signed Character clip with played PCM (not lip synchronization)");
         linkedClip.setChecked(false);content.addView(linkedClip);
+        workflowMode=new android.widget.CheckBox(owner);workflowMode.setText("Review an existing approved workflow by its exact spoken identifier");
+        workflowMode.setChecked(false);content.addView(workflowMode);
+        openWorkflow=new Button(owner);openWorkflow.setText("Open workflow for owner review");openWorkflow.setVisibility(android.view.View.GONE);content.addView(openWorkflow);
         start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
         finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
         stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
@@ -60,6 +65,16 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
                 updateStart();state.setText("Microphone preference could not be saved. Stop was requested for any active turn.");return;
             }
             updateStart();
+        });
+        workflowMode.setOnCheckedChangeListener((v,enabled)->{
+            if(enabled)linkedClip.setChecked(false);
+            linkedClip.setEnabled(!enabled&&runtime==null);clearWorkflow();
+        });
+        openWorkflow.setOnClickListener(v->{
+            if(closed||runtime!=null||workflowCandidate==null)return;
+            VoiceWorkflowIntent exact=workflowCandidate;
+            clearWorkflow();close();
+            WorkflowRunnerUi.show(owner,exact);
         });
         start.setOnClickListener(v->start());
         finish.setOnClickListener(v->{if(runtime!=null){microphone.finish(epoch);finish.setEnabled(false);state.setText("Closing the owner utterance…");}});
@@ -96,16 +111,42 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         try{
             if(!binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))
                 throw new SecurityException("Voice language changed");
-            NativeVoiceRuntime next=NativeVoiceControl.accepted(owner,binding,microphone,this);
-            runtime=next;next.selectVoice("asterion.experimental.formant",true);
+            clearWorkflow();
+            boolean reviewOnly=workflowMode.isChecked();
+            NativeVoiceRuntime next=reviewOnly?
+                NativeVoiceControl.accepted(owner,binding,microphone,this,workflowDialogue()):
+                NativeVoiceControl.accepted(owner,binding,microphone,this);
+            runtime=next;
+            if(!reviewOnly)next.selectVoice("asterion.experimental.formant",true);
             epoch=next.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
             start.setEnabled(false);stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
             ElysiumVoicePresentation.bind(next,epoch);
             if(linkedClip.isChecked())ElysiumManifestation.get(owner).playWithVoice();
-            linkedClip.setEnabled(false);
+            linkedClip.setEnabled(false);workflowMode.setEnabled(false);
             microphone.begin(next,epoch,binding,this::voiceAllowed);
             ui.post(monitor);
         }catch(RuntimeException failed){retireRuntime();state.setText("Native voice turn could not open. No fallback was used.");refreshBinding();}
+    }
+    private void clearWorkflow(){
+        workflowCandidate=null;workflowEpoch=0;openWorkflow.setVisibility(android.view.View.GONE);
+    }
+    private NativeVoiceRuntime.Dialogue workflowDialogue(){
+        return new NativeVoiceRuntime.Dialogue(){
+            @Override public boolean submit(long turn,String text,String language,Reply reply){
+                // NativeVoiceRuntime calls this only after a current accepted
+                // final, exact epoch and independently checked recognition lease.
+                if(closed||runtime==null||turn!=epoch||!voiceAllowed()||!workflowMode.isChecked())return false;
+                try{
+                    workflowCandidate=VoiceWorkflowIntent.fromAccepted(text);workflowEpoch=turn;
+                    reply.reviewRequired();
+                }catch(IllegalArgumentException invalid){clearWorkflow();reply.failed("workflow_identifier_not_exact");}
+                return true;
+            }
+            @Override public void cancel(long turn){
+                // Terminal review-ready notification alone may expose the
+                // candidate; all other terminal reasons clear it below.
+            }
+        };
     }
     private void monitor(){
         if(closed||runtime==null)return;
@@ -138,21 +179,30 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             case FAILED,STOPPED,INTERRUPTED -> {
                 String reason=status.reason();
                 boolean uncertain=status.microphoneStateUncertain();
+                boolean reviewReady=!uncertain&&status.state()==NativeVoiceRuntime.State.STOPPED&&
+                    "owner_review_required".equals(reason)&&workflowCandidate!=null&&workflowEpoch==epoch;
                 retireRuntime();
-                state.setText(uncertain?"Microphone stop unconfirmed. Stop and review device access before another turn.":
-                    ("completed".equals(reason)?"Device-reported playback drained.":"Native turn ended: "+reason));
-                if(!"completed".equals(reason))heard.setText("");
+                if(reviewReady){
+                    state.setText("Microphone closed. The exact workflow reference is ready for separate review. No workflow was executed.");
+                    heard.setText("Review candidate: "+workflowCandidate.workflowId());openWorkflow.setVisibility(android.view.View.VISIBLE);
+                }else{
+                    clearWorkflow();
+                    state.setText(uncertain?"Microphone stop unconfirmed. Stop and review device access before another turn.":
+                        ("completed".equals(reason)?"Device-reported playback drained.":"Native turn ended: "+reason));
+                    if(!"completed".equals(reason))heard.setText("");
+                }
                 refreshBinding();
             }
         }
     }
     private void retireRuntime(){
-        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);linkedClip.setEnabled(true);
+        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
+        workflowMode.setEnabled(true);linkedClip.setEnabled(!workflowMode.isChecked());
         NativeVoiceRuntime old=runtime;runtime=null;epoch=0;
         if(old!=null){ElysiumVoicePresentation.clear(old);old.close();}
     }
     @Override public void close(){
-        if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);heard.setText("");
+        if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);heard.setText("");clearWorkflow();
         try{retireRuntime();}finally{
             try{microphone.close();}catch(RuntimeException unconfirmed){
                 android.widget.Toast.makeText(owner,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();
