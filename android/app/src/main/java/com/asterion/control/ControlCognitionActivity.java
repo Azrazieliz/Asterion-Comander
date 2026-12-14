@@ -60,6 +60,7 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumManifestation.Controller embodiment;
     private final ElysiumManifestation.Listener characterPresence=current->{if(this.alive&&this.started)characterChanged();};
     private AlertDialog characterTransform;
+    private NativeVoiceTurnPanel nativeVoicePanel;
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private SeekBar presenceSize;
@@ -157,7 +158,7 @@ public final class ControlCognitionActivity extends Activity {
         });
     }
     @Override protected void onResume(){super.onResume();resumed=true;observation.start();bindPresence();if(workRows!=null)refresh();}
-    @Override protected void onPause(){resumed=false;stopVisualInterpretation();observation.stop();super.onPause();}
+    @Override protected void onPause(){resumed=false;closeNativeVoicePanel();stopVisualInterpretation();observation.stop();super.onPause();}
     @Override protected void onStop(){
         started=false;resumed=false;stopVisualInterpretation();pendingForeground=-1;observation.stop();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
@@ -175,7 +176,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onDestroy(){
         readingImport=false;
-        alive=false;resumed=false;stopVisualInterpretation();observation.stop();characters.destroy();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.close();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
+        alive=false;resumed=false;closeNativeVoicePanel();stopVisualInterpretation();observation.stop();characters.destroy();ElysiumManifestation.get(this).detach(characterPresence);if(embodiment!=null)embodiment.close();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(presencePreference);
         reads.shutdownNow();ui.removeCallbacksAndMessages(null);pendingExport=null;super.onDestroy();
     }
@@ -200,7 +201,9 @@ public final class ControlCognitionActivity extends Activity {
         MemoryInput submit(){return new MemoryInput(draft,draft);}
     }
     private void rememberMemoryDraft(){if(memoryQuery!=null)memoryInput=memoryInput.edit(memoryQuery.getText());}
+    private void closeNativeVoicePanel(){NativeVoiceTurnPanel old=nativeVoicePanel;nativeVoicePanel=null;if(old!=null)old.close();}
     private void select(String selection){
+        if(!"Presence".equals(selection))closeNativeVoicePanel();
         if(!"Work".equals(selection))stopVisualInterpretation();
         // A delayed Work submission can navigate during a Character edit.
         // Retire that unconfirmed action synchronously, not the selected view.
@@ -1735,7 +1738,11 @@ public final class ControlCognitionActivity extends Activity {
         gap(presenceCard,10);presenceCard.addView(text("Drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
         gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
         presenceCard.addView(presenceSizeControl(prefs),lp(-1,48));card(presenceCard);
-        LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversational voice is not yet available; you can continue by typing in the conversation.");
+        LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native voice requires an independently accepted speech model and an explicit foreground turn.");
+        gap(sensors,12);sensors.addView(button("Native conversation",()->{
+            if(!alive||!started||!resumed)return;
+            closeNativeVoicePanel();nativeVoicePanel=new NativeVoiceTurnPanel(this);
+        }));
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);

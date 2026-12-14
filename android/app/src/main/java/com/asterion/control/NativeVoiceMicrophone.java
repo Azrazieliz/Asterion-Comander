@@ -1,0 +1,192 @@
+package com.asterion.control;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
+import android.media.AudioTimestamp;
+import android.media.MediaRecorder;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+
+/** Owner-initiated foreground capture for the already accepted native
+ * recognition path. No platform recognizer, background capture, audio file,
+ * permission prompt, voice clone or automatic listening is introduced. */
+final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoCloseable {
+    private static final AtomicReference<NativeVoiceMicrophone> DEVICE=new AtomicReference<>();
+    private final Context context;
+    private final AudioManager audio;
+    private final Object gate=new Object();
+    private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"Control accepted native microphone");t.setDaemon(true);return t;
+    });
+    private Session session;
+    private boolean closed,uncertain;
+    private static final class Session{
+        final NativeVoiceRuntime runtime;final long epoch;
+        final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;
+        volatile boolean retired,finish;
+        AudioRecord record;int route=-1,bufferFrames;long readFrames,lastDeviceFrame=-1,lastDeviceTime=-1;
+        Session(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner){
+            this.runtime=runtime;this.epoch=epoch;this.binding=binding;this.owner=owner;
+        }
+    }
+    NativeVoiceMicrophone(Context owner){context=owner.getApplicationContext();audio=context.getSystemService(AudioManager.class);}
+    static boolean permission(Context owner){
+        return owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+    }
+    static boolean available(Context owner){
+        try{
+            AudioManager audio=owner.getSystemService(AudioManager.class);
+            return permission(owner)&&audio!=null&&!audio.isMicrophoneMute()&&VoiceDialogueService.active==null&&
+                VoiceDialogueService.nativeOwnerRoute(owner);
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private void ownerCheck(Session s){
+        if(s.retired||!s.owner.getAsBoolean()||!available(context))
+            throw new SecurityException("Microphone authority or owner voice route ended");
+    }
+    void begin(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner){
+        synchronized(gate){
+            if(closed||uncertain||session!=null||!DEVICE.compareAndSet(null,this))
+                throw new IllegalStateException("Another microphone generation or an unconfirmed stop is present");
+            Session s=new Session(runtime,epoch,binding,owner);session=s;
+            try{worker.execute(()->run(s));}
+            catch(RuntimeException rejected){session=null;DEVICE.compareAndSet(this,null);throw rejected;}
+        }
+    }
+    void finish(long epoch){
+        synchronized(gate){if(session!=null&&session.epoch==epoch&&!session.retired&&session.record!=null)session.finish=true;}
+    }
+    private void open(Session s)throws Exception{
+        ownerCheck(s);
+        int rate=s.binding.rate(),channels=s.binding.channels(),mask=channels==1?AudioFormat.CHANNEL_IN_MONO:AudioFormat.CHANNEL_IN_STEREO;
+        int minimum=AudioRecord.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT);
+        if(minimum<=0)throw new IllegalStateException("Exact accepted microphone profile unavailable");
+        int bytes=Math.max(minimum,Math.multiplyExact(Math.multiplyExact(rate,channels),2)/5);
+        AudioRecord created=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(mask).build())
+            .setBufferSizeInBytes(bytes).build();
+        boolean handedOff=false;
+        try{
+            synchronized(gate){
+                // Stop during device construction must win before recording.
+                ownerCheck(s);if(closed||session!=s||s.retired)throw new SecurityException("Capture generation retired");
+                if(created.getState()!=AudioRecord.STATE_INITIALIZED||created.getSampleRate()!=rate||
+                    created.getChannelCount()!=channels||created.getAudioFormat()!=AudioFormat.ENCODING_PCM_16BIT)
+                    throw new IllegalStateException("Android changed the admitted source PCM profile");
+                s.record=created;handedOff=true;
+                s.bufferFrames=created.getBufferSizeInFrames();
+                if(s.bufferFrames<=0)throw new IllegalStateException("Unknown microphone buffer extent");
+                created.startRecording();
+                if(created.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
+                    throw new IllegalStateException("Microphone did not enter recording state");
+            }
+        }finally{if(!handedOff)created.release();}
+    }
+    private void verifyLocked(Session s,boolean requireRoute){
+        AudioRecord r=s.record;
+        if(session!=s||s.retired||r==null||r.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)
+            throw new IllegalStateException("Microphone generation ended");
+        AudioRecordingConfiguration config=r.getActiveRecordingConfiguration();
+        if(config!=null&&config.isClientSilenced())throw new SecurityException("Android silenced this recording");
+        AudioDeviceInfo device=r.getRoutedDevice();
+        if(device==null){
+            if(requireRoute||s.route!=-1)throw new IllegalStateException("Microphone route unavailable");
+        }else{
+            int id=device.getId();
+            if(s.route!=-1&&s.route!=id)throw new IllegalStateException("Microphone route changed");
+            s.route=id;
+        }
+    }
+    private void clockLocked(Session s){
+        AudioTimestamp timestamp=new AudioTimestamp();
+        if(s.record.getTimestamp(timestamp,AudioTimestamp.TIMEBASE_MONOTONIC)!=AudioRecord.SUCCESS)
+            return; // unavailable clock is not measured completeness
+        long frame=timestamp.framePosition,nanos=timestamp.nanoTime;
+        if(frame<0||nanos<=0||s.lastDeviceFrame>frame||s.lastDeviceTime>nanos)
+            throw new IllegalStateException("Microphone device clock reset");
+        // When Android reports a frame clock, a lead exceeding its entire
+        // buffer indicates that the received source frames cannot be claimed
+        // contiguous. Missing timestamps never become synthetic PCM.
+        if(frame-s.readFrames>s.bufferFrames)
+            throw new IllegalStateException("Microphone source clock exceeded its retained device buffer");
+        s.lastDeviceFrame=frame;s.lastDeviceTime=nanos;
+    }
+    private void run(Session s){
+        try{
+            while(!s.retired&&!s.runtime.captureReady(s.epoch)){
+                ownerCheck(s);
+                NativeVoiceRuntime.Status status=s.runtime.status();
+                if(status.epoch()!=s.epoch||status.state()!=NativeVoiceRuntime.State.LISTENING)return;
+                Thread.sleep(5);
+            }
+            if(s.retired)return;
+            ownerCheck(s);open(s);
+            if(!s.runtime.captureStarted(s.epoch))return;
+            NativeVoiceInputPump.Result result=NativeVoiceInputPump.run(new NativeVoiceInputPump.Source(){
+                @Override public void verify(){
+                    ownerCheck(s);synchronized(gate){verifyLocked(s,false);}
+                }
+                @Override public int read(short[] out,int count){
+                    ownerCheck(s);
+                    synchronized(gate){
+                        verifyLocked(s,false);
+                        int read=s.record.read(out,0,count,AudioRecord.READ_NON_BLOCKING);
+                        if(read>0){
+                            verifyLocked(s,true);
+                            if(read%s.binding.channels()!=0)throw new IllegalStateException("Partial device PCM frame");
+                            s.readFrames=Math.addExact(s.readFrames,read/s.binding.channels());clockLocked(s);
+                        }
+                        return read;
+                    }
+                }
+            },(first,pcm)->s.runtime.input(s.epoch,first,pcm),s.binding.rate(),s.binding.channels(),
+                Math.multiplyExact(s.binding.maximumSeconds(),s.binding.rate()),s.bufferFrames,
+                ()->s.retired,()->s.finish,System::nanoTime,()->Thread.sleep(2));
+            if(result.outcome()!=NativeVoiceInputPump.Outcome.RETIRED&&!s.retired){
+                ownerCheck(s);
+                // Only an explicit owner endpoint admits a nontruncated
+                // utterance. The existing model source extent stays binding.
+                s.runtime.finishInput(s.epoch,result.outcome()!=NativeVoiceInputPump.Outcome.OWNER_FINISHED);
+            }
+        }catch(InterruptedException stopped){
+            Thread.currentThread().interrupt();if(!s.retired)s.runtime.captureAborted(s.epoch,"capture_interrupted");
+        }catch(Exception|LinkageError failure){
+            if(!s.retired)s.runtime.captureAborted(s.epoch,failure instanceof SecurityException?"capture_authority_ended":
+                "capture_device_or_clock_failed");
+        }finally{
+            try{stop(s.epoch);}catch(RuntimeException failure){s.runtime.captureAborted(s.epoch,"capture_stop_failed");}
+        }
+    }
+    @Override public void stop(long epoch){
+        synchronized(gate){
+            Session s=session;if(s==null||s.epoch!=epoch)return;s.retired=true;
+            AudioRecord record=s.record;
+            if(record!=null){
+                try{
+                    if(record.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING)record.stop();
+                    if(record.getRecordingState()!=AudioRecord.RECORDSTATE_STOPPED)
+                        throw new IllegalStateException("Microphone stop unconfirmed");
+                    record.release();s.record=null;
+                }catch(RuntimeException failure){
+                    // Keep the reservation and exact device reference for
+                    // a later explicit Stop retry; do not allow another open.
+                    uncertain=true;throw new IllegalStateException("Microphone stop unconfirmed",failure);
+                }
+            }
+            uncertain=false;session=null;DEVICE.compareAndSet(this,null);
+        }
+    }
+    @Override public void close(){
+        long epoch;
+        synchronized(gate){closed=true;epoch=session==null?0:session.epoch;}
+        try{if(epoch!=0)stop(epoch);}finally{worker.shutdownNow();}
+    }
+}

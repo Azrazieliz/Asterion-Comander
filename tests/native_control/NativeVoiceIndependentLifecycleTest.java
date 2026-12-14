@@ -197,7 +197,7 @@ public final class NativeVoiceIndependentLifecycleTest {
         try (Fixture fixture = new Fixture()) {
             fixture.runtime.microphonePermission(true);
             long turn = fixture.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
-            until(() -> fixture.engine.opens.get() == 1, "microphone native session did not open");
+            until(() -> fixture.runtime.captureReady(turn), "microphone native session did not open");
             int stopsBefore = fixture.captureStops.get();
             fixture.callbacks.rejecting = true;
             boolean accepted = fixture.runtime.captureStarted(turn);
@@ -213,6 +213,7 @@ public final class NativeVoiceIndependentLifecycleTest {
             fixture.engine.delayFinish = true;
             fixture.runtime.microphonePermission(true);
             long turn = fixture.runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            until(() -> fixture.runtime.captureReady(turn), "microphone native admission did not finish");
             require(fixture.runtime.captureStarted(turn), "microphone start rejected");
             require(fixture.runtime.input(turn, 0, new short[320]), "microphone PCM rejected");
             require(fixture.runtime.finishInput(turn, false), "microphone EOF rejected");

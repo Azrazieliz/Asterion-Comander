@@ -255,6 +255,7 @@ public final class NativeVoiceRuntimeTest {
             f.runtime.microphoneMuted(false);
             long active = f.runtime.beginInput(16000, 1, "fr", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
             require(!f.runtime.input(active, 0, tone(320)), "PCM admitted before actual capture started");
+            until(() -> f.runtime.captureReady(active), "Native microphone admission did not finish");
             require(f.runtime.captureStarted(active), "Observed microphone start rejected");
             f.runtime.microphonePermission(false);
             require(!f.runtime.status().microphoneActive() && !f.runtime.input(active, 0, tone(320)), "Permission revocation kept input alive");
@@ -382,6 +383,7 @@ public final class NativeVoiceRuntimeTest {
         try {
             runtime.microphonePermission(true);
             long turn = runtime.beginInput(16000, 1, "en", NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            until(() -> runtime.captureReady(turn), "Capture uncertainty fixture native admission did not finish");
             require(runtime.captureStarted(turn), "Capture uncertainty fixture never started");
             runtime.microphonePermission(false);
             require(runtime.status().state() == NativeVoiceRuntime.State.FAILED && runtime.status().microphoneStateUncertain(),
