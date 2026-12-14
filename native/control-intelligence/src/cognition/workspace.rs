@@ -282,10 +282,20 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     }
                 }
             }else if s.answers["status"]=="refuted"{
-                for answer in s.answers["conjuncts"].as_array().ok_or("E_INVARIANT: conjuncts")?{
-                    if answer["status"]!="refuted"{continue;}
-                    for evidence in answer["negative"].as_array().ok_or("E_INVARIANT: negative evidence")?{
-                        s.response_meanings.push(json!({"act":"assert","atoms":[evidence["atom"]]}));
+                // V2 reports only grounded explicit refutations. Deduplicate
+                // the evidence without discarding its recorded provenance.
+                if let Some(evidence)=s.answers["refutationEvidence"].as_array(){
+                    for row in evidence{
+                        let atom=row["atom"].clone();let key=digest("control.communicated.atom",&atom)?;
+                        if seen.insert(key){s.response_meanings.push(json!({"act":"assert","atoms":[atom]}));}
+                    }
+                }else{
+                    // Compatible already-formulated V1 results.
+                    for answer in s.answers["conjuncts"].as_array().ok_or("E_INVARIANT: conjuncts")?{
+                        if answer["status"]!="refuted"{continue;}
+                        for evidence in answer["negative"].as_array().ok_or("E_INVARIANT: negative evidence")?{
+                            s.response_meanings.push(json!({"act":"assert","atoms":[evidence["atom"]]}));
+                        }
                     }
                 }
             }else{s.response_meanings.push(json!({"act":s.answers["status"],"atoms":queries}));}
