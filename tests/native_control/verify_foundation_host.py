@@ -11,9 +11,9 @@ HERE = Path(__file__).parent
 def run():
     jar = os.environ["ASTERION_JSON_JAR"]
     sources = [SRC / f"Control{name}.java" for name in (
-        "ClaimGraph", "CognitivePresentation", "NativeCognition", "CognitiveStore",
+        "LawSearch", "ClaimGraph", "CognitivePresentation", "NativeCognition", "CognitiveStore",
         "AcceptedMechanisms", "CognitiveTasks", "Affect", "AttentionPolicy")]
-    cases = ["ClaimGraph", "AcceptedMechanisms", "CognitiveTasks", "ReasoningContinuation"]
+    cases = ["LawSearch", "ClaimGraph", "AcceptedMechanisms", "CognitiveTasks", "ReasoningContinuation"]
     sources += [HERE / f"Control{name}Test.java" for name in cases]
     with tempfile.TemporaryDirectory() as work:
         subprocess.run(["javac", "-encoding", "UTF-8", "-cp", jar, "-d", work, *sources], check=True)

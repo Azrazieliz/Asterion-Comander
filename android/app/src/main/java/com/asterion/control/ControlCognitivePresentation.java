@@ -58,7 +58,17 @@ public final class ControlCognitivePresentation {
     /** Present measured developmental state without relabeling it competence. */
     private static String development(JSONObject result,int budget){
         String schema=result.optString("schema"),state=result.optString("state");StringBuilder out=new StringBuilder();
-        if(schema.equals("asterion.control.cumulative-discovery-result/1")){
+        if(schema.equals("asterion.control.relation-study/1")){
+            JSONObject diagnosis=result.optJSONObject("diagnosis"),joint=result.optJSONObject("joint");
+            if(diagnosis==null||joint==null)return "Investigation in progress. The next comparison is saved in Work.";
+            out.append(result.optBoolean("reusableForDevelopment")?"Candidate retained for further investigation.":"No improvement met all conditions.");
+            out.append("\n").append(result.optLong("trials")).append(" feature trials · ").append(result.optLong("verifiedRows"))
+                .append(" native predictions checked · ").append(joint.optInt("improvedDevelopmentConditions")).append(" improved conditions");
+            out.append("\n").append(diagnosis.optString("nextInvestigation")).append(".");
+            JSONObject forecast=result.optJSONObject("engineeringForecast");
+            if(forecast!=null)out.append("\nDevelopment estimate · ").append(forecast.opt("estimate")).append(" ").append(forecast.optJSONObject("port").optString("unit"));
+            out.append("\nIndependent review is still required. No activation or source edits.");
+        }else if(schema.equals("asterion.control.cumulative-discovery-result/1")){
             out.append(switch(state){case "candidate"->"An executable candidate fits the admitted observations.";
                 case "reusable-candidate"->"The discovered computation is available to later searches in this investigation.";
                 case "hypotheses"->"Alternative executable hypotheses are available.";

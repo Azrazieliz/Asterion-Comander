@@ -103,6 +103,8 @@ public final class ControlCognitionRuntime {
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,this::cognitiveQuantum):
                 operation.equals(ACCEPTED_INVOKE)?runAcceptedMechanism(request,execution):
+                operation.equals(ControlLawSearch.OP)?ControlNativeCognition.runComputation(request,execution,
+                    slice->ControlLawSearch.run(slice,execution::cancelled,this::cognitiveQuantum)):
                 nativeComputation(operation)?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
@@ -241,6 +243,25 @@ public final class ControlCognitionRuntime {
         validateCognitiveGrants(specification.getJSONObject("request"),request);
         String operation=operation(request);requireDurableOperation(operation);
         if(nativeComputation(operation))request.put("operation",operation);
+        if(ControlLawSearch.OP.equals(operation)){
+            if(request.has("checkpoint")||request.has("retainedLaw")||request.has("repositoryCursor")||request.has("model"))
+                throw new SecurityException("host_owned_investigation_state");
+            if(request.has("reuseTask")){
+                String parent=request.getString("reuseTask");JSONObject task=tasks.task(parent);
+                JSONObject source=task.getJSONObject("request"),result=task.getJSONObject("result");
+                if(!ControlLawSearch.OP.equals(task.opt("operation"))||!"completed".equals(task.opt("status"))||
+                    !source.getString("project").equals(request.getString("project"))||
+                    !source.optString("conversation_id","").equals(request.optString("conversation_id",""))||
+                    !Boolean.TRUE.equals(result.opt("reusableForDevelopment"))||
+                    !result.getString("candidateRevision").equals(request.getString("reuseRevision"))||
+                    !result.getString("candidateRevision").equals(ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(result.get("candidate")))))
+                    throw new SecurityException("incompatible_development_dependency");
+                request.put("retainedLaw",result.getJSONObject("candidate"));
+                JSONArray dependencies=spec.optJSONArray("dependencies");if(dependencies==null)dependencies=new JSONArray();
+                boolean present=false;for(int i=0;i<dependencies.length();i++)present|=parent.equals(dependencies.getString(i));
+                if(!present)dependencies.put(parent);spec.put("dependencies",dependencies);
+            }
+        }
         if(ACCEPTED_INVOKE.equals(operation)){
             // Only the admitted task receives a binding; no public checkpoint
             // or historical pin is accepted, even when its digest is valid.
@@ -338,6 +359,7 @@ public final class ControlCognitionRuntime {
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
+            case ControlLawSearch.OP:throw new SecurityException("investigations_require_durable_work");
             case ACCEPTED_INVOKE:throw new SecurityException("accepted_mechanism_requires_admitted_durable_work");
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
@@ -1009,6 +1031,7 @@ public final class ControlCognitionRuntime {
             {"cognition.plan.replan","Replan from observed outcomes without replaying completed actions"},
             {"cognition.engineering.repository.graph","Source-pinned dependencies, change impact and defect hypotheses"},
             {"cognition.engineering.compare","Compare implementations against independent cases and retained baselines"},
+            {ControlLawSearch.OP,"Investigate measured relationships and verify the resulting numerical model"},
             {"cognition.development.discover","Discover and reuse executable mechanisms"},
             {"cognition.development.mechanism.execute","Inspect actual computational dependencies"},
             {"cognition.development.architecture.transform","Construct preservation-aware executable architectures"},

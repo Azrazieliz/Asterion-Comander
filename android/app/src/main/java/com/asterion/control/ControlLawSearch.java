@@ -1,0 +1,378 @@
+package com.asterion.control;
+
+import java.util.*;
+import java.util.function.BooleanSupplier;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Develop an empirical relation from attributed measurements, optionally on
+ * a pinned source investigation. Host performs experimental design and
+ * coordinate least squares. The executable is the existing native numerical
+ * DAG, including shared features, trainable coefficients and Adam slots.
+ * No generated code is loaded or executed on the host.
+ */
+final class ControlLawSearch {
+    static final String OP="cognition.development.investigate";
+    static final String SCHEMA="asterion.control.relation-study/1";
+    private static String text(JSONObject obj,String key)throws Exception{
+        Object value=obj.get(key);
+        if(!(value instanceof String)||((String)value).isBlank())throw new IllegalArgumentException(key+"_required");
+        return (String)value;
+    }
+    private static double finite(double x){
+        if(!Double.isFinite(x))throw new ArithmeticException("nonfinite_trial");
+        return x;
+    }
+    private static double number(Object x){
+        if(!(x instanceof Number))throw new IllegalArgumentException("numeric_observation_required");
+        return finite(((Number)x).doubleValue());
+    }
+    private static int positive(JSONObject q,String key)throws Exception{
+        int v=new java.math.BigDecimal(q.get(key).toString()).intValueExact();
+        if(v<=0)throw new IllegalArgumentException("positive_"+key+"_required");
+        return v;
+    }
+    private static void live(BooleanSupplier stop)throws InterruptedException{
+        if(stop.getAsBoolean())throw new InterruptedException("investigation_stopped");
+    }
+    private static String pin(Object data)throws Exception{
+        return ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(data));
+    }
+    private static void validatePort(JSONObject port)throws Exception{
+        text(port,"id");text(port,"unit");text(port,"meaning");
+        if(port.length()!=3)throw new IllegalArgumentException("exact_numerical_port_required");
+    }
+    private static final class Sample{
+        final double[] input;
+        final double target;
+        final String split,id;
+        Sample(JSONObject row,int width)throws Exception{
+            JSONArray values=row.getJSONArray("input");
+            if(values.length()!=width)throw new IllegalArgumentException("observation_shape_changed");
+            input=new double[width];
+            for(int i=0;i<width;i++)input[i]=number(values.get(i));
+            target=number(row.get("target"));split=text(row,"partition");id=text(row,"id");
+        }
+    }
+    private static final class Data {
+        final JSONArray ports;
+        final JSONObject output;
+        final ArrayList<Sample> rows=new ArrayList<>();
+        final Set<String> sources=new TreeSet<>();
+        final double tolerance;
+        final int degree,rounds;
+        final JSONArray prior;
+        final BooleanSupplier stop;
+        final Set<String> collisions=new TreeSet<>();
+        Data(JSONObject q,JSONObject state,BooleanSupplier stop)throws Exception{
+            this.stop=stop;
+            ports=q.getJSONArray("inputPorts");output=q.getJSONObject("outputPort");validatePort(output);
+            degree=positive(q,"degree");rounds=positive(q,"rounds");
+            tolerance=number(q.get("tolerance"));
+            if(tolerance<0||ports.length()==0)throw new IllegalArgumentException("invalid_measurement_contract");
+            Set<String> ids=new HashSet<>();
+            for(int i=0;i<ports.length();i++){
+                JSONObject port=ports.getJSONObject(i);validatePort(port);
+                if(!ids.add(port.getString("id")))throw new IllegalArgumentException("duplicate_port");
+            }
+            JSONObject retained=q.optJSONObject("retainedLaw");
+            if(retained==null)prior=new JSONArray();
+            else{
+                if(!pin(ports).equals(pin(retained.getJSONArray("inputPorts")))||!pin(output).equals(pin(retained.get("outputPort"))))
+                    throw new IllegalArgumentException("incompatible_representation");
+                prior=retained.getJSONArray("terms");JSONArray roots=retained.getJSONArray("sourceRoots");
+                for(int i=0;i<roots.length();i++)sources.add(roots.getString(i));
+            }
+            JSONObject report=state.optJSONObject("repositoryReport");
+            if(report!=null){
+                JSONArray pins=report.getJSONArray("sourcePins");
+                for(int i=0;i<pins.length();i++)sources.add(text(pins.getJSONObject(i),"sourceRoot"));
+                JSONArray traces=report.getJSONObject("traceEvidence").getJSONArray("sources");
+                for(int i=0;i<traces.length();i++)sources.add(text(traces.getJSONObject(i),"sourceRoot"));
+            }
+            Map<String,String> partitions=new HashMap<>();
+            for(String root:sources)partitions.put(root,"exposed");
+            JSONArray observations=q.getJSONArray("observations");
+            Set<String> rowIds=new HashSet<>();Map<String,Sample> identical=new HashMap<>();
+            int fit=0;
+            for(int i=0;i<observations.length();i++){
+                live(stop);JSONObject row=observations.getJSONObject(i);
+                Sample s=new Sample(row,ports.length());
+                if(!rowIds.add(s.id)||!Set.of("fit","development","retention").contains(s.split))
+                    throw new IllegalArgumentException("explicit_disjoint_development_evidence_required");
+                String root=text(row,"sourceRoot");
+                JSONArray roots=new JSONArray().put(root),parents=row.optJSONArray("sourceRoots");
+                if(parents!=null)for(int j=0;j<parents.length();j++)roots.put(parents.getString(j));
+                for(int j=0;j<roots.length();j++){
+                    String origin=roots.getString(j),existing=partitions.putIfAbsent(origin,s.split);
+                    if(origin.isBlank()||existing!=null&&!existing.equals(s.split)&&!(existing.equals("exposed")&&s.split.equals("fit")))
+                        throw new IllegalArgumentException("contaminated_source_closure");
+                    sources.add(origin);
+                }
+                if(s.split.equals("fit")){
+                    fit++;
+                    Sample before=identical.putIfAbsent(Arrays.toString(s.input),s);
+                    if(before!=null&&Math.abs(before.target-s.target)>2*tolerance){
+                        collisions.add(s.id);collisions.add(before.id);
+                    }
+                }
+                rows.add(s);
+            }
+            if(fit<2||!partitions.containsValue("development")||!partitions.containsValue("retention"))
+                throw new IllegalArgumentException("missing_fit_development_or_retention_evidence");
+        }
+    }
+    private static double feature(JSONArray slots,double[] x)throws Exception{
+        double product=1;
+        for(int i=0;i<slots.length();i++)product=finite(product*x[slots.getInt(i)]);
+        return product;
+    }
+    static double apply(JSONArray terms,double[] input,int skip)throws Exception{
+        double y=0;
+        for(int i=0;i<terms.length();i++)if(i!=skip){
+            JSONObject t=terms.getJSONObject(i);
+            y=finite(y+finite(feature(t.getJSONArray("slots"),input)*number(t.get("gain"))));
+        }
+        return y;
+    }
+    // Nondecreasing multi-indices enumerate commutative products once, by
+    // degree. [] is the intercept. Saved state is the next exact candidate.
+    private static JSONArray next(JSONArray slots,int width,int degree)throws Exception{
+        for(int i=slots.length()-1;i>=0;i--){
+            int z=slots.getInt(i)+1;
+            if(z<width){for(int j=i;j<slots.length();j++)slots.put(j,z);return slots;}
+        }
+        if(slots.length()>=degree)return null;
+        JSONArray result=new JSONArray();for(int i=0;i<=slots.length();i++)result.put(0);
+        return result;
+    }
+    private static JSONObject trial(Data data,JSONArray terms,JSONArray slots)throws Exception{
+        double norm=0,dot=0;
+        for(Sample r:data.rows)if(r.split.equals("fit")){
+            live(data.stop);double value=feature(slots,r.input);
+            double residual=finite(r.target-apply(terms,r.input,-1));
+            dot=finite(dot+finite(residual*value));norm=finite(norm+finite(value*value));
+        }
+        if(norm==0)return null;
+        double gain=finite(dot/norm),benefit=finite(dot*gain);
+        if(benefit<=0||gain==0)return null;
+        return new JSONObject().put("gain",gain).put("slots",new JSONArray(slots.toString())).put("fitReduction",benefit);
+    }
+    private static JSONObject assess(Data data,JSONArray terms,int omit,JSONArray before)throws Exception{
+        JSONArray failures=new JSONArray(),regressions=new JSONArray(),values=new JSONArray();
+        double max=0;String worst="";int improved=0;
+        for(Sample r:data.rows){
+            live(data.stop);
+            try{
+                double y=apply(terms,r.input,omit),error=finite(Math.abs(y-r.target));
+                double base=finite(Math.abs(apply(before,r.input,-1)-r.target));
+                if(error>data.tolerance)failures.put(r.id);
+                if("retention".equals(r.split)&&error>base)regressions.put(r.id);
+                if("development".equals(r.split)&&error<base)improved++;
+                if(error>max){max=error;worst=r.id;}
+                values.put(new JSONObject().put("id",r.id).put("partition",r.split).put("prediction",y)
+                    .put("error",error).put("baselineError",base));
+            }catch(ArithmeticException invalid){
+                failures.put(r.id);if("retention".equals(r.split))regressions.put(r.id);
+                values.put(new JSONObject().put("id",r.id).put("failure","nonfinite"));
+            }
+        }
+        return new JSONObject().put("observations",values).put("failed",failures).put("retentionRegressions",regressions)
+            .put("improvedDevelopmentConditions",improved).put("worst",worst)
+            .put("passes",failures.length()==0&&regressions.length()==0);
+    }
+    private static int node(JSONArray nodes,JSONObject op){
+        int i=nodes.length();
+        try{nodes.put(new JSONObject().put("id","node-"+i).put("operation",op));return i;}
+        catch(org.json.JSONException e){throw new IllegalArgumentException(e);}
+    }
+    private static int binary(JSONArray nodes,String kind,int left,int right)throws Exception{
+        return node(nodes,new JSONObject().put("kind",kind).put("left",left).put("right",right));
+    }
+    private static JSONObject model(Data data,JSONArray terms)throws Exception{
+        JSONArray nodes=new JSONArray(),params=new JSONArray();Map<String,Integer> prefixes=new HashMap<>();
+        for(int i=0;i<data.ports.length();i++)node(nodes,new JSONObject().put("kind","input").put("slot",i));
+        int sum=node(nodes,new JSONObject().put("kind","constant").put("value",0));
+        int one=node(nodes,new JSONObject().put("kind","constant").put("value",1));
+        for(int i=0;i<terms.length();i++){
+            live(data.stop);JSONObject t=terms.getJSONObject(i);JSONArray slots=t.getJSONArray("slots");
+            int product=one;
+            for(int j=0;j<slots.length();j++){
+                int right=slots.getInt(j);String key=product+"/"+right;
+                Integer cached=prefixes.get(key);
+                if(cached==null){cached=binary(nodes,"mul",product,right);prefixes.put(key,cached);}
+                product=cached;
+            }
+            params.put(new JSONObject().put("id","gain-"+i).put("value",t.getDouble("gain")).put("trainable",true)
+                .put("first",0).put("second",0).put("clock",0));
+            int gain=node(nodes,new JSONObject().put("kind","parameter").put("slot",i));
+            sum=binary(nodes,"add",sum,binary(nodes,"mul",product,gain));
+        }
+        return new JSONObject().put("schema","asterion.control.numerical-model/1")
+            .put("inputPorts",data.ports).put("outputPorts",new JSONArray().put(data.output))
+            .put("nodes",nodes).put("outputs",new JSONArray().put(sum)).put("parameters",params)
+            .put("optimizer",new JSONObject().put("learningRate",0.001).put("beta1",0.9).put("beta2",0.999).put("epsilon",1e-8))
+            .put("updates",0).put("sourceRoots",new JSONArray(data.sources)).put("predecessor",JSONObject.NULL);
+    }
+    private static JSONObject suspend(JSONObject state,long used,String phase)throws Exception{
+        JSONObject progress=new JSONObject().put("phase",phase).put("zeroProgress",used==0).put("trialsThisGrant",used)
+            .put("trials",state.optLong("trials")).put("round",state.optInt("round"));
+        return new JSONObject().put("schema",SCHEMA).put("state","suspended").put("complete",false)
+            .put("checkpoint",state).put("progress",progress).put("objectiveComplete",false);
+    }
+    private static JSONObject finish(Data d,JSONObject state,JSONArray terms)throws Exception{
+        JSONObject baseline=assess(d,d.prior,-1,d.prior),joint=assess(d,terms,-1,d.prior);
+        JSONArray controls=new JSONArray();int required=0;
+        for(int i=d.prior.length();i<terms.length();i++){
+            JSONObject arm=assess(d,terms,i,d.prior);
+            if(!arm.getBoolean("passes"))required++;
+            controls.put(arm.put("omittedTerm",i));
+        }
+        boolean usable=joint.getBoolean("passes")&&joint.getInt("improvedDevelopmentConditions")>0&&d.collisions.isEmpty();
+        JSONObject candidate=new JSONObject().put("terms",terms).put("sourceRoots",new JSONArray(d.sources))
+            .put("inputPorts",d.ports).put("outputPort",d.output);
+        String next=!d.collisions.isEmpty()?"Acquire a distinguishing measurement for the identical inputs or resolve inconsistent targets":
+            joint.getJSONArray("retentionRegressions").length()>0?"Investigate interference on the regressed conditions":
+            usable?"Request independent validation on unexposed source roots":
+            baseline.getBoolean("passes")?"Keep the predecessor and sample a new condition":
+            "Measure the condition with the largest unresolved residual and compare a richer representation";
+        JSONObject diagnosis=new JSONObject().put("conflictingFitIds",new JSONArray(d.collisions))
+            .put("failedTrials",state.optLong("failedTrials")).put("ablationsRequiredForLoss",required)
+            .put("jointOnlyOnMeasuredConditions",joint.getBoolean("passes")&&required>=2&&required==controls.length())
+            .put("causeEstablished",false).put("optimizationExhausted",false).put("nextInvestigation",next)
+            .put("condition",joint.getString("worst"));
+        return new JSONObject().put("schema",SCHEMA).put("state","compared").put("complete",true)
+            .put("objectiveComplete",false).put("candidate",candidate).put("candidateRevision",pin(candidate))
+            .put("baseline",baseline).put("joint",joint).put("ablations",controls).put("diagnosis",diagnosis)
+            .put("repositoryReport",state.optJSONObject("repositoryReport")).put("trials",state.optLong("trials"))
+            .put("numericalModel",model(d,terms)).put("reusableForDevelopment",usable)
+            .put("retainedTerms",d.prior.length()).put("independentQualification",false).put("activationAuthorized",false);
+    }
+    static JSONObject slice(JSONObject q,JSONObject state,BooleanSupplier stop)throws Exception{
+        live(stop);JSONObject grant=q.getJSONObject("grant");long bytes=grant.getLong("memoryBytes");
+        if(q.toString().length()*48L>bytes)return suspend(state,0,"memory");
+        Data d=new Data(q,state,stop);
+        JSONArray terms=state.optJSONArray("terms");
+        if(terms==null){terms=new JSONArray(d.prior.toString());state.put("terms",terms);}
+        JSONArray slots=state.optJSONArray("slots");
+        if(slots==null)slots=new JSONArray();
+        long steps=grant.optLong("steps",64),work=grant.optLong("primitiveWork",1000000),done=0;
+        while(state.optInt("round")<d.rounds){
+            live(stop);
+            long cost=32L+slots.length()*2L;
+            for(int i=0;i<terms.length();i++)cost=Math.addExact(cost,8L+terms.getJSONObject(i).getJSONArray("slots").length()*2L);
+            cost=Math.multiplyExact(cost,d.rows.size());
+            if(steps<=done||work<cost){
+                state.put("slots",slots);
+                return suspend(state,done,"enumerate").put("blocker",new JSONObject().put("kind","primitive-grant").put("requestedPrimitiveWork",cost));
+            }
+            work-=cost;done++;
+            JSONObject best=state.optJSONObject("best");
+            try{
+                JSONObject candidate=trial(d,terms,slots);
+                if(candidate!=null&&(best==null||candidate.getDouble("fitReduction")>best.getDouble("fitReduction")))
+                    state.put("best",candidate);
+            }catch(ArithmeticException bad){
+                state.put("failedTrials",Math.addExact(state.optLong("failedTrials"),1));
+            }
+            state.put("trials",Math.addExact(state.optLong("trials"),1));
+            slots=next(slots,d.ports.length(),d.degree);
+            if(slots==null){
+                best=state.optJSONObject("best");if(best==null)break;
+                terms.put(best);state.remove("best");state.put("round",state.optInt("round")+1);slots=new JSONArray();
+            }
+        }
+        long reports=Math.multiplyExact((long)d.rows.size(),2+terms.length()-d.prior.length());
+        long units=Math.multiplyExact(reports,64L+terms.toString().length());
+        if(reports>bytes/4096||units>work){
+            state.put("round",d.rounds).put("slots",slots);
+            return suspend(state,done,"matched-comparison").put("blocker",new JSONObject()
+                .put("kind",reports>bytes/4096?"memory":"primitive-grant").put("requestedPrimitiveWork",units)
+                .put("minimumMemoryBytes",Math.multiplyExact(reports,4096)));
+        }
+        return finish(d,state,terms);
+    }
+    // All child requests are reconstructed here, including the repository
+    // cursor. The public Work request cannot inject a trusted checkpoint.
+    static JSONObject run(JSONObject q,BooleanSupplier stop,ControlNativeCognition.Kernel kernel)throws Exception{
+        JSONObject state=q.optJSONObject("checkpoint");
+        state=state==null?new JSONObject():new JSONObject(state.toString());
+        JSONObject grant=q.getJSONObject("grant");
+        if(q.has("repository")&&!state.has("repositoryReport")){
+            JSONObject child=new JSONObject().put("requestId",q.getString("requestId")).put("grant",grant);
+            if(state.has("repositoryCursor")){
+                child.put("operation","cognition.engineering.repository.graph.resume").put("checkpoint",state.getJSONObject("repositoryCursor"));
+            }else{
+                child.put("operation","cognition.engineering.repository.graph");
+                for(String k:List.of("repository","revision","files","links","changes","traces"))if(q.has(k))child.put(k,q.get(k));
+            }
+            live(stop);JSONObject result=kernel.call(child);
+            if(!result.getBoolean("complete")){
+                state.put("repositoryCursor",result.getJSONObject("checkpoint"));
+                return suspend(state,result.getJSONObject("progress").getLong("workThisGrant"),"repository")
+                    .put("blocker",result.opt("blocker"));
+            }
+            state.remove("repositoryCursor");state.put("repositoryReport",result.getJSONObject("report"));
+            return suspend(state,1,"formulate");
+        }
+        if(!state.has("comparison")){
+            JSONObject comparison=slice(q,state,stop);
+            if(!comparison.optBoolean("complete"))return comparison;
+            state.put("comparison",comparison);
+            return suspend(state,1,"prepare-native-model");
+        }
+        JSONObject comparison=state.getJSONObject("comparison");
+        JSONObject child=new JSONObject().put("grant",grant).put("requestId",q.getString("requestId"));
+        if(!state.has("model")){
+            live(stop);JSONObject prepared=kernel.call(child.put("operation","cognition.development.numerical.prepare")
+                .put("model",comparison.getJSONObject("numericalModel")));
+            if(!"prepared".equals(prepared.opt("state")))throw new SecurityException("native_model_preparation_required");
+            state.put("model",prepared.getJSONObject("model")).put("verifiedRows",0);
+            comparison.remove("numericalModel");
+            return suspend(state,1,"verify-native-output");
+        }
+        // One invocation per quantum. A crash can repeat a pure prediction,
+        // never a host action. Neither the target nor a scorer enters JNI.
+        JSONObject model=state.getJSONObject("model");
+        int index=state.getInt("verifiedRows");
+        JSONArray rows=q.getJSONArray("observations");
+        if(index<rows.length()){
+            JSONObject row=rows.getJSONObject(index);live(stop);
+            JSONObject receipt=kernel.call(child.put("operation","cognition.development.numerical.predict")
+                .put("model",model).put("input",row.getJSONArray("input")));
+            JSONObject measured=comparison.getJSONObject("joint").getJSONArray("observations").getJSONObject(index);
+            if(!model.getString("digest").equals(receipt.getString("modelRevision"))||
+               !row.getString("id").equals(measured.getString("id"))||
+               measured.getDouble("prediction")!=receipt.getJSONArray("result").getDouble(0))
+                throw new SecurityException("native_prediction_diverged");
+            state.put("verifiedRows",++index);
+            if(index<rows.length())return suspend(state,1,"verify-native-output");
+        }
+        if(state.has("repositoryReport")){
+            JSONObject report=state.getJSONObject("repositoryReport");
+            JSONObject impact=report.getJSONObject("impact");
+            Map<String,Integer> facts=Map.of("affectedUnits",impact.getJSONArray("affectedUnits").length(),
+                "affectedNodes",impact.getJSONArray("affectedNodes").length(),"dependencies",report.getJSONArray("relationships").length(),
+                "failedTraces",report.getJSONObject("traceEvidence").getInt("failed"),"sourceUnits",report.getJSONArray("sourcePins").length());
+            JSONArray ports=q.getJSONArray("inputPorts"),features=new JSONArray();
+            for(int i=0;i<ports.length();i++){
+                JSONObject p=ports.getJSONObject(i);
+                if(!"count".equals(p.getString("unit"))||!facts.containsKey(p.getString("meaning")))
+                    throw new IllegalArgumentException("unsupported_repository_feature");
+                features.put(facts.get(p.getString("meaning")));
+            }
+            if(comparison.getBoolean("reusableForDevelopment")){
+                live(stop);JSONObject predicted=kernel.call(new JSONObject().put("operation","cognition.development.numerical.predict")
+                    .put("requestId",q.getString("requestId")).put("grant",grant).put("model",model).put("input",features));
+                if(!model.getString("digest").equals(predicted.getString("modelRevision")))throw new SecurityException("source_model_changed");
+                comparison.put("engineeringForecast",new JSONObject().put("input",features).put("snapshotDigest",report.getString("snapshotDigest"))
+                    .put("estimate",predicted.getJSONArray("result").get(0)).put("port",q.getJSONObject("outputPort"))
+                    .put("outcomeObserved",false).put("actionsAuthorized",false));
+            }
+        }
+        return comparison.put("model",model).put("verifiedRows",index).put("objectiveComplete",true)
+            .put("completedObjective","developmental comparison and native replay only");
+    }
+    private ControlLawSearch(){}
+}

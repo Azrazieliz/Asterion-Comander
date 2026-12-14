@@ -1,0 +1,69 @@
+package com.asterion.control;
+import org.json.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleBinaryOperator;
+
+/** Controlled development measurements. No independent or device evidence. */
+public final class ControlLawSearchTest {
+    private static JSONObject port(String id)throws Exception{
+        return new JSONObject().put("id",id).put("meaning",id).put("unit","count");
+    }
+    private static JSONObject request(String root,DoubleBinaryOperator law)throws Exception{
+        JSONArray rows=new JSONArray();
+        for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++)observation(rows,root,"fit",i,j,law);
+        observation(rows,root,"development",3,-5,law);
+        observation(rows,root,"development",-4,6,law);
+        observation(rows,root,"retention",0,0,law);
+        return new JSONObject().put("operation",ControlLawSearch.OP).put("project","example").put("degree",2)
+            .put("rounds",2).put("tolerance",1e-10).put("inputPorts",new JSONArray().put(port("affectedUnits")).put(port("dependencies")))
+            .put("outputPort",port("allocations")).put("observations",rows)
+            .put("grant",new JSONObject().put("memoryBytes",1<<24).put("steps",2).put("primitiveWork",1000000));
+    }
+    private static void observation(JSONArray rows,String root,String split,double x,double y,DoubleBinaryOperator law)throws Exception{
+        rows.put(new JSONObject().put("id",root+"-"+rows.length()).put("sourceRoot",root+"-"+split).put("partition",split)
+            .put("input",new JSONArray().put(x).put(y)).put("target",law.applyAsDouble(x,y)));
+    }
+    private static JSONObject study(JSONObject q)throws Exception{
+        JSONObject cursor=new JSONObject();
+        for(int i=0;i<100;i++){
+            JSONObject move=ControlLawSearch.slice(q,cursor,()->false);
+            if(move.getBoolean("complete"))return move;
+            check(!move.getJSONObject("progress").getBoolean("zeroProgress"));
+            cursor=new JSONObject(move.getJSONObject("checkpoint").toString());
+        }
+        throw new AssertionError("cursor did not advance");
+    }
+    private static void check(boolean value){if(!value)throw new AssertionError();}
+    public static void main(String[] args)throws Exception{
+        JSONObject q=request("a",(x,y)->2*x+3*x*y),a=study(q);
+        check(a.getJSONObject("diagnosis").getBoolean("jointOnlyOnMeasuredConditions"));
+        check(!a.getJSONObject("diagnosis").getBoolean("causeEstablished"));
+        check(a.getBoolean("reusableForDevelopment"));
+        check(a.getLong("trials")==12);
+        q.getJSONObject("grant").put("steps",99);
+        check(a.getString("candidateRevision").equals(study(q).getString("candidateRevision")));
+        JSONObject b=study(request("b",(x,y)->2*x+3*x*y+y*y).put("rounds",1).put("retainedLaw",a.get("candidate")));
+        JSONObject negative=study(request("b",(x,y)->2*x+3*x*y+y*y).put("rounds",1));
+        check(!negative.getBoolean("reusableForDevelopment")&&b.getBoolean("reusableForDevelopment"));
+        double predicted=ControlLawSearch.apply(b.getJSONObject("candidate").getJSONArray("terms"),new double[]{7,11},-1);
+        check(predicted==366);
+        JSONObject forget=request("forget",(x,y)->x*y);
+        forget.getJSONArray("observations").getJSONObject(27).put("input",new JSONArray().put(7).put(2));
+        JSONObject bad=study(forget);check(!bad.getBoolean("reusableForDevelopment"));
+        check(bad.getJSONObject("joint").getJSONArray("retentionRegressions").length()==1);
+        JSONObject contradictory=request("conflict",(x,y)->x*y);
+        observation(contradictory.getJSONArray("observations"),"conflict","fit",2,2,(x,y)->19);
+        check(study(contradictory).getJSONObject("diagnosis").getJSONArray("conflictingFitIds").length()==2);
+        JSONObject leak=request("a",(x,y)->x+y).put("retainedLaw",a.get("candidate"));
+        try{study(leak);throw new AssertionError("exposed evaluation reused");}catch(IllegalArgumentException expected){check(expected.getMessage().contains("contaminated"));}
+        AtomicInteger polls=new AtomicInteger();
+        try{ControlLawSearch.slice(q,new JSONObject(),()->polls.incrementAndGet()>30);throw new AssertionError("stop ignored");}catch(InterruptedException expected){}
+        JSONObject mismatch=request("c",(x,y)->x+y).put("retainedLaw",a.get("candidate"));
+        mismatch.getJSONObject("outputPort").put("unit","seconds");
+        try{study(mismatch);throw new AssertionError("unit mismatch");}catch(IllegalArgumentException expected){check(expected.getMessage().contains("incompatible"));}
+        q.getJSONObject("grant").put("primitiveWork",1);
+        check(ControlLawSearch.slice(q,new JSONObject(),()->false).getJSONObject("progress").getBoolean("zeroProgress"));
+        System.out.println("Law search joint 12 trials, restored exact frontier, second generation "+predicted+
+            ", no-reuse hard failures "+negative.getJSONObject("joint").getJSONArray("failed").length()+", retention regression detected");
+    }
+}
