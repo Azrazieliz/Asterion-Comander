@@ -376,7 +376,7 @@ fn compare(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut grant=q.get("grant").cloned().unwrap_or(json!({}));grant["memoryBytes"]=json!(memory(q)/2);
     if memory(q)<2{return Err("E_RESOURCE: composition memory grant".into());}
-    let (producer,request)=if q["operation"]=="cognition.development.numerical.compose.resume"{
+    let (producer,request,producer_units)=if q["operation"]=="cognition.development.numerical.compose.resume"{
         if ["model","input","consumer"].iter().any(|k|q.get(*k).is_some()){
             return Err("E_REVISION: composition resume cannot replace producer or consumer".into());
         }
@@ -384,7 +384,7 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if state["schema"]!=COMPOSE || state["inner"]["state"]["input"]!=state["producer"]["input"]{
             return Err("E_INTEGRITY: numerical composition frozen input".into());
         }
-        (state["producer"].clone(),json!({"checkpoint":state["inner"],"grant":grant}))
+        (state["producer"].clone(),json!({"checkpoint":state["inner"],"grant":grant}),0)
     }else{
         if q.get("checkpoint").is_some(){return Err("E_REVISION: use composition resume".into());}
         let m=open_model(&q["model"],cancel)?;
@@ -401,7 +401,7 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let input=json!({"numeric":y,"numericalRevision":q["model"]["digest"],"sourceRoots":source_roots});
         let producer=json!({"revision":q["model"]["digest"],"input":input,"sourceRoots":source_roots,
             "consumerRevision":consumer["revision"]});
-        (producer,json!({"mechanism":consumer,"input":input,"grant":grant}))
+        (producer,json!({"mechanism":consumer,"input":input,"grant":grant}),cost(&m))
     };
     let mut result=execute_mechanism(&request,cancel)?;
     let inner=result.as_object_mut().and_then(|o|o.remove("checkpoint")).ok_or("E_INVARIANT: composition consumer checkpoint")?;
@@ -412,7 +412,9 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if resident_bytes(&checkpoint)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: composition checkpoint residency".into());}
     let advanced=result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0);
     Ok(json!({"state":result["state"],"complete":result["complete"],"producer":producer,"consumer":result,
-        "checkpoint":checkpoint,"progress":{"zeroProgress":advanced==0,"consumerStepsThisGrant":advanced},
+        "checkpoint":checkpoint,"blocker":result["blocker"],
+        "receipt":{"producerAdmissionUnitsThisGrant":producer_units,"consumer":result["receipt"],"physicalMemoryMeasured":false},
+        "progress":{"zeroProgress":advanced==0&&producer_units==0,"consumerStepsThisGrant":advanced},
         "objectiveComplete":false,"independentQualification":false,"activationAuthorized":false}))
 }
 pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{

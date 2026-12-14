@@ -163,7 +163,7 @@ final class ScopeHost {
 }
 """, encoding="utf-8")
     subprocess.run([javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
-                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
+                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAcceptedMechanisms.java"), str(SRC / "ControlAffect.java"),
                     str(host)], check=True, timeout=60)
     subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar, "com.asterion.control.ScopeHost",
                     str(tmp_path / "synthetic")], check=True, timeout=60)
