@@ -171,6 +171,102 @@ final class ControlClaimGraph {
             .put("entity",entity).put("term",target).put("ambiguousAliasesExcluded",ambiguous)
             .put("indexedRuleVisits",visits).put("closureComplete",true);
     }
+    // Binary predicates enter the vocabulary through an attributed rule.
+    // Role variables specify direction, including inversion in the head.
+    // Every derived edge can be replayed against two exact parent edges.
+    private static final String REL=WORD+"(?: (?:to|on|for|from|de|à|pour|avec))?";
+    private static final Pattern JOIN=Pattern.compile("^(?:if|si) x ("+REL+") y (?:and|et) y ("+REL+") z, (?:then |alors )?([xz]) ("+REL+") ([xz])$");
+    private static final Pattern EDGE=Pattern.compile("^("+WORD+") ("+REL+") ("+WORD+")$");
+    private static final Pattern ASK=Pattern.compile("^(who|what|qui) ("+REL+") ("+WORD+")[?]$");
+    private static boolean admittedRelation(JSONArray rules,String predicate)throws Exception{
+        for(int i=0;i<rules.length();i++){
+            JSONObject row=rules.getJSONObject(i);
+            if(predicate.equals(row.opt("first"))||predicate.equals(row.opt("second"))||predicate.equals(row.opt("head")))return true;
+        }
+        return false;
+    }
+    private static boolean relation(JSONObject graph,String line,String source)throws Exception{
+        Matcher rule=JOIN.matcher(line);
+        JSONArray rules=graph.optJSONArray("joins");
+        if(rule.matches()){
+            if(rule.group(3).equals(rule.group(5)))return false;
+            for(int i:new int[]{1,2,4})if(concept(rule.group(i).split(" ")[0])==null)return false;
+            if(rules==null){rules=new JSONArray();graph.put("joins",rules);}
+            rules.put(new JSONObject().put("first",rule.group(1)).put("second",rule.group(2)).put("head",rule.group(4))
+                .put("inverse",rule.group(3).equals("z")).put("sourceId",source).put("text",line));
+            return true;
+        }
+        if(rules==null)return false;
+        Matcher edge=EDGE.matcher(line);
+        if(!edge.matches()||!admittedRelation(rules,edge.group(2)))return false;
+        String subject=concept(edge.group(1)),object=concept(edge.group(3));
+        if(subject==null||object==null||Set.of("who","what","qui").contains(subject))return false;
+        JSONArray facts=graph.optJSONArray("edges");
+        if(facts==null){facts=new JSONArray();graph.put("edges",facts);}
+        facts.put(new JSONObject().put("subject",subject).put("predicate",edge.group(2)).put("object",object).put("sourceId",source));
+        // Two mentioned referents cannot safely set a singular pronoun.
+        graph.remove("focus");return true;
+    }
+    private record Edge(String from,String name,String to){}
+    private record Support(String source,int rule,Edge left,Edge right){}
+    private static String key(Edge edge){return edge.from+" "+edge.name+" "+edge.to;}
+    private static JSONObject joined(JSONObject graph,String predicate,String object,long memory,BooleanSupplier stop)throws Exception{
+        JSONArray rules=graph.optJSONArray("joins"),facts=graph.optJSONArray("edges");
+        if(rules==null||!admittedRelation(rules,predicate)||concept(object)==null)return null;
+        if(facts==null)facts=new JSONArray();
+        Map<String,List<Integer>> first=new HashMap<>(),second=new HashMap<>();
+        Map<String,Map<String,List<Edge>>> outgoing=new HashMap<>(),incoming=new HashMap<>();
+        Map<Edge,Support> proof=new LinkedHashMap<>();
+        ArrayDeque<Edge> queue=new ArrayDeque<>();
+        for(int i=0;i<rules.length();i++){
+            live(stop);JSONObject rule=rules.getJSONObject(i);
+            first.computeIfAbsent(rule.getString("first"),k->new ArrayList<>()).add(i);
+            second.computeIfAbsent(rule.getString("second"),k->new ArrayList<>()).add(i);
+        }
+        for(int i=0;i<facts.length();i++){
+            live(stop);JSONObject row=facts.getJSONObject(i);
+            Edge e=new Edge(row.getString("subject"),row.getString("predicate"),row.getString("object"));
+            if(proof.putIfAbsent(e,new Support(row.getString("sourceId"),-1,null,null))==null)queue.add(e);
+        }
+        long attempts=0,bytes=graph.toString().length()*64L;
+        while(!queue.isEmpty()){
+            live(stop);Edge pivot=queue.remove();
+            outgoing.computeIfAbsent(pivot.name,k->new HashMap<>()).computeIfAbsent(pivot.from,k->new ArrayList<>()).add(pivot);
+            incoming.computeIfAbsent(pivot.name,k->new HashMap<>()).computeIfAbsent(pivot.to,k->new ArrayList<>()).add(pivot);
+            for(boolean forward:new boolean[]{true,false}){
+                for(int index:(forward?first:second).getOrDefault(pivot.name,List.of())){
+                    live(stop);JSONObject rule=rules.getJSONObject(index);
+                    Map<String,List<Edge>> byRole=(forward?outgoing:incoming).get(rule.getString(forward?"second":"first"));
+                    if(byRole==null)continue;
+                    for(Edge partner:byRole.getOrDefault(forward?pivot.to:pivot.from,List.of())){
+                        live(stop);attempts++;
+                        Edge a=forward?pivot:partner,b=forward?partner:pivot;
+                        boolean inverse=rule.getBoolean("inverse");
+                        Edge edge=new Edge(inverse?b.to:a.from,rule.getString("head"),inverse?a.from:b.to);
+                        if(proof.containsKey(edge))continue;
+                        bytes=Math.addExact(bytes,2048L+16L*(edge.from.length()+edge.to.length()+edge.name.length()));
+                        if(bytes>memory)return null;
+                        proof.put(edge,new Support(rule.getString("sourceId"),index,a,b));queue.add(edge);
+                    }
+                }
+            }
+        }
+        TreeSet<String> answers=new TreeSet<>();
+        for(Edge e:proof.keySet())if(e.name.equals(predicate)&&e.to.equals(object)){queue.add(e);answers.add(e.from);}
+        Set<Edge> seen=new HashSet<>();JSONArray trace=new JSONArray();
+        while(!queue.isEmpty()){
+            live(stop);Edge e=queue.remove();if(!seen.add(e))continue;
+            Support step=proof.get(e);JSONArray parents=new JSONArray();
+            if(step.rule>=0){
+                queue.add(step.left);queue.add(step.right);
+                parents.put(key(step.left)).put(key(step.right));
+            }
+            trace.put(new JSONObject().put("literal",key(e)).put("sourceId",step.source).put("rule",step.rule).put("requires",parents));
+        }
+        return new JSONObject().put("status",answers.isEmpty()?"unknown":"supported").put("predicate",predicate)
+            .put("object",object).put("subjects",new JSONArray(answers)).put("proof",trace)
+            .put("closureComplete",true).put("joinAttempts",attempts);
+    }
     static void supplement(JSONObject result,JSONObject prior,String original,String source,String language,long memory,BooleanSupplier stop)throws Exception{
         JSONObject context=result.optJSONObject("context");if(context==null)return;
         if(prior!=null)context.put("localClaims",prior);
@@ -180,15 +276,21 @@ final class ControlClaimGraph {
         if((original.length()+(long)(prior==null?0:prior.toString().length()))*96L>memory)return;
         JSONObject graph=prior==null?new JSONObject().put("schema",SCHEMA).put("claims",new JSONArray()):new JSONObject(prior.toString());
         if(!SCHEMA.equals(graph.getString("schema")))throw new SecurityException("unsupported_claim_graph");
-        String text=normalize(original).replace(" ?","?");boolean fr="fr".equals(language)||text.startsWith("est-ce que ")||text.contains(" est ");
+        String text=normalize(original).replace(" ?","?");boolean fr="fr".equals(language)||text.startsWith("est-ce que ")||text.contains(" est ")||text.startsWith("si ")||text.startsWith("traduis ");
         JSONArray claims=graph.getJSONArray("claims");JSONObject evidence=null;String answer="";
         String[] parts=text.split("(?<=\\.) +",-1);
         for(int i=0;i<parts.length;i++){
             live(stop);
             String line=parts[i].replaceFirst("\\.$","");
             Matcher query=QUERY.matcher(line);
-            Matcher translate=TRANSLATE.matcher(line);
-            if(i+1==parts.length&&query.matches()){
+            Matcher translate=TRANSLATE.matcher(line),ask=ASK.matcher(line);
+            if(i+1==parts.length&&ask.matches()){
+                evidence=joined(graph,ask.group(2),ask.group(3),memory,stop);
+                if(evidence==null)return;
+                JSONArray names=evidence.getJSONArray("subjects");List<String> values=new ArrayList<>();
+                for(int k=0;k<names.length();k++)values.add(names.getString(k));
+                if(!values.isEmpty())answer=(fr||ask.group(1).equals("qui")?"Selon ces affirmations, ":"According to these claims, ")+String.join(", ",values)+".";
+            }else if(i+1==parts.length&&query.matches()){
                 String noun=query.group(1)!=null?query.group(1):query.group(2)!=null?query.group(2):query.group(3);
                 String entity=subject(noun,graph),term=concept(query.group(4));if(entity==null||term==null)return;
                 graph.put("focus",entity);
@@ -212,7 +314,7 @@ final class ControlClaimGraph {
                     .put("alternatives",new JSONArray(readings)).put("sourceRoots",support).put("closureComplete",true);
                 if(readings.size()==1)answer=(fr?"Selon votre définition, ":"According to your definition, ")+name+" → "+readings.iterator().next()+".";
             }else{
-                if(collect(graph,line,source)==null)return;
+                if(collect(graph,line,source)==null&&!relation(graph,line,source))return;
                 evidence=new JSONObject().put("status","attributed-claim").put("sourceId",source).put("closureComplete",true);
                 answer=fr?"J’ai enregistré cette information comme une affirmation dans cette conversation.":"I recorded this as a claim in this conversation.";
             }

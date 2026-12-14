@@ -73,6 +73,19 @@ public final class ControlClaimGraphTest {
         turn("Is Lune metallic?","refuted");
         turn("All zélites are green.","attributed-claim");
         turn("Is Lune green?","supported");
+        turn("If x supplies y and y cools z, then x supports z.","attributed-claim");
+        turn("Tara supplies Elin. Elin cools Bex. Rill supplies Elin. Lute cools Aven.","attributed-claim");
+        JSONObject roles=turn("Who supports Bex?","supported").getJSONObject("answers");
+        if(!roles.getJSONArray("subjects").toString().equals("[\"rill\",\"tara\"]")||roles.getJSONArray("proof").length()!=5)
+            throw new AssertionError("role join "+roles);
+        turn("Who supports Aven?","unknown");
+        turn("Si x alimente y et y refroidit z, alors z requiert x.","attributed-claim");
+        turn("Sol alimente Nuit. Nuit refroidit Mer.","attributed-claim");
+        if(!turn("Qui requiert Sol ?","supported").getString("answer").contains("mer"))throw new AssertionError("inverse role");
+        turn("If x reaches y and y reaches z, then x reaches z.","attributed-claim");
+        turn("Amber reaches Blue. Blue reaches Cyan. Cyan reaches Amber.","attributed-claim");
+        if(turn("What reaches Blue?","supported").getJSONObject("answers").getJSONArray("subjects").length()!=3)
+            throw new AssertionError("cyclic closure");
         System.out.println("Claim graph turns "+n+", bilingual join, conflicting support, correction, ambiguity, inflection and abstention");
     }
 }
