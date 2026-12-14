@@ -448,9 +448,11 @@ def reserve_input(ident,index,device,postcondition_step=None):
         db=_connection()
         try:
             db.execute("BEGIN IMMEDIATE")
-            session=db.execute("SELECT steps_total FROM sessions WHERE id=? AND worker_epoch=? AND state='running'",
+            session=db.execute("SELECT steps_total,current_step,device FROM sessions WHERE id=? AND worker_epoch=? AND state='running'",
                                (ident,_EPOCH)).fetchone()
-            if session is None or index>=session[0] or postcondition_step is not None and postcondition_step>=session[0]:
+            if (session is None or index>=session[0] or index!=session[1] or
+                session[2] not in (device,"mixed") or
+                postcondition_step is not None and postcondition_step>=session[0]):
                 raise ValueError("Input reservation has no active session authority")
             if db.execute("SELECT 1 FROM session_input_receipts WHERE session_id=? AND step_index=?",(ident,index)).fetchone():
                 raise ValueError("Input already reserved; inspect original outcome")
@@ -464,8 +466,12 @@ def reserve_input(ident,index,device,postcondition_step=None):
 
 
 def record_input_outcome(ident,index,state):
-    """Record an acknowledgement or uncertainty, not a verified target state."""
-    if state not in ("acknowledged","outcome_unknown") or not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80:
+    """Record actual dispatch acknowledgement, known refusal, or uncertainty.
+
+    not_dispatched is supplied only before calling the input transport.
+    An exception from that transport is never proof of refusal.
+    """
+    if state not in ("acknowledged","outcome_unknown","not_dispatched") or not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80:
         raise ValueError("Invalid input outcome")
     with _GUARD:
         db=_connection()
@@ -488,8 +494,9 @@ def verify_input_postcondition(ident,assertion_index):
         try:
             return db.execute("""UPDATE session_input_receipts SET state='verified',updated_at_ms=?
                 WHERE session_id=? AND postcondition_step=? AND state='acknowledged'
-                AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND worker_epoch=?)""",
-                (time.time_ns()//1000000,ident,assertion_index,ident,_EPOCH)).rowcount
+                AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND worker_epoch=?
+                    AND state IN ('running','cancelling') AND current_step=?)""",
+                (time.time_ns()//1000000,ident,assertion_index,ident,_EPOCH,assertion_index)).rowcount
         finally:db.close()
 
 

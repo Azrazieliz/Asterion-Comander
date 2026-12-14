@@ -506,6 +506,16 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                             if step.kind=="input":
                                 session_journal.reserve_input(key,i,result["device"],postconditions.get(i))
                                 input_reserved=True
+                                # SQLite reservation may block. Do not rely on
+                                # authority sampled before it.
+                                if not still_authorized(i):
+                                    session_journal.record_input_outcome(key,i,"not_dispatched")
+                                    return
+                                if cancel.is_set() or time.monotonic()>=deadline:
+                                    session_journal.record_input_outcome(key,i,"not_dispatched")
+                                    update(key,state="cancelled" if cancel.is_set() else "timed_out",
+                                           current_step=i,error="Input withheld before dispatch")
+                                    return
                             if result["device"]=="phone":
                                 observation=perform(step,"phone",expected_pairing=pairing)
                             else:observation=perform(step,result["device"])
