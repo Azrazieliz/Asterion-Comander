@@ -1027,6 +1027,7 @@ public final class ControlCognitionRuntime {
             {"cognition.language.learn","Language acquisition from original evidence"},{"cognition.language.translate","Translation within acquired knowledge"},
             {"cognition.language.interpret","Source-bound discourse and reference interpretation"},
             {"cognition.language.document.acquire","Source-pinned ordinary document interpretation and conditional semantic evidence"},{"cognition.language.analyze_form","Productive morphological analysis"},
+            {"cognition.language.document.question","Acquire source text, interpret a natural-language question, derive, replay and query conditional evidence"},
             {"cognition.language.learn_paraphrase","Acquire lexical meaning from ordinary paraphrases"},{"cognition.language.learn_correction","Retain evidenced linguistic corrections"},
             {"cognition.language.investigate","Investigate missing lexical meaning"},{"cognition.language.ground","Ground lexical meaning in executed behavior"},
             {"cognition.induction.start","Construct behavior from original source productions"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},

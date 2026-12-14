@@ -8,6 +8,8 @@ use serde_json::{json,Value};
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
+pub(super) mod question;
+
 const SCHEMA:&str="asterion.control.language.document/1";
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]

@@ -110,7 +110,7 @@ impl State{
             "conflictScope":"complete-binding","hypothesesAreFacts":false})
     }
 }
-pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(crate) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
     for q in queries{q.validate(false)?;}
     let mut s=if let Some(v)=checkpoint{
         if v["schema"]=="asterion.control.conjunctive-query/1"{

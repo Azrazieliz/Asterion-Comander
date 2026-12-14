@@ -7,7 +7,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
-mod query;
+pub(crate) mod query;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]

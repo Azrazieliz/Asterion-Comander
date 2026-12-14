@@ -242,6 +242,8 @@ final class ControlNativeCognition {
                     for(String fresh:new String[]{"sourceRoot","sourceRevision","sourceSha256","sourceText","grammar","observations","cases","inputTypes","repairScope","absoluteTolerances"})next.remove(fresh);
                 if(operation.equals("cognition.language.document.acquire"))
                     for(String fresh:new String[]{"sourceRoot","sourceRevision","sourceSha256","sourceText","language","model"})next.remove(fresh);
+                if(operation.equals("cognition.language.document.question"))
+                    for(String fresh:new String[]{"sourceRoot","sourceRevision","sourceSha256","sourceText","language","model","question","questionLanguage","questionSource","time"})next.remove(fresh);
                 if(operation.equals("cognition.development.numerical.sequence.fit"))next.put("operation","cognition.development.numerical.sequence.fit.resume");
                 if(next.optString("operation").equals("cognition.development.numerical.sequence.fit.resume"))
                     for(String fresh:new String[]{"model","observations","selectedParameters","objective","outputScales","window","epochs"})next.remove(fresh);
