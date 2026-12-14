@@ -6,6 +6,7 @@ import base64, hashlib, io, json, os, re, subprocess, time, urllib.request, urll
 from pathlib import Path
 from .command_contract import PC_COMMAND_MAX_CHARS
 from .durable_commands import command_fingerprint, fingerprint
+from .command_intents import SCRIPT_OPS, SCRIPT_BATCH, script_binding, native_command_id
 
 REPO=os.environ.get('ASTERION_BRIDGE_REPO','Azrazieliz/Asterion-Control-Bridge')
 GH='https://api.github.com/repos/'+REPO
@@ -311,7 +312,7 @@ def pc_command_binding(request):
     cwd=args.get("cwd",".")
     if not isinstance(command,str) or not 1<=len(command)<=PC_COMMAND_MAX_CHARS or not isinstance(cwd,str):
         raise ValueError("Invalid managed command specification")
-    native=fingerprint({"namespace":"asterion-control-pc-command-v1","bridge_id":key})[:32]
+    native=native_command_id(key,"pc_command")
     if "request_id" in args and args["request_id"]!=native:
         raise ValueError("Native command identity differs from Bridge admission")
     return {"id":native,"request_fingerprint":command_fingerprint(command,cwd)}
@@ -321,6 +322,12 @@ def run(request,key):
     op=request['op']
     args=request.get('params',{})
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
+    if op in ("pc_script_batch_status","pc_script_batch_stop"):
+        ident=args.get("batch_id")
+        if set(args)!={"batch_id"} or not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+            raise ValueError("Invalid exact batch identity")
+        endpoint="/api/v1/internal/scripts/batch/"+ident
+        return pc(endpoint+"/stop",key,"POST",{}) if op.endswith("_stop") else pc(endpoint,key)
     # Explicit Windows archive preparation/restoration. Reuse the local
     # authorized folder job; no shell, arbitrary phone URI or new transfer
     # protocol. The subsequent archive transfer is separately authorized.
@@ -528,6 +535,12 @@ def run(request,key):
     if op=='pc_command':
         binding=pc_command_binding(request)
         return pc(path,key,method,dict(args,request_id=binding['id']))
+    if op in SCRIPT_OPS:
+        identity=request.get("id")
+        if not isinstance(identity,str) or not NAME.fullmatch(identity):
+            raise ValueError("Invalid Bridge script identity")
+        binding=script_binding(identity,op,args)
+        return pc(path,key,method,dict(args,request_id=binding["id"]))
     if op=='pc_input' and args.get('action') not in ('click','double_click','right_click','move','drag',
                                                      'scroll','type','hotkey','press','mouse_down','mouse_up'):
         raise ValueError('Invalid PC action')

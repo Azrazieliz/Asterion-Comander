@@ -11,6 +11,7 @@ from . import github_bridge
 from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from .durable_commands import fingerprint
+from .command_intents import SCRIPT_OPS, SCRIPT_BATCH, script_binding, native_command_id, batch_outcome
 
 REPO='Azrazieliz/Asterion-Control-Bridge'
 URL='https://github.com/'+REPO+'.git'
@@ -99,8 +100,9 @@ RESUME_OPERATIONS=frozenset(("phone_transfer_resume","phone_export_resume"))
 PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
 FOLDER_OPERATION="pc_folder_operation_start"
 PC_COMMAND='pc_command'
+COMMAND_OPERATIONS=SCRIPT_OPS|{PC_COMMAND}
 TERMINAL_RECEIPTS=frozenset(('complete','error','uncertain','failed','skipped'))
-PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION,PC_COMMAND}
+PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}|COMMAND_OPERATIONS
 FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed","failed","cancelled","outcome_unknown"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
@@ -306,9 +308,10 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                         "receipt":evidence if verified else None},
                 error="" if verified else "Folder publication not verified; inspect original destination"))
             continue
-        if receipt.get("operation")==PC_COMMAND:
+        if receipt.get("operation") in COMMAND_OPERATIONS:
+            operation=receipt["operation"]
             binding=receipt.get("result")
-            expected=fingerprint({"namespace":"asterion-control-pc-command-v1","bridge_id":identity})[:32]
+            expected=native_command_id(identity,operation)
             if (not isinstance(binding,dict) or binding.get("id")!=expected or
                     not isinstance(binding.get("request_fingerprint"),str) or
                     not re.fullmatch(r"[a-f0-9]{64}",binding["request_fingerprint"])):
@@ -316,7 +319,9 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                     error="Original native command binding unavailable; no replay"))
                 continue
             try:
-                job=run({"op":"pc_job_status","params":{"job_id":expected}},key)
+                probe=({"op":"pc_script_batch_status","params":{"batch_id":expected}} if operation==SCRIPT_BATCH
+                       else {"op":"pc_job_status","params":{"job_id":expected}})
+                job=run(probe,key)
             except urllib.error.HTTPError as exc:
                 if exc.code==404:
                     # Exact claim may not have reached the API. Do not retry
@@ -331,6 +336,14 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                     job.get("request_fingerprint")!=binding["request_fingerprint"]):
                 record(identity,dict(receipt,ok=False,status="uncertain",
                     error="Native command identity or fingerprint mismatch"))
+                continue
+            if operation==SCRIPT_BATCH:
+                terminal,children=batch_outcome(binding,job)
+                if terminal=="pending":continue
+                verified=terminal=="complete"
+                record(identity,dict(receipt,ok=verified,status=terminal,
+                    result={**binding,"phase":job.get("phase"),"children":children},
+                    error="" if verified else "Native batch did not establish all child completions"))
                 continue
             phase=job.get("phase")
             if phase in ("claimed","recording","running"):
@@ -859,6 +872,8 @@ def cycle(key):
             marker['bridge_fingerprint']=fingerprint(task)
             if task['op']==PC_COMMAND:
                 marker.update(operation=PC_COMMAND,result=github_bridge.pc_command_binding(task))
+            elif task['op'] in SCRIPT_OPS:
+                marker.update(operation=task['op'],result=script_binding(identity,task['op'],task.get("params",{})))
             elif task['op']=='phone_transfer_start':
                 native_id=github_bridge.forward_transfer_request_id(task)
                 marker.update(operation='phone_transfer_start',result={'id':native_id})
@@ -882,7 +897,9 @@ def cycle(key):
             op=task["op"]
             if api is None and op not in github_bridge.PHONE_NATIVE:
                 continue
-            if op==PC_COMMAND and api.get("durable_command_contract")!=1:
+            if op in COMMAND_OPERATIONS and api.get("durable_command_contract")!=1:
+                continue
+            if op in SCRIPT_OPS and api.get("durable_script_contract")!=1:
                 continue
         health('processing',inflight_id=identity)
         # This receipt prevents replay after crashes but is not a success claim.
@@ -896,7 +913,7 @@ def cycle(key):
             response=run(task,key)
             transfer=task['op'] in TRANSFER_OPERATIONS
             folder=task['op']==FOLDER_OPERATION
-            asynchronous=task['op']=='pc_command' or transfer or folder
+            asynchronous=task['op'] in COMMAND_OPERATIONS or transfer or folder
             expected=FOLDER_STATES if folder else TRANSFER_STATES if transfer else frozenset(("running",))
             observed=response.get("id") if isinstance(response,dict) else None
             phase=response.get("state" if folder else "status") if isinstance(response,dict) else None
@@ -910,7 +927,7 @@ def cycle(key):
                     # Do not silently discard a different native ID or trust
                     # it as authority to inspect an unrelated transfer.
                     marker["unverified_ack_id"]=observed
-            if task['op']==PC_COMMAND:
+            if task['op'] in COMMAND_OPERATIONS:
                 # Even an immediately finished child must be reconciled via
                 # its exact independent status, not this submission response.
                 binding=marker['result']
@@ -937,7 +954,7 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and (transfer or folder or task['op']==PC_COMMAND):
+            if accepted and (transfer or folder or task['op'] in COMMAND_OPERATIONS):
                 reply['operation']=task['op']
             if not asynchronous and isinstance(response,dict) and response.get('ok') is False:
                 reply.update(ok=False,status='error',error='Native operation reported failure')

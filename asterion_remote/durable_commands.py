@@ -181,16 +181,17 @@ class DurableJobs:
             self.spawn("job",key)
         return self.status(key)
 
-    def submit_batch(self, specs, mode, request_id=None):
+    def submit_batch(self, specs, mode, request_id=None, digest=None):
         if mode not in ("parallel","sequential") or not specs:
             raise JobConflict("Invalid batch")
         key = identity(request_id)
-        digest = fingerprint({"mode":mode,"jobs":specs})
+        digest = digest or fingerprint({"mode":mode,"jobs":specs})
         with self.transaction() as db:
             old = db.execute("SELECT * FROM batches WHERE id=?", (key,)).fetchone()
             if old:
-                if old["digest"] != digest:
-                    raise JobConflict("Batch identity belongs to a different request")
+                retained=db.execute("SELECT spec FROM jobs WHERE batch_id=? ORDER BY ordinal",(key,)).fetchall()
+                if old["digest"] != digest or old["mode"]!=mode or [x["spec"] for x in retained]!=[canonical(spec) for spec in specs]:
+                    raise JobConflict("Batch identity belongs to a different request or resolved spec")
                 new = False
             else:
                 if db.execute("SELECT 1 FROM jobs WHERE id=?", (key,)).fetchone():
@@ -356,6 +357,7 @@ class DurableJobs:
             rows=db.execute("SELECT * FROM jobs WHERE batch_id=? ORDER BY ordinal",(key,)).fetchall()
             batch=self.row(db,key,True)
             return {"id":key,"kind":"command_batch","mode":batch["mode"],"phase":batch["phase"],
+                    "request_fingerprint":batch["digest"],
                     "stop_requested":bool(batch["stop"]),"jobs":[self.public(x) for x in rows],
                     "durable_contract":1}
 
@@ -410,6 +412,9 @@ class DurableJobs:
         with self.transaction() as db:
             row=self.row(db,key)
             if row["phase"]!="claimed":
+                return
+            if row["execution_contract"]!=2:
+                db.execute("UPDATE jobs SET phase='outcome_unknown',error='Legacy claim requires review',updated=? WHERE id=?", (time.time(),key))
                 return
             if row["stop"]:
                 db.execute("UPDATE jobs SET phase='cancelled',updated=? WHERE id=?",(time.time(),key))

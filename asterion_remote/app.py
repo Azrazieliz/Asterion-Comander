@@ -44,6 +44,7 @@ from .owner_apk_delivery import router as owner_apk_delivery_router
 from .pairing import router as pairing_router, start_discovery, stop_discovery, create_code
 from .live_stream import install_stream
 from .control_services import ScriptRun, BatchRequest, script_command, script_list, host_health
+from .command_intents import script_intent, script_batch_intent, script_fingerprint
 
 ROOT = Path(os.getenv('ASTERION_REMOTE_ROOT', str(Path.home()))).expanduser().resolve()
 EXTRA_ROOTS = [Path(x).expanduser().resolve() for x in os.getenv('ASTERION_ALLOWED_ROOTS', '').split(os.pathsep) if x.strip()]
@@ -268,7 +269,7 @@ def renew_phone_address(data: Renewal, request: Request):
 def health():
     return {'ok': True, 'app': 'Asterion Control', 'version': '0.8.0', 'os': platform.system(),
             'host': platform.node(), 'root': str(ROOT), 'shell': ALLOW_SHELL,
-            'android_shell': ALLOW_ADB_SHELL, 'durable_command_contract': 1,
+            'android_shell': ALLOW_ADB_SHELL, 'durable_command_contract': 1, 'durable_script_contract': 1,
             'command_api_epoch': _API_EPOCH, 'restart_contract': 2,
             'restart_state': RESTART_GATE.snapshot(),
             'capabilities': ['files', 'commands', 'processes', 'system', 'desktop_screen',
@@ -555,13 +556,21 @@ def run_saved_script(data: ScriptRun):
     cwd=safe_path(data.cwd)
     if not cwd.is_dir():
         raise HTTPException(404, 'Working directory not found')
-    return _launch_argv(script_command(data.script_id,data.arguments),cwd,data.request_id)
+    try:intent=script_intent(data.model_dump(exclude={'request_id'}))
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    return _command_call(lambda store:store.submit(
+        {"kind":"argv","command":script_command(data.script_id,data.arguments),"cwd":str(cwd)},
+        data.request_id,script_fingerprint(intent)))
 
 
 @app.post('/api/v1/internal/scripts/batch', dependencies=[Depends(require_token)])
 def run_saved_scripts(data: BatchRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
+    if any(job.request_id is not None for job in data.jobs):
+        raise HTTPException(422,'Child identities are owned by the exact batch')
+    try:intent=script_batch_intent({'mode':data.mode,'jobs':[job.model_dump(exclude={'request_id'}) for job in data.jobs]})
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     cmds=[]
     for job in data.jobs:
         cwd=safe_path(job.cwd)
@@ -569,7 +578,7 @@ def run_saved_scripts(data: BatchRequest):
             raise HTTPException(404, 'Working directory not found')
         cmds.append({"kind":"argv","command":script_command(job.script_id,job.arguments),
                      "cwd":str(cwd)})
-    return _command_call(lambda store:store.submit_batch(cmds,data.mode,data.request_id))
+    return _command_call(lambda store:store.submit_batch(cmds,data.mode,data.request_id,script_fingerprint(intent,True)))
 
 
 @app.get('/api/v1/internal/scripts/batch/{batch_id}', dependencies=[Depends(require_token)])
