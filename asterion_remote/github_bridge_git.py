@@ -12,6 +12,7 @@ from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
 from .durable_commands import fingerprint
 from .command_intents import SCRIPT_OPS, SCRIPT_BATCH, script_binding, native_command_id, batch_outcome
+from .bridge_receipt_history import ReceiptHistory, ReceiptConflict, compatible, read_receipt, fsync_directory
 
 REPO='Azrazieliz/Asterion-Control-Bridge'
 URL='https://github.com/'+REPO+'.git'
@@ -147,49 +148,23 @@ def reconcile_slice(pending):
     return batch
 
 
-_RECEIPT_CACHE_ROOT=None
-_RECEIPT_CACHE={}
+_HISTORY_ROOT=None
+_HISTORY=None
+
+def receipt_history():
+    global _HISTORY_ROOT,_HISTORY
+    root=ROOT.resolve()
+    if _HISTORY is None or _HISTORY_ROOT!=root:
+        _HISTORY=ReceiptHistory(root)
+        _HISTORY_ROOT=root
+    return _HISTORY
+
 
 def outstanding_jobs():
-    """Only parse changed receipts, not every historical JSON on every poll.
-
-    File fingerprints include inode, timestamps and size; atomic replacement
-    invalidates a prior receipt even if its length is unchanged. The cache is
-    memory-only and is rebuilt on restart or root change.
-    """
-    global _RECEIPT_CACHE_ROOT,_RECEIPT_CACHE
-    folder=ROOT/'results'
-    if _RECEIPT_CACHE_ROOT!=folder:
-        _RECEIPT_CACHE_ROOT=folder
-        _RECEIPT_CACHE={}
-    if not folder.is_dir():
-        _RECEIPT_CACHE={}
-        return []
-    found={}
-    pending=[]
-    with os.scandir(folder) as entries:
-        for entry in entries:
-            if not entry.name.endswith('.json') or not NAME.fullmatch(entry.name[:-5]):
-                continue
-            try:
-                if not entry.is_file(follow_symlinks=False):continue
-                info=entry.stat(follow_symlinks=False)
-                fingerprint=(info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
-                old=_RECEIPT_CACHE.get(entry.name)
-                path=Path(entry.path)
-                if old is not None and old[0]==fingerprint:
-                    receipt=old[1]
-                else:
-                    value=json.loads(path.read_text('utf8'))
-                    # A misfiled acknowledgement must still block replay, but
-                    # cannot authorize a probe or overwrite another command.
-                    receipt=(value if isinstance(value,dict) and value.get('id')==path.stem
-                             and value.get('status') in ('accepted','running') else None)
-                found[entry.name]=(fingerprint,receipt)
-                if receipt is not None:pending.append((path,receipt))
-            except (ValueError,OSError):continue
-    _RECEIPT_CACHE=found
-    return sorted(pending,key=lambda item:item[0].name)
+    history=receipt_history()
+    history.recover_pending()
+    history.restore_unresolved()
+    return history.scan()
 
 
 def _batch_summary(job,expected):
@@ -596,8 +571,22 @@ def _compact_unpublished_receipts():
                 raise RuntimeError("Conflicting immutable Bridge request; retained recovery ref")
             if existing.get("status") in terminal and local["status"] in terminal and existing!=local:
                 raise RuntimeError("Conflicting terminal receipts; retained recovery ref for review")
-            if existing.get('status') in terminal or local['status'] not in terminal:
+            if existing.get('status') in terminal:
+                if local['status'] in terminal:
+                    compatible(existing,local)
+                else:
+                    compatible(local,existing)
                 continue
+            if local['status'] not in terminal:
+                if existing['status']=='accepted' and local['status']=='running':
+                    compatible(local,existing)
+                    continue
+                if existing['status']==local['status']:
+                    compatible(existing,local)
+                    # Equivalent phase and exact binding: retain the remote
+                    # receipt rather than arbitrarily refreshing its evidence.
+                    continue
+            compatible(existing,local)
         restore[relative]=git('rev-parse',original+':'+relative)
     # Use one transient index INSIDE the existing Git metadata. Its contents
     # are reconstructable; an interrupted run leaves HEAD and receipts intact.
@@ -624,6 +613,31 @@ def _compact_unpublished_receipts():
     return len(restore)
 
 
+def verify_upstream_receipts(remote):
+    """Validate changed live-tree receipts before an upstream fast-forward.
+
+    Deletions do not authorize replay: the durable local index already holds
+    their identities. Conflicting replacements leave the prior HEAD intact.
+    """
+    for row in git('diff','--name-status','--no-renames','HEAD',remote,'--','results').splitlines():
+        fields=row.split('\t')
+        if len(fields)!=2:raise ReceiptConflict("Unexpected upstream receipt change")
+        kind,relative=fields
+        if not relative.startswith('results/') or not relative.endswith('.json') or not NAME.fullmatch(Path(relative).stem):
+            continue
+        target=ROOT/relative
+        if kind=='D':continue
+        remote_bytes=subprocess.run(['git','show',remote+':'+relative],cwd=ROOT,
+                                    check=True,capture_output=True,timeout=30).stdout
+        from .bridge_receipt_history import validate
+        incoming=validate(target.stem,json.loads(remote_bytes))
+        if target.is_file() and not compatible(read_receipt(target),incoming):
+            if read_receipt(target)!=incoming:
+                raise ReceiptConflict("Upstream receipt regressed; retained current HEAD")
+        # A previous terminal tombstone also protects a later re-created file.
+        receipt_history().observe(incoming)
+
+
 def sync_remote():
     """Converge receipts and record the time the origin confirmed a publication.
 
@@ -634,11 +648,15 @@ def sync_remote():
     """
     merged=False
     recover_interrupted_rebase()
+    history=receipt_history()
+    history.recover_pending()
+    history.scan()  # index before a fetch can remove or replace a retained receipt
     preserve_dirty_receipts()
     for attempt in range(10):
         git('fetch','--quiet','origin','main')
         unpublished=int(git('rev-list','--count','origin/main..HEAD'))
         if not unpublished:
+            verify_upstream_receipts('origin/main')
             git('merge','--ff-only','origin/main')
             # Only a failed push reaches a subsequent attempt. The fresh
             # fetch now proves the exact previously attempted local tip is
@@ -724,12 +742,20 @@ def write_result(identity,response,*,publish_now=True):
     # Save a durable local in-flight marker BEFORE the native side effect.
     # Do not publish the intermediate "running" state: that used to require
     # an entire extra GitHub commit, fetch/rebase and push for every action.
+    history=receipt_history()
+    if response['status']=='running' and identity in history.blocked([identity]):
+        return False
     pending=folder/(identity+'.pending')
-    with pending.open('w',encoding='utf8') as out:
+    with pending.open('x',encoding='utf8') as out:
         out.write(json.dumps(response,ensure_ascii=False,separators=(',',':')))
         out.flush()
         os.fsync(out.fileno())
+    fsync_directory(folder)
+    if not history.observe(response,reserve=response['status']=='running'):
+        # Preserve unexpected competing admission evidence; never dispatch.
+        raise ReceiptConflict('Bridge identity already reserved')
     os.replace(pending,target)
+    fsync_directory(folder)
     if response.get('status') in TERMINAL_RECEIPTS:
         health(HEALTH_STATE['phase'],last_local_receipt_utc=_utc_now())
     if publish_now:
@@ -788,8 +814,10 @@ def pending_in(folder,recorded=None):
     # One directory enumeration rather than a separate filesystem existence
     # lookup for every historical command. Durable receipts still gate replay.
     if recorded is None:recorded={p.name for p in results.glob('*.json')}|{p.stem+'.json' for p in results.glob('*.pending')}
-    return [p for p in sorted(folder.glob('*.json'))
-            if NAME.fullmatch(p.stem) and p.name not in recorded]
+    candidates=[p for p in sorted(folder.glob('*.json'))
+                if NAME.fullmatch(p.stem) and p.name not in recorded]
+    blocked=receipt_history().blocked(p.stem for p in candidates)
+    return [p for p in candidates if p.stem not in blocked]
 
 def entries():
     """Explicit active queue survives first-start legacy-command migration.
@@ -798,6 +826,9 @@ def entries():
     explicitly authorized Control commands use commands/active and are never
     preemptively classified as a pre-migration replay.
     """
+    history=receipt_history()
+    history.recover_pending()
+    history.scan()
     commands=ROOT/'commands'
     chosen=[];seen=set()
     recorded={p.name for p in (ROOT/'results').glob('*.json')}|{p.stem+'.json' for p in (ROOT/'results').glob('*.pending')}
@@ -816,10 +847,9 @@ def migrate():
     authorized={p.stem for p in pending_in(ROOT/'commands'/'active')}
     for request in pending_in(ROOT/'commands'):
         if request.stem in authorized:continue
-        target=ROOT/'results'/request.name
-        target.write_text(json.dumps({'id':request.stem,'ok':False,'status':'skipped',
-            'error':'Previous relay stalled; resubmit this command.'}),encoding='utf8')
-        paths.append(Path('results')/request.name)
+        if write_result(request.stem,{'id':request.stem,'ok':False,'status':'skipped',
+            'error':'Previous relay stalled; resubmit this command.'},publish_now=False):
+            paths.append(Path('results')/request.name)
     if paths:publish(paths)
     STAMP.write_text('migrated',encoding='utf8')
 
