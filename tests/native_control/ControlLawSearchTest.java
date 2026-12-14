@@ -69,7 +69,32 @@ public final class ControlLawSearchTest {
             System.out.println("Durable search restored trial 4, reached 12 with identical candidate and stopped before unavailable native verification");
         }
     }
+    // A fixed developmental distribution, never a protected evaluation.
+    // Include candidates outside the grammar in the same denominator.
+    private static void sweep()throws Exception{
+        java.util.Random random=new java.util.Random(7120948L);
+        int matched=0,unseen=0,wrong=0,rejected=0;
+        for(int i=0;i<32;i++){
+            int a=random.nextInt(9)+1,b=random.nextInt(9)+1,c=random.nextInt(9)+1;
+            DoubleBinaryOperator law=i<24?(x,y)->a*x-b*y+c*x*y:(x,y)->a*x-b*y+c*x*x*y;
+            JSONObject spec=request("sweep"+i,law).put("rounds",3);
+            // Bound every comparison to three rounds and degree two.
+            JSONObject trial=study(spec);
+            if(!trial.getBoolean("reusableForDevelopment")){rejected++;continue;}
+            matched++;
+            for(int j=0;j<16;j++){
+                double x=7+random.nextInt(40),y=8+random.nextInt(40);
+                if((j&1)==0)y=-y;
+                double observed=ControlLawSearch.apply(trial.getJSONObject("candidate").getJSONArray("terms"),new double[]{x,y},-1);
+                unseen++;if(Math.abs(observed-law.applyAsDouble(x,y))>1e-8)wrong++;
+            }
+        }
+        check(matched==24&&rejected==8&&wrong==0);
+        System.out.println("Synthetic degree-two search on 32 tasks, "+matched+" retained, "+rejected+" unsupported cubic tasks rejected, "+
+            unseen+" fresh predictions, "+wrong+" errors beyond tolerance");
+    }
     public static void main(String[] args)throws Exception{
+        sweep();
         String data="fit a 1m 20ms\nfit a 200cm 0.04s\ndevelopment b 3 60\nretention c 0 0\nprobe 4";
         JSONObject scaled=ControlLawSearch.workRequest(null,"units","length m","latency ms",data,"1 1 0.001ms");
         JSONObject comparison=study(scaled.put("grant",new JSONObject().put("memoryBytes",1L<<23)));
