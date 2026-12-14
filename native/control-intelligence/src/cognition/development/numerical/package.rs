@@ -33,17 +33,19 @@ fn build(id:&str,m:&Model,consumer:&Value)->Result<Value,String>{
     out["revision"]=json!(digest("control.numerical.mechanism",&out)?);
     Ok(out)
 }
-fn unpack(body:&Value,cancel:&AtomicBool)->Result<Model,String>{
+fn unpack(body:&Value,limit:u64,cancel:&AtomicBool)->Result<Model,String>{
     let s=body["program"]["modelJson"].as_str().ok_or("E_SCHEMA: numerical tape")?;
+    if (s.len()as u64).saturating_mul(32)>limit{return Err("E_RESOURCE: encoded model working set".into());}
     let m:Model=serde_json::from_str(s).map_err(|e|format!("E_SCHEMA: numerical tape {e}"))?;
     validate(&m,cancel)?;
+    if resident_bytes(&encode(&m)?)?.saturating_mul(8)>limit{return Err("E_RESOURCE: decoded model working set".into());}
     if build(body["id"].as_str().ok_or("E_TYPE: mechanism id")?,&m,&body["program"]["consumer"])?!=*body{
         return Err("E_INTEGRITY: numerical mechanism body or identity changed".into());
     }
     Ok(m)
 }
 pub(super) fn prepare(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let body=if let Some(v)=q.get("mechanism"){unpack(v,cancel)?;v.clone()}else{
+    let body=if let Some(v)=q.get("mechanism"){unpack(v,memory(q),cancel)?;v.clone()}else{
         let m=open_model(&q["model"],cancel)?;
         build(q["id"].as_str().ok_or("E_TYPE: mechanism id")?,&m,&q["consumer"])?
     };
@@ -60,10 +62,11 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
     if let Some(cp)=q.get("checkpoint"){
         if q.get("input").is_some()||q.get("mechanism").is_some(){return Err("E_REVISION: frozen invocation".into());}
         state=unseal(CURSOR,cp)?;
-        let m=unpack(&state["mechanism"],cancel)?;
+        let m=unpack(&state["mechanism"],memory(q),cancel)?;
         if steps==0||work(q)==0{return Err("E_RESOURCE: empty hybrid grant".into());}
         let inner:Value=serde_json::from_str(state["childJson"].as_str().ok_or("E_SCHEMA: missing child tape")?)
             .map_err(|_|"E_SCHEMA: invalid child tape")?;
+        if resident_bytes(&inner)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: decoded WP09 cursor".into());}
         let child=&inner["state"];
         if child["mechanism"]!=state["mechanism"]["program"]["consumer"]||
             state["producerDigest"]!=digest("control.development.input",&child["input"])?||state["cost"]!=cost(&m)||
@@ -74,7 +77,7 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
         request=json!({"checkpoint":inner});
     }else{
         let body=&q["mechanism"];
-        let m=unpack(body,cancel)?;
+        let m=unpack(body,memory(q),cancel)?;
         let x:Vec<f64>=decode(&q["input"])?;
         let units=cost(&m);
         let consumer=&body["program"]["consumer"];
@@ -117,4 +120,35 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
     result["checkpoint"]=sealed(CURSOR,&state)?;
     if resident_bytes(&result)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: numerical invocation residency".into());}
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn hybrid_sliced_and_uninterrupted_have_identical_result_and_totals(){
+        let c=AtomicBool::new(false);
+        let mut m=super::super::tests::sample();
+        m.parameters[0].value=3.;
+        let mut consumer=json!({"id":"route","program":{"schema":"asterion.program/1","numericPolicy":"strict-reference-v1",
+            "body":{"op":"if","condition":{"op":"const","value":true},"then":{"op":"input","path":"/numeric"},
+                    "else":{"op":"const","value":[]}}},
+            "contract":{"numericInputPorts":m.output_ports,"inputTypes":{"/numeric":"array"},"outputType":"array"},
+            "sourceRoots":["downstream"]});
+        let admit=crate::cognition::development::make_mechanism;
+        let body=build("hybrid",&m,&admit(&consumer).unwrap()).unwrap();
+        let direct=run(&json!({"mechanism":body,"input":[4]}),&c).unwrap();
+        assert_eq!(direct["result"],json!([12.0]));
+        let first=run(&json!({"mechanism":body,"input":[4],"grant":{"steps":2}}),&c).unwrap();
+        assert_eq!(first["state"],"suspended");
+        let mut corrupted=first["checkpoint"].clone();
+        corrupted["state"]["transitions"]=json!(0);
+        assert!(run(&json!({"checkpoint":corrupted}),&c).is_err());
+        let next=run(&json!({"checkpoint":first["checkpoint"]}),&c).unwrap();
+        assert_eq!(next["state"],"completed");
+        assert_eq!(direct["result"],next["result"]);
+        for k in ["nativeStepsTotal","primitiveWorkTotal"]{assert_eq!(direct["receipt"][k],next["receipt"][k]);}
+        consumer["contract"]["numericInputPorts"][0]["meaning"]=json!("unrelated");
+        assert!(build("hybrid",&m,&admit(&consumer).unwrap()).is_err());
+    }
 }

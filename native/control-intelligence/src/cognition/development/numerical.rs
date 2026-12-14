@@ -2,6 +2,7 @@
 //! first differentiable family, not a second language interpreter or an
 //! accepted intelligence. No sensor, tool, evaluator or activation authority.
 mod blocks;
+mod transfer;
 pub(super) mod package;
 use super::{digest, roots, validate_mechanism, execute_mechanism};
 use crate::cognition::engineering::{encode, resident_bytes};
@@ -455,6 +456,8 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.development.numerical.package"=>package::prepare(q,cancel),
         "cognition.development.numerical.grow"=>growth(q,cancel),
         "cognition.development.numerical.expand"=>blocks::expand(q,cancel),
+        "cognition.development.numerical.connect"=>transfer::connect(q,cancel),
+        "cognition.development.numerical.compact"=>transfer::compact(q,cancel),
         "cognition.development.numerical.compare"=>compare(q,cancel),
         "cognition.development.numerical.compose"|"cognition.development.numerical.compose.resume"=>compose(q,cancel),
         _=>Err("E_UNSUPPORTED: numerical development operation".into()),

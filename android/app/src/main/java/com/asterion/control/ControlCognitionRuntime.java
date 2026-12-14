@@ -1043,6 +1043,8 @@ public final class ControlCognitionRuntime {
             {"cognition.development.interaction.compare","Measure producer and consumer interactions"},
             {"cognition.development.review.prepare","Prepare an evidence-bound successor review"},
             {"cognition.development.numerical.expand","Construct trainable matrix, recurrent and interaction modules"},
+            {"cognition.development.numerical.connect","Compose trained stages through checked measurement and unit bindings"},
+            {"cognition.development.numerical.compact","Remove unreachable computation while retaining live parameters and source history"},
             {"cognition.development.numerical.package","Prepare a typed numerical or hybrid candidate for independent review"},
             {"cognition.development.numerical.fit","Fit native numerical candidates with retained optimizer state"},
             {"cognition.development.numerical.grow","Investigate residuals and construct zero-gated numerical successors"},
