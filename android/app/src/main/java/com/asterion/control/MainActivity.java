@@ -141,6 +141,18 @@ public final class MainActivity extends Activity {
   private String remoteLoadedOrigin="",remoteLoadedToken="";
   private long remoteLastAttempt=0,remotePageGeneration=0;
   private boolean fullRepairInProgress=false;
+  private volatile int repairGeneration=0;
+  private final ExecutorService repairIo=Executors.newSingleThreadExecutor();
+  private String repairPairing(){
+    String token=prefs.getString("token","");
+    if(token.isEmpty())return "";
+    try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256")
+      .digest(token.getBytes(StandardCharsets.UTF_8)));}catch(Exception unavailable){return "";}
+  }
+  private boolean repairCurrent(String id,int generation){
+    return !destroyed&&generation==repairGeneration&&id.equals(prefs.getString("pending_repair_receipt",""))&&
+      !repairPairing().isEmpty()&&repairPairing().equals(prefs.getString("pending_repair_pairing",""));
+  }
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
   private final OperationalConnectionEvidence connectionEvidence=new OperationalConnectionEvidence();
@@ -292,8 +304,9 @@ public final class MainActivity extends Activity {
     if(b==null&&getIntent().getBooleanExtra("open_public_ip_settings",false))handler.post(this::showVpnDetails);
     String savedRepair=prefs.getString("pending_repair_receipt","");
     if(savedRepair.matches("[a-f0-9]{32}")){
-      fullRepairInProgress=true;
-      followRepair(savedRepair,false);
+      if(repairPairing().equals(prefs.getString("pending_repair_pairing",""))&&!repairPairing().isEmpty()){
+        fullRepairInProgress=true;followRepair(savedRepair);
+      }else setPairingFeedback("An earlier repair receipt is retained but its pairing cannot be verified. Review it before another repair.");
     }
     String savedTransfer=prefs.getString("active_transfer_id","");
     if(savedTransfer.matches("[a-f0-9]{32}")){
@@ -1939,127 +1952,119 @@ public final class MainActivity extends Activity {
     }
   }
   private void fullRepair(boolean force){
-    if(fullRepairInProgress){setPairingFeedback("Recovery already in progress. The existing job is being checked.");return;}
     if(force){
       new AlertDialog.Builder(this).setTitle("Force reinitialize Asterion Control?")
-        .setMessage("Recover the Windows worker, direct native WebSocket, phone listener and screen-capture path. Other active Windows jobs will be preserved or the restart will be blocked. Existing pairing, credentials, app data and files are kept. Android may request screen-sharing consent again.")
+        .setMessage("Force recovery requires an exact, safely finished predecessor. An existing or uncertain operation is never replaced. Windows jobs, pairing and files are preserved.")
         .setPositiveButton("Reinitialize",(d,w)->beginFullRepair(true))
         .setNegativeButton("Cancel",null).show();
     }else beginFullRepair(false);
   }
   private void beginFullRepair(boolean force){
     String pending=prefs.getString("pending_repair_receipt","");
-    if(pending.matches("[a-f0-9]{32}")){
-      fullRepairInProgress=true;followRepair(pending,force);return;
+    if(!pending.isEmpty()){
+      if(!pending.matches("[a-f0-9]{32}")||!repairPairing().equals(prefs.getString("pending_repair_pairing",""))||repairPairing().isEmpty()){
+        setPairingFeedback("Retained repair identity cannot be verified for this pairing; no new recovery admitted.");return;
+      }
+      fullRepairInProgress=true;followRepair(pending);
+      if(force)setPairingFeedback("Checking exact predecessor. Force is not authorized until it has a safe terminal receipt.");
+      return;
     }
-    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
-      setPairingFeedback("No saved Windows pairing. Discover your existing computer; nothing was reset.");
-      discoverComputer();return;
+    // Local recovery is independent of the Windows API. The installed
+    // supervisor, not repeated phone HTTP requests, restores that API.
+    startAgent();registerPhone();
+    if(prefs.getString("url","").isEmpty()||repairPairing().isEmpty()){
+      setPairingFeedback("Local phone recovery requested. Windows not paired; no Windows repair submitted.");return;
     }
-    fullRepairInProgress=true;
-    fullRepairTicket="";
-    setPairingFeedback(force?"Force reinitialize: recovering Windows, native WebSocket and Android…":
-      "Auto-repair: checking Windows, native WebSocket, Android and video…");
-    startAgent();
-    registerPhone();
-    awaitRepairWorker(force,0);
+    String id=java.util.UUID.randomUUID().toString().replace("-","");
+    if(!prefs.edit().putString("pending_repair_receipt",id).putString("pending_repair_pairing",repairPairing())
+       .putString("pending_repair_mode",force?"force":"auto").putString("pending_repair_stage","prepared")
+       .remove("pending_repair_predecessor").commit()){
+      setPairingFeedback("Could not retain repair identity; no Windows request submitted.");return;
+    }
+    fullRepairInProgress=true;followRepair(id);
   }
-  private void awaitRepairWorker(boolean force,int attempt){
-    if(destroyed||!fullRepairInProgress)return;
-    io.execute(()->{
+  private void followRepair(String ticket){
+    if(destroyed)return;
+    fullRepairTicket=ticket;int generation=++repairGeneration;
+    setPairingFeedback("Checking exact Windows repair "+ticket.substring(0,8)+"…");
+    pollFullRepair(ticket,generation,0);
+  }
+  private JSONObject repairRequest(String ticket,int generation,String path,String method,JSONObject body)throws Exception{
+    if(!repairCurrent(ticket,generation))throw new IllegalStateException("Repair authority withdrawn");
+    String token=prefs.getString("token","");
+    return pcTransferRequest(path,method,body,token);
+  }
+  private void pollFullRepair(String ticket,int generation,int attempt){
+    if(!fullRepairInProgress||!repairCurrent(ticket,generation))return;
+    try{repairIo.execute(()->{
+      JSONObject result=null;String detail="Windows receipt unavailable; independent supervisor recovery required.";
+      boolean terminal=false;
       try{
-        JSONObject current=pcTransferRequest("/api/v1/recovery/status","GET",null);
-        String existing=current.optString("id","");
-        String phase=current.optString("phase","");
-        if(existing.matches("[a-f0-9]{32}")&&("running".equals(phase)||"restarting".equals(phase))){
-          runOnUiThread(()->followRepair(existing,force));return;
-        }
-      }catch(Exception offline){
-        runOnUiThread(()->{
-          if(destroyed||!fullRepairInProgress)return;
-          if(attempt<15){
-            setPairingFeedback("Waiting for the Windows worker. Phone recovery is active.");
-            handler.postDelayed(()->awaitRepairWorker(force,attempt+1),4000);
+        String stage=prefs.getString("pending_repair_stage","submitted");
+        if("prepared".equals(stage)){
+          JSONObject current=repairRequest(ticket,generation,"/api/v1/recovery/status","GET",null);
+          String phase=current.optString("phase","");
+          String predecessor=current.optString("id","");
+          String mode=prefs.getString("pending_repair_mode","auto");
+          if("running".equals(phase)||"restarting".equals(phase)||"stale".equals(phase)){
+            detail="Prior Windows repair active or uncertain. No successor dispatched.";
+          }else if("force".equals(mode)&&!predecessor.isEmpty()&&!current.optBoolean("safe_to_escalate",false)){
+            detail="Force blocked: predecessor does not affirm safe escalation.";
           }else{
-            fullRepairInProgress=false;
-            setPairingFeedback("The Windows worker has not answered. Phone access and the saved pairing are retained.");
+            JSONObject request=new JSONObject().put("mode",mode).put("request_id",ticket);
+            if(!predecessor.isEmpty())request.put("predecessor_id",predecessor);
+            if("force".equals(mode))request.put("confirm_escalation",true);
+            if(!repairCurrent(ticket,generation))return;
+            if(!prefs.edit().putString("pending_repair_stage","submitted").putString("pending_repair_predecessor",predecessor).commit())
+              throw new IllegalStateException("Repair admission checkpoint failed");
+            // A lost response must not trigger another mutation. Subsequent
+            // polls read only this exact ID, even across Activity recreation.
+            result=repairRequest(ticket,generation,"/api/v1/recovery/start","POST",request);
           }
-        });return;
-      }
-      String requestId=java.util.UUID.randomUUID().toString().replace("-","");
-      if(!prefs.edit().putString("pending_repair_receipt",requestId).commit()){
-        runOnUiThread(()->{fullRepairInProgress=false;setPairingFeedback("Could not save a repair receipt on this phone.");});
-        return;
-      }
-      String ticket=requestId;
-      try{
-        JSONObject job=pcTransferRequest("/api/v1/recovery/start","POST",
-          new JSONObject().put("mode",force?"force":"auto").put("request_id",requestId));
-        String acknowledged=job.getString("id");
-        if(acknowledged.matches("[a-f0-9]{32}"))ticket=acknowledged;
-      }catch(Exception uncertain){
-        // A lost response can follow a successful launch. Only read its receipt.
-      }
-      final String check=ticket;
-      runOnUiThread(()->followRepair(check,force));
-    });
-  }
-  private void followRepair(String ticket,boolean force){
-    if(destroyed||!fullRepairInProgress)return;
-    fullRepairTicket=ticket;
-    prefs.edit().putString("pending_repair_receipt",ticket).apply();
-    setPairingFeedback("Checking the Windows repair receipt…");
-    pollFullRepair(ticket,0,force);
-  }
-  private void pollFullRepair(String ticket,int attempt,boolean force){
-    if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
-    io.execute(()->{
-      String phase="running",detail="Waiting for native recovery verification";
-      try{
-        JSONObject result=pcTransferRequest("/api/v1/recovery/status?request_id="+ticket,"GET",null);
-        if(!ticket.equals(result.optString("id")))
-          throw new IllegalStateException("Different repair receipt: no replay");
-        phase=result.optString("phase","running");
-        JSONObject steps=result.optJSONObject("steps");
-        detail="Windows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
-          "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
-          "\nControl link: "+(steps==null?"unchecked":steps.optString("control_link","checking"))+
-          "\nTransport: "+(steps==null?"unchecked":steps.optString("control_transport","unknown"))+
-          "\nDirect WebSocket: "+(steps==null?"unchecked":steps.optString("native_websocket","checking"))+
-          "\nInput: "+(steps==null?"unchecked":steps.optString("accessibility","checking"))+
-          "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
-        if(result.has("error")&&!result.optString("error").isEmpty())
-          detail+="\n"+result.optString("error","");
+        }else result=repairRequest(ticket,generation,"/api/v1/recovery/status?request_id="+ticket,"GET",null);
+        if(result!=null){
+          if(!ticket.equals(result.optString("id"))||!prefs.getString("pending_repair_mode","auto").equals(result.optString("mode")))
+            throw new IllegalStateException("Different repair receipt; no replay");
+          String phase=result.optString("phase","unknown");
+          terminal=java.util.Arrays.asList("verified","permission_required","link_verified","partial","failed").contains(phase);
+          JSONObject steps=result.optJSONObject("steps");
+          detail="Recovery receipt: "+phase.replace('_',' ')+"\nWindows: "+(steps==null?"unchecked":steps.optString("windows_worker","checking"))+
+            "\nPhone: "+(steps==null?"unchecked":steps.optString("phone_listener","checking"))+
+            "\nControl link: "+(steps==null?"unchecked":steps.optString("control_link","checking"))+
+            "\nInput: "+(steps==null?"unchecked":steps.optString("accessibility","checking"))+
+            "\nVideo: "+(steps==null?"unchecked":steps.optString("live_video","checking"));
+          if(result.has("error"))detail+="\n"+result.optString("error","");
+        }
       }catch(TransferRequestFailure e){
-        if(e.status==404&&attempt>=2){phase="unrecorded";detail="Windows has no receipt for this repair.";}
-        else detail="Waiting for the Windows repair receipt";
-      }catch(Exception e){detail="Windows recovery receipt unavailable: "+e.getClass().getSimpleName();}
-      final String state=phase,summary=detail;
+        detail=e.status==404?"No exact receipt available. Original ID retained; no automatic replay.":
+          "Windows recovery request unavailable or refused (HTTP "+e.status+"). Original ID retained.";
+      }catch(Exception e){detail="Windows receipt unavailable: "+e.getClass().getSimpleName()+". Original ID retained.";}
+      final JSONObject receipt=result;final boolean settled=terminal;final String summary=detail;
       runOnUiThread(()->{
-        if(destroyed||!fullRepairInProgress||!ticket.equals(fullRepairTicket))return;
-        if(!"running".equals(state)&&!"restarting".equals(state))prefs.edit().remove("pending_repair_receipt").apply();
-        if("verified".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("RECOVERY CHECKS VERIFIED\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
-        }else if("permission_required".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("Windows/phone link verified. Android consent required.\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
-        }else if("link_verified".equals(state)){
-          fullRepairInProgress=false;
-          setPairingFeedback("Control link verified. Remaining components not verified.\n"+summary);
-          ConnectionDiagnostics.success(this);checkHost();updateConnectionIssue();
-        }else if("partial".equals(state)||"failed".equals(state)||"unrecorded".equals(state)||"stale".equals(state)||attempt>=45){
-          fullRepairInProgress=false;
-          setPairingFeedback("Full repair NOT verified. Pairing preserved.\n"+summary);
-          updateConnectionIssue();
+        if(!repairCurrent(ticket,generation)||!fullRepairInProgress)return;
+        if(receipt!=null){
+          sampleLocalConnection();
+          observed(connectionScope(),OperationalConnectionEvidence.Capability.REPAIR,true,
+            android.os.SystemClock.elapsedRealtime(),25000,"exact Windows receipt");
+        }
+        if(settled){
+          // Keep the terminal identity separately. Only this operation's
+          // settled receipt permits the next explicitly requested operation.
+          if(!prefs.edit().putString("last_repair_receipt",ticket)
+            .putString("last_repair_phase",receipt.optString("phase"))
+            .remove("pending_repair_receipt").remove("pending_repair_pairing")
+            .remove("pending_repair_mode").remove("pending_repair_stage").remove("pending_repair_predecessor").commit()){
+            setPairingFeedback("Final receipt seen but local checkpoint failed; retained operation not replaced.");fullRepairInProgress=false;return;
+          }
+          fullRepairInProgress=false;setPairingFeedback(summary);checkHost();updateConnectionIssue();
+        }else if(attempt>=30){
+          fullRepairInProgress=false;setPairingFeedback(summary+"\nCheck the same recovery again from Connections. No new job was started.");
         }else{
-          setPairingFeedback("Recovering entire native connection ("+(attempt+1)+"/46)\n"+summary);
-          handler.postDelayed(()->pollFullRepair(ticket,attempt+1,force),2000);
+          setPairingFeedback(summary);
+          handler.postDelayed(()->pollFullRepair(ticket,generation,attempt+1),4000);
         }
       });
-    });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){fullRepairInProgress=false;}
   }
   private void repairDeviceLink(){
     if(!prefs.getString("token","").isEmpty()&&!prefs.getString("url","").isEmpty()){
@@ -3218,8 +3223,11 @@ public final class MainActivity extends Activity {
     });
   }
   private JSONObject pcTransferRequest(String path,String method,JSONObject body)throws Exception{
+    return pcTransferRequest(path,method,body,prefs.getString("token",""));
+  }
+  private JSONObject pcTransferRequest(String path,String method,JSONObject body,String token)throws Exception{
     String url=prefs.getString("url","").replaceAll("/+$","");
-    String token=prefs.getString("token","");
+    if(!token.equals(prefs.getString("token","")))throw new IllegalStateException("Original pairing changed");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
     if(useReverseWindowsRoute()&&WindowsReverseRpc.supportsWindowsOperation(method,path)){
       JSONObject receipt=WindowsReverseRpc.requestWindows(this,method,path,token,body);
@@ -4102,6 +4110,7 @@ public final class MainActivity extends Activity {
     startForegroundService(new Intent(this,AgentService.class));handler.postDelayed(()->{updateHealth();toast(AgentService.running?"Phone agent enabled":"Agent could not start; check device permissions");},700);
     }catch(Exception e){toast("Unable to start agent: "+e.getClass().getSimpleName());}}
   private void stopAgent(){
+    repairGeneration++;fullRepairInProgress=false; // Retain exact receipt; withdraw local callback authority.
     getSharedPreferences("agent",MODE_PRIVATE).edit().putBoolean(AgentService.PREF_REMOTE_ENABLED,false).apply();
     stopService(new Intent(this,AgentService.class));
     handler.postDelayed(this::updateHealth,450);
@@ -5399,7 +5408,7 @@ public final class MainActivity extends Activity {
     if(visibleActivity.get()==this)visibleActivity = new java.lang.ref.WeakReference<>(null);
     super.onPause();
   }
-  @Override protected void onDestroy(){destroyed=true;handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
+  @Override protected void onDestroy(){destroyed=true;repairGeneration++;handler.removeCallbacks(ticker);repairIo.shutdownNow();io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
