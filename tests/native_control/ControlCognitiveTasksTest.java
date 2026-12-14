@@ -481,6 +481,9 @@ public final class ControlCognitiveTasksTest {
                 worker.submit(spec);
                 if(id.equals("a"))check(spans(dir).size()>16,"multi-page");
             }
+            check(worker.reusedSpanRows()==1,"reuse unchanged first task without serializing its payload");
+            worker.submit(specification("unrelated","cognition.inspect",true));
+            check(worker.reusedSpanRows()==2,"small task preserved both existing span indexes");
             second=spans(dir);
             check(new File(dir,"cognitive-tasks.sealed").length()<payload.length()/8,"compact task root");
         }

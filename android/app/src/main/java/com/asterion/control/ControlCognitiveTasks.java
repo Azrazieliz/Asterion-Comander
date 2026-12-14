@@ -778,7 +778,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("tasks",rows).put("running",active.size())
             .put("queued",queued).put("blocked",blocked).put("completed",completed).put("workerLimit",workerLimit)
             .put("closed",closed).put("executionAvailable",executionAvailable).put("automaticResourceRenewal",automaticResourceRenewal)
-            .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
+            .put("health",copy(health)).put("sharedTaskSpans",retainedSpans.size()).put("reusedSpanRows",reusedSpanRows)
+            .put("spanCollectionDeferred",collectionDeferred).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
     public void retryPersistence()throws Exception{
@@ -1296,7 +1297,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                         task.put("status","completed").put("reason","computation_returned").put("completedAt",now);
                         if(nativeComputation(task.optString("operation")))task.put("objectiveComplete",true);
                         if(DEDUCE.equals(task.opt("operation"))){
-                            task.put("objectiveComplete",true);task.getJSONObject("checkpoint").remove("continuation");
+                            JSONObject finished=copy(task.getJSONObject("checkpoint"));finished.remove("continuation");
+                            task.put("objectiveComplete",true).put("checkpoint",finished);
                             task.remove("blockKind");task.remove("suspensionReason");
                         }
                     }
@@ -1452,6 +1454,33 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     private static final String PAGE_FORMAT="asterion.control.task-spans/1";
     private static final int PAGE_MAX=64*1024;
     private Map<String,String> retainedSpans=new HashMap<>();
+    // Nested payloads are detached at admission and replaced as a unit.
+    // Transactions only edit row fields. Identity comparisons here are
+    // conservative. Value equivalence is never inferred from a task id.
+    private static JSONObject fields(JSONObject row)throws Exception{
+        JSONObject out=new JSONObject();
+        for(java.util.Iterator<String> it=row.keys();it.hasNext();){String key=it.next();out.put(key,row.get(key));}
+        return out;
+    }
+    private static final class TaskSpanRow{
+        final JSONObject snapshot;
+        final JSONArray refs;
+        final long bytes;
+        TaskSpanRow(JSONObject row,JSONArray refs,long bytes)throws Exception{
+            this.snapshot=fields(row);this.refs=refs;this.bytes=bytes;
+        }
+        boolean unchanged(JSONObject row)throws Exception{
+            if(snapshot.length()!=row.length())return false;
+            for(java.util.Iterator<String> it=row.keys();it.hasNext();){
+                String key=it.next();if(row.get(key)!=snapshot.opt(key))return false;
+            }
+            return true;
+        }
+    }
+    private Map<String,TaskSpanRow> spanRows=new HashMap<>();
+    private int reusedSpanRows;
+    private boolean collectionDeferred;
+    synchronized int reusedSpanRows(){return reusedSpanRows;}
     private static String sha(byte[] b)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(b));}
     private java.nio.file.Path span(String cipher)throws IOException{
         if(!cipher.matches("[0-9a-f]{64}"))throw new IOException("invalid_task_span_identity");
@@ -1479,7 +1508,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private static boolean syncDirectory(File directory){
         try(FileChannel channel=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){channel.force(true);return true;}
-        catch(IOException|UnsupportedOperationException unsupported){return false;}
+        catch(IOException|UnsupportedOperationException|SecurityException unsupported){return false;}
     }
     private String writeSpan(byte[] plain)throws Exception{
         byte[] cipher=codec.seal(plain);
@@ -1494,10 +1523,23 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         Files.move(pending,span(id),StandardCopyOption.ATOMIC_MOVE);
         return id;
     }
-    private JSONObject packTasks(JSONObject content,Map<String,String> next)throws Exception{
+    private JSONObject packTasks(JSONObject content,Map<String,String> next,Map<String,TaskSpanRow> staged)throws Exception{
         JSONArray rows=content.getJSONArray("tasks"),index=new JSONArray();
         for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.getJSONObject(i);
+            JSONObject row=rows.getJSONObject(i);String taskId=row.getString("id");
+            TaskSpanRow old=spanRows.get(taskId);
+            if(old!=null&&old.unchanged(row)){
+                for(int j=0;j<old.refs.length();j++){
+                    String id=old.refs.getString(j);
+                    if(next.containsKey(id))continue;
+                    String cipher=retainedSpans.get(id);
+                    if(cipher==null)throw new IOException("missing_committed_task_span");
+                    verifiedSpan(cipher);next.put(id,cipher);
+                }
+                staged.put(taskId,old);
+                index.put(new JSONObject().put("position",i).put("bytes",old.bytes).put("refs",old.refs));
+                rows.put(i,JSONObject.NULL);continue;
+            }
             String encoded=row.toString();
             if(encoded.length()<PAGE_MAX/2)continue;
             byte[] data=encoded.getBytes(StandardCharsets.UTF_8);
@@ -1518,6 +1560,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 }
                 refs.put(id);
             }
+            staged.put(taskId,new TaskSpanRow(row,refs,data.length));
             index.put(new JSONObject().put("position",i).put("bytes",data.length).put("refs",refs));
             rows.put(i,JSONObject.NULL);
         }
@@ -1552,22 +1595,25 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private void persistLocked()throws Exception{
         long next=Math.addExact(revision,1);JSONObject content=state();content.put("revision",next);
-        Map<String,String> spans=new HashMap<>();
+        Map<String,String> spans=new HashMap<>();Map<String,TaskSpanRow> staged=new HashMap<>();
         // First commit inline so a crash while installing the first span always has a prior root.
-        byte[] plain=(lastSealDigest==null?content:packTasks(content,spans)).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] plain=(lastSealDigest==null?content:packTasks(content,spans,staged)).toString().getBytes(StandardCharsets.UTF_8);
         JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
         byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
         byte[] pin=MessageDigest.getInstance("SHA-256").digest(sealed);
         File pending=new File(directory,"cognitive-tasks.pending");try(FileOutputStream output=new FileOutputStream(pending)){output.write(sealed);output.getFD().sync();}
         try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
-        try(FileChannel parent=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){parent.force(true);}catch(IOException unsupportedDirectorySync){}
-        lastSealDigest=pin;revision=next;retainedSpans=spans;
+        reusedSpanRows=0;
+        for(Map.Entry<String,TaskSpanRow> row:staged.entrySet())if(spanRows.get(row.getKey())==row.getValue())reusedSpanRows++;
+        lastSealDigest=pin;revision=next;retainedSpans=spans;spanRows=staged;
         // A failure to collect must never roll back an installed root.
-        if(syncDirectory(directory))try{cleanSpans(new HashSet<>(spans.values()));}catch(IOException deferred){}
+        collectionDeferred=true;
+        if(syncDirectory(directory))try{cleanSpans(new HashSet<>(spans.values()));collectionDeferred=false;}
+        catch(IOException|SecurityException deferred){}
     }
     private JSONObject state()throws Exception{
-        JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
+        JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(fields(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
             .put("tasks",rows).put("revokedConversations",new JSONArray(revokedConversations)).put("revokedEvidenceDigests",new JSONArray(revokedEvidenceDigests));
     }
     private void readState(byte[] ciphertext)throws Exception{
@@ -1581,7 +1627,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!SCHEMA.equals(content.optString("schema")))throw new IOException("unsupported_task_schema");
         LinkedHashMap<String,JSONObject> loaded=new LinkedHashMap<>();JSONArray rows=content.getJSONArray("tasks");
         for(int i=0;i<rows.length();i++){
-            JSONObject task=copy(rows.getJSONObject(i));String id=task.getString("id");requireIdentifier(id);
+            JSONObject task=rows.getJSONObject(i);String id=task.getString("id");requireIdentifier(id);
             if(loaded.put(id,task)!=null)throw new IOException("duplicate_persistent_task_id");
             if(!Set.of("queued","running","paused","blocked","completed","failed","cancelled").contains(task.getString("status")))throw new IOException("unknown_persistent_task_status");
             task.getJSONObject("request");task.getJSONObject("checkpoint");task.getJSONArray("dependencies");task.getJSONArray("resources");
@@ -1604,8 +1650,20 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject request=task.optJSONObject("request");return request!=null&&(id.equals(request.optString("conversationId"))||id.equals(request.optString("conversation_id")));
     }
     private static void checkGraph(String id,Map<String,JSONObject> all,Set<String> visited,Set<String> visiting)throws Exception{
-        if(visited.contains(id))return;JSONObject task=all.get(id);if(task==null||!visiting.add(id))throw new IOException("invalid_persistent_dependency_graph");
-        JSONArray dependencies=task.getJSONArray("dependencies");for(int i=0;i<dependencies.length();i++)checkGraph(dependencies.getString(i),all,visited,visiting);visiting.remove(id);visited.add(id);
+        if(visited.contains(id))return;
+        java.util.ArrayDeque<String> path=new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<Integer> next=new java.util.ArrayDeque<>();
+        path.push(id);next.push(0);visiting.add(id);
+        while(!path.isEmpty()){
+            String node=path.peek();JSONObject task=all.get(node);
+            if(task==null)throw new IOException("invalid_persistent_dependency_graph");
+            JSONArray dependencies=task.getJSONArray("dependencies");int i=next.pop();
+            if(i==dependencies.length()){path.pop();visiting.remove(node);visited.add(node);continue;}
+            next.push(i+1);String parent=dependencies.getString(i);
+            if(visited.contains(parent))continue;
+            if(!visiting.add(parent))throw new IOException("invalid_persistent_dependency_graph");
+            path.push(parent);next.push(0);
+        }
     }
     private static JSONArray stringSet(JSONArray source,String kind)throws Exception{
         JSONArray result=new JSONArray();Set<String> seen=new HashSet<>();if(source==null)return result;
