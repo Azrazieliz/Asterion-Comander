@@ -13,7 +13,7 @@ import tempfile
 import sys
 sys.dont_write_bytecode = True
 from control_host_artifacts import host_library_name, stage_artifact
-from verify_control_native_identity import source_identity, mismatches
+from verify_control_native_identity import source_identity, mismatches, verify_committed_checkout
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report=None,compile_only=False):
     if compile_only and report is not None:
@@ -43,10 +43,12 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         if harness!="ControlRuntimeNativeJniTest":sources.append(str(ROOT/"tests/native_control"/(harness+".java")))
         if not compile_only:
             sources.append(str(ROOT/"tests/native_control/ControlNativeBuildIdentityProbe.java"))
-        production={str(pathlib.Path(path).relative_to(ROOT)):hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+        production={pathlib.Path(path).relative_to(ROOT).as_posix():hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
                     for path in sources if pathlib.Path(path).is_relative_to(ROOT)}
-        production[str(fixture.relative_to(ROOT))]=hashlib.sha256(fixture_bytes).hexdigest()
-        runtime_source_sha=production[str(runtime_source.relative_to(ROOT))]
+        production[fixture.relative_to(ROOT).as_posix()]=hashlib.sha256(fixture_bytes).hexdigest()
+        runtime_source_sha=production[runtime_source.relative_to(ROOT).as_posix()]
+        committed=None if compile_only else verify_committed_checkout(
+            ROOT,expected["controlSourceRevision"],sorted(production),production)
         classes=directory/"classes"
         subprocess.run([str(javac),"-J-XX:-UsePerfData","-encoding","UTF-8","--release","17",
                         "-cp",str(dependency.staged),"-d",str(classes),*sources],check=True)
@@ -68,13 +70,15 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
             raise ValueError("JNI source identity mismatch: "+json.dumps(errors))
         if not native.unchanged() or not dependency.unchanged() or not unchanged_sources() or source_identity()!=expected:
             raise RuntimeError("Source or host artifact changed before JNI execution")
+        verify_committed_checkout(ROOT,expected["controlSourceRevision"],sorted(production),production)
         result=subprocess.run(command+["com.asterion.control."+harness],capture_output=True,text=True)
         print(result.stdout,end="");print(result.stderr,end="")
         unchanged=unchanged_sources() and native.unchanged() and dependency.unchanged() and source_identity()==expected
+        verify_committed_checkout(ROOT,expected["controlSourceRevision"],sorted(production),production)
         receipt={"schema":"asterion.control.runtime-jni-evidence/1","harness":harness,"exitCode":result.returncode,
                  "nativeLibrarySha256":native.sha256,"jsonDependencySha256":dependency.sha256,
                  "nativeSourceIdentity":observed,"expectedSourceIdentity":expected,
-                 "sourceFiles":production,"hostDoubleSourceSha256":hashlib.sha256(fixture_bytes).hexdigest(),
+                 "sourceFiles":production,"committedJavaAndFixtureCheckout":committed,"hostDoubleSourceSha256":hashlib.sha256(fixture_bytes).hexdigest(),
                  "sourcesUnchangedDuringExecution":unchanged,"stdout":result.stdout,"stderr":result.stderr,
                  "actualNativeKernel":True,"androidDeviceExecuted":False,"generalIntelligenceQualified":False}
         if report is not None:

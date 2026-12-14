@@ -44,7 +44,7 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_committed_checkout(root, revision, scopes):
+def verify_committed_checkout(root, revision, scopes, expected_sha256=None):
     """Check actual regular-file bytes against the exact committed Git blobs.
 
     Git status alone trusts assume-unchanged/skip-worktree and filemode policy.
@@ -60,6 +60,7 @@ def verify_committed_checkout(root, revision, scopes):
     entries = git("ls-tree", "-rz", "--full-tree", revision, "--", *scopes).split(b"\0")
     names = set()
     checked_bytes = 0
+    selected_hashes = {}
     for entry in entries:
         if not entry:
             continue
@@ -81,6 +82,7 @@ def verify_committed_checkout(root, revision, scopes):
         if os.name != "nt" and (mode == "100755") != bool(initial.st_mode & 0o111):
             raise ValueError("Committed source mode changed: " + name)
         digest = hashlib.new(object_format)
+        selected = hashlib.sha256() if expected_sha256 is not None else None
         digest.update(b"blob " + str(initial.st_size).encode("ascii") + b"\0")
         def identity(info):
             return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
@@ -90,6 +92,8 @@ def verify_committed_checkout(root, revision, scopes):
                 raise ValueError("Committed source changed during open: " + name)
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
+                if selected is not None:
+                    selected.update(chunk)
                 size += len(chunk)
             if identity(os.fstat(stream.fileno())) != identity(initial):
                 raise ValueError("Committed source changed during read: " + name)
@@ -97,6 +101,10 @@ def verify_committed_checkout(root, revision, scopes):
                 or size != initial.st_size or digest.hexdigest() != expected):
             raise ValueError("Committed source bytes changed: " + name)
         checked_bytes += size
+        if selected is not None:
+            selected_hashes[name] = selected.hexdigest()
+    if expected_sha256 is not None and selected_hashes != expected_sha256:
+        raise ValueError("Selected source hashes do not match committed checkout")
     for scope in scopes:
         if not any(name == scope or name.startswith(scope.rstrip("/") + "/") for name in names):
             raise ValueError("Missing committed source scope: " + scope)
@@ -196,6 +204,8 @@ def main(argv=None):
             raise ValueError("Library or JSON dependency changed during immutable probe preparation")
         sources = [ROOT / "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
                    ROOT / "tests/native_control/ControlNativeBuildIdentityProbe.java"]
+        java_sources = {p.relative_to(ROOT).as_posix(): sha(p) for p in sources}
+        java_checkout = verify_committed_checkout(ROOT, expected["controlSourceRevision"], sorted(java_sources), java_sources)
         subprocess.run([java, "-XX:-UsePerfData", "-m", "jdk.compiler/com.sun.tools.javac.Main", "--release", "17", "-encoding", "UTF-8",
                         "-cp", str(dependency.staged), "-d", str(tmp), *map(str, sources)], check=True, capture_output=True, timeout=30)
         result = subprocess.run([java, "--enable-native-access=ALL-UNNAMED", "-XX:-UsePerfData", "-Djava.library.path=" + str(libdir),
@@ -204,12 +214,14 @@ def main(argv=None):
         jni = json.loads(result.stdout.strip())
         if not selected.unchanged() or not dependency.unchanged():
             raise ValueError("Staged JNI library or JSON dependency changed during probe")
+    verify_committed_checkout(ROOT, expected["controlSourceRevision"], sorted(java_sources), java_sources)
     if expected != source_identity() or before != {str(p): sha(p) for p in paths}:
         raise ValueError("Source or selected native artifact changed during identity verification")
     cli_errors, jni_errors = mismatches(cli, expected), mismatches(jni, expected)
     report = {"schema": "asterion.control.native-build-identity/1", "ok": not cli_errors and not jni_errors,
               "expected": expected, "kernelSha256": before[str(paths[0])], "librarySha256": before[str(paths[1])],
-              "jsonJarSha256": before[str(paths[2])], "cli": {"observed": cli, "mismatches": cli_errors},
+              "jsonJarSha256": before[str(paths[2])], "javaSourceFiles": java_sources,
+              "javaCommittedCheckout": java_checkout, "cli": {"observed": cli, "mismatches": cli_errors},
               "actualJni": {"observed": jni, "mismatches": jni_errors}, "sourceAndArtifactsUnchanged": True,
               "audioModelOrTranscriptInputs": False, "androidExecuted": False, "physicalDevice": False}
     args.receipt.parent.mkdir(parents=True, exist_ok=True)

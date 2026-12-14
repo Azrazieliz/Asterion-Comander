@@ -1,4 +1,5 @@
 """Disposable Git repositories only: prove checkout identity, not Rust compilation."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from verify_control_native_identity import source_identity
+from verify_control_native_identity import source_identity, verify_committed_checkout
 
 
 class SourceCheckoutTest(unittest.TestCase):
@@ -33,6 +34,8 @@ class SourceCheckoutTest(unittest.TestCase):
         self.write(self.shared + "lib.rs", "// embedded fixture\n")
         self.write(".gitignore", "target/\nignored.rs\n")
         self.write("README.md", "fixture\n")
+        self.java = "android/app/src/main/java/com/asterion/control/NativeControlKernel.java"
+        self.write(self.java, "// inert Java source\n")
         self.git("add", ".")
         self.git("commit", "-qm", "Initial inert fixture")
         self.clean = source_identity(self.root)
@@ -103,6 +106,23 @@ class SourceCheckoutTest(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
         with self.assertRaisesRegex(ValueError, "Uncommitted file in native source directory"):
             source_identity(self.root)
+
+    def test_selected_java_bytes_bound_to_commit(self):
+        expected = {self.java: hashlib.sha256((self.root / self.java).read_bytes()).hexdigest()}
+        receipt = verify_committed_checkout(self.root, self.clean["controlSourceRevision"], [self.java], expected)
+        self.assertEqual(receipt["files"], 1)
+        self.git("update-index", "--assume-unchanged", self.java)
+        self.write(self.java, "// hidden changed Java source\n")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        with self.assertRaisesRegex(ValueError, "Committed source bytes changed"):
+            verify_committed_checkout(self.root, self.clean["controlSourceRevision"], [self.java], expected)
+
+    def test_selected_java_hash_inventory_must_be_exact(self):
+        expected = {self.java: "0" * 64}
+        with self.assertRaisesRegex(ValueError, "Selected source hashes"):
+            verify_committed_checkout(self.root, self.clean["controlSourceRevision"], [self.java], expected)
+        with self.assertRaisesRegex(ValueError, "Selected source hashes"):
+            verify_committed_checkout(self.root, self.clean["controlSourceRevision"], [self.java], {})
 
     def test_generated_target_permitted_and_unrelated_dirty_reported(self):
         self.write(self.native + "target/fixture", "generated\n")
