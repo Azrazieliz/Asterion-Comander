@@ -25,6 +25,17 @@ final class AssistantPartnerEvidence {
         if(!((Boolean)ok)&&!PartnerDispatchPolicy.terminal((String)state))return null;
         return receipt;
     }
+    /** Older histories included an outer status without exact nested
+     * request proof. It must not be retroactively certified or prevent
+     * reconciliation of a fresh bound result. */
+    static String boundStatus(AssistantActionRecord record){
+        try{
+            JSONObject data=new JSONObject(record.data);
+            if("exact_request_receipt_v2".equals(data.opt("binding"))&&record.observation.equals(data.opt("last_bound_status")))
+                return record.observation;
+        }catch(Exception invalid){}
+        return "outcome_unknown";
+    }
     static AssistantActionRecord observe(AssistantActionRecord record,JSONObject envelope)throws Exception{
         JSONObject receipt=exact(record,envelope);
         if(receipt==null){
@@ -34,12 +45,21 @@ final class AssistantPartnerEvidence {
             return record.withData(checkData(record,"unconfirmed"));
         }
         String state=receipt.getString("status");
-        if(!PartnerDispatchPolicy.canObserve(record.observation,state))
+        if(!PartnerDispatchPolicy.canObserve(boundStatus(record),state))
             return record.withData(checkData(record,"conflicting"));
         String data=capture(record, envelope);
         AssistantActionRecord next=record.observed(state);
-        if(data.isEmpty())return next.withData(checkData(next,"confirmed"));
-        JSONObject fresh=new JSONObject(data).put("last_check","confirmed").put("last_bound_status",state);
+        JSONObject fresh=data.isEmpty()?new JSONObject().put("scope","provider_reported_metadata_only"):new JSONObject(data);
+        fresh.put("binding","exact_request_receipt_v2").put("last_check","confirmed").put("last_bound_status",state)
+            .put("checked_at_ms",System.currentTimeMillis());
+        // Retain prior typed values only if they were bound to exactly
+        // this same status and the new receipt has no replacement values.
+        if(!fresh.has("values")&&state.equals(boundStatus(record))){
+            JSONObject prior=new JSONObject(record.data);
+            if(prior.optJSONObject("values")!=null&&prior.opt("observed_at_ms") instanceof Number)
+                fresh.put("values",prior.getJSONObject("values")).put("observed_at_ms",prior.get("observed_at_ms"));
+        }
+        if(fresh.toString().length()>3000){fresh.remove("values");fresh.remove("observed_at_ms");}
         return next.withData(fresh.toString());
     }
     private static String checkData(AssistantActionRecord record,String status)throws Exception{
@@ -48,12 +68,23 @@ final class AssistantPartnerEvidence {
         catch(Exception malformed){previous=new JSONObject();}
         // Legacy stored metadata remains historical; do not allow arbitrary
         // new provider fields to enter the evidence via this recovery path.
+        String bound=boundStatus(record);
         JSONObject next=new JSONObject().put("scope","provider_reported_metadata_only")
-            .put("last_check",status).put("checked_at_ms",System.currentTimeMillis())
-            .put("last_bound_status",record.observation);
-        JSONObject values=previous.optJSONObject("values");
-        if(values!=null&&previous.opt("observed_at_ms") instanceof Number)
-            next.put("values",values).put("observed_at_ms",previous.get("observed_at_ms"));
+            .put("last_check",status).put("checked_at_ms",System.currentTimeMillis());
+        if(!"outcome_unknown".equals(bound)){
+            next.put("binding","exact_request_receipt_v2").put("last_bound_status",bound);
+            JSONObject values=previous.optJSONObject("values");
+            if(values!=null&&previous.opt("observed_at_ms") instanceof Number)
+                next.put("values",values).put("observed_at_ms",previous.get("observed_at_ms"));
+        }else{
+            next.put("historical_unbound_status",record.observation);
+            // Preserve the old bounded projection as explicitly legacy
+            // metadata, never as current or exact provider evidence.
+            JSONObject values=previous.optJSONObject("legacy_values");
+            if(values==null)values=previous.optJSONObject("values");
+            if(values!=null)next.put("legacy_values",values);
+        }
+        if(next.toString().length()>3000){next.remove("values");next.remove("legacy_values");next.remove("observed_at_ms");}
         return next.toString();
     }
     private static void scalars(JSONObject from,JSONObject to,String... keys)throws Exception{

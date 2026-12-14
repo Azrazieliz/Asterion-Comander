@@ -27,8 +27,12 @@ final class AssistantActionRecord {
             &&!PartnerDispatchPolicy.terminal(observation)&&!"cancel_requested".equals(observation);
     }
     String evidence(){
+        String bound=AssistantPartnerEvidence.boundStatus(this);
+        boolean exact=!"outcome_unknown".equals(bound);
         return "Signed partner request "+requestId+" | "+appPackage+" / "+action+
-            " | submission: "+submission+" | last bound provider observation: "+observation+
-            " | output not independently verified."+(data.isEmpty()?"":"\nBounded historical provider-reported observation: "+data);
+            " | submission: "+submission+(exact?" | last bound provider observation: "+bound:
+                " | exact provider observation unconfirmed; historical status: "+observation)+
+            " | output not independently verified."+(data.isEmpty()?"":exact?
+                "\nBounded historical provider-reported observation: "+data:"\nUnconfirmed/legacy historical metadata: "+data);
     }
 }

@@ -247,7 +247,7 @@ final class AssistantSession {
             actionBusy=false;
             if(conversation!=owner||!owner.messages.contains(message)){status="Operation outcome retained by the existing bridge.";changed();return;}
             message.actionRecord=observed;owner.revision++;
-            status="Last bound provider observation: "+observed.observation+". Check details are historical; output verification remains separate.";
+            status="Last bound provider observation: "+AssistantPartnerEvidence.boundStatus(observed)+". Check details are historical; output verification remains separate.";
             save(app);changed();
         });
     }
