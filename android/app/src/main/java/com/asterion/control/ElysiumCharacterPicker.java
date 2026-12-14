@@ -227,7 +227,7 @@ final class ElysiumCharacterPicker {
             Bitmap[] images=new Bitmap[targets.length];
             String error="Could not render the authored motion. Select the Character again.";
             try(ElysiumCharacter.Projection projection=batch.projection;
-                ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",batch.signal):null){
+                ParcelFileDescriptor file=readable(uri)?openCharacter(uri,batch.signal):null){
                 if(file==null||file.getStatSize()<=0||file.getFd()<0)throw new IOException();
                 for(int i=0;i<targets.length;i++){
                     if(batch.signal.isCanceled()||!readable(uri))throw new IOException();
@@ -409,6 +409,11 @@ final class ElysiumCharacterPicker {
         if(opening!=null){opening.cancel();opening=null;}
     }
 
+    private ParcelFileDescriptor openCharacter(Uri uri,CancellationSignal signal)throws IOException{
+        try{return NexusLibraryClient.openCharacter(screen,uri,signal);}
+        catch(IOException failure){throw failure;}
+        catch(Exception failure){throw new IOException("Character source unavailable",failure);}
+    }
     private void load(Uri uri,Viewpoint target,ElysiumCharacter.Request request){
         ElysiumCharacter.Request previous=target.state.previousView(request);
         ElysiumCharacter.Projection projection;
@@ -425,7 +430,7 @@ final class ElysiumCharacterPicker {
             boolean recovered=false;
             String error=FAILED;
             try(ElysiumCharacter.Projection reserved=projection;
-                ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",signal):null){
+                ParcelFileDescriptor file=readable(uri)?openCharacter(uri,signal):null){
                 if(file==null||file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
                 int descriptor=file.getFd();

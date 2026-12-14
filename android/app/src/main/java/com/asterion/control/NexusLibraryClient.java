@@ -37,6 +37,18 @@ import java.util.concurrent.ExecutionException;
 final class NexusLibraryClient {
     interface Progress { void bytes(long complete,long total); }
     private static final Map<String,Session> LIVE=new LinkedHashMap<>();
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor EXPIRY=new java.util.concurrent.ScheduledThreadPoolExecutor(1,r->{
+        Thread thread=new Thread(r,"Control Nexus scope expiry");thread.setDaemon(true);return thread;
+    });
+    static {EXPIRY.setRemoveOnCancelPolicy(true);}
+    /** A single immutable, unlinked, read-only snapshot per live read scope.
+     * It is not an offline grant or a substitute for provider revocation. */
+    private static final class VerifiedFile implements AutoCloseable {
+        final NexusLibraryProtocol.Item item;
+        final ParcelFileDescriptor file;
+        VerifiedFile(NexusLibraryProtocol.Item item,ParcelFileDescriptor file){this.item=item;this.file=file;}
+        public void close(){try{file.close();}catch(java.io.IOException ignored){}}
+    }
     private static final ThreadPoolExecutor CALLS=PartnerDispatchPolicy.executor();
     static {CALLS.setThreadFactory(work->{Thread thread=new Thread(work,"Control scoped Nexus call");thread.setDaemon(true);return thread;});}
     private NexusLibraryClient(){}
@@ -115,10 +127,15 @@ final class NexusLibraryClient {
             System.currentTimeMillis(),SystemClock.elapsedRealtime());
         Session session=new Session(c.getApplicationContext(),pending.identity,grant);
         synchronized(LIVE){
-            LIVE.values().removeIf(s->!s.timeLive());
+            java.util.Iterator<Session> entries=LIVE.values().iterator();
+            while(entries.hasNext()){
+                Session stale=entries.next();
+                if(!stale.timeLive()){entries.remove();stale.retired=true;stale.clearVerified();}
+            }
             NexusLibraryProtocol.require(LIVE.size()<32&&!LIVE.containsKey(grant.token()),"Library session capacity");
             LIVE.put(grant.token(),session);
         }
+        session.expiry=EXPIRY.schedule(session::retire,Math.max(0,grant.deadlineElapsed-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
         return session;
     }
     private static Session session(Context c,Uri uri)throws Exception{
@@ -142,6 +159,17 @@ final class NexusLibraryClient {
     static JSONObject descriptor(Context c,Uri uri)throws Exception{
         Session session=session(c,uri);return session.items.get(uri.getPathSegments().get(3)).json();
     }
+    /** The existing owner selection has already streamed the exact K01 bytes.
+     * Probe the original provider again before each native use and return a
+     * descriptor of those verified bytes, never a different reopened stream. */
+    static ParcelFileDescriptor openCharacter(Context c,Uri uri,CancellationSignal stop)throws Exception{
+        if(!NexusLibraryProtocol.AUTHORITY.equals(uri.getAuthority()))
+            return c.getContentResolver().openFileDescriptor(uri,"r",stop);
+        Session source=session(c,uri);
+        NexusLibraryProtocol.Item item=source.items.get(uri.getPathSegments().get(3));
+        NexusLibraryProtocol.require(item!=null&&"K01".equals(item.type),"Select a verified Character in Nexus");
+        return source.openVerified(item,stop);
+    }
     /** Local withdrawal is immediate. Nexus also rechecks its grant during every read. */
     static void retire(Context c,Uri uri){
         try{Session session=session(c,uri);session.retire();}catch(Exception ended){}
@@ -151,6 +179,13 @@ final class NexusLibraryClient {
         private final String identity;
         private final NexusLibraryProtocol.Grant grant;
         private volatile boolean retired;
+        private volatile java.util.concurrent.ScheduledFuture<?> expiry;
+        private final Object verifiedGate=new Object();
+        private VerifiedFile verified;
+        private void clearVerified(){
+            synchronized(verifiedGate){if(verified!=null){verified.close();verified=null;}}
+            java.util.concurrent.ScheduledFuture<?> task=expiry;if(task!=null)task.cancel(false);
+        }
         private volatile Map<String,NexusLibraryProtocol.Item> items=Map.of();
         private Session(Context context,String identity,NexusLibraryProtocol.Grant grant){
             this.context=context;this.identity=identity;this.grant=grant;
@@ -210,7 +245,9 @@ final class NexusLibraryClient {
         Map<String,NexusLibraryProtocol.Item> list(CancellationSignal stop)throws Exception{
             NexusLibraryProtocol.require(NexusLibraryProtocol.READ.equals(grant.mode),"Read consent required");
             Map<String,NexusLibraryProtocol.Item> next=NexusLibraryProtocol.inventory(call(NexusLibraryProtocol.LIST,arguments(),stop));
-            check(stop);items=next;return next;
+            check(stop);items=next;
+            synchronized(verifiedGate){if(verified!=null&&!verified.item.same(next.get(verified.item.id))){verified.close();verified=null;}}
+            return next;
         }
         Uri address(NexusLibraryProtocol.Item item)throws Exception{
             check(null);NexusLibraryProtocol.require(item.same(items.get(item.id)),"Nexus source changed");
@@ -218,6 +255,7 @@ final class NexusLibraryClient {
         }
         void verify(NexusLibraryProtocol.Item item,CancellationSignal stop,Progress progress)throws Exception{
             Uri uri=address(item);check(stop);
+            if("K01".equals(item.type)){materialize(item,uri,stop,progress);return;}
             try(ParcelFileDescriptor file=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
                 NexusLibraryProtocol.require(file!=null&&file.getStatSize()==item.bytes,"Nexus file size changed");
                 // Cancel an already-open proxy read, not only the next loop
@@ -240,7 +278,60 @@ final class NexusLibraryClient {
                 throw failure;
             }
         }
-        void retire(){retired=true;items=Map.of();synchronized(LIVE){LIVE.remove(grant.token(),this);}}
+        private void materialize(NexusLibraryProtocol.Item item,Uri uri,CancellationSignal stop,Progress progress)throws Exception{
+            // The provider contract retains its full read extent. The local
+            // stage requires available private storage; it never silently truncates.
+            File dir=context.getCacheDir();
+            if(new android.os.StatFs(dir.getPath()).getAvailableBytes()<item.bytes)
+                throw new java.io.IOException("Not enough private storage to verify the selected Character");
+            File temporary=File.createTempFile("nexus-scope-",".stage",dir);
+            ParcelFileDescriptor pinned=null;
+            try{
+                try(FileOutputStream output=new FileOutputStream(temporary);
+                    ParcelFileDescriptor remote=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
+                    // Open a separate read-only handle, then unlink before any
+                    // private bytes are written. No named cache survives a crash.
+                    pinned=ParcelFileDescriptor.open(temporary,ParcelFileDescriptor.MODE_READ_ONLY);
+                    Os.unlink(temporary.getAbsolutePath());
+                    NexusLibraryProtocol.require(remote!=null&&remote.getStatSize()==item.bytes,"Nexus file size changed");
+                    if(stop!=null)stop.setOnCancelListener(()->{try{remote.close();}catch(Exception ignored){}});
+                    try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(remote)){
+                        NexusVerifiedStream.copy(input,output,item.bytes,item.sha256,()->check(stop),progress==null?null:progress::bytes);
+                        output.flush();
+                    }finally{if(stop!=null)stop.setOnCancelListener(null);}
+                }
+                check(stop);
+                NexusLibraryProtocol.require(pinned.getStatSize()==item.bytes&&item.same(list(stop).get(item.id)),
+                    "Nexus source pin changed during verification");
+                check(stop);
+                synchronized(verifiedGate){
+                    if(retired||!timeLive()||(stop!=null&&stop.isCanceled()))throw new SecurityException("Nexus scope ended");
+                    if(verified!=null)verified.close();
+                    verified=new VerifiedFile(item,pinned);pinned=null;
+                }
+            }catch(SecurityException revoked){retire();throw revoked;}
+            catch(java.io.IOException failure){
+                if(stop!=null)stop.throwIfCanceled();
+                try{list(stop);}catch(Exception unavailable){retire();}
+                throw failure;
+            }finally{
+                if(pinned!=null)try{pinned.close();}catch(java.io.IOException ignored){}
+                if(temporary.exists()&&!temporary.delete())throw new java.io.IOException("Could not remove empty staging name");
+            }
+        }
+        private ParcelFileDescriptor openVerified(NexusLibraryProtocol.Item item,CancellationSignal stop)throws Exception{
+            Uri uri=address(item);check(stop);
+            try(ParcelFileDescriptor probe=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
+                NexusLibraryProtocol.require(probe!=null&&probe.getStatSize()==item.bytes,"Nexus source extent changed");
+                check(stop);
+            }catch(SecurityException revoked){retire();throw revoked;}
+            synchronized(verifiedGate){
+                if(retired||!timeLive()||(stop!=null&&stop.isCanceled())||verified==null||!verified.item.same(item))
+                    throw new SecurityException("Verified Character selection ended; select it again in Nexus");
+                return ParcelFileDescriptor.dup(verified.file.getFileDescriptor());
+            }
+        }
+        void retire(){retired=true;items=Map.of();synchronized(LIVE){LIVE.remove(grant.token(),this);}clearVerified();}
         void close(CancellationSignal stop)throws Exception{
             // Nexus v1 CLOSE authenticates a read inventory; write scopes are
             // one-use and expire or are revoked in Nexus's own consent manager.

@@ -197,6 +197,11 @@ final class ElysiumManifestation {
                 });
             });}catch(RuntimeException unavailable){checking=null;owner.invalidate(expected,"Character source verification was interrupted");}
         }
+        private ParcelFileDescriptor openCharacter(Uri uri,CancellationSignal signal)throws IOException{
+            try{return NexusLibraryClient.openCharacter(context,uri,signal);}
+            catch(IOException failure){throw failure;}
+            catch(Exception failure){throw new IOException("Character source unavailable",failure);}
+        }
         private void project(ElysiumCharacter.Request request,long ticket,boolean terminal){
             ElysiumCharacterBinding chosen=binding.binding();CancellationSignal signal=new CancellationSignal();ElysiumCharacter.Projection projection;
             try{projection=new ElysiumCharacter.Projection();}
@@ -205,20 +210,20 @@ final class ElysiumManifestation {
             try{worker.execute(()->{
                 ElysiumCharacter.Frame frame=null;Bitmap bitmap=null;
                 try(ElysiumCharacter.Projection reserved=projection;
-                    ParcelFileDescriptor file=!signal.isCanceled()&&owner.readable(chosen)?context.getContentResolver().openFileDescriptor(Uri.parse(chosen.uri),"r",signal):null){
+                    ParcelFileDescriptor file=!signal.isCanceled()&&owner.readable(chosen)?openCharacter(Uri.parse(chosen.uri),signal):null){
                     if(file==null||file.getStatSize()<=0||file.getFd()<0||signal.isCanceled())throw new IOException();
                     frame=reserved.project(file.getFd(),request);
                     if(!chosen.accepts(frame)||signal.isCanceled()||!owner.readable(chosen))throw new IOException();
                     bitmap=Bitmap.createBitmap(frame.argb(),frame.width(),frame.height(),Bitmap.Config.ARGB_8888);
                 }catch(RuntimeException|IOException|LinkageError unavailable){frame=null;bitmap=null;}
-                if(signal.isCanceled())return;ElysiumCharacter.Frame projected=frame;Bitmap rendered=bitmap;
+                if(signal.isCanceled()){discard(bitmap);return;}ElysiumCharacter.Frame projected=frame;Bitmap rendered=bitmap;
                 if(!ui.post(()->{
-                    if(!active||ticket!=localEpoch||binding==null||binding.binding()!=chosen||opening!=signal||signal.isCanceled())return;
+                    if(!active||ticket!=localEpoch||binding==null||binding.binding()!=chosen||opening!=signal||signal.isCanceled()){discard(rendered);return;}
                     opening=null;reservation=null;
-                    if(!owner.readable(chosen)||!state.accept(request,projected)){owner.invalidate(chosen,"Character access or revision changed. Select it again");return;}
+                    if(!owner.readable(chosen)||!state.accept(request,projected)){discard(rendered);owner.invalidate(chosen,"Character access or revision changed. Select it again");return;}
                     view.character(true,rendered,state.selected().displayName());scheduleCheck();
                     if(terminal)owner.completed(this,chosen,binding.motionOrigin());else advanceMotion(ticket);
-                }))projection.close();
+                })){discard(rendered);projection.close();}
             });}catch(RuntimeException rejected){signal.cancel();owner.invalidate(chosen,"Character rendering was interrupted");}
         }
         private void advanceMotion(long ticket){
@@ -234,6 +239,10 @@ final class ElysiumManifestation {
             // elapsed samples on the authored clock, never queues stale poses.
             project(request,ticket,sample.complete());
         }
-        @Override public void close(){main();if(closed)return;stop();closed=true;worker.shutdownNow();ui.removeCallbacksAndMessages(null);}
+        private static void discard(Bitmap frame){if(frame!=null)frame.recycle();}
+        @Override public void close(){main();if(closed)return;stop();closed=true;worker.shutdownNow();
+            // Posted frame callbacks must run their epoch rejection and release
+            // unpublished images; heartbeat/clock callbacks are already retired.
+        }
     }
 }
