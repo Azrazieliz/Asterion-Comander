@@ -143,14 +143,68 @@ public final class MainActivity extends Activity {
   private boolean fullRepairInProgress=false;
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
-  private Network verifiedPhoneNetwork;
-  private long verifiedPhoneElapsed;
+  private final OperationalConnectionEvidence connectionEvidence=new OperationalConnectionEvidence();
+  private String windowsEvidenceLabel="Windows API not checked",windowsEvidenceMetrics="Windows telemetry unavailable";
+  private TextView operationalHealth,operationalDetails;
+  private String connectionScope(){
+    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+    Network net=cm==null?null:cm.getActiveNetwork();
+    return prefs.getString("url","").replaceAll("/+$","")+"\n"+prefs.getString("token","")+"\n"+String.valueOf(net);
+  }
+  private void observed(String scope,OperationalConnectionEvidence.Capability cap,boolean available,long at,long age,String source){
+    connectionEvidence.observe(scope,cap,available?OperationalConnectionEvidence.State.AVAILABLE:
+      OperationalConnectionEvidence.State.UNAVAILABLE,at,age,source);
+  }
+  private boolean available(OperationalConnectionEvidence.Capability cap){
+    return connectionEvidence.state(cap,android.os.SystemClock.elapsedRealtime())==OperationalConnectionEvidence.State.AVAILABLE;
+  }
+  private void sampleLocalConnection(){
+    String scope=connectionScope();connectionEvidence.scope(scope);
+    long now=android.os.SystemClock.elapsedRealtime();
+    observed(scope,OperationalConnectionEvidence.Capability.PAIRING,
+      !prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty(),now,10000,"local configuration");
+    observed(scope,OperationalConnectionEvidence.Capability.AGENT,AgentService.running,now,10000,"local service");
+    observed(scope,OperationalConnectionEvidence.Capability.LISTENER,AgentService.running&&AgentService.listenerReady,now,10000,"local listener");
+    observed(scope,OperationalConnectionEvidence.Capability.CAPTURE_CONSENT,CaptureService.active,now,10000,"projection state");
+    CaptureService.Frame frame=CaptureService.currentFrame(5000L);
+    observed(scope,OperationalConnectionEvidence.Capability.LOCAL_FRAME,frame!=null,frame==null?now:frame.capturedElapsedMs,5000,"local projection");
+    observed(scope,OperationalConnectionEvidence.Capability.INPUT_CONSENT,ControlAccessibilityService.active!=null,now,10000,"accessibility");
+    try{
+      JSONObject network=TransportConnectivity.report(this);
+      String mode=network.optString("network","");
+      boolean connected=network.optBoolean("connected");
+      observed(scope,OperationalConnectionEvidence.Capability.NETWORK,connected,now,10000,"Android network");
+      observed(scope,OperationalConnectionEvidence.Capability.INTERNET_VALIDATED,network.optBoolean("validated"),now,10000,"Android validation");
+      observed(scope,OperationalConnectionEvidence.Capability.WIFI,connected&&"wifi".equals(mode),now,10000,"active route only");
+      observed(scope,OperationalConnectionEvidence.Capability.CELLULAR,connected&&"cellular".equals(mode),now,10000,"active route only");
+      observed(scope,OperationalConnectionEvidence.Capability.VPN,connected&&"vpn".equals(mode),now,10000,"active route only");
+      JSONObject relay=network.getJSONObject("direct_mcp");
+      boolean direct=relay.optBoolean("connected");
+      long wire=relay.optLong("wire_last_authenticated_elapsed",-1);
+      observed(scope,OperationalConnectionEvidence.Capability.NATIVE_WSS,direct,direct?wire:now,65000,"authenticated native relay");
+      long pong=relay.optLong("last_heartbeat_pong_elapsed",-1);
+      if(direct&&pong>0)observed(scope,OperationalConnectionEvidence.Capability.RELAY_PONG,true,pong,65000,"native pong");
+    }catch(Exception ignored){}
+  }
+  private void renderOperationalConnection(){
+    long now=android.os.SystemClock.elapsedRealtime();
+    boolean windows=available(OperationalConnectionEvidence.Capability.WINDOWS_API);
+    boolean relay=available(OperationalConnectionEvidence.Capability.NATIVE_WSS);
+    String label=windows?windowsEvidenceLabel:relay?"Windows API unverified · phone relay connected":
+      connectionEvidence.state(OperationalConnectionEvidence.Capability.WINDOWS_API,now)==OperationalConnectionEvidence.State.STALE?
+        "Windows observation expired":"Windows API unavailable or unverified";
+    if(!available(OperationalConnectionEvidence.Capability.PAIRING))label="Windows not paired";
+    if(pcConnection!=null)pcConnection.setText(label);
+    if(remoteConnection!=null)remoteConnection.setText(label+" · dashboard checked separately");
+    if(hostHealth!=null)hostHealth.setText(windows?windowsEvidenceMetrics:"Windows telemetry unavailable · phone relay is independent");
+    if(operationalHealth!=null)operationalHealth.setText(connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_API,now)+"\n"+
+      connectionEvidence.summary(OperationalConnectionEvidence.Capability.NATIVE_WSS,now)+"\n"+
+      connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_PHONE,now));
+    if(operationalDetails!=null)operationalDetails.setText(connectionEvidence.details(now));
+  }
   private long lastHostRefresh=0;
   private boolean recentPhoneRoundtrip(){
-    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
-    return AgentService.running&&verifiedPhoneNetwork!=null&&cm!=null&&
-      verifiedPhoneNetwork.equals(cm.getActiveNetwork())&&
-      android.os.SystemClock.elapsedRealtime()-verifiedPhoneElapsed<=25000;
+    return AgentService.running&&available(OperationalConnectionEvidence.Capability.WINDOWS_PHONE);
   }
   private boolean destroyed=false;
   private boolean runVoiceTestAfterPermission=false;
@@ -420,6 +474,7 @@ public final class MainActivity extends Activity {
     accessConnection=serviceLine(services,"Input access","shield");wide(healthBody,services);
     gap(healthBody,24);wide(healthBody,eyebrow("WINDOWS HEALTH"));gap(healthBody,10);
     LinearLayout windows=card();hostHealth=t("Connect your Windows agent to see its CPU, memory, storage and temperature sensors.",12,DesignSystem.MUTED,false);wide(windows,hostHealth);
+    operationalHealth=t("",12,DesignSystem.MUTED,false);wide(windows,operationalHealth);
     wide(healthBody,windows);
     gap(healthBody,18);settingRow(healthBody,"activity","Troubleshooting","Recent incidents and support tools",this::showSupportWorkspace);
     gap(healthBody,12);LinearLayout security=card();rowTitle(security,"Security level",
@@ -1839,10 +1894,10 @@ public final class MainActivity extends Activity {
     updateConnectionIssue();
   }
   private void updateConnectionIssue(){
-    boolean direct=false;
+    sampleLocalConnection();
+    boolean direct=available(OperationalConnectionEvidence.Capability.NATIVE_WSS);
     String path="unknown";
     try{
-      direct=PhoneDirectMcp.status().optBoolean("connected",false);
       path=TransportConnectivity.report(this).optString("network","unknown");
     }catch(Exception ignored){}
     boolean wanted=getSharedPreferences("agent",MODE_PRIVATE)
@@ -1865,13 +1920,14 @@ public final class MainActivity extends Activity {
       issue="Private-LAN listener is unavailable; native WSS recovering";
     else issue="Private-LAN phone listener active; checking Windows";
     String detail=issue;
-    if(!direct)detail+="\nWindows: "+workerPhoneState+"\n"+
-      ConnectionDiagnostics.lastFailure(this);
+    detail+="\n"+connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_API,android.os.SystemClock.elapsedRealtime());
+    if(!direct&&!recentPhoneRoundtrip())detail+="\n"+ConnectionDiagnostics.lastFailure(this);
+    renderOperationalConnection();
     if(connectionIssue!=null)connectionIssue.setText(detail);
     // Home communicates the primary state, not a permanent incident log.
     // Screen/Permissions/Incidents own capture, OS approval and stack traces.
     String homeSummary=recentPhoneRoundtrip()?"Windows verified this phone · "+path:
-      direct?"Phone relay connected · "+path:
+      direct?"Phone relay connected · Windows unverified":
       !wanted?"Phone access off · Enable it from Connections":
       !AgentService.running?"Phone control service stopped · Open Connections":
       "Windows link reconnecting · Open Connections for details";
@@ -2034,6 +2090,11 @@ public final class MainActivity extends Activity {
     pairingFeedback.setMaxLines(13);wide(summary,pairingFeedback);
     gap(summary,10);connectionIssue=t("Checking last disconnection…",12,DesignSystem.MUTED,false);
     connectionIssue.setMaxLines(9);wide(summary,connectionIssue);
+    operationalDetails=t("",12,DesignSystem.MUTED,false);operationalDetails.setVisibility(View.GONE);
+    button(summary,"Capability evidence","check",false,()->{
+      operationalDetails.setVisibility(operationalDetails.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+      updateConnectionIssue();
+    });wide(summary,operationalDetails);
     wide(devicesBody,summary);
 
     gap(devicesBody,12);LinearLayout phone=card();
@@ -3901,18 +3962,6 @@ public final class MainActivity extends Activity {
       return mode;
     }catch(Exception unavailable){return "";}
   }
-  private boolean reportNativeOnlyConnection(String route){
-    if(route.isEmpty())return false;
-    // The WSS round trip proves phone control, not a live desktop
-    // stream or the private HTTP dashboard. Keep those states separate.
-    workerPhoneState="Authenticated phone relay connected · "+route;
-    if(pcName!=null)pcName.setText("Paired Windows computer");
-    if(pcConnection!=null)pcConnection.setText("Connected · secure "+route+" relay");
-    if(hostHealth!=null)hostHealth.setText("Phone relay connected. Windows telemetry and desktop stream are separate.");
-    if(remoteConnection!=null)remoteConnection.setText("Native phone relay connected · Windows dashboard unavailable");
-    updateConnectionIssue();
-    return true;
-  }
   private boolean useReverseWindowsRoute(){
     try{
       String mode=TransportConnectivity.report(this).optString("network","");
@@ -3950,9 +3999,11 @@ public final class MainActivity extends Activity {
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
+    final String admittedScope=connectionScope();connectionEvidence.scope(admittedScope);
     final Network checkedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
     try{healthIo.execute(()->{
-      boolean phoneVerified=false;
+      boolean phoneVerified=false,windowsVerified=false;
+      long windowsObserved=android.os.SystemClock.elapsedRealtime(),phoneObserved=windowsObserved;
       boolean effectiveReverse=reverse;
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable",hostLabel="Paired Windows computer";
@@ -3973,6 +4024,7 @@ public final class MainActivity extends Activity {
           if(code==200){
             JSONObject data=receipt.getJSONObject("body");
             if(data.optString("host","").isBlank()||data.optJSONObject("memory")==null)throw new java.io.IOException("Invalid Windows telemetry");
+            windowsVerified=true;windowsObserved=android.os.SystemClock.elapsedRealtime();
             status=effectiveReverse?"Online · Authenticated Windows relay":"Online · Secure key accepted";
             String observedHost=data.optString("host","").strip();
             if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
@@ -3997,7 +4049,7 @@ public final class MainActivity extends Activity {
             if(code==200){
               JSONObject p=receipt.getJSONObject("body");
               if(p.optBoolean("reachable")&&(!effectiveReverse||"native_wss".equals(p.optString("transport")))){
-                phoneVerified=true;
+                phoneVerified=true;phoneObserved=android.os.SystemClock.elapsedRealtime();
                 peer="Windows verified native phone agent reachable";
                 ConnectionDiagnostics.success(this);
               }else{
@@ -4015,25 +4067,25 @@ public final class MainActivity extends Activity {
         peer="Windows link probe failed: "+ex.getClass().getSimpleName();
         ConnectionDiagnostics.failure(this,"worker_probe_failed",peer);
       }
-      final boolean checkedPhone=phoneVerified,verifiedReverse=effectiveReverse;
+      final boolean checkedPhone=phoneVerified,verifiedReverse=effectiveReverse,checkedWindows=windowsVerified;
+       final long windowsAt=windowsObserved,phoneAt=phoneObserved;
       final String state=status,details=metric,phoneStatus=peer,computer=hostLabel;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
         if(!java.util.Objects.equals(checkedNetwork,getSystemService(ConnectivityManager.class).getActiveNetwork())||
            !url.equals(prefs.getString("url","").replaceAll("/+$",""))||
            !token.equals(prefs.getString("token","")))return;
-        verifiedPhoneNetwork=checkedPhone?checkedNetwork:null;
-        verifiedPhoneElapsed=android.os.SystemClock.elapsedRealtime();
-        // A failed private HTTP probe does not make an authenticated WSS
-        // disconnected, particularly when a VPN becomes the default route.
-        if(!state.startsWith("Online")&&reportNativeOnlyConnection(authenticatedNativeRoute()))return;
-        workerPhoneState=phoneStatus;
-        if(pcName!=null)pcName.setText(computer);
-        if(pcConnection!=null)pcConnection.setText(state);
-        if(hostHealth!=null)hostHealth.setText(details);
-        if(remoteConnection!=null)remoteConnection.setText(
-          state.startsWith("Online")?(verifiedReverse?"Windows worker online via relay · desktop dashboard separate":"Windows worker online"):state);
-        updateConnectionIssue();
+        if(!admittedScope.equals(connectionScope()))return;
+         connectionEvidence.scope(admittedScope);
+         observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_API,checkedWindows,windowsAt,25000,"authenticated telemetry request");
+         observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_TELEMETRY,checkedWindows,windowsAt,25000,"device-health");
+         observed(admittedScope,verifiedReverse?OperationalConnectionEvidence.Capability.WINDOWS_REVERSE:OperationalConnectionEvidence.Capability.WINDOWS_LAN,
+           checkedWindows,windowsAt,25000,verifiedReverse?"native reverse RPC":"paired LAN");
+         if(checkedWindows)observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_PHONE,checkedPhone,phoneAt,25000,"Windows phone probe");
+         windowsEvidenceLabel=state;windowsEvidenceMetrics=details;
+         workerPhoneState=phoneStatus;
+         if(pcName!=null)pcName.setText(computer);
+         updateConnectionIssue();
       });
     });}catch(java.util.concurrent.RejectedExecutionException stopped){hostRefreshing=false;}
   }

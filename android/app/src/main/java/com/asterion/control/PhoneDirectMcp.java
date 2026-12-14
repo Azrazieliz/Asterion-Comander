@@ -99,6 +99,7 @@ final class PhoneDirectMcp {
   private static volatile long lastWireElapsed=0;
   private static volatile long unansweredSinceElapsed=0;
   private static volatile long lastPongMs=0;
+  private static volatile long lastPongElapsed=0;
   private static volatile long outstandingPingAtMs=0;
   private static final long HEALTHY_WSS_WINDOW_MS=65000L;
   private static final long HEARTBEAT_GRACE_MS=35000L;
@@ -168,7 +169,9 @@ final class PhoneDirectMcp {
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
       .put("route",fresh?socketRoute:"")
       .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
+      .put("wire_last_authenticated_elapsed",lastWireElapsed)
       .put("last_heartbeat_pong_ms",lastPongMs)
+      .put("last_heartbeat_pong_elapsed",lastPongElapsed)
       .put("last_unanswered_ping_ms",outstandingPingAtMs)
       .put("heartbeat_recent",fresh)
       .put("last_success_ms",lastSuccess).put("last_error",lastError)
@@ -404,7 +407,7 @@ final class PhoneDirectMcp {
       connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
       lastWireResponseMs=lastSuccess;
       lastWireElapsed=android.os.SystemClock.elapsedRealtime();
-      lastPongMs=0;
+      lastPongMs=0;lastPongElapsed=0;
       outstandingPingAtMs=0;
       ControlEventJournal.write(owner,"transport_connected","wss_upgrade","connected","authenticated",0);
       InputStream in=sock.getInputStream();OutputStream out=sock.getOutputStream();
@@ -434,7 +437,7 @@ final class PhoneDirectMcp {
           writeMasked(out,10,frame.payload);continue;
         }
         if(frame.opcode==10){
-          lastPongMs=System.currentTimeMillis();
+          lastPongMs=System.currentTimeMillis();lastPongElapsed=android.os.SystemClock.elapsedRealtime();
           lastWireResponseMs=lastPongMs;
           lastWireElapsed=android.os.SystemClock.elapsedRealtime();
           outstandingPingAtMs=0;
