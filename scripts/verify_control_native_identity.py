@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +21,21 @@ from control_host_artifacts import host_library_name, stage_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "asterion.control.native-inputs/1"
+# ABI contract exposed by the pinned shared/asterion-files/native/src/host.rs.
+NATIVE_ABI = 1
+
+
+def expected_host():
+    os_name = {"linux": "linux", "win32": "windows", "darwin": "macos"}.get(sys.platform)
+    machine = platform.machine().lower()
+    arch = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64",
+            "i386": "x86", "i486": "x86", "i586": "x86", "i686": "x86", "x86": "x86",
+            "armv7l": "arm", "armv6l": "arm", "arm": "arm",
+            "riscv64": "riscv64", "s390x": "s390x", "ppc64le": "powerpc64",
+            "ppc64": "powerpc64"}.get(machine)
+    if os_name is None or arch is None:
+        raise ValueError(f"Unverified host identity: {sys.platform}/{machine}")
+    return {"os": os_name, "architecture": arch}
 
 
 def sha(path):
@@ -42,7 +58,10 @@ def source_identity(root=ROOT):
         h.update(len(name).to_bytes(8, "little")); h.update(name)
         h.update(len(data).to_bytes(8, "little")); h.update(data)
         rows.append({"path": name.decode(), "sha256": hashlib.sha256(data).hexdigest()})
+    integration = json.loads((native / "wp09-integration.json").read_text(encoding="utf-8"))
     return {"controlSourceRevision": git("rev-parse", "HEAD"), "controlSourceTree": git("rev-parse", "HEAD^{tree}"),
+            "wp09Revision": integration["upstreamRevision"], "wp09Tree": integration["upstreamTree"],
+            "nativeAbi": NATIVE_ABI, "host": expected_host(),
             "controlSharedTree": git("rev-parse", "HEAD:shared/asterion-files"),
             "explicitSourceIdentityPin": True,
             "sourceDirtyAtBuild": "true" if git("status", "--porcelain", "--untracked-files=normal") else "false",
@@ -51,13 +70,15 @@ def source_identity(root=ROOT):
 
 def mismatches(observed, expected):
     errors = []
-    for key in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "sourceDirtyAtBuild", "explicitSourceIdentityPin"):
-        if observed.get(key) != expected[key]:
-            errors.append({"field": key, "expected": expected[key], "observed": observed.get(key)})
+    for key in ("controlSourceRevision", "controlSourceTree", "controlSharedTree", "sourceDirtyAtBuild",
+                "explicitSourceIdentityPin", "wp09Revision", "wp09Tree", "nativeAbi", "host"):
+        actual = observed.get(key)
+        if type(actual) is not type(expected[key]) or actual != expected[key]:
+            errors.append({"field": key, "expected": expected[key], "observed": actual})
     fields = observed.get("controlNativeInputs")
     for key, value in expected["controlNativeInputs"].items():
         actual = fields.get(key) if isinstance(fields, dict) else None
-        if actual != value:
+        if type(actual) is not type(value) or actual != value:
             errors.append({"field": "controlNativeInputs." + key, "expected": value, "observed": actual})
     return errors
 
@@ -94,7 +115,7 @@ def main(argv=None):
             raise ValueError("Library or JSON dependency changed during immutable probe preparation")
         sources = [ROOT / "android/app/src/main/java/com/asterion/control/NativeControlKernel.java",
                    ROOT / "tests/native_control/ControlNativeBuildIdentityProbe.java"]
-        subprocess.run([java, "-XX:-UsePerfData", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-source", "17", "-target", "17",
+        subprocess.run([java, "-XX:-UsePerfData", "-m", "jdk.compiler/com.sun.tools.javac.Main", "--release", "17", "-encoding", "UTF-8",
                         "-cp", str(dependency.staged), "-d", str(tmp), *map(str, sources)], check=True, capture_output=True, timeout=30)
         result = subprocess.run([java, "--enable-native-access=ALL-UNNAMED", "-XX:-UsePerfData", "-Djava.library.path=" + str(libdir),
                                  "-cp", str(tmp) + os.pathsep + str(dependency.staged), "com.asterion.control.ControlNativeBuildIdentityProbe"],

@@ -37,7 +37,6 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
             path=directory/"stubs"/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text);sources.append(str(path))
         base=ROOT/"android/app/src/main/java/com/asterion/control"
         runtime_source=base/"ControlCognitionRuntime.java"
-        runtime_source_sha=hashlib.sha256(runtime_source.read_bytes()).hexdigest()
         sources.extend(str(base/(name+".java")) for name in ("ControlCognitionRuntime","ControlLawSearch","ControlClaimGraph","ControlNativeCognition","ControlCognitiveStore","ControlAcceptedMechanisms","ControlAffect","ControlCognitiveTasks","ControlAttentionPolicy","NativeControlKernel"))
         sources.append(str(ROOT/"tests/native_control/ControlRuntimeNativeJniTest.java"))
         if harness=="ControlRelationJniTest":sources.append(str(ROOT/"tests/native_control/ControlAcceptedStorageTest.java"))
@@ -47,6 +46,7 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         production={str(pathlib.Path(path).relative_to(ROOT)):hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
                     for path in sources if pathlib.Path(path).is_relative_to(ROOT)}
         production[str(fixture.relative_to(ROOT))]=hashlib.sha256(fixture_bytes).hexdigest()
+        runtime_source_sha=production[str(runtime_source.relative_to(ROOT))]
         classes=directory/"classes"
         subprocess.run([str(javac),"-J-XX:-UsePerfData","-encoding","UTF-8","--release","17",
                         "-cp",str(dependency.staged),"-d",str(classes),*sources],check=True)
