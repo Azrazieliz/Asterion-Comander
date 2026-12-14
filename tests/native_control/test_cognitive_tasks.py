@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_durable_tasks_and_grounded_continuations(tmp_path):
+def run_host_cases(tmp_path, app_names, tests):
     home = os.environ.get("ASTERION_JAVA_HOME") or os.environ.get("JAVA_HOME")
     javac = str(Path(home) / "bin" / "javac") if home else shutil.which("javac")
     java = str(Path(home) / "bin" / "java") if home else shutil.which("java")
@@ -19,16 +19,12 @@ def test_durable_tasks_and_grounded_continuations(tmp_path):
         pytest.skip("Set ASTERION_JAVA_HOME and ASTERION_JSON_JAR for scheduler JVM tests")
     app = ROOT / "android/app/src/main/java/com/asterion/control"
     suite = Path(__file__).resolve().parent
-    tests = {
-        "ControlCognitiveTasksTest": "durable worker behavior assertions passed",
-        "ControlReasoningContinuationTest": "scheduler continuation assertions passed",
-    }
     classes = tmp_path / "classes"
     classes.mkdir()
-    sources = [app / "ControlAttentionPolicy.java", app / "ControlCognitiveTasks.java"]
+    sources = [app / f"{name}.java" for name in app_names]
     sources.extend(suite / f"{name}.java" for name in tests)
     compiled = subprocess.run(
-        [javac, "-cp", jar, "-d", str(classes), *map(str, sources)],
+        [javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(classes), *map(str, sources)],
         text=True, capture_output=True, timeout=60,
     )
     assert compiled.returncode == 0, compiled.stdout + compiled.stderr
@@ -41,3 +37,16 @@ def test_durable_tasks_and_grounded_continuations(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
         assert marker in result.stdout, result.stdout + result.stderr
         print(result.stdout.strip())
+
+
+def test_durable_tasks_and_grounded_continuations(tmp_path):
+    run_host_cases(tmp_path, ("ControlAttentionPolicy", "ControlCognitiveTasks"), {
+        "ControlCognitiveTasksTest": "durable worker behavior assertions passed",
+        "ControlReasoningContinuationTest": "scheduler continuation assertions passed",
+    })
+
+
+def test_exact_resource_admission(tmp_path):
+    run_host_cases(tmp_path, ("ControlAttentionPolicy",), {
+        "EH01ResourceAdmissionRegressionTest": "18 actual production-class assertions passed",
+    })
