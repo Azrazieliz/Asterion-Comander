@@ -15,99 +15,103 @@ import java.util.UUID;
  */
 final class AssistantSchedules {
     private static final Object LOCK=new Object();
-    private static final int MAX=32;
     private static final String CHANNEL="asterion_local_schedules";
-    private static JSONArray copy(Context c)throws Exception{
-        JSONArray loaded=ControlAssistantMemory.loadSchedules(c);
-        if(loaded.length()>MAX)throw new IllegalStateException("schedule_count_budget");
-        return loaded;
+    // A slow condition observer never holds the mutation lock. The exact
+    // encrypted journal revision is checked again before it can fire.
+    private static final java.util.Set<String> OBSERVING=new java.util.HashSet<>();
+    record Page(JSONArray rows,long next,long total){}
+    static Page page(Context c,long after,int limit,boolean prerequisites)throws Exception{
+        return ControlAssistantMemory.schedules(c,rows->{
+            JSONArray page=rows.page(after,limit,prerequisites);
+            long next=page.length()==limit?page.getJSONObject(page.length()-1).getLong("_journal_seq"):0;
+            return new Page(page,next,rows.count());
+        });
     }
-    private static void commit(Context c,JSONArray updated)throws Exception{
-        ControlAssistantMemory.saveSchedules(c,updated);
+    static JSONObject read(Context c,String id)throws Exception{return ControlAssistantMemory.schedules(c,rows->rows.require(id));}
+    static JSONArray history(Context c,String id,long after,int limit)throws Exception{
+        return ControlAssistantMemory.schedules(c,rows->{rows.require(id);return rows.receipts(id,after,limit);});
     }
-    private static JSONObject find(JSONArray a,String id)throws Exception{
-        for(int i=0;i<a.length();i++)if(a.getJSONObject(i).getString("id").equals(id))return a.getJSONObject(i);
-        throw new IllegalArgumentException("Schedule unavailable");
+    private static void put(Context c,JSONObject row)throws Exception{
+        ControlAssistantMemory.schedules(c,rows->{rows.put(row);return null;});
     }
-    static JSONArray list(Context c)throws Exception{synchronized(LOCK){return copy(c);}}
     static boolean active(JSONObject r){return "submitted".equals(r.optString("last_state"))||"reserved".equals(r.optString("last_state"));}
     static boolean local(JSONObject r){return "reminder".equals(r.optString("kind"))||"conditional".equals(r.optString("kind"));}
     static String createConditional(Context c,String title,String prompt,ConditionalScheduleRule rule,
         int delay,int checkMinutes,boolean once,String prerequisite)throws Exception{
-        // Reuse the same input and recurrence validation; this is exclusively
-        // an owner-local admission path, not a model-proposed schedule block.
         AssistantSchedulePlan validated=new AssistantSchedulePlan("reminder",title,delay,checkMinutes,prompt);
         if(checkMinutes<15)throw new IllegalArgumentException("Minimum check interval is 15 minutes");
+        String parentId=prerequisite==null?"":prerequisite;
         synchronized(LOCK){
-            JSONArray a=copy(c);
-            if(a.length()>=MAX)throw new IllegalStateException("32 local schedules maximum; review old tasks");
-            String id=UUID.randomUUID().toString();
-            String previousOccurrence="";
-            if(prerequisite!=null&&!prerequisite.isEmpty()){
-                JSONObject parent=find(a,prerequisite);
-                if(!local(parent))throw new IllegalArgumentException("Choose a local task prerequisite");
-                previousOccurrence=parent.optString("occurrence_id","");
-            }else prerequisite="";
-            long now=System.currentTimeMillis();
-            a.put(new JSONObject().put("id",id).put("kind","conditional").put("title",validated.title)
-                .put("prompt",validated.prompt).put("delay_minutes",delay).put("interval_minutes",checkMinutes)
-                .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(now,delay))
-                .put("last_state","not_run").put("last_result","").put("last_finished_ms",0)
-                .put("condition",rule.type).put("condition_threshold",rule.threshold)
-                .put("condition_once",once).put("condition_latched",false)
-                .put("condition_observation","not_observed").put("condition_observed_ms",0)
-                .put("condition_dependency",prerequisite).put("dependency_baseline",previousOccurrence)
-                .put("dependency_admitted_ms",now).put("dependency_occurrence","")
-                .put("dependency_state",prerequisite.isEmpty()?"not_required":"waiting"));
-            commit(c,a);rearmRemindersLocked(c);return id;
+            String id=ControlAssistantMemory.schedules(c,rows->{
+                String newId=UUID.randomUUID().toString(),previousOccurrence="";
+                if(!parentId.isEmpty()){
+                    JSONObject parent=rows.require(parentId);
+                    if(!local(parent))throw new IllegalArgumentException("Choose a local task prerequisite");
+                    previousOccurrence=parent.optString("occurrence_id","");
+                }
+                long now=System.currentTimeMillis();
+                rows.put(new JSONObject().put("id",newId).put("kind","conditional").put("title",validated.title)
+                    .put("prompt",validated.prompt).put("delay_minutes",delay).put("interval_minutes",checkMinutes)
+                    .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(now,delay))
+                    .put("last_state","not_run").put("last_result","").put("last_finished_ms",0)
+                    .put("condition",rule.type).put("condition_threshold",rule.threshold)
+                    .put("condition_once",once).put("condition_latched",false)
+                    .put("condition_observation","not_observed").put("condition_observed_ms",0)
+                    .put("condition_dependency",parentId).put("dependency_baseline",previousOccurrence)
+                    .put("dependency_admitted_ms",now).put("dependency_occurrence","")
+                    .put("dependency_state",parentId.isEmpty()?"not_required":"waiting"));
+                return newId;
+            });
+            rearmRemindersLocked(c);return id;
         }
     }
     static String create(Context c,AssistantSchedulePlan p,String id)throws Exception{
+        final String identity=id==null?UUID.randomUUID().toString():id;
+        if(!identity.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException("Invalid schedule identity");
         synchronized(LOCK){
-            if(id==null)id=UUID.randomUUID().toString();
-            if(!id.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException("Invalid schedule identity");
-            JSONArray a=copy(c);
-            for(int i=0;i<a.length();i++){
-                JSONObject prior=a.getJSONObject(i);
-                if(prior.getString("id").equals(id)){
+            ControlAssistantMemory.schedules(c,rows->{
+                JSONObject prior=rows.get(identity);
+                if(prior!=null){
                     if(!prior.getString("kind").equals(p.kind)||!prior.getString("prompt").equals(p.prompt)||
                         !prior.getString("title").equals(p.title)||prior.getInt("interval_minutes")!=p.intervalMinutes||
                         prior.getInt("delay_minutes")!=p.delayMinutes)throw new IllegalArgumentException("Schedule identity conflict");
-                    return id;
+                    return null;
                 }
-            }
-            if(a.length()>=MAX)throw new IllegalStateException("32 local schedules maximum; review old tasks");
-            if(p.kind.equals("inference")&&p.prompt.length()>OnDeviceModelProfile.read(c).inputChars)
-                throw new IllegalArgumentException("Prompt exceeds installed model input budget");
-            a.put(new JSONObject().put("id",id).put("kind",p.kind).put("title",p.title).put("prompt",p.prompt)
-                .put("delay_minutes",p.delayMinutes).put("interval_minutes",p.intervalMinutes)
-                .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),p.delayMinutes))
-                .put("last_state","not_run").put("last_result","").put("last_finished_ms",0));
-            commit(c,a);
+                if(p.kind.equals("inference")&&p.prompt.length()>OnDeviceModelProfile.read(c).inputChars)
+                    throw new IllegalArgumentException("Prompt exceeds installed model input budget");
+                rows.put(new JSONObject().put("id",identity).put("kind",p.kind).put("title",p.title).put("prompt",p.prompt)
+                    .put("delay_minutes",p.delayMinutes).put("interval_minutes",p.intervalMinutes)
+                    .put("enabled",true).put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),p.delayMinutes))
+                    .put("last_state","not_run").put("last_result","").put("last_finished_ms",0));
+                return null;
+            });
             if("reminder".equals(p.kind))rearmRemindersLocked(c);
-            return id;
+            return identity;
         }
     }
     static void pause(Context c,String id,boolean resume)throws Exception{
         synchronized(LOCK){
-            JSONArray a=copy(c);JSONObject r=find(a,id);
-            if(resume){
-                long due=r.getLong("next_ms");
-                if(due==0)throw new IllegalStateException("One-time task has already been claimed; create a new task");
-                if(due<=System.currentTimeMillis())
-                    r.put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),r.getInt("interval_minutes")==0?1:r.getInt("interval_minutes")));
-            }
-            r.put("enabled",resume);commit(c,a);
+            JSONObject r=ControlAssistantMemory.schedules(c,rows->{
+                JSONObject row=rows.require(id);
+                if(resume){
+                    long due=row.getLong("next_ms");
+                    if(due==0)throw new IllegalStateException("One-time task has already been claimed; create a new task");
+                    if(due<=System.currentTimeMillis())row.put("next_ms",AssistantSchedulePlan.first(System.currentTimeMillis(),
+                        row.getInt("interval_minutes")==0?1:row.getInt("interval_minutes")));
+                }
+                row.put("enabled",resume);rows.put(row);return row;
+            });
             if(local(r))rearmRemindersLocked(c);
         }
     }
     static void delete(Context c,String id)throws Exception{
         synchronized(LOCK){
-            JSONArray a=copy(c);JSONObject r=find(a,id);
-            if(active(r))throw new IllegalStateException("Wait for the running occurrence or cancel it first");
-            for(int i=0;i<a.length();i++)if(a.getJSONObject(i).getString("id").equals(id)){a.remove(i);break;}
-            commit(c,a);
-            if(local(r)){
+            JSONObject row=ControlAssistantMemory.schedules(c,rows->{
+                JSONObject r=rows.require(id);
+                if(active(r))throw new IllegalStateException("Wait for the running occurrence or cancel it first");
+                rows.delete(r);return r;
+            });
+            if(local(row)){
                 NotificationManager manager=c.getSystemService(NotificationManager.class);
                 if(manager!=null)manager.cancel("schedule-"+id,2301);
                 rearmRemindersLocked(c);
@@ -116,9 +120,11 @@ final class AssistantSchedules {
     }
     static void cancel(Context c,String id)throws Exception{
         synchronized(LOCK){
-            JSONObject r=find(copy(c),id);
-            if(active(r)&&r.getString("kind").equals("inference"))
-                OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
+            JSONObject r=read(c,id);
+            if(active(r)&&r.getString("kind").equals("inference"))OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
+            else if("conditional".equals(r.getString("kind"))&&!active(r)){
+                r.put("enabled",false);put(c,r);rearmRemindersLocked(c);
+            }
         }
     }
     private static String notifyResult(Context c,String scheduleId){
@@ -140,32 +146,29 @@ final class AssistantSchedules {
             return "notification_posted";
         }catch(Exception unavailable){return "notification_unavailable";}
     }
-    private static void finish(Context c,JSONArray a,JSONObject r,String status,String output)throws Exception{
+    private static void finish(Context c,JSONObject r,String status,String output)throws Exception{
         r.put("last_state",status).put("last_result",output).put("last_finished_ms",System.currentTimeMillis())
             .put("notification","not_attempted");
-        commit(c,a);
+        ControlAssistantMemory.schedules(c,rows->{
+            rows.put(r);rows.receipt(r.getString("id"),new JSONObject().put("occurrence_id",r.getString("occurrence_id"))
+                .put("due_ms",r.getLong("last_due_ms")).put("state",status).put("finished_ms",r.getLong("last_finished_ms"))
+                .put("result",output).put("notification","not_attempted_at_result_commit"));
+            return null;
+        });
         // Persist result before notification; no notification replay after process death.
         if(status.equals("completed")){
             String notice=notifyResult(c,r.getString("id"));
-            JSONArray next=copy(c);find(next,r.getString("id")).put("notification",notice);commit(c,next);
+            r.put("notification",notice);put(c,r);
         }
     }
-    /** The same reminder journal is used by the local OS alarm and the
-     * existing service tick. Reservation and publication are serialized. */
     private static void rearmRemindersLocked(Context c)throws Exception{
-        JSONArray a=copy(c);long earliest=0;
-        for(int i=0;i<a.length();i++){
-            JSONObject row=a.getJSONObject(i);
-            if(!local(row))continue;
-            long due=active(row)?System.currentTimeMillis():row.optBoolean("enabled")?row.optLong("next_ms"):0;
-            if(due>0&&(earliest==0||due<earliest))earliest=due;
-        }
+        long earliest=ControlAssistantMemory.schedules(c,rows->rows.earliestLocal(System.currentTimeMillis()));
         ReminderAlarmReceiver.arm(c,earliest);
     }
     static void rearmReminders(Context c)throws Exception{
         synchronized(LOCK){rearmRemindersLocked(c);}
     }
-    private static void appendReminderHistory(JSONObject row)throws Exception{
+    private static JSONObject appendReminderHistory(JSONObject row)throws Exception{
         JSONArray old=row.optJSONArray("reminder_history"),history=new JSONArray();
         if(old!=null)for(int i=Math.max(0,old.length()-11);i<old.length();i++)history.put(old.getJSONObject(i));
         JSONObject receipt=new JSONObject().put("occurrence_id",row.getString("occurrence_id"))
@@ -179,7 +182,7 @@ final class AssistantSchedules {
           .put("condition_observed_ms",row.optLong("trigger_observed_ms"))
           .put("dependency_occurrence",row.optString("dependency_occurrence"));
         history.put(receipt);
-        row.put("reminder_history",history);
+        row.put("reminder_history",history);return receipt;
     }
     private static String notifyReminder(Context c,JSONObject r){
         try{
@@ -212,30 +215,37 @@ final class AssistantSchedules {
         }catch(Exception unavailable){}
         return false;
     }
-    private static void finishReminder(Context c,JSONArray a,JSONObject r,String notice,boolean completed)throws Exception{
+    private static void finishReminder(Context c,JSONObject r,String notice,boolean completed)throws Exception{
         r.put("last_state",completed?"completed":"outcome_unknown")
           .put("last_result",completed?r.getString("prompt"):"Reminder dispatch was interrupted; no automatic replay.")
           .put("last_finished_ms",System.currentTimeMillis()).put("notification",notice);
-        appendReminderHistory(r);
-        if(completed&&!r.optBoolean("manual_retry")){
-            // Persist the exact completed prerequisite receipt at completion.
-            // A slow conditional check must not lose it when the parent's
-            // bounded history later rotates or its schedule is deleted.
-            for(int i=0;i<a.length();i++){
-                JSONObject dependent=a.getJSONObject(i);
-                if("conditional".equals(dependent.optString("kind"))&&
-                   r.getString("id").equals(dependent.optString("condition_dependency"))&&
-                   dependent.optString("dependency_occurrence").isEmpty()&&
-                   !r.getString("occurrence_id").equals(dependent.optString("dependency_baseline"))&&
-                   r.optLong("last_claimed_ms")>=dependent.optLong("dependency_admitted_ms")){
-                    dependent.put("dependency_occurrence",r.getString("occurrence_id"))
-                        .put("dependency_state","satisfied");
+        JSONObject receipt=appendReminderHistory(r);
+        ControlAssistantMemory.schedules(c,rows->{
+            rows.put(r);rows.receipt(r.getString("id"),receipt);
+            if(completed&&!r.optBoolean("manual_retry")){
+                // A receipt and its dependent authorizations commit together.
+                // Pages bound memory; no collection-wide decryption or history
+                // rotation can lose a prerequisite that has become satisfied.
+                long after=0;
+                for(;;){
+                    JSONArray dependents=rows.dependents(r.getString("id"),after);
+                    if(dependents.length()==0)break;
+                    for(int i=0;i<dependents.length();i++){
+                        JSONObject dependent=dependents.getJSONObject(i);
+                        after=dependent.getLong("_journal_seq");
+                        if(!"conditional".equals(dependent.optString("kind")))continue;
+                        if(!r.getString("occurrence_id").equals(dependent.optString("dependency_baseline"))&&
+                           r.optLong("last_claimed_ms")>=dependent.optLong("dependency_admitted_ms")){
+                            dependent.put("dependency_occurrence",r.getString("occurrence_id")).put("dependency_state","satisfied");
+                            rows.put(dependent);
+                        }
+                    }
                 }
             }
-        }
-        commit(c,a);
+            return null;
+        });
     }
-    private static void claimReminder(Context c,JSONArray a,JSONObject r,long due,long now,boolean retry)throws Exception{
+    private static void claimReminder(Context c,JSONObject r,long due,long now,boolean retry)throws Exception{
         int interval=r.getInt("interval_minutes");
         if(!retry&&"conditional".equals(r.optString("kind"))&&r.optBoolean("condition_once"))interval=0;
         if(!retry){
@@ -247,21 +257,19 @@ final class AssistantSchedules {
           .put("last_state","reserved").put("last_result","").put("last_finished_ms",0)
           .put("notification","pending_dispatch").put("manual_retry",retry)
           .put("skipped_intervals",retry||interval==0?0:Math.max(0,(now-due)/(60000L*interval)));
-        commit(c,a); // durable reservation before any OS-visible notification
+        put(c,r); // durable reservation before any OS-visible notification
         String notice=notifyReminder(c,r);
-        finishReminder(c,a,r,notice,true);
+        finishReminder(c,r,notice,true);
     }
-    private static boolean dependencySatisfied(JSONArray rows,JSONObject r)throws Exception{
+    private static boolean dependencySatisfied(Context c,JSONObject r)throws Exception{
         String id=r.getString("condition_dependency");
         if(id.isEmpty()){r.put("dependency_state","not_required");return true;}
         if(!r.optString("dependency_occurrence").isEmpty()){
             r.put("dependency_state","satisfied");return true;
         }
-        JSONObject parent=null;
-        for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.getJSONObject(i);
-            if(id.equals(row.optString("id"))){parent=row;break;}
-        }
+        // Normally finishReminder atomically persists the matching receipt
+        // on the dependent. The legacy preview covers pre-migration states.
+        JSONObject parent=ControlAssistantMemory.schedules(c,rows->rows.get(id));
         if(parent==null||!local(parent)){r.put("dependency_state","unavailable");return false;}
         String baseline=r.optString("dependency_baseline");
         long admitted=r.getLong("dependency_admitted_ms");
@@ -269,8 +277,6 @@ final class AssistantSchedules {
         if(history!=null)for(int i=history.length()-1;i>=0;i--){
             JSONObject occurrence=history.getJSONObject(i);
             String candidate=occurrence.optString("occurrence_id","");
-            // Require a new actual occurrence claimed after admission, not
-            // merely an old completed record or a manual notification retry.
             if(!candidate.isEmpty()&&!candidate.equals(baseline)&&
                "completed".equals(occurrence.optString("state"))&&!occurrence.optBoolean("manual_retry")&&
                occurrence.optLong("claimed_ms")>=admitted&&occurrence.optLong("finished_ms")>=admitted){
@@ -279,126 +285,115 @@ final class AssistantSchedules {
         }
         r.put("dependency_state","waiting");return false;
     }
-    private static void runConditionalChecksLocked(Context c,ConditionalScheduleRule.Observer observer)throws Exception{
-        // Bound each callback's work. Never synthesize catch-up observations.
-        int fired=0,checked=0;
-        for(int i=0;i<MAX&&fired<4&&checked<MAX;i++){
-            JSONArray a=copy(c);
-            if(i>=a.length())break;
-            JSONObject r=a.getJSONObject(i);
-            if(!"conditional".equals(r.optString("kind"))||active(r)||!r.optBoolean("enabled"))continue;
-            long now=System.currentTimeMillis(),due=r.getLong("next_ms");
-            if(due<=0||due>now)continue;
-            checked++;
-            ConditionalScheduleRule rule=new ConditionalScheduleRule(r.getString("condition"),r.getInt("condition_threshold"));
-            ConditionalScheduleRule.Match sample;
-            try{sample=observer.observe(rule);}catch(RuntimeException unavailable){sample=ConditionalScheduleRule.Match.UNKNOWN;}
-            if(sample==null)sample=ConditionalScheduleRule.Match.UNKNOWN;
-            boolean prerequisite=dependencySatisfied(a,r),latched=r.optBoolean("condition_latched");
-            r.put("condition_observation",sample.name().toLowerCase(java.util.Locale.ROOT))
-                .put("condition_observed_ms",now);
-            if(ConditionalScheduleRule.shouldFire(sample,prerequisite,latched)){
-                r.put("condition_latched",true).put("trigger_observation","true").put("trigger_observed_ms",now);
-                claimReminder(c,a,r,due,now,false);
-                fired++;
-            }else{
-                r.put("condition_latched",ConditionalScheduleRule.nextLatch(sample,latched))
-                    .put("next_ms",AssistantSchedulePlan.next(due,now,r.getInt("interval_minutes")));
-                commit(c,a);
+    private static void runConditionalChecks(Context c,ConditionalScheduleRule.Observer observer)throws Exception{
+        // Renewable callback quantum, not a collection-size ceiling. Choose
+        // earliest due rows by index and release LOCK during the observation.
+        int fired=0;
+        for(int checked=0;checked<16&&fired<4;checked++){
+            JSONObject selected;String id;long revision,due;
+            synchronized(LOCK){
+                selected=ControlAssistantMemory.schedules(c,rows->rows.due("conditional",System.currentTimeMillis()));
+                if(selected==null)return;
+                id=selected.getString("id");revision=selected.getLong("_journal_revision");due=selected.getLong("next_ms");
+                if(!OBSERVING.add(id))return;
             }
+            try{
+                ConditionalScheduleRule rule=new ConditionalScheduleRule(selected.getString("condition"),selected.getInt("condition_threshold"));
+                long began=android.os.SystemClock.elapsedRealtime();
+                ConditionalScheduleRule.Match sample;
+                try{sample=observer.observe(rule);}catch(RuntimeException unavailable){sample=ConditionalScheduleRule.Match.UNKNOWN;}
+                if(sample==null||android.os.SystemClock.elapsedRealtime()-began>5000)sample=ConditionalScheduleRule.Match.UNKNOWN;
+                synchronized(LOCK){
+                    JSONObject r=ControlAssistantMemory.schedules(c,rows->rows.get(id));
+                    long now=System.currentTimeMillis();
+                    if(r==null||r.getLong("_journal_revision")!=revision||active(r)||!r.optBoolean("enabled")||
+                       r.getLong("next_ms")!=due||due>now)continue;
+                    boolean prerequisite=dependencySatisfied(c,r),latched=r.optBoolean("condition_latched");
+                    r.put("condition_observation",sample.name().toLowerCase(java.util.Locale.ROOT)).put("condition_observed_ms",now);
+                    if(ConditionalScheduleRule.shouldFire(sample,prerequisite,latched)){
+                        r.put("condition_latched",true).put("trigger_observation","true").put("trigger_observed_ms",now);
+                        claimReminder(c,r,due,now,false);fired++;
+                    }else{
+                        r.put("condition_latched",ConditionalScheduleRule.nextLatch(sample,latched))
+                         .put("next_ms",AssistantSchedulePlan.next(due,now,r.getInt("interval_minutes")));
+                        put(c,r);
+                    }
+                }
+            }finally{synchronized(LOCK){OBSERVING.remove(id);}}
         }
     }
     static void runDueReminders(Context c)throws Exception{runDueReminders(c,rule->rule.observe(c));}
     static void runDueReminders(Context c,ConditionalScheduleRule.Observer observer)throws Exception{
-        synchronized(LOCK){
-            try{
-                // At most four deliveries/reconciliations per OS callback;
-                // delayed recurring schedules skip backlog, never flood.
+        try{
+            synchronized(LOCK){
                 for(int batch=0;batch<4;batch++){
-                    JSONArray a=copy(c);JSONObject chosen=null;
-                    long now=System.currentTimeMillis();boolean recovered=false;
-                    for(int i=0;i<a.length();i++){
-                        JSONObject r=a.getJSONObject(i);
-                        if(!local(r))continue;
-                        if(active(r)){
-                            boolean observed=activeReminderNotification(c,r);
-                            if(!r.has("occurrence_id"))r.put("occurrence_id","legacy-uncertain-"+r.getString("id"));
-                            finishReminder(c,a,r,observed?"notification_posted":"notification_outcome_unknown",observed);
-                            recovered=true;break;
-                        }
-                        if(!"reminder".equals(r.optString("kind")))continue;
-                        long due=r.optLong("next_ms");
-                        if(r.optBoolean("enabled")&&due>0&&due<=now&&
-                           (chosen==null||due<chosen.getLong("next_ms")))chosen=r;
+                    JSONObject recovering=ControlAssistantMemory.schedules(c,rows->rows.active(true));
+                    if(recovering!=null){
+                        boolean observed=activeReminderNotification(c,recovering);
+                        if(!recovering.has("occurrence_id"))recovering.put("occurrence_id","legacy-uncertain-"+recovering.getString("id"));
+                        finishReminder(c,recovering,observed?"notification_posted":"notification_outcome_unknown",observed);
+                        continue;
                     }
-                    if(recovered)continue;
+                    long now=System.currentTimeMillis();
+                    JSONObject chosen=ControlAssistantMemory.schedules(c,rows->rows.due("reminder",now));
                     if(chosen==null)break;
-                    claimReminder(c,a,chosen,chosen.getLong("next_ms"),now,false);
+                    claimReminder(c,chosen,chosen.getLong("next_ms"),now,false);
                 }
-                runConditionalChecksLocked(c,observer);
-            }finally{rearmRemindersLocked(c);}
-        }
+            }
+            runConditionalChecks(c,observer);
+        }finally{synchronized(LOCK){rearmRemindersLocked(c);}}
     }
     static void retryReminder(Context c,String id)throws Exception{
         synchronized(LOCK){
-            JSONArray a=copy(c);JSONObject row=find(a,id);
+            JSONObject row=read(c,id);
             if(!local(row)||active(row)||
                !("outcome_unknown".equals(row.optString("last_state"))||
                  "notification_unavailable".equals(row.optString("notification"))||
                  "notification_post_requested".equals(row.optString("notification"))))
                 throw new IllegalStateException("No reminder requiring explicit retry");
             long now=System.currentTimeMillis();
-            try{claimReminder(c,a,row,now,now,true);}finally{rearmRemindersLocked(c);}
+            try{claimReminder(c,row,now,now,true);}finally{rearmRemindersLocked(c);}
         }
     }
     static void tick(Context c)throws Exception{
         if(!AgentService.running)return;
         runDueReminders(c);
         synchronized(LOCK){
-            JSONArray a=copy(c);
-            boolean inferenceActive=false;
-            for(int i=0;i<a.length();i++){
-                JSONObject r=a.getJSONObject(i);
-                if(!active(r))continue;
-                if(local(r))continue;
+            JSONObject r=ControlAssistantMemory.schedules(c,rows->rows.active(false));
+            if(r!=null){
                 JSONObject observation;
                 try{observation=OnDeviceAiJobs.status(c,r.getString("occurrence_id"));}
                 catch(Exception unknown){
-                    finish(c,a,r,"outcome_unknown","No recoverable inference receipt. No automatic replay.");return;
+                    finish(c,r,"outcome_unknown","No recoverable inference receipt. No automatic replay.");return;
                 }
                 String phase=observation.optString("state","outcome_unknown");
-                if("queued".equals(phase)||"running".equals(phase)||"cancel_requested".equals(phase)){inferenceActive=true;continue;}
+                if("queued".equals(phase)||"running".equals(phase)||"cancel_requested".equals(phase))return;
                 String answer=observation.optString("text","");
                 if(phase.equals("completed")&&!answer.isBlank()){
-                    if(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>12000)finish(c,a,r,"failed","Generated result exceeded the retained output budget.");
-                    else finish(c,a,r,"completed",answer);
+                    if(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>12000)
+                        finish(c,r,"failed","Generated result exceeded the retained output budget.");
+                    else finish(c,r,"completed",answer);
                 }else if(phase.equals("cancelled")||phase.equals("failed"))
-                    finish(c,a,r,phase,"Local inference "+phase+". No external action was executed.");
-                else finish(c,a,r,"outcome_unknown","Result unavailable after interruption. No automatic replay.");
+                    finish(c,r,phase,"Local inference "+phase+". No external action was executed.");
+                else finish(c,r,"outcome_unknown","Result unavailable after interruption. No automatic replay.");
                 return;
             }
+            if(OnDeviceLlm.inferenceBusy()||!AgentService.running)return;
             long now=System.currentTimeMillis();
-            JSONObject chosen=null;
-            for(int i=0;i<a.length();i++){
-                JSONObject r=a.getJSONObject(i);long due=r.getLong("next_ms");
-                if(local(r)||!r.optBoolean("enabled")||due<=0||due>now)continue;
-                if(r.getString("kind").equals("inference")&&(inferenceActive||OnDeviceLlm.inferenceBusy()))continue;
-                if(chosen==null||due<chosen.getLong("next_ms"))chosen=r;
-            }
+            JSONObject chosen=ControlAssistantMemory.schedules(c,rows->rows.due("inference",now));
             if(chosen==null)return;
-            JSONObject r=chosen;long due=r.getLong("next_ms");
-            long next=AssistantSchedulePlan.next(due,now,r.getInt("interval_minutes"));
-            String occurrence="schedule-"+r.getString("id")+"-"+due;
-            r.put("occurrence_id",occurrence).put("last_due_ms",due).put("last_state","reserved")
+            long due=chosen.getLong("next_ms");
+            long next=AssistantSchedulePlan.next(due,now,chosen.getInt("interval_minutes"));
+            String occurrence="schedule-"+chosen.getString("id")+"-"+due;
+            chosen.put("occurrence_id",occurrence).put("last_due_ms",due).put("last_state","reserved")
                 .put("last_result","").put("last_finished_ms",0).put("notification","not_attempted")
                 .put("next_ms",next).put("enabled",next>0);
-            commit(c,a);
-            try{
-                OnDeviceAiJobs.submit(c,new JSONObject().put("request_id",occurrence).put("prompt",r.getString("prompt")));
-            }catch(Exception failure){
-                finish(c,a,r,"outcome_unknown","Submission could not be confirmed. No automatic replay.");return;
+            put(c,chosen);
+            try{OnDeviceAiJobs.submit(c,new JSONObject().put("request_id",occurrence).put("prompt",chosen.getString("prompt")));}
+            catch(Exception failure){
+                finish(c,chosen,"outcome_unknown","Submission could not be confirmed. No automatic replay.");return;
             }
-            JSONArray updated=copy(c);find(updated,r.getString("id")).put("last_state","submitted");commit(c,updated);
+            chosen.put("last_state","submitted");put(c,chosen);
         }
     }
 }

@@ -63,19 +63,21 @@ final class AssistantScheduleUi {
     private static android.widget.ScrollView scroll(Activity a,LinearLayout form){
         android.widget.ScrollView sc=new android.widget.ScrollView(a);sc.addView(form);return sc;
     }
-    static void show(Activity a){
+    static void show(Activity a){showPage(a,0);}
+    private static void showPage(Activity a,long after){
         if(a.isFinishing())return;
         try{
-            JSONArray list=AssistantSchedules.list(a);
+            AssistantSchedules.Page page=AssistantSchedules.page(a,after,50,false);
+            JSONArray list=page.rows();
             LinearLayout form=DesignSystem.vertical(a);
             form.setPadding(DesignSystem.dp(a,16),DesignSystem.dp(a,8),DesignSystem.dp(a,16),DesignSystem.dp(a,8));
             form.addView(DesignSystem.text(a,AgentService.running?"Control service active":"Control service stopped",15,
                 AgentService.running?DesignSystem.TEAL:DesignSystem.WARNING,true));
-            heading(a,form,list.length()+" saved tasks",
+            heading(a,form,page.total()+" saved tasks · "+list.length()+" on this page",
                 "Reminders and conditional checks use Android's inexact local alarms, independently of remote access. "+
                 "Offline AI tasks retain their existing service requirement. No external actions execute automatically.");
             AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Scheduled tasks").setView(scroll(a,form))
-                .setPositiveButton("Create task",(d,w)->chooseTask(a)).setNeutralButton("Refresh",(d,w)->show(a))
+                .setPositiveButton("Create task",(d,w)->chooseTask(a)).setNeutralButton("Refresh",(d,w)->showPage(a,after))
                 .setNegativeButton("Close",null).create();
             if(list.length()==0)form.addView(DesignSystem.text(a,"No scheduled tasks. Create a reminder or a conditional notification.",13,DesignSystem.MUTED,false));
             for(int i=0;i<list.length();i++){
@@ -85,10 +87,17 @@ final class AssistantScheduleUi {
                 heading(a,item,kind(row.getString("kind"))+" · "+cadence(row),
                     state(row)+"\nNext: "+date(row.optLong("next_ms"))+conditionDetail(row));
                 DesignSystem.clickable(item,a,DesignSystem.SURFACE,DesignSystem.EDGE,22);
-                item.setOnClickListener(v->{dialog.dismiss();try{detail(a,row);}catch(Exception failure){notice(a,"Task unavailable.");}});
+                item.setOnClickListener(v->{dialog.dismiss();try{detail(a,AssistantSchedules.read(a,row.getString("id")));}catch(Exception failure){notice(a,"Task unavailable.");}});
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=DesignSystem.dp(a,9);
                 form.addView(item,lp);
+                android.widget.Button history=new android.widget.Button(a);history.setText("Occurrence history");
+                history.setOnClickListener(v->{try{showHistory(a,row.getString("id"),0);}catch(Exception unavailable){notice(a,"History unavailable.");}});
+                form.addView(history);
             }
+            if(after>0){android.widget.Button first=new android.widget.Button(a);first.setText("First page");form.addView(first);
+                first.setOnClickListener(v->{dialog.dismiss();showPage(a,0);});}
+            if(page.next()>0){android.widget.Button more=new android.widget.Button(a);more.setText("Next page");form.addView(more);
+                more.setOnClickListener(v->{dialog.dismiss();showPage(a,page.next());});}
             dialog.show();
         }catch(Exception failure){notice(a,"Encrypted scheduled tasks unavailable.");}
     }
@@ -128,6 +137,56 @@ final class AssistantScheduleUi {
                 else create(a,i==2);
             }).setNegativeButton("Cancel",(d,w)->show(a)).show();
     }
+    private static void choosePrerequisite(Activity a,long after,Consumer<JSONObject> selected){
+        try{
+            AssistantSchedules.Page page=AssistantSchedules.page(a,after,50,true);
+            JSONArray rows=page.rows();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            labels.add("No prerequisite");
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                labels.add(row.getString("title")+" · "+state(row));
+            }
+            if(page.next()>0)labels.add("Next page");
+            if(after>0)labels.add("First page");
+            new AlertDialog.Builder(a).setTitle("Choose local prerequisite")
+                .setItems(labels.toArray(new String[0]),(d,index)->{
+                    if(index==0){selected.accept(null);return;}
+                    if(index<=rows.length()){selected.accept(rows.optJSONObject(index-1));return;}
+                    if(page.next()>0&&index==rows.length()+1)choosePrerequisite(a,page.next(),selected);
+                    else choosePrerequisite(a,0,selected);
+                }).setNegativeButton("Cancel",null).show();
+        }catch(Exception unavailable){notice(a,"Local task prerequisites unavailable.");}
+    }
+    private static void showHistory(Activity a,String id,long after){
+        try{
+            JSONArray rows=AssistantSchedules.history(a,id,after,50);
+            LinearLayout form=DesignSystem.vertical(a);
+            form.setPadding(DesignSystem.dp(a,16),DesignSystem.dp(a,8),DesignSystem.dp(a,16),DesignSystem.dp(a,8));
+            heading(a,form,"Retained occurrence receipts","Local completion and notification delivery are separate outcomes.");
+            for(int i=0;i<rows.length();i++){
+                JSONObject receipt=rows.getJSONObject(i);
+                LinearLayout item=DesignSystem.card(a);
+                heading(a,item,receipt.getString("state")+" · "+date(receipt.optLong("finished_ms")),
+                    "Occurrence: "+receipt.getString("occurrence_id")+"\nDue: "+date(receipt.optLong("due_ms"))+
+                    "\nNotification: "+receipt.optString("notification","unknown"));
+                if(receipt.has("result"))item.addView(DesignSystem.text(a,receipt.optString("result"),13,DesignSystem.TEXT,false));
+                form.addView(item);
+            }
+            AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Occurrence history").setView(scroll(a,form))
+                .setPositiveButton("Close",null).create();
+            if(rows.length()==50){
+                long next=rows.getJSONObject(49).getLong("_journal_seq");
+                android.widget.Button more=new android.widget.Button(a);more.setText("Next page");form.addView(more);
+                more.setOnClickListener(v->{dialog.dismiss();showHistory(a,id,next);});
+            }
+            if(after>0){
+                android.widget.Button first=new android.widget.Button(a);first.setText("First page");form.addView(first);
+                first.setOnClickListener(v->{dialog.dismiss();showHistory(a,id,0);});
+            }
+            dialog.show();
+        }catch(Exception unavailable){notice(a,"Retained occurrence history unavailable.");}
+    }
     private static void createConditional(Activity a){
         LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(DesignSystem.dp(a,20),0,DesignSystem.dp(a,20),0);
@@ -151,18 +210,14 @@ final class AssistantScheduleUi {
         Spinner repeat=new Spinner(a);repeat.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,
             new String[]{"Once when condition matches","Repeat on observed false-to-true transitions"}));form.addView(repeat);
         heading(a,form,"Prerequisite","Optional: wait for a new completed occurrence of an existing local task. Previous results and manual retries do not qualify.");
-        java.util.ArrayList<String> ids=new java.util.ArrayList<>(),names=new java.util.ArrayList<>();
-        ids.add("");names.add("No prerequisite");
-        try{
-            JSONArray rows=AssistantSchedules.list(a);
-            for(int i=0;i<rows.length();i++){
-                JSONObject row=rows.getJSONObject(i);
-                if(AssistantSchedules.local(row)&&row.optLong("next_ms")>0){
-                    ids.add(row.getString("id"));names.add(row.getString("title")+" · "+state(row));
-                }
-            }
-        }catch(Exception unavailable){notice(a,"Local task prerequisites unavailable.");return;}
-        Spinner parent=new Spinner(a);parent.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,names));form.addView(parent);
+        final String[] selectedParent={"","No prerequisite"};
+        android.widget.Button parent=new android.widget.Button(a);parent.setText("No prerequisite");form.addView(parent);
+        parent.setOnClickListener(v->choosePrerequisite(a,0,row->{
+            try{selectedParent[0]=row==null?"":row.getString("id");
+                selectedParent[1]=row==null?"No prerequisite":row.getString("title");
+                parent.setText(selectedParent[1]);}
+            catch(Exception unavailable){notice(a,"Local task prerequisite unavailable.");}
+        }));
         TextView error=DesignSystem.text(a,"",12,DesignSystem.WARNING,true);form.addView(error);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Conditional notification").setView(scroll(a,form))
             .setPositiveButton("Review",null).setNegativeButton("Cancel",(d,w)->show(a)).create();
@@ -179,7 +234,7 @@ final class AssistantScheduleUi {
                 int first=checkedDelay,minutes=checkedInterval;
                 new AssistantSchedulePlan("reminder",name,first,minutes,message);
                 boolean once=repeat.getSelectedItemPosition()==0;
-                String prerequisite=ids.get(parent.getSelectedItemPosition()),prerequisiteName=names.get(parent.getSelectedItemPosition());
+                String prerequisite=selectedParent[0],prerequisiteName=selectedParent[1];
                 dialog.dismiss();
                 new AlertDialog.Builder(a).setTitle("Authorize conditional notification")
                     .setMessage(name+"\n"+rule.description()+"\nFirst check: "+date(AssistantSchedulePlan.first(System.currentTimeMillis(),first))+

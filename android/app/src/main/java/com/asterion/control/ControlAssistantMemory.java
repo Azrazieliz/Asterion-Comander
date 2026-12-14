@@ -38,7 +38,7 @@ final class ControlAssistantMemory {
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c){super(c,DB,null,4);}
+        Database(Context c){super(c,DB,null,5);}
         @Override public void onCreate(SQLiteDatabase db){
             db.execSQL("CREATE TABLE IF NOT EXISTS memory("+
                 "id TEXT PRIMARY KEY, project TEXT NOT NULL, origin TEXT NOT NULL,"+
@@ -47,11 +47,13 @@ final class ControlAssistantMemory {
             createConversations(db);
             createProjectSources(db);
             createSourceIndexes(db);
+            createSchedules(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
             if(oldVersion==1&&newVersion>=2){createConversations(db);oldVersion=2;}
             if(oldVersion==2&&newVersion>=3){createProjectSources(db);oldVersion=3;}
             if(oldVersion==3&&newVersion>=4){createSourceIndexes(db);oldVersion=4;}
+            if(oldVersion==4&&newVersion>=5){createSchedules(db);oldVersion=5;}
             if(oldVersion==newVersion)return;
             throw new IllegalStateException("memory_schema_requires_migration");
         }
@@ -569,57 +571,202 @@ final class ControlAssistantMemory {
             }finally{helper.close();}
         }
     }
-    // Local scheduled tasks use the same private memory key but independent AAD.
-    // The entire bounded task collection is sealed before any background dispatch.
+    // Schedules share the existing private database and AndroidKeyStore key.
+    // Index columns contain only routing metadata, never titles, prompts or answers.
+    // All dispatched rows are authenticated and compared with their index fields.
     private static final String SCHEDULE_PREFS="control_assistant_schedules_v1";
     private static final byte[] SCHEDULE_AAD="Asterion.Control.Schedules.v1".getBytes(StandardCharsets.UTF_8);
-    // Cache the authenticated plaintext only for the exact preference store
-    // and exact persisted ciphertext. A different Context/store or changed
-    // ciphertext must never inherit another collection's mutable rows.
-    private static SharedPreferences scheduleStore;
-    private static String scheduleCiphertext,schedulePlaintext;
-    static JSONArray loadSchedules(Context c)throws Exception{
+    private static final int SCHEDULE_ROW_BYTES=128*1024;
+    private static void createSchedules(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS schedule_row(seq INTEGER PRIMARY KEY AUTOINCREMENT,"+
+            "id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL,"+
+            "active INTEGER NOT NULL, due INTEGER NOT NULL, parent TEXT NOT NULL, waiting INTEGER NOT NULL,"+
+            "nonce BLOB NOT NULL,payload BLOB NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS schedule_due ON schedule_row(kind,active,enabled,due,seq)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS schedule_parent ON schedule_row(parent,waiting,seq)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS schedule_meta(id INTEGER PRIMARY KEY CHECK(id=1),nonce BLOB NOT NULL,payload BLOB NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS schedule_receipt(seq INTEGER PRIMARY KEY AUTOINCREMENT,"+
+            "schedule_id TEXT NOT NULL,occurrence TEXT NOT NULL,nonce BLOB NOT NULL,payload BLOB NOT NULL,"+
+            "UNIQUE(schedule_id,occurrence))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS schedule_receipt_history ON schedule_receipt(schedule_id,seq)");
+    }
+    interface ScheduleTransaction<T>{T run(ScheduleRows rows)throws Exception;}
+    static <T> T schedules(Context c,ScheduleTransaction<T> work)throws Exception{
         synchronized(LOCK){
-            SharedPreferences store=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE);
-            String sealed=store.getString("sealed",null);
-            if(sealed==null){
-                if(scheduleStore==store){scheduleStore=null;scheduleCiphertext=null;schedulePlaintext=null;}
-                return new JSONArray();
-            }
-            if(scheduleStore==store&&sealed.equals(scheduleCiphertext)&&schedulePlaintext!=null)
-                return new JSONArray(schedulePlaintext);
-            if(sealed.length()>2_000_000)throw new IllegalStateException("schedule_storage_budget");
-            byte[] bytes=android.util.Base64.decode(sealed,android.util.Base64.NO_WRAP);
-            if(bytes.length<28)throw new IllegalStateException("invalid_schedule_ciphertext");
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,java.util.Arrays.copyOf(bytes,12)));
-            cipher.updateAAD(SCHEDULE_AAD);
-            String plain=new String(cipher.doFinal(bytes,12,bytes.length-12),StandardCharsets.UTF_8);
-            JSONArray parsed=new JSONArray(plain);
-            scheduleStore=store;scheduleCiphertext=sealed;schedulePlaintext=plain;
-            return parsed;
+            Database helper=new Database(c.getApplicationContext());
+            try(SQLiteDatabase db=helper.getWritableDatabase()){
+                SecretKey secret=key();ScheduleRows rows=new ScheduleRows(db,secret);
+                migrateSchedules(c,rows);
+                db.beginTransaction();
+                try{T result=work.run(rows);db.setTransactionSuccessful();return result;}
+                finally{db.endTransaction();}
+            }finally{helper.close();}
         }
     }
-    static void saveSchedules(Context c,JSONArray rows)throws Exception{
-        synchronized(LOCK){
-            String serialized=rows.toString();
-            byte[] plain=serialized.getBytes(StandardCharsets.UTF_8);
-            if(rows.length()>32||plain.length>1_000_000)throw new IllegalStateException("schedule_storage_budget");
-            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE,key());
-            cipher.updateAAD(SCHEDULE_AAD);
-            byte[] nonce=cipher.getIV(),payload=cipher.doFinal(plain);
-            if(nonce.length!=12)throw new IllegalStateException("unexpected_schedule_nonce");
-            byte[] sealed=new byte[nonce.length+payload.length];
-            System.arraycopy(nonce,0,sealed,0,nonce.length);
-            System.arraycopy(payload,0,sealed,nonce.length,payload.length);
-            String encoded=android.util.Base64.encodeToString(sealed,android.util.Base64.NO_WRAP);
-            SharedPreferences store=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE);
-            if(!store.edit().putString("sealed",encoded).commit()){
-                scheduleStore=null;scheduleCiphertext=null;schedulePlaintext=null;
-                throw new IllegalStateException("schedule_receipt_not_persisted");
+    private static void migrateSchedules(Context c,ScheduleRows rows)throws Exception{
+        SharedPreferences store=c.getSharedPreferences(SCHEDULE_PREFS,Context.MODE_PRIVATE);
+        String legacy=store.getString("sealed",null);
+        if(legacy!=null&&legacy.length()>2_000_000)throw new IllegalStateException("legacy_schedule_storage_budget");
+        String identity=legacy==null?"empty":BrowserResearchText.sha(legacy);
+        String marker=null;
+        try(Cursor old=rows.db.rawQuery("SELECT nonce,payload FROM schedule_meta WHERE id=1",null)){
+            if(old.moveToFirst())marker=openSource(rows.secret,"schedule-index-migration-v2",old.getBlob(0),old.getBlob(1));
+        }
+        if(marker!=null){
+            if(!marker.equals(identity))throw new SecurityException("legacy_schedule_changed_after_migration");
+        }else{
+            if(store.getBoolean("indexed_v2",false))throw new IllegalStateException("schedule_index_missing_no_replay");
+            JSONArray previous=new JSONArray();
+            if(legacy!=null){
+                byte[] bytes=android.util.Base64.decode(legacy,android.util.Base64.NO_WRAP);
+                if(bytes.length<28)throw new IllegalStateException("invalid_schedule_ciphertext");
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,rows.secret,new GCMParameterSpec(128,java.util.Arrays.copyOf(bytes,12)));
+                cipher.updateAAD(SCHEDULE_AAD);
+                byte[] plain=cipher.doFinal(bytes,12,bytes.length-12);
+                try{previous=new JSONArray(new String(plain,StandardCharsets.UTF_8));}
+                finally{java.util.Arrays.fill(plain,(byte)0);}
             }
-            scheduleStore=store;scheduleCiphertext=encoded;schedulePlaintext=serialized;
+            rows.db.beginTransaction();
+            try{
+                if(rows.count()!=0)throw new IllegalStateException("schedule_migration_inconsistent");
+                for(int i=0;i<previous.length();i++){
+                    JSONObject row=previous.getJSONObject(i);
+                    rows.put(row);
+                    JSONArray history=row.optJSONArray("reminder_history");
+                    if(history!=null)for(int j=0;j<history.length();j++)rows.receipt(row.getString("id"),history.getJSONObject(j));
+                }
+                ContentValues entry=new ContentValues();entry.put("id",1);
+                sealSource(entry,rows.secret,"schedule-index-migration-v2",identity);
+                rows.db.insertOrThrow("schedule_meta",null,entry);rows.db.setTransactionSuccessful();
+            }finally{rows.db.endTransaction();}
+        }
+        // Keep the exact old encrypted collection for coordinated rollback;
+        // never read it as active schedules after migration. A missing marker
+        // after migration is damage, not permission to replay the old journal.
+        if(!store.getBoolean("indexed_v2",false)&&!store.edit().putBoolean("indexed_v2",true).commit())
+            throw new IllegalStateException("schedule_migration_marker_not_persisted");
+    }
+    static final class ScheduleRows{
+        private static final String COLUMNS="seq,id,revision,kind,enabled,active,due,parent,waiting,nonce,payload";
+        final SQLiteDatabase db;final SecretKey secret;
+        ScheduleRows(SQLiteDatabase db,SecretKey secret){this.db=db;this.secret=secret;}
+        private static String identity(JSONObject row)throws Exception{
+            String id=row.getString("id");
+            if(!id.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException("invalid_schedule_identity");
+            return id;
+        }
+        private static String kind(JSONObject row)throws Exception{
+            String k=row.getString("kind");
+            if(!java.util.Set.of("reminder","conditional","inference").contains(k))
+                throw new IllegalArgumentException("invalid_schedule_kind");
+            return k;
+        }
+        private static boolean active(JSONObject row){return "submitted".equals(row.optString("last_state"))||"reserved".equals(row.optString("last_state"));}
+        private static String parent(JSONObject row){return row.optString("condition_dependency","");}
+        private static boolean waiting(JSONObject row){return !parent(row).isEmpty()&&row.optString("dependency_occurrence","").isEmpty();}
+        private static String aad(String id,long revision){return "schedule-row-v2\n"+id+"\n"+revision;}
+        private JSONObject read(Cursor c)throws Exception{
+            String id=c.getString(1);long revision=c.getLong(2);
+            JSONObject row=new JSONObject(openSource(secret,aad(id,revision),c.getBlob(9),c.getBlob(10)));
+            if(revision<=0||!identity(row).equals(id)||!kind(row).equals(c.getString(3))||
+                (row.getBoolean("enabled")?1:0)!=c.getInt(4)||(active(row)?1:0)!=c.getInt(5)||
+                row.getLong("next_ms")!=c.getLong(6)||!parent(row).equals(c.getString(7))||
+                (waiting(row)?1:0)!=c.getInt(8))throw new SecurityException("schedule_index_payload_mismatch");
+            return row.put("_journal_seq",c.getLong(0)).put("_journal_revision",revision);
+        }
+        JSONObject get(String id)throws Exception{
+            try(Cursor c=db.rawQuery("SELECT "+COLUMNS+" FROM schedule_row WHERE id=?",new String[]{id})){
+                return c.moveToFirst()?read(c):null;
+            }
+        }
+        JSONObject require(String id)throws Exception{
+            JSONObject row=get(id);if(row==null)throw new IllegalArgumentException("Schedule unavailable");return row;
+        }
+        long count(){
+            try(Cursor c=db.rawQuery("SELECT COUNT(*) FROM schedule_row",null)){c.moveToFirst();return c.getLong(0);}
+        }
+        JSONArray page(long after,int limit,boolean prerequisites)throws Exception{
+            if(after<0||limit<1||limit>100)throw new IllegalArgumentException("invalid_schedule_page");
+            return select("seq>?"+(prerequisites?" AND kind IN ('reminder','conditional') AND due>0":""),
+                new String[]{Long.toString(after)},"seq",limit);
+        }
+        private JSONArray select(String where,String[] args,String order,int limit)throws Exception{
+            JSONArray out=new JSONArray();
+            try(Cursor c=db.rawQuery("SELECT "+COLUMNS+" FROM schedule_row WHERE "+where+" ORDER BY "+order+" LIMIT "+limit,args)){
+                while(c.moveToNext())out.put(read(c));
+            }
+            return out;
+        }
+        JSONObject active(boolean local)throws Exception{
+            JSONArray rows=select("active=1 AND "+(local?"kind IN ('reminder','conditional')":"kind='inference'"),null,"seq",1);
+            return rows.optJSONObject(0);
+        }
+        JSONObject due(String kind,long now)throws Exception{
+            JSONArray rows=select("kind=? AND active=0 AND enabled=1 AND due>0 AND due<=?",
+                new String[]{kind,Long.toString(now)},"due,seq",1);
+            return rows.optJSONObject(0);
+        }
+        long earliestLocal(long now)throws Exception{
+            if(active(true)!=null)return now;
+            JSONArray rows=select("kind IN ('reminder','conditional') AND active=0 AND enabled=1 AND due>0",null,"due,seq",1);
+            JSONObject row=rows.optJSONObject(0);return row==null?0:row.getLong("next_ms");
+        }
+        JSONArray dependents(String id,long after)throws Exception{
+            return select("parent=? AND waiting=1 AND seq>?",new String[]{id,Long.toString(after)},"seq",64);
+        }
+        void put(JSONObject input)throws Exception{
+            String id=identity(input),k=kind(input);
+            long previous=input.optLong("_journal_revision",0),revision=Math.addExact(previous,1);
+            long due=input.getLong("next_ms");
+            if(previous<0||due<0)throw new IllegalArgumentException("invalid_schedule_clock");
+            JSONObject row=new JSONObject(input.toString());row.remove("_journal_seq");row.remove("_journal_revision");
+            String plain=row.toString();
+            if(plain.getBytes(StandardCharsets.UTF_8).length>SCHEDULE_ROW_BYTES)throw new IllegalStateException("schedule_row_storage_budget");
+            ContentValues values=new ContentValues();
+            values.put("id",id);values.put("revision",revision);values.put("kind",k);
+            values.put("enabled",row.getBoolean("enabled")?1:0);values.put("active",active(row)?1:0);
+            values.put("due",due);values.put("parent",parent(row));values.put("waiting",waiting(row)?1:0);
+            sealSource(values,secret,aad(id,revision),plain);
+            if(previous==0)input.put("_journal_seq",db.insertOrThrow("schedule_row",null,values));
+            else if(db.update("schedule_row",values,"id=? AND revision=?",new String[]{id,Long.toString(previous)})!=1)
+                throw new IllegalStateException("schedule_revision_changed");
+            input.put("_journal_revision",revision);
+        }
+        void delete(JSONObject row)throws Exception{
+            String id=identity(row);
+            if(db.delete("schedule_row","id=? AND revision=?",new String[]{id,Long.toString(row.getLong("_journal_revision"))})!=1)
+                throw new IllegalStateException("schedule_revision_changed");
+            db.delete("schedule_receipt","schedule_id=?",new String[]{id});
+        }
+        private String receiptAad(String id,String occurrence){return "schedule-receipt-v2\n"+id+"\n"+occurrence;}
+        void receipt(String id,JSONObject row)throws Exception{
+            String occurrence=row.getString("occurrence_id");
+            if(occurrence.isEmpty()||occurrence.length()>256||occurrence.contains("\n"))throw new IllegalArgumentException("invalid_occurrence_identity");
+            String binding=receiptAad(id,occurrence),plain=row.toString();
+            if(plain.getBytes(StandardCharsets.UTF_8).length>SCHEDULE_ROW_BYTES)throw new IllegalStateException("schedule_receipt_storage_budget");
+            try(Cursor c=db.rawQuery("SELECT nonce,payload FROM schedule_receipt WHERE schedule_id=? AND occurrence=?",new String[]{id,occurrence})){
+                if(c.moveToFirst()){
+                    if(!openSource(secret,binding,c.getBlob(0),c.getBlob(1)).equals(plain))
+                        throw new SecurityException("schedule_receipt_identity_conflict");
+                    return;
+                }
+            }
+            ContentValues entry=new ContentValues();entry.put("schedule_id",id);entry.put("occurrence",occurrence);
+            sealSource(entry,secret,binding,plain);db.insertOrThrow("schedule_receipt",null,entry);
+        }
+        JSONArray receipts(String id,long after,int limit)throws Exception{
+            if(after<0||limit<1||limit>100)throw new IllegalArgumentException("invalid_schedule_receipt_page");
+            JSONArray result=new JSONArray();
+            try(Cursor c=db.rawQuery("SELECT seq,occurrence,nonce,payload FROM schedule_receipt WHERE schedule_id=? AND seq>? ORDER BY seq LIMIT "+limit,
+                new String[]{id,Long.toString(after)})){
+                while(c.moveToNext()){
+                    JSONObject receipt=new JSONObject(openSource(secret,receiptAad(id,c.getString(1)),c.getBlob(2),c.getBlob(3)));
+                    if(!receipt.getString("occurrence_id").equals(c.getString(1)))throw new SecurityException("schedule_receipt_identity_mismatch");
+                    result.put(receipt.put("_journal_seq",c.getLong(0)));
+                }
+            }
+            return result;
         }
     }
     private static SecretKey key() throws Exception {

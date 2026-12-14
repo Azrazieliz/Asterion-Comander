@@ -10,9 +10,12 @@ import java.util.UUID;
 /** Actual encrypted conditional scheduler. Injected observations deliberately
  * do not claim physical battery/network changes or OS notification delivery. */
 final class ConditionalScheduleProbe {
+    private static void save(Context c,JSONArray page)throws Exception{
+        ControlAssistantMemory.schedules(c,rows->{for(int i=0;i<page.length();i++)rows.put(page.getJSONObject(i));return null;});
+    }
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
     private static JSONObject row(Context c,String id)throws Exception{
-        JSONArray list=AssistantSchedules.list(c);
+        JSONArray list=AssistantSchedules.page(c,0,100,false).rows();
         for(int i=0;i<list.length();i++){
             JSONObject row=list.getJSONObject(i);
             if(id.equals(row.getString("id")))return row;
@@ -24,10 +27,10 @@ final class ConditionalScheduleProbe {
         return history==null?0:history.length();
     }
     private static void due(Context c,String id)throws Exception{
-        JSONArray list=AssistantSchedules.list(c);
+        JSONArray list=AssistantSchedules.page(c,0,100,false).rows();
         for(int i=0;i<list.length();i++)if(id.equals(list.getJSONObject(i).getString("id")))
             list.getJSONObject(i).put("next_ms",System.currentTimeMillis()-1000);
-        ControlAssistantMemory.saveSchedules(c,list);
+        save(c,list);
     }
     static void run(Context context)throws Exception{
         String suffix=UUID.randomUUID().toString();
@@ -36,6 +39,14 @@ final class ConditionalScheduleProbe {
             @Override public SharedPreferences getSharedPreferences(String name,int mode){
                 return context.getSharedPreferences(name+"-"+suffix,mode);
             }
+            @Override public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String name,int mode,android.database.sqlite.SQLiteDatabase.CursorFactory factory){
+                return context.openOrCreateDatabase(name+"-"+suffix,mode,factory);
+            }
+            @Override public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String name,int mode,android.database.sqlite.SQLiteDatabase.CursorFactory factory,android.database.DatabaseErrorHandler handler){
+                return context.openOrCreateDatabase(name+"-"+suffix,mode,factory,handler);
+            }
+            @Override public java.io.File getDatabasePath(String name){return context.getDatabasePath(name+"-"+suffix);}
+            @Override public boolean deleteDatabase(String name){return context.deleteDatabase(name+"-"+suffix);}
             @Override public Object getSystemService(String name){
                 if(Context.ALARM_SERVICE.equals(name)||Context.NOTIFICATION_SERVICE.equals(name))return null;
                 return super.getSystemService(name);
@@ -60,21 +71,30 @@ final class ConditionalScheduleProbe {
                 @Override public SharedPreferences getSharedPreferences(String name,int mode){
                     return context.getSharedPreferences(name+"-other-"+suffix,mode);
                 }
+            @Override public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String name,int mode,android.database.sqlite.SQLiteDatabase.CursorFactory factory){
+                return context.openOrCreateDatabase(name+"-other-"+suffix,mode,factory);
+            }
+            @Override public android.database.sqlite.SQLiteDatabase openOrCreateDatabase(String name,int mode,android.database.sqlite.SQLiteDatabase.CursorFactory factory,android.database.DatabaseErrorHandler handler){
+                return context.openOrCreateDatabase(name+"-other-"+suffix,mode,factory,handler);
+            }
+            @Override public java.io.File getDatabasePath(String name){return context.getDatabasePath(name+"-other-"+suffix);}
+            @Override public boolean deleteDatabase(String name){return context.deleteDatabase(name+"-other-"+suffix);}
                 @Override public Object getSystemService(String name){
                     if(Context.ALARM_SERVICE.equals(name)||Context.NOTIFICATION_SERVICE.equals(name))return null;
                     return super.getSystemService(name);
                 }
             };
             try{
-                require(AssistantSchedules.list(other).length()==0,"separate encrypted store starts empty");
+                require(AssistantSchedules.page(other,0,100,false).rows().length()==0,"separate encrypted store starts empty");
                 String separate=AssistantSchedules.create(other,new AssistantSchedulePlan("reminder","Separate",1,15,"Fixture"),null);
-                require(AssistantSchedules.list(isolated).length()==2,"first store preserved");
+                require(AssistantSchedules.page(isolated,0,100,false).rows().length()==2,"first store preserved");
                 require(row(isolated,parent).getString("id").equals(parent),"first store exact identity");
                 require(row(other,separate).getString("id").equals(separate),"second store exact identity");
                 AssistantSchedules.delete(other,separate);
-                require(AssistantSchedules.list(isolated).length()==2,"other store deletion isolated");
+                require(AssistantSchedules.page(isolated,0,100,false).rows().length()==2,"other store deletion isolated");
             }finally{
                 other.getSharedPreferences("control_assistant_schedules_v1",Context.MODE_PRIVATE).edit().clear().commit();
+            other.deleteDatabase("asterion_control_ai_memories_v1.db");
             }
             due(isolated,dependent);
             AssistantSchedules.runDueReminders(isolated,rule->ConditionalScheduleRule.Match.TRUE);
@@ -134,17 +154,46 @@ final class ConditionalScheduleProbe {
             require("unavailable".equals(row(isolated,waits).getString("dependency_state")),"deleted unsatisfied prerequisite is explicit");
             // Interrupted dispatch uses original local reconciliation, never
             // creates a second notification from the same observation.
-            JSONArray records=AssistantSchedules.list(isolated);
+            JSONArray records=AssistantSchedules.page(isolated,0,100,false).rows();
             for(int i=0;i<records.length();i++){
                 JSONObject r=records.getJSONObject(i);
                 if(dependent.equals(r.getString("id")))r.put("last_state","reserved")
                     .put("occurrence_id","interrupted-conditional").put("notification","pending_dispatch");
             }
-            ControlAssistantMemory.saveSchedules(isolated,records);
+            save(isolated,records);
             AssistantSchedules.runDueReminders(isolated,rule->ConditionalScheduleRule.Match.TRUE);
             require("outcome_unknown".equals(row(isolated,dependent).getString("last_state")),"interrupted dispatch not replayed");
+            String stale=AssistantSchedules.createConditional(isolated,"Stale sample","Fixture",battery,1,15,true,"");
+            due(isolated,stale);
+            java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+            Thread worker=new Thread(()->{
+                try{AssistantSchedules.runDueReminders(isolated,rule->{
+                    started.countDown();
+                    try{release.await();}catch(InterruptedException stopped){Thread.currentThread().interrupt();return ConditionalScheduleRule.Match.UNKNOWN;}
+                    return ConditionalScheduleRule.Match.TRUE;
+                });}catch(Throwable failure){error.set(failure);}
+            });
+            worker.start();
+            try{
+                require(started.await(5,java.util.concurrent.TimeUnit.SECONDS),"observer started");
+                AssistantSchedules.pause(isolated,stale,false);
+            }finally{release.countDown();worker.join(10000);}
+            require(!worker.isAlive()&&error.get()==null&&occurrences(isolated,stale)==0,"late observation cannot fire paused revision");
+            java.util.ArrayList<String> added=new java.util.ArrayList<>();
+            for(int i=0;i<70;i++)added.add(AssistantSchedules.create(isolated,new AssistantSchedulePlan("reminder","Indexed fixture "+i,60,15,"Fixture"),null));
+            long cursor=0,count=0;
+            do{
+                AssistantSchedules.Page page=AssistantSchedules.page(isolated,cursor,17,false);
+                count+=page.rows().length();cursor=page.next();
+            }while(cursor>0);
+            require(count==AssistantSchedules.page(isolated,0,17,false).total()&&count>32,"paged collection exceeds retired ceiling");
+            for(String item:added)AssistantSchedules.delete(isolated,item);
+
         }finally{
             isolated.getSharedPreferences("control_assistant_schedules_v1",Context.MODE_PRIVATE).edit().clear().commit();
+            isolated.deleteDatabase("asterion_control_ai_memories_v1.db");
             ReminderAlarmReceiver.restore(context);
         }
     }
