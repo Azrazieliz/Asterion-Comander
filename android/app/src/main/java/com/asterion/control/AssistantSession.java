@@ -194,6 +194,11 @@ final class AssistantSession {
     }
     void authorize(Context context,AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!canOperate(owner,message)||message.actionRecord!=null)return;
+        if(proposal.length()!=4||!(proposal.opt("expected_authority_revision") instanceof String pin)||
+            !pin.matches("[0-9a-f]{64}")||!(proposal.opt("payload") instanceof JSONObject))
+            throw new IllegalArgumentException("Current reviewed authority revision required");
+        // Preserve the owner's exact reviewed bytes across asynchronous dispatch.
+        final String reviewedRequest=proposal.toString();
         Context app=context.getApplicationContext();
         AssistantActionRecord initial=new AssistantActionRecord("assistant-"+UUID.randomUUID(),
             proposal.optString("package"),proposal.optString("action"),"submission_pending","outcome_unknown");
@@ -207,10 +212,11 @@ final class AssistantSession {
             AssistantActionRecord observed=initial;
             boolean invoking=false;
             try{
-                AssistantCapabilities.validate(app,proposal);
-                JSONObject request=new JSONObject(proposal.toString()).put("request_id",initial.requestId);
+                JSONObject reviewed=new JSONObject(reviewedRequest);
+                AssistantCapabilities.validate(app,reviewed); // stale pins are refused, never refreshed
+                JSONObject request=reviewed.put("request_id",initial.requestId);
                 invoking=true;
-                JSONObject receipt=AppBridge.invoke(app,request);
+                JSONObject receipt=AppBridge.invokePinned(app,request);
                 observed=observed.submitted(receipt.optString("status","outcome_unknown"));
                 observed=AssistantPartnerEvidence.observe(observed,receipt);
                 JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);

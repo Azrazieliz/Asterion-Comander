@@ -131,7 +131,68 @@ final class AssistantCapabilities {
      * scoped request IDs only. Chat cannot impersonate the Browser or mint
      * a second producer route from a capability name. */
     static boolean assistantRoute(String pkg,String action){
-        return !("com.asterion.nexus".equals(pkg)&&"download.enqueue".equals(action));
+        return !PartnerCapabilityGraph.browserOwned(pkg,action);
+    }
+    private static PartnerCapabilityGraph.Pack observedPack(String pkg,JSONObject pack)throws Exception{
+        if(!Boolean.TRUE.equals(pack.opt("ok"))||!Boolean.TRUE.equals(pack.opt("owner_approved"))||
+            !Boolean.TRUE.equals(pack.opt("capabilities_available"))||!pkg.equals(pack.opt("package"))||
+            !(pack.opt("pack_version") instanceof Integer))
+            throw new SecurityException("capability_not_verified");
+        JSONArray offered=pack.getJSONArray("actions");
+        java.util.ArrayList<PartnerCapabilityGraph.Action> routes=new java.util.ArrayList<>();
+        for(int i=0;i<offered.length();i++){
+            JSONObject row=offered.getJSONObject(i);
+            routes.add(new PartnerCapabilityGraph.Action(row.getString("name"),row.getString("intent"),row.optString("module","")));
+        }
+        return new PartnerCapabilityGraph.Pack(pkg,pack.getString("authority_revision"),pack.getInt("pack_version"),routes);
+    }
+    /** Owner reviews the actual current advertised route and exact payload
+     * before authorization. The returned object is not a permission grant. */
+    record Review(String request,String description){}
+    static Review review(Context context,JSONObject proposal)throws Exception{
+        if(proposal.length()!=3||!(proposal.opt("package") instanceof String)||
+            !(proposal.opt("action") instanceof String)||!(proposal.opt("payload") instanceof JSONObject payload)||
+            payload.toString().length()>4096)throw new IllegalArgumentException("Invalid action proposal");
+        String pkg=proposal.getString("package");
+        JSONObject observation=AppBridge.capabilities(context,pkg);
+        PartnerCapabilityGraph.Pack pack=observedPack(pkg,observation);
+        PartnerCapabilityGraph.Action action=pack.reviewable(proposal.getString("action"));
+        JSONObject request=new JSONObject(proposal.toString()).put("expected_authority_revision",pack.authorityRevision());
+        String description=pkg+" / "+action.name()+"\nIntent: "+action.intent()+
+            (action.module().isEmpty()?"":"\nModule: "+action.module())+"\nSigned capability pack: "+pack.version()+
+            "\nAuthority revision: "+pack.authorityRevision()+"\n\nExact payload:\n"+payload.toString(2)+
+            "\n\nAuthorize one invocation only. A changed pack or approval requires a new review. The provider has not published an input schema through v1.";
+        return new Review(request.toString(),description);
+    }
+    /** Exact provider/action relationships, not guessed inter-app requirements.
+     * Each action still needs a fresh matching bridge check and owner review. */
+    static JSONObject dependencyGraph(Context context,String pkg)throws Exception{
+        JSONObject observed=AppBridge.capabilities(context,pkg);
+        JSONObject graph=new JSONObject().put("schema","asterion.control.partner-dependencies/1")
+            .put("package",pkg).put("observed_at_ms",System.currentTimeMillis()).put("current_execution_authority",false)
+            .put("provider_dependencies","not_advertised_by_v1").put("artifact_schema","not_advertised_by_v1");
+        if(!Boolean.TRUE.equals(observed.opt("ok"))){
+            return graph.put("state","unavailable").put("reason",observed.optString("reason","provider_not_confirmed"));
+        }
+        PartnerCapabilityGraph.Pack pack=observedPack(pkg,observed);
+        JSONArray nodes=new JSONArray(),edges=new JSONArray();
+        nodes.put(new JSONObject().put("id","bridge").put("kind","approved_signed_provider").put("package",pkg)
+            .put("authority_revision",pack.authorityRevision()).put("pack_version",pack.version()));
+        int index=0;
+        for(PartnerCapabilityGraph.Route route:pack.routes()){
+            String id="route:"+index++;
+            PartnerCapabilityGraph.Action action=route.action();
+            nodes.put(new JSONObject().put("id",id).put("kind","advertised_action").put("name",action.name())
+                .put("intent",action.intent()).put("module",action.module()).put("state",route.state()));
+            edges.put(new JSONObject().put("from",id).put("to","bridge").put("kind","requires_exact_current_provider"));
+        }
+        if(observed.has("nexus_library_access")){
+            nodes.put(new JSONObject().put("id","library").put("kind","separately_scoped_library")
+                .put("state","bridge_does_not_grant_access").put("observed_contract",observed.getJSONObject("nexus_library_access")));
+        }
+        return graph.put("state","historical_observation").put("nodes",nodes).put("edges",edges)
+            .put("provider_observed_at_ms",observed.getLong("observed_at_ms"))
+            .put("unpublished_knowledge_categories",observed.getJSONArray("unpublished_knowledge_categories"));
     }
     static void validate(Context context,JSONObject proposal)throws Exception{
         if(!assistantRoute(proposal.optString("package"),proposal.optString("action")))

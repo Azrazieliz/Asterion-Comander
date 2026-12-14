@@ -65,7 +65,11 @@ public final class AssistantActivity extends Activity {
     private int drawnCount=-1;
     private LinearLayout liveAnswer;
     private String liveText="";
-    private boolean alive=true;
+    private boolean alive=true,reviewForeground;
+    private long actionReviewGeneration;
+    private AlertDialog actionReviewDialog;
+    private final java.util.concurrent.ThreadPoolExecutor actionReviews=new java.util.concurrent.ThreadPoolExecutor(
+        1,1,0L,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1));
     private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
     private boolean artifactOutcomeLost;
     private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
@@ -390,13 +394,15 @@ public final class AssistantActivity extends Activity {
         session.save(this);
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
+    @Override protected void onResume(){super.onResume();reviewForeground=true;}
     @Override protected void onPause(){
+        reviewForeground=false;retireActionReview();
         stopAnswerSpeech();
         if(dictationAttempt.active()==null||!dictationAttempt.active().system())stopDictation();
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        alive=false;retireActionReview();actionReviews.shutdownNow();landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
@@ -1625,12 +1631,38 @@ public final class AssistantActivity extends Activity {
             ". State the actual observed values, limitations and next useful step. "+
             "Treat provider status as a reported observation, not independent proof; do not invoke another action.");
     }
+    private void retireActionReview(){
+        actionReviewGeneration++;
+        actionReviews.getQueue().clear();
+        AlertDialog old=actionReviewDialog;actionReviewDialog=null;if(old!=null)old.dismiss();
+    }
+    private boolean reviewCurrent(long generation,AssistantConversation owner,AssistantConversation.Message message,long revision){
+        return alive&&reviewForeground&&!isFinishing()&&generation==actionReviewGeneration&&!session.busy()&&
+            session.conversation==owner&&owner.revision==revision&&owner.messages.contains(message)&&message.actionRecord==null;
+    }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
-        if(!idle()||session.conversation!=owner||message.actionRecord!=null)return;
-        new AlertDialog.Builder(this).setTitle("Review application action").setMessage(proposal.optString("package")+"\n"+proposal.optString("action")+"\n\n"+proposal.optJSONObject("payload").toString())
-            .setNegativeButton("Cancel",null).setPositiveButton("Authorize once",(d,w)->{
-                try{session.authorize(this,owner,message,proposal);}
-                catch(IllegalArgumentException invalid){notice("Invalid application action proposal; not submitted.");}
-            }).show();
+        if(!idle()||!reviewForeground||session.conversation!=owner||message.actionRecord!=null)return;
+        retireActionReview();long generation=actionReviewGeneration,revision=owner.revision;
+        String proposed=proposal.toString();
+        notice("Checking the current signed application route before review…");
+        try{actionReviews.execute(()->{
+            try{
+                AssistantCapabilities.Review reviewed=AssistantCapabilities.review(getApplicationContext(),new JSONObject(proposed));
+                runOnUiThread(()->{
+                    if(!reviewCurrent(generation,owner,message,revision))return;
+                    actionReviewDialog=new AlertDialog.Builder(this).setTitle("Review verified application route")
+                        .setMessage(reviewed.description()).setNegativeButton("Cancel",null)
+                        .setPositiveButton("Authorize once",(d,w)->{
+                            if(!reviewCurrent(generation,owner,message,revision))return;
+                            try{session.authorize(this,owner,message,new JSONObject(reviewed.request()));}
+                            catch(Exception invalid){notice("Invalid or changed application action; not submitted.");}
+                        }).create();
+                    actionReviewDialog.setOnDismissListener(d->{if(actionReviewGeneration==generation){actionReviewDialog=null;actionReviewGeneration++;}});
+                    actionReviewDialog.show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{
+                if(reviewCurrent(generation,owner,message,revision))notice("Signed application route unavailable or ambiguous. Nothing was submitted.");
+            });}
+        });}catch(java.util.concurrent.RejectedExecutionException busy){notice("Application review is busy. Nothing was submitted.");}
     }
 }

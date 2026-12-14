@@ -1902,7 +1902,30 @@ public final class ControlCognitionActivity extends Activity {
             .put("horizontal",saved.horizontal).put("vertical",saved.vertical).put("scale",saved.scale)
             .put("quiet",quiet).put("visible",visible)),receipt->refresh());
     }
+    private void inspectPartnerRoutes(){
+        if(!alive||!started||!resumed||!"Capabilities".equals(tab))return;
+        perform(()->AppBridge.list(this),inventory->{
+            if(!resumed||!"Capabilities".equals(tab))return;
+            JSONArray apps=inventory.optJSONArray("apps");
+            if(apps==null||apps.length()==0){showNotice("No visible signed bridge was discovered.");return;}
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>(),packages=new java.util.ArrayList<>();
+            for(int i=0;i<apps.length();i++){
+                JSONObject row=apps.optJSONObject(i);if(row==null)continue;
+                packages.add(row.optString("package"));labels.add(row.optString("name")+" · "+
+                    (row.optBoolean("approved")?"locally approved":"approval required"));
+            }
+            new AlertDialog.Builder(this).setTitle(inventory.optBoolean("truncated")?"Visible partners (partial)":"Visible partners")
+                .setItems(labels.toArray(new String[0]),(d,index)->{
+                    if(!alive||!started||!resumed||!"Capabilities".equals(tab))return;
+                    perform(()->AssistantCapabilities.dependencyGraph(this,packages.get(index)),graph->{
+                        if(resumed&&"Capabilities".equals(tab))showResult("Signed provider dependency evidence",graph);
+                    });
+                }).setNegativeButton("Close",null).show();
+        });
+    }
     private void renderCapabilities(){
+        LinearLayout partners=card("Signed partner routes","Inspect the observed provider, version and action dependencies. No action, Library access or permission is granted by discovery.");
+        gap(partners,10);partners.addView(button("Inspect signed partner routes",this::inspectPartnerRoutes));card(partners);
         body.addView(text("Actual capabilities",20,DesignSystem.TEXT,true));gap(body,8);body.addView(text("Availability, execution and verification are separate measurements. A source implementation alone does not establish competence.",14,DesignSystem.MUTED,false));gap(body,14);JSONArray capabilities=state.optJSONArray("capabilities");
         if(capabilities==null||capabilities.length()==0)card(card("Capability discovery pending","No capability observations are currently available."));
         else for(int i=0;i<capabilities.length();i++){
