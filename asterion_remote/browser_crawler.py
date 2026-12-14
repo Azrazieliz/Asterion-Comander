@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
-from urllib.robotparser import RobotFileParser
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
+
+from .robots_policy import parse_policy
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -36,6 +37,8 @@ MAX_ROBOTS = 262_144
 _MIN_HOST_INTERVAL = 1.0
 _rate_lock = threading.Lock()
 _last_request: dict[str, float] = {}
+_host_intervals: dict[str, tuple[float, float]] = {}
+_MAX_RATE_WAIT = 12.0
 
 
 class CaptureRequest(BaseModel):
@@ -76,6 +79,7 @@ _CREDENTIAL_PARAMETERS = frozenset({
     "access_token", "id_token", "refresh_token", "api_key", "apikey",
     "authorization", "password", "passwd", "client_secret", "session_id",
     "sessionid", "signature", "x-amz-signature", "x-goog-signature",
+    "token", "auth_token", "session_token", "sig", "oauth_token",
 })
 _TRANSITION_NETWORKS = tuple(ipaddress.ip_network(x) for x in (
     "2002::/16", "2001::/32", "64:ff9b::/96", "64:ff9b:1::/48"
@@ -132,7 +136,13 @@ def _normalized_url(url: str, *, https_only: bool = True) -> str:
         if any(key.casefold() in _CREDENTIAL_PARAMETERS for key, _ in
                parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=256)):
             raise HTTPException(422, "Credential-bearing URL is not public research")
-        normalized = urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", parsed.query, ""))
+        # Request-target encoding is UTF-8 percent encoding, without decoding
+        # existing escapes or changing query order/semantics.
+        if re.search(r"%(?![0-9a-fA-F]{2})", parsed.path + parsed.query):
+            raise HTTPException(422, "Malformed percent escape in public URL")
+        path = quote(parsed.path or "/", safe="/!$&'()*+,;=:@-._~%")
+        query = quote(parsed.query, safe="/?!$&'()*+,;=:@-._~%")
+        normalized = urlunsplit((parsed.scheme.lower(), netloc, path, query, ""))
         if len(normalized) > 2048:
             raise HTTPException(422, "Normalized public URL exceeds input budget")
         return normalized
@@ -155,12 +165,35 @@ def validated_public_https(url: str) -> tuple[str, str, str]:
 
 
 def _rate(host: str) -> None:
+    deadline = time.monotonic() + _MAX_RATE_WAIT
+    while True:
+        with _rate_lock:
+            now = time.monotonic()
+            interval, expiry = _host_intervals.get(host, (_MIN_HOST_INTERVAL, 0.0))
+            if expiry <= now:
+                interval = _MIN_HOST_INTERVAL
+                _host_intervals.pop(host, None)
+            delay = interval - (now - _last_request.get(host, now - interval))
+            if delay <= 0:
+                _last_request[host] = now
+                # Remove expired inactive origin records; no unbounded
+                # lifetime accumulation of every domain ever researched.
+                for stale in [k for k, last in _last_request.items() if now - last > 3600]:
+                    _last_request.pop(stale, None)
+                    _host_intervals.pop(stale, None)
+                return
+        if time.monotonic() + delay > deadline:
+            raise HTTPException(429, "Public origin rate wait exceeds request budget")
+        time.sleep(delay)
+
+
+def _honor_delay(host: str, delay: float) -> None:
+    if delay > _MAX_RATE_WAIT:
+        raise HTTPException(429, "Website crawl delay exceeds bounded research budget")
     with _rate_lock:
         now = time.monotonic()
-        delay = _MIN_HOST_INTERVAL - (now - _last_request.get(host, now - _MIN_HOST_INTERVAL))
-        _last_request[host] = now + max(0.0, delay)
-    if delay > 0:
-        time.sleep(delay)
+        previous, expiry = _host_intervals.get(host, (0.0, 0.0))
+        _host_intervals[host] = (max(_MIN_HOST_INTERVAL, delay, previous if expiry > now else 0.0), now + 3600)
 
 
 def _fetch(url: str, limit: int) -> Fetched:
@@ -177,15 +210,19 @@ def _fetch(url: str, limit: int) -> Fetched:
         pairs = response.getheaders()
         headers = {k.lower(): v for k, v in pairs}
         lengths = [v.strip() for k, v in pairs if k.lower() == "content-length"]
-        if lengths and (len(set(lengths)) != 1 or not lengths[0].isdigit() or len(lengths[0]) > 18):
+        if lengths and (len(set(lengths)) != 1 or not re.fullmatch(r"[0-9]+", lengths[0]) or len(lengths[0]) > 18):
             raise HTTPException(502, "Ambiguous public response extent")
         declared = int(lengths[0]) if lengths else None
         if response.status in (301, 302, 303, 307, 308):
             # The redirect's body is not evidence and is not needed to
             # validate the next public destination.
             return Fetched(response.status, b"", headers)
-        if headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+        encodings = [v.strip().lower() for k, v in pairs if k.lower() == "content-encoding"]
+        if any(v not in ("", "identity") for v in encodings):
             raise HTTPException(415, "Unexpected encoded response; static capture declined")
+        transfers = [v.strip().lower() for k, v in pairs if k.lower() == "transfer-encoding"]
+        if transfers and transfers != ["chunked"]:
+            raise HTTPException(502, "Unsupported public response transfer framing")
         if declared is not None and declared > limit:
             raise HTTPException(413, "Public page exceeds bounded capture size")
         if lengths and "transfer-encoding" in headers:
@@ -196,6 +233,8 @@ def _fetch(url: str, limit: int) -> Fetched:
             if time.monotonic() >= deadline:
                 raise HTTPException(504, "Public response body deadline exceeded")
             block = response.read1(min(65536, limit + 1 - len(body)))
+            if time.monotonic() >= deadline:
+                raise HTTPException(504, "Public response body deadline exceeded")
             if not block:
                 break
             body.extend(block)
@@ -332,7 +371,9 @@ def _media_type(value: str) -> tuple[str, str]:
     charset = msg.get_content_charset() or "utf-8"
     try:
         charset = codecs.lookup(charset).name
-    except LookupError:
+        # Registered binary transforms are not character encodings.
+        b"x".decode(charset, "replace")
+    except (LookupError, UnicodeError):
         charset = "utf-8"
     return mime, charset
 
@@ -345,10 +386,13 @@ def _robots(url: str) -> str:
         return "not_present"
     if response.status != 200:
         raise HTTPException(403, "Robots policy not readable; crawl declined")
-    reader = RobotFileParser()
-    reader.parse(response.content.decode("utf-8", "replace").splitlines())
-    if not reader.can_fetch(USER_AGENT, url):
+    try:
+        policy = parse_policy(response.content, "AsterionBrowser")
+    except (ValueError, UnicodeError):
+        raise HTTPException(403, "Robots policy not interpretable; crawl declined") from None
+    if not policy.allows(url):
         raise HTTPException(403, "Website robots policy disallows this crawler")
+    _honor_delay(parsed.hostname, policy.delay_seconds)
     return "allowed"
 
 
@@ -395,13 +439,23 @@ def capture_public(url: str, text_limit: int = 20_000) -> dict:
             extraction.spans = [{"kind": "text", "start": 0, "end": len(full_text)}]
         text = full_text[:text_limit]
         spans = []
+        omitted_spans = 0
+        tail_start = None
         for span in extraction.spans:
             if span["start"] >= len(text):
                 break
             end = min(span["end"], len(text))
             if end > span["start"]:
-                spans.append({"kind": span["kind"], "start": span["start"], "end": end,
-                              "sha256": hashlib.sha256(text[span["start"]:end].encode()).hexdigest()})
+                if len(spans) < 1000:
+                    spans.append({"kind": span["kind"], "start": span["start"], "end": end,
+                                  "sha256": hashlib.sha256(text[span["start"]:end].encode()).hexdigest()})
+                else:
+                    if tail_start is None:
+                        tail_start = span["start"]
+                    omitted_spans += 1
+        if tail_start is not None:
+            spans.append({"kind": "mixed", "start": tail_start, "end": len(text),
+                          "sha256": hashlib.sha256(text[tail_start:].encode()).hexdigest()})
         raw_digest = hashlib.sha256(fetched.content).hexdigest()
         text_digest = hashlib.sha256(text.encode()).hexdigest()
         return {
@@ -430,6 +484,8 @@ def capture_public(url: str, text_limit: int = 20_000) -> dict:
             "charset": charset,
             "decode_replacement_chars": decoded.count("\ufffd"),
             "spans": spans,
+            "span_structure_omitted": omitted_spans,
+            "source_offset_unit": "unicode_code_point",
             "link_metadata_omitted": extraction.links_omitted,
             "media_metadata_omitted": extraction.media_omitted,
             "references_network_verified": False,
@@ -478,14 +534,25 @@ def research_sources(urls: list[str], terms: list[str], text_limit: int = 20_000
         if value.casefold() not in {term.casefold() for term in cleaned}:
             cleaned.append(value)
     unique = []
+    results = []
+    seen = set()
     for url in urls:
-        key = _normalized_url(url)
-        if key not in unique:
+        try:
+            key = _normalized_url(url)
+        except HTTPException as exc:
+            # Never return a rejected credential-bearing URL in evidence.
+            unique.append(None)
+            results.append({"ok": False, "citation_id": "S" + str(len(unique)),
+                            "error_code": exc.status_code, "reason": str(exc.detail)[:200],
+                            "source_url_withheld": True})
+            continue
+        if key not in seen:
+            seen.add(key)
             unique.append(key)
-    results = [None] * len(unique)
+            results.append(None)
     with ThreadPoolExecutor(max_workers=min(3, len(unique))) as pool:
         pending = {pool.submit(capture_public, url, text_limit): i
-                   for i, url in enumerate(unique)}
+                   for i, url in enumerate(unique) if url is not None}
         for future in as_completed(pending):
             i = pending[future]
             citation = "S" + str(i + 1)
