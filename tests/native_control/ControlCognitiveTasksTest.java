@@ -465,7 +465,44 @@ public final class ControlCognitiveTasksTest {
             }else{check(task.getString("status").equals("blocked")&&task.getString("reason").equals("reconciliation_required"),"Unsafe crashed operation replayed");tasks.setExecutionAvailable(true);Thread.sleep(20);check(restarted.get()==0,"Availability replayed uncertain side effect");}awaitNoWorkers(tasks);
         }
     }
+    static java.util.Set<String> spans(File dir){
+        return new java.util.HashSet<>(java.util.Arrays.asList(dir.list((d,n)->n.startsWith("task-span-")&&n.endsWith(".sealed"))));
+    }
+    static void pageTransactions()throws Exception{
+        File dir=Files.createTempDirectory("task-spans").toFile();
+        byte[] input=new byte[1<<20];new java.util.Random(570).nextBytes(input);
+        String payload=java.util.Base64.getEncoder().encodeToString(input);
+        java.util.Set<String> first,second;
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,(r,e)->success(1),codec())){
+            worker.submit(specification("legacy","cognition.inspect",true));
+            for(String id:List.of("a","b")){
+                JSONObject spec=specification(id,"cognition.development.numerical.fit",true);
+                spec.getJSONObject("request").put("sourceRoot",id).put("observations",payload);
+                worker.submit(spec);
+                if(id.equals("a"))check(spans(dir).size()>16,"multi-page");
+            }
+            second=spans(dir);
+            check(new File(dir,"cognitive-tasks.sealed").length()<payload.length()/8,"compact task root");
+        }
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,(r,e)->success(1),codec())){
+            check(worker.task("a").getJSONObject("request").getString("observations").equals(payload),"complete restart");
+            worker.discardSource("a");first=spans(dir);
+            check(second.containsAll(first)&&first.size()+4>=second.size(),"shared encrypted spans survive withdrawal");
+            check(worker.task("b").getJSONObject("request").getString("observations").equals(payload),"retained reader");
+            System.out.println("task journal bytes="+payload.length()+" two copies="+second.size()+" after withdrawal="+first.size());
+        }
+        File damaged=new File(dir,first.iterator().next());
+        byte[] bytes=Files.readAllBytes(damaged.toPath());bytes[0]^=1;Files.write(damaged.toPath(),bytes);
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,(r,e)->success(1),codec())){
+            throw new AssertionError("corruption accepted");
+        }catch(java.io.IOException expected){check(expected.getMessage().contains("span_changed"),"explicit corruption");}
+        bytes[0]^=1;Files.write(damaged.toPath(),bytes);
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,(r,e)->success(1),codec())){
+            worker.discardSource("b");check(spans(dir).isEmpty(),"final reader removed");
+        }
+    }
     public static void main(String[] args)throws Exception{
+        pageTransactions();
         if(args.length>0&&args[0].equals("delete-crash")){
             CountDownLatch started=new CountDownLatch(1),block=new CountDownLatch(1);ControlCognitiveTasks tasks=new ControlCognitiveTasks(new File(args[1]),(request,execution)->{started.countDown();block.await();return success(1);},codec());
             tasks.updateHealth(health());tasks.setExecutionAvailable(true);tasks.submit(specification("delete-pending","reasoning.search",false).put("conversationId","pending-deleted"));

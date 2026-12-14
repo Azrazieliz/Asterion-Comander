@@ -83,7 +83,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         ThreadFactory factory=work->{Thread thread=new Thread(work,"ControlCognitiveWorker");thread.setDaemon(true);return thread;};
         workers=Executors.newCachedThreadPool(factory);
         try{
-            if(stateFile.exists())readState(Files.readAllBytes(stateFile.toPath()));
+            if(stateFile.exists()){
+                readState(Files.readAllBytes(stateFile.toPath()));
+                if(syncDirectory(this.directory))cleanSpans(new HashSet<>(retainedSpans.values()));
+            }else try(java.nio.file.DirectoryStream<java.nio.file.Path> files=Files.newDirectoryStream(this.directory.toPath(),"task-span-*.sealed")){
+                if(files.iterator().hasNext())throw new IOException("missing_task_root_with_retained_spans");
+            }
             File pending=new File(this.directory,"cognitive-tasks.pending");
             if(pending.exists()&&!pending.delete())throw new IOException("stale_task_transaction_unremovable");
             boolean recovered=false;Set<String> retiring=new HashSet<>();
@@ -1441,8 +1446,115 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             throw failure;
         }
     }
+    // The existing encrypted task root is the only commit point. A page name
+    // discloses a ciphertext hash only. Plaintext identities stay inside the
+    // authenticated root. Content-defined cuts resynchronise after an edit.
+    private static final String PAGE_FORMAT="asterion.control.task-spans/1";
+    private static final int PAGE_MAX=64*1024;
+    private Map<String,String> retainedSpans=new HashMap<>();
+    private static String sha(byte[] b)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(b));}
+    private java.nio.file.Path span(String cipher)throws IOException{
+        if(!cipher.matches("[0-9a-f]{64}"))throw new IOException("invalid_task_span_identity");
+        return directory.toPath().resolve("task-span-"+cipher+".sealed");
+    }
+    private byte[] verifiedSpan(String cipher)throws Exception{
+        java.nio.file.Path file=span(cipher);
+        try(FileChannel channel=FileChannel.open(file,StandardOpenOption.READ,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+            long length=channel.size();
+            if(length<1||length>PAGE_MAX+4096)throw new IOException("invalid_task_span_extent");
+            java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate((int)length);
+            while(bytes.hasRemaining())if(channel.read(bytes)<0)throw new IOException("truncated_task_span");
+            if(!sha(bytes.array()).equals(cipher))throw new IOException("task_span_changed");
+            return bytes.array();
+        }
+    }
+    private void cleanSpans(Set<String> live)throws IOException{
+        try(java.nio.file.DirectoryStream<java.nio.file.Path> files=Files.newDirectoryStream(directory.toPath(),"task-span-*")){
+            for(java.nio.file.Path file:files){
+                String name=file.getFileName().toString();
+                if(name.equals("task-span-pending")||name.matches("task-span-[0-9a-f]{64}\\.sealed")&&!live.contains(name.substring(10,74)))
+                    Files.deleteIfExists(file);
+            }
+        }
+    }
+    private static boolean syncDirectory(File directory){
+        try(FileChannel channel=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){channel.force(true);return true;}
+        catch(IOException|UnsupportedOperationException unsupported){return false;}
+    }
+    private String writeSpan(byte[] plain)throws Exception{
+        byte[] cipher=codec.seal(plain);
+        if(cipher==null||cipher.length==0||cipher.length>PAGE_MAX+4096)throw new IOException("invalid_task_span_seal");
+        String id=sha(cipher);java.nio.file.Path pending=directory.toPath().resolve("task-span-pending");
+        Files.deleteIfExists(pending);
+        try(FileChannel channel=FileChannel.open(pending,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){
+            java.nio.ByteBuffer data=java.nio.ByteBuffer.wrap(cipher);
+            while(data.hasRemaining())channel.write(data);
+            channel.force(true);
+        }
+        Files.move(pending,span(id),StandardCopyOption.ATOMIC_MOVE);
+        return id;
+    }
+    private JSONObject packTasks(JSONObject content,Map<String,String> next)throws Exception{
+        JSONArray rows=content.getJSONArray("tasks"),index=new JSONArray();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            String encoded=row.toString();
+            if(encoded.length()<PAGE_MAX/2)continue;
+            byte[] data=encoded.getBytes(StandardCharsets.UTF_8);
+            JSONArray refs=new JSONArray();
+            for(int start=0,end;start<data.length;start=end){
+                int hash=0;end=start;
+                do{
+                    int value=(data[end++]&255)*0x9e3779b9;
+                    hash=(hash<<1)+(value^(value>>>16));
+                }while(end<data.length&&end-start<PAGE_MAX&&(end-start<8192||(hash&16383)!=0));
+                byte[] page=java.util.Arrays.copyOfRange(data,start,end);
+                String id=sha(page),cipher=next.get(id);
+                if(cipher==null){
+                    cipher=retainedSpans.get(id);
+                    if(cipher==null)cipher=writeSpan(page);
+                    else verifiedSpan(cipher);
+                    next.put(id,cipher);
+                }
+                refs.put(id);
+            }
+            index.put(new JSONObject().put("position",i).put("bytes",data.length).put("refs",refs));
+            rows.put(i,JSONObject.NULL);
+        }
+        if(index.length()==0)return content;
+        if(!syncDirectory(directory))throw new IOException("task_spans_directory_sync_unavailable");
+        return new JSONObject().put("format",PAGE_FORMAT).put("inline",content).put("spans",new JSONObject(next)).put("index",index);
+    }
+    private JSONObject unpackTasks(JSONObject encoded)throws Exception{
+        if(!encoded.has("format"))return encoded;
+        if(!PAGE_FORMAT.equals(encoded.getString("format")))throw new IOException("unknown_task_extent_format");
+        JSONObject content=encoded.getJSONObject("inline"),spans=encoded.getJSONObject("spans");
+        JSONArray rows=content.getJSONArray("tasks"),index=encoded.getJSONArray("index");
+        Map<String,String> used=new HashMap<>();
+        for(int i=0;i<index.length();i++){
+            JSONObject entry=index.getJSONObject(i);int position=entry.getInt("position");
+            if(position<0||position>=rows.length()||!rows.isNull(position))throw new IOException("invalid_task_position");
+            JSONArray refs=entry.getJSONArray("refs");long length=entry.getLong("bytes");
+            if(length<=0||length>Integer.MAX_VALUE||length>(long)refs.length()*PAGE_MAX)throw new IOException("invalid_task_size");
+            byte[] data=new byte[(int)length];int offset=0;
+            for(int j=0;j<refs.length();j++){
+                String id=refs.getString(j),cipher=spans.getString(id);
+                byte[] plain=codec.open(verifiedSpan(cipher));
+                if(plain==null||plain.length==0||plain.length>Math.min(PAGE_MAX,data.length-offset)||!sha(plain).equals(id))
+                    throw new IOException("invalid_task_span");
+                System.arraycopy(plain,0,data,offset,plain.length);offset+=plain.length;used.put(id,cipher);
+            }
+            if(offset!=data.length)throw new IOException("incomplete_task_spans");
+            rows.put(position,new JSONObject(new String(data,StandardCharsets.UTF_8)));
+        }
+        if(used.size()!=spans.length())throw new IOException("unreachable_task_span");
+        retainedSpans=used;return content;
+    }
     private void persistLocked()throws Exception{
-        long next=revision+1;JSONObject content=state();content.put("revision",next);byte[] plain=content.toString().getBytes(StandardCharsets.UTF_8);
+        long next=Math.addExact(revision,1);JSONObject content=state();content.put("revision",next);
+        Map<String,String> spans=new HashMap<>();
+        // First commit inline so a crash while installing the first span always has a prior root.
+        byte[] plain=(lastSealDigest==null?content:packTasks(content,spans)).toString().getBytes(StandardCharsets.UTF_8);
         JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
         byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
         byte[] pin=MessageDigest.getInstance("SHA-256").digest(sealed);
@@ -1450,7 +1562,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
         try(FileChannel parent=FileChannel.open(directory.toPath(),StandardOpenOption.READ)){parent.force(true);}catch(IOException unsupportedDirectorySync){}
-        lastSealDigest=pin;revision=next;
+        lastSealDigest=pin;revision=next;retainedSpans=spans;
+        // A failure to collect must never roll back an installed root.
+        if(syncDirectory(directory))try{cleanSpans(new HashSet<>(spans.values()));}catch(IOException deferred){}
     }
     private JSONObject state()throws Exception{
         JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(copy(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
@@ -1460,7 +1574,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         byte[] plain=codec.open(ciphertext);if(plain==null)throw new IOException("task_decryption_failed");
         JSONObject envelope=new JSONObject(new String(plain,StandardCharsets.UTF_8));String encoded=envelope.getString("content");
         String digest=hex(MessageDigest.getInstance("SHA-256").digest(encoded.getBytes(StandardCharsets.UTF_8)));
-        if(!digest.equals(envelope.getString("sha256")))throw new IOException("task_integrity_check_failed");restoreState(new JSONObject(encoded));
+        if(!digest.equals(envelope.getString("sha256")))throw new IOException("task_integrity_check_failed");restoreState(unpackTasks(new JSONObject(encoded)));
         lastSealDigest=MessageDigest.getInstance("SHA-256").digest(ciphertext);
     }
     private void restoreState(JSONObject content)throws Exception{

@@ -12,6 +12,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 STUBS = {
+    "com/asterion/control/ControlVisualObservation.java": r"""package com.asterion.control;
+import org.json.JSONObject;
+final class ControlVisualObservation {
+    interface NativeCall{JSONObject call(JSONObject request)throws Exception;}
+    static JSONObject interpret(JSONObject request,java.util.function.BooleanSupplier stop,NativeCall call){
+        throw new AssertionError("transient capture outside runtime fixture");
+    }
+}""",
     "android/content/Context.java": r'''package android.content;
 import java.io.File;import java.util.*;
 public class Context {
