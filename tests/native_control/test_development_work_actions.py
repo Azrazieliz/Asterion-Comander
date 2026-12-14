@@ -30,6 +30,7 @@ def run_checks(directory):
 
     actual = {
         "ACTIONS": block("    private void developmentAdvance(", "    private void dependencyAction("),
+        "MEASUREMENTS": block("    private void measurementStudy(", "    private void advancedTask("),
         "DIALOG": block("    private AlertDialog taskDialog(", "    private void linearTask("),
         "PERFORM": block("    private void perform(", "    // This picker requests project retention"),
     }
@@ -49,8 +50,11 @@ public class JSONException extends Exception {
 }
 """)
     compiler = [java, "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+    cognition = [str(ACTIVITY.parent / ("Control" + name + ".java")) for name in (
+        "Affect", "AttentionPolicy", "CognitiveTasks", "CognitiveStore", "AcceptedMechanisms",
+        "NativeCognition", "ClaimGraph", "LawSearch")]
     subprocess.run([*compiler, "-source", "17", "-target", "17", "-Xlint:-options", "-encoding", "UTF-8",
-                    "-cp", jar, "-d", str(directory), str(exception), str(host)], check=True, timeout=60)
+                    "-cp", jar, "-d", str(directory), str(exception), str(host), *cognition], check=True, timeout=60)
     # Exception inheritance affects checked Java compilation, not method
     # descriptors. The runtime must use the real parser and real exceptions.
     (directory / "org/json/JSONException.class").unlink()

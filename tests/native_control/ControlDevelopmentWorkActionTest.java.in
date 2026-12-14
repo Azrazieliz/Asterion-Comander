@@ -20,7 +20,7 @@ public final class ControlCognitionActivity {
     final Map<String,EditText> editors=new LinkedHashMap<>();
     AlertDialog latestDialog;
     static final class WorkRows {}
-    static final class DesignSystem {static final int MUTED=1;}
+    static final class DesignSystem {static final int MUTED=1,TEXT=2;}
     void showNotice(String message){if(alive)notice=message;}
     void toast(String message){if(alive)lastToast=message;}
     void refresh(){refreshes++;}
@@ -31,7 +31,7 @@ public final class ControlCognitionActivity {
     void addAction(LinearLayout row,String title,Runnable run){actions.put(title,run);}
     static class View {}
     static class TextView extends View {String value;TextView(String value){this.value=value;}}
-    static final class EditText extends View {String value="";CharSequence getText(){return value;}}
+    static final class EditText extends View {String value="";void setText(String v){value=v;}CharSequence getText(){return value;}}
     static class LinearLayout extends View {final List<View> children=new ArrayList<>();void addView(View value){children.add(value);}}
     static final class ScrollView extends LinearLayout {ScrollView(Object owner){}}
     static final class Button extends View {
@@ -84,6 +84,9 @@ public final class ControlCognitionActivity {
     }
 
 /* ACTUAL_ACTIONS */
+    JSONObject submitted;
+    void submit(String objective,JSONObject request,boolean replaySafe){submitted=request;}
+/* ACTUAL_MEASUREMENTS */
 /* ACTUAL_DIALOG */
 /* ACTUAL_PERFORM */
 
@@ -212,7 +215,33 @@ public final class ControlCognitionActivity {
             check(advance.length()==1&&advance.getString("action").equals("continue"),"Saved-search recovery changed its frozen computation after "+reason);
         }
     }
+    static void measuredRelationships()throws Exception{
+        ControlCognitionActivity screen=new ControlCognitionActivity();
+        screen.measurementStudy(null,screen.workRows);
+        screen.editors.get("Project").setText("scoped");
+        screen.editors.get("Inputs · one name and unit per line").setText("size m");
+        screen.editors.get("Output · name and unit").setText("duration ms");
+        EditText rows=screen.editors.get("Measurements · one observation per line");
+        rows.setText("fit training 1m 40ms");
+        screen.latestDialog.positive.performClick();
+        check(screen.submitted==null&&screen.latestDialog.showing,"incomplete observations must remain editable");
+        String source="fit training 1m 40ms\nfit training 200cm 80ms\ndevelopment new 3m 120ms\nretention old 0 0\nprobe 4m";
+        rows.setText(source);screen.latestDialog.positive.performClick();
+        JSONObject request=screen.submitted;
+        check(!screen.latestDialog.showing&&ControlLawSearch.OP.equals(request.get("operation")),"initial study");
+        check(request.getJSONArray("observations").getJSONObject(1).getJSONArray("input").getDouble(0)==2,"form converts equivalent units");
+        JSONObject previous=new JSONObject().put("id","study").put("request",request).put("result",new JSONObject()
+            .put("reusableForDevelopment",true).put("candidateRevision","frozen").put("diagnosis",new JSONObject()));
+        screen.latestDialog=null;screen.submitted=null;
+        screen.measurementStudy(previous,new WorkRows());check(screen.latestDialog==null,"stale selection");
+        screen.measurementStudy(previous,screen.workRows);
+        screen.editors.get("Measurements · one observation per line").setText(source.replace("new","fresh").replace("old","retained"));
+        screen.latestDialog.positive.performClick();
+        check(screen.submitted.getString("project").equals("scoped")&&screen.submitted.getString("reuseTask").equals("study")
+            &&screen.submitted.getString("reuseRevision").equals("frozen")&&!screen.submitted.has("retainedLaw"),"reuse identity comes from selected result");
+    }
     public static void main(String[] args)throws Exception{
+        measuredRelationships();
         eligibility();exactReuseAndAlternatives();staleAndLifecycle();freshObservationDialog();exactReview();asyncFailure();interactionInvestigation();continueSavedSearch();
         System.out.println("development Work action fixtures passed: "+checks);
     }
