@@ -3,6 +3,7 @@
 //! retains recurrent activations, not a time-unrolled tape. The signed
 //! registry still owns qualification; this module has no effect authority.
 use super::*;
+mod training;
 
 const SCHEMA:&str="asterion.control.sequence-model/1";
 const DOMAIN:&str="control.development.sequence-model";
@@ -300,6 +301,8 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "independentQualification":false,"activationAuthorized":false}))
         },
         "cognition.development.numerical.sequence.package"=>prepare_package(q,cancel),
+        "cognition.development.numerical.sequence.fit"|"cognition.development.numerical.sequence.fit.resume"=>training::fit(q,cancel),
+        "cognition.development.numerical.sequence.grow"=>training::grow(q,cancel),
         _=>Err("E_UNSUPPORTED: sequence development operation".into()),
     }
 }
@@ -309,7 +312,7 @@ mod tests{
     use super::*;
     fn port(id:&str)->Port{Port{id:id.into(),meaning:id.into(),unit:"1".into()}}
     fn parameter(id:&str,value:f64)->Parameter{Parameter{id:id.into(),value,trainable:true,first:0.,second:0.,clock:0}}
-    fn model()->SequenceModel{
+    pub(super) fn model()->SequenceModel{
         SequenceModel{schema:SCHEMA.into(),input_ports:vec![port("input")],
             layers:vec![Layer{id:"accumulate".into(),output_ports:vec![port("sum")],
                 activation:Activation::Linear,recurrent:true,residual:false,
