@@ -1319,7 +1319,57 @@
     },
     "attribution": "All campaign runtime/compiler/search/parser/host corrections and experimental harnesses were externally implemented. Actual native construction, source conformance, computational observations and fixture boundaries are separately recorded in the coverage/evidence. No overall intelligence, frontier or product completion claim."
   },
-  "latestEvidenceSection": "comprehensiveCampaign",
+  "latestEvidenceSection": "workIntelligenceExpansion",
+  "workIntelligenceExpansion": {
+    "date": "2026-12-14",
+    "branch": "work/control-native-intelligence-expansion-20261214",
+    "baseRevision": "4a979ce10fc1f065647173f38832ca1bf5497faf",
+    "productionCodeCheckpoint": "56fe6480339270413daaf52860f9e62bb8b0e09c",
+    "productionCodeTree": "b5a059778ec6bad55d56ae3af8459f6e6db2b0db",
+    "hostVerificationRevision": "2f0298842599e0f24b6b439703376d372de730e9",
+    "hostVerificationTree": "a23f0cb5e2f41a1adce723cf75f415f9cf77aac3",
+    "sharedTree": "8b5b12bb2e7cd0ea59910c53cf0c6a84eff86cac",
+    "handoff": "docs/control-native-intelligence/WORK_INTELLIGENCE_EXPANSION_HANDOFF.md",
+    "status": "partial-source-with-developmental-java-host-evidence",
+    "evidenceScope": "Java development search, claim proofs and selected production application paths with isolated keys and explicit platform and native doubles. All changed Rust files parsed. No Rust compilation, JNI execution or independent qualification.",
+    "workPackages": {
+      "WP01": "Typed numerical and pure WP09 execution adapters. Rust uncompiled.",
+      "WP02": "Shared matrix and recurrent lowering, stage transfer, neutral growth and compaction. Rust uncompiled.",
+      "WP03": "Degree-ordered feature search, unit conversion, dependent reuse and held-back synthetic combinations exercised on host.",
+      "WP04": "Greedy versus joint QR, ablations, prospective predictions and conflicting evidence exercised. Native validators unexecuted.",
+      "WP05": "Isolated signed store verified through restart, rollback and withdrawal. Conversation consumer and actual native admission still require JNI.",
+      "WP06": "Thirty authored English and French host turns at the parser miss boundary. Visual layout host exercised. Native profile matching and parser performance unverified.",
+      "WP07": "Coverage contrasts on synthetic evidence. Native graph to forecast and autonomous source repair unqualified.",
+      "WP08": "Authenticated task span sharing and source paging exercised. Task and model residency remain open.",
+      "WP09": "Durable tasks, measurement form, conversation, Work and visual paths advanced. Combined applications not built.",
+      "WP10": "Host evidence and executable native follow-up recorded. Campaign 06 pending integration."
+    },
+    "development": {
+      "syntheticStudies": 32,
+      "retainedQuadraticFamily": 24,
+      "rejectedCubic": 8,
+      "freshPredictions": 384,
+      "absoluteTolerance": 1e-08,
+      "predictionFailuresOnRetained": 0,
+      "greedyConditionFailures": 26,
+      "refitConditionFailures": 0,
+      "sourcePagingHeapMiB": 12,
+      "boundedStoreSyntheticWords": 1048576,
+      "isolatedRecoveryChildScenarios": 13
+    },
+    "hostOutputSha256": {
+      "foundation": "83bbc766d97cc86796e120c41353a9a529e0eee41e5a0843fae36d5608ba64dd",
+      "runtime": "3aef503caf65d1e8d07514b09ceddfb710b452db3836b2b836dfcf43e6eb7ffb",
+      "compileOnlyAndWorkFixtures": "1b1c72e403794721da141783c3b49cbe5d17c8d59d35ba816256f2842d79948d"
+    },
+    "rustCompiled": false,
+    "jniExecuted": false,
+    "independentQualification": false,
+    "activationAuthorized": false,
+    "deviceExecuted": false,
+    "productionMerged": false,
+    "priorEvidenceSection": "comprehensiveCampaign"
+  },
   "nativeVoiceCi040": {
     "schema": "asterion.control.native-voice-status/1",
     "date": "2026-12-13",
