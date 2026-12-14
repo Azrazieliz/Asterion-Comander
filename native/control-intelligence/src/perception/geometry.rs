@@ -1,6 +1,7 @@
 //! Exact additive geometry of measured contrast components, including
 //! four-neighbour adjacency across tile seams. This is not semantic
-//! segmentation. Only profiles, moments, perimeter and tile-boundary runs are kept;
+//! segmentation. Only profiles, additive spatial moments, perimeter, Euler counts
+//! and tile-boundary runs are kept;
 //! neither interior pixel masks nor RGB rasters are returned.
 use super::raster::{checkpoint,native_bounds};
 use serde_json::{json,Value};
@@ -44,6 +45,88 @@ impl Moments{
         }Ok(m)
     }
 }
+pub(crate) const SPATIAL:&str="asterion.control.visual-spatial-moments/1";
+const POWERS:[(usize,usize);9]=[(3,0),(2,1),(1,2),(0,3),(4,0),(3,1),(2,2),(1,3),(0,4)];
+const BINOMIAL:[[u128;5];5]=[[1,0,0,0,0],[1,1,0,0,0],[1,2,1,0,0],[1,3,3,1,0],[1,4,6,4,1]];
+#[derive(Clone,Copy,Debug,Default)]
+struct SpatialMoments{v:[[u128;5];5]}
+impl SpatialMoments{
+    fn point(&mut self,x:u128,y:u128){
+        let xp=[1,x,x*x,x*x*x,x*x*x*x];let yp=[1,y,y*y,y*y*y,y*y*y*y];
+        for i in 0..=4{for j in 0..=4-i{self.v[i][j]+=xp[i]*yp[j];}}
+    }
+    fn value(self)->Value{json!(POWERS.iter().map(|&(i,j)|self.v[i][j].to_string()).collect::<Vec<_>>())}
+    fn parse(value:&Value,m:Moments,w:u64,h:u64,n:u64)->Result<Self,String>{
+        let row=value.as_array().filter(|a|a.len()==POWERS.len()).ok_or("E_TYPE: nine third/fourth spatial moments")?;
+        let mut out=Self::default();out.v[0][0]=n as u128;
+        out.v[1][0]=m.x;out.v[0][1]=m.y;out.v[2][0]=m.xx;out.v[0][2]=m.yy;out.v[1][1]=m.xy;
+        let (xmax,ymax)=((w-1)as u128,(h-1)as u128);
+        for (&(i,j),v) in POWERS.iter().zip(row){
+            let text=v.as_str().filter(|s|!s.is_empty()&&s.len()<=38&&s.bytes().all(|c|c.is_ascii_digit())).ok_or("E_TYPE: canonical spatial integer")?;
+            let a:u128=text.parse().map_err(|_|"E_TYPE: spatial moment integer")?;
+            if a.to_string()!=text{return Err("E_TYPE: noncanonical spatial moment".into());}
+            let xlimit=if i>0{xmax*out.v[i-1][j]}else{u128::MAX};
+            let ylimit=if j>0{ymax*out.v[i][j-1]}else{u128::MAX};
+            if a>xlimit.min(ylimit){return Err("E_INTEGRITY: impossible higher spatial moment extent".into());}
+            // With integer coordinates, increasing one exponent cannot lower
+            // the monomial (zero remains zero). This is an independent bound.
+            if i>1&&a<out.v[i-1][j]||j>1&&a<out.v[i][j-1]{
+                return Err("E_INTEGRITY: impossible higher spatial moment ordering".into());
+            }
+            out.v[i][j]=a;
+        }
+        Ok(out)
+    }
+    fn translate(&mut self,source:&Self,dx:u128,dy:u128){
+        let xp=[1,dx,dx*dx,dx*dx*dx,dx*dx*dx*dx];let yp=[1,dy,dy*dy,dy*dy*dy,dy*dy*dy*dy];
+        for i in 0..=4{for j in 0..=4-i{
+            // The admitted frame coordinate extent <= 1e6 and area <= 1e12
+            // bound the full sum by 1e36, safely below u128::MAX.
+            let mut s=0;for a in 0..=i{for b in 0..=j{
+                s+=BINOMIAL[i][a]*BINOMIAL[j][b]*xp[i-a]*yp[j-b]*source.v[a][b];
+            }}self.v[i][j]+=s;
+        }}
+    }
+    fn normalized(&self,w:f64,h:f64)->Result<Vec<f64>,String>{
+        let n=self.v[0][0]as f64;let mut raw=[[0f64;5];5];
+        for p in 0..=4{for q in 0..=4-p{
+            // Integrate over each occupied unit pixel cell instead of
+            // treating it as a point. Exact replication therefore preserves
+            // the continuous normalized distribution of the occupied area.
+            let mut sum=0.;for i in 0..=p{for j in 0..=q{
+                sum+=BINOMIAL[p][i]as f64*BINOMIAL[q][j]as f64*self.v[i][j]as f64/
+                    ((p-i+1)*(q-j+1))as f64;
+            }}
+            raw[p][q]=sum/(n*w.powi(p as i32)*h.powi(q as i32));
+            if !raw[p][q].is_finite()||raw[p][q]<0.||raw[p][q]>1.+1e-10{
+                return Err("E_INTEGRITY: impossible normalized spatial moment".into());
+            }
+        }}
+        let(x,y)=(raw[1][0],raw[0][1]);
+        let mut result=vec![x,y];
+        for degree in 2..=4{for p in (0..=degree).rev(){let q=degree-p;
+            let mut central=0.;for i in 0..=p{for j in 0..=q{
+                central+=BINOMIAL[p][i]as f64*BINOMIAL[q][j]as f64*
+                    (-x).powi((p-i)as i32)*(-y).powi((q-j)as i32)*raw[i][j];
+            }}
+            if (p%2==0&&q%2==0)&&central< -1e-10{return Err("E_INTEGRITY: negative even central moment".into());}
+            result.push(central*2f64.powi(degree as i32));
+        }}
+        Ok(result)
+    }
+}
+pub(crate) fn spatial_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+    if v["schema"]!=SPATIAL{return Err("E_TYPE: spatial moment descriptor".into());}
+    let mut geometry=v.clone();geometry["schema"]=json!(SCHEMA);
+    let(_,aspect)=geometry_shape(&geometry)?;
+    let w=v["width"].as_u64().unwrap();let h=v["height"].as_u64().unwrap();let n=v["area"].as_u64().unwrap();
+    let m=Moments::parse(&v["moments"],w,h,n)?;
+    let spatial=SpatialMoments::parse(&v["powers"],m,w,h,n)?;
+    let mut result=spatial.normalized(w as f64,h as f64)?;
+    result.push(n as f64/(w as f64*h as f64));
+    result.push((v["perimeter"].as_u64().unwrap()as f64/(2.*(w+h)as f64)).ln());
+    Ok((result,aspect))
+}
 fn runs(positions:&[u32])->Vec<[u32;2]>{
     let mut result:Vec<[u32;2]>=vec![];
     for &p in positions{
@@ -52,13 +135,14 @@ fn runs(positions:&[u32])->Vec<[u32;2]>{
     }result
 }
 pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,top:u32,cancel:&AtomicBool)->Result<Value,String>{
-    checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut adjacent=0u64;let mut faces=0u64;
+    checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut spatial=SpatialMoments::default();let mut adjacent=0u64;let mut faces=0u64;
     let mut columns=vec![0u32;b[2]-b[0]];let mut rows=vec![0u32;b[3]-b[1]];
     let mut sides:[Vec<u32>;4]=std::array::from_fn(|_|vec![]);
     for(i,&p)in points.iter().enumerate(){
         if i%1024==0{checkpoint(cancel)?;}let(x,y)=(p%w,p/w);
         columns[x-b[0]]+=1;rows[y-b[1]]+=1;
         m.add_point((x-b[0])as u128,(y-b[1])as u128);
+        spatial.point((x-b[0])as u128,(y-b[1])as u128);
         if x==0{sides[0].push(top+y as u32);}if y==0{sides[1].push(left+x as u32);}
         if x+1==w{sides[2].push(top+y as u32);}if y+1==h{sides[3].push(left+x as u32);}
         if x+1<w&&points.get(i+1)==Some(&(p+1)){adjacent+=1;}
@@ -66,7 +150,7 @@ pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,
         if x+1<w&&y+1<h&&points.get(i+1)==Some(&(p+1))&&points.binary_search(&(p+w)).is_ok()&&points.binary_search(&(p+w+1)).is_ok(){faces+=1;}
     }
     Ok(json!({"schema":"asterion.control.visual-fragment/1","moments":m.value(),"perimeter":4*points.len()as u64-2*adjacent,
-        "columns":columns,"rows":rows,"faces2x2":faces,"edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
+        "columns":columns,"rows":rows,"powers":spatial.value(),"faces2x2":faces,"edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
 }
 /// The two density profiles retain one bin per actual sampled row and
 /// column. No interior mask, RGB or fitted class data is needed. Offsets
@@ -278,10 +362,22 @@ pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[
             topology_shape(&value)?;value
         }else{Value::Null};
         let topology_digest=if topology.is_null(){Value::Null}else{json!(asterion_store::operative::digest("control.perception.shape",&topology).map_err(|e|e.to_string())?)};
+        let spatial=if !clipped&&indices.iter().all(|&i|fragments[i].region["geometry"].get("powers").is_some()){
+            let mut aggregate=SpatialMoments::default();
+            for &i in &indices{
+                checkpoint(cancel)?;let f=&fragments[i];
+                let measured=SpatialMoments::parse(&f.region["geometry"]["powers"],f.m,
+                    (f.b[2]-f.b[0])as u64,(f.b[3]-f.b[1])as u64,f.n)?;
+                aggregate.translate(&measured,(f.b[0]-b[0])as u128,(f.b[1]-b[1])as u128);
+            }
+            let mut value=geometry.clone();value["schema"]=json!(SPATIAL);value["powers"]=aggregate.value();
+            spatial_shape(&value)?;value
+        }else{Value::Null};
+        let spatial_digest=if spatial.is_null(){Value::Null}else{json!(asterion_store::operative::digest("control.perception.shape",&spatial).map_err(|e|e.to_string())?)};
         let alternate=if indices.len()==1{fragments[indices[0]].region["shape"].clone()}else{Value::Null};
         result.push(json!({"id":id,"bounds":b,"nativeBounds":native_bounds(b,frame[0],frame[1],native[0],native[1]),
             "shape":geometry,"descriptorDigest":descriptor_digest,"alternateShape":alternate,"area":n,
-            "profile":detail,"profileDigest":detail_digest,"topology":topology,"topologyDigest":topology_digest,
+            "profile":detail,"profileDigest":detail_digest,"topology":topology,"topologyDigest":topology_digest,"spatial":spatial,"spatialDigest":spatial_digest,
             "fragments":ids,"joinedBoundaryEdges":joined.shared[root],"recognitionClipped":clipped,
             "geometryEvidence":"measured moments and exact four-neighbour seam adjacency, not semantic identity"}));
     }
@@ -307,6 +403,20 @@ pub(crate) fn geometry_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn spatial_translation_and_exact_replication(){
+        let mut all=SpatialMoments::default();let mut a=SpatialMoments::default();let mut b=SpatialMoments::default();
+        for (x,y) in [(0,0),(1,0),(1,1),(2,1),(2,2)]{all.point(x,y);if x<2{a.point(x,y);}else{b.point(x-2,y-1);}}
+        let mut translated=SpatialMoments::default();translated.translate(&a,0,0);translated.translate(&b,2,1);
+        assert_eq!(all.v,translated.v);
+        let mut scaled=SpatialMoments::default();
+        for(x,y)in [(0,0),(1,0),(1,1),(2,1),(2,2)]{for dy in 0..3{for dx in 0..3{scaled.point(x*3+dx,y*3+dy);}}}
+        let a=all.normalized(3.,3.).unwrap();let b=scaled.normalized(9.,9.).unwrap();
+        for(x,y)in a.iter().zip(b){assert!((x-y).abs()<1e-9);}
+        // Identical x/y profiles do not establish the joint distribution.
+        let mut diagonal=SpatialMoments::default();let mut other=SpatialMoments::default();
+        for (x,y)in [(0,0),(1,1),(2,2)]{diagonal.point(x,y);other.point(x,2-y);}
+        assert_ne!(diagonal.normalized(3.,3.).unwrap(),other.normalized(3.,3.).unwrap());
+    }
     #[test]fn topology_is_invariant_at_four_tile_junction(){
         let cancel=AtomicBool::new(false);
         for ring in [false,true]{

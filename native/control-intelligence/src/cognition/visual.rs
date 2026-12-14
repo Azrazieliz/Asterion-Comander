@@ -15,6 +15,7 @@ struct Example { id:String,source_root:String,label:String,kind:String,shape:Val
 struct Model { schema:String,examples:Vec<Example>,generation:u64 }
 fn cancelled(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native visual computation".into())}else{Ok(())}}
 fn fixed_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+    if v["schema"]==crate::perception::geometry::SPATIAL{return crate::perception::geometry::spatial_shape(v);}
     if v["schema"]==crate::perception::geometry::TOPOLOGY{return crate::perception::geometry::topology_shape(v);}
     if v["schema"]=="asterion.control.visual-geometry/1"{return crate::perception::geometry::geometry_shape(v);}
     if v["schema"]!="asterion.control.visual-shape/1"{return Err("E_TYPE: original native shape descriptor required".into());}
@@ -88,16 +89,18 @@ fn representations(v:&Value)->Result<Vec<(&str,Descriptor)>,String>{
     if v["alternateShape"].is_object(){result.push((family(&v["alternateShape"]),shape(&v["alternateShape"])?));}
     if v["profile"].is_object(){result.push((family(&v["profile"]),shape(&v["profile"])?));}
     if v["topology"].is_object(){result.push((family(&v["topology"]),shape(&v["topology"])?));}
+    if v["spatial"].is_object(){result.push((family(&v["spatial"]),shape(&v["spatial"])?));}
     Ok(result)
 }
 fn seal(m:&Model)->Result<Value,String>{let v=encode(m)?;Ok(json!({"state":v,"revision":digest("control.perception.acquired-symbols",&v)?}))}
 fn open(q:&Value,cancel:&AtomicBool)->Result<Model,String>{
     if q["revision"]!=digest("control.perception.acquired-symbols",&q["state"])?{return Err("E_REVISION: acquired visual symbol model changed".into());}
     let m:Model=serde_json::from_value(q["state"].clone()).map_err(|e|format!("E_TYPE: acquired visual symbols: {e}"))?;
-    if !matches!(m.schema.as_str(),"asterion.control.visual-memory/1"|"asterion.control.visual-memory/2"|"asterion.control.visual-memory/3"|"asterion.control.visual-memory/4"){return Err("E_REVISION: acquired visual symbol schema".into());}
+    if !matches!(m.schema.as_str(),"asterion.control.visual-memory/1"|"asterion.control.visual-memory/2"|"asterion.control.visual-memory/3"|"asterion.control.visual-memory/4"|"asterion.control.visual-memory/5"){return Err("E_REVISION: acquired visual symbol schema".into());}
     if m.schema.ends_with("/1")&&m.examples.iter().any(|e|family(&e.shape)!="asterion.control.visual-shape/1"){return Err("E_REVISION: legacy model cannot contain composed geometry".into());}
-    if !m.schema.ends_with("/3")&&!m.schema.ends_with("/4")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::PROFILE){return Err("E_REVISION: profile requires v3 visual memory".into());}
-    if !m.schema.ends_with("/4")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::TOPOLOGY){return Err("E_REVISION: topology requires v4 visual memory".into());}
+    if !m.schema.ends_with("/3")&&!m.schema.ends_with("/4")&&!m.schema.ends_with("/5")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::PROFILE){return Err("E_REVISION: profile requires v3 visual memory".into());}
+    if !m.schema.ends_with("/4")&&!m.schema.ends_with("/5")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::TOPOLOGY){return Err("E_REVISION: topology requires v4 visual memory".into());}
+    if !m.schema.ends_with("/5")&&m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::SPATIAL){return Err("E_REVISION: spatial moments require v5 visual memory".into());}
     let mut ids=BTreeSet::new();for row in &m.examples{cancelled(cancel)?;validate(row)?;if !ids.insert(&row.id){return Err("E_INTEGRITY: duplicate visual example identity".into());}}
     Ok(m)
 }
@@ -125,6 +128,7 @@ fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if m.examples.iter().any(|e|family(&e.shape)=="asterion.control.visual-geometry/1"){m.schema="asterion.control.visual-memory/2".into();}
     if m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::PROFILE){m.schema="asterion.control.visual-memory/3".into();}
     if m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::TOPOLOGY){m.schema="asterion.control.visual-memory/4".into();}
+    if m.examples.iter().any(|e|family(&e.shape)==crate::perception::geometry::SPATIAL){m.schema="asterion.control.visual-memory/5".into();}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     if resident_bytes(&encode(&m)?)?.saturating_mul(4)>memory{return Err("E_RESOURCE: visual acquisition inventory needs a larger memory grant".into());}
     m.generation=m.generation.checked_add(1).ok_or("E_RESOURCE: visual evidence generation")?;
@@ -324,7 +328,7 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if selected.is_some(){for value in &accepted{for root in value["sourceRoots"].as_array().unwrap(){roots.insert(root.as_str().unwrap().to_owned());}}}
         let fragments=feature.get("fragments").cloned().unwrap_or_else(||json!([feature["id"]]));
         output.push(json!({"region":feature["id"],"bounds":feature["bounds"],"nativeBounds":feature["nativeBounds"],
-            "measuredShape":feature["shape"],"measuredTopology":feature["topology"],"measuredTopologyDigest":feature["topologyDigest"],"measuredProfile":feature["profile"],"measuredProfileDigest":feature["profileDigest"],"measuredDescriptorDigest":feature["descriptorDigest"],
+            "measuredShape":feature["shape"],"measuredTopology":feature["topology"],"measuredTopologyDigest":feature["topologyDigest"],"measuredSpatial":feature["spatial"],"measuredSpatialDigest":feature["spatialDigest"],"measuredProfile":feature["profile"],"measuredProfileDigest":feature["profileDigest"],"measuredDescriptorDigest":feature["descriptorDigest"],
             "fragments":fragments,"acquisitionEligibleGeometry":!clipped,"joinedBoundaryEdges":feature["joinedBoundaryEdges"].as_u64().unwrap_or(0),
             "candidateLabel":selected.map(|v|v["label"].clone()),"candidateKind":selected.map(|v|v["kind"].clone()),
             "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if identities.len()>1{"ambiguous"}else{"unacquired"},
