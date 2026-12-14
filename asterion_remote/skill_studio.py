@@ -19,6 +19,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .interaction_sessions import SessionRequest
+from .replay_policy import replay_contract, pairing_digest, pairing_matches
+from .phone_bridge import load as load_phone_pairing, require_current_pairing
 
 _LOCK=threading.RLock()
 _ID=re.compile(r"^[a-z][a-z0-9_:-]{3,71}$")
@@ -53,6 +55,10 @@ def _db():
         try:db.execute("ALTER TABLE skill_runs ADD COLUMN approval_ms INTEGER NOT NULL DEFAULT 0")
         except sqlite3.OperationalError:
             if "approval_ms" not in {row[1] for row in db.execute("PRAGMA table_info(skill_runs)")}:raise
+    if "approval_pairing" not in {row[1] for row in db.execute("PRAGMA table_info(skills)")}:
+        try:db.execute("ALTER TABLE skills ADD COLUMN approval_pairing TEXT")
+        except sqlite3.OperationalError:
+            if "approval_pairing" not in {row[1] for row in db.execute("PRAGMA table_info(skills)")}:raise
     db.row_factory=sqlite3.Row
     return db
 
@@ -101,7 +107,7 @@ def create(skill_id:str, description:str, device:str,
               created_ms,approved_ms,executions) VALUES(?,?,?,?,?,?,0,0)
               ON CONFLICT(id) DO UPDATE SET version=excluded.version,
               sha256=excluded.sha256,definition=excluded.definition,
-              state='draft',created_ms=excluded.created_ms,approved_ms=0""",
+              state='draft',created_ms=excluded.created_ms,approved_ms=0,approval_pairing=NULL""",
               (skill_id,ver,digest,serialized,"draft",time.time_ns()//1000000))
             db.execute("INSERT INTO skill_versions SELECT id,version,sha256,definition,created_ms FROM skills WHERE id=?",(skill_id,))
             db.commit()
@@ -133,7 +139,10 @@ def details(skill_id:str)->dict:
             row=dict(x)
         finally:db.close()
     row["definition"]=json.loads(row["definition"])
-    return {"ok":True,**row,"manual_execution_contract":"exact_version_approval_v1"}
+    commitment=row.pop("approval_pairing",None)
+    contract=replay_contract(row["definition"])
+    return {"ok":True,**row,"manual_execution_contract":"exact_version_approval_v2",
+            "replay_contract":contract,"approved_pairing_bound":commitment is not None}
 
 
 def versions(skill_id:str)->dict:
@@ -171,7 +180,7 @@ def rollback(skill_id:str,target_version:int,expected_current_sha256:str)->dict:
                            stop_on_error=doc.get("stop_on_error",True))
             ver=current["version"]+1
             now=time.time_ns()//1000000
-            db.execute("UPDATE skills SET version=?,sha256=?,definition=?,state='draft',created_ms=?,approved_ms=0 WHERE id=?",
+            db.execute("UPDATE skills SET version=?,sha256=?,definition=?,state='draft',created_ms=?,approved_ms=0,approval_pairing=NULL WHERE id=?",
                        (ver,digest,prior["definition"],now,skill_id))
             db.execute("INSERT INTO skill_versions VALUES(?,?,?,?,?)",(skill_id,ver,digest,prior["definition"],now))
             db.commit()
@@ -187,13 +196,18 @@ def approve(skill_id:str,expected_sha256:str)->dict:
     with _LOCK:
         db=_db()
         try:
-            entry=db.execute("SELECT sha256,approved_ms FROM skills WHERE id=?",
+            entry=db.execute("SELECT sha256,approved_ms,definition FROM skills WHERE id=?",
                              (skill_id,)).fetchone()
             if not entry:raise KeyError(skill_id)
             if entry["sha256"]!=expected_sha256:
                 raise ValueError("definition_changed_before_approval")
-            db.execute("""UPDATE skills SET state='approved',approved_ms=?
-              WHERE id=?""",(max(time.time_ns()//1000000,entry["approved_ms"]+1),skill_id))
+            contract=replay_contract(json.loads(entry["definition"]))
+            binding=None
+            if contract["allowed"] and contract["requires_pairing"]:
+                binding=pairing_digest(load_phone_pairing())
+                if binding is None:raise PermissionError("phone_pairing_required_for_replay_approval")
+            db.execute("""UPDATE skills SET state='approved',approved_ms=?,approval_pairing=?
+              WHERE id=?""",(max(time.time_ns()//1000000,entry["approved_ms"]+1),binding,skill_id))
         finally:db.close()
     return {"ok":True,"id":skill_id,"state":"approved",
             "sha256":expected_sha256}
@@ -204,7 +218,7 @@ def revoke(skill_id:str)->dict:
     with _LOCK:
         db=_db()
         try:
-            updated=db.execute("UPDATE skills SET state='revoked' WHERE id=?",
+            updated=db.execute("UPDATE skills SET state='revoked',approval_pairing=NULL WHERE id=?",
                                (skill_id,))
             if updated.rowcount==0:raise KeyError(skill_id)
         finally:db.close()
@@ -344,7 +358,18 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
             request=entry["definition"]
             if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
                 raise PermissionError("skill_definition_integrity_failed")
+            contract=replay_contract(request,scheduled=request_id.startswith("automation-"))
+            if not contract["allowed"]:
+                raise PermissionError("skill_replay_requires_reauthoring:"+contract["reason"])
             pinned_version,pinned_approval=entry["version"],entry["approved_ms"]
+            approved_pairing=db.execute("SELECT approval_pairing FROM skills WHERE id=?",(skill_id,)).fetchone()[0]
+            if contract["requires_pairing"]:
+                pairing=load_phone_pairing()
+                if not pairing_matches(pairing,approved_pairing):
+                    raise PermissionError("skill_pairing_changed_or_reapproval_required")
+                if expected_phone_pairing is not None:
+                    require_current_pairing(expected_phone_pairing)
+                expected_phone_pairing=dict(pairing)
 
             def authorize_step():
                 if authority_expires_ms is not None and time.time_ns()//1000000>=authority_expires_ms:
@@ -355,6 +380,10 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 if (current["state"]!="approved" or current["version"]!=pinned_version or
                     current["sha256"]!=expected_sha256 or current["approved_ms"]!=pinned_approval):
                     raise PermissionError("WorkflowApprovalChanged")
+                if contract["requires_pairing"]:
+                    if not pairing_matches(load_phone_pairing(),approved_pairing):
+                        raise PermissionError("WorkflowApprovedPairingChanged")
+                    require_current_pairing(expected_phone_pairing)
                 if request_id.startswith("automation-") and not callable(occurrence_authority):
                     raise PermissionError("WorkflowOccurrenceAuthorityRequired")
                 if occurrence_authority is not None:occurrence_authority()

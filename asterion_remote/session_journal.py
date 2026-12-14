@@ -65,6 +65,12 @@ def _connection():
         session_id TEXT NOT NULL,step_index INTEGER NOT NULL,pairing_digest TEXT NOT NULL,
         PRIMARY KEY(session_id,step_index)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS session_input_receipts(
+        session_id TEXT NOT NULL,step_index INTEGER NOT NULL,
+        device TEXT NOT NULL,postcondition_step INTEGER,state TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL,PRIMARY KEY(session_id,step_index),
+        FOREIGN KEY(session_id) REFERENCES sessions(id)
+    )""")
     return db
 
 
@@ -425,4 +431,79 @@ def update_transfer_batch(record,revision):
             if cursor.rowcount!=1:
                 raise RuntimeError("Batch receipt ownership or revision changed")
             return revision+1
+        finally:db.close()
+
+
+def reserve_input(ident,index,device,postcondition_step=None):
+    """Commit the exact input reservation before crossing native dispatch.
+
+    An in-flight reservation can never be acquired twice. No text, coordinates,
+    application name, screenshot or token is persisted.
+    """
+    if (not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80 or
+        device not in ("phone","pc") or (postcondition_step is not None and
+        (type(postcondition_step) is not int or not index<postcondition_step<80 or device!="phone"))):
+        raise ValueError("Invalid input reservation")
+    with _GUARD:
+        db=_connection()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            session=db.execute("SELECT steps_total FROM sessions WHERE id=? AND worker_epoch=? AND state='running'",
+                               (ident,_EPOCH)).fetchone()
+            if session is None or index>=session[0] or postcondition_step is not None and postcondition_step>=session[0]:
+                raise ValueError("Input reservation has no active session authority")
+            if db.execute("SELECT 1 FROM session_input_receipts WHERE session_id=? AND step_index=?",(ident,index)).fetchone():
+                raise ValueError("Input already reserved; inspect original outcome")
+            db.execute("INSERT INTO session_input_receipts VALUES(?,?,?,?,?,?)",
+                       (ident,index,device,postcondition_step,"dispatching",time.time_ns()//1000000))
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:db.close()
+
+
+def record_input_outcome(ident,index,state):
+    """Record an acknowledgement or uncertainty, not a verified target state."""
+    if state not in ("acknowledged","outcome_unknown") or not _SAFE.fullmatch(ident) or type(index) is not int or not 0<=index<80:
+        raise ValueError("Invalid input outcome")
+    with _GUARD:
+        db=_connection()
+        try:
+            row=db.execute("""UPDATE session_input_receipts SET state=?,updated_at_ms=?
+                WHERE session_id=? AND step_index=? AND state='dispatching'
+                AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND worker_epoch=?)""",
+                (state,time.time_ns()//1000000,ident,index,ident,_EPOCH))
+            if row.rowcount!=1:
+                raise ValueError("Input reservation changed; no new dispatch permitted")
+        finally:db.close()
+
+
+def verify_input_postcondition(ident,assertion_index):
+    """A successful exact assertion advances only its pinned acknowledged input."""
+    if not _SAFE.fullmatch(ident) or type(assertion_index) is not int or not 0<=assertion_index<80:
+        raise ValueError("Invalid postcondition step")
+    with _GUARD:
+        db=_connection()
+        try:
+            return db.execute("""UPDATE session_input_receipts SET state='verified',updated_at_ms=?
+                WHERE session_id=? AND postcondition_step=? AND state='acknowledged'
+                AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND worker_epoch=?)""",
+                (time.time_ns()//1000000,ident,assertion_index,ident,_EPOCH)).rowcount
+        finally:db.close()
+
+
+def input_references(ident):
+    if not _SAFE.fullmatch(ident):return []
+    with _GUARD:
+        db=_connection()
+        try:
+            db.row_factory=sqlite3.Row
+            rows=db.execute("""SELECT a.step_index,a.device,a.postcondition_step,
+                CASE WHEN a.state='dispatching' AND (s.worker_epoch!=? OR s.state IN
+                ('completed','cancelled','failed','timed_out','outcome_unknown'))
+                THEN 'outcome_unknown' ELSE a.state END AS state,a.updated_at_ms
+                FROM session_input_receipts a JOIN sessions s ON s.id=a.session_id
+                WHERE a.session_id=? ORDER BY a.step_index""",(_EPOCH,ident))
+            return [dict(row) for row in rows]
         finally:db.close()

@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from . import skill_studio
 from .interaction_sessions import WorkflowOccurrenceCancelled
 from .phone_bridge import PhoneInput,TARGET_IDENTITY_FIELDS,load as load_phone_pairing
+from .replay_policy import replay_contract, pairing_digest
 
 LOG = logging.getLogger(__name__)
 _LOCK = threading.RLock()
@@ -128,40 +129,11 @@ def _needs_exact_phone_pairing(entry):
     return any(s.get("kind") in ("input","await_partner_operation","assert_partner_capability") for s in entry["definition"]["steps"])
 
 def _pairing_digest(pairing):
-    if not isinstance(pairing,dict) or not isinstance(pairing.get("token"),str) or len(pairing["token"])<32:
-        return None
-    return hashlib.sha256(("Asterion exact scheduled phone pairing v1\n"+pairing["token"]).encode()).hexdigest()
+    return pairing_digest(pairing)
+
 
 def _workflow_allowed(entry):
-    # Only the exact semantic view click can be scheduled. Its native
-    # dispatch binds the signed installed app and unique visible resource.
-    # A different verified view in the same app must follow before another
-    # mutation. No automatic arbitrary gestures, typing, system actions or
-    # coordinate fallback. The owner approves the exact ordered definition.
-    doc=entry["definition"];steps=doc["steps"]
-    read_only=("health","wait","capture","assert_text","window",
-               "assert_window","assert_package","await_package","assert_view","await_partner_operation","assert_partner_capability")
-    for i,step in enumerate(steps):
-        if step.get("kind") in read_only:continue
-        if step.get("kind")!="input" or not doc.get("stop_on_error",True):
-            return False
-        if (step.get("device") or doc["device"])!="phone":return False
-        try:
-            target=PhoneInput(**step.get("payload",{}))
-            if target.action!="click_view":return False
-            bound=False
-            for after in steps[i+1:]:
-                if after.get("kind")=="input":break
-                if after.get("kind")!="assert_view" or i not in (after.get("depends_on") or []):continue
-                if (after.get("device") or doc["device"])!="phone":continue
-                seen=PhoneInput(**after.get("payload",{}))
-                if (seen.action=="observe_view" and
-                    all(getattr(seen,k)==getattr(target,k) for k in TARGET_IDENTITY_FIELDS) and
-                    (seen.view_id,seen.text)!=(target.view_id,target.text)):
-                    bound=True;break
-            if not bound:return False
-        except (ValueError,TypeError):return False
-    return True
+    return replay_contract(entry["definition"],scheduled=True)["allowed"]
 
 
 def _bound_path(path,safe_path):

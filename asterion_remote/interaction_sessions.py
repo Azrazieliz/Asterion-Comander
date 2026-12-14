@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .phone_bridge import PhoneInput, load, require_current_pairing, request as phone_request
 from . import session_journal
+from .replay_policy import exact_view_postconditions
 from .diagnostic_core import try_record
 
 _PARTNER_PACKAGE=re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){1,12}")
@@ -452,6 +453,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                 update(key,state="failed",error="Phone pairing changed before execution");return
         results=[]
         first_error=None
+        postconditions=exact_view_postconditions(request.model_dump(mode="json",exclude_none=True))
 
         def still_authorized(index):
             if authority_check is None:return True
@@ -474,6 +476,7 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
             step_started=time.perf_counter()
             result={"index":i,"kind":step.kind,"device":step.device or request.device,"ok":False}
             outcome_unknown=False
+            input_reserved=False
             try:
                 if any(not results[previous]["ok"] for previous in (step.depends_on or [])):
                     result["error"]="Required preceding step did not verify"
@@ -499,20 +502,36 @@ def worker(key: str,request: SessionRequest,cancel:threading.Event,expected_pair
                             update(key,state="cancelled",current_step=i);return
                         if step.kind in ("partner_invoke","await_partner_operation","assert_partner_capability"):
                             observation=_perform_partner(step,key,i,results,pairing,cancel,deadline,authority_check)
-                        elif result["device"]=="phone":
-                            observation=perform(step,"phone",expected_pairing=pairing)
-                        else:observation=perform(step,result["device"])
+                        else:
+                            if step.kind=="input":
+                                session_journal.reserve_input(key,i,result["device"],postconditions.get(i))
+                                input_reserved=True
+                            if result["device"]=="phone":
+                                observation=perform(step,"phone",expected_pairing=pairing)
+                            else:observation=perform(step,result["device"])
                     result["observation"]=observation
                     result["ok"]=observation.get("ok",True) is not False and observation.get("verified",True) is not False
+                    if input_reserved:
+                        # Even a failed acknowledgement may follow execution.
+                        # Never infer a negative side effect from an error.
+                        session_journal.record_input_outcome(key,i,"acknowledged" if result["ok"] else "outcome_unknown")
+                        input_reserved=False
+                        if not result["ok"]:outcome_unknown=True
+                    if step.kind=="assert_view" and result["ok"] and observation.get("verified") is True:
+                        session_journal.verify_input_postcondition(key,i)
                     if not result["ok"]:
                         result["error"]="Step did not verify its expected state"
             except WorkflowOccurrenceCancelled:
                 update(key,state="cancelled",current_step=i,error="WorkflowOccurrenceCancelled");return
             except Exception as e:
                 result["error"]=type(e).__name__+": "+str(e)[:200]
-                outcome_unknown=isinstance(e,PartnerOutcomeUnknown) or (
+                outcome_unknown=input_reserved or isinstance(e,PartnerOutcomeUnknown) or (
                     step.kind=="input" and isinstance(e,HTTPException) and
                     "outcome unknown" in str(e.detail).lower().replace("_"," "))
+                if input_reserved:
+                    try:session_journal.record_input_outcome(key,i,"outcome_unknown")
+                    except Exception:pass  # retained reservation itself is uncertainty
+                    result["ok"]=False
             result["elapsed_ms"]=round((time.perf_counter()-step_started)*1000,1)
             results.append(result)
             update(key,current_step=i+1,results=results.copy())
@@ -601,12 +620,14 @@ def status(key:str):
         if key in _jobs:
             result=_jobs[key].copy()
             result["partner_operations"]=session_journal.partner_references(key)
+            result["input_receipts"]=session_journal.input_references(key)
             return result
     persisted=session_journal.get(key)
     if persisted is not None:
         # Previous worker crashed or restarted. Its actions may have executed.
         # Never falsely present the old status as a live, re-runnable job.
-        return {**persisted,"partner_operations":session_journal.partner_references(key)}
+        return {**persisted,"partner_operations":session_journal.partner_references(key),
+                "input_receipts":session_journal.input_references(key)}
     raise HTTPException(404,"Unknown control session")
 
 def cancel(key:str):
