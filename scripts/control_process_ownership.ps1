@@ -112,3 +112,70 @@ function Set-ControlRecoveryAttempt([string]$Path){
   [IO.File]::WriteAllText($Path,[datetimeoffset]::UtcNow.ToString('o'))
   Remove-Item -LiteralPath ($Path+'.unreadable-observed') -ErrorAction SilentlyContinue
 }
+
+function Read-ControlRelayOwner([string]$State){
+  $owner=Get-Content -LiteralPath (Join-Path $State 'native-wss-owner.json') -Raw -ErrorAction Stop |
+    ConvertFrom-Json -ErrorAction Stop
+  if($owner.schema -ne 2 -or $owner.id -cnotmatch '^[a-f0-9]{32}$' -or
+      $owner.admission_started -isnot [bool] -or $owner.state -ne [IO.Path]::GetFullPath($State)){
+    throw 'Current native relay descriptor unavailable'
+  }
+  return $owner
+}
+function Stop-ControlUnadmittedRelay([string]$State,[int]$MinimumAgeSeconds=120){
+  $lock=Enter-ControlRepairLock (Join-Path $State 'native-wss-startup.lock') 0
+  $process=$null
+  try{
+    $owner=Read-ControlRelayOwner $State
+    if($owner.admission_started -or
+        ([datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()/1000.0-[double]$owner.process_created) -lt $MinimumAgeSeconds){
+      return $false
+    }
+    $process=Get-ControlOwnedProcess ([int]$owner.pid) ([double]$owner.process_created)
+    $info=Get-CimInstance Win32_Process -Filter ('ProcessId='+$owner.pid) -ErrorAction Stop
+    if(-not $info -or $info.CommandLine -notmatch 'uvicorn\s+asterion_remote\.native_phone_relay:app'){return $false}
+    Stop-ControlOwnedProcess $process
+    return $true
+  }finally{if($process){$process.Dispose()};$lock.Dispose()}
+}
+function Stop-ControlDrainedRelay([string]$State,[string]$CooldownPath){
+  $url='http://127.0.0.1:8995'
+  $lock=$null
+  $process=$null
+  $terminated=$false
+  $body=$null
+  $headers=$null
+  try{
+    if(-not(Test-ControlRecoveryCooldown $CooldownPath)){return $false}
+    $owner=Read-ControlRelayOwner $State
+    $sockets=@(Get-NetTCPConnection -State Listen -LocalPort 8995 -ErrorAction Stop |
+      Where-Object {$_.LocalAddress -eq '127.0.0.1' -and $_.OwningProcess -eq $owner.pid})
+    if($sockets.Count -ne 1){return $false}
+    $process=Get-ControlOwnedProcess ([int]$owner.pid) ([double]$owner.process_created)
+    $info=Get-CimInstance Win32_Process -Filter ('ProcessId='+$owner.pid) -ErrorAction Stop
+    if(-not $info -or $info.CommandLine -notmatch 'uvicorn\s+asterion_remote\.native_phone_relay:app'){return $false}
+    $token=(Get-Content -LiteralPath (Join-Path $State 'control-token.txt') -Raw -ErrorAction Stop).Trim()
+    if($token.Length -lt 32){return $false}
+    $lock=Enter-ControlRepairLock (Join-Path $State 'native-wss-restart.lock') 0
+    $lease=[Guid]::NewGuid().ToString('N')
+    $body=@{epoch=$owner.id;lease=$lease}|ConvertTo-Json -Compress
+    $headers=@{Authorization=('Bearer '+$token)}
+    $health=Invoke-RestMethod ($url+'/healthz') -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
+    if($health.restart_contract -ne 2 -or $health.epoch -cne $owner.id -or $health.phone_connected){return $false}
+    $ready=Invoke-RestMethod ($url+'/api/v1/supervision/drain') -Method Post -Body $body -ContentType 'application/json' -Headers $headers -MaximumRedirection 0 -TimeoutSec 5 -ErrorAction Stop
+    if($ready.ready -ne $true -or $ready.epoch -cne $owner.id -or $ready.lease -cne $lease -or
+       $ready.pid -ne $owner.pid -or [math]::Abs([double]$ready.process_created-[double]$owner.process_created) -gt 0.1){return $false}
+    $latest=Read-ControlRelayOwner $State
+    if($latest.id -cne $owner.id -or $latest.restart_lease -cne $lease){return $false}
+    Set-ControlRecoveryAttempt $CooldownPath
+    Stop-ControlOwnedProcess $process
+    $terminated=$true
+    return $true
+  }finally{
+    if($lock){$lock.Dispose()}
+    if($lock -and $body -and $process -and -not $terminated -and -not $process.HasExited){
+      try{Invoke-RestMethod ($url+'/api/v1/supervision/release') -Method Post -Body $body -ContentType 'application/json' -Headers $headers -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop|Out-Null}catch{}
+    }
+    if($process){$process.Dispose()}
+  }
+}

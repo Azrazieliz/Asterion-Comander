@@ -13,6 +13,7 @@ $bridgeLog=Join-Path $state 'control-watchdog-recovery.log'
 # Never revive a historical public forwarding/tunnel from a retained flag.
 $env:ASTERION_CONTROL_STATE=$state
 $nativeRelayOk=$false
+$nativeLastRestartFile=Join-Path $state 'native-wss-last-restart.txt'
 try {
   $probe=Invoke-RestMethod 'http://127.0.0.1:8995/healthz' -TimeoutSec 2
   $nativeRelayOk=($probe.ok -and $probe.service -eq 'asterion-native-phone-wss')
@@ -21,6 +22,9 @@ if(-not $nativeRelayOk){
   $occupied=@(Get-NetTCPConnection -State Listen -LocalPort 8995 -ErrorAction SilentlyContinue)
   $launching=@(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
     Where-Object {$_.CommandLine -match 'asterion_remote\.native_phone_relay:app'})
+  if($occupied.Count -eq 0 -and $launching.Count -gt 0){
+    try{if(Stop-ControlUnadmittedRelay $state){Add-Content $bridgeLog ('Stalled unadmitted native relay terminated; next tick restarts '+(Get-Date -Format o))}}catch{Add-Content $bridgeLog ('Native relay startup identity unavailable; no unsafe restart '+(Get-Date -Format o))}
+  }
   # An existing launch may not have bound its port yet. Never start a second
   # instance, and do not touch an unknown process occupying the private port.
   if($occupied.Count -eq 0 -and $launching.Count -eq 0 -and
@@ -168,7 +172,12 @@ if($nativeRelayOk){
   $rpcStatus=0
   try{ $rpcStatus=[int](Invoke-WebRequest 'http://127.0.0.1:8995/phone/rpc' -Method Get -UseBasicParsing -TimeoutSec 2).StatusCode }
   catch{if($_.Exception.Response){$rpcStatus=[int]$_.Exception.Response.StatusCode}}
-  if($rpcStatus -eq 404){Add-Content $bridgeLog ('Native RPC route absent; legacy relay lacks exact drain evidence '+(Get-Date -Format o))}
+  if($rpcStatus -eq 404){
+    try{
+      if(Stop-ControlDrainedRelay $state $nativeLastRestartFile){Add-Content $bridgeLog ('Native RPC route absent; exact drained relay terminated '+(Get-Date -Format o))}
+      else{Add-Content $bridgeLog ('Native RPC route absent; drain deferred '+(Get-Date -Format o))}
+    }catch{Add-Content $bridgeLog ('Native relay restart evidence unavailable '+(Get-Date -Format o))}
+  }
 }
 
 $hostFile=Join-Path $state 'agent-host.txt'
@@ -233,7 +242,6 @@ if($workerOk){
 # Only intervene after two real phone-side handshake rejections while the phone
 # remains reachable. Never alter Android permissions, keys, pairing or other services.
 $nativeFailuresFile=Join-Path $state 'native-wss-handshake-failures.txt'
-$nativeLastRestartFile=Join-Path $state 'native-wss-last-restart.txt'
 try{
   if(-not (Test-ControlWorkerUrl $url)){throw 'Windows address no longer belongs to this computer'}
   $phone=Invoke-RestMethod ($url+'/api/v1/phone') -Headers @{Authorization=('Bearer '+$token)} -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
@@ -247,23 +255,13 @@ try{
       [void][int]::TryParse((Get-Content $nativeFailuresFile -Raw).Trim(),[ref]$failures)
     }
     $failures=[math]::Min(99,$failures+1)
-    $lastRestart=[datetime]::MinValue
-    if(Test-Path $nativeLastRestartFile){
-      [void][datetime]::TryParse((Get-Content $nativeLastRestartFile -Raw).Trim(),[ref]$lastRestart)
-    }
-    $cooldownOk=((Get-Date)-$lastRestart).TotalMinutes -ge 10
-    if($failures -ge 2 -and $cooldownOk){
-      $local=Invoke-RestMethod 'http://127.0.0.1:8995/healthz' -TimeoutSec 3
-      if($local.ok -and -not $local.phone_connected){
-        $socket=@(Get-NetTCPConnection -State Listen -LocalPort 8995 -ErrorAction SilentlyContinue)
-        if($socket.Count -eq 1){
-          $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$socket[0].OwningProcess) -ErrorAction SilentlyContinue
-          if($owner -and $owner.CommandLine -like '*asterion_remote.native_phone_relay:app*'){
-            Add-Content $bridgeLog ('Native WSS rejected handshake; requires exact relay drain '+(Get-Date -Format o))
-          }
-        }
+    if($failures -ge 2){
+      if(Stop-ControlDrainedRelay $state $nativeLastRestartFile){
+        Add-Content $bridgeLog ('Repeated native WSS rejection; exact drained relay terminated '+(Get-Date -Format o))
+        $failures=0
+      }else{
+        Add-Content $bridgeLog ('Repeated native WSS rejection; cooldown or active relay blocks restart '+(Get-Date -Format o))
       }
-      $failures=0
     }
   }
   Set-Content -LiteralPath $nativeFailuresFile -Value ([string]$failures) -NoNewline -Encoding ASCII

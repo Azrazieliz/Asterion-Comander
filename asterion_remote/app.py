@@ -163,8 +163,14 @@ def drain_for_restart(data: RestartRequest):
 def release_restart(data: RestartRequest):
     if data.epoch!=_API_EPOCH or _API_DESCRIPTOR is None:
         raise HTTPException(409,"Native process identity changed")
-    return {"released":RESTART_GATE.release(data.lease,_publish_restart_lease),
-            "epoch":_API_EPOCH,"lease":data.lease}
+    try:
+        # The supervisor retains this OS lock across verification and kill.
+        # Release cannot reopen admission while termination is authorized.
+        with worker_process_lock(API_STATE/'command-api-restart.lock'):
+            released=RESTART_GATE.release(data.lease,_publish_restart_lease)
+    except WorkerAlreadyRunning as exc:
+        raise HTTPException(409,"Exact restart termination is in progress") from exc
+    return {"released":released,"epoch":_API_EPOCH,"lease":data.lease}
 
 
 @app.on_event('startup')

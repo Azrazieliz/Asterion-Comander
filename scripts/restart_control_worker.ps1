@@ -64,7 +64,9 @@ if($workers.Count -gt 0){
   $body=@{epoch=$owner.id;lease=$lease}|ConvertTo-Json -Compress
   $headers=@{Authorization=('Bearer '+$env:ASTERION_API_TOKEN)}
   $terminated=$false
+  $restartLock=$null
   try{
+    $restartLock=Enter-ControlRepairLock (Join-Path $state 'command-api-restart.lock') 0
     $health=Invoke-RestMethod ($endpoint+'/api/v1/health') -Headers $headers -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
     if($health.restart_contract -ne 2 -or $health.command_api_epoch -cne $owner.id){
       throw 'Native restart contract unavailable'
@@ -79,7 +81,8 @@ if($workers.Count -gt 0){
     Stop-ControlOwnedProcess $process
     $terminated=$true
   }finally{
-    if(-not $terminated -and -not $process.HasExited){
+    if($restartLock){$restartLock.Dispose()}
+    if($restartLock -and -not $terminated -and -not $process.HasExited){
       try{Invoke-RestMethod ($endpoint+'/api/v1/supervision/release') -Method Post -Body $body -ContentType 'application/json' -Headers $headers -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop|Out-Null}catch{}
     }
     $process.Dispose()

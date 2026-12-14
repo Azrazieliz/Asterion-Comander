@@ -58,6 +58,15 @@ def command_fingerprint(command, cwd):
     return fingerprint({"kind": "shell", "command": command, "cwd": cwd})
 
 
+def execution_host_executable():
+    # Windows venv python.exe may be a redirector with a different child PID.
+    # Gate and Job Object ownership must refer to the actual interpreter.
+    if os.name!="nt":return sys.executable
+    executable=Path(getattr(sys,"_base_executable",None) or sys.executable)
+    if not executable.is_file():raise JobUnavailable("Exact Python execution host unavailable")
+    return str(executable)
+
+
 def identity(value=None):
     if value is None:
         return uuid.uuid4().hex
@@ -416,7 +425,7 @@ class DurableJobs:
                 # execute: both platforms require one-use pipe admission.
                 if os.name=="nt":
                     win=WindowsJob()
-                proc=subprocess.Popen([sys.executable,"-m","asterion_remote.durable_commands",
+                proc=subprocess.Popen([execution_host_executable(),"-m","asterion_remote.durable_commands",
                     str(self.root),"execute",key],cwd=str(Path(__file__).resolve().parent.parent),
                     stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,
                     start_new_session=os.name!="nt",
