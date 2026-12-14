@@ -249,13 +249,35 @@ fn fit_open(q:&Value,cancel:&AtomicBool)->Result<Fit,String>{
     let s:Fit=unseal(FIT_DOMAIN,&q["checkpoint"])?;
     validate(&s.model,cancel)?;validate_rows(&s.model,&s.observations,&["fit"],cancel)?;
     selection(&s.model,&s.selected_parameters)?;
-    let completed=s.epoch.checked_mul(s.observations.len() as u64).and_then(|n|n.checked_add(s.cursor as u64))
-        .and_then(|n|n.checked_add(s.initial_updates));
+    let rows=s.observations.len() as u64;
+    let advanced=s.epoch.checked_mul(rows).and_then(|n|n.checked_add(s.cursor as u64))
+        .ok_or("E_REVISION: fitting cursor overflow")?;
+    let completed=s.initial_updates.checked_add(advanced);
     if s.schema!=FIT || s.initial_revision.is_empty() || s.model.predecessor.as_ref()!=Some(&s.initial_revision) ||
         s.epochs==0 || s.epoch>s.epochs || s.cursor>=s.observations.len() ||
+        s.epochs.checked_mul(rows).and_then(|n|n.checked_add(s.initial_updates)).is_none() ||
         (s.epoch==s.epochs && s.cursor!=0) || completed!=Some(s.model.updates) ||
+        (advanced==0)!=s.last_loss.is_none() ||
         s.last_loss.is_some_and(|x|!x.is_finite()||x<0.0) {
         return Err("E_REVISION: incompatible model or fitting cursor".into());
+    }
+    // Each admitted row advances every selected trainable slot exactly once;
+    // unselected slots keep their initial clock. Even legacy authenticated
+    // cursors must describe a possible predecessor history, not merely a
+    // plausible aggregate update count.
+    for p in &s.model.parameters {
+        stop(cancel)?;
+        let prior=if s.selected_parameters.contains(&p.id){
+            p.clock.checked_sub(advanced).ok_or("E_REVISION: selected optimizer clock behind fitting cursor")?
+        }else{p.clock};
+        if prior>s.initial_updates{return Err("E_REVISION: optimizer history exceeds predecessor".into());}
+    }
+    let processed=if s.epoch>0{s.observations.len()}else{s.cursor};
+    for row in &s.observations[..processed] {
+        stop(cancel)?;
+        if !s.model.source_roots.contains(&row.source_root){
+            return Err("E_REVISION: fitting cursor lost processed observation lineage".into());
+        }
     }
     Ok(s)
 }
@@ -532,6 +554,33 @@ mod tests{
         assert!(open_model(&wire,&c).is_err());
         let mut broken=first["checkpoint"].clone();broken["state"]["cursor"]=json!(0);
         assert!(execute(&json!({"operation":"cognition.development.numerical.fit.resume","checkpoint":broken}),&c).is_err());
+    }
+    #[test]fn rehashed_fit_cursor_must_describe_possible_optimizer_and_source_history(){
+        let c=AtomicBool::new(false);let mut m=sample();
+        m.parameters.push(Parameter{id:"unselected".into(),value:7.,trainable:true,first:0.,second:0.,clock:0});
+        let model=sealed(MODEL_DOMAIN,&m).unwrap();
+        let q=json!({"operation":"cognition.development.numerical.fit","model":model,"observations":obs(),
+            "selectedParameters":["w"],"epochs":2,"grant":{"steps":1}});
+        let first=execute(&q,&c).unwrap();
+        let saved:Fit=unseal(FIT_DOMAIN,&first["checkpoint"]).unwrap();
+        assert_eq!(saved.model.parameters[0].clock,1);
+        assert_eq!(saved.model.parameters[1].clock,0);
+        let mut malformed=Vec::new();
+        let mut missing=saved.clone();missing.last_loss=None;malformed.push(missing);
+        let mut clock=saved.clone();clock.model.parameters[0].clock=0;
+        clock.model.parameters[0].first=0.;clock.model.parameters[0].second=0.;malformed.push(clock);
+        let mut frozen=saved.clone();frozen.model.parameters[1].clock=1;malformed.push(frozen);
+        let mut lineage=saved.clone();lineage.model.source_roots.remove("fit-root");malformed.push(lineage);
+        let mut overflow=saved.clone();overflow.epochs=u64::MAX;malformed.push(overflow);
+        let mut unstarted=fit_start(&q,&c).unwrap();unstarted.last_loss=Some(0.);malformed.push(unstarted);
+        for bad in malformed{
+            let checkpoint=sealed(FIT_DOMAIN,&bad).unwrap();
+            assert!(fit_open(&json!({"checkpoint":checkpoint}),&c).is_err());
+        }
+        let resumed=execute(&json!({"operation":"cognition.development.numerical.fit.resume",
+            "checkpoint":first["checkpoint"],"grant":{"steps":20}}),&c).unwrap();
+        let mut direct=q;direct["grant"]["steps"]=json!(20);
+        assert_eq!(resumed["model"],execute(&direct,&c).unwrap()["model"]);
     }
     #[test]fn rejects_invalid_graph_and_nonfinite_update(){
         let c=AtomicBool::new(false);let mut m=sample();

@@ -68,12 +68,22 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
             .map_err(|_|"E_SCHEMA: invalid child tape")?;
         if resident_bytes(&inner)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: decoded WP09 cursor".into());}
         let child=&inner["state"];
-        if child["mechanism"]!=state["mechanism"]["program"]["consumer"]||
+        let input:Vec<f64>=decode(&state["input"])?;
+        let output:Vec<f64>=decode(&child["input"]["numeric"])?;
+        let input_digest=digest("control.development.input",&state["input"])?;
+        if !input_valid(&input,m.input_ports.len())||!input_valid(&output,m.output_ports.len())||
+            state.get("inputDigest").is_some_and(|v|v!=&json!(input_digest))||
+            child["input"]["numericalRevision"]!=sealed(MODEL_DOMAIN,&m)?["digest"]||
+            child["input"]["sourceRoots"]!=state["mechanism"]["sourceRoots"]||
+            child["mechanism"]!=state["mechanism"]["program"]["consumer"]||
             state["producerDigest"]!=digest("control.development.input",&child["input"])?||state["cost"]!=cost(&m)||
             child["transitions"].as_u64().and_then(|n|n.checked_add(1))!=state["transitions"].as_u64()||
             child["primitiveWork"].as_u64().and_then(|n|n.checked_add(cost(&m)))!=state["primitiveWork"].as_u64(){
             return Err("E_REVISION: child execution changed".into());
         }
+        // Upgrade legacy authenticated cursors without changing their child
+        // tape or reevaluating/charging the already completed producer.
+        state["inputDigest"]=json!(input_digest);
         request=json!({"checkpoint":inner});
     }else{
         let body=&q["mechanism"];
@@ -86,18 +96,22 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
         let y=predict(&m,&x,cancel)?;
         if consumer.is_null(){
             stop(cancel)?;
-            return Ok(json!({"schema":"asterion.control.mechanism-observation/1","state":"completed",
+            let result=json!({"schema":"asterion.control.mechanism-observation/1","state":"completed",
                 "complete":true,"computationComplete":true,"objectiveComplete":false,"result":y,
                 "outputTypeSatisfied":true,"mechanismRevision":body["revision"],"programDigest":body["programDigest"],
                 "inputDigest":digest("control.development.input",&q["input"])?,"outputPorts":m.output_ports,
                 "sourceRoots":body["sourceRoots"],"blocker":Value::Null,
                 "activationAuthorized":false,"independentQualification":false,
                 "receipt":{"nativeStepsTotal":1,"nativeStepsThisGrant":1,"primitiveWorkTotal":units,"primitiveWorkThisGrant":units,
-                    "primitiveWorkAccounting":"scalar tape admission units; no physical work measurement"}}));
+                    "primitiveWorkAccounting":"scalar tape admission units; no physical work measurement"}});
+            if resident_bytes(&result)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: numerical invocation residency".into());}
+            stop(cancel)?;
+            return Ok(result);
         }
         let producer=json!({"numeric":y,"numericalRevision":sealed(MODEL_DOMAIN,&m)?["digest"],"sourceRoots":body["sourceRoots"]});
         request=json!({"mechanism":consumer,"input":producer});
-        state=json!({"mechanism":body,"input":q["input"],"cost":units,"producerDigest":digest("control.development.input",&producer)?});
+        state=json!({"mechanism":body,"input":q["input"],"inputDigest":digest("control.development.input",&q["input"])?,
+            "cost":units,"producerDigest":digest("control.development.input",&producer)?});
         grant["steps"]=json!(steps-1);
         grant["primitiveWork"]=json!(work(q)-units);
     }
@@ -121,7 +135,7 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
     result["consumerRevision"]=state["mechanism"]["program"]["consumer"]["revision"].clone();
     for field in ["programDigest","sourceRoots"]{result[field]=state["mechanism"][field].clone();}
     result["mechanismRevision"]=state["mechanism"]["revision"].clone();
-    result["inputDigest"]=json!(digest("control.development.input",&state["input"])?);
+    result["inputDigest"]=state["inputDigest"].clone();
     result["checkpoint"]=sealed(CURSOR,&state)?;
     if resident_bytes(&result)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: numerical invocation residency".into());}
     Ok(result)
@@ -168,6 +182,16 @@ mod tests{
         let mut corrupted=first["checkpoint"].clone();
         corrupted["state"]["transitions"]=json!(0);
         assert!(run(&json!({"checkpoint":corrupted}),&c).is_err());
+        let saved:Value=unseal(CURSOR,&first["checkpoint"]).unwrap();
+        for input in [json!([4,5]),json!([5]),json!(["4"])]{
+            let mut bad=saved.clone();bad["input"]=input;
+            assert!(run(&json!({"checkpoint":sealed(CURSOR,&bad).unwrap()}),&c).is_err());
+        }
+        // A pre-upgrade cursor remains resumable and receives the new input
+        // pin on the next authenticated execution, without replaying producer.
+        let mut legacy=saved.clone();legacy.as_object_mut().unwrap().remove("inputDigest");
+        let migrated=run(&json!({"checkpoint":sealed(CURSOR,&legacy).unwrap()}),&c).unwrap();
+        assert_eq!(migrated["inputDigest"],direct["inputDigest"]);
         let next=run(&json!({"checkpoint":first["checkpoint"]}),&c).unwrap();
         assert_eq!(next["state"],"completed");
         assert_eq!(direct["result"],next["result"]);
