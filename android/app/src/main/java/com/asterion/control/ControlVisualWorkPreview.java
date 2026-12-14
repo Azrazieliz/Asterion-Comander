@@ -93,6 +93,7 @@ final class ControlVisualWorkPreview {
                 case "acquired-match"->text.append("Candidate ").append(label(row.opt("candidateLabel")));
                 case "ambiguous"->text.append("Ambiguous candidates");
                 case "incomplete-tile-shape"->text.append("Incomplete shape at a tile boundary");
+                case "insufficient-distribution-support"->text.append("Nearest example fits; source-balanced class evidence insufficient");
                 default->text.append("No acquired interpretation");
             }
             JSONArray bounds=row.optJSONArray("nativeBounds");

@@ -290,21 +290,33 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     for e in &m.examples{cancelled(cancel)?;measured.push(shape(&e.shape)?);}
     let mut observed_shapes=Vec::with_capacity(features.len());
     for feature in features{cancelled(cancel)?;observed_shapes.push(representations(feature)?);}
-    // Infer a geometric envelope from distinct acquisition source groups.
-    // Single-source memorization never becomes a recognized symbol.
+    // Infer two complementary class envelopes from distinct acquisition
+    // sources. The nearest-example bound preserves localized variants. The
+    // source-balanced distribution bound gives every source equal weight,
+    // regardless of how many copies/examples that source contributed.
+    // Both are acquisition fit, never independent calibration.
+    struct Envelope<'a>{counts:BTreeMap<&'a str,usize>,nearest:f64,balanced:f64}
     let mut envelopes=BTreeMap::new();
     for (label,examples) in &labels{
-        let sources:BTreeSet<_>=examples.iter().map(|&i|&m.examples[i].source_root).collect();let mut radius=0f64;
-        if sources.len()>=2{
+        let mut counts=BTreeMap::new();
+        for &i in examples{*counts.entry(m.examples[i].source_root.as_str()).or_insert(0usize)+=1;}
+        let (mut radius,mut distribution)=(0f64,0f64);
+        if counts.len()>=2{
             let mut nearest=vec![f64::INFINITY;examples.len()];
-            // Symmetric distance is evaluated once per unordered pair. Both
-            // source-disjoint nearest-neighbor obligations are updated exactly.
+            let mut balanced=vec![0f64;examples.len()];
+            // One symmetric metric evaluation per unordered cross-source
+            // pair; weight each source by its own example count.
             for (i,&a) in examples.iter().enumerate(){cancelled(cancel)?;for (j,&b) in examples.iter().enumerate().skip(i+1){
-                cancelled(cancel)?;if m.examples[a].source_root==m.examples[b].source_root{continue;}
+                cancelled(cancel)?;
+                let sa=m.examples[a].source_root.as_str();let sb=m.examples[b].source_root.as_str();
+                if sa==sb{continue;}
                 let d=measured_distance(&measured[a],&measured[b]);nearest[i]=nearest[i].min(d);nearest[j]=nearest[j].min(d);
+                balanced[i]+=d/counts[sb]as f64;balanced[j]+=d/counts[sa]as f64;
             }}
             for value in nearest{radius=radius.max(value);}
-        }envelopes.insert(label.clone(),(sources.len(),radius));
+            for value in balanced{distribution=distribution.max(value/(counts.len()-1)as f64);}
+        }
+        envelopes.insert(label.clone(),Envelope{counts,nearest:radius,balanced:distribution});
     }
     let mut output=vec![];let mut roots=BTreeSet::new();
     for (feature_index,feature) in features.iter().enumerate(){cancelled(cancel)?;
@@ -315,30 +327,42 @@ fn recognize(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for (label,examples) in &labels{
             cancelled(cancel)?;
             let Some((_,descriptor))=observed_shapes[feature_index].iter().find(|(schema,_)|*schema==label.2.as_str())else{continue;};
-            let (groups,radius)=envelopes[label];let mut nearest=f64::INFINITY;let mut evidence=vec![];
-            for &i in examples{cancelled(cancel)?;let e=&m.examples[i];let d=measured_distance(descriptor,&measured[i]);if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}}
-            alternatives.push(json!({"kind":label.0,"label":label.1,"representation":label.2,"distance":nearest,"acquiredRadius":radius,"sourceGroups":groups,
-                "withinAcquiredEnvelope":groups>=2&&nearest<=radius&&!clipped,"nearestEvidence":evidence,
+            let envelope=&envelopes[label];let groups=envelope.counts.len();
+            let mut nearest=f64::INFINITY;let mut balanced=0f64;let mut evidence=vec![];
+            for &i in examples{
+                cancelled(cancel)?;let e=&m.examples[i];let d=measured_distance(descriptor,&measured[i]);
+                balanced+=d/envelope.counts[e.source_root.as_str()]as f64;
+                if d<nearest{nearest=d;evidence.clear();evidence.push(e.id.clone());}else if d==nearest{evidence.push(e.id.clone());}
+            }
+            balanced/=groups as f64;
+            alternatives.push(json!({"kind":label.0,"label":label.1,"representation":label.2,"distance":nearest,"acquiredRadius":envelope.nearest,"sourceGroups":groups,
+                "withinAcquiredEnvelope":groups>=2&&nearest<=envelope.nearest&&!clipped,
+                "sourceBalancedDistance":balanced,"sourceBalancedRadius":envelope.balanced,
+                "withinSourceBalancedEnvelope":groups>=2&&balanced<=envelope.balanced+f64::EPSILON*envelope.balanced.max(1.)*examples.len()as f64&&!clipped,
+                "nearestEvidence":evidence,
                 "sourceRoots":examples.iter().map(|&i|m.examples[i].source_root.clone()).collect::<BTreeSet<_>>()}));
         }
         alternatives.sort_by(|a,b|a["distance"].as_f64().unwrap().total_cmp(&b["distance"].as_f64().unwrap()));
         let accepted:Vec<_>=alternatives.iter().filter(|v|v["withinAcquiredEnvelope"]==true).collect();
         let identities=accepted.iter().map(|v|(v["kind"].as_str().unwrap(),v["label"].as_str().unwrap())).collect::<BTreeSet<_>>();
-        let selected=if identities.len()==1{Some(accepted[0])}else{None};
+        // A distribution-supported candidate must also have localized
+        // support. A rival that passes either nearest envelope keeps the
+        // identity ambiguous rather than being erased by another family.
+        let selected=if identities.len()==1{accepted.iter().copied().find(|v|v["withinSourceBalancedEnvelope"]==true)}else{None};
         if selected.is_some(){for value in &accepted{for root in value["sourceRoots"].as_array().unwrap(){roots.insert(root.as_str().unwrap().to_owned());}}}
         let fragments=feature.get("fragments").cloned().unwrap_or_else(||json!([feature["id"]]));
         output.push(json!({"region":feature["id"],"bounds":feature["bounds"],"nativeBounds":feature["nativeBounds"],
             "measuredShape":feature["shape"],"measuredTopology":feature["topology"],"measuredTopologyDigest":feature["topologyDigest"],"measuredSpatial":feature["spatial"],"measuredSpatialDigest":feature["spatialDigest"],"measuredProfile":feature["profile"],"measuredProfileDigest":feature["profileDigest"],"measuredDescriptorDigest":feature["descriptorDigest"],
             "fragments":fragments,"acquisitionEligibleGeometry":!clipped,"joinedBoundaryEdges":feature["joinedBoundaryEdges"].as_u64().unwrap_or(0),
             "candidateLabel":selected.map(|v|v["label"].clone()),"candidateKind":selected.map(|v|v["kind"].clone()),
-            "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if identities.len()>1{"ambiguous"}else{"unacquired"},
+            "state":if selected.is_some(){"acquired-match"}else if clipped{"incomplete-tile-shape"}else if identities.len()>1{"ambiguous"}else if identities.len()==1{"insufficient-distribution-support"}else{"unacquired"},
             "unavailableRepresentationGroups":labels.len()-alternatives.len(),"alternatives":alternatives,"independentlyCalibrated":false}));
     }
     let glyphs:Vec<_>=output.iter().filter(|r|r["candidateKind"]=="glyph").cloned().collect();
     Ok(json!({"state":"interpreted","schema":"asterion.control.visual-interpretation/1","modelRevision":q["model"]["revision"],
         "source":observed.source.value,"sourceRoots":roots,"regions":output,"glyphCandidates":glyphs,
         "coverage":observed.coverage,"observationDigest":observed.content_digest,"digestEstablishesCaptureAuthority":false,
-        "evidence":"geometric agreement with independently sourced acquisition examples; uncalibrated outside that envelope",
+        "evidence":"geometric nearest-example and source-balanced class distribution agreement; unresolved competing identities remain ambiguous; acquisition fit only",
         "textCompositionRequired":true,"semanticActionIdentityEstablished":false,"generalVisualUnderstanding":false,
         "independentQualification":false,"actionsAuthorized":false,"rawPixelsRetained":false}))
 }

@@ -133,6 +133,19 @@ fn scene(tiles:Vec<Value>,complete:bool)->Value{
             assert_eq!(alternative["distance"].as_f64().unwrap().to_bits(),nearest.to_bits());
             assert_eq!(alternative["nearestEvidence"],json!(ties));
             assert_eq!(alternative["sourceGroups"],json!(roots.len()));
+            let source_average=|shape:&Value,root:&str| {
+                let rows=group.iter().filter(|e|e["sourceRoot"]==root).collect::<Vec<_>>();
+                rows.iter().map(|e|distance(shape,&e["shape"])).sum::<f64>()/rows.len()as f64
+            };
+            let balanced=roots.iter().map(|root|source_average(&feature["shape"],root)).sum::<f64>()/roots.len()as f64;
+            let mut balanced_radius=0f64;
+            if roots.len()>=2{for e in &group{
+                let own=e["sourceRoot"].as_str().unwrap();
+                let held=roots.iter().filter(|root|**root!=own).map(|root|source_average(&e["shape"],root)).sum::<f64>()/(roots.len()-1)as f64;
+                balanced_radius=balanced_radius.max(held);
+            }}
+            assert!((alternative["sourceBalancedDistance"].as_f64().unwrap()-balanced).abs()<1e-12);
+            assert!((alternative["sourceBalancedRadius"].as_f64().unwrap()-balanced_radius).abs()<1e-12);
         }
     }
     assert_eq!(result["actionsAuthorized"],false);assert_eq!(result["independentQualification"],false);
