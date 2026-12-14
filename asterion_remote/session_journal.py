@@ -423,6 +423,8 @@ def _transfer_batch_table(db):
     db.execute("""CREATE TABLE IF NOT EXISTS transfer_batches(
         id TEXT PRIMARY KEY, worker_epoch TEXT NOT NULL, revision INTEGER NOT NULL,
         receipt TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS transfer_batch_stops(
+        id TEXT PRIMARY KEY, requested REAL NOT NULL)""")
 
 
 def _batch_payload(record):
@@ -432,10 +434,6 @@ def _batch_payload(record):
     if len(encoded.encode("utf-8"))>128*1024:
         raise ValueError("Batch receipt exceeds metadata budget")
     return encoded
-
-
-    db.execute("""CREATE TABLE IF NOT EXISTS transfer_batch_stops(
-        id TEXT PRIMARY KEY, requested REAL NOT NULL)""")
 
 
 class BatchStopConflict(ValueError):
