@@ -175,6 +175,46 @@ public final class ControlCognitiveTasksTest {
         File state=new File(directory,"cognitive-tasks.sealed");byte[] content=Files.readAllBytes(state.toPath());content[content.length-4]^=1;Files.write(state.toPath(),content);
         boolean rejected=false;try(ControlCognitiveTasks ignored=new ControlCognitiveTasks(directory,(r,e)->success(2),codec())){}catch(Exception expected){rejected=true;}check(rejected,"Tampered task evidence accepted or silently replaced by fresh empty state");
     }
+    private static void liveRootReplacement(File directory,boolean duringSeal,boolean remove)throws Exception{
+        java.nio.file.Path root=new File(directory,"cognitive-tasks.sealed").toPath();
+        ControlCognitiveTasks.Codec original=codec();
+        java.util.concurrent.atomic.AtomicBoolean replace=new java.util.concurrent.atomic.AtomicBoolean();
+        byte[] replacement={31,42,53,64};
+        ControlCognitiveTasks.Codec injecting=new ControlCognitiveTasks.Codec(){
+            public byte[] open(byte[] value)throws Exception{return original.open(value);}
+            public byte[] seal(byte[] value)throws Exception{
+                byte[] sealed=original.seal(value);
+                if(replace.getAndSet(false)){
+                    if(remove)Files.delete(root);else Files.write(root,replacement);
+                }
+                return sealed;
+            }
+        };
+        byte[] durable;
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),injecting)){
+            tasks.submit(specification("retained","reasoning.proof",true));
+            durable=Files.readAllBytes(root);
+            long revision=tasks.snapshot().getLong("revision");
+            if(duringSeal)replace.set(true);
+            else if(remove)Files.delete(root);else Files.write(root,replacement);
+            boolean rejected=false;
+            try{tasks.submit(specification("uncommitted","reasoning.proof",true));}
+            catch(java.io.IOException expected){rejected="task_seal_changed".equals(expected.getMessage());}
+            check(rejected,"Live root replacement was not rejected");
+            check(tasks.snapshot().getJSONArray("tasks").length()==1,"Uncommitted task escaped rollback");
+            check(tasks.snapshot().getLong("revision")==revision,"Uncommitted task advanced durable revision");
+            rejected=false;try{tasks.retryPersistence();}catch(java.io.IOException expected){rejected=true;}
+            check(rejected&&!tasks.snapshot().getBoolean("persistenceRetryable"),"Corrupt root was automatically renewed");
+        }
+        check(remove?Files.notExists(root):java.util.Arrays.equals(Files.readAllBytes(root),replacement),
+            "Shutdown overwrote missing or changed root");
+        // Explicit fixture-only restoration, never an automatic production recovery.
+        Files.write(root,durable);
+        try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
+            check(tasks.snapshot().getJSONArray("tasks").length()==1,"Restored durable root did not preserve original task");
+            check(tasks.task("retained").getString("id").equals("retained"),"Original task identity lost");
+        }
+    }
     private static void durabilityFailure(File directory)throws Exception{
         java.util.concurrent.atomic.AtomicBoolean fail=new java.util.concurrent.atomic.AtomicBoolean();ControlCognitiveTasks.Codec original=codec();
         ControlCognitiveTasks.Codec failing=new ControlCognitiveTasks.Codec(){public byte[] seal(byte[] value)throws Exception{if(fail.get())throw new java.io.IOException("injected_storage_outage");return original.seal(value);}public byte[] open(byte[] value)throws Exception{return original.open(value);}};
@@ -575,6 +615,8 @@ public final class ControlCognitiveTasksTest {
         }
         File base=Files.createTempDirectory("control-native-tasks-test-").toFile();parallelDagAndOwnership(new File(base,"parallel"));checkpointPauseCancelAndLifecycle(new File(base,"checkpoint"));deviceAdmission(new File(base,"health"));
         conversationDeletion(new File(base,"deletion"));uncertainEffects(new File(base,"effects"));writerLeaseAndTamper(new File(base,"tamper"));durabilityFailure(new File(base,"outage"));crashDuringDeletion(new File(base,"crash-deletion"));
+        for(boolean duringSeal:new boolean[]{false,true})for(boolean remove:new boolean[]{false,true})
+            liveRootReplacement(new File(base,"live-root-"+duringSeal+"-"+remove),duringSeal,remove);
         incompleteObjectiveRetainsEvidence(new File(base,"incomplete-objective"));
         for(String mode:new String[]{"thermal","stale","memory","battery","closed"})
             pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);

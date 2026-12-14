@@ -3,7 +3,6 @@ package com.asterion.control;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -83,8 +82,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         ThreadFactory factory=work->{Thread thread=new Thread(work,"ControlCognitiveWorker");thread.setDaemon(true);return thread;};
         workers=Executors.newCachedThreadPool(factory);
         try{
-            if(stateFile.exists()){
+            if(!Files.notExists(stateFile.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+                if(!Files.isRegularFile(stateFile.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("invalid_task_root");
                 readState(Files.readAllBytes(stateFile.toPath()));
+                requireSealUnchanged();
                 collectUnreferencedSpans();
             }else try(java.nio.file.DirectoryStream<java.nio.file.Path> files=Files.newDirectoryStream(this.directory.toPath(),"task-span-*.sealed")){
                 if(files.iterator().hasNext())throw new IOException("missing_task_root_with_retained_spans");
@@ -816,11 +818,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(lastSealDigest==null)return Files.notExists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS);
         if(!Files.isRegularFile(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
-        try(java.io.InputStream stream=Files.newInputStream(path)){
+        try(java.io.InputStream stream=Files.newInputStream(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
             byte[] buffer=new byte[8192];int count;
             while((count=stream.read(buffer))!=-1)digest.update(buffer,0,count);
         }
         return MessageDigest.isEqual(lastSealDigest,digest.digest());
+    }
+    private void requireSealUnchanged()throws Exception{
+        if(!sealUnchanged())throw new IOException("task_seal_changed");
     }
     // The request sealed in the task store is the identity. Never hash the
     // worker's detached copy after it receives requestId or resume metadata.
@@ -1606,6 +1611,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         retainedSpans=used;return content;
     }
     private void persistLocked()throws Exception{
+        // A live lease excludes cooperative writers, not external corruption or
+        // replacement. Never heal a missing/changed authenticated root by writing
+        // the cached state over it, including on shutdown.
+        requireSealUnchanged();
         long next=Math.addExact(revision,1);JSONObject content=state();content.put("revision",next);
         Map<String,String> spans=new HashMap<>();Map<String,TaskSpanRow> staged=new HashMap<>();
         // First commit inline so a crash while installing the first span always has a prior root.
@@ -1613,7 +1622,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject envelope=new JSONObject().put("sha256",hex(MessageDigest.getInstance("SHA-256").digest(plain))).put("content",new String(plain,StandardCharsets.UTF_8));
         byte[] sealed=codec.seal(envelope.toString().getBytes(StandardCharsets.UTF_8));if(sealed==null||sealed.length==0)throw new IOException("empty_encrypted_task_transaction");
         byte[] pin=MessageDigest.getInstance("SHA-256").digest(sealed);
-        File pending=new File(directory,"cognitive-tasks.pending");try(FileOutputStream output=new FileOutputStream(pending)){output.write(sealed);output.getFD().sync();}
+        File pending=new File(directory,"cognitive-tasks.pending");
+        try(FileChannel output=FileChannel.open(pending.toPath(),StandardOpenOption.CREATE,StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING,java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+            java.nio.ByteBuffer data=java.nio.ByteBuffer.wrap(sealed);
+            while(data.hasRemaining())output.write(data);
+            output.force(true);
+        }
+        // Check the old commit point again after sealing and staging. A failed
+        // check leaves the previous root and recovery evidence untouched.
+        requireSealUnchanged();
         try{Files.move(pending.toPath(),stateFile.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         catch(AtomicMoveNotSupportedException unavailable){if(!pending.renameTo(stateFile))throw new IOException("atomic_task_installation_unavailable",unavailable);}
         reusedSpanRows=0;
