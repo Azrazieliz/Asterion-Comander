@@ -233,6 +233,12 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.development.compare"))next.put("operation","cognition.development.compare.resume");
                 if(operation.equals("cognition.development.interaction.compare"))next.put("operation","cognition.development.interaction.resume");
                 if(operation.equals("cognition.development.mechanism.execute"))next.put("operation","cognition.development.mechanism.resume");
+                if(operation.equals("cognition.development.numerical.fit"))next.put("operation","cognition.development.numerical.fit.resume");
+                if(operation.equals("cognition.development.numerical.compose"))next.put("operation","cognition.development.numerical.compose.resume");
+                if(next.optString("operation").equals("cognition.development.numerical.fit.resume"))
+                    for(String fresh:new String[]{"model","observations","selectedParameters","epochs"})next.remove(fresh);
+                if(next.optString("operation").equals("cognition.development.numerical.compose.resume"))
+                    for(String fresh:new String[]{"model","consumer","input"})next.remove(fresh);
                 if(next.optString("operation").equals("cognition.development.compare.resume"))
                     for(String fresh:new String[]{"baseline","mechanisms","cases","qualityContract","downstream","contrasts"})next.remove(fresh);
                 if(next.optString("operation").equals("cognition.development.interaction.resume"))

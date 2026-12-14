@@ -4,6 +4,7 @@ pub mod architecture;
 pub mod diagnosis;
 pub mod discovery;
 pub mod interaction;
+mod numerical;
 
 use super::{continuation, engineering};
 use serde::{Deserialize, Serialize};
@@ -259,6 +260,7 @@ pub fn execute_cancelable(q: &Value, cancel: &AtomicBool) -> Result<Value, Strin
             }
         }
     }
+    if op.starts_with("cognition.development.numerical.") { return numerical::execute(q,cancel); }
     if op.starts_with("cognition.development.architecture.") || op.starts_with("cognition.development.representation.") {
         return architecture::execute(q,cancel);
     }
