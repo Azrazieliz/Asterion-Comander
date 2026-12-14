@@ -11,7 +11,6 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Scoped verified Character consumption | `4d09f41c198eeb49b20d2c23490710cab80ed5a3` | `fa6d93fa28854ddb726c440709d948240d147e62` |
 | Native CSV interpretation and editing | `eed1d76913800e60d16960e4f885640232aecc32` | `2b14aa7f1c1bc91d058f155c0b7491a345ccef7e` |
 | Paged artifact editor and read-back export | `01109cb8afa7a72092f32aecce997a6979d0a661` | `311995098fe6eb6898d5c3b5fd792c788ee3927b` |
-
 | Host verified stream/artifact regression and initial handoff | `355a03479c05afd30ad5f6fbd34ad5fe524a9804` | `1be4ab01453214bafceada6c94b0be3d30f48509` |
 | Native playback lease and measured presentation | `3fe41292bd1c79dec4101a0a2f93757f15d20847` | `bc1ed17f1cb1c673fc61ea0665f83cece939beef` |
 | Explicit local answer readback and manifestation presentation | `5cc1fd66d74a8d8231f55cef4420e8d0c04c0034` | `43793424ec5e1259443c245f6cd7a273e8ecc944` |
@@ -19,21 +18,20 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Original-pixel joint spatial moments | `b9ead8143e2c543a2743800269d17fb91a64b7b5` | `b85c5b80e8309e95237790ad8ee356241c1bc289` |
 | Host playback/presentation regression | `1fe4f3006763bae1dc0069c7fba1722900531854` | `61a75f15ea9ced7540d7793ef597b92948886f6d` |
 | Exact partner observations and scoped cancellation | `a0323d623e0815912cf0a3d72fe209840f38e4a3` | `474f74bba5b7f404f2e9d359d6785cc36552d546` |
-
 | Intermediate handoff | `bfe677c2c6d1c431dc39394469cdd7781412bd3d` | `87b1f1ba61f00c9158335109650dd83848e1d2da` |
 | Related original verification and transient text consumption | `67078a728dd33cc8e77e21b439acb3fadf616d5a` | `4ca8f3871d25cdbb115d18cb691c63315fc44b6e` |
-
 | Related original host regression and handoff | `0ef351f66c42ab38dc8dc9ed345fa390139966f9` | `ccf73a2a761bba2ad5fdc00139b019fbbd62d47a` |
 | Correct v5 selection and temporal projection compatibility | `32a46e764f64ef8b7e050ccaedb6ff31aed26b1c` | `ddd970662433c78fa9a3f44880c83aa1b0e832e2` |
 | Source-balanced visual class distribution | `3148c8ebdeac7deb5947e454c28966276c19ed27` | `1dc6399eeb2e95a7bafc4e5df1fdbf978cdab188` |
 | Exact receipt provenance migration | `f7627b9dd5a26cfe19bcd05fa13ea504af2683e5` | `c723e02db3e3b501489924a85d4fac36111d406a` |
-
 | Recognition/receipt migration handoff | `2f28599ecd0e2154ba0e3ea64bd319503ac7b8b0` | `141e265b469c127c58158794335c977e561269de` |
 | Signed local manifestation rotation and view adoption | `3865cf7fe99e6610231d7db89d266b8b60a687bc` | `12fcecba870403c87cc0dc6ea144cf099c25267e` |
 | Native UTF-8 source-bound artifact edits and editor | `841f3cb77a58502511a16f6ad009f8b2966823d7` | `495f269c2ef4c6637b07b028f9fbf59138d99c3a` |
 | Standalone artifact compatibility and shared UTF-8 validation | `14d5f928535aea2a314bc3f1d9cd6d1e5686c1ee` | `be93a31d289c0414c2a94c9d0761e4db879b457a` |
+| Text artifact host regression and handoff | `1b0f880bf6c05dbcd3d5e71a2fc6b4f66e931d9e` | `1bfea7bdc20033786155b2a3936eca97e497c38e` |
+| Measured horizontal glyph runs and unresolved reading order | `a5c67a48aa479a968446d11a2230212295108891` | `156cb543792125291d0bdfc0216474812fd99c72` |
 
-Current production source checkpoint: `14d5f928535aea2a314bc3f1d9cd6d1e5686c1ee`; tree `be93a31d289c0414c2a94c9d0761e4db879b457a`. This handoff/regression commit descends from it.
+Current production source checkpoint: `a5c67a48aa479a968446d11a2230212295108891`; tree `156cb543792125291d0bdfc0216474812fd99c72`. This handoff/regression commit descends from it.
 
 Each material publication used GitHub tree creation, commit creation and non-forced expected-head ref update, followed by ref/commit/tree retrieval; exact tree matched. No direct Git transport: github.com DNS failed in the local container. No Rust/Cargo or Android SDK available. No fabricated native compile or qualification.
 
@@ -107,6 +105,18 @@ java -cp classes com.asterion.control.EH05ArtifactStreamTest
 ```
 
 Actual OpenJDK host compilation/execution. Exact Java artifact blob `bcb4aa55f6ec77ea7d643f172bafb1689d6a7414`, patch blob `56d4861ae4a12b3d149e3b105d4bbd1dc53f26d6`, regression blob `043ac90456c087fe5afeffbeee8ada2e240c4a45`. Deterministic reconstruction fixture (not native output) checks exact UTF-8 offset/expected-span, supplementary characters, insert/delete, 200 generated edit pairs, wrong digest, tampered result, invalid UTF-16/NUL/extent and exact revision lineage. Earlier stream/identity suite reran against the updated artifact class. Does not qualify the native codec or Android UI.
+
+## Candidate document layout
+
+`ControlVisualLineLayout` measures common vertical bands, nonoverlapping horizontal ordering and exact adjacent pixel gaps using already acquired single-code-point region candidates. Gaps larger than the following glyph's height separate candidate runs; no spaces, words or columns are fabricated. Duplicate region IDs, overlaps, invalid geometry and unconfirmed components prevent concatenation. Right-to-left/Arabic-number candidates, combining marks, formatting characters and other unsupported ordering cases retain geometry but do not produce a concatenated reading. `ControlVisualObservation` emits read-only horizontal groups with exact region identities, gaps, and separate possible number/unit fragments without claiming a quantity or combining across columns. Existing contiguous single-run quantity comparisons retain their conservative rules. `ControlVisualWorkPreview` presents bounded group/association detail; no established text or action authority. Existing visual observation host harness includes the new source dependency.
+
+```sh
+javac -encoding UTF-8 -d classes com/asterion/control/ControlVisualLineLayout.java com/asterion/control/EH05VisualLineLayoutTest.java
+java -cp classes com.asterion.control.EH05VisualLineLayoutTest
+# EH05 visual layout checks: 395
+```
+
+Actual OpenJDK host execution of the published helper blob `01fc4a9a349dd7ff6f3d03d6528bb915a499707f`, regression blob `91bd14cd4a5f1a648c8205df5349d2a630218da6`. Inert geometry and candidate labels only: shuffled ordering, 120 generated two-run rows, exact gaps, boundary threshold, overlap, duplicate IDs, common vertical band, supplementary characters, RTL/Arabic numbers/combining/format/control/surrogate rejection, and cancellation before and during processing. No native glyph acquisition, OCR, document parsing, scene semantics, or Android UI qualification inferred.
 
 ## Qualification and migration
 
