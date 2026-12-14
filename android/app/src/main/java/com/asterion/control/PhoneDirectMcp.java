@@ -95,6 +95,7 @@ final class PhoneDirectMcp {
   }
   private static volatile Context appContext;
   private static volatile long lastSuccess=0;
+  private static volatile String sessionEpoch="";
   private static volatile long lastWireResponseMs=0;
   private static volatile long lastWireElapsed=0;
   private static volatile long unansweredSinceElapsed=0;
@@ -167,7 +168,7 @@ final class PhoneDirectMcp {
       age>=0&&age<=HEALTHY_WSS_WINDOW_MS&&routeAllowed(manager,socketNetwork);
     return new JSONObject().put("transport","direct_wss")
       .put("connected",fresh).put("socket_open",connected).put("phase",phase)
-      .put("route",fresh?socketRoute:"")
+      .put("route",fresh?socketRoute:"").put("session_epoch",fresh?sessionEpoch:"")
       .put("wire_last_authenticated_frame_ms",lastWireResponseMs)
       .put("wire_last_authenticated_elapsed",lastWireElapsed)
       .put("last_heartbeat_pong_ms",lastPongMs)
@@ -404,7 +405,7 @@ final class PhoneDirectMcp {
         throw new IOException("Authenticated native route changed");
       sock.setSoTimeout(20000);
       lastStage="wss_upgrade";handshake(sock,pairedToken,endpoint.authority());
-      connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
+      sessionEpoch=java.util.UUID.randomUUID().toString();connected=true;phase="connected";lastStage="connected";lastError="";lastErrorDetail="";lastSuccess=System.currentTimeMillis();
       lastWireResponseMs=lastSuccess;
       lastWireElapsed=android.os.SystemClock.elapsedRealtime();
       lastPongMs=0;lastPongElapsed=0;

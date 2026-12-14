@@ -9,8 +9,8 @@ final class OperationalConnectionEvidence {
     NATIVE_WSS("Authenticated phone WSS"), RELAY_PONG("Relay heartbeat"), WINDOWS_API("Windows authenticated API"),
     WINDOWS_TELEMETRY("Windows telemetry"), WINDOWS_PHONE("Windows-to-phone probe"), WINDOWS_LAN("Windows LAN API"),
     WINDOWS_REVERSE("Windows reverse RPC"), DASHBOARD("Windows dashboard"), DESKTOP_FRAME("Delivered desktop frame"),
-    PHONE_FRAME("Delivered phone frame"), WINDOWS_EXECUTOR("Windows command executor"), GIT_SYNC("Private Bridge Git sync"),
-    GIT_DISPATCH("Private Bridge dispatch"), RECEIPT_PUBLICATION("Bridge receipt publication"), WATCHDOG("Independent supervisor"),
+    PHONE_FRAME("Delivered phone frame"), WINDOWS_EXECUTOR("Windows command executor"), BRIDGE_POLL("Private Bridge polling"), GIT_SYNC("Private Bridge Git sync"),
+    GIT_DISPATCH("Private Bridge dispatch"), LOCAL_RECEIPT("Retained local Bridge receipt"), RECEIPT_PUBLICATION("Bridge receipt publication"), WATCHDOG("Independent supervisor"),
     TRANSFER_TO_PHONE("Transfer to phone"), TRANSFER_TO_WINDOWS("Transfer to Windows"),
     VERIFIED_INPUT("Verified remote input effect"), REPAIR("Recovery receipt");
     final String label; Capability(String label){this.label=label;}

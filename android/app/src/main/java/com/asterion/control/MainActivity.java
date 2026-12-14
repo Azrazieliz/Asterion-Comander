@@ -161,11 +161,30 @@ public final class MainActivity extends Activity {
   private String connectionScope(){
     ConnectivityManager cm=getSystemService(ConnectivityManager.class);
     Network net=cm==null?null:cm.getActiveNetwork();
-    return prefs.getString("url","").replaceAll("/+$","")+"\n"+prefs.getString("token","")+"\n"+String.valueOf(net);
+    String relayEpoch="";
+    try{relayEpoch=PhoneDirectMcp.status().optString("session_epoch","");}catch(Exception ignored){}
+    return prefs.getString("url","").replaceAll("/+$","")+"\n"+prefs.getString("token","")+"\n"+String.valueOf(net)+"\n"+relayEpoch;
   }
   private void observed(String scope,OperationalConnectionEvidence.Capability cap,boolean available,long at,long age,String source){
     connectionEvidence.observe(scope,cap,available?OperationalConnectionEvidence.State.AVAILABLE:
       OperationalConnectionEvidence.State.UNAVAILABLE,at,age,source);
+  }
+  private void acceptComponentEvidence(String scope,JSONObject report,long probeStarted){
+    if(report.optInt("schema",-1)!=1)return;
+    JSONObject rows=report.optJSONObject("capabilities");
+    if(rows==null)return;
+    String[] names={"WINDOWS_EXECUTOR","BRIDGE_POLL","GIT_SYNC","GIT_DISPATCH","LOCAL_RECEIPT","RECEIPT_PUBLICATION","WATCHDOG","TRANSFER_TO_PHONE","TRANSFER_TO_WINDOWS","VERIFIED_INPUT"};
+    for(String name:names){
+      JSONObject row=rows.optJSONObject(name);
+      if(row==null)continue;
+      long age=row.optLong("age_ms",-1),freshness=row.optLong("freshness_ms",-1);
+      String state=row.optString("state",""),source=row.optString("source","");
+      // Conservative origin: remote age plus time since request began, never receipt/render time.
+      if(age<0||freshness<=0||freshness>600000||age>probeStarted||source.isEmpty()||source.length()>160||
+          (!"available".equals(state)&&!"unavailable".equals(state)))continue;
+      observed(scope,OperationalConnectionEvidence.Capability.valueOf(name),"available".equals(state),
+        probeStarted-age,freshness,source);
+    }
   }
   private boolean available(OperationalConnectionEvidence.Capability cap){
     return connectionEvidence.state(cap,android.os.SystemClock.elapsedRealtime())==OperationalConnectionEvidence.State.AVAILABLE;
@@ -4013,6 +4032,8 @@ public final class MainActivity extends Activity {
       boolean phoneVerified=false,windowsVerified=false;
       long windowsObserved=android.os.SystemClock.elapsedRealtime(),phoneObserved=windowsObserved;
       boolean effectiveReverse=reverse;
+      JSONObject componentEvidence=null;
+      final long evidenceProbeStarted=android.os.SystemClock.elapsedRealtime();
       String status="Offline · Check connection",metric="Windows telemetry unavailable";
       String peer="Worker not reachable",hostLabel="Paired Windows computer";
       try{
@@ -4033,6 +4054,7 @@ public final class MainActivity extends Activity {
             JSONObject data=receipt.getJSONObject("body");
             if(data.optString("host","").isBlank()||data.optJSONObject("memory")==null)throw new java.io.IOException("Invalid Windows telemetry");
             windowsVerified=true;windowsObserved=android.os.SystemClock.elapsedRealtime();
+            componentEvidence=data.optJSONObject("operational_evidence");
             status=effectiveReverse?"Online · Authenticated Windows relay":"Online · Secure key accepted";
             String observedHost=data.optString("host","").strip();
             if(!observedHost.isEmpty()&&observedHost.length()<=128&&observedHost.chars().noneMatch(c1->c1<32||c1==127))hostLabel=observedHost;
@@ -4077,6 +4099,7 @@ public final class MainActivity extends Activity {
       }
       final boolean checkedPhone=phoneVerified,verifiedReverse=effectiveReverse,checkedWindows=windowsVerified;
        final long windowsAt=windowsObserved,phoneAt=phoneObserved;
+      final JSONObject components=componentEvidence;
       final String state=status,details=metric,phoneStatus=peer,computer=hostLabel;
       runOnUiThread(()->{
         hostRefreshing=false;if(destroyed)return;
@@ -4090,6 +4113,7 @@ public final class MainActivity extends Activity {
          observed(admittedScope,verifiedReverse?OperationalConnectionEvidence.Capability.WINDOWS_REVERSE:OperationalConnectionEvidence.Capability.WINDOWS_LAN,
            checkedWindows,windowsAt,25000,verifiedReverse?"native reverse RPC":"paired LAN");
          if(checkedWindows)observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_PHONE,checkedPhone,phoneAt,25000,"Windows phone probe");
+         if(checkedWindows&&components!=null)acceptComponentEvidence(scope,components,evidenceProbeStarted);
          windowsEvidenceLabel=state;windowsEvidenceMetrics=details;
          workerPhoneState=phoneStatus;
          if(pcName!=null)pcName.setText(computer);

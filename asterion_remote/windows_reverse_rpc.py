@@ -25,6 +25,8 @@ REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
 
 _EXACT = {
     ("GET", "/api/v1/device-health"),
+    ("GET", "/api/v1/recovery/status"),
+    ("POST", "/api/v1/recovery/start"),
     ("GET", "/api/v1/monitors"),
     ("GET", "/api/v1/phone"),
     ("GET", "/api/v1/phone/exports"),
@@ -38,6 +40,7 @@ _EXACT = {
 }
 _SCOPED = {
     "GET": (
+        r"/api/v1/recovery/status\?request_id=[a-f0-9]{32}",
         r"/api/v1/phone/transfers/[a-f0-9]{32}",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}",
         r"/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}",
@@ -82,6 +85,19 @@ def _bound_workflow_mutation(path: str, body: Any) -> bool:
             and isinstance(value,str) and re.fullmatch(pattern,value) is not None)
 
 
+def _bound_repair_mutation(body: Any) -> bool:
+    if not isinstance(body, dict) or not {"mode","request_id"} <= set(body) or set(body) - {"mode","request_id","predecessor_id","confirm_escalation"}:
+        return False
+    if body.get("mode") not in ("auto","force") or not isinstance(body.get("request_id"),str) or not REQUEST_ID.fullmatch(body["request_id"]):
+        return False
+    predecessor = body.get("predecessor_id")
+    if predecessor is not None and (not isinstance(predecessor,str) or not REQUEST_ID.fullmatch(predecessor)):
+        return False
+    if "confirm_escalation" in body and type(body["confirm_escalation"]) is not bool:
+        return False
+    return body["mode"] != "force" or (predecessor is not None and body.get("confirm_escalation") is True)
+
+
 async def dispatch(command: Any, *, authorized) -> dict:
     if not isinstance(command, dict) or set(command) != {"method", "path", "bearer", "body"}:
         return receipt(400, "Invalid Windows operation envelope")
@@ -93,6 +109,8 @@ async def dispatch(command: Any, *, authorized) -> dict:
         return receipt(401, "Existing Windows pairing credential required")
     if (method == "GET" and body is not None) or (method == "POST" and body is not None and not isinstance(body, dict)):
         return receipt(400, "Invalid Windows operation body")
+    if method=="POST" and path=="/api/v1/recovery/start" and not _bound_repair_mutation(body):
+        return receipt(400, "Exact repair identity and affirmative escalation required")
     if method=="POST" and path.startswith("/api/v1/v2/skills/") and not _bound_workflow_mutation(path,body):
         return receipt(400, "Exact workflow approval and run identity required")
     if method=="POST" and "/partner-status/" in path and body!={}:
