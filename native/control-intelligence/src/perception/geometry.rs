@@ -89,23 +89,35 @@ pub(crate) fn profile(v:&Value)->Result<[Vec<f64>;2],String>{
         axis_counts(&v["rows"],h,w,n)?.into_iter().map(|v|v as f64/w as f64).collect()])
 }
 fn aggregate_profile(fragments:&[Fragment<'_>],indices:&[usize],b:[u32;4],n:u64,cancel:&AtomicBool)->Result<Value,String>{
-    if indices.iter().any(|&i|fragments[i].region["geometry"].get("columns").is_none()){return Ok(Value::Null);}
+    // Legacy fragments without either axis remain valid, but they cannot
+    // conceal a malformed profile supplied by a different fragment.
+    let full=indices.iter().all(|&i|{
+        let g=&fragments[i].region["geometry"];
+        g.get("columns").is_some()&&g.get("rows").is_some()
+    });
     let (w,h)=(b[2]-b[0],b[3]-b[1]);
-    let mut columns=vec![0u64;w as usize];let mut rows=vec![0u64;h as usize];
+    let mut columns=if full{vec![0u64;w as usize]}else{Vec::new()};
+    let mut rows=if full{vec![0u64;h as usize]}else{Vec::new()};
     for &i in indices{
         checkpoint(cancel)?;let f=&fragments[i];let g=&f.region["geometry"];
+        match (g.get("columns"),g.get("rows")){
+            (None,None)=>continue,
+            (Some(_),Some(_))=>{},
+            _=>return Err("E_INTEGRITY: incomplete measured projection axes".into()),
+        }
         for (axis,name,acc,sum,square) in [(0,"columns",&mut columns,f.m.x,f.m.xx),(1,"rows",&mut rows,f.m.y,f.m.yy)]{
             let size=f.b[axis+2]-f.b[axis];let other=f.b[3-axis]-f.b[1-axis];
             let counts=axis_counts(&g[name],size,other,f.n)?;
             let(mut a,mut z)=(0u128,0u128);
             for (p,value) in counts.into_iter().enumerate(){
                 if p%1024==0{checkpoint(cancel)?;}
-                acc[(f.b[axis]-b[axis])as usize+p]+=value;
+                if full{acc[(f.b[axis]-b[axis])as usize+p]+=value;}
                 a+=p as u128*value as u128;z+=p as u128*p as u128*value as u128;
             }
             if (a,z)!=(sum,square){return Err("E_INTEGRITY: projection contradicts measured moments".into());}
         }
     }
+    if !full{return Ok(Value::Null);}
     Ok(json!({"schema":PROFILE,"columns":columns,"rows":rows,"area":n,"width":w,"height":h,
         "polarity":if fragments[indices[0]].dark{"dark"}else{"light"}}))
 }
@@ -124,7 +136,7 @@ fn perimeter(v:&Value,b:[u32;4],n:u64)->Result<u64,String>{
 #[derive(Clone,Copy)]
 struct Run{lo:u32,hi:u32,index:usize,dark:bool}
 type SeamKey=(u8,u32);
-struct Fragment<'a>{region:&'a Value,b:[u32;4],n:u64,m:Moments,p:u64,dark:bool}
+struct Fragment<'a>{region:&'a Value,b:[u32;4],n:u64,m:Moments,p:u64,dark:bool,touches_tile:bool}
 fn parse_fragment<'a>(v:&'a Value,t:[u32;4],index:usize,seams:&mut BTreeMap<SeamKey,[Vec<Run>;2]>)->Result<Fragment<'a>,String>{
     let b=bounds(&v["bounds"])?;let n=area(v,b)?;
     if b[0]<t[0]||b[1]<t[1]||b[2]>t[2]||b[3]>t[3]{return Err("E_INTEGRITY: fragment outside measured tile".into());}
@@ -134,6 +146,11 @@ fn parse_fragment<'a>(v:&'a Value,t:[u32;4],index:usize,seams:&mut BTreeMap<Seam
     let dark=match v["shape"]["polarity"].as_str(){Some("dark")=>true,Some("light")=>false,_=>return Err("E_TYPE: geometry polarity".into())};
     let sides=g["edgeRuns"].as_array().filter(|a|a.len()==4).ok_or("E_TYPE: four exact tile-edge run lists")?;
     let touching=[b[0]==t[0],b[1]==t[1],b[2]==t[2],b[3]==t[3]];
+    // Clipping is derived from validated geometry, not an unverified hint
+    // that a caller could set to false on a partially observed component.
+    if let Some(hint)=v.get("touchesTileEdges"){
+        if hint!=&json!(touching){return Err("E_INTEGRITY: tile contact contradicts measured geometry".into());}
+    }
     if g["smallSeamFragment"]!=(n<3)||n<3&&!touching.iter().any(|x|*x){return Err("E_INTEGRITY: subminimum geometry not supported by a tile seam".into());}
     let mut edge_total=0u64;
     for(i,side)in sides.iter().enumerate(){
@@ -153,7 +170,7 @@ fn parse_fragment<'a>(v:&'a Value,t:[u32;4],index:usize,seams:&mut BTreeMap<Seam
         edge_total+=total;
     }
     if edge_total>p{return Err("E_INTEGRITY: edge run exceeds measured perimeter".into());}
-    Ok(Fragment{region:v,b,n,m,p,dark})
+    Ok(Fragment{region:v,b,n,m,p,dark,touches_tile:touching.iter().any(|x|*x)})
 }
 struct Union{parent:Vec<usize>,size:Vec<usize>,shared:Vec<u64>}
 impl Union{
@@ -195,7 +212,7 @@ pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[
         for &i in &indices{
             let f=&fragments[i];b[0]=b[0].min(f.b[0]);b[1]=b[1].min(f.b[1]);b[2]=b[2].max(f.b[2]);b[3]=b[3].max(f.b[3]);n+=f.n;p+=f.p;
             ids.push(f.region["id"].as_str().ok_or("E_TYPE: measured geometry fragment identity")?);
-            touched|=f.region["touchesTileEdges"].as_array().is_none_or(|a|a.iter().any(|v|v.as_bool()!=Some(false)));
+            touched|=f.touches_tile;
         }
         // Only exact four-neighbour links remove perimeter edges. A clipped
         // or absent neighbour is never filled in.
@@ -258,6 +275,27 @@ mod tests{
         assert_eq!(g["joinedBoundaryEdges"],2);assert_eq!(g["recognitionClipped"],false);
         let partial=compose(&[([0,0,4,4],&l)],[8,4],[8,4],false,&c).unwrap().unwrap();
         assert_eq!(partial[0]["recognitionClipped"],true);assert_eq!(partial[0]["shape"]["area"],4);
+    }
+    #[test]fn partial_tile_contact_and_mixed_legacy_profile_fail_closed(){
+        let c=AtomicBool::new(false);
+        let mut a=vec![6,7,10,11];let mut b=vec![4,5,8,9];
+        let mut left=json!({"id":"left","bounds":[2,1,4,3],"area":4,"shape":{"polarity":"dark"},
+            "touchesTileEdges":[false,false,true,false],"geometry":fragment(&mut a,4,4,[2,1,4,3],0,0,&c).unwrap()});
+        let mut right=json!({"id":"right","bounds":[4,1,6,3],"area":4,"shape":{"polarity":"dark"},
+            "touchesTileEdges":[true,false,false,false],"geometry":fragment(&mut b,4,4,[0,1,2,3],4,0,&c).unwrap()});
+        left["touchesTileEdges"]=json!([false,false,false,false]);
+        assert!(compose(&[([0,0,4,4],&[&left])],[8,4],[8,4],false,&c).is_err());
+        left.as_object_mut().unwrap().remove("touchesTileEdges");
+        let partial=compose(&[([0,0,4,4],&[&left])],[8,4],[8,4],false,&c).unwrap().unwrap();
+        assert_eq!(partial[0]["recognitionClipped"],true);
+        let old=left["geometry"].as_object_mut().unwrap();
+        old.remove("columns");old.remove("rows");
+        let mixed=compose(&[([0,0,4,4],&[&left]),([4,0,8,4],&[&right])],[8,4],[8,4],true,&c).unwrap().unwrap();
+        assert!(mixed[0]["profile"].is_null());
+        right["geometry"]["rows"]=json!([1,1]);
+        assert!(compose(&[([0,0,4,4],&[&left]),([4,0,8,4],&[&right])],[8,4],[8,4],true,&c).is_err());
+        right["geometry"].as_object_mut().unwrap().remove("rows");
+        assert!(compose(&[([0,0,4,4],&[&left]),([4,0,8,4],&[&right])],[8,4],[8,4],true,&c).is_err());
     }
     #[test]fn opposite_polarities_and_corrupted_run_are_not_joined(){
         let c=AtomicBool::new(false);let mut a=vec![6,7,10,11];let mut b=vec![4,5,8,9];
