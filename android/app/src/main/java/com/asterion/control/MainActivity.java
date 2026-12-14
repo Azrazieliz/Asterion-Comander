@@ -156,6 +156,11 @@ public final class MainActivity extends Activity {
   private String fullRepairTicket="";
   private String workerPhoneState="Windows-to-phone connection not checked yet";
   private final OperationalConnectionEvidence connectionEvidence=new OperationalConnectionEvidence();
+  private OperationalEvidenceStore connectionHistory;
+  private static final ExecutorService EVIDENCE_IO=Executors.newSingleThreadExecutor();
+  private boolean evidenceWritePending=false;
+  private long lastEvidenceWrite=0;
+  private String evidenceHistoryStatus="Reading retained observations";
   private String windowsEvidenceLabel="Windows API not checked",windowsEvidenceMetrics="Windows telemetry unavailable";
   private TextView operationalHealth,operationalDetails;
   private String connectionScope(){
@@ -164,6 +169,40 @@ public final class MainActivity extends Activity {
     String relayEpoch="";
     try{relayEpoch=PhoneDirectMcp.status().optString("session_epoch","");}catch(Exception ignored){}
     return prefs.getString("url","").replaceAll("/+$","")+"\n"+prefs.getString("token","")+"\n"+String.valueOf(net)+"\n"+relayEpoch;
+  }
+  private String evidencePairing(){
+    String token=prefs.getString("token","");
+    return OperationalConnectionEvidence.opaque(token.isEmpty()?"local-unpaired":"paired:"+token);
+  }
+  private void scopeConnection(String scope){
+    connectionEvidence.scope(scope,evidencePairing(),android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis());
+  }
+  private void restoreConnectionHistory(){
+    connectionHistory=new OperationalEvidenceStore(new java.io.File(getNoBackupFilesDir(),"operational-evidence-v1.bin"));
+    String paired=evidencePairing();
+    scopeConnection(connectionScope());
+    EVIDENCE_IO.execute(()->{
+      OperationalConnectionEvidence.Snapshot retained=null;String status="Historical observations retained locally";
+      try{retained=connectionHistory.read();}catch(Exception unavailable){status="Retained observations require review; original preserved";}
+      final OperationalConnectionEvidence.Snapshot old=retained;final String result=status;
+      runOnUiThread(()->{
+        if(destroyed||!paired.equals(evidencePairing()))return;
+        connectionEvidence.restore(old,paired);evidenceHistoryStatus=result;renderOperationalConnection();
+      });
+    });
+  }
+  private void persistConnectionHistory(){
+    if(connectionHistory==null||evidenceWritePending||destroyed)return;
+    long now=android.os.SystemClock.elapsedRealtime();
+    if(lastEvidenceWrite!=0&&now-lastEvidenceWrite<10000)return;
+    lastEvidenceWrite=now;evidenceWritePending=true;
+    OperationalConnectionEvidence.Snapshot snapshot=connectionEvidence.snapshot(now,System.currentTimeMillis());
+    EVIDENCE_IO.execute(()->{
+      String status="Historical observations retained locally";
+      try{connectionHistory.write(snapshot);}catch(Exception unavailable){status="History storage unavailable; retained evidence preserved";}
+      final String result=status;
+      runOnUiThread(()->{evidenceWritePending=false;if(!destroyed&&snapshot.pairing.equals(evidencePairing()))evidenceHistoryStatus=result;});
+    });
   }
   private void observed(String scope,OperationalConnectionEvidence.Capability cap,boolean available,long at,long age,String source){
     connectionEvidence.observe(scope,cap,available?OperationalConnectionEvidence.State.AVAILABLE:
@@ -192,7 +231,7 @@ public final class MainActivity extends Activity {
   private String localRouteEvidence="Network route evidence not observed";
   private void sampleLocalConnection(){
     localRouteEvidence="Network route evidence not observed";
-    String scope=connectionScope();connectionEvidence.scope(scope);
+    String scope=connectionScope();scopeConnection(scope);
     long now=android.os.SystemClock.elapsedRealtime();
     observed(scope,OperationalConnectionEvidence.Capability.PAIRING,
       !prefs.getString("url","").isEmpty()&&!prefs.getString("token","").isEmpty(),now,10000,"local configuration");
@@ -241,7 +280,8 @@ public final class MainActivity extends Activity {
     if(operationalHealth!=null)operationalHealth.setText(connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_API,now)+"\n"+
       connectionEvidence.summary(OperationalConnectionEvidence.Capability.NATIVE_WSS,now)+"\n"+
       connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_PHONE,now));
-    if(operationalDetails!=null)operationalDetails.setText(connectionEvidence.details(now)+"\n\n"+localRouteEvidence);
+    if(operationalDetails!=null)operationalDetails.setText(connectionEvidence.details(now)+"\n\n"+localRouteEvidence+"\n"+evidenceHistoryStatus);
+    persistConnectionHistory();
   }
   private long lastHostRefresh=0;
   private boolean recentPhoneRoundtrip(){
@@ -309,6 +349,7 @@ public final class MainActivity extends Activity {
     }
     getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
     prefs=getSharedPreferences("control",MODE_PRIVATE);
+    restoreConnectionHistory();
     // Existing pre-v0.6 keys may have been exposed on the former connections page.
     // Migrate once, revoke that key and re-register privately on next pairing.
     if(!prefs.getBoolean("agent_key_rotated_v06",false)){
@@ -3861,7 +3902,7 @@ public final class MainActivity extends Activity {
           JSONObject decoded=new JSONObject(value);
           String label=decoded.optString("label","");
           if(label.length()<=160&&screenConnection!=null)screenConnection.setText(label);
-          connectionEvidence.scope(scope);
+          scopeConnection(scope);
           if(decoded.optBoolean("dashboard"))observed(scope,OperationalConnectionEvidence.Capability.DASHBOARD,true,observation,5000,"paired dashboard DOM observation");
           long age=decoded.optLong("age",-1);
           if(age>=0&&age<=10000&&observation>=age&&decoded.has("phone")){
@@ -4051,7 +4092,7 @@ public final class MainActivity extends Activity {
       updateConnectionIssue();return;
     }
     hostRefreshing=true;
-    final String admittedScope=connectionScope();connectionEvidence.scope(admittedScope);
+    final String admittedScope=connectionScope();scopeConnection(admittedScope);
     final Network checkedNetwork=getSystemService(ConnectivityManager.class).getActiveNetwork();
     try{healthIo.execute(()->{
       boolean phoneVerified=false,windowsVerified=false;
@@ -4132,7 +4173,7 @@ public final class MainActivity extends Activity {
            !url.equals(prefs.getString("url","").replaceAll("/+$",""))||
            !token.equals(prefs.getString("token","")))return;
         if(!admittedScope.equals(connectionScope()))return;
-         connectionEvidence.scope(admittedScope);
+         scopeConnection(admittedScope);
          observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_API,checkedWindows,windowsAt,25000,"authenticated telemetry request");
          observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_TELEMETRY,checkedWindows,windowsAt,25000,"device-health");
          observed(admittedScope,verifiedReverse?OperationalConnectionEvidence.Capability.WINDOWS_REVERSE:OperationalConnectionEvidence.Capability.WINDOWS_LAN,

@@ -635,7 +635,7 @@ def verify_upstream_receipts(remote):
             if read_receipt(target)!=incoming:
                 raise ReceiptConflict("Upstream receipt regressed; retained current HEAD")
         # A previous terminal tombstone also protects a later re-created file.
-        receipt_history().observe(incoming)
+        receipt_history().check(incoming)
 
 
 def sync_remote():
@@ -658,6 +658,7 @@ def sync_remote():
         if not unpublished:
             verify_upstream_receipts('origin/main')
             git('merge','--ff-only','origin/main')
+            history.scan()
             # Only a failed push reaches a subsequent attempt. The fresh
             # fetch now proves the exact previously attempted local tip is
             # already in origin/main; a lost reply needs no second push.

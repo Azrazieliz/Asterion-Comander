@@ -202,6 +202,14 @@ class ReceiptHistory:
         with self.transaction() as db:
             return self._observe(db, receipt, stamp, reserve)
 
+    def check(self, receipt):
+        # Validate a proposed upstream receipt without advancing the durable
+        # fence until its Git tree is actually installed.
+        with self.transaction() as db:
+            db.execute("SAVEPOINT prospective_receipt")
+            try:self._observe(db,receipt)
+            finally:db.execute("ROLLBACK TO prospective_receipt");db.execute("RELEASE prospective_receipt")
+
     def blocked(self, identities):
         keys = list(identities)
         found = set()
