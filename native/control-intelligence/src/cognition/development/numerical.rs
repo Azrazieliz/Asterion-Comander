@@ -59,11 +59,16 @@ fn sealed<T: Serialize>(domain: &str, state: &T) -> Result<Value,String> {
     let v=encode(state)?;
     Ok(json!({"digest":digest(domain,&v)?,"state":v}))
 }
-fn unseal<T: serde::de::DeserializeOwned>(domain: &str, v: &Value) -> Result<T,String> {
-    if v["digest"] != digest(domain,&v["state"])? {
+fn unseal<T: serde::de::DeserializeOwned+Serialize>(domain: &str, v: &Value) -> Result<T,String> {
+    // Android JSON can transport integral f64s as integers. Restore the
+    // declared numerical types before checking the *original* digest. No
+    // normalization is applied to untyped WP09 data or its checkpoints.
+    let typed:T=decode(&v["state"])?;
+    if v["digest"]!=digest(domain,&v["state"])? &&
+        (!matches!(domain,MODEL_DOMAIN|FIT_DOMAIN)||v["digest"]!=digest(domain,&encode(&typed)?)?){
         return Err("E_INTEGRITY: numerical revision or continuation changed".into());
     }
-    decode(&v["state"])
+    Ok(typed)
 }
 fn finite(v: f64) -> Result<f64,String> {
     if v.is_finite() { Ok(v) } else { Err("E_NUMERICAL: nonfinite intermediate; no update committed".into()) }
@@ -491,6 +496,11 @@ mod tests{
             "observations":obs(),"epochs":2,"grant":{"steps":20}}),&c).unwrap();
         assert_eq!(resumed["model"],full["model"]);
         assert!(open_model(&full["model"],&c).unwrap().source_roots.contains("fit-root"));
+        let mut wire=model.clone();
+        wire["state"]["parameters"][0]["value"]=json!(0);
+        assert!(open_model(&wire,&c).is_ok());
+        wire["state"]["parameters"][0]["value"]=json!(1);
+        assert!(open_model(&wire,&c).is_err());
         let mut broken=first["checkpoint"].clone();broken["state"]["cursor"]=json!(0);
         assert!(execute(&json!({"operation":"cognition.development.numerical.fit.resume","checkpoint":broken}),&c).is_err());
     }

@@ -132,6 +132,10 @@ impl CompletionIndex{
     fn next(indices:Option<&Vec<usize>>,cursor:usize,extent:usize)->Option<usize>{
         indices.and_then(|rows|rows.get(rows.partition_point(|i|*i<cursor))).copied().filter(|i|*i<extent)
     }
+    fn wake(&self,value:&Node,cursor:usize,extent:usize)->Option<usize>{
+        (0..value.segments.len().max(1)).filter_map(|segment|node_segment(value,segment)
+            .and_then(|(start,_)|Self::next(self.waiters.get(&(value.category.clone(),start,segment)),cursor,extent))).min()
+    }
     fn bytes(&self)->u64{
         self.nodes.iter().chain(&self.waiters).map(|((category,_,_),indices)|category.capacity()as u64+(indices.capacity()as u64)*8+160).sum()
     }
@@ -340,7 +344,12 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,indexes:&CompletionIndex,task:&Task)-
                     let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role).ok_or("E_LANGUAGE_MODEL: child role")?;
                     let category=text(requirement,"category")?;let key=seed_key(category,item.position);
                     if !state.seeded.contains(&key){out.seeds.push(key);out.tasks.push(Task::Seed{category:category.into(),position:item.position,cursor:0});}
-                    out.waiter=Some(item.clone());out.tasks.push(Task::Children{item:item.clone(),cursor:0,extent:state.nodes.len()});
+                    out.waiter=Some(item.clone());
+                    // The extent is frozen. Later arrivals wake this waiter
+                    // separately, so a proved empty scan needs no agenda item.
+                    if !chart.indexed_scans||waiting_key(chart,item)?.is_some_and(|k|indexes.nodes.contains_key(&k)){
+                        out.tasks.push(Task::Children{item:item.clone(),cursor:0,extent:state.nodes.len()});
+                    }
                 }else{return Err("E_LANGUAGE_MODEL: unknown yield atom".into());}
             }
         },
@@ -375,18 +384,21 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,indexes:&CompletionIndex,task:&Task)-
             }else{(*cursor<*extent).then_some(*cursor)};
             let Some(selected)=selected else{return Ok(out);};
             let node=state.nodes.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
-            out.tasks.push(Task::Children{item:item.clone(),cursor:selected+1,extent:*extent});
+            if !chart.indexed_scans||waiting_key(chart,item)?.and_then(|k|CompletionIndex::next(indexes.nodes.get(&k),selected+1,*extent)).is_some(){
+                out.tasks.push(Task::Children{item:item.clone(),cursor:selected+1,extent:*extent});
+            }
             if let Some(next)=advance_child(chart,state,item,node,selected)?{enqueue(&mut out,state,next)?;}
         },
         Task::Wake{node,cursor,extent}=>{
             let value=state.nodes.get(*node).ok_or("E_LANGUAGE_CHECKPOINT: completion identity")?;
             let selected=if chart.indexed_scans{
-                (0..value.segments.len().max(1)).filter_map(|segment|node_segment(value,segment)
-                    .and_then(|(start,_)|CompletionIndex::next(indexes.waiters.get(&(value.category.clone(),start,segment)),*cursor,*extent))).min()
+                indexes.wake(value,*cursor,*extent)
             }else{(*cursor<*extent).then_some(*cursor)};
             let Some(selected)=selected else{return Ok(out);};
             let item=state.waiters.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
-            out.tasks.push(Task::Wake{node:*node,cursor:selected+1,extent:*extent});
+            if !chart.indexed_scans||indexes.wake(value,selected+1,*extent).is_some(){
+                out.tasks.push(Task::Wake{node:*node,cursor:selected+1,extent:*extent});
+            }
             if let Some(next)=advance_child(chart,state,item,value,*node)?{enqueue(&mut out,state,next)?;}
         },
         Task::Bind{item,variable,values,cursor}=>{
@@ -424,7 +436,10 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,indexes:&CompletionIndex,task:&Task)-
             let mut evidence=item.evidence.clone();evidence.extend(correspondence.sources.iter().cloned());evidence.sort();evidence.dedup();
             let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,meaning,rule:item.rule,recipe:*cursor,
                 children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),lexical_meaning:item.lexical_meaning.clone(),lexical_span:item.lexical_span,evidence,cost:item.cost,segments};
-            out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});out.node=Some((key,node));
+            if !chart.indexed_scans||indexes.wake(&node,0,state.waiters.len()).is_some(){
+                out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});
+            }
+            out.node=Some((key,node));
         },
     }
     Ok(out)
@@ -438,7 +453,64 @@ fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
 /// literals. A byte absent from every such terminal proves impossibility before
 /// exploring a large ambiguous prefix. Overlapping matches are essential: a
 /// later occurrence can be the one selected by a valid composition.
-fn terminal_gaps(chart:&Chart,cancel:&AtomicBool)->Result<Vec<(usize,usize)>,String>{
+/// For a cover proof the longest matched terminal at a given byte is
+/// sufficient. This trie is never used to prune parser alternatives. Fall
+/// back to the original exhaustive scan when temporary storage is tight.
+fn terminal_gaps(chart:&Chart,cancel:&AtomicBool,budget:u64)->Result<Vec<(usize,usize)>,String>{
+    let mut trie=BTreeMap::<(usize,u8),usize>::new();
+    let mut accepting=BTreeSet::new();
+    let mut insert=|surface:&str|->Result<bool,String>{
+        let mut node=0usize;
+        for (i,b) in surface.bytes().enumerate(){
+            if i%1024==0{cancelled(cancel)?;}
+            let next=trie.len()+1;
+            if (next as u64).saturating_mul(256)>budget{return Ok(false);}
+            node=*trie.entry((node,b)).or_insert(next);
+        }
+        if node!=0{accepting.insert(node);}
+        Ok(true)
+    };
+    let mut fits=chart.indexed_scans;
+    if fits{
+        for choice in &chart.lexicon{
+            cancelled(cancel)?;
+            if !chart.language.is_some_and(|language|choice.language!=language)&&!insert(&choice.text)?{fits=false;break;}
+        }
+    }
+    if fits{
+        'scan:for rule in chart.rules{
+            cancelled(cancel)?;
+            for segment in array(rule,"segments")?{
+                for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
+                    if let Some(literal)=atom["text"].as_str(){
+                        if !insert(literal)?{fits=false;break 'scan;}
+                    }
+                }
+            }
+        }
+    }
+    drop(insert);
+    if !fits{
+        drop(trie);drop(accepting);
+        return linear_terminal_gaps(chart,cancel);
+    }
+    let mut covered_until=0;let mut gaps=Vec::new();let mut start=None;
+    for (offset,ch) in chart.input.char_indices(){
+        cancelled(cancel)?;
+        let mut node=0usize;
+        for (i,&b) in chart.input.as_bytes()[offset..].iter().enumerate(){
+            if i%1024==0{cancelled(cancel)?;}
+            let Some(&next)=trie.get(&(node,b))else{break;};
+            node=next;
+            if accepting.contains(&node){covered_until=covered_until.max(offset+i+1);}
+        }
+        if offset>=covered_until&&!ch.is_whitespace(){if start.is_none(){start=Some(offset);}}
+        else if let Some(first)=start.take(){gaps.push((first,offset));}
+    }
+    if let Some(first)=start{gaps.push((first,chart.input.len()));}
+    Ok(gaps)
+}
+fn linear_terminal_gaps(chart:&Chart,cancel:&AtomicBool)->Result<Vec<(usize,usize)>,String>{
     let mut covered=vec![false;chart.input.len()];
     let mut mark=|surface:&str|{
         if surface.is_empty(){return;}
@@ -560,7 +632,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
     if suspension.is_none()&&work>0&&resident.saturating_add(input.len()as u64)<=memory{
-        let gaps=terminal_gaps(&chart,cancel)?;
+        let gaps=terminal_gaps(&chart,cancel,memory.saturating_sub(resident).saturating_sub(input.len()as u64))?;
         if !gaps.is_empty(){
             if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface contains no acquired terminal cover".into());}
             return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
