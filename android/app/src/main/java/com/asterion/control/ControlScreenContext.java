@@ -70,6 +70,7 @@ final class ControlScreenContext {
         // One bounded derived layout result, never the RGB input. A repeated
         // publication retains this result's ORIGINAL observation clock.
         JSONObject nativeObservation;
+        CaptureService.ObservationLease lease;
 
         Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse){
             this(image,frame,digest,sparse,null);
@@ -310,6 +311,25 @@ final class ControlScreenContext {
             .put("pixels",new JSONObject().put("available",false).put("reason","no_fresh_authorized_capture"));
     }
 
+    /** Only the immediately previous explicitly measured native scene may
+     * enter temporal computation. Its original authority and clock remain
+     * separate from the current frame; no background collection is started. */
+    record PriorScene(JSONObject scene,CaptureService.ObservationLease lease){}
+    static synchronized PriorScene previousScene(CaptureService.Frame frame,BooleanSupplier stopped)throws Exception{
+        requireRunning(stopped);
+        Session session=CaptureService.observationSession(frame);
+        if(session==null)return null;
+        Sample sample=session.previous;
+        if(sample==null||sample.elapsed>=frame.capturedElapsedMs||sample.lease==null||!sample.lease.current()||
+            sample.nativeWidth!=frame.nativeWidth||sample.nativeHeight!=frame.nativeHeight||sample.nativeObservation==null)
+            return null;
+        JSONObject scene=sample.nativeObservation.optJSONObject("multiscaleScene");
+        if(scene==null||!scene.optBoolean("available")||!"capture_native_raster".equals(scene.optString("pixelSource")))return null;
+        JSONObject copy=new JSONObject(scene.toString());
+        requireRunning(stopped);
+        return sample.lease.current()&&current(frame,session,stopped)?new PriorScene(copy,sample.lease):null;
+    }
+
     /** Explicit single sample. Never upgrade a one-shot request into tracking.
      * Re-check both grants after the asynchronous Accessibility read, including
      * duplicate frames, and never return the raw hierarchy, keyboard or identity. */
@@ -367,6 +387,7 @@ final class ControlScreenContext {
         if(!current(frame,session,stopped))return unavailable();
         if(access!=ControlAccessibilityService.active)result.put("text_regions",new JSONArray())
             .put("accessibility",new JSONObject().put("available",false));
+        if(!repeat)sample.lease=CaptureService.observationLease(frame);
         session.previous=sample;
         return result.put("change_tracking",tracker!=null&&tracker==session.authorized()?
             tracking:new JSONObject().put("enabled",false));

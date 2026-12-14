@@ -125,6 +125,11 @@ public final class ControlVisualObservationHost {
         fresh();result=run(new AtomicBoolean());CaptureService.Frame old=CaptureService.published;
         CaptureService.published=new CaptureService.Frame(old.jpeg,101001,1001,16,16,32,32,7);SystemClock.now=1001;
         check(ControlVisualObservation.current(result),"newer publication in same authorized session does not rewrite original lease");
+        JSONObject paired=run(new AtomicBoolean());
+        check(paired.getJSONObject("visualTemporal").getString("state").equals("compared"),"actual host forwards two authorized native scenes");
+        check(paired.getJSONObject("visualTemporal").getLong("intervalMs")==1,"actual previous source clock retained");
+        CaptureService.visibleAfter=1000;
+        check(!ControlVisualObservation.authorized(paired),"paired receipt retires if previous source visibility is withdrawn");
         fresh();SystemClock.now=999;denied(()->run(new AtomicBoolean()),"future frame");
         fresh();SystemClock.now=3500;denied(()->run(new AtomicBoolean()),"stale before capture");
         fresh();CaptureService.active=false;denied(()->run(new AtomicBoolean()),"no capture grant");

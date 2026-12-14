@@ -26,20 +26,21 @@ final class ControlVisualObservation {
     /** A JSON copy is data, never a delivery capability. This metadata-only
      * receipt has no raw Frame/raster and remains owned by the immediate UI. */
     private static final class Receipt extends JSONObject {
-        final CaptureService.ObservationLease lease;
+        final CaptureService.ObservationLease lease,prior;
         final BooleanSupplier stopped;
         final ControlAccessibilityService accessibility;
         Receipt(JSONObject data,CaptureService.ObservationLease lease,BooleanSupplier stopped,
-                ControlAccessibilityService accessibility)throws Exception{
-            super(data,ControlVisualObservation.keys(data));this.lease=lease;this.stopped=stopped;this.accessibility=accessibility;
+                ControlAccessibilityService accessibility,CaptureService.ObservationLease prior)throws Exception{
+            super(data,ControlVisualObservation.keys(data));this.lease=lease;this.stopped=stopped;this.accessibility=accessibility;this.prior=prior;
         }
         boolean sources(){
-            return !stopped(stopped)&&(accessibility==null||accessibility==ControlAccessibilityService.active);
+            return !stopped(stopped)&&(accessibility==null||accessibility==ControlAccessibilityService.active)&&(prior==null||prior.authorized());
         }
     }
     /** Freshness is required for computation and initial delivery. */
     static boolean current(JSONObject receipt){
-        return receipt instanceof Receipt&&((Receipt)receipt).sources()&&((Receipt)receipt).lease.current();
+        return receipt instanceof Receipt&&((Receipt)receipt).sources()&&((Receipt)receipt).lease.current()
+            &&(((Receipt)receipt).prior==null||((Receipt)receipt).prior.current());
     }
     /** Only an already delivered timestamped, read-only view may use this
      * check. It cannot admit another computation or create a fresh sample. */
@@ -62,6 +63,7 @@ final class ControlVisualObservation {
         CaptureService.ObservationLease lease=CaptureService.observationLease(frame);
         requireCurrent(lease,stopped);
         ControlAccessibilityService accessibility=ControlAccessibilityService.active;
+        ControlScreenContext.PriorScene previous=ControlScreenContext.previousScene(frame,stopped);
         JSONObject observed;
         try{observed=ControlScreenContext.observe(frame,stopped);}
         catch(java.util.concurrent.CancellationException cancelled){requireRunning(stopped);throw cancelled;}
@@ -74,6 +76,8 @@ final class ControlVisualObservation {
         JSONObject nativeObservation=observed.optJSONObject("native_observation");
         JSONObject scene=nativeObservation==null?null:nativeObservation.optJSONObject("multiscaleScene");
         JSONObject interpretation;
+        JSONObject temporal=null;
+        CaptureService.ObservationLease priorLease=null;
         if(scene==null||!scene.optBoolean("available")){
             interpretation=unavailable("native_scene_unavailable",revision);
         }else{
@@ -104,6 +108,26 @@ final class ControlVisualObservation {
                     verifyInterpretation(interpretation,scene,revision);
                     interpretation.put("layoutHypotheses",layout(interpretation,()->stopped(stopped)||!lease.current()));
                     requireCurrent(lease,stopped);
+                    // The preceding explicit observation is a second source,
+                    // not a history buffer or authority inherited from this one.
+                    if(previous!=null&&previous.lease().current()&&"capture_native_raster".equals(scene.optString("pixelSource"))){
+                        try{
+                            JSONObject compared=kernel.call(new JSONObject().put("operation","cognition.visual.track").put("requestId",id)
+                                .put("previous",previous.scene()).put("current",scene)
+                                .put("grant",new JSONObject().put("memoryBytes",memory)));
+                            requireCurrent(lease,stopped);
+                            if(previous.lease().current()){
+                                verifyTemporal(compared,previous.scene(),scene);
+                                temporal=compared;priorLease=previous.lease();
+                            }
+                        }catch(InterruptedException stoppedWork){throw stoppedWork;}
+                        catch(SecurityException invalid){throw invalid;}
+                        catch(Exception|LinkageError unavailable){
+                            requireCurrent(lease,stopped);
+                            // A temporal resource/availability failure does
+                            // not erase the current source's valid result.
+                        }
+                    }
                 }catch(InterruptedException stoppedWork){throw stoppedWork;}
                 catch(SecurityException invalidAuthority){throw invalidAuthority;}
                 catch(Exception|LinkageError unavailable){
@@ -124,8 +148,16 @@ final class ControlVisualObservation {
             observed.put("text_regions",new JSONArray()).put("accessibility",new JSONObject().put("available",false));
             accessibility=null;
         }else if(!observed.optJSONObject("accessibility").optBoolean("available"))accessibility=null;
+        if(temporal!=null&&priorLease!=null&&priorLease.current()){
+            observed.put("visualTemporal",temporal);
+        }else{
+            observed.put("visualTemporal",new JSONObject().put("state","unavailable")
+                .put("reason","no_current_comparable_prior_scene_or_computation_unavailable")
+                .put("actionsAuthorized",false));
+            priorLease=null;
+        }
         observed.put("visualInterpretation",interpretation);
-        Receipt receipt=new Receipt(observed,lease,stopped,accessibility);
+        Receipt receipt=new Receipt(observed,lease,stopped,accessibility,priorLease);
         if(!current(receipt))throw new SecurityException("screen_interpretation_expired_before_delivery");
         return receipt;
     }
@@ -301,6 +333,19 @@ final class ControlVisualObservation {
         for(String flag:new String[]{"actionsAuthorized","rawPixelsRetained","independentQualification",
                 "generalVisualUnderstanding","semanticActionIdentityEstablished","digestEstablishesCaptureAuthority"})
             if(!Boolean.FALSE.equals(result.opt(flag)))throw new SecurityException("unsupported_native_visual_authority_claim");
+    }
+    private static void verifyTemporal(JSONObject result,JSONObject before,JSONObject after)throws Exception{
+        if(result==null||!"asterion.control.visual-temporal/1".equals(result.optString("schema"))||
+            !"compared".equals(result.optString("state"))||!same(before.getJSONObject("source"),result.optJSONObject("previousSource"))||
+            !same(after.getJSONObject("source"),result.optJSONObject("currentSource"))||
+            result.optJSONArray("correspondences")==null||result.optJSONObject("previousCoverage")==null||
+            result.optJSONObject("currentCoverage")==null)
+            throw new SecurityException("native_temporal_source_mismatch");
+        for(String flag:new String[]{"actionsAuthorized","rawPixelsRetained","missingRegionsAreAbsentObjects","digestEstablishesCaptureAuthority"})
+            if(!Boolean.FALSE.equals(result.opt(flag)))throw new SecurityException("unsupported_native_temporal_authority_claim");
+        JSONArray rows=result.getJSONArray("correspondences");
+        for(int i=0;i<rows.length();i++)if(!Boolean.FALSE.equals(rows.getJSONObject(i).opt("objectIdentityEstablished")))
+            throw new SecurityException("unsupported_native_temporal_identity_claim");
     }
     private static boolean same(Object expected,Object actual)throws Exception{
         if(expected instanceof JSONObject&&actual instanceof JSONObject){

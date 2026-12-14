@@ -150,6 +150,15 @@ final class CaptureService{
     }
     static boolean currentCaptureGeneration(Frame frame){return posted!=null&&frame.generation==posted.generation;}
     // Explicit synthetic native raster, independent of the JPEG preview.
+    static final class ObservationLease {
+        final Frame frame;final ControlScreenContext.Session owner;
+        ObservationLease(Frame frame,ControlScreenContext.Session owner){this.frame=frame;this.owner=owner;}
+        boolean authorized(){return owner==session&&currentCaptureGeneration(frame);}
+        boolean current(){return authorized()&&frame.fresh(SystemClock.now,2500);}
+    }
+    static ObservationLease observationLease(Frame frame){
+        ControlScreenContext.Session owner=observationSession(frame);return owner==null?null:new ObservationLease(frame,owner);
+    }
     static int[] copyObservationRaster(Frame frame,long grant){
         if(frame!=posted||observationSession(frame)==null||(long)frame.nativeWidth*frame.nativeHeight>grant/4)return null;
         return new int[frame.nativeWidth*frame.nativeHeight];

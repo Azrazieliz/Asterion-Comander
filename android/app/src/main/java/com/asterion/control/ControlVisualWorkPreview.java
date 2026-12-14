@@ -118,6 +118,25 @@ final class ControlVisualWorkPreview {
             }
             text.append("\n");
         }
+        JSONObject temporal=receipt.optJSONObject("visualTemporal");
+        if(temporal!=null&&"compared".equals(temporal.optString("state"))){
+            JSONArray pairs=temporal.optJSONArray("correspondences");
+            int unique=0,ambiguousPairs=0,contextual=0;
+            for(int i=0;pairs!=null&&i<pairs.length();i++){
+                JSONObject pair=pairs.optJSONObject(i);if(pair==null)continue;
+                if("unique-geometric-correspondence".equals(pair.optString("relation")))unique++;else ambiguousPairs++;
+                if("reciprocal-conditional-correspondence".equals(pair.optString("contextualRelation")))contextual++;
+            }
+            text.append("\nComparison with preceding authorized sample (").append(temporal.optLong("intervalMs",-1)).append(" ms): ")
+                .append(unique).append(" unique shape correspondences, ").append(ambiguousPairs).append(" ambiguous shape alternatives.");
+            JSONObject transform=temporal.optJSONObject("geometricTransformHypothesis");
+            if(transform!=null){
+                text.append("\nConsistent anchor transform: scale ").append(transform.optJSONArray("scale"))
+                    .append("; native-pixel offset ").append(transform.optJSONArray("offsetNativePixels"))
+                    .append("; ").append(contextual).append(" reciprocal conditional correspondences.");
+            }
+            text.append("\nGeometry alone does not establish a moving object's identity or cause. Full alternatives and both source clocks remain in read-only details.\n");
+        }
         int shown=Math.min(12,regions.length());
         for(int i=0;i<shown;i++){
             JSONObject row=regions.optJSONObject(i);

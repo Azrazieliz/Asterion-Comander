@@ -90,6 +90,14 @@ final class NativeControlKernel {
      .put("actionsAuthorized",false).put("rawPixelsRetained",false).put("independentQualification",false)
      .put("generalVisualUnderstanding",false).put("semanticActionIdentityEstablished",false).put("digestEstablishesCaptureAuthority",false);
     mutate.accept(result);return result;
+   case "cognition.visual.track":
+    JSONObject old=request.getJSONObject("previous"),now=request.getJSONObject("current");
+    return new JSONObject().put("schema","asterion.control.visual-temporal/1").put("state","compared")
+     .put("previousSource",old.getJSONObject("source")).put("currentSource",now.getJSONObject("source"))
+     .put("intervalMs",now.getJSONObject("source").getLong("capturedElapsedMs")-old.getJSONObject("source").getLong("capturedElapsedMs"))
+     .put("correspondences",new JSONArray()).put("previousCoverage",new JSONObject()).put("currentCoverage",new JSONObject())
+     .put("actionsAuthorized",false).put("rawPixelsRetained",false).put("missingRegionsAreAbsentObjects",false)
+     .put("digestEstablishesCaptureAuthority",false);
    default:throw new AssertionError(request);
   }
  }
