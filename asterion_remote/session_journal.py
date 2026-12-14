@@ -324,7 +324,8 @@ def save_transfer_receipt(row: dict) -> dict:
             "created_at","updated_at","result","error","transport","recovered_bytes",
             "phone_transfer_id","sha256","direction","export_id","destination_key","destination_parent_key","pairing_key",
             "publication_pending","staging_file_key","prefix_sha256","source_key","transfer_protocol","prepared_bundle_sha256",
-            "cancellation_requested",
+            "cancellation_requested","stop_requested","stop_requested_at","remote_cancel_dispatched",
+            "publication_admitted","reconcile_only",
             "expected_export_name","expected_export_size","expected_export_sha256")
     record={k:row[k] for k in fields if k in row}
     if record.get("error"):
@@ -352,6 +353,14 @@ def save_transfer_receipt(row: dict) -> dict:
                                   "expected_export_name","expected_export_size","expected_export_sha256"):
                         if field in previous and previous[field]!=record.get(field):
                             raise ValueError("Transfer receipt identity changed")
+                    # Stop is a durable, irreversible withdrawal of mutation authority.
+                    # A late worker/status observation may prove publication, but
+                    # cannot remove the stop or create new resume authority.
+                    for field in ("stop_requested","remote_cancel_dispatched"):
+                        if previous.get(field) is True:record[field]=True
+                    if previous.get("stop_requested_at") is not None:
+                        record["stop_requested_at"]=previous["stop_requested_at"]
+                    if previous.get("publication_admitted") is True:record["publication_admitted"]=True
                     # An earlier status read may arrive after a later terminal
                     # observation. Never downgrade verified terminal evidence.
                     if previous["state"] in ("completed","failed","cancelled") or (
@@ -363,6 +372,8 @@ def save_transfer_receipt(row: dict) -> dict:
                          (record.get("bytes_sent",0)==previous.get("bytes_sent",0) and
                           record["prefix_sha256"]!=previous["prefix_sha256"]))):
                         raise ValueError("Verified transfer prefix changed")
+                encoded=json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+                if len(encoded.encode("utf-8"))>16384:raise ValueError("Transfer receipt exceeds metadata budget")
                 db.execute("INSERT INTO transfer_receipts VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET worker_epoch=excluded.worker_epoch,receipt=excluded.receipt",
                            (ident,_EPOCH,encoded))
                 pairing=record.get("pairing_key")

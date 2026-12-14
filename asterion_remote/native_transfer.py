@@ -112,6 +112,74 @@ def _update(key: str, **values):
             row.update(durable)
             raise RuntimeError("Transfer outcome uncertain: receipt advanced")
         row.update(candidate)
+        # A concurrent durable Stop may have advanced the authority flags
+        # while a worker held an earlier candidate snapshot.
+        for flag in ("stop_requested","stop_requested_at","remote_cancel_dispatched","publication_admitted"):
+            if flag in durable:row[flag]=durable[flag]
+
+
+def _retain_stop(key, job, *, remote_claim=False, state=None):
+    """Call under _guard. Persist withdrawal before signalling/dispatch."""
+    candidate=dict(job,stop_requested=True,
+                   stop_requested_at=job.get("stop_requested_at",time.time()),
+                   updated_at=time.time())
+    if remote_claim:candidate["remote_cancel_dispatched"]=True
+    if state is not None:candidate["state"]=state
+    durable=session_journal.save_transfer_receipt(candidate)
+    if durable.get("state") in ("completed","failed","cancelled") and state!="cancelled":
+        return durable
+    if durable.get("stop_requested") is not True:
+        raise RuntimeError("Transfer Stop persistence unverified")
+    if remote_claim and durable.get("remote_cancel_dispatched") is not True:
+        raise RuntimeError("Remote cancellation claim unverified")
+    if key in _jobs:
+        _jobs[key].update(durable)
+        # worker_active/source are projection-only, never worker authority.
+        _jobs[key].pop("worker_active",None)
+        _jobs[key].pop("source",None)
+    return durable
+
+
+def _cancel_exact_android(key,paired,identity):
+    """Explicit Stop of an exact retained transfer; never retry a lost write."""
+    with _guard:
+        row=dict(_jobs.get(key) or session_journal.get_transfer_receipt(key) or {})
+    if (row.get("phone_transfer_id")!=identity or not _paired_receipt(row,paired)
+            or row.get("state") in ("completed","failed","cancelled")):
+        return None
+    if row.get("remote_cancel_dispatched") is True:return None
+    base=paired["base_url"];headers={"Authorization":"Bearer "+paired["token"]}
+    with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as http:
+        route=_TransferTransport(http,base,paired["token"],phone_pairing)
+        rsp=route.get(base+"/transfer/status/"+identity,headers=headers)
+        rsp.raise_for_status()
+        status=rsp.json()
+        if (not isinstance(status,dict) or status.get("id")!=identity
+                or status.get("name")!=row.get("android_name") or status.get("sha256")!=row.get("sha256")
+                or not _byte_count(status.get("size")) or status["size"]!=row.get("size")
+                or not _byte_count(status.get("received")) or not 0<=status["received"]<=status["size"]):
+            raise RuntimeError("Exact Android cancellation target not verified")
+        if status.get("phase") in ("completed","failed","cancelled"):
+            return {"id":identity,"phase":status["phase"],"cancelled":status["phase"]=="cancelled"}
+        if status.get("phase") not in ("receiving","verifying","publishing","outcome_unknown"):
+            return None
+        with _guard:
+            current=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+            if (not current or current.get("state") in ("completed","failed","cancelled")
+                    or current.get("remote_cancel_dispatched") is True
+                    or current.get("phone_transfer_id")!=identity or not _paired_receipt(current,paired)):
+                return None
+            claimed=_retain_stop(key,current,remote_claim=True)
+            if claimed.get("state") in ("completed","failed","cancelled"):return None
+        # The exact stop claim precedes the only remote mutation. An exception
+        # leaves that claim intact for read-only status reconciliation.
+        reply=route.post(base+"/transfer/cancel/"+identity,json={},headers=headers)
+        reply.raise_for_status()
+        receipt=reply.json()
+        if not isinstance(receipt,dict) or receipt.get("id")!=identity:
+            raise RuntimeError("Cancellation receipt identity unverified")
+        return receipt
+
 
 class _TransferTransport:
     """Use the existing paired LAN and authenticated native WSS, never GitHub bytes.
@@ -692,20 +760,17 @@ def _copy(key: str, path: Path, name: str, paired: dict, cancel: threading.Event
             # hashing must not erase the existing partial Android receipt.
             label="outcome_unknown"
         cancellation_pending=False
-        if transfer_id and aborted and not cancelled:
-            try:
-                with httpx.Client(timeout=4,trust_env=False,follow_redirects=False) as c:
-                    route=_TransferTransport(c,base,paired["token"],phone_pairing)
-                    route.get(base+"/health",headers=headers).raise_for_status()
-                    reply=route.post(base+"/transfer/cancel/"+transfer_id,json={},headers=headers)
-                    reply.raise_for_status()
-                    receipt=reply.json()
-                    if isinstance(receipt,dict) and receipt.get("id")==transfer_id:
-                        if receipt.get("cancelled") is True:
-                            label="cancelled"
-                        elif receipt.get("cancellation_requested") is True:
-                            cancellation_pending=True
-            except Exception:pass
+        if aborted:
+            with _guard:
+                current=_jobs.get(key)
+                if current is not None:
+                    _retain_stop(key,current)
+            if transfer_id and not cancelled:
+                try:
+                    receipt=_cancel_exact_android(key,paired,transfer_id)
+                    if receipt and receipt.get("cancelled") is True:label="cancelled"
+                    elif receipt and receipt.get("cancellation_requested") is True:cancellation_pending=True
+                except Exception:pass
         detail=("Source read access denied" if isinstance(e,PermissionError) else
                 "Source file unavailable" if isinstance(e,OSError) and not aborted else str(e)[:160])
         if cancellation_pending:
@@ -819,6 +884,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if record is None:raise HTTPException(404,"Unknown transfer")
         if not _paired_receipt(record,paired):
             raise HTTPException(409,"Original transfer pairing cannot be verified; no resume dispatched")
+        if record.get("stop_requested") is True:
+            raise HTTPException(409,"Transfer mutation authority was withdrawn; only exact receipt review is allowed")
         identity=record.get("phone_transfer_id")
         digest=record.get("sha256")
         if (record.get("direction")=="phone_to_pc" or record.get("state")!="outcome_unknown" or not isinstance(identity,str)
@@ -829,6 +896,8 @@ def resume_transfer(key: str,data: ResumeTransferRequest,safe_path):
         if signature[2]!=record.get("size"):
             raise HTTPException(409,"Selected source size does not match retained transfer")
         name=_name(record["android_name"])
+        if _source_key(source,name)!=record.get("source_key"):
+            raise HTTPException(409,"Resume requires the original authorized Windows source")
         if record.get("prepared_bundle_sha256") is not None and (
             prepared_digest!=record["prepared_bundle_sha256"] or _source_key(source,name)!=record.get("source_key")):
             raise HTTPException(409,"Resume requires the original verified folder bundle")
@@ -967,15 +1036,46 @@ def transfer_status(key: str):
     return dict(observed,**fresh_status) if fresh_status and observed.get("id")==key else observed
 
 def cancel_transfer(key: str):
+    active=False
+    paired=None
+    identity=None
     with _guard:
-        job=_jobs.get(key)
-        if job is None:
-            job=session_journal.get_transfer_receipt(key)
-            if job is None:raise HTTPException(404,"Unknown transfer")
-        if key not in _cancels or job["state"] in ("completed","failed","cancelled"):
-            return {"ok":False,"state":job["state"]}
-        _cancels[key].set()
-    return {"ok":True,"state":"cancelling"}
+        job=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if job is None:raise HTTPException(404,"Unknown transfer")
+        if job["state"] in ("completed","failed","cancelled"):
+            return {"ok":False,"state":job["state"],"stop_requested":job.get("stop_requested") is True}
+        active=key in _cancels
+        # An inactive reverse job which cannot have crossed publication
+        # admission may be cancelled without deleting staged evidence.
+        safe_negative=(not active and job.get("direction")=="phone_to_pc"
+            and (job.get("publication_pending") is not True or job.get("publication_admitted") is False))
+        try:
+            durable=_retain_stop(key,job,state="cancelled" if safe_negative else None)
+        except Exception as exc:
+            # Even with failed storage, withdraw current process authority;
+            # never report a durable Stop which was not established.
+            if active:_cancels[key].set()
+            raise HTTPException(503,"Transfer Stop receipt unavailable; mutation authority withdrawn locally") from exc
+        if active:
+            _cancels[key].set()
+            return {"ok":True,"state":"cancelling","stop_requested":True}
+        if safe_negative:
+            return {"ok":True,"state":"cancelled","stop_requested":True}
+        if durable.get("direction")=="pc_to_phone":
+            paired=phone_pairing()
+            identity=durable.get("phone_transfer_id")
+    # A previous process may have died after its Stop commit but before
+    # contacting Android. Explicit owner Stop may settle that exact identity;
+    # after a lost remote response no second cancellation is dispatched.
+    if paired and identity:
+        try:
+            response=_cancel_exact_android(key,paired,identity)
+            if response is not None:
+                observed=transfer_status(key)
+                return {"ok":True,"state":observed["state"],"stop_requested":True}
+        except Exception:pass
+    return {"ok":True,"state":"outcome_unknown","stop_requested":True,
+            "detail":"Stop retained; exact publication or cancellation receipt requires review"}
 
 
 # Reverse transfer uses the SAME queue, pairing, receipt ledger and transport.
@@ -1154,7 +1254,7 @@ def _publish_export(part,dest):
         os.link(part,dest)
         part.unlink()
 
-def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=None):
+def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=None,*,reconcile_only=False):
     part=dest.parent/(".asterion-export-"+key+".part")
     try:
         with httpx.Client(timeout=httpx.Timeout(30.0,connect=5.0),trust_env=False,follow_redirects=False) as http:
@@ -1195,13 +1295,15 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 require_destination()
                 if _source_signature(dest.lstat())!=verified_signature:
                     raise ValueError("Published Windows file changed before recovery acknowledgement")
-                if part.exists() and not part.is_symlink() and part.samefile(dest):
+                if not reconcile_only and part.exists() and not part.is_symlink() and part.samefile(dest):
                     part.unlink()
                 _update(key,state="completed",error=None,publication_pending=False,bytes_sent=size,result={
                     "name":dest.name,"size":size,"sha256":digest,"verified":True,
                     "direction":"phone_to_pc","transport":row.get("transport","unknown"),
                     "reconciled_local":True})
                 return
+            if reconcile_only:
+                raise RuntimeError("Exact published destination unavailable; no new receive permitted")
             inventory=_export_inventory(route)
             meta=next((x for x in inventory["exports"] if x["id"]==row["export_id"]),None)
             if meta is None:raise ValueError(_missing_export_detail(inventory))
@@ -1283,7 +1385,7 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 # Persist verified intent before the only publication step.
                 # A crash at any later instruction can be reconciled without
                 # dispatching an additional remote read or overwriting anything.
-                _update(key,publication_pending=True,transport=route.route)
+                _update(key,publication_pending=True,publication_admitted=False,transport=route.route)
                 if cancel.is_set():raise InterruptedError("Cancelled")
                 require_destination()
                 current=part.lstat()
@@ -1291,7 +1393,10 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                     raise ValueError("Staged Windows file changed before publication")
                 # Directory and staging lookups can block. Honor a stop that
                 # arrived during either check before making the file visible.
-                if cancel.is_set():raise InterruptedError("Cancelled")
+                with _guard:
+                    if cancel.is_set() or _jobs[key].get("stop_requested") is True:
+                        raise InterruptedError("Cancelled before publication admission")
+                    _update(key,publication_admitted=True)
                 _publish_export(part,dest)
                 require_destination()
                 # Publication can itself change metadata. Pin the published
@@ -1306,9 +1411,18 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
                 "name":dest.name,"size":size,"sha256":digest,"verified":True,
                 "direction":"phone_to_pc","transport":route.route})
     except Exception as e:
-        # Keep committed bytes for an explicit resume. Never replay a
-        # publication, delete the original Android file or replace a target.
-        _update(key,state="outcome_unknown",error=type(e).__name__+": "+str(e)[:160])
+        # Keep staged bytes and exact identity. Stop before publication is
+        # terminal; once publication was admitted, only readback can settle it.
+        with _guard:
+            current=_jobs.get(key,{})
+            stopped=(not reconcile_only and (cancel.is_set() or isinstance(e,InterruptedError)
+                     or current.get("stop_requested") is True))
+            if stopped:
+                _retain_stop(key,current)
+            negative=(stopped and (current.get("publication_pending") is not True
+                      or current.get("publication_admitted") is False))
+            _update(key,state="cancelled" if negative else "outcome_unknown",
+                    error=None if negative else type(e).__name__+": "+str(e)[:160])
     finally:
         _release_worker(key)
 
@@ -1346,6 +1460,7 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
     # before any queue entry, path creation or network transfer is possible.
     if expected_id is not None and expected_id!=key:
         raise HTTPException(409,"Choose the original prepared file and exact Windows destination")
+    reconcile_only=False
     with _guard:
         prior=_jobs.get(key) or session_journal.get_transfer_receipt(key)
         if expected_id is not None and prior is None:
@@ -1362,6 +1477,12 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
                 return {"id":key,"status":prior["state"],"direction":"phone_to_pc"}
             if prior.get("state")!="outcome_unknown":
                 raise HTTPException(409,"Retained export cannot resume")
+            if prior.get("stop_requested") is True:
+                # Explicit same-destination readback may establish an earlier
+                # publication, but must never restart remote reads or writes.
+                if prior.get("publication_pending") is not True or not dest.is_file() or dest.is_symlink():
+                    raise HTTPException(409,"Receive stopped; no new mutation or resume permitted")
+                reconcile_only=True
             if prior.get("destination_parent_key",parent_key)!=parent_key:
                 raise HTTPException(409,"Choose the original authorized Windows directory")
         elif dest.exists() or dest.is_symlink():
@@ -1374,7 +1495,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
         record=dict(prior or {"id":key,"direction":"phone_to_pc","export_id":data.export_id,
             "destination_key":destination_key,"pairing_key":pairing_key,"pc_name":dest.name,
             "bytes_sent":0,"size":0,"created_at":time.time(),"result":None},
-            destination_parent_key=parent_key,state="queued",error=None,updated_at=time.time())
+            destination_parent_key=parent_key,state="queued",error=None,updated_at=time.time(),
+            reconcile_only=reconcile_only)
         if expected_export is not None:
             record.update(expected_export_name=expected_export[0],expected_export_size=expected_export[1],
                           expected_export_sha256=expected_export[2])
@@ -1390,7 +1512,8 @@ def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expect
     try:
         args=(key,dest,paired,cancel,safe_path,max_upload)
         if expected_export is not None:args+=(expected_export,)
-        _workers.submit(_receive_export,*args)
+        if reconcile_only:_workers.submit(_receive_export,*args,reconcile_only=True)
+        else:_workers.submit(_receive_export,*args)
     except Exception:
         with _guard:
             _cancels.pop(key,None);_active_sources.pop(key,None)

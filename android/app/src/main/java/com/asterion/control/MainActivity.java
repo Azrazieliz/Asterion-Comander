@@ -3463,6 +3463,11 @@ public final class MainActivity extends Activity {
             releaseTransferMonitor(id);
             transferStatus("Transfer "+state+": "+job.optString("error",""));
           }else if(state.equals("outcome_unknown")){
+            if(Boolean.TRUE.equals(job.opt("stop_requested"))){
+              releaseTransferMonitor();
+              transferStatus("Stop retained · publication or cancellation outcome uncertain. Only review the original receipt or destination; transfer cannot restart.");
+              return;
+            }
             if(Boolean.TRUE.equals(job.opt("cancellation_requested"))){
               transferStatus("Cancellation not confirmed. Checking the original receipt.");
               handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
