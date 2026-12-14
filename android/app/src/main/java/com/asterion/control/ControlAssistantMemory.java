@@ -668,7 +668,7 @@ final class ControlAssistantMemory {
                 throw new IllegalArgumentException("invalid_schedule_kind");
             return k;
         }
-        private static boolean active(JSONObject row){return "submitted".equals(row.optString("last_state"))||"reserved".equals(row.optString("last_state"));}
+        private static boolean active(JSONObject row){return "submitted".equals(row.optString("last_state"))||"reserved".equals(row.optString("last_state"))||"cancel_requested".equals(row.optString("last_state"));}
         private static String parent(JSONObject row){return row.optString("condition_dependency","");}
         private static boolean waiting(JSONObject row){return !parent(row).isEmpty()&&row.optString("dependency_occurrence","").isEmpty();}
         private static String aad(String id,long revision){return "schedule-row-v2\n"+id+"\n"+revision;}

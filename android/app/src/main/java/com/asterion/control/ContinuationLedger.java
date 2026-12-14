@@ -23,9 +23,11 @@ final class ContinuationLedger {
     return singleton;
   }
   private final ContinuationJournal journal;
+  private final Context app;
   private JSONObject state;
   private boolean storageUnavailable;
   private ContinuationLedger(Context context) {
+    app=context;
     ContinuationJournal opened=null;
     try{opened=ContinuationJournal.open(context,fresh());state=opened.read();}
     catch(Exception failure){storageUnavailable=true;state=unavailable();}
@@ -140,6 +142,9 @@ final class ContinuationLedger {
     if (!state.optBoolean("enabled")) throw new IllegalStateException("Continuation disabled on phone");
     if (!"queued".equals(state.optString("state")) || !state.has("pending"))
       throw new IllegalStateException("No queued checkpoint");
+    String checkpoint=state.optString("last_checkpoint","");
+    if(!ContinuationCycle.get(app).allowAutomaticDispatch(checkpoint))
+      throw new IllegalStateException("Cycle dispatch authority withdrawn");
     if (System.currentTimeMillis() - state.optLong("last_submit_ms", 0) < COOLDOWN_MS)
       throw new IllegalStateException("Continuation cooldown is active");
     if(System.currentTimeMillis() - state.optLong("last_attempt_ms",0) < 3500L)
@@ -160,12 +165,20 @@ final class ContinuationLedger {
       return new JSONObject().put("ok",false).put("state","queued")
         .put("reason",composer.optString("reason","Waiting for native ChatGPT keyboard"));
     }
+    if(!ContinuationCycle.get(app).allowAutomaticDispatch(checkpoint))
+      throw new IllegalStateException("Cycle dispatch authority changed before admission");
     String message = state.getJSONObject("pending").getString("message");
     // Save dispatching BEFORE touching another app: a crash cannot cause replay.
     state.put("state", "dispatching").put("uncertain_send",true)
          .put("attempt_count", attempts+1)
          .put("last_attempt_ms",System.currentTimeMillis());
     persist();
+    if(!ContinuationCycle.get(app).allowAutomaticDispatch(checkpoint)){
+      state.put("state","requires_manual_review").put("uncertain_send",false)
+        .put("last_error","Dispatch withdrawn before Send");
+      persist();
+      return new JSONObject().put("ok",false).put("state","requires_manual_review");
+    }
     JSONObject outcome = service.sendChatMessage(message);
     if (outcome.optBoolean("sent")) {
       state.put("state", "submitted_unverified").put("uncertain_send",false)
@@ -248,6 +261,12 @@ final class ContinuationLedger {
       .put("finished",proof.optBoolean("finished",false));
   }
 
+  synchronized void cancelQueuedExact(String checkpoint)throws Exception{
+    requireStorage();
+    if(checkpoint.equals(state.optString("last_checkpoint",""))&&
+      ("queued".equals(state.optString("state"))||
+        ("paused".equals(state.optString("state"))&&"queued".equals(state.optString("paused_previous_state")))))cancel();
+  }
   synchronized JSONObject cancel() throws Exception {
     requireStorage();
     String current=state.optString("state");

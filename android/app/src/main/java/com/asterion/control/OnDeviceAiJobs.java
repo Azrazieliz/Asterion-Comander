@@ -38,6 +38,7 @@ final class OnDeviceAiJobs {
         final String id,sha;
         final long requestedAt;
         volatile String state="queued";
+        volatile boolean cancellationWithdrawn=false;
         final InferenceGate.Request request=new InferenceGate.Request();
         volatile String result="",error="";
         volatile String receiptJson="";
@@ -160,7 +161,7 @@ final class OnDeviceAiJobs {
     }
     private static void execute(Context ctx,Job job,String prompt){
         synchronized(LOCK){
-            if(job.request.isCancelled()){
+            if(job.cancellationWithdrawn||job.request.isCancelled()){
                 job.state="cancelled";job.finishedAt=System.currentTimeMillis();
                 try{persist(ctx,job);}catch(Exception ignored){}
                 return;
@@ -180,7 +181,9 @@ final class OnDeviceAiJobs {
         catch(Exception|LinkageError failure){error=failure.getClass().getSimpleName();}
         synchronized(LOCK){
             job.finishedAt=System.currentTimeMillis();
-            if(job.request.isCancelled())job.state="cancelled";
+            if(job.cancellationWithdrawn||job.request.isCancelled()){
+                job.state="cancelled";job.result="";job.receiptJson="";
+            }
             else if(error.isEmpty()&&output!=null&&!output.isBlank()){
                 try{
                     String metadata=job.request.generationEvidence();
@@ -228,9 +231,12 @@ final class OnDeviceAiJobs {
             if("completed".equals(job.state)||"failed".equals(job.state)||
                 "cancelled".equals(job.state))
                 return response(job).put("cancel_effective",false);
-            OnDeviceLlm.cancel(job.request);
-            job.state="cancel_requested";
+            // In-memory withdrawal also fails closed if durable storage is
+            // unavailable; do not contact the native executor before commit.
+            job.cancellationWithdrawn=true;
+            job.state="cancel_requested";job.result="";job.receiptJson="";
             persist(c,job);
+            OnDeviceLlm.cancel(job.request);
             return response(job).put("cancel_effective",true);
         }
     }

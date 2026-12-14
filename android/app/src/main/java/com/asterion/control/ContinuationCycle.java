@@ -24,6 +24,19 @@ final class ContinuationCycle {
   private final ContinuationLedger ledger;
   private final Context app;
   private JSONObject state;
+  private boolean storageUnavailable;
+  // Immutable published authority avoids a cycle->ledger / ledger->cycle lock inversion.
+  private record DispatchAuthority(boolean healthy,String cycle,String checkpoint,boolean permitted){}
+  private volatile DispatchAuthority authority=new DispatchAuthority(false,"","",false);
+  private void publishAuthority(){
+    String phase=state.optString("state","");
+    authority=new DispatchAuthority(!storageUnavailable,state.optString("cycle_id",""),
+      state.optString("checkpoint",""),state.optBoolean("active",false)&&
+      ("queued".equals(phase)||"waiting_ack".equals(phase)));
+  }
+  private void requireStorage(){
+    if(storageUnavailable)throw new IllegalStateException("Cycle checkpoint storage requires recovery; original preserved");
+  }
   static synchronized ContinuationCycle get(Context context) {
     if(singleton==null)singleton=new ContinuationCycle(context.getApplicationContext());
     return singleton;
@@ -34,17 +47,35 @@ final class ContinuationCycle {
     ledger=ContinuationLedger.get(context);
     try(FileInputStream in=disk.openRead()) {
       state=new JSONObject(new String(in.readAllBytes(),StandardCharsets.UTF_8));
-    }catch(Exception ignored){state=new JSONObject();}
+      if(state.length()==0||!(state.opt("active") instanceof Boolean)||!state.has("cycle_id")||
+         !state.has("state")||!state.has("index"))
+        throw new IllegalStateException("Invalid cycle checkpoint");
+    }catch(java.io.FileNotFoundException missing){
+      if(disk.getBaseFile().exists()||new File(disk.getBaseFile()+".bak").exists()||new File(disk.getBaseFile()+".new").exists())
+        storageUnavailable=true;
+      state=new JSONObject();
+    }catch(Exception damaged){storageUnavailable=true;state=new JSONObject();}
+    publishAuthority();
   }
   private void save()throws Exception {
-    FileOutputStream out=disk.startWrite();
+    requireStorage();
+    authority=new DispatchAuthority(false,"","",false);
+    FileOutputStream out=null;
     try {
-      out.write(state.toString().getBytes(StandardCharsets.UTF_8));
-      out.flush();
-      disk.finishWrite(out);
-    }catch(Exception e){disk.failWrite(out);throw e;}
+      byte[] expected=state.toString().getBytes(StandardCharsets.UTF_8);
+      out=disk.startWrite();out.write(expected);out.flush();
+      out.getFD().sync();disk.finishWrite(out);out=null;
+      if(!java.util.Arrays.equals(expected,disk.readFully()))
+        throw new IllegalStateException("Cycle checkpoint readback mismatch");
+      publishAuthority();
+    }catch(Exception e){
+      if(out!=null)disk.failWrite(out);
+      storageUnavailable=true;throw e;
+    }
   }
   synchronized JSONObject status()throws Exception {
+    if(storageUnavailable)return new JSONObject().put("active",false).put("state","needs_review")
+      .put("storage_available",false).put("last_error","Cycle checkpoint unavailable; no reset or replay");
     JSONObject result=new JSONObject(state.toString());
     result.remove("instruction");
     result.remove("queue_body");
@@ -63,6 +94,7 @@ final class ContinuationCycle {
       .put("rollover_count",state.optInt("rollover_count",0));
   }
   synchronized JSONObject start(JSONObject input)throws Exception {
+    requireStorage();
     if(!ledger.status().optBoolean("enabled",false))
       throw new IllegalStateException("Owner must enable checkpoint continuation before cycles");
     if(state.optBoolean("active",false))
@@ -140,20 +172,19 @@ final class ContinuationCycle {
     save();return status();
   }
   synchronized JSONObject stop()throws Exception {
-    JSONObject current=ledger.status();
+    requireStorage();
     String checkpoint=state.optString("checkpoint","");
-    if(checkpoint.equals(current.optString("last_checkpoint",""))&&
-       "queued".equals(current.optString("state",""))){
-      // A turn that was never sent can be cancelled safely.
-      ledger.cancel();
-    }
+    // Durable revocation precedes any attempt to acquire the executor lock.
+    // The published snapshot is closed even during the checkpoint write.
     state.put("active",false).put("state","stopped")
       .put("stopped_at_ms",System.currentTimeMillis());
     save();
-    // Never cancel a turn already submitted to ChatGPT.
+    if(!checkpoint.isEmpty())ledger.cancelQueuedExact(checkpoint);
+    // An already admitted Send cannot be revoked retroactively.
     return status();
   }
   synchronized JSONObject tick()throws Exception {
+    requireStorage();
     if(!state.optBoolean("active",false)||"paused".equals(state.optString("state")))
       return status();
     if(!ledger.status().optBoolean("enabled",false))return status();
@@ -567,11 +598,11 @@ final class ContinuationCycle {
     }
     return status();
   }
-  synchronized boolean allowAutomaticDispatch(String checkpoint){
-    if(!state.optBoolean("active",false))return true;
-    if(!checkpoint.equals(state.optString("checkpoint","")))return true;
-    String phase=state.optString("state","");
-    return "queued".equals(phase)||"waiting_ack".equals(phase);
+  boolean allowAutomaticDispatch(String checkpoint){
+    DispatchAuthority current=authority;
+    if(!current.healthy())return false;
+    if(current.cycle().isEmpty()||!checkpoint.startsWith(current.cycle()+"-"))return true;
+    return current.permitted()&&checkpoint.equals(current.checkpoint());
   }
   synchronized JSONObject confirmNewChat(String verification)throws Exception {
     if(!state.optBoolean("active",false)||
@@ -598,6 +629,9 @@ final class ContinuationCycle {
     save();return status();
   }
   synchronized JSONObject recover()throws Exception {
+    requireStorage();
+    if("stopped".equals(state.optString("state"))&&!state.optString("checkpoint","").isEmpty())
+      ledger.cancelQueuedExact(state.optString("checkpoint",""));
     // A process restart must start a fresh observation interval, not take
     // an older timestamp as proof of a completed assistant response.
     if(state.optLong("marker_first_seen_ms",0L)>0) {

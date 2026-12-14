@@ -34,7 +34,7 @@ final class AssistantSchedules {
     private static void put(Context c,JSONObject row)throws Exception{
         ControlAssistantMemory.schedules(c,rows->{rows.put(row);return null;});
     }
-    static boolean active(JSONObject r){return "submitted".equals(r.optString("last_state"))||"reserved".equals(r.optString("last_state"));}
+    static boolean active(JSONObject r){return "submitted".equals(r.optString("last_state"))||"reserved".equals(r.optString("last_state"))||"cancel_requested".equals(r.optString("last_state"));}
     static boolean local(JSONObject r){return "reminder".equals(r.optString("kind"))||"conditional".equals(r.optString("kind"));}
     static String createConditional(Context c,String title,String prompt,ConditionalScheduleRule rule,
         int delay,int checkMinutes,boolean once,String prerequisite)throws Exception{
@@ -119,13 +119,22 @@ final class AssistantSchedules {
         }
     }
     static void cancel(Context c,String id)throws Exception{
+        String occurrence=null;
         synchronized(LOCK){
             JSONObject r=read(c,id);
-            if(active(r)&&r.getString("kind").equals("inference"))OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
-            else if("conditional".equals(r.getString("kind"))&&!active(r)){
+            if(active(r)&&r.getString("kind").equals("inference")){
+                occurrence=r.getString("occurrence_id");
+                // Withdraw the schedule's result authority before contacting
+                // the executor. A lost cancel reply cannot publish its output.
+                if(!"cancel_requested".equals(r.optString("last_state"))){
+                    r.put("last_state","cancel_requested").put("cancel_requested_ms",System.currentTimeMillis());
+                    put(c,r);
+                }
+            }else if("conditional".equals(r.getString("kind"))&&!active(r)){
                 r.put("enabled",false);put(c,r);rearmRemindersLocked(c);
             }
         }
+        if(occurrence!=null)OnDeviceAiJobs.cancel(c,occurrence);
     }
     private static String notifyResult(Context c,String scheduleId){
         try{
@@ -367,12 +376,22 @@ final class AssistantSchedules {
             JSONObject r=ControlAssistantMemory.schedules(c,rows->rows.active(false));
             if(r!=null){
                 JSONObject observation;
-                try{observation=OnDeviceAiJobs.status(c,r.getString("occurrence_id"));}
+                boolean withdrawn="cancel_requested".equals(r.optString("last_state"));
+                try{
+                    observation=OnDeviceAiJobs.status(c,r.getString("occurrence_id"));
+                    if(withdrawn&&java.util.Set.of("queued","running").contains(observation.optString("state")))
+                        observation=OnDeviceAiJobs.cancel(c,r.getString("occurrence_id"));
+                }
                 catch(Exception unknown){
                     finish(c,r,"outcome_unknown","No recoverable inference receipt. No automatic replay.");return;
                 }
                 String phase=observation.optString("state","outcome_unknown");
                 if("queued".equals(phase)||"running".equals(phase)||"cancel_requested".equals(phase))return;
+                if(withdrawn){
+                    finish(c,r,"cancelled".equals(phase)?"cancelled":"outcome_unknown",
+                        "Schedule result authority withdrawn; no late output or notification accepted.");
+                    return;
+                }
                 String answer=observation.optString("text","");
                 if(phase.equals("completed")&&!answer.isBlank()){
                     if(answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>12000)
