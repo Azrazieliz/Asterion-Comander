@@ -1046,6 +1046,8 @@ public final class ControlCognitionRuntime {
             {"cognition.development.numerical.connect","Compose trained stages through checked measurement and unit bindings"},
             {"cognition.development.numerical.compact","Remove unreachable computation while retaining live parameters and source history"},
             {"cognition.development.numerical.package","Prepare a typed numerical or hybrid candidate for independent review"},
+            {"cognition.development.numerical.sequence.prepare","Prepare compact typed variable-length recurrent computation"},
+            {"cognition.development.numerical.sequence.package","Package sequence readout for existing qualified consumer"},
             {"cognition.development.numerical.fit","Fit native numerical candidates with retained optimizer state"},
             {"cognition.development.numerical.grow","Investigate residuals and construct zero-gated numerical successors"},
             {"cognition.development.numerical.compare","Measure numerical candidates on disjoint evidence"},

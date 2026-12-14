@@ -2,6 +2,7 @@
 //! first differentiable family, not a second language interpreter or an
 //! accepted intelligence. No sensor, tool, evaluator or activation authority.
 mod blocks;
+mod sequence;
 mod transfer;
 pub(super) mod package;
 use super::{digest, roots, validate_mechanism, execute_mechanism};
@@ -435,6 +436,9 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     admit(q)?;stop(cancel)?;
+    if q["operation"].as_str().is_some_and(|op|op.starts_with("cognition.development.numerical.sequence.")) {
+        return sequence::execute(q,cancel);
+    }
     match q["operation"].as_str().unwrap_or("") {
         "cognition.development.numerical.prepare"=>{
             let m:Model=decode(&q["model"])?;validate(&m,cancel)?;

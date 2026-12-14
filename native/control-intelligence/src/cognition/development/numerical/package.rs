@@ -45,6 +45,7 @@ fn unpack(body:&Value,limit:u64,cancel:&AtomicBool)->Result<Model,String>{
     Ok(m)
 }
 pub(super) fn prepare(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if sequence::applies(&q["mechanism"]){return sequence::prepare_package(q,cancel);}
     let body=if let Some(v)=q.get("mechanism"){unpack(v,memory(q),cancel)?;v.clone()}else{
         let m=open_model(&q["model"],cancel)?;
         build(q["id"].as_str().ok_or("E_TYPE: mechanism id")?,&m,&q["consumer"])?
@@ -54,6 +55,7 @@ pub(super) fn prepare(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "independentQualification":false,"activationAuthorized":false}))
 }
 pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    if sequence::applies(&q["mechanism"])||sequence::applies(&q["checkpoint"]["state"]["mechanism"]){return sequence::run(q,cancel);}
     admit(q)?;stop(cancel)?;
     let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     let steps=grant["steps"].as_u64().unwrap_or(512);
