@@ -67,7 +67,11 @@ final class NativeVoiceControl {
                     if (currentEpoch != epoch) return;
                     currentEpoch = 0;
                     if (reviewRequired) reply.failed("action_review_required");
-                    else reply.complete(answer);
+                    else {
+                        String prose=NativeReadbackText.prose(answer);
+                        if(VoiceReplyPolicy.hasSpeechText(prose))reply.complete(prose);
+                        else reply.failed("no_speakable_response");
+                    }
                 }
                 @Override public void failed(String reason) {
                     if (currentEpoch != epoch) return;

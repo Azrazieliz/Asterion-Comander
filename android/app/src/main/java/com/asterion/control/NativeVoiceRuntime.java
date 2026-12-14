@@ -60,7 +60,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private final ExecutorService work;
     private final ExecutorService cancellation;
     private final NativeVoicePlayback playback;
-    private long epoch, playbackEpoch, queuedInputSamples, notification;
+    private long epoch, playbackEpoch, queuedInputSamples, notification, retiringEpoch;
     private int inputChannels;
     private Input inputSource;
     private NativeId nativeId;
@@ -209,9 +209,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public boolean finishInput(long turn, boolean truncated) {
         synchronized (gate) {
             if (!live(turn) || state != State.LISTENING || ended) return false;
-            ended = true; activeCapture = false; state = State.PROCESSING; publish(turn);
+            ended = true; state = State.PROCESSING;
         }
         if (!stopCapture(turn)) { captureFailure(turn); return false; }
+        synchronized(gate){if(!live(turn))return false;publish(turn);}
         return enqueueWork(turn, () -> {
             try {
                 NativeId id = currentId(turn); if (id == null) return;
@@ -395,7 +396,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         long turn; synchronized (gate) { turn = epoch; }
         terminate(turn, State.STOPPED, "owner_stop");
         synchronized (gate) {
-            if (turn == epoch && captureUncertain && stopCapture(turn)) {
+            if (turn == epoch && retiringEpoch!=turn && captureUncertain && stopCapture(turn)) {
                 state = State.STOPPED; reason = "owner_stop"; publish(turn);
             }
         }
@@ -415,6 +416,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         stop();
         synchronized (gate) {
             if (closed) throw new IllegalStateException("Voice runtime closed");
+            if(retiringEpoch!=0)throw new IllegalStateException("Previous audio device teardown is still in progress");
             if (listenerFailed) throw new IllegalStateException("Voice callback delivery unavailable; recreate the host binding before restarting");
             if (captureUncertain) throw new IllegalStateException("Microphone stop is unverified; device recovery required");
             epoch++; language = selectedLanguage; reason = ""; replyOrigin = "none";
@@ -437,13 +439,21 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             capture.stop(turn);
             synchronized (gate) { if (turn == epoch) { activeCapture = false; captureUncertain = false; } }
             return true;
-        } catch (RuntimeException failed) { return false; }
+        } catch (RuntimeException failed) {
+            synchronized(gate){if(turn==epoch)captureUncertain=true;}
+            return false;
+        }
     }
     private void captureFailure(long turn) {
-        terminate(turn, State.FAILED, "capture_stop_failed");
-        synchronized (gate) {
-            if (turn == epoch) {
-                state = State.FAILED; reason = "capture_stop_failed"; captureUncertain = true; publish(turn);
+        boolean live;
+        synchronized(gate){
+            if(turn!=epoch)return;
+            captureUncertain=true;live=live(turn);
+        }
+        if(live)terminate(turn,State.FAILED,"capture_stop_failed");
+        else synchronized(gate){
+            if(turn==epoch){
+                state=State.FAILED;reason="capture_stop_failed";publish(turn);
             }
         }
     }
@@ -453,7 +463,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     }
     private Status snapshot() { return new Status(epoch, state, permission, muted, activeCapture, captureUncertain, language, replyOrigin, reason); }
     private void publish(long turn) {
-        if (listenerFailed) return;
+        if (listenerFailed || retiringEpoch!=0&&retiringEpoch==turn) return;
         Status value = snapshot();
         long sequence = ++notification;
         try {
@@ -477,14 +487,16 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         synchronized (gate) {
             if (!live(turn)) return;
             retired = nativeId; nativeId = null; output = playbackEpoch; playbackEpoch = 0;
-            state = terminal; reason = why; activeCapture = false; ended = true; pendingReply = false;
-            publish(turn);
+            state = terminal; reason = why; ended = true; pendingReply = false;retiringEpoch=turn;
+            // Do not publish a terminal state with a fictional closed mic or
+            // drained speaker. The epoch is already fenced; retain the last
+            // observed device state until the physical stop returns.
             if (retired != null) cancellation.execute(() -> cancelNative(retired, why));
         }
         try {
             if (!stopCapture(turn)) {
                 synchronized (gate) {
-                    if (turn == epoch) { state = State.FAILED; reason = "capture_stop_failed"; captureUncertain = true; publish(turn); }
+                    if (turn == epoch) { state = State.FAILED; reason = "capture_stop_failed"; captureUncertain = true; }
                 }
             }
         }
@@ -493,7 +505,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             NativeVoicePlayback.Snapshot audio = playback.snapshot();
             if (audio.epoch() == output && audio.state().equals("failed")) {
                 synchronized (gate) {
-                    if (turn == epoch) { state = State.FAILED; reason = audio.failure(); publish(turn); }
+                    if (turn == epoch) { state = State.FAILED; reason = audio.failure(); }
                 }
             }
         }
@@ -512,9 +524,14 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                     state = State.FAILED; reason = "dialogue_cancel_dispatch_failed"; listenerFailed = true;
                 }
             }
+        }finally{
+            synchronized(gate){
+                if(retiringEpoch==turn)retiringEpoch=0;
+                if(turn==epoch)publish(turn);
+            }
         }
-        // Cancellation has its own worker, so a native read currently in flight
-        // sees its cancellation flag before its regular work queue can drain.
+        // Native cancellation remains independently scheduled, rather than
+        // waiting behind an in-flight recognition or synthesis computation.
     }
     private void cancelNative(NativeId id, String why) {
         try { engine.stop(id, why); } catch (Exception ignored) {}

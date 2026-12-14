@@ -67,13 +67,13 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     }
     private boolean voiceAllowed(){return !closed&&NativeVoiceMicrophone.available(owner);}
     private void updateStart(){
-        boolean allowed=voiceAllowed()&&binding!=null&&runtime==null;
+        boolean allowed=voiceAllowed()&&binding!=null&&runtime==null&&microphone.canBegin();
         start.setEnabled(allowed);
         if(binding!=null&&runtime==null&&!allowed)
             state.setText("Microphone permission, mute state, native route or another voice session prevents recording. Review sensor permissions and stop other voice sessions.");
     }
     private void start(){
-        if(closed||runtime!=null||binding==null||!voiceAllowed())return;
+        if(closed||runtime!=null||binding==null||!voiceAllowed()||!microphone.canBegin())return;
         try{
             if(!binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))
                 throw new SecurityException("Voice language changed");
@@ -111,7 +111,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
                 state.setText(status.microphoneActive()?"Listening locally. Finish when you have spoken.":"Waiting for native model and exact microphone route.");
                 finish.setEnabled(status.microphoneActive());stop.setEnabled(true);
             }
-            case PROCESSING -> {state.setText("Microphone closed. Native recognition or canonical conversation processing…");finish.setEnabled(false);}
+            case PROCESSING -> {state.setText(status.microphoneStateUncertain()?"Microphone closure unconfirmed.":
+                status.microphoneActive()?"Closing the microphone…":"Microphone closed. Native recognition or canonical conversation processing…");finish.setEnabled(false);}
             case SPEAKING -> {state.setText("Device-reported native PCM playback. Intelligibility remains unqualified.");finish.setEnabled(false);}
             case FAILED,STOPPED,INTERRUPTED -> {
                 String reason=status.reason();
@@ -131,7 +132,10 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     }
     @Override public void close(){
         if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);heard.setText("");
-        try{retireRuntime();}finally{try{microphone.close();}catch(RuntimeException unconfirmed){}
+        try{retireRuntime();}finally{
+            try{microphone.close();}catch(RuntimeException unconfirmed){
+                android.widget.Toast.makeText(owner,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();
+            }
             query.shutdownNow();dialog.dismiss();}
     }
 }

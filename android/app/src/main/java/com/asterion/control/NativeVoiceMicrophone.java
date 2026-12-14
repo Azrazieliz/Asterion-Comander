@@ -61,6 +61,8 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
             catch(RuntimeException rejected){session=null;DEVICE.compareAndSet(this,null);throw rejected;}
         }
     }
+    boolean canBegin(){synchronized(gate){return !closed&&!uncertain&&session==null&&DEVICE.get()==null;}}
+    boolean stopUnconfirmed(){synchronized(gate){return uncertain;}}
     void finish(long epoch){
         synchronized(gate){if(session!=null&&session.epoch==epoch&&!session.retired&&session.record!=null)session.finish=true;}
     }
