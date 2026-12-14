@@ -372,8 +372,9 @@ fn track(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let common=p.iter().rev().filter(|(schema,_)|*schema!=crate::perception::geometry::PROFILE).find_map(|(schema,shape)|r.iter().find(|(other,_)|other==schema).map(|(_,other)|(*schema,shape,other)));
         let Some((representation,a,b))=common else{continue;};
         let d=measured_distance(a,b);if d<=threshold{
-            let detail=match (p.last(),r.last()){
-                (Some((sa,x)),Some((sb,y))) if *sa==crate::perception::geometry::PROFILE&&sa==sb=>Some(measured_distance(x,y)),
+            let detail=match (p.iter().find(|(schema,_)|*schema==crate::perception::geometry::PROFILE),
+                              r.iter().find(|(schema,_)|*schema==crate::perception::geometry::PROFILE)){
+                (Some((_,x)),Some((_,y)))=>Some(measured_distance(x,y)),
                 _=>None,
             };
             old_counts[i]+=1;new_counts[j]+=1;alternatives.push((i,j,d,representation,detail));
