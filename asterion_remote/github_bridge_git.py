@@ -9,6 +9,7 @@ from pathlib import Path
 from . import github_bridge
 from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
+from .durable_commands import fingerprint
 
 REPO='Azrazieliz/Asterion-Control-Bridge'
 URL='https://github.com/'+REPO+'.git'
@@ -22,7 +23,8 @@ WORKER_LOCK=Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'AsterionCon
 # request arguments, user files, network endpoints or command stdout here.
 HEALTH=ROOT.parent/'control-git-bridge-health.json'
 HEALTH_STATE={'phase':'starting','last_sync_utc':None,'last_publish_utc':None,
-              'inflight_id':None,'pending_count':None,'consecutive_errors':0}
+              'inflight_id':None,'pending_count':None,'consecutive_errors':0,
+              'windows_api_state':'unknown','git_sync_state':'unknown'}
 HEALTH_PHASES={'starting','setup','syncing','idle','processing','publishing',
                'retrying','startup_error'}
 def _utc_now():
@@ -33,7 +35,7 @@ def health(phase,**fields):
     if phase not in HEALTH_PHASES:
         raise ValueError('Unsupported transport health phase')
     allowed={'last_sync_utc','last_publish_utc','inflight_id',
-             'pending_count','consecutive_errors','error_kind'}
+             'pending_count','consecutive_errors','error_kind','windows_api_state','git_sync_state'}
     if set(fields)-allowed:
         raise ValueError('Unsupported transport health metadata')
     HEALTH_STATE.update(fields)
@@ -92,7 +94,9 @@ TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","p
 RESUME_OPERATIONS=frozenset(("phone_transfer_resume","phone_export_resume"))
 PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
 FOLDER_OPERATION="pc_folder_operation_start"
-PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}
+PC_COMMAND='pc_command'
+TERMINAL_RECEIPTS=frozenset(('complete','error','uncertain','failed','skipped'))
+PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION,PC_COMMAND}
 FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed","failed","cancelled","outcome_unknown"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
@@ -298,6 +302,46 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                         "receipt":evidence if verified else None},
                 error="" if verified else "Folder publication not verified; inspect original destination"))
             continue
+        if receipt.get("operation")==PC_COMMAND:
+            binding=receipt.get("result")
+            expected=fingerprint({"namespace":"asterion-control-pc-command-v1","bridge_id":identity})[:32]
+            if (not isinstance(binding,dict) or binding.get("id")!=expected or
+                    not isinstance(binding.get("request_fingerprint"),str) or
+                    not re.fullmatch(r"[a-f0-9]{64}",binding["request_fingerprint"])):
+                record(identity,dict(receipt,ok=False,status="uncertain",
+                    error="Original native command binding unavailable; no replay"))
+                continue
+            try:
+                job=run({"op":"pc_job_status","params":{"job_id":expected}},key)
+            except urllib.error.HTTPError as exc:
+                if exc.code==404:
+                    # Exact claim may not have reached the API. Do not retry
+                    # the original mutation or invent a completed result.
+                    record(identity,dict(receipt,ok=False,status="uncertain",
+                        error="Original native command receipt unavailable; no replay"))
+                continue
+            except Exception:
+                continue
+            if (not isinstance(job,dict) or job.get("id")!=expected or
+                    job.get("durable_contract")!=1 or
+                    job.get("request_fingerprint")!=binding["request_fingerprint"]):
+                record(identity,dict(receipt,ok=False,status="uncertain",
+                    error="Native command identity or fingerprint mismatch"))
+                continue
+            phase=job.get("phase")
+            if phase in ("claimed","recording","running"):
+                continue
+            code=job.get("exit_code")
+            verified=(phase=="finished" and job.get("status")=="finished" and
+                      type(code) is int and code==0 and job.get("stop_requested") is False)
+            known_failure=(phase in ("failed","cancelled") or
+                           phase=="finished" and type(code) is int and code!=0)
+            terminal="complete" if verified else "error" if known_failure else "uncertain"
+            record(identity,dict(receipt,ok=verified,status=terminal,
+                result={**binding,"phase":phase,"exit_code":code if type(code) is int else None,
+                        "output_tail":str(job.get("output",""))[-1600:]},
+                error="" if verified else "Native command did not establish successful completion"))
+            continue
         if receipt.get('status')=='running':
             if receipt.get('operation') in RESUME_OPERATIONS:
                 record(identity,_uncertain_resume(receipt))
@@ -404,8 +448,14 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 error='' if verified else 'Native transfer '+state+'; no verified publication'))
             continue
         if not isinstance(job,dict) or job.get('status')!='finished':continue
+        if job.get('id')!=ident:
+            record(identity,dict(receipt,ok=False,status='uncertain',error='Native command status identity mismatch'))
+            continue
         code=job.get('exit_code')
-        good=code==0
+        if type(code) is not int:
+            record(identity,dict(receipt,ok=False,status='uncertain',error='Native command exit code unverified'))
+            continue
+        good=code==0 and job.get('phase')!='cancelled' and job.get('stop_requested') is not True
         record(identity,dict(receipt,ok=good,
             status='complete' if good else 'error',
             result={'id':ident,'exit_code':code,
@@ -522,6 +572,12 @@ def _compact_unpublished_receipts():
                     raise ValueError('Remote receipt identity mismatch')
             except (ValueError,UnicodeDecodeError) as exc:
                 raise RuntimeError('Invalid remote receipt; refusing reset: '+relative) from exc
+            local_digest=local.get("bridge_fingerprint")
+            remote_digest=existing.get("bridge_fingerprint")
+            if local_digest and remote_digest and local_digest!=remote_digest:
+                raise RuntimeError("Conflicting immutable Bridge request; retained recovery ref")
+            if existing.get("status") in terminal and local["status"] in terminal and existing!=local:
+                raise RuntimeError("Conflicting terminal receipts; retained recovery ref for review")
             if existing.get('status') in terminal or local['status'] not in terminal:
                 continue
         restore[relative]=git('rev-parse',original+':'+relative)
@@ -625,7 +681,28 @@ def publish(paths):
 def write_result(identity,response,*,publish_now=True):
     folder=ROOT/'results';folder.mkdir(exist_ok=True)
     target=folder/(identity+'.json')
-    if target.exists() and response.get('status')=='running':return False
+    if not NAME.fullmatch(identity) or not isinstance(response,dict) or response.get("id")!=identity:
+        raise ValueError("Invalid result identity")
+    if target.exists():
+        if response.get("status")=="running":
+            return False
+        try:
+            previous=json.loads(target.read_text("utf8"))
+        except (OSError,ValueError) as exc:
+            raise RuntimeError("Corrupt retained receipt; no replacement") from exc
+        if not isinstance(previous,dict) or previous.get("id")!=identity:
+            raise RuntimeError("Retained receipt identity differs")
+        if previous.get("status") in TERMINAL_RECEIPTS:
+            return False
+        if previous.get("status") not in ("running","accepted"):
+            raise RuntimeError("Unrecognized retained receipt; no replacement")
+        digest=previous.get("bridge_fingerprint")
+        if digest:
+            if response.get("bridge_fingerprint",digest)!=digest:
+                raise RuntimeError("Bridge request fingerprint differs")
+            response=dict(response,bridge_fingerprint=digest)
+    if response.get("status") not in TERMINAL_RECEIPTS|{"running","accepted"}:
+        raise ValueError("Unrecognized receipt transition")
     # Save a durable local in-flight marker BEFORE the native side effect.
     # Do not publish the intermediate "running" state: that used to require
     # an entire extra GitHub commit, fetch/rebase and push for every action.
@@ -690,7 +767,7 @@ def pending_in(folder,recorded=None):
     if not folder.is_dir():return []
     # One directory enumeration rather than a separate filesystem existence
     # lookup for every historical command. Durable receipts still gate replay.
-    if recorded is None:recorded={p.name for p in results.glob('*.json')}
+    if recorded is None:recorded={p.name for p in results.glob('*.json')}|{p.stem+'.json' for p in results.glob('*.pending')}
     return [p for p in sorted(folder.glob('*.json'))
             if NAME.fullmatch(p.stem) and p.name not in recorded]
 
@@ -703,7 +780,7 @@ def entries():
     """
     commands=ROOT/'commands'
     chosen=[];seen=set()
-    recorded={p.name for p in (ROOT/'results').glob('*.json')}
+    recorded={p.name for p in (ROOT/'results').glob('*.json')}|{p.stem+'.json' for p in (ROOT/'results').glob('*.pending')}
     for file in pending_in(commands/'active',recorded)+pending_in(commands,recorded):
         if file.stem in seen:continue
         chosen.append(file)
@@ -728,25 +805,44 @@ def migrate():
 
 def cycle(key):
     health('syncing',inflight_id=None)
-    sync_remote()
-    # Publication-only recovery may also import new commands and terminal
-    # receipts. Never probe an old accepted snapshot over a newer terminal.
-    recover_unpublished()
+    try:
+        sync_remote()
+        # Publication recovery can import newer terminal receipts.
+        recover_unpublished()
+    except Exception:
+        # Remote authority unavailable: no new admission. Exact read-only
+        # native reconciliation remains independent of Git access, and any
+        # terminal receipt stays local until a future acknowledged push.
+        try:
+            ensure_agent(key)
+        except Exception:
+            health('retrying',git_sync_state='unavailable',windows_api_state='unavailable')
+        else:
+            health('retrying',git_sync_state='unavailable',windows_api_state='available')
+            reconcile_jobs(key,reconcile_slice(outstanding_jobs()),publish_now=False)
+        raise
     tasks=entries()
     unfinished=outstanding_jobs()
-    health('syncing',last_sync_utc=_utc_now(),pending_count=len(tasks)+len(unfinished))
+    health('syncing',last_sync_utc=_utc_now(),git_sync_state='available',
+           pending_count=len(tasks)+len(unfinished))
+    api=None
     if tasks or unfinished:
-        ensure_agent(key)
+        try:
+            api=ensure_agent(key)
+        except Exception:
+            health('idle',windows_api_state='unavailable')
+        else:
+            health('idle',windows_api_state='available')
     health('idle',consecutive_errors=0,error_kind=None)
     # Coalesce finished historical jobs with new command results into a single
     # Git publication. A failed publication is still recovered on next sync.
-    turn=reconcile_slice(unfinished)
+    turn=reconcile_slice(unfinished) if api is not None else []
     batch=reconcile_jobs(key,turn,publish_now=False) if turn else []
     pending_count=len(tasks)+len(unfinished)-len(batch)
     processed=0
-    for request in tasks[:12]:
+    for request in tasks:
+        if processed>=12:break
         identity=request.stem
-        health('processing',inflight_id=identity)
         # Parse one immutable command snapshot before persisting its in-flight
         # marker. No native side effects take place until the marker succeeds.
         marker={'id':identity,'ok':False,'status':'running'}
@@ -756,7 +852,10 @@ def cycle(key):
             task=json.loads(request.read_text('utf8'))
             if not isinstance(task,dict) or task.get('id')!=identity or not isinstance(task.get('op'),str):
                 raise ValueError('Invalid request identity')
-            if task['op']=='phone_transfer_start':
+            marker['bridge_fingerprint']=fingerprint(task)
+            if task['op']==PC_COMMAND:
+                marker.update(operation=PC_COMMAND,result=github_bridge.pc_command_binding(task))
+            elif task['op']=='phone_transfer_start':
                 native_id=github_bridge.forward_transfer_request_id(task)
                 marker.update(operation='phone_transfer_start',result={'id':native_id})
             elif task["op"] in RESUME_OPERATIONS:
@@ -773,6 +872,15 @@ def cycle(key):
                 marker.update(operation=FOLDER_OPERATION,result={"id":body["request_id"],"action":body["action"]})
         except Exception as exc:
             parse_error=exc
+        # A dead Windows API cannot claim Windows work. Phone-native routes
+        # already use the original paired WSS/LAN transport independently.
+        if parse_error is None:
+            op=task["op"]
+            if api is None and op not in github_bridge.PHONE_NATIVE:
+                continue
+            if op==PC_COMMAND and api.get("durable_command_contract")!=1:
+                continue
+        health('processing',inflight_id=identity)
         # This receipt prevents replay after crashes but is not a success claim.
         if not write_result(identity,marker,publish_now=False):
             # Even an unexpectedly discovered receipt must suppress dispatch.
@@ -798,6 +906,14 @@ def cycle(key):
                     # Do not silently discard a different native ID or trust
                     # it as authority to inspect an unrelated transfer.
                     marker["unverified_ack_id"]=observed
+            if task['op']==PC_COMMAND:
+                # Even an immediately finished child must be reconciled via
+                # its exact independent status, not this submission response.
+                binding=marker['result']
+                accepted=(isinstance(response,dict) and observed==binding['id'] and
+                    response.get('durable_contract')==1 and
+                    response.get('request_fingerprint')==binding['request_fingerprint'])
+                if accepted:response={**binding,'phase':response.get('phase')}
             if accepted and folder:
                 accepted=response.get("action")==marker["result"]["action"]
                 if accepted:response={**marker["result"],"state":response["state"]}
@@ -817,8 +933,10 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and (transfer or folder):
+            if accepted and (transfer or folder or task['op']==PC_COMMAND):
                 reply['operation']=task['op']
+            if not asynchronous and isinstance(response,dict) and response.get('ok') is False:
+                reply.update(ok=False,status='error',error='Native operation reported failure')
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:
             reply={'id':identity,'ok':False,'status':'error',
@@ -845,6 +963,8 @@ def cycle(key):
                 elif marker.get('operation') in PRECOMMITTED_OPERATIONS:
                     reply=dict(marker,error='Native start acknowledgement uncertain; reconcile original receipt only',
                                elapsed_ms=reply['elapsed_ms'])
+        if marker.get('bridge_fingerprint'):
+            reply['bridge_fingerprint']=marker['bridge_fingerprint']
         # A retained running marker is already durable. Promote it to an
         # accepted-for-observation record (not accepted execution) to allow
         # the same writer's no-overwrite-running contract.

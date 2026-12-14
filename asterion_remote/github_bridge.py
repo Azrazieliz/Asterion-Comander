@@ -5,6 +5,7 @@ Only operate the private repo explicitly owned by the user; no public endpoints.
 import base64, hashlib, io, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from .command_contract import PC_COMMAND_MAX_CHARS
+from .durable_commands import command_fingerprint, fingerprint
 
 REPO=os.environ.get('ASTERION_BRIDGE_REPO','Azrazieliz/Asterion-Control-Bridge')
 GH='https://api.github.com/repos/'+REPO
@@ -298,6 +299,24 @@ def folder_operation_body(request):
     return dict(args,request_id=ident)
 
 
+def pc_command_binding(request):
+    """Derive one exact native identity from the immutable Bridge command."""
+    key=request.get("id")
+    args=request.get("params",{})
+    if not isinstance(key,str) or not NAME.fullmatch(key) or not isinstance(args,dict):
+        raise ValueError("Invalid Bridge command identity")
+    if set(args)-{"command","cwd","request_id"}:
+        raise ValueError("Unsupported command argument")
+    command=args.get("command")
+    cwd=args.get("cwd",".")
+    if not isinstance(command,str) or not 1<=len(command)<=PC_COMMAND_MAX_CHARS or not isinstance(cwd,str):
+        raise ValueError("Invalid managed command specification")
+    native=fingerprint({"namespace":"asterion-control-pc-command-v1","bridge_id":key})[:32]
+    if "request_id" in args and args["request_id"]!=native:
+        raise ValueError("Native command identity differs from Bridge admission")
+    return {"id":native,"request_fingerprint":command_fingerprint(command,cwd)}
+
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
@@ -506,9 +525,9 @@ def run(request,key):
             raise ValueError("Invalid recorded phone frame identity")
         return pc(path+"/"+frame,key,binary=True)
     if method=='GET' and args:raise ValueError('GET takes no body')
-    if op=='pc_command' and (not isinstance(args.get('command'),str) or
-                            not 1<=len(args['command'])<=PC_COMMAND_MAX_CHARS):
-        raise ValueError(f'Command must contain 1–{PC_COMMAND_MAX_CHARS} characters')
+    if op=='pc_command':
+        binding=pc_command_binding(request)
+        return pc(path,key,method,dict(args,request_id=binding['id']))
     if op=='pc_input' and args.get('action') not in ('click','double_click','right_click','move','drag',
                                                      'scroll','type','hotkey','press','mouse_down','mouse_up'):
         raise ValueError('Invalid PC action')
