@@ -309,6 +309,23 @@ final class NexusLibraryClient {
                 return text;
             }catch(SecurityException revoked){retire();throw revoked;}
         }
+        NativeArtifactRaster previewOriginalImage(NexusLibraryProtocol.Item item,CancellationSignal stop,Progress progress)throws Exception{
+            NexusLibraryProtocol.require("original".equals(item.type)&&NexusOriginalImage.supports(item.mime,item.bytes),
+                "Unsupported related original image preview");
+            Uri uri=address(item);check(stop);
+            NativeArtifactRaster raster=null;
+            try(ParcelFileDescriptor file=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
+                NexusLibraryProtocol.require(file!=null&&file.getStatSize()==item.bytes,"Nexus original extent changed");
+                if(stop!=null)stop.setOnCancelListener(()->{try{file.close();}catch(Exception ignored){}});
+                try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(file)){
+                    raster=NexusOriginalImage.read(input,item.bytes,item.sha256,"nexus:"+item.id+":"+item.revision,
+                        ()->check(stop),progress==null?null:progress::bytes);
+                }finally{if(stop!=null)stop.setOnCancelListener(null);}
+                requireOriginalCurrent(item,stop);
+                NativeArtifactRaster accepted=raster;raster=null;return accepted;
+            }catch(SecurityException revoked){retire();throw revoked;}
+            finally{if(raster!=null)raster.close();}
+        }
         void requireOriginalCurrent(NexusLibraryProtocol.Item item,CancellationSignal stop)throws Exception{
             check(stop);
             NexusLibraryProtocol.require("original".equals(item.type)&&item.same(list(stop).get(item.id)),

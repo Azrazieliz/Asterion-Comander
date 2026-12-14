@@ -32,6 +32,8 @@ public final class NexusLibraryActivity extends Activity {
     private boolean foreground;
     private AlertDialog preview;
     private TextView previewText;
+    private android.widget.ImageView previewImage;
+    private android.graphics.Bitmap previewBitmap;
     private CancellationSignal previewStop;
     private Runnable previewCheck;
     @Override protected void onResume(){super.onResume();foreground=true;}
@@ -40,6 +42,8 @@ public final class NexusLibraryActivity extends Activity {
         if(previewStop!=null)previewStop.cancel();previewStop=null;
         if(previewCheck!=null)previewHandler.removeCallbacks(previewCheck);previewCheck=null;
         if(previewText!=null)previewText.setText("");previewText=null;
+        if(previewImage!=null)previewImage.setImageDrawable(null);previewImage=null;
+        if(previewBitmap!=null)previewBitmap.recycle();previewBitmap=null;
         AlertDialog old=preview;preview=null;if(old!=null)old.dismiss();
     }
     private static final class State {
@@ -118,8 +122,8 @@ public final class NexusLibraryActivity extends Activity {
                 if("K01".equals(item.type))button(label,!state.busy,v->verify(item));
                 else{
                     text(label+" · "+item.bytes+" bytes · "+item.mime,14);
-                    boolean supported=NexusOriginalText.supports(item.mime,item.bytes);
-                    button(supported?"Read verified original":"Verify original bytes",!state.busy,v->readOriginal(item,supported));
+                    boolean supported=NexusOriginalText.supports(item.mime,item.bytes),image=NexusOriginalImage.supports(item.mime,item.bytes);
+                    button(supported?"Read verified original":image?"Preview verified PNG":"Verify original bytes",!state.busy,v->readOriginal(item,supported,image));
                 }
             }
         }else{
@@ -199,7 +203,7 @@ public final class NexusLibraryActivity extends Activity {
             finally{current.busy=false;current.show();}
         });
     }
-    private void readOriginal(NexusLibraryProtocol.Item item,boolean showText){
+    private void readOriginal(NexusLibraryProtocol.Item item,boolean showText,boolean showImage){
         if(state.busy||state.session==null||!foreground||!"original".equals(item.type))return;
         dismissOriginal();
         final State current=state;final NexusLibraryClient.Session source=current.session;
@@ -214,17 +218,32 @@ public final class NexusLibraryActivity extends Activity {
                         current.lastProgress=now;current.notice="Verifying original · "+done+"/"+total+" bytes";current.show();
                     }
                 };
-                String decoded;
-                if(showText)decoded=source.previewOriginal(item,stop,progress);
-                else{source.verify(item,stop,progress);decoded=null;}
-                stop.throwIfCanceled();
-                current.notice="Original extent and SHA-256 verified. "+(showText?"Transient text preview only.":"This format or size has no text preview.");
-                runOnUiThread(()->{
-                    if(!foreground||current.screen!=this||current.terminal||current.session!=source||
-                        previewStop!=stop||stop.isCanceled())return;
-                    if(decoded!=null)showOriginal(source,item,stop,decoded);
-                    else previewStop=null;
-                });
+                String decoded=null;
+                android.graphics.Bitmap bitmap=null;
+                try{
+                    if(showText)decoded=source.previewOriginal(item,stop,progress);
+                    else if(showImage){
+                        try(NativeArtifactRaster raster=source.previewOriginalImage(item,stop,progress)){
+                            int[] argb=raster.copyArgb();
+                            try{bitmap=android.graphics.Bitmap.createBitmap(argb,raster.width(),raster.height(),android.graphics.Bitmap.Config.ARGB_8888);}
+                            finally{java.util.Arrays.fill(argb,0);}
+                        }
+                    }else source.verify(item,stop,progress);
+                    stop.throwIfCanceled();
+                    current.notice="Original extent and SHA-256 verified. "+(showText?"Transient text preview only.":
+                        showImage?"Native PNG sample values verified. Transient preview only.":"This format or size has no supported preview.");
+                    final String text=decoded;final android.graphics.Bitmap image=bitmap;
+                    if(!previewHandler.post(()->{
+                        if(!foreground||current.screen!=this||current.terminal||current.session!=source||
+                            previewStop!=stop||stop.isCanceled()){
+                            if(image!=null)image.recycle();return;
+                        }
+                        if(text!=null)showOriginal(source,item,stop,text);
+                        else if(image!=null)showOriginalImage(source,item,stop,image);
+                        else previewStop=null;
+                    }))throw new IllegalStateException("Original preview delivery unavailable");
+                    bitmap=null;
+                }finally{if(bitmap!=null)bitmap.recycle();}
             }catch(Exception failure){current.fail(failure);}
             finally{current.busy=false;current.show();}
         });
@@ -238,9 +257,29 @@ public final class NexusLibraryActivity extends Activity {
         value.setSaveEnabled(false);value.setFreezesText(false);value.setText(decoded);value.setPadding(24,16,24,16);
         value.setFilterTouchesWhenObscured(true);
         ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(value);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Verified related original")
-            .setView(scroll).setPositiveButton("Close",null).create();
-        preview=dialog;previewText=value;
+        previewText=value;
+        showPreview(source,item,stop,scroll,"Verified related original");
+    }
+    private void showOriginalImage(NexusLibraryClient.Session source,NexusLibraryProtocol.Item item,
+            CancellationSignal stop,android.graphics.Bitmap bitmap){
+        if(!foreground||stop.isCanceled()||previewStop!=stop){bitmap.recycle();return;}
+        LinearLayout layout=DesignSystem.vertical(this);
+        TextView info=DesignSystem.text(this,bitmap.getWidth()+" × "+bitmap.getHeight()+
+            " pixels · native PNG sample values. Display may apply device color handling. No edit, export or retention authority.",13,DesignSystem.MUTED,false);
+        layout.addView(info);
+        android.widget.ImageView value=new android.widget.ImageView(this);
+        value.setSaveEnabled(false);value.setFilterTouchesWhenObscured(true);value.setAdjustViewBounds(true);
+        value.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);value.setImageBitmap(bitmap);
+        value.setContentDescription("Verified related PNG original");
+        layout.addView(value,new LinearLayout.LayoutParams(-1,-2));previewBitmap=bitmap;previewImage=value;
+        ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(layout);
+        showPreview(source,item,stop,scroll,"Verified PNG original");
+    }
+    private void showPreview(NexusLibraryClient.Session source,NexusLibraryProtocol.Item item,
+            CancellationSignal stop,View content,String title){
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title)
+            .setView(content).setPositiveButton("Close",null).create();
+        preview=dialog;
         dialog.setOnDismissListener(d->{if(preview==dialog)dismissOriginal();});
         dialog.show();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
