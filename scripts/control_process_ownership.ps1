@@ -1,17 +1,60 @@
 # Shared exact process ownership checks. PID reuse is not authority.
 . (Join-Path $PSScriptRoot 'control_repair_journal.ps1')
-function Get-ControlOwnedProcess([int]$ProcessId,[double]$Created){
-  if($ProcessId -le 0 -or $Created -le 0){throw 'Missing process identity'}
-  $process=Get-Process -Id $ProcessId -ErrorAction Stop
-  try{
-    # Opening Handle before inspecting StartTime retains the native object.
-    $null=$process.Handle
-    $actual=([datetimeoffset]$process.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()/1000.0
-    if([math]::Abs($actual-$Created) -gt 0.1 -or $process.HasExited){
-      throw 'Native process creation identity changed'
+# PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION and SYNCHRONIZE
+# on the SAME retained kernel handle; no second lookup by reusable PID.
+if(-not ('Asterion.Control.OwnedProcess' -as [type])){
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+namespace Asterion.Control {
+  public sealed class OwnedProcess : IDisposable {
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetProcessTimes(IntPtr process,out long creation,out long exit,out long kernel,out long user);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool TerminateProcess(IntPtr process,uint code);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern uint WaitForSingleObject(IntPtr handle,uint milliseconds);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool CloseHandle(IntPtr handle);
+    private IntPtr handle;
+    public OwnedProcess(int pid,double created){
+      if(pid<=0||created<=0||Double.IsNaN(created)||Double.IsInfinity(created))throw new ArgumentException("Missing identity");
+      handle=OpenProcess(0x00101001,false,(uint)pid);
+      if(handle==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
+      try{
+        long c,e,k,u;
+        if(!GetProcessTimes(handle,out c,out e,out k,out u))throw new Win32Exception(Marshal.GetLastWin32Error());
+        double actual=(DateTime.FromFileTimeUtc(c)-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
+        if(Math.Abs(actual-created)>0.1||HasExited)throw new InvalidOperationException("Process identity changed");
+      }catch{Dispose();throw;}
     }
-    return $process
-  }catch{$process.Dispose();throw}
+    public bool HasExited {
+      get {
+        uint result=WaitForSingleObject(handle,0);
+        if(result==0)return true;
+        if(result==258)return false;
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      }
+    }
+    public void Kill(){
+      if(!HasExited&&!TerminateProcess(handle,1))throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    public bool WaitForExit(int ms){
+      uint result=WaitForSingleObject(handle,(uint)ms);
+      if(result==0)return true;
+      if(result==258)return false;
+      throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    public void Dispose(){if(handle!=IntPtr.Zero){CloseHandle(handle);handle=IntPtr.Zero;}}
+  }
+}
+'@ -ErrorAction Stop
+}
+function Get-ControlOwnedProcess([int]$ProcessId,[double]$Created){
+  return New-Object -TypeName Asterion.Control.OwnedProcess -ArgumentList @($ProcessId,$Created)
 }
 function Stop-ControlOwnedProcess($Process){
   if($Process.HasExited){return}

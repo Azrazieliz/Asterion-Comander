@@ -133,6 +133,18 @@ def _owner_supervisor(authorization: str | None = Header(default=None)):
         raise HTTPException(401,"Owner-local supervisor authorization required")
 
 
+class CompactCommandHistory(BaseModel):
+    before: float = Field(ge=0,allow_inf_nan=False)
+    limit: int = Field(default=20,ge=1,le=200)
+
+
+@app.post('/api/v1/supervision/compact-command-logs',dependencies=[Depends(_owner_supervisor)])
+def compact_command_logs(data: CompactCommandHistory):
+    if _COMMAND_STORE is None:raise HTTPException(503,'Native command store unavailable')
+    try:return _COMMAND_STORE.compact_logs(data.before,data.limit)
+    except (JobUnavailable,OSError) as exc:raise HTTPException(503,'Command archive unavailable') from exc
+
+
 class RestartRequest(BaseModel):
     epoch: str = Field(pattern=r"^[a-f0-9]{32}$")
     lease: str = Field(pattern=r"^[a-f0-9]{32}$")

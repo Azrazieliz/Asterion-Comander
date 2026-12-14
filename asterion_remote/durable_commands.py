@@ -6,6 +6,7 @@ leave this store. SQLite transactions reserve actual slots across processes.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -94,9 +96,14 @@ class DurableJobs:
                     phase TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,
                     stop INTEGER NOT NULL DEFAULT 0)""")
                 db.execute("PRAGMA user_version=1")
-            elif version != 1:
+                version=1
+            if version == 1:
+                db.execute("ALTER TABLE jobs ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 1")
+                db.execute("PRAGMA user_version=2")
+                version=2
+            if version != 2:
                 raise JobUnavailable("Unsupported durable command ledger version")
-            db.execute("SELECT id,digest,spec,phase,stop,pid,process_created,recorder_pid,exit_code,error,batch_id,ordinal,priority_request,priority_saved,priority_result FROM jobs LIMIT 0")
+            db.execute("SELECT id,digest,spec,phase,stop,pid,process_created,recorder_pid,exit_code,error,batch_id,ordinal,priority_request,priority_saved,priority_result,execution_contract FROM jobs LIMIT 0")
             db.execute("SELECT id,digest,mode,phase,stop FROM batches LIMIT 0")
 
     @contextmanager
@@ -142,8 +149,8 @@ class DurableJobs:
 
     def insert(self, db, key, digest, spec, phase, batch=None, ordinal=None):
         now = time.time()
-        db.execute("""INSERT INTO jobs(id,digest,spec,phase,created,updated,batch_id,ordinal)
-            VALUES(?,?,?,?,?,?,?,?)""", (key,digest,canonical(spec),phase,now,now,batch,ordinal))
+        db.execute("""INSERT INTO jobs(id,digest,spec,phase,created,updated,batch_id,ordinal,execution_contract)
+            VALUES(?,?,?,?,?,?,?,?,2)""", (key,digest,canonical(spec),phase,now,now,batch,ordinal))
 
     def submit(self, spec, request_id=None, digest=None):
         key = identity(request_id)
@@ -197,11 +204,14 @@ class DurableJobs:
         flags = ((getattr(subprocess,"DETACHED_PROCESS",0) |
                   getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0)) if os.name=="nt" else 0)
         try:
-            subprocess.Popen([sys.executable,"-m","asterion_remote.durable_commands",
+            recorder=subprocess.Popen([sys.executable,"-m","asterion_remote.durable_commands",
                               str(self.root),kind,key],cwd=str(Path(__file__).resolve().parent.parent),
                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL,close_fds=True,
                              start_new_session=os.name!="nt",creationflags=flags)
+            # Keep the local Popen object until exit without tying the
+            # independent recorder's lifetime to the API process.
+            threading.Thread(target=recorder.wait,name="command-recorder-reaper",daemon=True).start()
         except (OSError,ValueError):
             with self.transaction() as db:
                 if kind=="job":
@@ -225,9 +235,29 @@ class DurableJobs:
         try:
             with self.lock(key):
                 with self.transaction() as db:
-                    error="" if batch else ",error='Recorder ownership lost; no replay'"
-                    changed=db.execute("UPDATE "+table+" SET phase='outcome_unknown',updated=?"+error+
-                        " WHERE id=? AND phase=? AND updated=?",(time.time(),key,*observed)).rowcount
+                    current=self.row(db,key,batch)
+                    if (current["phase"],current["updated"])!=observed:
+                        return
+                    phase="outcome_unknown"
+                    reason="Recorder ownership lost; no replay"
+                    code=None
+                    if not batch and current["execution_contract"]==2:
+                        if current["phase"] in ("claimed","recording"):
+                            phase="cancelled" if current["stop"] else "failed"
+                            reason="Recorder lost before execution admission"
+                        elif current["phase"]=="running":
+                            receipt=self.execution_result(key,current)
+                            if receipt is not None and self.execution_host_exited(current):
+                                code=receipt["exit_code"]
+                                phase=("cancelled" if current["stop"] or not receipt["executed"]
+                                       else "finished")
+                                reason="Recovered exact execution-host receipt"
+                    if batch:
+                        changed=db.execute("UPDATE batches SET phase=?,updated=? WHERE id=? AND phase=? AND updated=?",
+                            (phase,time.time(),key,*observed)).rowcount
+                    else:
+                        changed=db.execute("UPDATE jobs SET phase=?,updated=?,error=?,exit_code=? WHERE id=? AND phase=? AND updated=?",
+                            (phase,time.time(),reason,code,key,*observed)).rowcount
                     if batch and changed:
                         db.execute("""UPDATE jobs SET phase='cancelled',stop=1,
                             error='Batch coordinator lost before dispatch',updated=?
@@ -252,7 +282,14 @@ class DurableJobs:
                     stream.seek(max(0,os.fstat(stream.fileno()).st_size-64000))
                     result["output"]=stream.read(64000).decode("utf-8","replace")
             except FileNotFoundError:
-                result["output"]=""
+                try:
+                    result["output"]=(self.logs/(row["id"]+".tail")).read_bytes().decode("utf-8","replace")
+                    result["log_archived"]=True
+                except FileNotFoundError:
+                    result["output"]=""
+                except OSError:
+                    result["output"]=""
+                    result["output_unavailable"]=True
             except OSError:
                 result["output"]=""
                 result["output_unavailable"]=True
@@ -375,19 +412,16 @@ class DurableJobs:
         win=None
         try:
             with (self.logs/(key+".log")).open("xb") as log:
+                # A child created before the running checkpoint cannot
+                # execute: both platforms require one-use pipe admission.
                 if os.name=="nt":
-                    # The execution host waits for a one-use pipe admission.
-                    # Its descendants cannot start before kernel job ownership.
                     win=WindowsJob()
-                    proc=subprocess.Popen([sys.executable,"-m","asterion_remote.durable_commands",
-                        str(self.root),"execute",key],cwd=str(Path(__file__).resolve().parent.parent),
-                        stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,
-                        creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-                    win.assign(proc)
-                else:
-                    proc=subprocess.Popen(spec["command"],shell=spec["kind"]=="shell",
-                        cwd=spec["cwd"],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
-                        start_new_session=True)
+                proc=subprocess.Popen([sys.executable,"-m","asterion_remote.durable_commands",
+                    str(self.root),"execute",key],cwd=str(Path(__file__).resolve().parent.parent),
+                    stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,
+                    start_new_session=os.name!="nt",
+                    creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0) if win else 0)
+                if win:win.assign(proc)
                 created=None
                 try:
                     import psutil
@@ -397,10 +431,9 @@ class DurableJobs:
                 with self.transaction() as db:
                     db.execute("UPDATE jobs SET phase='running',pid=?,process_created=?,updated=? WHERE id=?",
                                (proc.pid,created,time.time(),key))
-                if win:
-                    proc.stdin.write(b"GO\n")
-                    proc.stdin.flush()
-                    proc.stdin.close()
+                proc.stdin.write(b"GO\n")
+                proc.stdin.flush()
+                proc.stdin.close()
                 stopping=False
                 while proc.poll() is None:
                     with self.transaction(False) as db:
@@ -427,12 +460,14 @@ class DurableJobs:
                                 pass
                     time.sleep(.1)
                 code=proc.wait()
-                if win and not stopping:
-                    result=self.execution_result(key)
+                if not stopping:
+                    with self.transaction(False) as db:current=self.row(db,key)
+                    result=self.execution_result(key,current)
                     if result is None:
                         self.finish(key,"outcome_unknown",error="Execution result unavailable")
                         return
-                    code=result
+                    code=result["exit_code"]
+                    if not result["executed"]:stopping=True
                 if win:
                     # No detached descendants silently outlive the exact job.
                     win.terminate()
@@ -442,9 +477,9 @@ class DurableJobs:
         except Exception as exc:
             if proc is not None:
                 try:
+                    if proc.stdin and not proc.stdin.closed:
+                        proc.stdin.close()
                     if win:
-                        if proc.stdin and not proc.stdin.closed:
-                            proc.stdin.close()
                         win.terminate()
                     elif proc.poll() is None:
                         os.killpg(proc.pid,signal.SIGTERM)
@@ -466,30 +501,129 @@ class DurableJobs:
             db.execute("""UPDATE jobs SET priority_saved=?,priority_result=?,priority_request=NULL
                 WHERE id=? AND priority_request=?""",(saved,result,key,request))
 
-    def execution_result(self,key):
+    def execution_result(self,key,expected):
         try:
             row=json.loads((self.logs/(key+".exit.json")).read_text("utf-8"))
-            if row.get("id")==key and type(row.get("exit_code")) is int:
-                return row["exit_code"]
-        except (OSError,ValueError,AttributeError):
+            if (row.get("id")==key and row.get("request_fingerprint")==expected["digest"]
+                    and row.get("execution_host_pid")==expected["pid"]
+                    and type(row.get("executed")) is bool
+                    and ((row["executed"] and type(row.get("exit_code")) is int)
+                         or (not row["executed"] and row.get("exit_code") is None
+                             and row.get("reason")=="stop_before_admission"))):
+                return row
+        except (OSError,ValueError,AttributeError,TypeError):
             pass
         return None
+
+    def execution_host_exited(self,row):
+        if not row["pid"] or row["process_created"] is None:
+            return False
+        try:import psutil
+        except ImportError:return False
+        try:
+            process=psutil.Process(row["pid"])
+            if abs(process.create_time()-row["process_created"])<.001 and process.status()!=psutil.STATUS_ZOMBIE:
+                return False
+        except psutil.NoSuchProcess:
+            pass
+        except Exception:
+            return False
+        if os.name!="nt":
+            try:os.killpg(row["pid"],0)
+            except ProcessLookupError:return True
+            except OSError:return False
+            return False
+        return True
 
     def execute_gated(self,key):
         if sys.stdin.buffer.readline(16)!=b"GO\n":
             return
         with self.transaction(False) as db:
             row=self.row(db,key)
-            if row["phase"]!="running" or row["stop"]:
+            if row["phase"]!="running" or row["pid"]!=os.getpid() or row["execution_contract"]!=2:
                 return
             spec=json.loads(row["spec"])
-        proc=subprocess.Popen(spec["command"],shell=spec["kind"]=="shell",cwd=spec["cwd"],
-                              stdin=subprocess.DEVNULL)
-        code=proc.wait()
-        with (self.logs/(key+".exit.json")).open("x",encoding="utf-8") as out:
-            json.dump({"id":key,"exit_code":code},out)
-            out.flush()
-            os.fsync(out.fileno())
+        executed=not bool(row["stop"])
+        code=None
+        if executed:
+            proc=subprocess.Popen(spec["command"],shell=spec["kind"]=="shell",cwd=spec["cwd"],
+                                  stdin=subprocess.DEVNULL)
+            code=proc.wait()
+        result={"id":key,"request_fingerprint":row["digest"],"execution_host_pid":os.getpid(),
+                "executed":executed,"exit_code":code}
+        if not executed:result["reason"]="stop_before_admission"
+        target=self.logs/(key+".exit.json")
+        temporary=target.with_name(target.name+"."+uuid.uuid4().hex+".incoming")
+        try:
+            with temporary.open("x",encoding="utf-8") as out:
+                json.dump(result,out,separators=(",",":"))
+                out.flush()
+                os.fsync(out.fileno())
+            if target.exists():raise JobConflict("Execution receipt already exists")
+            os.replace(temporary,target)
+        finally:
+            if temporary.exists():temporary.unlink()
+
+    def compact_logs(self,before,limit=20):
+        # Only terminal, unlocked logs are eligible. Full content is retained
+        # compressed and verified; immutable DB identity and tail stay readable.
+        with self.transaction(False) as db:
+            rows=db.execute("""SELECT id FROM jobs WHERE phase IN ('finished','failed','cancelled')
+                AND updated<=? ORDER BY updated,id""",(before,)).fetchall()
+        archived=[]
+        for row in rows:
+            key=row["id"]
+            original=self.logs/(key+".log")
+            if not original.is_file():continue
+            if len(archived)>=limit:break
+            try:
+                with self.lock(key):
+                    if not original.is_file():continue
+                    target=self.logs/(key+".log.gz")
+                    tail=self.logs/(key+".tail")
+                    token=uuid.uuid4().hex
+                    staged=target.with_name(target.name+"."+token+".incoming")
+                    tail_staged=tail.with_name(tail.name+"."+token+".incoming")
+                    try:
+                        digest=hashlib.sha256()
+                        size=0
+                        with original.open("rb") as source, staged.open("xb") as dest:
+                            with gzip.GzipFile(fileobj=dest,mode="wb",mtime=0) as compressed:
+                                while True:
+                                    data=source.read(1024*1024)
+                                    if not data:break
+                                    digest.update(data)
+                                    size+=len(data)
+                                    compressed.write(data)
+                            dest.flush()
+                            os.fsync(dest.fileno())
+                            source.seek(max(0,size-64000))
+                            output=source.read(64000)
+                        with tail_staged.open("xb") as out:
+                            out.write(output)
+                            out.flush()
+                            os.fsync(out.fileno())
+                        verified=hashlib.sha256()
+                        with gzip.open(staged,"rb") as stream:
+                            while True:
+                                data=stream.read(1024*1024)
+                                if not data:break
+                                verified.update(data)
+                        if digest.digest()!=verified.digest():raise JobUnavailable("Archive verification failed")
+                        os.replace(staged,target)
+                        os.replace(tail_staged,tail)
+                        if os.name!="nt":
+                            fd=os.open(self.logs,os.O_RDONLY)
+                            try:os.fsync(fd)
+                            finally:os.close(fd)
+                        # Complete archive and tail precede source removal.
+                        original.unlink()
+                        archived.append({"id":key,"bytes":size,"sha256":digest.hexdigest()})
+                    finally:
+                        for item in (staged,tail_staged):
+                            if item.exists():item.unlink()
+            except WorkerAlreadyRunning:continue
+        return {"archived":archived,"retained_terminal_receipts":True}
 
     def record_batch(self,key):
         try:
