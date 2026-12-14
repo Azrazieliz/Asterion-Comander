@@ -65,6 +65,9 @@ public final class ControlCognitivePresentation {
             out.append("\n").append(result.optLong("trials")).append(" feature trials · ").append(result.optLong("verifiedRows"))
                 .append(" native predictions checked · ").append(joint.optInt("improvedDevelopmentConditions")).append(" improved conditions");
             out.append("\n").append(diagnosis.optString("nextInvestigation")).append(".");
+            JSONObject test=diagnosis.optJSONObject("proposedMeasurement");
+            if(test!=null)out.append("\nProposed input ").append(test.opt("input")).append(" · predicted ")
+                .append(test.opt("candidatePrediction")).append(" vs ").append(test.opt("controlPrediction")).append(" · unobserved");
             JSONObject forecast=result.optJSONObject("engineeringForecast");
             if(forecast!=null)out.append("\nDevelopment estimate · ").append(forecast.opt("estimate")).append(" ").append(forecast.optJSONObject("port").optString("unit"));
             out.append("\nIndependent review is still required. No activation or source edits.");

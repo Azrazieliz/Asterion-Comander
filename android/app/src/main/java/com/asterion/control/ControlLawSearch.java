@@ -62,11 +62,11 @@ final class ControlLawSearch {
         final Set<String> sources=new TreeSet<>();
         final double tolerance;
         final int degree,rounds;
-        final JSONArray prior;
+        final JSONArray prior,probes;
         final BooleanSupplier stop;
         final Set<String> collisions=new TreeSet<>();
         Data(JSONObject q,JSONObject state,BooleanSupplier stop)throws Exception{
-            this.stop=stop;
+            this.stop=stop;probes=q.has("prospectiveInputs")?q.getJSONArray("prospectiveInputs"):new JSONArray();
             ports=q.getJSONArray("inputPorts");output=q.getJSONObject("outputPort");validatePort(output);
             degree=positive(q,"degree");rounds=positive(q,"rounds");
             tolerance=number(q.get("tolerance"));
@@ -222,8 +222,101 @@ final class ControlLawSearch {
         return new JSONObject().put("schema",SCHEMA).put("state","suspended").put("complete",false)
             .put("checkpoint",state).put("progress",progress).put("objectiveComplete",false);
     }
+    // Compare the greedy sequence with a simultaneous projection onto the
+    // newly discovered features. Keep the retained law bit-for-bit fixed.
+    // Givens QR updates the triangular factor with one row at a time without
+    // squaring the condition number or retaining an observation matrix.
+    private static double loss(Data d,JSONArray terms)throws Exception{
+        double norm=0;
+        for(Sample r:d.rows)if("fit".equals(r.split)){
+            live(d.stop);norm=finite(Math.hypot(norm,r.target-apply(terms,r.input,-1)));
+        }
+        return norm;
+    }
+    private static JSONObject projection(Data d,JSONArray terms)throws Exception{
+        int start=d.prior.length(),k=terms.length()-start;
+        JSONObject report=new JSONObject().put("method","joint Givens QR").put("frozenTerms",start)
+            .put("columns",k).put("selected",false).put("selectionEvidence","fit only");
+        if(k<2)return report.put("state","no joint coefficients");
+        double[][] upper=new double[k][k+1];
+        double[] row=new double[k+1],solution=new double[k];
+        double largest=0;int samples=0;
+        try{
+            for(Sample r:d.rows)if("fit".equals(r.split)){
+                live(d.stop);samples++;
+                row[k]=finite(r.target-apply(d.prior,r.input,-1));
+                for(int i=0;i<k;i++)row[i]=feature(terms.getJSONObject(start+i).getJSONArray("slots"),r.input);
+                for(int i=0;i<k;i++){
+                    live(d.stop);double magnitude=finite(Math.hypot(upper[i][i],row[i]));
+                    if(magnitude==0)continue;
+                    largest=Math.max(largest,magnitude);
+                    double c=upper[i][i]/magnitude,s=row[i]/magnitude;
+                    upper[i][i]=magnitude;
+                    for(int j=i+1;j<=k;j++){
+                        double a=upper[i][j],b=row[j];
+                        upper[i][j]=finite(c*a+s*b);row[j]=finite(c*b-s*a);
+                    }
+                }
+            }
+            double threshold=Math.ulp(largest)*Math.max(k,samples);
+            for(int i=k-1;i>=0;i--){
+                live(d.stop);
+                if(upper[i][i]<=threshold)return report.put("state","rank unresolved").put("column",i);
+                double y=upper[i][k];
+                for(int j=i+1;j<k;j++)y=finite(y-upper[i][j]*solution[j]);
+                solution[i]=finite(y/upper[i][i]);
+            }
+            JSONArray adjusted=new JSONArray(terms.toString());
+            for(int i=0;i<k;i++){
+                JSONObject term=adjusted.getJSONObject(start+i);
+                term.put("greedyGain",term.get("gain")).put("gain",solution[i]);
+                term.put("greedyFitReduction",term.remove("fitReduction"));
+            }
+            double before=loss(d,terms),after=loss(d,adjusted);
+            // Leave ties and numerically indistinguishable controls unchanged.
+            return report.put("state","compared").put("greedyFitNorm",before).put("jointFitNorm",after)
+                .put("selected",before-after>Math.ulp(before)*Math.max(samples,k)).put("alternative",adjusted);
+        }catch(ArithmeticException invalid){return report.put("state","nonfinite");}
+    }
+    // Decide which unmeasured intervention would most distinguish the
+    // competing computations. No target, outcome or execution permission is
+    // attached. Exclude points used anywhere in this study.
+    private static JSONObject discriminate(Data d,JSONArray terms,JSONArray control)throws Exception{
+        if(d.probes.length()==0)return null;
+        HashSet<String> seen=new HashSet<>();
+        for(Sample r:d.rows)seen.add(Arrays.toString(r.input));
+        double gap=0;JSONObject best=null;
+        for(int i=0;i<d.probes.length();i++){
+            live(d.stop);
+            JSONArray raw=d.probes.getJSONArray(i);
+            if(raw.length()!=d.ports.length())throw new IllegalArgumentException("probe_shape_changed");
+            double[] x=new double[raw.length()];
+            for(int j=0;j<x.length;j++)x[j]=number(raw.get(j));
+            if(!seen.add(Arrays.toString(x)))continue;
+            try{
+                double a=apply(terms,x,-1),b=apply(control,x,-1),span=finite(Math.abs(a-b));
+                if(span>gap&&span>2*d.tolerance){
+                    best=new JSONObject().put("input",raw).put("candidatePrediction",a).put("controlPrediction",b)
+                        .put("difference",span).put("tolerance",d.tolerance).put("outcomeObserved",false).put("executionAuthorized",false);
+                    gap=span;
+                }
+            }catch(ArithmeticException unavailable){/* outside this finite representation */}
+        }
+        return best;
+    }
     private static JSONObject finish(Data d,JSONObject state,JSONArray terms)throws Exception{
+        JSONArray greedy=terms;
+        JSONObject optimizer=projection(d,greedy);
+        JSONArray alternative=optimizer.optJSONArray("alternative");
+        boolean adjusted=optimizer.getBoolean("selected");
+        if(adjusted)terms=alternative;
         JSONObject baseline=assess(d,d.prior,-1,d.prior),joint=assess(d,terms,-1,d.prior);
+        if(alternative!=null){
+            optimizer.put("greedy",adjusted?assess(d,greedy,-1,d.prior):joint)
+                .put("refitted",adjusted?joint:assess(d,alternative,-1,d.prior));
+        }
+        JSONObject intervention=discriminate(d,terms,adjusted?greedy:d.prior);
+        if(intervention!=null)intervention.put("control",adjusted?"greedy":"unchanged");
         JSONArray controls=new JSONArray();int required=0;
         for(int i=d.prior.length();i<terms.length();i++){
             JSONObject arm=assess(d,terms,i,d.prior);
@@ -235,6 +328,7 @@ final class ControlLawSearch {
             .put("inputPorts",d.ports).put("outputPort",d.output);
         String next=!d.collisions.isEmpty()?"Acquire a distinguishing measurement for the identical inputs or resolve inconsistent targets":
             joint.getJSONArray("retentionRegressions").length()>0?"Investigate interference on the regressed conditions":
+            intervention!=null?"Measure the proposed input where predictions disagree before choosing a computation":
             usable?"Request independent validation on unexposed source roots":
             baseline.getBoolean("passes")?"Keep the predecessor and sample a new condition":
             "Measure the condition with the largest unresolved residual and compare a richer representation";
@@ -242,7 +336,7 @@ final class ControlLawSearch {
             .put("failedTrials",state.optLong("failedTrials")).put("ablationsRequiredForLoss",required)
             .put("jointOnlyOnMeasuredConditions",joint.getBoolean("passes")&&required>=2&&required==controls.length())
             .put("causeEstablished",false).put("optimizationExhausted",false).put("nextInvestigation",next)
-            .put("condition",joint.getString("worst"));
+            .put("condition",joint.getString("worst")).put("optimizerComparison",optimizer).put("proposedMeasurement",intervention);
         return new JSONObject().put("schema",SCHEMA).put("state","compared").put("complete",true)
             .put("objectiveComplete",false).put("candidate",candidate).put("candidateRevision",pin(candidate))
             .put("baseline",baseline).put("joint",joint).put("ablations",controls).put("diagnosis",diagnosis)
@@ -287,14 +381,18 @@ final class ControlLawSearch {
                 terms.put(best);state.remove("best");state.put("round",state.optInt("round")+1);slots=new JSONArray();
             }
         }
-        long reports=Math.multiplyExact((long)d.rows.size(),2+terms.length()-d.prior.length());
-        long units=Math.multiplyExact(reports,64L+terms.toString().length());
-        if(reports>bytes/4096||units>work){
+        long columns=terms.length()-d.prior.length();
+        long triangle=Math.multiplyExact(columns,columns+1);
+        long reports=Math.multiplyExact((long)d.rows.size(),4L+columns);
+        long units=Math.addExact(Math.multiplyExact(reports+2L*d.probes.length(),64L+terms.toString().length()),
+            Math.multiplyExact(Math.multiplyExact(triangle,12L),d.rows.size()));
+        long footprint=Math.addExact(minimum,Math.addExact(Math.multiplyExact(reports,4096L),Math.multiplyExact(triangle,32L)));
+        if(footprint>bytes||units>work){
             state.put("round",d.rounds).put("slots",slots);
             if(done>0)return suspend(state,done,"matched-comparison");
             return suspend(state,0,"matched-comparison").put("blocker",new JSONObject()
-                .put("kind",reports>bytes/4096?"memory":"primitive-grant").put("requestedPrimitiveWork",units)
-                .put("minimumMemoryBytes",Math.multiplyExact(reports,4096)));
+                .put("kind",footprint>bytes?"memory":"primitive-grant").put("requestedPrimitiveWork",units)
+                .put("minimumMemoryBytes",footprint));
         }
         return finish(d,state,terms);
     }

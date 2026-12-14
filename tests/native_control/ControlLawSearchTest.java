@@ -83,6 +83,25 @@ public final class ControlLawSearchTest {
         check(!negative.getBoolean("reusableForDevelopment")&&b.getBoolean("reusableForDevelopment"));
         double predicted=ControlLawSearch.apply(b.getJSONObject("candidate").getJSONArray("terms"),new double[]{7,11},-1);
         check(predicted==366);
+        // A non-orthogonal design. One greedy sweep recovers the right
+        // basis but the wrong coefficients. Joint fitting recovers both.
+        JSONObject correlated=request("corr",(x,y)->3*x+2*y);
+        JSONArray examples=correlated.getJSONArray("observations");
+        for(int i=0;i<25;i++){
+            JSONObject row=examples.getJSONObject(i);JSONArray input=row.getJSONArray("input");
+            double x=input.getDouble(0),y=input.getDouble(1)+0.4*x;
+            input.put(1,y);row.put("target",3*x+2*y);
+        }
+        correlated.put("prospectiveInputs",new JSONArray("[[0,0],[1,1],[9,-7]]"));
+        JSONObject refit=study(correlated),diagnosis=refit.getJSONObject("diagnosis");
+        JSONObject qr=diagnosis.getJSONObject("optimizerComparison");
+        check(qr.getBoolean("selected")&&!qr.getJSONObject("greedy").getBoolean("passes"));
+        check(refit.getBoolean("reusableForDevelopment")&&qr.getJSONObject("refitted").getBoolean("passes"));
+        JSONObject proposed=diagnosis.getJSONObject("proposedMeasurement");
+        check(!proposed.getBoolean("outcomeObserved")&&proposed.getJSONArray("input").getInt(0)==9);
+        check(Math.abs(proposed.getDouble("candidatePrediction")-13)<1e-10);
+        System.out.println("Correlated observations, greedy failures "+qr.getJSONObject("greedy").getJSONArray("failed").length()+
+            ", refit failures 0, proposed [9,-7], prediction "+proposed.get("candidatePrediction"));
         JSONObject forget=request("forget",(x,y)->x*y);
         forget.getJSONArray("observations").getJSONObject(27).put("input",new JSONArray().put(7).put(2));
         JSONObject bad=study(forget);check(!bad.getBoolean("reusableForDevelopment"));
