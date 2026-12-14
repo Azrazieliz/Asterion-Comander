@@ -132,10 +132,19 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     "sourceRevision":s.source_revision,"sourceSha256":s.source_sha256});
                 if result["state"]=="understood"&&result["completeSearch"]==true&&result["contextCommitted"]==true{
                     let interpretation=&result["interpretations"][0];
+                    record["operationalObligations"]=interpretation["operationalObligations"].clone();
+                    if interpretation["operationalScopeComplete"]!=true||interpretation["meaning"].get("kind").is_some(){
+                        record["state"]=json!("unresolved-scoped-meaning");
+                        s.records.push(record);s.cursor+=1;s.pending=None;
+                        // Do not flatten quantifier/modal/reference scope into ground atoms.
+                        return finish(&s,true,used,Value::Null,Value::Null,retained);
+                    }
                     let mut roots=BTreeSet::from([s.source_root.clone()]);
                     // Context support is retained as dependency, not as independent proof.
-                    if let Some(rows)=interpretation["contextEvidence"].as_array(){
-                        for r in rows{if let Some(root)=r.as_str(){roots.insert(root.to_owned());}}
+                    for field in ["contextEvidence","linguisticEvidence"]{
+                        if let Some(rows)=interpretation[field].as_array(){
+                            for r in rows{if let Some(root)=r.as_str(){roots.insert(root.to_owned());}}
+                        }
                     }
                     let roots:Vec<String>=roots.into_iter().collect();
                     match claims(&interpretation["meaning"],&roots,&span_id){
@@ -148,11 +157,16 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                         },
                         Err(e)=>{record["state"]=json!("unresolved-meaning");record["diagnostic"]=json!(e);}
                     }
+                }else if result["state"]=="understood"{
+                    record["state"]=json!("unresolved-context");
                 }
                 s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
             }
         }
     }
+    finish(&s,advanced,used,blocker,boundary,retained)
+}
+fn finish(s:&Document,advanced:bool,used:u64,blocker:Value,boundary:Value,retained:u64)->Result<Value,String>{
     let complete=s.cursor==s.spans.len();
     let unresolved=s.records.iter().filter(|r|r["state"]!="understood").count();
     // Export typed evidence for the existing semantic computation, not a
@@ -160,10 +174,13 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let knowledge=if complete{
         Some(ReasonState::new(s.facts.clone(),s.rules.clone())?)
     }else{None};
+    let mut source_roots=BTreeSet::from([s.source_root.clone()]);
+    source_roots.extend(s.facts.iter().flat_map(|f|f.sources.iter().cloned()));
+    source_roots.extend(s.rules.iter().flat_map(|r|r.sources.iter().cloned()));
     Ok(json!({"state":if complete{"completed"}else{"suspended"},"complete":complete,
         "objectiveComplete":false,"checkpoint":seal(&s)?,"sourceRoot":s.source_root,
         "sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"modelRevision":s.model["revision"],
-        "sourceRoots":[s.source_root],"records":if complete{json!(s.records)}else{Value::Null},
+        "sourceRoots":source_roots,"records":if complete{json!(s.records)}else{Value::Null},
         "facts":if complete{json!(s.facts)}else{Value::Null},"rules":if complete{json!(s.rules)}else{Value::Null},
         "knowledge":knowledge,"policyBoundary":boundary,"blocker":blocker,
         "progress":{"segmentsCompleted":s.cursor,"segmentsTotal":s.spans.len(),"unresolvedSegments":unresolved,

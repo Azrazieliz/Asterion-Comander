@@ -34,6 +34,16 @@ fn input(path:&str)->Value{json!({"op":"input","path":path})}
 fn literal(v:Value)->Value{json!({"op":"const","value":v})}
 fn compare(operator:&str,left:Value,right:Value)->Value{json!({"op":"compare","operator":operator,"args":[left,right]})}
 fn type_valid(v:&Value,t:&str)->bool{super::super::matches_type(v,t)}
+fn exact_integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
+fn numeric_order(a:&Value,b:&Value,kind:&str)->Option<std::cmp::Ordering>{
+    if let (Some(a),Some(b))=(exact_integer(a),exact_integer(b)){return Some(a.cmp(&b));}
+    if kind=="integer"{return None;}
+    // Mixed binary64/large exact integers are not assumed comparable without
+    // an admitted representation conversion. Preserve exact integer ordering.
+    for v in [a,b]{if exact_integer(v).is_some_and(|n|n.unsigned_abs()>(1u128<<53)){return None;}}
+    let (a,b)=(a.as_f64()?,b.as_f64()?);
+    if a.is_finite()&&b.is_finite(){a.partial_cmp(&b)}else{None}
+}
 fn integer(operator:&str,left:Value,right:Value)->Value{json!({"op":"integer","operator":operator,"args":[left,right]})}
 fn element_type(contract:&Value,path:&str)->Option<&'static str>{
     match contract["elementTypes"][path].as_str(){Some("integer")=>Some("integer"),_=>None}
@@ -69,19 +79,22 @@ pub(super) fn expand(base:Option<Grammar>,contract:&Value,q:&Value,cancel:&Atomi
             // An adjacent observed boundary is a hypothesis, not a learned
             // threshold certified outside the sampled interval. Do not copy
             // expected output into literals or candidate programs.
-            let mut values:Vec<(f64,Value,&Value,String)>=rows.iter().filter_map(|r|{
+            let mut values:Vec<(&Value,&Value,&String)>=rows.iter().filter_map(|r|{
                 let v=r.input.pointer(path)?;
-                let n=v.as_f64()?;
-                if !n.is_finite(){return None;}
-                Some((n,v.clone(),&r.output,r.source_root.clone()))
+                Some((v,&r.output,&r.source_root))
             }).collect();
-            values.sort_by(|a,b|a.0.total_cmp(&b.0));
+            // The chosen sort must be a total order over the measured domain.
+            // If mixed representation has no exact order, decline this gate.
+            let mixed=values.iter().any(|v|exact_integer(v.0).is_none());
+            if mixed&&values.iter().any(|v|exact_integer(v.0).is_some_and(|n|n.unsigned_abs()>(1u128<<53))){continue;}
+            if values.iter().any(|v|numeric_order(v.0,v.0,kind).is_none()){continue;}
+            values.sort_by(|a,b|numeric_order(a.0,b.0,kind).expect("admitted homogeneous numeric ordering"));
             for pair in values.windows(2){
                 e.charge(1)?;
                 let (lo,hi)=(&pair[0],&pair[1]);
-                if lo.0<hi.0&&lo.2!=hi.2{
-                    let roots=BTreeSet::from([lo.3.clone(),hi.3.clone()]);
-                    e.add("boolean",compare("lt",input(path),literal(hi.1.clone())),&roots)?;
+                if numeric_order(lo.0,hi.0,kind)==Some(std::cmp::Ordering::Less)&&lo.1!=hi.1{
+                    let roots=BTreeSet::from([lo.2.clone(),hi.2.clone()]);
+                    e.add("boolean",compare("lt",input(path),literal(hi.0.clone())),&roots)?;
                     kinds.insert("boolean".into());
                 }
             }
@@ -115,9 +128,13 @@ pub(super) fn expand(base:Option<Grammar>,contract:&Value,q:&Value,cancel:&Atomi
             if ak!=bk||!au.is_string()||au!=bu{continue;}
             let mut less=false;let mut not_less=false;
             for r in &rows{
-                let x=r.input.pointer(a).and_then(Value::as_f64).ok_or("E_DOMAIN: relational axis")?;
-                let y=r.input.pointer(b).and_then(Value::as_f64).ok_or("E_DOMAIN: relational axis")?;
-                if x<y{less=true;}else{not_less=true;}
+                let x=r.input.pointer(a).ok_or("E_DOMAIN: relational axis")?;
+                let y=r.input.pointer(b).ok_or("E_DOMAIN: relational axis")?;
+                match numeric_order(x,y,ak){
+                    Some(std::cmp::Ordering::Less)=>less=true,
+                    Some(_)=>not_less=true,
+                    None=>{less=false;not_less=false;break;},
+                }
             }
             if less&&not_less{
                 e.add("boolean",compare("lt",input(a),input(b)),&source_roots)?;

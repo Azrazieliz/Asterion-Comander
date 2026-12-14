@@ -108,11 +108,11 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                             roots.extend(s.fit_roots.iter().cloned());c["trainingRoots"]=json!(roots);
                             s.candidate=Some(c);s.phase="compare".into();progressed=true;
                         },
-                        Some("grammar-exhausted"|"blocked")=>{
+                        Some("grammar-exhausted")=>{
                             s.phase="done".into();s.final_result=Some(json!({"outcome":"no-assessed-repair","reason":result["reason"],"receipt":receipt}));
                             progressed=true;
                         },
-                        Some("suspended")=>{blocker=result["reason"].clone();},
+                        Some("suspended"|"blocked")=>{blocker=result["reason"].clone();},
                         _=>return Err("E_INVARIANT: unknown repair search state".into()),
                     }
                 },
@@ -148,4 +148,37 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "progress":{"rounds":s.rounds,"zeroProgress":!progressed&&!complete,"retainedEstimateBytes":reserved},
         "assessmentScope":"source-disjoint caller-supplied developmental cases; no protected evaluation",
         "qualificationAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false,"hostEffectsExecuted":false}))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn actual_repair_then_disjoint_regression(){
+        let c=AtomicBool::new(false);
+        let source=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},
+            "body":{"op":"integer","operator":"add","args":[{"op":"input","path":"/x"},{"op":"const","value":1}]}});
+        let text=serde_json::to_string(&source).unwrap();
+        let q=json!({"sourceRoot":"inert-source","sourceRevision":"1","sourceSha256":asterion_store::persistence::hash(text.as_bytes()),"sourceText":text,
+            "grammar":{"schema":"asterion.control.program-productions/1","start":"integer","functions":{},"sourceDigests":{},
+                "productions":[{"id":"twice","resultType":"integer","template":{"op":"integer","operator":"mul","args":[{"op":"input","path":"/x"},{"op":"const","value":2}]},
+                    "requires":{},"sourceRoots":["inert-grammar"]}]},
+            "inputTypes":{"/x":"integer"},"observations":[
+                {"id":"a","sourceRoot":"fit-a","partition":"fit","input":{"x":2},"output":4},
+                {"id":"b","sourceRoot":"fit-b","partition":"fit","input":{"x":3},"output":6}],
+            "cases":[{"id":"new","sourceRoot":"eval-new","partition":"evaluation","input":{"x":5},"output":10},
+                {"id":"retain","sourceRoot":"retain-old","partition":"retention","input":{"x":1},"output":2}],
+            "grant":{"steps":128,"executionSteps":128,"primitiveWork":1000000,"memoryBytes":268435456u64}});
+        let mut r=execute(&q,&c).unwrap();
+        for _ in 0..256{
+            if r["complete"]==true{break;}
+            r=execute(&json!({"checkpoint":r["checkpoint"],"grant":q["grant"]}),&c).unwrap();
+        }
+        assert_eq!(r["result"]["outcome"],"reviewable-developmental-repair","{r}");
+        assert_eq!(r["result"]["candidateFrozenBeforeAssessment"],true);
+        assert_eq!(r["publicationAuthorized"],false);
+        assert!(execute(&json!({"checkpoint":r["checkpoint"],"cases":[]}),&c).is_err());
+        let mut collision=q;collision["cases"][0]["sourceRoot"]=json!("fit-a");
+        assert!(execute(&collision,&c).is_err());
+    }
 }

@@ -190,10 +190,16 @@ fn normalized_cursor(cp:&Value)->Result<Value,String>{
     // retained in the authenticated cursor; the visible input must still
     // describe the same numerical sequence for the host's scope check.
     let original:Value=decode_exact(&s["inputJson"])?;
-    let a:Vec<Vec<f64>>=decode(&original)?;
-    let b:Vec<Vec<f64>>=decode(&s["input"])?;
-    if a.len()!=b.len()||a.iter().zip(&b).any(|(x,y)|x.len()!=y.len()||
-        x.iter().zip(y).any(|(u,v)|u!=v)){
+    let a=original.as_array().ok_or("E_TYPE: sequence original rows")?;
+    let b=s["input"].as_array().ok_or("E_TYPE: sequence visible rows")?;
+    let equal_rows=|x:&Value,y:&Value|->bool{
+        match (x.as_array(),y.as_array()){
+            (Some(x),Some(y))=>x.len()==y.len()&&x.iter().zip(y).all(|(u,v)|
+                u.as_f64().zip(v.as_f64()).is_some_and(|(u,v)|u.is_finite()&&v.is_finite()&&u==v)),
+            _=>false,
+        }
+    };
+    if a.len()!=b.len()||a.iter().zip(b).any(|(x,y)|!equal_rows(x,y)){
         return Err("E_REVISION: sequence input changed".into());
     }
     s["input"]=original;
@@ -203,15 +209,17 @@ fn normalized_cursor(cp:&Value)->Result<Value,String>{
 fn checked_total(a:u64,b:u64)->Result<u64,String>{a.checked_add(b).ok_or_else(||"E_RESOURCE: sequence receipt overflow".into())}
 pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     admit(q)?;
-    let mut state=if let Some(cp)=q.get("checkpoint"){
+    let (mut state,m)=if let Some(cp)=q.get("checkpoint"){
         if q.get("input").is_some()||q.get("mechanism").is_some(){return Err("E_REVISION: frozen sequence invocation".into());}
-        normalized_cursor(cp)?
+        let state=normalized_cursor(cp)?;
+        let m=unpack(&state["mechanism"],memory(q),cancel)?;
+        (state,m)
     }else{
         let m=unpack(&q["mechanism"],memory(q),cancel)?;
-        json!({"mechanism":q["mechanism"],"input":q["input"],"inputJson":encode_exact(&q["input"])?,
-            "hiddenJson":encode_exact(&zero_state(&m))?,"cursor":0,"transitions":0,"primitiveWork":0,"childJson":null})
+        let state=json!({"mechanism":q["mechanism"],"input":q["input"],"inputJson":encode_exact(&q["input"])?,
+            "hiddenJson":encode_exact(&zero_state(&m))?,"cursor":0,"transitions":0,"primitiveWork":0,"childJson":null});
+        (state,m)
     };
-    let m=unpack(&state["mechanism"],memory(q),cancel)?;
     let mut hidden:Vec<Vec<f64>>=decode_exact(&state["hiddenJson"])?;
     let count=state["input"].as_array().ok_or("E_TYPE: sequence is an array of rows")?.len();
     let mut cursor:usize=decode(&state["cursor"])?;
@@ -239,6 +247,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let steps=q["grant"]["steps"].as_u64().unwrap_or(512);
     let allowance=work(q);
+    if steps==0||allowance==0||memory(q)==0{return Err("E_RESOURCE: positive sequence grant required".into());}
     let mut local_steps=0;
     let mut local_work=0;
     let mut blocker=json!({"kind":"renewable-step-grant"});
@@ -256,6 +265,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut complete=cursor==count&&state["mechanism"]["program"]["consumer"].is_null();
     let mut result=if complete{json!(hidden.last())}else{Value::Null};
     let mut child_receipt=Value::Null;
+    let mut child_terminal=None;
     if cursor==count&&!complete&&!cancel.load(Ordering::Acquire)&&steps>local_steps&&allowance>local_work{
         let mut request=if let Some(v)=child.take(){json!({"checkpoint":v})}else{
             json!({"mechanism":state["mechanism"]["program"]["consumer"],"input":producer(&hidden,&state)?})
@@ -269,6 +279,9 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         local_steps=checked_total(local_steps,s)?;local_work=checked_total(local_work,w)?;
         if local_steps>steps||local_work>allowance{return Err("E_RESOURCE: sequence consumer exceeded grant".into());}
         complete=out["state"]=="completed"&&out["outputTypeSatisfied"]==true;
+        if !complete&&out["state"]!="suspended"{
+            child_terminal=Some(if out["state"]=="contract-failed"{"contract-failed"}else{"blocked"});
+        }
         result=out["result"].clone();
         if !complete{blocker=out["blocker"].clone();}
         child=Some(cp);
@@ -280,7 +293,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     state["primitiveWork"]=json!(checked_total(initial_work,local_work)?);
     let checkpoint=sealed(CURSOR,&state)?;
     if resident_bytes(&checkpoint)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: sequence cursor residency".into());}
-    Ok(json!({"state":if complete{"completed"}else{"suspended"},"complete":complete,"objectiveComplete":false,
+    Ok(json!({"state":if complete{"completed"}else{child_terminal.unwrap_or("suspended")},"complete":complete||child_terminal==Some("contract-failed"),"objectiveComplete":false,
         "result":if complete{result}else{Value::Null},"outputTypeSatisfied":complete,
         "mechanismRevision":state["mechanism"]["revision"],"programDigest":state["mechanism"]["programDigest"],
         "inputDigest":digest("control.development.input",&state["input"])?,"sourceRoots":state["mechanism"]["sourceRoots"],

@@ -71,6 +71,8 @@ fn validate_fit(s:&Fit,c:&AtomicBool)->Result<(),String>{
         s.last_loss.is_some_and(|x|!x.is_finite()||x<0.){
         return Err("E_REVISION: fitting state, frozen objective or update cursor changed".into());
     }
+    let per_epoch=s.observations.iter().try_fold(0u64,|sum,o|sum.checked_add(windows(o.input.len(),s.window))).ok_or("E_RESOURCE: acquisition extent")?;
+    per_epoch.checked_mul(s.epochs).and_then(|n|n.checked_add(s.initial_updates)).ok_or("E_RESOURCE: acquisition lifetime extent")?;
     Ok(())
 }
 fn begin(q:&Value,c:&AtomicBool)->Result<Fit,String>{
