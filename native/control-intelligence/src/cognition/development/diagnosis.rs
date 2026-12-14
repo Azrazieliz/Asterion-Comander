@@ -3,6 +3,7 @@
 //! measurements are capability-specific feedback, never evaluator authority.
 //! The trusted host authenticates the outer continuation; its digest alone is
 //! only an integrity check. No caller-supplied scores or observations are used.
+mod quality;
 use super::validate_mechanism;
 use crate::cognition::engineering::{self, Observation};
 use num_bigint::BigInt;
@@ -159,14 +160,14 @@ fn validate_quality(q:&Quality)->Result<(),String>{
         if !nonnegative(c.absolute_tolerance.as_ref(),false)||!nonnegative(c.relative_tolerance.as_ref(),false)||!nonnegative(c.minimum_gain.as_ref(),true){
             return Err("E_NUMERIC: finite nonnegative tolerances and positive gain required".into());
         }
-        if c.kind!="numeric"&&(c.absolute_tolerance.is_some()||c.relative_tolerance.is_some()||c.minimum_gain.is_some()){
+        if !matches!(c.kind.as_str(),"numeric"|"quantity")&&(c.absolute_tolerance.is_some()||c.relative_tolerance.is_some()||c.minimum_gain.is_some()){
             return Err("E_TYPE: numeric error semantics cannot be attached to a different quality dimension".into());
         }
         if c.kind!="range"&&(c.minimum.is_some()||c.maximum.is_some())||c.kind!="type"&&c.value_type.is_some(){
             return Err("E_TYPE: quality criterion contains unrelated semantics".into());
         }
         match c.kind.as_str(){
-            "exact"|"numeric"=>if c.expected_pointer.is_none(){return Err("E_EVIDENCE: exact frozen expected-output selector required".into());},
+            "exact"|"numeric"|"quantity"|"semantic-proof"|"linguistic-fidelity"|"observed-plan"|"spatial-correspondence"|"engineering-regression"=>if c.expected_pointer.is_none(){return Err("E_EVIDENCE: exact frozen expected-output selector required".into());},
             "range"=>{
                 if c.expected_pointer.is_some()||c.minimum.is_none()&&c.maximum.is_none()
                     ||c.minimum.as_ref().is_some_and(|n|exact_number(n).is_none())||c.maximum.as_ref().is_some_and(|n|exact_number(n).is_none())
@@ -367,6 +368,7 @@ fn compiled(scope:&Scope)->Result<Vec<Value>,String>{
         for c in &scope.quality_contract.criteria{
             if let Some(path)=&c.expected_pointer{
                 let expected=case.output.pointer(path).ok_or("E_EVIDENCE: frozen criterion expected output is absent")?;
+                if c.kind=="quantity"&&quality::quantity(expected).is_none(){return Err("E_EVIDENCE: exact typed target required".into());}
                 if c.kind=="numeric"&&exact_number(expected).is_none(){
                     return Err("E_EVIDENCE: frozen numerical target must be a finite JSON number or canonical rational".into());
                 }
@@ -422,7 +424,7 @@ fn open(cp:&Value)->Result<State,String>{
     Ok(s)
 }
 
-fn dimension(c:&Criterion,actual:Option<&Value>,expected:&Value)->Value{
+fn dimension(c:&Criterion,actual:Option<&Value>,expected:&Value,cancel:&AtomicBool)->Value{
     let base=json!({"id":c.id,"kind":c.kind,"hard":c.hard,"actualPointer":c.actual_pointer});
     let mut row=base;
     let Some(actual)=actual.and_then(|v|v.pointer(&c.actual_pointer))else{
@@ -441,9 +443,22 @@ fn dimension(c:&Criterion,actual:Option<&Value>,expected:&Value)->Value{
             row["status"]=json!(if n.is_some(){"measured-invariant"}else{"invalid-numeric-output"});
             row["minimum"]=json!(c.minimum);row["maximum"]=json!(c.maximum);row["exactNumericDecision"]=json!(true);
         },
-        "numeric"=>{
-            let n=exact_number(actual);
-            let target=expected.pointer(c.expected_pointer.as_deref().unwrap_or("")).and_then(exact_number);
+        "semantic-proof"|"linguistic-fidelity"|"observed-plan"|"spatial-correspondence"|"engineering-regression"=>{
+            let verified=expected.pointer(c.expected_pointer.as_deref().unwrap_or(""))
+                .and_then(|e|quality::check(&c.kind,actual,e,cancel));
+            row["passed"]=json!(verified==Some(true));
+            row["status"]=json!(if verified.is_some(){"condition-measured"}else{"invalid-or-unreplayable-evidence"});
+        },
+        "numeric"|"quantity"=>{
+            let frozen=expected.pointer(c.expected_pointer.as_deref().unwrap_or(""));
+            let (n,target)=if c.kind=="quantity"{
+                match quality::quantity(actual).zip(frozen.and_then(quality::quantity)){
+                    Some(((meaning,unit,value),(required,dimension,reference))) if meaning==required&&unit==dimension=>{
+                        row["referenceDimension"]=json!(dimension);(Some(value),Some(reference))
+                    }
+                    _=>{row["passed"]=json!(false);row["status"]=json!("incompatible-quantity");return row;}
+                }
+            }else{(exact_number(actual),frozen.and_then(exact_number))};
             let error=n.as_ref().zip(target.as_ref()).map(|(v,t)|(v-t).abs());
             let allowance=target.as_ref().map(|t|c.absolute_tolerance.as_ref().and_then(exact_number).unwrap_or_else(BigRational::zero)
                 +c.relative_tolerance.as_ref().and_then(exact_number).unwrap_or_else(BigRational::zero)*t.abs());
@@ -468,7 +483,7 @@ fn observed<'a>(s:&'a State,candidate:usize,case:usize)->Result<&'a Value,String
     }
     r["evaluation"]["results"].as_array().and_then(|rows|rows.get(case)).ok_or_else(||"E_INCOMPLETE: missing actual native case output".into())
 }
-fn measure_row(s:&State,case:&Observation,candidate:usize,index:usize)->Result<Value,String>{
+fn measure_row(s:&State,case:&Observation,candidate:usize,index:usize,cancel:&AtomicBool)->Result<Value,String>{
     let actual=observed(s,candidate,index)?;
     if actual["observation"]!=case.id||actual["sourceRoot"]!=case.source_root||actual["partition"]!=case.partition{
         return Err("E_INTEGRITY: actual quality case identity differs from frozen comparison".into());
@@ -477,7 +492,7 @@ fn measure_row(s:&State,case:&Observation,candidate:usize,index:usize)->Result<V
     let output_type=if let Some(d)=&s.scope.downstream{text(&d.consumer["contract"],"outputType")?}
         else{text(&s.scope.mechanisms[candidate]["contract"],"outputType")?};
     let contract_satisfied=output.is_some_and(|v|matches_type(v,output_type));
-    let dimensions=s.scope.quality_contract.criteria.iter().map(|c|dimension(c,output,&case.output)).collect::<Vec<_>>();
+    let dimensions=s.scope.quality_contract.criteria.iter().map(|c|dimension(c,output,&case.output,cancel)).collect::<Vec<_>>();
     let hard=contract_satisfied&&dimensions.iter().filter(|d|d["hard"]==true).all(|d|d["passed"]==true);
     Ok(json!({"implementation":s.compiled[candidate]["id"],"observation":case.id,"sourceRoot":case.source_root,"partition":case.partition,
         "inputDigest":digest("control.development.case-input",&case.input)?,"expectedDigest":digest("control.development.case-expected",&case.output)?,
@@ -609,7 +624,8 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let work=resident(actual)?.saturating_add(resident(&cases[index].output)?).div_ceil(64)
                 .saturating_add(s.scope.quality_contract.criteria.len()as u64).saturating_add(1);
             if work>steps.saturating_sub(used){blocker=work_blocker("measurement-work",work,steps);break;}
-            let row=measure_row(&s,&cases[index],candidate,index)?;
+            let row=measure_row(&s,&cases[index],candidate,index,cancel)?;
+            if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
             let wanted=resident(&encoded(&s)?)?.saturating_mul(2).saturating_add(resident(&row)?.saturating_mul(3));
             if wanted>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":wanted,"resourceClass":"memory","requestedMemoryBytes":wanted});break;}
             s.measurements.push(row);used+=work;s.measurement_work=s.measurement_work.checked_add(work).ok_or("E_RESOURCE: measurement work counter")?;
