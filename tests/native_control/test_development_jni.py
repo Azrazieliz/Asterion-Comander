@@ -14,7 +14,7 @@ def run_checks(directory):
     suite = ROOT / "tests/native_control"
     sources = [app / name for name in (
         "ControlAttentionPolicy.java", "ControlCognitiveTasks.java",
-        "ControlCognitiveStore.java", "ControlAcceptedMechanisms.java", "ControlAffect.java", "ControlNativeCognition.java",
+        "ControlCognitiveStore.java", "ControlAcceptedMechanisms.java", "ControlAffect.java", "ControlClaimGraph.java", "ControlNativeCognition.java",
         "NativeControlKernel.java", "ControlCognitivePresentation.java",
     )]
     sources += [suite / "ControlCognitiveTasksTest.java", suite / "ControlDevelopmentJniTest.java"]

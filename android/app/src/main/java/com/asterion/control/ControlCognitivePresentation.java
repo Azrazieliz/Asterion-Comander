@@ -189,6 +189,11 @@ public final class ControlCognitivePresentation {
             allowsAnswer(result)&&allowsAnswer(envelope)&&answers!=null&&
             (!answers.has("closureComplete")||Boolean.TRUE.equals(answers.opt("closureComplete")))&&
             (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
+            if("scoped-estimate".equals(status)&&"conversation.measurement/1".equals(answers.opt("consumer"))&&
+                result.optString("acceptedRevision","").matches("[a-f0-9]{64}")&&Boolean.FALSE.equals(answers.opt("observedFact"))&&
+                result.opt("answer") instanceof String estimate&&!estimate.isBlank())return new Reply(estimate,"completed");
+            if("attributed-claim".equals(status)&&"conversation-claims".equals(answers.opt("basis"))&&
+                result.opt("answer") instanceof String statement&&!statement.isBlank())return new Reply(statement,"completed");
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status))&&

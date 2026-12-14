@@ -106,6 +106,7 @@ public final class ControlCognitionRuntime {
                 nativeComputation(operation)?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
+            if(operation.equals(ControlNativeCognition.OPERATION))supplementMeasurement(request,result,execution);
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
                 result.put("objectiveComplete",false).put("blocked",true).put("blockKind","independent_evidence");
             // A slice (including a terminally blocked one) is not completion.
@@ -258,6 +259,7 @@ public final class ControlCognitionRuntime {
             request.put("hostEvidenceDependencies",ControlNativeCognition.evidenceDependencies(cognition.metadataSnapshot(),request));
         spec.put("replaySafe",pure(operation));
         if(operation.equals(ControlNativeCognition.OPERATION)){
+            pinMeasurement(request);
             if(!request.has("objectiveId"))request.put("objectiveId",spec.optString("id",UUID.randomUUID().toString()));
             request.put("sourceDependencies",new JSONArray().put(ControlNativeCognition.sourceIdentity(request)));
             JSONArray resources=spec.optJSONArray("resources");if(resources==null)resources=new JSONArray();
@@ -508,6 +510,74 @@ public final class ControlCognitionRuntime {
     JSONObject decideAcceptedMechanism(ControlAcceptedMechanisms.Authority authority,JSONObject decision,byte[] signature)throws Exception{
         if(authority==null||!acceptedRuntimeIdentity().equals(authority.runtime))throw new SecurityException("accepted_authority_runtime_changed");
         JSONObject receipt=cognition.acceptedDecision(authority,decision,signature);changed();return receipt;
+    }
+    // A unit and meaning match on both sides is mandatory. The binding is
+    // created at submission, before queuing. A resumed turn may never pick
+    // a newer model in the same slot. Unavailable capability leaves the
+    // original language/semantic answer intact.
+    private static final String ESTIMATE="conversation.measurement/1";
+    private static final java.util.regex.Pattern MEASUREMENT=java.util.regex.Pattern.compile(
+        "^(Estimate|Estime|estimate|estime) ([\\p{L}_-]+) (?:in|en) ([\\p{L}/]+) (?:for|pour) ([\\p{L}_-]+) (?:of |de |= )?(-?[0-9]+(?:[.,][0-9]+)?) ([\\p{L}/]+)[.?]?$");
+    static JSONObject measurement(JSONObject question)throws Exception{
+        java.util.regex.Matcher m=MEASUREMENT.matcher(question.optString("text","").trim());
+        if(!m.matches())return null;
+        java.math.BigDecimal exact=new java.math.BigDecimal(m.group(5).replace(',','.'));
+        double number=exact.doubleValue();
+        if(!Double.isFinite(number)||java.math.BigDecimal.valueOf(number).compareTo(exact)!=0)return null;
+        return new JSONObject().put("project",question.optString("project","General")).put("consumer",ESTIMATE)
+            .put("capability",m.group(2)).put("meaning",m.group(4)).put("unit",m.group(6)).put("outputUnit",m.group(3))
+            .put("input",new JSONArray().put(number)).put("french",m.group(1).equalsIgnoreCase("estime"))
+            .put("grant",new JSONObject().put("steps",1).put("primitiveWork",1000000).put("memoryBytes",8L<<20));
+    }
+    static void validateMeasurement(JSONObject query,JSONObject mechanism)throws Exception{
+        JSONObject contract=mechanism.getJSONObject("contract");
+        if(!"asterion.control.numerical-mechanism/1".equals(mechanism.opt("schema"))||
+           !mechanism.getJSONObject("program").isNull("consumer")||
+           !"ordered-finite-binary64/1".equals(contract.opt("representation")))throw new SecurityException("measurement_family_changed");
+        JSONArray inputs=contract.getJSONArray("numericInputPorts"),outputs=contract.getJSONArray("numericOutputPorts");
+        if(inputs.length()!=1||outputs.length()!=1||!query.getString("meaning").equals(inputs.getJSONObject(0).opt("meaning"))||
+           !query.getString("unit").equals(inputs.getJSONObject(0).opt("unit"))||
+           !query.getString("capability").equals(outputs.getJSONObject(0).opt("meaning"))||
+           !query.getString("outputUnit").equals(outputs.getJSONObject(0).opt("unit")))throw new SecurityException("measurement_contract_changed");
+    }
+    private void pinMeasurement(JSONObject request)throws Exception{
+        if(request.has("measurementBinding"))throw new SecurityException("caller_cannot_supply_measurement_binding");
+        JSONObject query=measurement(request);if(query==null)return;
+        try{
+            JSONObject binding=resolveAccepted(query,null);validateMeasurement(query,binding.getJSONObject("mechanism"));
+            request.put("measurementBinding",new JSONObject().put("id",binding.getString("id"))
+                .put("sourceRoots",binding.getJSONArray("sourceRoots")));
+        }catch(SecurityException unavailable){/* no current admission in this domain */}
+    }
+    private void supplementMeasurement(JSONObject original,JSONObject result,ControlCognitiveTasks.Execution execution)throws Exception{
+        JSONObject pin=original.optJSONObject("measurementBinding"),blocker=result.optJSONObject("blocker");
+        if(pin==null||!"unresolved".equals(result.opt("state"))||blocker==null||
+            !"linguistic-or-formal-evidence".equals(blocker.opt("kind"))||!result.isNull("meaning")||
+            result.optJSONArray("interpretations")!=null&&result.getJSONArray("interpretations").length()>0)return;
+        JSONObject query=measurement(original);if(query==null)return;
+        String id=pin.getString("id");execution.checkCancelled();
+        JSONObject binding=resolveAccepted(query,id),body=binding.getJSONObject("mechanism");
+        validateMeasurement(query,body);
+        JSONObject request=new JSONObject().put("operation","cognition.development.mechanism.execute")
+            .put("requestId",original.getString("requestId")).put("memory_bytes",original.getLong("memory_bytes"))
+            .put("mechanism",body).put("input",query.get("input")).put("grant",query.get("grant"));
+        JSONObject observed=cognitiveQuantum(request);
+        execution.checkCancelled();resolveAccepted(query,id);
+        JSONObject receipt=observed.getJSONObject("receipt");
+        if(!body.getString("revision").equals(observed.opt("mechanismRevision"))||
+            !"completed".equals(observed.opt("state"))||!Boolean.TRUE.equals(observed.opt("outputTypeSatisfied"))||
+            receipt.getLong("nativeStepsTotal")!=1||receipt.getLong("primitiveWorkTotal")<=0||
+            receipt.getLong("primitiveWorkTotal")>query.getJSONObject("grant").getLong("primitiveWork")||
+            observed.getJSONArray("result").length()!=1)throw new SecurityException("measurement_receipt_changed");
+        double value=observed.getJSONArray("result").getDouble(0);
+        if(!Double.isFinite(value))throw new SecurityException("invalid_measurement_result");
+        result.put("originalBlocker",blocker).put("acceptedRevision",id).put("receipt",receipt)
+            .put("sourceRoots",binding.getJSONArray("sourceRoots")).put("state","answered").put("phase","done")
+            .put("answers",new JSONObject().put("status","scoped-estimate").put("evidenceDigest",binding.getString("evidenceDigest"))
+                .put("observedFact",false).put("consumer",ESTIMATE).put("closureComplete",true))
+            .put("objectiveComplete",true).put("blocked",false).put("answer",query.getString("capability")+" ≈ "+value+
+                " "+query.getString("outputUnit")+(query.getBoolean("french")?" (estimation du modèle)":" (model estimate)"));
+        result.remove("blocker");result.remove("blockKind");
     }
     private JSONObject resolveAccepted(JSONObject request,String pinned)throws Exception{
         return cognition.acceptedResolve(request.getString("project"),request.getString("capability"),request.getString("consumer"),
@@ -762,7 +832,9 @@ public final class ControlCognitionRuntime {
             JSONArray evidence=new JSONArray(),recordEvidence=new JSONArray();String nativeContext="";
             if(operation.equals(ControlNativeCognition.OPERATION)){
                 JSONObject context=result.optJSONObject("context");
-                if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");}
+                if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");
+                    JSONArray roots=result.optJSONArray("sourceRoots");
+                    if(roots!=null)for(int i=0;i<roots.length();i++)evidence.put(roots.getString(i));}
                 else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
             }else if(operation.startsWith("cognition.")){
                 ControlCognitiveTasks.Execution running=currentExecution.get();

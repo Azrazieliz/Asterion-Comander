@@ -13,7 +13,7 @@ def run_checks(directory):
     tests = ROOT / "tests/native_control"
     sources = [app / name for name in (
         "ControlAttentionPolicy.java", "ControlCognitiveTasks.java",
-        "ControlCognitiveStore.java", "ControlAcceptedMechanisms.java", "ControlAffect.java", "ControlNativeCognition.java",
+        "ControlCognitiveStore.java", "ControlAcceptedMechanisms.java", "ControlAffect.java", "ControlClaimGraph.java", "ControlNativeCognition.java",
     )]
     sources += [tests / "ControlCognitiveTasksTest.java", tests / "ControlNewContinuationRoutingTest.java"]
     subprocess.run(["java", "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8",

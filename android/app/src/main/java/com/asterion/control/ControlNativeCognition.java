@@ -74,6 +74,7 @@ final class ControlNativeCognition {
         JSONObject state=new JSONObject().put("schema",SCHEMA).put("requestIdentity",identity).put("conversation",conversation).put("project",project)
             .put("deviceSource",deviceSource).put("modelRevision",modelRevision).put("grammarSources",new JSONArray(grammarSources))
             .put("sourceId",sourceId).put("sourceDependencies",new JSONArray(dependencies)).put("priorRecord",priorId).put("nativeRequest",nativeRequest);
+        if(prior!=null)state.put("localClaims",prior.getJSONObject("value").optJSONObject("localClaims"));
         validateSources(state,snapshot);return state;
     }
     private void validateSources(JSONObject state,JSONObject snapshot)throws Exception{
@@ -166,6 +167,7 @@ final class ControlNativeCognition {
                 JSONObject head=contextHead(state,observed);
                 if(head==null)throw new SecurityException("cognitive_context_removed");
                 nativeRequest.put("rebaseContext",copy(head.getJSONObject("value")));
+                state.put("localClaims",head.getJSONObject("value").optJSONObject("localClaims"));
                 state.put("priorRecord",head.getString("id"));state.remove("contextRecordId");
                 TreeSet<String> sources=new TreeSet<>();sources.add(state.getString("sourceId"));sources.add(state.getString("deviceSource"));
                 JSONArray dependencies=head.getJSONObject("value").getJSONArray("sourceDependencies");for(int i=0;i<dependencies.length();i++)sources.add(dependencies.getString(i));
@@ -182,6 +184,8 @@ final class ControlNativeCognition {
             nativeRequest.remove("rebaseContext");nativeRequest.remove("knowledge");nativeRequest.remove("selfModel");nativeRequest.remove("discourseContext");nativeRequest.remove("model");
             JSONObject progress=result.optJSONObject("progress");boolean suspended="suspended".equals(result.optString("state"));
             boolean unchanged=previous.equals(checkpoint.optString("digest"))||(progress!=null&&progress.optBoolean("zeroProgress",false))||differentGrant(result)||policyBoundary(result)!=null;
+            if(!suspended)ControlClaimGraph.supplement(result,state.optJSONObject("localClaims"),request.getString("text"),
+                state.getString("sourceId"),request.optString("language","en"),grant.getLong("memoryBytes"),execution::cancelled);
             state.put("presentation",new JSONObject().put("state",result.optString("state")).put("phase",result.optString("phase"))
                 .put("answer",result.opt("answer")).put("objectiveComplete",result.optBoolean("objectiveComplete",false)).put("progress",progress));
             // A completed native quantum is saved even if the host requests a pause
@@ -290,7 +294,11 @@ final class ControlNativeCognition {
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
             JSONObject progress=result.optJSONObject("progress");boolean stop=differentGrant(result)||policyBoundary(result)!=null||(progress!=null&&progress.optBoolean("zeroProgress",false));
-            if(!"suspended".equals(result.optString("state"))||stop)return result.put("retention","volatile-history-disabled");
+            if(!"suspended".equals(result.optString("state"))||stop){
+                ControlClaimGraph.supplement(result,context==null?null:context.optJSONObject("localClaims"),original.getString("text"),
+                    request.getString("sourceId"),original.optString("language","en"),reservation/4,cancelled);
+                return result.put("retention","volatile-history-disabled");
+            }
             request.put("checkpoint",checkpoint);
         }
     }
