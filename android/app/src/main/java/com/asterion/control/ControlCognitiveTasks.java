@@ -85,7 +85,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         try{
             if(stateFile.exists()){
                 readState(Files.readAllBytes(stateFile.toPath()));
-                if(syncDirectory(this.directory))cleanSpans(new HashSet<>(retainedSpans.values()));
+                collectUnreferencedSpans();
             }else try(java.nio.file.DirectoryStream<java.nio.file.Path> files=Files.newDirectoryStream(this.directory.toPath(),"task-span-*.sealed")){
                 if(files.iterator().hasNext())throw new IOException("missing_task_root_with_retained_spans");
             }
@@ -1561,6 +1561,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!syncDirectory(directory))throw new IOException("task_spans_directory_sync_unavailable");
         return new JSONObject().put("format",PAGE_FORMAT).put("inline",content).put("spans",new JSONObject(next)).put("index",index);
     }
+    /** Authenticated state still needs exact typed coordinates, never JSONObject's
+     * narrowing/truncating/string-coercing numeric getters. The writer emits integers.
+     */
+    private static long stateInteger(Object value,String field)throws IOException{
+        if(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long)
+            return ((Number)value).longValue();
+        if(value instanceof java.math.BigInteger)try{return ((java.math.BigInteger)value).longValueExact();}
+        catch(ArithmeticException overflow){}
+        throw new IOException("invalid_task_integer:"+field);
+    }
     private JSONObject unpackTasks(JSONObject encoded)throws Exception{
         if(!encoded.has("format"))return encoded;
         if(!PAGE_FORMAT.equals(encoded.getString("format")))throw new IOException("unknown_task_extent_format");
@@ -1568,9 +1578,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONArray rows=content.getJSONArray("tasks"),index=encoded.getJSONArray("index");
         Map<String,String> used=new HashMap<>();
         for(int i=0;i<index.length();i++){
-            JSONObject entry=index.getJSONObject(i);int position=entry.getInt("position");
-            if(position<0||position>=rows.length()||!rows.isNull(position))throw new IOException("invalid_task_position");
-            JSONArray refs=entry.getJSONArray("refs");long length=entry.getLong("bytes");
+            JSONObject entry=index.getJSONObject(i);long coordinate=stateInteger(entry.get("position"),"position");
+            if(coordinate<0||coordinate>=rows.length())throw new IOException("invalid_task_position");
+            int position=(int)coordinate;
+            if(!rows.isNull(position))throw new IOException("invalid_task_position");
+            JSONArray refs=entry.getJSONArray("refs");long length=stateInteger(entry.get("bytes"),"bytes");
             if(length<=0||length>Integer.MAX_VALUE||length>(long)refs.length()*PAGE_MAX)throw new IOException("invalid_task_size");
             String decoded=ControlTaskSpanWindows.decode(length,refs.length(),j->{
                 String id=refs.getString(j),cipher=spans.getString(id);
@@ -1597,10 +1609,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         reusedSpanRows=0;
         for(Map.Entry<String,TaskSpanRow> row:staged.entrySet())if(spanRows.get(row.getKey())==row.getValue())reusedSpanRows++;
         lastSealDigest=pin;revision=next;retainedSpans=spans;spanRows=staged;
-        // A failure to collect must never roll back an installed root.
+        collectUnreferencedSpans();
+    }
+    /** Only after successful authentication or commit. Collection failure is
+     * observable and retryable; it must not invalidate an intact durable root.
+     */
+    private void collectUnreferencedSpans(){
         collectionDeferred=true;
-        if(syncDirectory(directory))try{cleanSpans(new HashSet<>(spans.values()));collectionDeferred=false;}
-        catch(IOException|SecurityException deferred){}
+        if(syncDirectory(directory))try{cleanSpans(new HashSet<>(retainedSpans.values()));collectionDeferred=false;}
+        catch(IOException|SecurityException|java.nio.file.DirectoryIteratorException deferred){}
     }
     private JSONObject state()throws Exception{
         JSONArray rows=new JSONArray();for(JSONObject task:tasks.values())rows.put(fields(task));return new JSONObject().put("schema",SCHEMA).put("revision",revision).put("dispatchTurn",dispatchTurn)
@@ -1623,9 +1640,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             task.getJSONObject("request");task.getJSONObject("checkpoint");task.getJSONArray("dependencies");task.getJSONArray("resources");
         }
         Set<String> visited=new HashSet<>(),visiting=new HashSet<>();for(String id:loaded.keySet())checkGraph(id,loaded,visited,visiting);
-        dispatchTurn=content.optLong("dispatchTurn",0);
-        if(dispatchTurn<0||dispatchTurn>content.getLong("revision"))throw new IOException("invalid_persistent_dispatch_turn");
-        tasks.clear();tasks.putAll(loaded);revision=content.getLong("revision");revokedConversations.clear();
+        long nextRevision=stateInteger(content.get("revision"),"revision");
+        long nextTurn=content.has("dispatchTurn")?stateInteger(content.get("dispatchTurn"),"dispatchTurn"):0;
+        if(nextRevision<0||nextTurn<0||nextTurn>nextRevision)throw new IOException("invalid_persistent_dispatch_turn");
+        dispatchTurn=nextTurn;
+        tasks.clear();tasks.putAll(loaded);revision=nextRevision;revokedConversations.clear();
         JSONArray revoked=content.optJSONArray("revokedConversations");if(revoked!=null)for(int i=0;i<revoked.length();i++)revokedConversations.add(revoked.getString(i));
         revokedEvidenceDigests.clear();JSONArray evidence=content.optJSONArray("revokedEvidenceDigests");
         if(evidence!=null)for(int i=0;i<evidence.length();i++)revokedEvidenceDigests.add(evidence.getString(i));

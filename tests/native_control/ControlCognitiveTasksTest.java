@@ -504,8 +504,66 @@ public final class ControlCognitiveTasksTest {
             worker.discardSource("b");check(spans(dir).isEmpty(),"final reader removed");
         }
     }
+    private static void authenticatedTaskCoordinates()throws Exception{
+        File dir=Files.createTempDirectory("task-coordinate-validation").toFile();
+        ControlCognitiveTasks.Codec key=codec();
+        AtomicInteger calls=new AtomicInteger();
+        ControlCognitiveTasks.Handler handler=(r,e)->success(calls.incrementAndGet());
+        String payload="p".repeat(90000);
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,handler,key)){
+            worker.submit(specification("inline","cognition.inspect",true));
+            JSONObject spec=specification("paged","cognition.development.numerical.fit",true);
+            spec.getJSONObject("request").put("observations",payload);
+            worker.submit(spec);
+        }
+        java.nio.file.Path root=new File(dir,"cognitive-tasks.sealed").toPath();
+        byte[] original=Files.readAllBytes(root);
+        JSONObject envelope=new JSONObject(new String(key.open(original),StandardCharsets.UTF_8));
+        String valid=envelope.getString("content");
+        JSONObject entry=new JSONObject(valid).getJSONArray("index").getJSONObject(0);
+        long position=entry.getLong("position"),length=entry.getLong("bytes");
+        java.util.Set<String> retained=spans(dir);
+        Object[][] malformed={
+            {"index","position",position+0.5},{"index","position",Long.toString(position)},
+            {"index","position",position+(1L<<32)},{"index","bytes",length+0.5},
+            {"index","bytes",Long.toString(length)},{"index","bytes",java.math.BigInteger.ONE.shiftLeft(64).add(java.math.BigInteger.valueOf(length))},
+            {"inline","revision",-1},{"inline","revision","1"},{"inline","dispatchTurn",0.5},
+            {"inline","dispatchTurn",JSONObject.NULL}
+        };
+        try{
+            for(Object[] test:malformed){
+                JSONObject state=new JSONObject(valid);
+                JSONObject target="index".equals(test[0])?state.getJSONArray("index").getJSONObject(0):state.getJSONObject("inline");
+                target.put((String)test[1],test[2]);
+                byte[] plain=state.toString().getBytes(StandardCharsets.UTF_8);
+                byte[] bad=key.seal(new JSONObject().put("content",new String(plain,StandardCharsets.UTF_8))
+                    .put("sha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(plain)))
+                    .toString().getBytes(StandardCharsets.UTF_8));
+                Files.write(root,bad);
+                boolean rejected=false;
+                try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,handler,key)){}
+                catch(java.io.IOException expected){rejected=true;}
+                check(rejected,"Authenticated malformed task coordinate accepted: "+test[1]+"="+test[2]);
+                check(java.util.Arrays.equals(Files.readAllBytes(root),bad)&&spans(dir).equals(retained),
+                    "Rejected state was rewritten or lost retained spans");
+            }
+        }finally{Files.write(root,original);}
+        // An obsolete nonempty extent-shaped directory makes collection fail.
+        // It must not prevent authenticating and reopening the committed tasks.
+        java.nio.file.Path orphan=dir.toPath().resolve("task-span-"+"0".repeat(64)+".sealed");
+        Files.createDirectory(orphan);
+        Files.writeString(orphan.resolve("inert"),"fixture");
+        try(ControlCognitiveTasks worker=new ControlCognitiveTasks(dir,handler,key)){
+            check(worker.task("paged").getJSONObject("request").getString("observations").equals(payload),"Collection outage lost retained task");
+            check(worker.snapshot().getBoolean("spanCollectionDeferred")&&calls.get()==0,"Collection failure hidden or work dispatched");
+            Files.delete(orphan.resolve("inert"));Files.delete(orphan);
+            worker.submit(specification("new-inline","cognition.inspect",true));
+            check(!worker.snapshot().getBoolean("spanCollectionDeferred"),"Collection did not retry on durable transaction");
+        }
+    }
     public static void main(String[] args)throws Exception{
         pageTransactions();
+        authenticatedTaskCoordinates();
         if(args.length>0&&args[0].equals("delete-crash")){
             CountDownLatch started=new CountDownLatch(1),block=new CountDownLatch(1);ControlCognitiveTasks tasks=new ControlCognitiveTasks(new File(args[1]),(request,execution)->{started.countDown();block.await();return success(1);},codec());
             tasks.updateHealth(health());tasks.setExecutionAvailable(true);tasks.submit(specification("delete-pending","reasoning.search",false).put("conversationId","pending-deleted"));

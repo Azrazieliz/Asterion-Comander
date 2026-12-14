@@ -87,10 +87,15 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
         if steps<=extra||work(q).saturating_sub(extra)<units{return Err("E_RESOURCE: producer plus consumer grant".into());}
         let y=predict(&m,&x,cancel)?;
         if consumer.is_null(){
-            return Ok(json!({"state":"completed","complete":true,"objectiveComplete":false,"result":y,
-                "outputTypeSatisfied":true,"mechanismRevision":body["revision"],"outputPorts":m.output_ports,
-                "sourceRoots":body["sourceRoots"],"activationAuthorized":false,"independentQualification":false,
-                "receipt":{"nativeStepsTotal":1,"nativeStepsThisGrant":1,"primitiveWorkTotal":units,"primitiveWorkThisGrant":units}}));
+            stop(cancel)?;
+            return Ok(json!({"schema":"asterion.control.mechanism-observation/1","state":"completed",
+                "complete":true,"computationComplete":true,"objectiveComplete":false,"result":y,
+                "outputTypeSatisfied":true,"mechanismRevision":body["revision"],"programDigest":body["programDigest"],
+                "inputDigest":digest("control.development.input",&q["input"])?,"outputPorts":m.output_ports,
+                "sourceRoots":body["sourceRoots"],"blocker":Value::Null,
+                "activationAuthorized":false,"independentQualification":false,
+                "receipt":{"nativeStepsTotal":1,"nativeStepsThisGrant":1,"primitiveWorkTotal":units,"primitiveWorkThisGrant":units,
+                    "primitiveWorkAccounting":"scalar tape admission units; no physical work measurement"}}));
         }
         let producer=json!({"numeric":y,"numericalRevision":sealed(MODEL_DOMAIN,&m)?["digest"],"sourceRoots":body["sourceRoots"]});
         request=json!({"mechanism":consumer,"input":producer});
@@ -127,6 +132,25 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn pure_package_binds_exact_input_program_and_resource_receipt(){
+        let c=AtomicBool::new(false);
+        let mut m=super::super::tests::sample();
+        m.parameters[0].value=3.;
+        let body=build("pure",&m,&Value::Null).unwrap();
+        let input=json!([4]);
+        let grant=json!({"steps":1,"primitiveWork":cost(&m)});
+        let result=run(&json!({"mechanism":body,"input":input,"grant":grant}),&c).unwrap();
+        assert_eq!(result["result"],json!([12.0]));
+        assert_eq!(result["programDigest"],body["programDigest"]);
+        assert_eq!(result["inputDigest"],digest("control.development.input",&input).unwrap());
+        assert_eq!(result["receipt"]["nativeStepsThisGrant"],1);
+        assert_eq!(result["receipt"]["primitiveWorkThisGrant"],cost(&m));
+        assert!(run(&json!({"mechanism":body,"input":input,
+            "grant":{"steps":1,"primitiveWork":cost(&m)-1}}),&c).is_err());
+        c.store(true,Ordering::Release);
+        assert!(run(&json!({"mechanism":body,"input":input,"grant":grant}),&c).is_err());
+    }
     #[test]
     fn hybrid_sliced_and_uninterrupted_have_identical_result_and_totals(){
         let c=AtomicBool::new(false);
