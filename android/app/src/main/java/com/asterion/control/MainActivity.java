@@ -189,7 +189,9 @@ public final class MainActivity extends Activity {
   private boolean available(OperationalConnectionEvidence.Capability cap){
     return connectionEvidence.state(cap,android.os.SystemClock.elapsedRealtime())==OperationalConnectionEvidence.State.AVAILABLE;
   }
+  private String localRouteEvidence="Network route evidence not observed";
   private void sampleLocalConnection(){
+    localRouteEvidence="Network route evidence not observed";
     String scope=connectionScope();connectionEvidence.scope(scope);
     long now=android.os.SystemClock.elapsedRealtime();
     observed(scope,OperationalConnectionEvidence.Capability.PAIRING,
@@ -206,9 +208,17 @@ public final class MainActivity extends Activity {
       boolean connected=network.optBoolean("connected");
       observed(scope,OperationalConnectionEvidence.Capability.NETWORK,connected,now,10000,"Android network");
       observed(scope,OperationalConnectionEvidence.Capability.INTERNET_VALIDATED,network.optBoolean("validated"),now,10000,"Android validation");
-      observed(scope,OperationalConnectionEvidence.Capability.WIFI,connected&&"wifi".equals(mode),now,10000,"active route only");
-      observed(scope,OperationalConnectionEvidence.Capability.CELLULAR,connected&&"cellular".equals(mode),now,10000,"active route only");
-      observed(scope,OperationalConnectionEvidence.Capability.VPN,connected&&"vpn".equals(mode),now,10000,"active route only");
+      JSONObject routes=network.optJSONObject("route_evidence");
+      if(routes!=null){
+        observed(scope,OperationalConnectionEvidence.Capability.WIFI,routes.optBoolean("wifi_present"),now,10000,"OS network inventory");
+        observed(scope,OperationalConnectionEvidence.Capability.CELLULAR,routes.optBoolean("cellular_present"),now,10000,"OS network inventory");
+        observed(scope,OperationalConnectionEvidence.Capability.VPN,routes.optBoolean("vpn_present"),now,10000,"OS network inventory");
+        localRouteEvidence="Active: "+mode+" · Wi-Fi/cellular coexist: "+routes.optBoolean("wifi_cellular_coexist")+
+          "\nIPv4 address: "+routes.optBoolean("ipv4_present")+" · IPv6 address: "+routes.optBoolean("ipv6_present")+
+          "\nIPv6 default route: "+routes.optBoolean("ipv6_default_route")+" · Global IPv6: "+routes.optBoolean("global_ipv6_address_present")+
+          "\nMTU: "+routes.optInt("mtu")+" · DNS servers: "+routes.optInt("dns_count")+" · Routes: "+routes.optInt("route_count")+
+          "\nNAT and simultaneous traffic: not measured";
+      }
       JSONObject relay=network.getJSONObject("direct_mcp");
       boolean direct=relay.optBoolean("connected");
       long wire=relay.optLong("wire_last_authenticated_elapsed",-1);
@@ -231,7 +241,7 @@ public final class MainActivity extends Activity {
     if(operationalHealth!=null)operationalHealth.setText(connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_API,now)+"\n"+
       connectionEvidence.summary(OperationalConnectionEvidence.Capability.NATIVE_WSS,now)+"\n"+
       connectionEvidence.summary(OperationalConnectionEvidence.Capability.WINDOWS_PHONE,now));
-    if(operationalDetails!=null)operationalDetails.setText(connectionEvidence.details(now));
+    if(operationalDetails!=null)operationalDetails.setText(connectionEvidence.details(now)+"\n\n"+localRouteEvidence);
   }
   private long lastHostRefresh=0;
   private boolean recentPhoneRoundtrip(){
@@ -3832,22 +3842,32 @@ public final class MainActivity extends Activity {
     long observation=android.os.SystemClock.elapsedRealtime();
     if(observation-lastRemoteStatusObservation<1000)return;
     lastRemoteStatusObservation=observation;
-    final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection;
-    web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return 'Connecting to worker';"+
-      "if(state.page==='diagnostics')return 'Incident workspace';"+
-      "if(state.page==='workflows')return document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace';"+
-      "if(typeof freshFrame!=='function')return 'Dashboard loaded · display evidence unavailable';"+
+    final String origin=remoteLoadedOrigin,token=remoteLoadedToken,section=pendingRemoteSection,scope=connectionScope();
+    final long pageGeneration=remotePageGeneration;
+    web.evaluateJavascript("(function(){try{if(typeof state==='undefined'||!state.token)return {label:'Connecting to worker'};"+
+      "if(state.page==='diagnostics')return {label:'Incident workspace',dashboard:true};"+
+      "if(state.page==='workflows')return {label:document.body.classList.contains('paired')?'Paired Windows workspace':'Connecting to paired Windows workspace',dashboard:true};"+
+      "if(typeof freshFrame!=='function')return {label:'Dashboard loaded',dashboard:true};"+
       "const phone=state.page==='android',image=document.getElementById(phone?'android-image':'desktop-image');"+
-      "if(image&&freshFrame(image))return (phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight;"+
-      "if(phone&&state.phoneInfo&&state.phoneInfo.capture===false)return 'Phone · screen sharing not active';"+
-      "return (phone?'Phone':'Windows')+' · waiting for fresh screen pixels';}catch(e){return 'Display evidence unavailable';}})()",value->{
-        if(destroyed||currentTab!=1||!remoteReady||!remoteBindingCurrent()||!origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken)||!section.equals(pendingRemoteSection)||observation!=lastRemoteStatusObservation)return;
+      "if(image&&freshFrame(image))return {label:(phone?'Phone':'Windows')+' · fresh screen '+image.naturalWidth+' × '+image.naturalHeight,dashboard:true,phone:phone,age:Math.ceil(performance.now()-Number(image.dataset.frameAt))};"+
+      "return {label:(phone?'Phone':'Windows')+' · waiting for fresh screen pixels',dashboard:true,phone:phone};}catch(e){return {label:'Display evidence unavailable'};}})()",value->{
+        if(destroyed||currentTab!=1||!remoteReady||!remoteBindingCurrent()||!origin.equals(remoteLoadedOrigin)||!token.equals(remoteLoadedToken)||!section.equals(pendingRemoteSection)||observation!=lastRemoteStatusObservation||!scope.equals(connectionScope())||pageGeneration!=remotePageGeneration)return;
         try{
-          Object decoded=new org.json.JSONTokener(value).nextValue();
-          if(decoded instanceof String&&((String)decoded).length()<=160&&screenConnection!=null)screenConnection.setText((String)decoded);
+          JSONObject decoded=new JSONObject(value);
+          String label=decoded.optString("label","");
+          if(label.length()<=160&&screenConnection!=null)screenConnection.setText(label);
+          connectionEvidence.scope(scope);
+          if(decoded.optBoolean("dashboard"))observed(scope,OperationalConnectionEvidence.Capability.DASHBOARD,true,observation,5000,"paired dashboard DOM observation");
+          long age=decoded.optLong("age",-1);
+          if(age>=0&&age<=10000&&observation>=age&&decoded.has("phone")){
+            OperationalConnectionEvidence.Capability cap=decoded.optBoolean("phone")?
+              OperationalConnectionEvidence.Capability.PHONE_FRAME:OperationalConnectionEvidence.Capability.DESKTOP_FRAME;
+            observed(scope,cap,true,observation-age,5000,"delivered viewer frame");
+          }
         }catch(Exception ignored){}
       });
   }
+
   private void updateHealth(){try{
     Intent b=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));int level=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
     int scale=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_SCALE,-1);double percent=level>=0&&scale>0?100.0*level/scale:-1;
@@ -4113,7 +4133,7 @@ public final class MainActivity extends Activity {
          observed(admittedScope,verifiedReverse?OperationalConnectionEvidence.Capability.WINDOWS_REVERSE:OperationalConnectionEvidence.Capability.WINDOWS_LAN,
            checkedWindows,windowsAt,25000,verifiedReverse?"native reverse RPC":"paired LAN");
          if(checkedWindows)observed(admittedScope,OperationalConnectionEvidence.Capability.WINDOWS_PHONE,checkedPhone,phoneAt,25000,"Windows phone probe");
-         if(checkedWindows&&components!=null)acceptComponentEvidence(scope,components,evidenceProbeStarted);
+         if(checkedWindows&&components!=null)acceptComponentEvidence(admittedScope,components,evidenceProbeStarted);
          windowsEvidenceLabel=state;windowsEvidenceMetrics=details;
          workerPhoneState=phoneStatus;
          if(pcName!=null)pcName.setText(computer);

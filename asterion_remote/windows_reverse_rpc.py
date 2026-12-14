@@ -95,7 +95,7 @@ def _bound_repair_mutation(body: Any) -> bool:
         return False
     if "confirm_escalation" in body and type(body["confirm_escalation"]) is not bool:
         return False
-    return body["mode"] != "force" or (predecessor is not None and body.get("confirm_escalation") is True)
+    return body["mode"] != "force" or body.get("confirm_escalation") is True
 
 
 async def dispatch(command: Any, *, authorized) -> dict:
