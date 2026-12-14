@@ -5,6 +5,7 @@
 //! inherited functions, instead of storing an answer table or rebuilding its
 //! elementary syntax. These checkpoints are experimental state, not activation
 //! authority; the public dispatcher must not accept caller-authored checkpoints.
+mod adaptive;
 use crate::cognition::{engineering, induction};
 use engineering::{digest, encode, Grammar, Production};
 use serde::{Deserialize, Serialize};
@@ -302,9 +303,12 @@ fn start(q: &Value, previous: Option<Discovery>, cancel: &AtomicBool) -> Result<
         None => Discovery { schema:SCHEMA.into(),base_grammar:None,contract:Value::Null,induction:None,selected:None,
             fragments:BTreeMap::new(),active_revisions:BTreeSet::new(),generation:0,completed_generations:vec![] },
     };
-    let base = if let Some(value) = q.get("grammar") { Grammar::read(value)? }
-        else { s.base_grammar.clone().ok_or("E_INPUT: discovery source grammar required")? };
     let proposed_contract = q.get("contract").unwrap_or(&s.contract);
+    let base = if q["constructProductions"]==true {
+        let prior=q.get("grammar").map(Grammar::read).transpose()?.or_else(||s.base_grammar.clone());
+        adaptive::expand(prior,proposed_contract,q,cancel)?
+    } else if let Some(value)=q.get("grammar"){Grammar::read(value)?}
+        else{s.base_grammar.clone().ok_or("E_INPUT: discovery source grammar required")?};
     s.contract = contract(proposed_contract, &base)?;
     s.base_grammar = Some(base.clone());
     s.active_revisions = if q["useRetained"] == false { BTreeSet::new() }
