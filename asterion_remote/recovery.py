@@ -51,7 +51,7 @@ def _receipt(path: Path, expected_id: str | None = None):
     if (not isinstance(identity, str) or not IDENTITY.fullmatch(identity)
             or (expected_id is not None and identity != expected_id)
             or data.get("mode") not in ("auto", "force")
-            or data.get("phase") not in PHASES
+            or not isinstance(data.get("phase"),str) or data["phase"] not in PHASES
             or not isinstance(data.get("steps"), dict)
             or type(data.get("ok")) is not bool
             or (data["ok"] and data["phase"] != "verified")

@@ -3,6 +3,7 @@ Uses the authorized Windows Control API; Android remains the controller.
 """
 from __future__ import annotations
 import json,os,subprocess,time,ipaddress,re,urllib.error
+import psutil
 from collections import OrderedDict
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -17,6 +18,8 @@ ROOT=Path(os.environ.get('ASTERION_BRIDGE_GIT_WORKTREE',str(Path(os.environ.get(
 STAMP=ROOT.parent/'git-bridge-migration-v1.done'
 # Stable owner-state lock, independent of optional worktree overrides.
 WORKER_LOCK=Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'AsterionControl' / 'control-git-bridge-worker.lock'
+
+DISPATCH_LOCK=WORKER_LOCK.with_name('control-git-bridge-dispatch.lock')
 
 # Persistent, sanitized liveness journal. The watchdog must check progress,
 # not merely the existence of a python.exe process. Never write credentials,
@@ -40,7 +43,8 @@ def health(phase,**fields):
         raise ValueError('Unsupported transport health metadata')
     HEALTH_STATE.update(fields)
     HEALTH_STATE.update(phase=phase,heartbeat_utc=_utc_now(),
-                        schema=1,transport='private_git',pid=os.getpid())
+                        schema=2,transport='private_git',pid=os.getpid(),
+                        process_created=psutil.Process(os.getpid()).create_time())
     HEALTH.parent.mkdir(parents=True,exist_ok=True)
     temp=HEALTH.with_suffix('.tmp')
     try:
@@ -1012,7 +1016,13 @@ def _run_owned_worker():
     failures=0
     while True:
         try:
-            processed=cycle(secret)
+            try:
+                with worker_process_lock(DISPATCH_LOCK):
+                    processed=cycle(secret)
+            except WorkerAlreadyRunning:
+                # Supervisor owns admission; never begin a side effect now.
+                time.sleep(2)
+                continue
             failures=0
             # A short command burst keeps interactive control responsive.
             time.sleep(2 if processed else 3)

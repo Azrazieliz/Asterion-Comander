@@ -5,7 +5,9 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $state=Join-Path $env:LOCALAPPDATA 'AsterionControl'
 # Owner-initiated hard relay recovery: prevent the minute watchdog from
 # recreating a relay while its original Git worktree is being backed up.
-if(Test-Path (Join-Path $state 'control-relay-maintenance.lock')){exit 0}
+$gitMaintenance=Test-Path (Join-Path $state 'control-relay-maintenance.lock')
+. (Join-Path $PSScriptRoot 'control_process_ownership.ps1')
+$bridgeLog=Join-Path $state 'control-watchdog-recovery.log'
 # Supervise the existing native phone relay independently. The Windows
 # command API and the phone's TLS ingress are separate failure domains.
 # Never revive a historical public forwarding/tunnel from a retained flag.
@@ -37,6 +39,7 @@ if(-not $nativeRelayOk){
 # Monitor the private command relay independently of Windows API health.
 # A live process is NOT proof it has fetched or acknowledged a command.
 # This block must run BEFORE API failure branches that exit this watchdog.
+if(-not $gitMaintenance){
 $bridge=@(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue |
   Where-Object {$_.CommandLine -match '(?i)(^|\s)-m\s+asterion_remote\.github_bridge_git(\s|$)'})
 # On Windows, a venv python.exe launcher can keep its real python.exe child
@@ -103,8 +106,10 @@ if($bridge.Count -eq 0){
     }catch{$syncAgeSeconds=99999.0}
   }elseif($ageSeconds -gt 0){$syncAgeSeconds=$ageSeconds}
   $errorCount=if($health){[int]$health.consecutive_errors}else{0}
-  $stalled=($ageSeconds -ge 360 -or
-    ($errorCount -ge 4 -and $syncAgeSeconds -ge 600))
+  $stalled=($ageSeconds -ge 360)
+  if(-not $stalled -and $errorCount -ge 4 -and $syncAgeSeconds -ge 600){
+    Add-Content $bridgeLog ('Git dependency unavailable; live worker not restarted '+(Get-Date -Format o))
+  }
   if($stalled){
     # Inflight operations may have already touched the phone or PC.
     # Never replay or terminate that worker without a durable receipt.
@@ -117,28 +122,34 @@ if($bridge.Count -eq 0){
       # receipts. Blocking on a full/unavailable native job list prevented
       # automatic recovery even when the relay had no in-flight operation.
       # The inflight_id safety guard above is unchanged.
-      $cooldown=$true
-      $cooldownReason='none'
-      if(Test-Path $bridgeRestartFile){
-        try {
-          $last=[datetimeoffset]::Parse((Get-Content $bridgeRestartFile -Raw).Trim())
-          $cooldown=(([datetimeoffset]::UtcNow-$last).TotalMinutes -ge 10)
-          if(-not $cooldown){$cooldownReason='recent_recovery'}
-        }catch{
-          $cooldown=$false
-          $cooldownReason='unreadable_last_recovery'
-        }
-      }
+      $cooldown=Test-ControlRecoveryCooldown $bridgeRestartFile
+      $cooldownReason='recent_or_unreadable_recovery'
       if($cooldown){
-        # Only the uniquely identified stale Git relay is terminated.
-        # The existing supervisor restarts it; no native jobs are terminated.
+        # The dispatch lock prevents the exact worker from resuming an
+        # operation between an idle heartbeat read and process termination.
+        $dispatch=$null
+        $owned=$null
         try {
-          Stop-Process -Id $current.ProcessId -Force -ErrorAction Stop
-          Set-Content -LiteralPath $bridgeRestartFile -Value (Get-Date -Format o) -Encoding ASCII
-          Add-Content $bridgeLog ('Stalled private Git bridge PID '+$current.ProcessId+
-            ' restarted by existing supervisor '+(Get-Date -Format o))
+          if(-not $health -or $health.schema -ne 2 -or $health.pid -ne $current.ProcessId){
+            throw 'Legacy or missing bridge ownership evidence'
+          }
+          $dispatch=Enter-ControlRepairLock (Join-Path $state 'control-git-bridge-dispatch.lock') 0
+          $latest=Get-Content -LiteralPath $bridgeHealthFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+          if($latest.pid -ne $health.pid -or $latest.process_created -ne $health.process_created -or
+              -not [string]::IsNullOrWhiteSpace([string]$latest.inflight_id) -or
+              $latest.phase -notin @('idle','retrying','syncing','publishing') -or
+              ([datetimeoffset]::UtcNow-[datetimeoffset]::Parse([string]$latest.heartbeat_utc)).TotalSeconds -lt 360){
+            throw 'Exact stale idle bridge evidence unavailable'
+          }
+          $owned=Get-ControlOwnedProcess ([int]$latest.pid) ([double]$latest.process_created)
+          Set-ControlRecoveryAttempt $bridgeRestartFile
+          Stop-ControlOwnedProcess $owned
+          Add-Content $bridgeLog ('Stalled idle private Git bridge restarted '+(Get-Date -Format o))
         }catch{
-          Add-Content $bridgeLog ('Stalled Git bridge restart failed '+(Get-Date -Format o))
+          Add-Content $bridgeLog ('Bridge restart deferred: admission or process ownership unavailable '+(Get-Date -Format o))
+        }finally{
+          if($owned){$owned.Dispose()}
+          if($dispatch){$dispatch.Dispose()}
         }
       }else{
         Add-Content $bridgeLog ('Stalled Git bridge restart deferred cooldown='+
@@ -149,6 +160,15 @@ if($bridge.Count -eq 0){
 }elseif($bridge.Count -gt 1){
   # Two relays would risk duplicate phone actions. Do not kill blindly.
   Add-Content $bridgeLog ('Multiple Git relay workers detected; manual inspection required '+(Get-Date -Format o))
+}
+
+} # Git maintenance never suppresses native relay/API supervision.
+
+if($nativeRelayOk){
+  $rpcStatus=0
+  try{ $rpcStatus=[int](Invoke-WebRequest 'http://127.0.0.1:8995/phone/rpc' -Method Get -UseBasicParsing -TimeoutSec 2).StatusCode }
+  catch{if($_.Exception.Response){$rpcStatus=[int]$_.Exception.Response.StatusCode}}
+  if($rpcStatus -eq 404){Add-Content $bridgeLog ('Native RPC route absent; legacy relay lacks exact drain evidence '+(Get-Date -Format o))}
 }
 
 $hostFile=Join-Path $state 'agent-host.txt'
@@ -190,8 +210,13 @@ if($workerOk){
     $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener.OwningProcess) -ErrorAction SilentlyContinue
     # Explicitly target the known Asterion worker only, never an unknown listener.
     if(-not $owner -or $owner.CommandLine -notmatch 'uvicorn\s+asterion_remote\.app:app'){exit 3}
-    Stop-Process -Id $owner.ProcessId -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 600
+    # A missing response does not prove admitted actions are idle.
+    Add-Content $bridgeLog ('API listener unresponsive; exact drain required, no forced termination '+(Get-Date -Format o))
+    exit 0
+  }
+  $launching=@(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object {$_.CommandLine -match 'uvicorn\s+asterion_remote\.app:app'})
+  if($launching.Count -gt 0){
+    try{if(-not(Stop-ControlUnadmittedStartup $state)){Add-Content $bridgeLog ('API has admitted work or is still starting; no unsafe restart '+(Get-Date -Format o));exit 0}}catch{Add-Content $bridgeLog ('API startup identity unverified; no unsafe restart '+(Get-Date -Format o));exit 0}
   }
   $supervisor=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue|
     Where-Object {$_.Name -match 'powershell' -and $_.CommandLine -match '(?i)start_windows.ps1'})
@@ -203,35 +228,6 @@ if($workerOk){
   exit 0 # The next scheduled check verifies actual startup, never assume success.
 }
 # Private Git bridge liveness is checked above, before native API recovery exits.
-
-# R01: /healthz can be falsely green while a stale original relay
-# has no /phone/rpc. Never restart another process or rebuild pairing.
-if($nativeRelayOk){
-  $rpcStatus=0
-  try{
-    $rpcProbe=Invoke-WebRequest 'http://127.0.0.1:8995/phone/rpc' -Method Get -UseBasicParsing -TimeoutSec 2
-    $rpcStatus=[int]$rpcProbe.StatusCode
-  }catch{
-    if($_.Exception.Response){$rpcStatus=[int]$_.Exception.Response.StatusCode}
-  }
-  if($rpcStatus -eq 404){
-    $reload=Join-Path $PSScriptRoot 'reload_native_wss_after_idle_20261119.ps1'
-    $attempt=Join-Path $state 'v6-native-route-recovery-attempt.txt'
-    $cooldown=$true
-    if(Test-Path $attempt){
-      try{
-        $last=[datetimeoffset]::Parse((Get-Content -LiteralPath $attempt -Raw).Trim())
-        $cooldown=(([datetimeoffset]::UtcNow-$last).TotalMinutes -ge 10)
-      }catch{$cooldown=$false}
-    }
-    $already=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {$_.Name -match '^powershell(?:\.exe)?$' -and $_.CommandLine -match 'reload_native_wss_after_idle_20261119\.ps1'})
-    if($cooldown -and $already.Count -eq 0 -and (Test-Path -LiteralPath $reload)){
-      Set-Content -LiteralPath $attempt -Value (Get-Date -Format o) -Encoding ASCII
-      Start-Process powershell.exe -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$reload+'"'),'-Apply') -WorkingDirectory $root -WindowStyle Hidden | Out-Null
-      Add-Content $bridgeLog ('Native RPC route 404; owner-relay guarded reload invoked '+(Get-Date -Format o))
-    }
-  }
-}
 
 # Native WSS recovery: a running process alone is not proof of a usable phone link.
 # Only intervene after two real phone-side handshake rejections while the phone
@@ -263,18 +259,7 @@ try{
         if($socket.Count -eq 1){
           $owner=Get-CimInstance Win32_Process -Filter ('ProcessId='+$socket[0].OwningProcess) -ErrorAction SilentlyContinue
           if($owner -and $owner.CommandLine -like '*asterion_remote.native_phone_relay:app*'){
-            Stop-Process -Id $owner.ProcessId -Force -ErrorAction Stop
-            Start-Sleep -Milliseconds 400
-            $python=Join-Path $root '.venv\Scripts\python.exe'
-            if(Test-Path $python){
-              Start-Process -FilePath $python -ArgumentList @('-m','uvicorn',
-                'asterion_remote.native_phone_relay:app','--host','127.0.0.1','--port','8995') `
-                -WorkingDirectory $root -WindowStyle Hidden `
-                -RedirectStandardOutput (Join-Path $state 'native-wss.stdout.log') `
-                -RedirectStandardError (Join-Path $state 'native-wss.stderr.log')|Out-Null
-              Set-Content -LiteralPath $nativeLastRestartFile -Value (Get-Date -Format o) -Encoding ASCII
-              Add-Content (Join-Path $state 'control-watchdog-recovery.log') ('Native WSS handshake relay restart '+(Get-Date -Format o))
-            }
+            Add-Content $bridgeLog ('Native WSS rejected handshake; requires exact relay drain '+(Get-Date -Format o))
           }
         }
       }

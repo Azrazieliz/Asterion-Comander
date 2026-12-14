@@ -6,6 +6,7 @@ For devices owned by the operator or explicitly authorized for remote access.
 from __future__ import annotations
 
 import io
+import hmac
 import json
 import os
 import platform
@@ -19,7 +20,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Header
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,6 +29,7 @@ from .command_contract import PC_COMMAND_MAX_CHARS
 from .durable_commands import (DurableJobs, JobConflict, JobCapacity, JobMissing,
                                JobUnavailable, command_fingerprint)
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
+from .restart_guard import RestartGate, RestartAdmission, DRAIN, RELEASE
 from .security import configured_token, require_token
 from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
@@ -55,10 +57,13 @@ COMMAND_LOCK = Lock()
 _COMMAND_STORE = None
 _API_OWNERSHIP = None
 _API_EPOCH = None
+_API_DESCRIPTOR = None
+RESTART_GATE = RestartGate()
 API_STATE = Path(os.getenv('ASTERION_CONTROL_STATE', str(Path.home()/'.asterion-control'))).resolve()
 STATIC = Path(__file__).parent / 'static'
 
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
+app.add_middleware(RestartAdmission, gate=RESTART_GATE)
 app.mount('/static', StaticFiles(directory=STATIC), name='static')
 app.include_router(phone_router)
 app.include_router(nexus_inspection_router)
@@ -71,9 +76,88 @@ app.include_router(owner_apk_delivery_router)
 app.include_router(pairing_router)
 
 
+def _publish_api_descriptor():
+    API_STATE.mkdir(parents=True,exist_ok=True)
+    target=API_STATE/'command-api-owner.json'
+    temp=target.with_name(target.name+'.'+uuid.uuid4().hex+'.incoming')
+    try:
+        with temp.open('x',encoding='utf-8') as out:
+            json.dump(_API_DESCRIPTOR,out,separators=(',',':'),allow_nan=False)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp,target)
+    finally:
+        if temp.exists():temp.unlink()
+
+
+def _publish_restart_lease(lease):
+    previous=_API_DESCRIPTOR["restart_lease"]
+    _API_DESCRIPTOR["restart_lease"]=lease
+    try:_publish_api_descriptor()
+    except Exception:
+        _API_DESCRIPTOR["restart_lease"]=previous
+        raise
+
+
+def _restart_blockers():
+    # Parent producers precede their children. Gate closure prevents new
+    # roots; existing background parents are not mistaken for idle children.
+    from . import native_transfer_batch, folder_operations, interaction_sessions, native_transfer
+    pending=[]
+    db=workflow_automation._db()
+    try:
+        if db.execute("SELECT 1 FROM workflow_automations WHERE state IN ('dispatching','running') LIMIT 1").fetchone():
+            pending.append("workflow_occurrence")
+    finally:db.close()
+    for module, attribute, name in (
+            (native_transfer_batch,"_active","transfer_batch"),
+            (folder_operations,"_active","folder_operation"),
+            (interaction_sessions,"_cancels","interaction_session"),
+            (native_transfer,"_cancels","file_transfer")):
+        if not module._guard.acquire(blocking=False):
+            pending.append(name+"_busy")
+            continue
+        try:
+            if getattr(module,attribute):pending.append(name)
+        finally:module._guard.release()
+    inventory=_COMMAND_STORE.inventory(limit=1)
+    if inventory["reserved_slots"] or inventory["unresolved"]:
+        pending.append("unresolved_native_command")
+    return pending
+
+
+def _owner_supervisor(authorization: str | None = Header(default=None)):
+    supplied=(authorization or "")
+    supplied=supplied[7:] if supplied.startswith("Bearer ") else ""
+    if not hmac.compare_digest(supplied.encode(),configured_token().encode()):
+        raise HTTPException(401,"Owner-local supervisor authorization required")
+
+
+class RestartRequest(BaseModel):
+    epoch: str = Field(pattern=r"^[a-f0-9]{32}$")
+    lease: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.post(DRAIN,dependencies=[Depends(_owner_supervisor)])
+def drain_for_restart(data: RestartRequest):
+    if data.epoch!=_API_EPOCH or _API_DESCRIPTOR is None:
+        raise HTTPException(409,"Native process identity changed")
+    result=RESTART_GATE.drain(data.lease,_restart_blockers,_publish_restart_lease)
+    return {"epoch":_API_EPOCH,"lease":data.lease,"pid":os.getpid(),
+            "process_created":_API_DESCRIPTOR["process_created"],**result}
+
+
+@app.post(RELEASE,dependencies=[Depends(_owner_supervisor)])
+def release_restart(data: RestartRequest):
+    if data.epoch!=_API_EPOCH or _API_DESCRIPTOR is None:
+        raise HTTPException(409,"Native process identity changed")
+    return {"released":RESTART_GATE.release(data.lease,_publish_restart_lease),
+            "epoch":_API_EPOCH,"lease":data.lease}
+
+
 @app.on_event('startup')
 def check_config():
-    global _API_OWNERSHIP, _COMMAND_STORE, _API_EPOCH
+    global _API_OWNERSHIP, _COMMAND_STORE, _API_EPOCH, _API_DESCRIPTOR
     configured_token()
     if not ROOT.is_dir():
         raise RuntimeError(f'ASTERION_REMOTE_ROOT not a directory: {ROOT}')
@@ -86,23 +170,23 @@ def check_config():
         raise RuntimeError('Another native command API owns this state') from exc
     try:
         import psutil
-        _COMMAND_STORE=DurableJobs(RUNTIME)
         _API_EPOCH=uuid.uuid4().hex
-        descriptor={"schema":1,"id":_API_EPOCH,"pid":os.getpid(),
+        _API_DESCRIPTOR={"schema":2,"id":_API_EPOCH,"pid":os.getpid(),
                     "process_created":psutil.Process(os.getpid()).create_time(),
-                    "runtime":str(RUNTIME.resolve()),"state":str(API_STATE)}
-        API_STATE.mkdir(parents=True,exist_ok=True)
-        target=API_STATE/'command-api-owner.json'
-        temp=target.with_suffix('.incoming')
-        with temp.open('w',encoding='utf-8') as out:
-            json.dump(descriptor,out,separators=(',',':'))
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(temp,target)
+                    "runtime":str(RUNTIME.resolve()),"state":str(API_STATE),
+                    "admission_started":False,"restart_lease":None}
+        with worker_process_lock(API_STATE/'command-api-startup.lock'):
+            _publish_api_descriptor()
+        _COMMAND_STORE=DurableJobs(RUNTIME)
+        # A supervisor holding this same lock may terminate only before
+        # admission begins. Never infer startup safety from a missing socket.
+        with worker_process_lock(API_STATE/'command-api-startup.lock'):
+            _API_DESCRIPTOR["admission_started"]=True
+            _publish_api_descriptor()
         if os.getenv('ASTERION_ENABLE_DISCOVERY') == '1':
             create_code()
             start_discovery()
-        workflow_automation.start_worker(safe_path)
+        workflow_automation.start_worker(safe_path, admission=RESTART_GATE)
         _API_OWNERSHIP=ownership
     except BaseException:
         ownership.__exit__(None,None,None)
@@ -167,7 +251,8 @@ def health():
     return {'ok': True, 'app': 'Asterion Control', 'version': '0.8.0', 'os': platform.system(),
             'host': platform.node(), 'root': str(ROOT), 'shell': ALLOW_SHELL,
             'android_shell': ALLOW_ADB_SHELL, 'durable_command_contract': 1,
-            'command_api_epoch': _API_EPOCH,
+            'command_api_epoch': _API_EPOCH, 'restart_contract': 2,
+            'restart_state': RESTART_GATE.snapshot(),
             'capabilities': ['files', 'commands', 'processes', 'system', 'desktop_screen',
                              'desktop_input', 'android_adb', 'android_screen', 'android_input', 'native_android_agent', 'live_websocket_stream']}
 

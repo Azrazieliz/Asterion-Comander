@@ -3,6 +3,7 @@
 param([string]$StateDirectory=(Join-Path $env:LOCALAPPDATA 'AsterionControl'))
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'control_worker_address.ps1')
+. (Join-Path $PSScriptRoot 'control_process_ownership.ps1')
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $state=[IO.Path]::GetFullPath($StateDirectory)
 $python=Join-Path $root '.venv\Scripts\python.exe'
@@ -45,21 +46,45 @@ function Publish-VerifiedEndpoint {
   Move-Item -LiteralPath ($hostFile+'.restart') -Destination $hostFile -Force
   return $true
 }
-# Never interrupt a running build, transfer or other authorized Control job.
-try{
-  if(-not (Test-ControlWorkerUrl $endpoint)){throw 'Saved worker address no longer local'}
-  $running=Invoke-RestMethod ($endpoint+'/api/v1/commands') -Headers @{
-    Authorization=('Bearer '+$env:ASTERION_API_TOKEN)
-  } -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
-  if($null -eq $running -or $null -eq $running.items){throw 'Native job inventory unavailable'}
-  if(@($running.items | Where-Object {$_.status -eq 'running'}).Count -gt 0){
-    throw 'Active Control jobs: restart must wait until they finish'
+# Never interrupt a running build, transfer, stream, session or workflow.
+# The authenticated exact process closes admission before granting readiness.
+if($workers.Count -gt 0){
+  $owner=Read-ControlApiOwner $state
+  $listeners=@(Get-NetTCPConnection -State Listen -LocalPort 8911 -ErrorAction SilentlyContinue |
+    Where-Object {$_.OwningProcess -eq $owner.pid})
+  if($listeners.Count -ne 1 -or -not ($workers.ProcessId -contains $owner.pid)){
+    throw 'Current API ownership or listener unavailable; refusing restart'
   }
-}catch{
-  if($_.Exception.Message -match '^Active Control jobs'){throw}
-  if($workers.Count -gt 0){throw 'Cannot verify Control is idle; refusing risky restart'}
+  $candidate='http://'+$listeners[0].LocalAddress+':8911'
+  if($candidate -ne $endpoint -or -not(Test-ControlWorkerUrl $candidate)){
+    throw 'Exact API endpoint changed; refusing restart'
+  }
+  $process=Get-ControlOwnedProcess ([int]$owner.pid) ([double]$owner.process_created)
+  $lease=[Guid]::NewGuid().ToString('N')
+  $body=@{epoch=$owner.id;lease=$lease}|ConvertTo-Json -Compress
+  $headers=@{Authorization=('Bearer '+$env:ASTERION_API_TOKEN)}
+  $terminated=$false
+  try{
+    $health=Invoke-RestMethod ($endpoint+'/api/v1/health') -Headers $headers -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop
+    if($health.restart_contract -ne 2 -or $health.command_api_epoch -cne $owner.id){
+      throw 'Native restart contract unavailable'
+    }
+    $ready=Invoke-RestMethod ($endpoint+'/api/v1/supervision/drain') -Method Post -Body $body -ContentType 'application/json' -Headers $headers -MaximumRedirection 0 -TimeoutSec 15 -ErrorAction Stop
+    if($ready.ready -ne $true -or $ready.epoch -cne $owner.id -or $ready.lease -cne $lease -or
+        $ready.pid -ne $owner.pid -or [math]::Abs([double]$ready.process_created-[double]$owner.process_created) -gt 0.1){
+      throw ('Native API drain refused: '+($ready.blockers -join ','))
+    }
+    $latest=Read-ControlApiOwner $state
+    if($latest.id -cne $owner.id -or $latest.restart_lease -cne $lease){throw 'Exact drain receipt changed'}
+    Stop-ControlOwnedProcess $process
+    $terminated=$true
+  }finally{
+    if(-not $terminated -and -not $process.HasExited){
+      try{Invoke-RestMethod ($endpoint+'/api/v1/supervision/release') -Method Post -Body $body -ContentType 'application/json' -Headers $headers -MaximumRedirection 0 -TimeoutSec 3 -ErrorAction Stop|Out-Null}catch{}
+    }
+    $process.Dispose()
+  }
 }
-foreach($worker in $workers){Stop-Process -Id $worker.ProcessId -Force -ErrorAction Stop}
 Start-Sleep -Milliseconds 900
 # A separately running Control supervisor may have already brought it back.
 if(Publish-VerifiedEndpoint){Write-Output 'CONTROL_ALREADY_RECOVERED';exit 0}

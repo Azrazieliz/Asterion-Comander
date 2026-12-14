@@ -605,14 +605,18 @@ def resume(ident):
         finally:db.close()
 
 
-def start_worker(safe_path):
+def start_worker(safe_path, admission=None):
     global _THREAD
     with _LOCK:
         if _THREAD is not None and _THREAD.is_alive():return
         _STOP.clear()
         def loop():
             while not _STOP.is_set():
-                try:tick(safe_path)
+                try:
+                    if admission is None:tick(safe_path)
+                    else:
+                        with admission.activity() as allowed:
+                            if allowed:tick(safe_path)
                 except Exception:LOG.warning("Conditional workflow checks deferred")
                 _STOP.wait(5)
         _THREAD=threading.Thread(target=loop,name="asterion-workflow-automation",daemon=True)
