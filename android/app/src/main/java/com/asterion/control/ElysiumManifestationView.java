@@ -42,6 +42,16 @@ final class ElysiumManifestationView extends ElysiumPresenceView {
             canvas.drawText("Character",getWidth()/2f,getHeight()/2f,imagePaint);
             canvas.drawText("unavailable",getWidth()/2f,getHeight()/2f+imagePaint.getTextSize()*1.4f,imagePaint);
         }
+        // Generic output does not imply a signed Character voice or mouth rig.
+        // Keep the canonical projection unchanged; display only a separate
+        // device-clock amplitude indicator.
+        float voice=voiceAmplitude();
+        if(voice>0.015f){
+            imagePaint.setColor(0xFF83E7E1);
+            float w=getWidth()*0.32f*voice,h=Math.max(2,getHeight()*0.015f);
+            canvas.drawRoundRect((getWidth()-w)/2,getHeight()-h*2,(getWidth()+w)/2,getHeight()-h,h/2,h/2,imagePaint);
+        }
+        continueVoicePresentation();
         canonicalFrames++;canonicalDrawNanos+=System.nanoTime()-start;
     }
     @Override public JSONObject renderingMeasurements(){

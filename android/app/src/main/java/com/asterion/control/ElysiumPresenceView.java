@@ -40,6 +40,15 @@ public class ElysiumPresenceView extends View {
     private long lastFrame,settleBy;
     private int frames;
     private long drawNanos;
+    private final Runnable voiceChanged=this::invalidate;
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();ElysiumVoicePresentation.attach(voiceChanged);}
+    @Override protected void onDetachedFromWindow(){ElysiumVoicePresentation.detach(voiceChanged);super.onDetachedFromWindow();}
+    protected final float voiceAmplitude(){
+        return quiet?0:(float)Math.min(1,ElysiumVoicePresentation.amplitude()*4);
+    }
+    protected final void continueVoicePresentation(){
+        if(!quiet&&ElysiumVoicePresentation.bound()&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
+    }
 
     public ElysiumPresenceView(Context context){this(context,Surface.OVERLAY);}
     ElysiumPresenceView(Context context,Surface surface) {
@@ -228,10 +237,14 @@ public class ElysiumPresenceView extends View {
         stroke(0xFF8477B5,1.2f);
         curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2-accent*3,48,eyeY-6);
         curve(c,61,eyeY-6,65,eyeY-7-arousal*2,69,eyeY-6-curiosity*2);
-        stroke(0xFFAC7F9D,1.35f);curve(c,50,69,56,69+valence*3,61,69);fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
+        float voice=voiceAmplitude();
+        if(voice>0.015f){fill(0xFFAC7F9D);c.drawOval(51,69-voice*1.7f,61,69+voice*3.1f,p);}
+        else{stroke(0xFFAC7F9D,1.35f);curve(c,50,69,56,69+valence*3,61,69);}
+        fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
         fill(0xFF9CEDE8);path.reset();path.moveTo(77,34);path.lineTo(84,39);path.lineTo(78,46);path.lineTo(75,41);path.close();c.drawPath(path,p);
         stroke(quiet?0xFF9593B1:0xFF83E7E1,1.3f);c.drawArc(44,150,70,160,20,140,false,p);c.restore();c.restore();frames++;drawNanos+=System.nanoTime()-start;
         // Finite easing after actual state changes; no permanent animation loop.
         if(!quiet&&now<settleBy&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
+        else continueVoicePresentation();
     }
 }

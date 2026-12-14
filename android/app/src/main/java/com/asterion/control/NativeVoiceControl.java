@@ -28,6 +28,16 @@ final class NativeVoiceControl {
         refreshMicrophonePermission(owner, runtime);
         return runtime;
     }
+    /** Separate synthesis-only host. It cannot admit recording, microphone
+     * access or a canonical dialogue; it does not request audio focus. */
+    static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){
+        Handler main=new Handler(Looper.getMainLooper());
+        return new NativeVoiceRuntime(new NativeVoiceKernelEngine(),new NativeVoiceRuntime.Dialogue(){
+            @Override public boolean submit(long epoch,String text,String language,Reply reply){return false;}
+            @Override public void cancel(long epoch){}
+        },epoch->{},(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+            listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
+    }
     /** Call on permission result, foreground return, and observed revocation. */
     static void refreshMicrophonePermission(Context owner, NativeVoiceRuntime runtime) {
         runtime.microphonePermission(owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
