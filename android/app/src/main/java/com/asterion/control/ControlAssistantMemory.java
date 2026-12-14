@@ -38,7 +38,11 @@ final class ControlAssistantMemory {
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c){super(c,DB,null,5);}
+        Database(Context c){super(c,DB,null,5,db->{
+            // The default Android corruption handler deletes damaged databases.
+            // Keep the original encrypted evidence for explicit recovery.
+            throw new IllegalStateException("encrypted_memory_database_corrupt_preserved");
+        });}
         @Override public void onCreate(SQLiteDatabase db){
             db.execSQL("CREATE TABLE IF NOT EXISTS memory("+
                 "id TEXT PRIMARY KEY, project TEXT NOT NULL, origin TEXT NOT NULL,"+
@@ -583,6 +587,8 @@ final class ControlAssistantMemory {
             "active INTEGER NOT NULL, due INTEGER NOT NULL, parent TEXT NOT NULL, waiting INTEGER NOT NULL,"+
             "nonce BLOB NOT NULL,payload BLOB NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS schedule_due ON schedule_row(kind,active,enabled,due,seq)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS schedule_local_due ON schedule_row(active,enabled,due,seq,kind)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS schedule_active ON schedule_row(active,seq,kind)");
         db.execSQL("CREATE INDEX IF NOT EXISTS schedule_parent ON schedule_row(parent,waiting,seq)");
         db.execSQL("CREATE TABLE IF NOT EXISTS schedule_meta(id INTEGER PRIMARY KEY CHECK(id=1),nonce BLOB NOT NULL,payload BLOB NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS schedule_receipt(seq INTEGER PRIMARY KEY AUTOINCREMENT,"+
@@ -754,6 +760,21 @@ final class ControlAssistantMemory {
             }
             ContentValues entry=new ContentValues();entry.put("schedule_id",id);entry.put("occurrence",occurrence);
             sealSource(entry,secret,binding,plain);db.insertOrThrow("schedule_receipt",null,entry);
+        }
+        void receiptNotification(String id,String occurrence,String notice)throws Exception{
+            String binding=receiptAad(id,occurrence);JSONObject receipt;
+            try(Cursor c=db.rawQuery("SELECT nonce,payload FROM schedule_receipt WHERE schedule_id=? AND occurrence=?",new String[]{id,occurrence})){
+                if(!c.moveToFirst())throw new IllegalStateException("schedule_receipt_missing");
+                receipt=new JSONObject(openSource(secret,binding,c.getBlob(0),c.getBlob(1)));
+            }
+            if(!receipt.getString("occurrence_id").equals(occurrence))throw new SecurityException("schedule_receipt_identity_mismatch");
+            String prior=receipt.optString("notification");
+            if(prior.equals(notice))return;
+            if(!"not_attempted_at_result_commit".equals(prior))throw new SecurityException("schedule_receipt_notification_conflict");
+            receipt.put("notification_before_dispatch",prior).put("notification",notice);
+            ContentValues entry=new ContentValues();sealSource(entry,secret,binding,receipt.toString());
+            if(db.update("schedule_receipt",entry,"schedule_id=? AND occurrence=?",new String[]{id,occurrence})!=1)
+                throw new IllegalStateException("schedule_receipt_update_failed");
         }
         JSONArray receipts(String id,long after,int limit)throws Exception{
             if(after<0||limit<1||limit>100)throw new IllegalArgumentException("invalid_schedule_receipt_page");

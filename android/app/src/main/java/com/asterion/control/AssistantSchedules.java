@@ -147,6 +147,8 @@ final class AssistantSchedules {
         }catch(Exception unavailable){return "notification_unavailable";}
     }
     private static void finish(Context c,JSONObject r,String status,String output)throws Exception{
+        if(!r.has("occurrence_id"))r.put("occurrence_id","legacy-uncertain-"+r.getString("id"));
+        if(!r.has("last_due_ms"))r.put("last_due_ms",0);
         r.put("last_state",status).put("last_result",output).put("last_finished_ms",System.currentTimeMillis())
             .put("notification","not_attempted");
         ControlAssistantMemory.schedules(c,rows->{
@@ -158,7 +160,10 @@ final class AssistantSchedules {
         // Persist result before notification; no notification replay after process death.
         if(status.equals("completed")){
             String notice=notifyResult(c,r.getString("id"));
-            r.put("notification",notice);put(c,r);
+            r.put("notification",notice);
+            ControlAssistantMemory.schedules(c,rows->{
+                rows.put(r);rows.receiptNotification(r.getString("id"),r.getString("occurrence_id"),notice);return null;
+            });
         }
     }
     private static void rearmRemindersLocked(Context c)throws Exception{
