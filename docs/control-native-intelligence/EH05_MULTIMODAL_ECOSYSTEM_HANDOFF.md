@@ -23,7 +23,12 @@ Branch: `work/control-eh05-multimodal-ecosystem-20261214`. Exact base `d2952e469
 | Intermediate handoff | `bfe677c2c6d1c431dc39394469cdd7781412bd3d` | `87b1f1ba61f00c9158335109650dd83848e1d2da` |
 | Related original verification and transient text consumption | `67078a728dd33cc8e77e21b439acb3fadf616d5a` | `4ca8f3871d25cdbb115d18cb691c63315fc44b6e` |
 
-Current production source checkpoint: `67078a728dd33cc8e77e21b439acb3fadf616d5a`; tree `4ca8f3871d25cdbb115d18cb691c63315fc44b6e`. This handoff/regression commit descends from it.
+| Related original host regression and handoff | `0ef351f66c42ab38dc8dc9ed345fa390139966f9` | `ccf73a2a761bba2ad5fdc00139b019fbbd62d47a` |
+| Correct v5 selection and temporal projection compatibility | `32a46e764f64ef8b7e050ccaedb6ff31aed26b1c` | `ddd970662433c78fa9a3f44880c83aa1b0e832e2` |
+| Source-balanced visual class distribution | `3148c8ebdeac7deb5947e454c28966276c19ed27` | `1dc6399eeb2e95a7bafc4e5df1fdbf978cdab188` |
+| Exact receipt provenance migration | `f7627b9dd5a26cfe19bcd05fa13ea504af2683e5` | `c723e02db3e3b501489924a85d4fac36111d406a` |
+
+Current production source checkpoint: `f7627b9dd5a26cfe19bcd05fa13ea504af2683e5`; tree `c723e02db3e3b501489924a85d4fac36111d406a`. This handoff is a documentation-only descendant.
 
 Each material publication used GitHub tree creation, commit creation and non-forced expected-head ref update, followed by ref/commit/tree retrieval; exact tree matched. No direct Git transport: github.com DNS failed in the local container. No Rust/Cargo or Android SDK available. No fabricated native compile or qualification.
 
@@ -76,6 +81,12 @@ java -cp classes com.asterion.control.EH05OriginalTextTest
 ```
 
 Actual host checks on exact production blobs `d36a5523e2b9c3c31365d48c0fc6baaf49ac4915` and `f21216d4a355cf6f6c4d89b7470fbabec5dd15b0`; regression blob `e14e84b0c2ccceb1f1ceb37aedc741ed5b2f489d`. Inert UTF-8 multilingual text, literal markup, invalid UTF-8/control bytes, unsupported type/extent, digest and extent mismatch, final revocation, exact maximum-size read. Android dialog/provider rechecks uncompiled and not physically executed.
+
+## Iterative correction and recognition expansion
+
+The v5 model selection consumer now accepts the new sealed schema. Temporal projection evidence searches by representation family rather than assuming it is the last descriptor. Native visual recognition uses both localized source-disjoint nearest support and source-balanced class distribution support (each acquisition source receives equal weight, even with repeated examples). Leave-one-source-out radii derive from admitted examples; conflicting nearest identities remain ambiguous, insufficient distribution support is explicitly reported. Native pixel fixture regression computes distances/radii independently. This is acquisition fit, not independent calibration, generalized vision or confirmed OCR. Native and Android execution remain unavailable.
+
+Partner receipt history now marks newly exact request-bound observations separately from legacy/unconfirmed status. Older metadata is not certified retroactively and cannot prevent a fresh exact observation from reconciling; an unavailable or conflicting later check preserves the last exact bound result and its historical typed values. The regression `tests/native_control/EH05PartnerObservationTest.java` covers explicit response doubles, legacy migration, mismatched request/status, exact state, cancellation eligibility, rejected free-form data, terminal conflict and withdrawal. Authored, not executed: Android/org.json dependency absent in the host environment. It would not by itself prove a live signed provider.
 
 ## Qualification and migration
 
