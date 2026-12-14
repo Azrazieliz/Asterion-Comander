@@ -110,7 +110,11 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public void microphonePermission(boolean granted) {
         long turn;
         synchronized (gate) { permission = granted; turn = epoch; }
-        if (!granted) terminate(turn, State.STOPPED, "permission_revoked");
+        if (!granted) {
+            boolean microphone;
+            synchronized(gate){microphone=turn==epoch&&inputSource==Input.OWNER_MICROPHONE;}
+            if(microphone)terminate(turn,State.STOPPED,"permission_revoked");
+        }
         synchronized (gate) { publish(epoch); }
     }
     public void microphoneMuted(boolean value) {
@@ -148,11 +152,23 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         }
     }
 
+    /** Host must not open the microphone until native admission succeeded.
+     * A LISTENING state alone may mean the accepted model is still opening. */
+    public boolean captureReady(long turn){
+        synchronized(gate){
+            return live(turn)&&state==State.LISTENING&&inputSource==Input.OWNER_MICROPHONE&&nativeId!=null&&permission&&!muted&&!ended;
+        }
+    }
+    /** An actual capture device/clock/backpressure failure cannot be turned
+     * into a complete recognized utterance. This retires the exact turn. */
+    public void captureAborted(long turn,String reason){
+        terminate(turn,State.FAILED,reason==null?"capture_failed":reason);
+    }
     /** Called only after the actual capture device reports that it started. */
     public boolean captureStarted(long turn) {
         boolean accepted;
         synchronized (gate) {
-            accepted = live(turn) && state == State.LISTENING && inputSource == Input.OWNER_MICROPHONE && permission && !muted;
+            accepted = live(turn) && state == State.LISTENING && inputSource == Input.OWNER_MICROPHONE && nativeId!=null && permission && !muted;
             if (accepted) {
                 activeCapture = true; captureUncertain = false; publish(turn);
                 // A direct executor can synchronously fail or Stop/revoke in
@@ -206,8 +222,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 callbacks.execute(() -> {
                     synchronized (gate) {
                         if (!live(turn)) return;
-                        try { engine.validateRecognitionForDispatch(id, result); }
-                        catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
+                        if(result.acquired()&&result.finalSegment()&&result.transcript()!=null&&!result.transcript().isBlank()){
+                            try { engine.validateRecognitionForDispatch(id, result); }
+                            catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("recognition_authority_retired", problem)); return; }
+                        }
                         try { listener.recognized(turn, result); }
                         catch (RuntimeException failed) { listenerFailure(turn); return; }
                         if (!live(turn)) return;
@@ -270,7 +288,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
             synchronized (gate) { if (!live(turn)) return false; }
             NativeId opened = synthesisOnly ? engine.openSynthesis(selectedLanguage) : engine.open(rate, channels, selectedLanguage);
             synchronized (gate) {
-                if (live(turn)) { nativeId = opened; return true; }
+                if (live(turn)) { nativeId = opened; publish(turn); return true; }
             }
             cancelNative(opened, "superseded_while_opening");
         } catch (Exception problem) { terminate(turn, State.FAILED, engineFailure("native_open_failed", problem)); }

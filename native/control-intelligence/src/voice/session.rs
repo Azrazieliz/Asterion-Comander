@@ -129,6 +129,7 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
         "voice.sequence.profile"=>Ok(super::sequence::contract()),
         "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
             "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
+        "voice.accepted.active"=>temporal_admission::with_host_registry(|registry|registry.active_binding()),
         "voice.open"|"voice.openAccepted"=>{
             let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
             let source_channels=bounded(q,"channels",1,1,2)? as u16;
@@ -159,6 +160,11 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
                 let requested=q["acceptanceId"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact acceptance ID required")?;
                 let artifact=q["artifactSha256"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact inference artifact required")?;
                 Some(temporal_admission::with_host_registry(|registry|{
+                    if let Some(generation)=q.get("acceptanceGeneration"){
+                        if generation.as_u64()!=Some(registry.binding_generation()){
+                            return Err("E_ACCEPTANCE_STALE: selected binding generation changed".into());
+                        }
+                    }
                     let session=registry.start(&language,profile.id())?;
                     if session.acceptance_id()!=requested||session.artifact_sha256()!=artifact{return Err("E_ACCEPTANCE_SCOPE: active signed model differs from requested binding".into());}
                     Ok(session)

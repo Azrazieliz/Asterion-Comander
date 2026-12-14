@@ -6,7 +6,31 @@ import org.json.JSONObject;
 /** Exact transient voice JNI protocol; no platform or hosted speech fallback. */
 final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     private final String candidateJson, candidateHash;
-    private record AcceptedBinding(String id, String artifact, String language, String audioProfile, int rate, int channels) {}
+    private record AcceptedBinding(String id, String artifact, String language, String audioProfile, int rate, int channels, Long generation) {}
+    record ActiveBinding(String id,String artifact,String language,String profile,int rate,int channels,long maximumSeconds,long generation,long validUntil) {}
+    /** Dedicated read-only registry query. This does not select, install, or
+     * make a model current. In particular there is no fallback to a candidate. */
+    static ActiveBinding activeBinding()throws Exception{
+        JSONObject r=NativeControlKernel.callVoiceHost(new JSONObject().put("operation","voice.accepted.active"));
+        if(!"asterion.control.voice-active-binding/1".equals(r.getString("schema"))||
+            exactBoolean(r,"microphoneAuthorized")||exactBoolean(r,"productionActivationGranted"))
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active binding");
+        String id=r.getString("acceptanceId"),artifact=r.getString("artifactSha256"),language=r.getString("language"),profile=r.getString("audioProfile");
+        NativeVoiceKernelEngine checked=forAcceptedModel(id,artifact,language,profile);
+        long rate=unsignedInteger(r,"sampleRate"),channels=unsignedInteger(r,"channels"),seconds=unsignedInteger(r,"maximumSeconds"),
+            generation=unsignedInteger(r,"generation"),validUntil=unsignedInteger(r,"validUntil");
+        if(rate!=checked.acceptedBinding.rate()||channels!=checked.acceptedBinding.channels()||seconds<=0||
+            generation<=0||validUntil<=0||seconds>Long.MAX_VALUE/rate)
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active audio profile");
+        return new ActiveBinding(id,artifact,language,profile,(int)rate,(int)channels,seconds,generation,validUntil);
+    }
+    static NativeVoiceKernelEngine forActiveBinding(ActiveBinding value){
+        NativeVoiceKernelEngine checked=forAcceptedModel(value.id(),value.artifact(),value.language(),value.profile());
+        AcceptedBinding b=checked.acceptedBinding;
+        if(b.rate()!=value.rate()||b.channels()!=value.channels()||value.generation()<=0)
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: active binding changed");
+        return new NativeVoiceKernelEngine(new AcceptedBinding(b.id(),b.artifact(),b.language(),b.audioProfile(),b.rate(),b.channels(),value.generation()));
+    }
     private final AcceptedBinding acceptedBinding;
     private final java.util.Set<NativeVoiceRuntime.NativeId> acceptedSessions = new java.util.HashSet<>();
     private final java.util.Map<NativeVoiceRuntime.NativeId, String> candidates = new java.util.HashMap<>();
@@ -31,7 +55,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             case "pcm-s16le-stereo-48000-rational16k/1" -> new int[]{48000,2};
             default -> throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: unsupported source profile");
         };
-        return new NativeVoiceKernelEngine(new AcceptedBinding(acceptanceId, artifactSha256, language, audioProfile, format[0], format[1]));
+        return new NativeVoiceKernelEngine(new AcceptedBinding(acceptanceId, artifactSha256, language, audioProfile, format[0], format[1], null));
     }
     /** Explicit isolated evaluation only. The product constructor above remains
      * unbound. An artifact hash authenticates selected bytes, not human competence
@@ -112,6 +136,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
             if (rate != acceptedBinding.rate() || channels != acceptedBinding.channels() || !acceptedBinding.language().equals(language))
                 throw new IllegalStateException("E_ACCEPTANCE_SCOPE: incompatible audio profile or language");
             request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact()).put("audioProfile", acceptedBinding.audioProfile());
+            if(acceptedBinding.generation()!=null)request.put("acceptanceGeneration",acceptedBinding.generation());
         }
         JSONObject result = call(request);
         NativeVoiceRuntime.NativeId id = new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));

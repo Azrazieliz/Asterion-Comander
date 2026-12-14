@@ -176,6 +176,25 @@ impl Registry{
             return Err("E_ACCEPTANCE_STALE: retired recognition lease".into());
         }Ok(())
     }
+    /// Read only the independently installed and selected current acceptance.
+    /// No candidate, preference, or request can create the registry or select
+    /// a model through this query. The generation pins a subsequent open.
+    pub fn active_binding(&mut self)->Result<Value,String>{
+        let clock=self.current()?;
+        let id=self.active.as_ref().ok_or("E_ACCEPTANCE_MISSING")?;
+        let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+        if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){
+            return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());
+        }
+        let profile=Profile::from_id(&item.record.audio_profile)?;
+        Ok(json!({"schema":"asterion.control.voice-active-binding/1","acceptanceId":id,
+            "artifactSha256":item.record.artifact_sha256,"language":item.record.language,
+            "audioProfile":profile.id(),"sampleRate":profile.source_rate(),"channels":profile.channels(),
+            "maximumSeconds":super::source_profile::MAX_SOURCE_SECONDS,"generation":self.generation,
+            "validUntil":item.record.valid_until.min(self.snapshot.valid_until),
+            "microphoneAuthorized":false,"productionActivationGranted":false}))
+    }
+    pub fn binding_generation(&self)->u64{self.generation}
     /// Native recognition boundary, for a host that has independently granted
     /// this PCM stream. This API never opens a microphone. The host still owns
     /// capture authorization, session generation and cancellation.
