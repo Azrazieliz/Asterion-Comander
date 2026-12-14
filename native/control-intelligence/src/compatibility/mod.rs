@@ -2,6 +2,7 @@
 //! never a filename, URI, sensor grant, publisher identity or executable.
 //! A matching SHA-256 establishes integrity only; caller labels are untrusted.
 pub mod png;
+pub mod csv;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -11,7 +12,9 @@ pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 pub fn inspect() -> Value {
     json!({"schema":"asterion.control.artifact-capabilities/1",
         "profile":"png-static-rgba8-v1", "codec":"native-png-zlib",
-        "operations":["artifact.png.decode","artifact.png.encode","artifact.png.transcode"],
+        "operations":["artifact.png.decode","artifact.png.encode","artifact.png.transcode","artifact.csv.decode","artifact.csv.edit"],
+        "additionalProfiles":["csv-utf8-inert-cells-v1"],
+        "csvLimits":{"fileBytes":csv::MAX_FILE_BYTES,"cells":csv::MAX_CELLS},"csvExecutesFormulas":false,
         "limits":{"fileBytes":png::MAX_FILE_BYTES,"pixels":png::MAX_PIXELS,
             "dimension":png::MAX_DIMENSION,"metadataBytes":png::MAX_METADATA_BYTES},
         "colorTypes":[0,2,3,4,6],"bitDepths":[1,2,4,8],"packedDepthsOnlyFor":[0,3],"interlace":false,
@@ -42,6 +45,12 @@ pub fn invoke_host(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let label=q["sourceId"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=256&&
         !s.chars().any(char::is_control)).ok_or("E_TYPE: bounded source label required")?;
     let operation=q["operation"].as_str().ok_or("E_TYPE: artifact operation required")?;
+    if matches!(operation,"artifact.csv.decode"|"artifact.csv.edit"){
+        let raw=bytes(&q["csv"],csv::MAX_FILE_BYTES)?;
+        let actual=png::sha256(&raw);
+        if digest(&q["expectedSha256"])?!=actual{return Err("E_INTEGRITY: CSV source digest mismatch".into());}
+        return csv::invoke(q,operation,label,&raw,&actual,cancel);
+    }
     let (image,source_hash,source_kind)=match operation {
         "artifact.png.decode"|"artifact.png.transcode"=>{
             let raw=bytes(&q["png"],png::MAX_FILE_BYTES)?;
