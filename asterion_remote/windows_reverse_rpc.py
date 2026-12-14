@@ -26,6 +26,7 @@ REQUEST_ID = re.compile(r"[a-f0-9]{32}\Z")
 _EXACT = {
     ("GET", "/api/v1/device-health"),
     ("GET", "/api/v1/recovery/status"),
+    ("GET", "/api/v1/recovery/reconcile-candidate"),
     ("POST", "/api/v1/recovery/start"),
     ("GET", "/api/v1/monitors"),
     ("GET", "/api/v1/phone"),
@@ -41,7 +42,7 @@ _EXACT = {
 }
 _SCOPED = {
     "GET": (
-        r"/api/v1/recovery/status\?request_id=[a-f0-9]{32}",
+        r"/api/v1/recovery/status\?request_id=[a-f0-9]{32}(?:&include_age=true)?",
         r"/api/v1/phone/transfers/[a-f0-9]{32}",
         r"/api/v1/phone/transfers\?limit=(?:[1-9]|[1-4][0-9]|50)(?:&before=[a-f0-9]{32})?",
         r"/api/v1/phone/folder-operations/[a-f0-9]{32}",

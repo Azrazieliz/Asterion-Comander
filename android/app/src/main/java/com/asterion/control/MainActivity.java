@@ -2075,6 +2075,7 @@ public final class MainActivity extends Activity {
     try{repairIo.execute(()->{
       JSONObject result=null;String detail="Windows receipt unavailable; independent supervisor recovery required.";
       boolean terminal=false;
+      long receiptProbeStarted=android.os.SystemClock.elapsedRealtime();
       try{
         String stage=prefs.getString("pending_repair_stage","submitted");
         if("prepared".equals(stage)){
@@ -2097,7 +2098,7 @@ public final class MainActivity extends Activity {
             // polls read only this exact ID, even across Activity recreation.
             result=repairRequest(ticket,generation,"/api/v1/recovery/start","POST",request);
           }
-        }else result=repairRequest(ticket,generation,"/api/v1/recovery/status?request_id="+ticket,"GET",null);
+        }else result=repairRequest(ticket,generation,"/api/v1/recovery/status?request_id="+ticket+"&include_age=true","GET",null);
         if(result!=null){
           if(!ticket.equals(result.optString("id"))||!prefs.getString("pending_repair_mode","auto").equals(result.optString("mode")))
             throw new IllegalStateException("Different repair receipt; no replay");
@@ -2112,16 +2113,21 @@ public final class MainActivity extends Activity {
           if(result.has("error"))detail+="\n"+result.optString("error","");
         }
       }catch(TransferRequestFailure e){
+        result=null;terminal=false;
         detail=e.status==404?"No exact receipt available. Original ID retained; no automatic replay.":
           "Windows recovery request unavailable or refused (HTTP "+e.status+"). Original ID retained.";
-      }catch(Exception e){detail="Windows receipt unavailable: "+e.getClass().getSimpleName()+". Original ID retained.";}
+      }catch(Exception e){result=null;terminal=false;detail="Windows receipt unavailable: "+e.getClass().getSimpleName()+". Original ID retained.";}
       final JSONObject receipt=result;final boolean settled=terminal;final String summary=detail;
       runOnUiThread(()->{
         if(!repairCurrent(ticket,generation)||!fullRepairInProgress)return;
         if(receipt!=null){
           sampleLocalConnection();
-          observed(connectionScope(),OperationalConnectionEvidence.Capability.REPAIR,true,
-            android.os.SystemClock.elapsedRealtime(),25000,"exact Windows receipt");
+          // The worker computes age from its original durable timestamp.
+          // Subtract from request start, not receipt/render time.
+          long age=receipt.optLong("observation_age_ms",-1);
+          if(age>=0&&age<=receiptProbeStarted)
+            observed(connectionScope(),OperationalConnectionEvidence.Capability.REPAIR,true,
+              receiptProbeStarted-age,25000,"exact Windows receipt");
         }
         if(settled){
           // Keep the terminal identity separately. Only this operation's
@@ -2141,6 +2147,28 @@ public final class MainActivity extends Activity {
         }
       });
     });}catch(java.util.concurrent.RejectedExecutionException stopped){fullRepairInProgress=false;}
+  }
+  private void reviewRepairJournal(){
+    if(destroyed||!retainedReadEnabled()){toast("Enable original paired access to inspect the repair journal");return;}
+    final String token=prefs.getString("token",""),url=prefs.getString("url","");
+    io.execute(()->{
+      try{
+        JSONObject candidate=pcTransferRequest("/api/v1/recovery/reconcile-candidate","GET",null,token);
+        String id=candidate.getString("id"),phase=candidate.getString("phase"),pointer=candidate.getString("pointer_state");
+        if(!id.matches("[a-f0-9]{32}")||!java.util.Arrays.asList("verified","permission_required","link_verified","partial","failed").contains(phase)||
+            !java.util.Arrays.asList("consistent","reconciliation_required").contains(pointer)||
+            candidate.optBoolean("mutation_performed",true))throw new IllegalStateException("Unverified review");
+        String detail="Retained repair "+id+"\nFinal phase: "+phase.replace('_',' ')+"\n"+
+          ("consistent".equals(pointer)?"Current pointer agrees with the unique journal.":"Current pointer requires explicit Windows reconciliation.")+
+          "\nNo repair was started and no receipt was changed. Existing pending identities remain retained.";
+        runOnUiThread(()->{
+          if(!destroyed&&retainedReadEnabled()&&token.equals(prefs.getString("token",""))&&url.equals(prefs.getString("url","")))
+            new AlertDialog.Builder(this).setTitle("Repair journal review").setMessage(detail).setPositiveButton("Close",null).show();
+        });
+      }catch(Exception unavailable){runOnUiThread(()->{
+        if(!destroyed)toast("Unique terminal repair cannot be verified. Preserve the journal for operator review.");
+      });}
+    });
   }
   private void repairDeviceLink(){
     if(!prefs.getString("token","").isEmpty()&&!prefs.getString("url","").isEmpty()){
@@ -2167,6 +2195,7 @@ public final class MainActivity extends Activity {
     button(recovery,"Force reinitialize all components","power",false,()->fullRepair(true));
     gap(recovery,6);button(recovery,"Cycle status","check",false,this::showCycleStatus);
     gap(recovery,6);button(recovery,"Retained transfer history","check",false,()->showTransferHistory(""));
+    gap(recovery,6);button(recovery,"Review repair journal","check",false,this::reviewRepairJournal);
     wide(summary,recovery);
     gap(summary,10);pairingFeedback=t("Your phone is the controller. Connect once; the Windows worker follows.",12,DesignSystem.MUTED,false);
     pairingFeedback.setMaxLines(13);wide(summary,pairingFeedback);

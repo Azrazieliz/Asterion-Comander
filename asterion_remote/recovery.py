@@ -135,12 +135,21 @@ def _exact(ticket):
         raise
     return current if current.get("id") == ticket else retained
 
+def _receipt_age(result):
+    stamp=result.get("updated")
+    age=time.time()-stamp if type(stamp) in (float,int) else None
+    if age is None or not math.isfinite(age) or age<0:return None
+    return int(age*1000) if age<=(1<<53)/1000 else None
+
+
 @router.get("/status")
-def recovery_status(request_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$")):
+def recovery_status(request_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
+                    include_age: bool = Query(default=False)):
     result = _exact(request_id) if isinstance(request_id,str) else _read()
     if result is None:
         raise HTTPException(404, "No receipt for this repair")
-    return _view(result)
+    view=_view(result)
+    return {**view,"observation_age_ms":_receipt_age(result)} if include_age is True else view
 
 def _chain_leaf():
     directory = STATE / "repair-receipts"
@@ -168,6 +177,28 @@ def _chain_leaf():
     if visited != set(rows):
         raise HTTPException(503, "Disconnected repair histories require operator review")
     return leaf
+
+@router.get("/reconcile-candidate")
+def recovery_reconcile_candidate():
+    """Read-only operator review; never repairs a pointer or starts work."""
+    try:
+        with _lock, worker_process_lock(STATE/"repair-admission.lock"), worker_process_lock(STATE/"repair-execution.lock"):
+            leaf=_chain_leaf()
+            if leaf["phase"] not in TERMINAL:
+                raise HTTPException(409,"Final repair outcome unproven; operator review required")
+            pointer_state="consistent"
+            try:
+                current=_read()
+                if current!=leaf:pointer_state="reconciliation_required"
+            except HTTPException:
+                pointer_state="reconciliation_required"
+            return {"id":leaf["id"],"phase":leaf["phase"],"mode":leaf["mode"],
+                    "revision":leaf.get("revision",0),"pointer_state":pointer_state,
+                    "observation_age_ms":_receipt_age(leaf),
+                    "requires_explicit_confirmation":True,"mutation_performed":False}
+    except WorkerAlreadyRunning as exc:
+        raise HTTPException(409,"Repair ownership is active") from exc
+
 
 @router.post("/reconcile")
 def recovery_reconcile(request: RepairReconcile):
