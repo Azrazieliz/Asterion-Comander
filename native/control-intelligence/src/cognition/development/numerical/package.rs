@@ -61,14 +61,17 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
         if q.get("input").is_some()||q.get("mechanism").is_some(){return Err("E_REVISION: frozen invocation".into());}
         state=unseal(CURSOR,cp)?;
         let m=unpack(&state["mechanism"],cancel)?;
-        let child=&state["child"]["state"];
+        if steps==0||work(q)==0{return Err("E_RESOURCE: empty hybrid grant".into());}
+        let inner:Value=serde_json::from_str(state["childJson"].as_str().ok_or("E_SCHEMA: missing child tape")?)
+            .map_err(|_|"E_SCHEMA: invalid child tape")?;
+        let child=&inner["state"];
         if child["mechanism"]!=state["mechanism"]["program"]["consumer"]||
-            child["input"]!=state["producer"]||state["cost"]!=cost(&m)||
+            state["producerDigest"]!=digest("control.development.input",&child["input"])?||state["cost"]!=cost(&m)||
             child["transitions"].as_u64().and_then(|n|n.checked_add(1))!=state["transitions"].as_u64()||
             child["primitiveWork"].as_u64().and_then(|n|n.checked_add(cost(&m)))!=state["primitiveWork"].as_u64(){
             return Err("E_REVISION: child execution changed".into());
         }
-        request=json!({"checkpoint":state["child"]});
+        request=json!({"checkpoint":inner});
     }else{
         let body=&q["mechanism"];
         let m=unpack(body,cancel)?;
@@ -86,15 +89,18 @@ pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Resul
         }
         let producer=json!({"numeric":y,"numericalRevision":sealed(MODEL_DOMAIN,&m)?["digest"],"sourceRoots":body["sourceRoots"]});
         request=json!({"mechanism":consumer,"input":producer});
-        state=json!({"mechanism":body,"input":q["input"],"cost":units,"producer":producer});
+        state=json!({"mechanism":body,"input":q["input"],"cost":units,"producerDigest":digest("control.development.input",&producer)?});
         grant["steps"]=json!(steps-1);
         grant["primitiveWork"]=json!(work(q)-units);
     }
     grant["memoryBytes"]=json!(memory(q)/2);
     request["grant"]=grant;
     let mut result=execute_mechanism(&request,cancel)?;
-    let first=state.get("child").is_none();
-    state["child"]=result["checkpoint"].take();
+    // Keep the entire inner WP09 cursor in its native number representation.
+    // The host independently checks the outer mechanism, input and totals.
+    let first=state.get("childJson").is_none();
+    let inner=result.as_object_mut().and_then(|o|o.remove("checkpoint")).ok_or("E_INVARIANT: missing consumer tape")?;
+    state["childJson"]=json!(serde_json::to_string(&inner).map_err(|e|e.to_string())?);
     let cost=state["cost"].as_u64().ok_or("E_INTEGRITY: producer cost")?;
     for (field,total,local,amount) in [("primitiveWork","primitiveWorkTotal","primitiveWorkThisGrant",cost),
         ("transitions","nativeStepsTotal","nativeStepsThisGrant",1)]{

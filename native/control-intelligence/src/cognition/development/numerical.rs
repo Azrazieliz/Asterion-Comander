@@ -387,7 +387,14 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if ["model","input","consumer"].iter().any(|k|q.get(*k).is_some()){
             return Err("E_REVISION: composition resume cannot replace producer or consumer".into());
         }
-        let state:Value=unseal(COMPOSE_DOMAIN,&q["checkpoint"])?;
+        let saved:Value=unseal(COMPOSE_DOMAIN,&q["checkpoint"])?;
+        // Read old authenticated cursors too. Newly emitted nested closures
+        // travel in a single UTF-8 field so no intermediate JSON reader can
+        // normalize a WP09 floating value into an integer.
+        let state:Value=if let Some(raw)=saved.get("closureJson"){
+            serde_json::from_str(raw.as_str().ok_or("E_SCHEMA: numerical closure")?)
+                .map_err(|_|"E_SCHEMA: invalid numerical closure")?
+        }else{saved};
         if state["schema"]!=COMPOSE || state["inner"]["state"]["input"]!=state["producer"]["input"]{
             return Err("E_INTEGRITY: numerical composition frozen input".into());
         }
@@ -415,7 +422,8 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if inner["state"]["mechanism"]["revision"]!=producer["consumerRevision"]{
         return Err("E_REVISION: composition consumer changed".into());
     }
-    let checkpoint=sealed(COMPOSE_DOMAIN,&json!({"schema":COMPOSE,"producer":producer,"inner":inner}))?;
+    let closure=serde_json::to_string(&json!({"schema":COMPOSE,"producer":producer,"inner":inner})).map_err(|e|e.to_string())?;
+    let checkpoint=sealed(COMPOSE_DOMAIN,&json!({"schema":COMPOSE,"closureJson":closure}))?;
     if resident_bytes(&checkpoint)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: composition checkpoint residency".into());}
     let advanced=result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0);
     Ok(json!({"state":result["state"],"complete":result["complete"],"producer":producer,"consumer":result,
