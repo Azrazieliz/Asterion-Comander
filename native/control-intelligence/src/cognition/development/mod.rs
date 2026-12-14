@@ -1,5 +1,5 @@
-//! Control-owned development of executable intelligence. All operational bodies
-//! remain ordinary WP09 programs. Content identity is never host authority.
+//! Control-owned development of executable intelligence. Pure numerical producers and closed
+//! WP09 consumers share the mechanism execution boundary. Content identity is never host authority.
 pub mod architecture;
 pub mod diagnosis;
 pub mod discovery;
@@ -293,7 +293,11 @@ pub fn execute_cancelable(q: &Value, cancel: &AtomicBool) -> Result<Value, Strin
                 "resources":{"serializedBytes":stored,"estimatedResidentBytes":resident,"physicalMemoryMeasured":false},
                 "identityAuthenticated":false,"independentQualification":false,"activationAuthorized":false}))
         },
-        "cognition.development.mechanism.execute" | "cognition.development.mechanism.resume" => execute_mechanism(q,cancel),
+        "cognition.development.mechanism.execute" | "cognition.development.mechanism.resume" => {
+            if numerical::package::applies(&q["mechanism"])||numerical::package::applies(&q["checkpoint"]["state"]["mechanism"]){
+                numerical::package::run(q,cancel)
+            }else{execute_mechanism(q,cancel)}
+        },
         "cognition.development.review.prepare" => diagnosis::prepare_review(q,cancel),
         _ => Err(format!("E_UNSUPPORTED: native development operation {op}")),
     }

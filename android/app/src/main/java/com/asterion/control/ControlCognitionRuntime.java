@@ -496,6 +496,9 @@ public final class ControlCognitionRuntime {
             JSONObject grant=qualification.getJSONObject("resourcePolicy");
             JSONObject preparation=new JSONObject(exact.toString()).put("operation","cognition.development.mechanism.prepare")
                 .put("grant",new JSONObject().put("memoryBytes",grant.getLong("memoryBytes")));
+            if("asterion.control.numerical-mechanism/1".equals(exact.optString("schema")))
+                preparation=new JSONObject().put("operation","cognition.development.numerical.package")
+                    .put("mechanism",exact).put("grant",grant);
             JSONObject result=NativeControlKernel.call(preparation);
             if(!"prepared".equals(result.optString("state"))||
                 !ControlAcceptedMechanisms.pin(mechanism).equals(ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(result.getJSONObject("mechanism")))))
@@ -941,6 +944,8 @@ public final class ControlCognitionRuntime {
             {"cognition.development.compare","Compare actual output quality and downstream usefulness"},
             {"cognition.development.interaction.compare","Measure producer and consumer interactions"},
             {"cognition.development.review.prepare","Prepare an evidence-bound successor review"},
+            {"cognition.development.numerical.expand","Construct trainable matrix, recurrent and interaction modules"},
+            {"cognition.development.numerical.package","Prepare a typed numerical or hybrid candidate for independent review"},
             {"cognition.development.numerical.fit","Fit native numerical candidates with retained optimizer state"},
             {"cognition.development.numerical.grow","Investigate residuals and construct zero-gated numerical successors"},
             {"cognition.development.numerical.compare","Measure numerical candidates on disjoint evidence"},

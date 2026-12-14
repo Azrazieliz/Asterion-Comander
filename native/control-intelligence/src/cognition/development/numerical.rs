@@ -1,6 +1,8 @@
 //! Native candidate numerical computation. Pure scalar DAGs are an extensible
 //! first differentiable family, not a second language interpreter or an
 //! accepted intelligence. No sensor, tool, evaluator or activation authority.
+mod blocks;
+pub(super) mod package;
 use super::{digest, roots, validate_mechanism, execute_mechanism};
 use crate::cognition::engineering::{encode, resident_bytes};
 use serde::{Deserialize, Serialize};
@@ -437,7 +439,9 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "independentQualification":false,"activationAuthorized":false}))
         },
         "cognition.development.numerical.fit"|"cognition.development.numerical.fit.resume"=>fit(q,cancel),
+        "cognition.development.numerical.package"=>package::prepare(q,cancel),
         "cognition.development.numerical.grow"=>growth(q,cancel),
+        "cognition.development.numerical.expand"=>blocks::expand(q,cancel),
         "cognition.development.numerical.compare"=>compare(q,cancel),
         "cognition.development.numerical.compose"|"cognition.development.numerical.compose.resume"=>compose(q,cancel),
         _=>Err("E_UNSUPPORTED: numerical development operation".into()),
@@ -447,7 +451,7 @@ pub(super) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn sample()->Model{
+    pub(super) fn sample()->Model{
         Model{schema:MODEL.into(),input_ports:vec![Port{id:"x".into(),meaning:"normalized input".into(),unit:"1".into()}],
             output_ports:vec![Port{id:"y".into(),meaning:"normalized response".into(),unit:"1".into()}],
             nodes:vec![Node{id:"x".into(),operation:Op::Input{slot:0}},

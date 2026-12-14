@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Host-only acceptance logic for pure developmental WP09 mechanisms.
+/** Host-only acceptance logic for pure WP09 and native numerical mechanisms.
  * The owning encrypted cognition transaction persists the returned registry.
  * No caller-supplied key, result, score, or candidate digest can create trust.
  * This class has no OS/effect authority and does not provide production keys. */
@@ -143,10 +143,30 @@ final class ControlAcceptedMechanisms {
         for(Map.Entry<String,Object> s:pins.entrySet())if(!sources.live(project,s.getKey(),identity(s.getValue()),now))return false;
         return true;
     }
+    private static void requireAuthority(Map<String,Object> registry,String authority){
+        if(registry.containsKey("withdrawnAuthorities")&&collection(registry,"withdrawnAuthorities").containsKey(authority))
+            throw denied("mechanism_authority_withdrawn");
+    }
+    private static void auditDecision(Map<String,Object> r,Map<String,Object> decision,byte[] signature){
+        List<Object> ledger=array(r.get("history"));
+        Map<String,Object> row=object(ledger.get(ledger.size()-1));
+        row.put("decision",decision);row.put("signature",Base64.getEncoder().encodeToString(signature));
+    }
+    static void withdraw(Map<String,Object> r,Authority a,Map<String,Object> d,byte[] sig,long now)throws Exception{
+        decision(a,d,sig,"withdraw-authority",now);
+        String nonce=unusedDecision(r,d);requireAuthority(r,a.id);
+        if(integer(d.get("expectedEpoch"))!=integer(r.get("epoch")))throw denied("authority_epoch_changed");
+        r.putIfAbsent("withdrawnAuthorities",new LinkedHashMap<String,Object>());
+        collection(r,"withdrawnAuthorities").put(a.id,now);
+        Map<String,Object> active=collection(r,"active");
+        for(String key:new ArrayList<>(active.keySet()))
+            if(a.id.equals(qual(entry(r,identity(active.get(key)))).get("authority")))active.remove(key);
+        consumeDecision(r,nonce,d);history(r,"withdraw-authority","",a.id,"",now);auditDecision(r,d,sig);
+    }
     private static void eligible(Map<String,Object> r,String id,String runtime,Sources sources,long now,Set<String> visiting,Set<String> checked)throws Exception{
         if(checked.contains(id))return;
         if(!visiting.add(id)||visiting.size()>64)throw denied("dependency_cycle_or_extent");
-        Map<String,Object> e=entry(r,id),q=qual(e);equal(pin(q),id,"accepted_body_changed");
+        Map<String,Object> e=entry(r,id),q=qual(e);equal(pin(q),id,"accepted_body_changed");requireAuthority(r,identity(q.get("authority")));
         if(collection(r,"revoked").containsKey(id)||!runtime.equals(q.get("runtime"))||integer(q.get("expiresAtMs"))<=now||integer(q.get("issuedAtMs"))>now||!sourceLive(q,sources,now))throw denied("accepted_revision_unavailable");
         for(Map.Entry<String,Object> dep:object(q.get("acceptedDependencies")).entrySet()){
             String target=identity(dep.getValue());equal(current(r,identity(dep.getKey())),target,"accepted_dependency_changed");
@@ -157,10 +177,10 @@ final class ControlAcceptedMechanisms {
     private static void eligible(Map<String,Object> r,String id,String runtime,Sources sources,long now)throws Exception{eligible(r,id,runtime,sources,now,new HashSet<>(),new HashSet<>());}
     private static void history(Map<String,Object> r,String action,String slot,String before,String after,long now)throws Exception{
         long epoch=Math.addExact(integer(r.get("epoch")),1);r.put("epoch",epoch);
-        array(r.get("history")).add(Map.of("epoch",epoch,"action",action,"slot",slot,"before",before,"after",after,"atMs",now));
+        array(r.get("history")).add(new LinkedHashMap<>(Map.of("epoch",epoch,"action",action,"slot",slot,"before",before,"after",after,"atMs",now)));
     }
     static String activate(Map<String,Object> r,Authority a,Map<String,Object> q,byte[] qs,Map<String,Object> d,byte[] ds,Sources sources,NativeValidation nativeValidation,long now)throws Exception{
-        signature(a.evaluator,QUALIFICATION,q,qs);decision(a,d,ds,"activate",now);String nonce=unusedDecision(r,d);
+        requireAuthority(r,a.id);signature(a.evaluator,QUALIFICATION,q,qs);decision(a,d,ds,"activate",now);String nonce=unusedDecision(r,d);
         equal(q.get("schema"),QUALIFICATION,"qualification_schema_changed");equal(q.get("authority"),a.id,"qualification_authority_changed");equal(q.get("runtime"),a.runtime,"qualification_runtime_changed");
         if(integer(q.get("issuedAtMs"))>now||integer(q.get("expiresAtMs"))<=now)throw denied("qualification_expired_or_not_yet_valid");
         identity(q.get("evaluatorRevision"));identity(q.get("evidenceDigest"));identity(q.get("criteriaDigest"));
@@ -169,7 +189,8 @@ final class ControlAcceptedMechanisms {
         equal(d.get("qualification"),id,"decision_candidate_changed");equal(d.get("slot"),slot,"decision_scope_changed");
         equal(d.get("expectedPredecessor"),prior,"activation_predecessor_changed");equal(q.get("expectedPredecessor"),prior,"qualification_predecessor_changed");
         if(collection(r,"entries").containsKey(id)||collection(r,"revoked").containsKey(id))throw denied("qualification_already_used");
-        Map<String,Object> m=mechanism(q);equal(m.get("schema"),"asterion.control.computational-mechanism/1","mechanism_schema_changed");
+        Map<String,Object> m=mechanism(q);if(!Set.of("asterion.control.computational-mechanism/1","asterion.control.numerical-mechanism/1").contains(m.get("schema")))
+            throw denied("mechanism_schema_changed");
         identity(m.get("revision"));identity(m.get("programDigest"));text(m.get("id"));object(m.get("program"));object(m.get("contract"));
         Set<String> roots=new HashSet<>();for(Object root:array(m.get("sourceRoots")))if(!roots.add(text(root)))throw denied("duplicate_source_root");
         if(roots.isEmpty()||!roots.equals(object(q.get("sourcePins")).keySet())||!sourceLive(q,sources,now))throw denied("source_closure_unavailable");
@@ -218,17 +239,17 @@ final class ControlAcceptedMechanisms {
         return Map.of("id",id,"mechanism",mechanism(q),"resourcePolicy",q.get("resourcePolicy"),"sourceRoots",new ArrayList<>(object(q.get("sourcePins")).keySet()),"capability",capability,"consumer",consumer,"authority",q.get("authority"),"evidenceDigest",q.get("evidenceDigest"));
     }
     static String rollback(Map<String,Object> r,Authority a,Map<String,Object> d,byte[] sig,Sources sources,long now)throws Exception{
-        decision(a,d,sig,"rollback",now);String nonce=unusedDecision(r,d);String slot=identity(d.get("slot")),prior=current(r,slot),target=identity(d.get("target"));
-        equal(d.get("expectedPredecessor"),prior,"rollback_predecessor_changed");Map<String,Object> e=entry(r,prior);
+        requireAuthority(r,a.id);decision(a,d,sig,"rollback",now);String nonce=unusedDecision(r,d);String slot=identity(d.get("slot")),prior=current(r,slot),target=identity(d.get("target"));
+        equal(d.get("expectedPredecessor"),prior,"rollback_predecessor_changed");Map<String,Object> e=entry(r,prior);equal(qual(e).get("authority"),a.id,"predecessor_authority_changed");
         equal(e.get("predecessor"),target,"rollback_not_immediate_predecessor");Map<String,Object> q=qual(entry(r,target));
         equal(q.get("authority"),a.id,"rollback_authority_changed");equal(slot(q),slot,"rollback_scope_changed");eligible(r,target,a.runtime,sources,now);
-        collection(r,"active").put(slot,target);consumeDecision(r,nonce,d);history(r,"rollback",slot,prior,target,now);return target;
+        collection(r,"active").put(slot,target);consumeDecision(r,nonce,d);history(r,"rollback",slot,prior,target,now);auditDecision(r,d,sig);return target;
     }
     static void revoke(Map<String,Object> r,Authority a,Map<String,Object> d,byte[] sig,long now)throws Exception{
-        decision(a,d,sig,"revoke",now);String nonce=unusedDecision(r,d);String id=identity(d.get("target")),slot=identity(d.get("slot"));Map<String,Object> q=qual(entry(r,id));
+        requireAuthority(r,a.id);decision(a,d,sig,"revoke",now);String nonce=unusedDecision(r,d);String id=identity(d.get("target")),slot=identity(d.get("slot"));Map<String,Object> q=qual(entry(r,id));
         equal(q.get("authority"),a.id,"revocation_authority_changed");equal(slot(q),slot,"revocation_scope_changed");equal(d.get("expectedPredecessor"),current(r,slot),"revocation_predecessor_changed");
         if(collection(r,"revoked").containsKey(id))throw denied("already_revoked");collection(r,"revoked").put(id,now);
-        if(id.equals(current(r,slot)))collection(r,"active").remove(slot);consumeDecision(r,nonce,d);history(r,"revoke",slot,id,"",now);
+        if(id.equals(current(r,slot)))collection(r,"active").remove(slot);consumeDecision(r,nonce,d);history(r,"revoke",slot,id,"",now);auditDecision(r,d,sig);
     }
     /** Remove executable/evidence-bearing bodies when source retention is
      * withdrawn, including transitive accepted dependants. Only opaque IDs

@@ -88,6 +88,11 @@ public final class ControlAcceptedMechanismsTest {
         ControlAcceptedMechanisms.revoke(registry,authority,revoke,sign(owner,ControlAcceptedMechanisms.DECISION,revoke),NOW);
         reject(()->resolve(registry,"base",first,map("x",2),GRANT,NOW));
         reject(()->resolve(registry,"downstream",downstream,map("x",2),GRANT,NOW));
+        Map<String,Object> withdraw=decision("withdraw-authority","downstream",downstream,downstream,"withdraw");
+        withdraw.put("expectedEpoch",registry.get("epoch"));
+        ControlAcceptedMechanisms.withdraw(registry,authority,withdraw,sign(owner,ControlAcceptedMechanisms.DECISION,withdraw),NOW);
+        reject(()->resolve(registry,"base",second,map("x",2),GRANT,NOW));
+        reject(()->activate(registry,q,"base","","after-withdrawal"));
         sources.remove("source-a");check(ControlAcceptedMechanisms.pruneSources(registry,LIVE,NOW)==3);
         check(ControlAcceptedMechanisms.object(registry.get("entries")).isEmpty());
         check(ControlAcceptedMechanisms.object(registry.get("active")).isEmpty());

@@ -752,6 +752,7 @@ public final class ControlCognitiveStore {
                 String action=decision.getString("action"),id;
                 if("rollback".equals(action))id=ControlAcceptedMechanisms.rollback(registry,authority,body,signature,acceptedSources(next),now);
                 else if("revoke".equals(action)){ControlAcceptedMechanisms.revoke(registry,authority,body,signature,now);id=decision.getString("target");}
+                else if("withdraw-authority".equals(action)){ControlAcceptedMechanisms.withdraw(registry,authority,body,signature,now);id=authority.id;}
                 else throw new SecurityException("unsupported_protected_mechanism_decision");
                 next.put("acceptedMechanisms",new JSONObject(registry));
                 return commit(image,next,"mechanism."+action,"protected-mechanism-authority",new JSONArray().put(id),now).put("acceptedRevision",id);

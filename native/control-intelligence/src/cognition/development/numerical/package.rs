@@ -1,0 +1,114 @@
+//! An export is an executable candidate only. Decisions, domain, signed
+//! evidence, source pins and policy are independently checked by the host.
+use super::*;
+const FAMILY:&str="asterion.control.numerical-mechanism/1";
+const CURSOR:&str="control.development.numerical-consumer";
+pub(in crate::cognition::development) fn applies(v:&Value)->bool{v["schema"]==FAMILY}
+
+fn build(id:&str,m:&Model,consumer:&Value)->Result<Value,String>{
+    if id.trim().is_empty(){return Err("E_TYPE: mechanism id".into());}
+    let mut sources=m.source_roots.clone();
+    let mut output=json!("array");
+    let mut dependencies=json!([]);
+    if !consumer.is_null(){
+        let analysis=validate_mechanism(consumer)?;
+        if consumer["contract"]["numericInputPorts"]!=encode(&m.output_ports)? ||
+            consumer["contract"]["inputTypes"]["/numeric"]!="array" ||
+            !analysis["inputPaths"].as_array().is_some_and(|p|p.iter().any(|v|
+                v.as_str().is_some_and(|s|s=="/numeric"||s.starts_with("/numeric/")))){
+            return Err("E_INCOMPATIBLE: pure consumer must read the exact typed producer".into());
+        }
+        sources.extend(roots(&consumer["sourceRoots"])?);
+        dependencies=consumer["dependencies"].clone();
+        output=consumer["contract"]["outputType"].clone();
+    }
+    // Preserve binary64 round trips across Android JSON's number reformatting.
+    let encoded=serde_json::to_string(m).map_err(|e|e.to_string())?;
+    let program=json!({"modelJson":encoded,"consumer":consumer});
+    let mut out=json!({"schema":FAMILY,"id":id,"programDigest":digest("control.numerical.executable",&program)?,
+        "program":program,"contract":{"inputTypes":{"":"array"},"numericInputPorts":m.input_ports,
+        "numericOutputPorts":m.output_ports,"outputType":output,"consumerContract":consumer["contract"],
+        "representation":"ordered-finite-binary64/1"},"sourceRoots":sources,
+        "dependencies":dependencies,"predecessor":m.predecessor});
+    out["revision"]=json!(digest("control.numerical.mechanism",&out)?);
+    Ok(out)
+}
+fn unpack(body:&Value,cancel:&AtomicBool)->Result<Model,String>{
+    let s=body["program"]["modelJson"].as_str().ok_or("E_SCHEMA: numerical tape")?;
+    let m:Model=serde_json::from_str(s).map_err(|e|format!("E_SCHEMA: numerical tape {e}"))?;
+    validate(&m,cancel)?;
+    if build(body["id"].as_str().ok_or("E_TYPE: mechanism id")?,&m,&body["program"]["consumer"])?!=*body{
+        return Err("E_INTEGRITY: numerical mechanism body or identity changed".into());
+    }
+    Ok(m)
+}
+pub(super) fn prepare(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let body=if let Some(v)=q.get("mechanism"){unpack(v,cancel)?;v.clone()}else{
+        let m=open_model(&q["model"],cancel)?;
+        build(q["id"].as_str().ok_or("E_TYPE: mechanism id")?,&m,&q["consumer"])?
+    };
+    if resident_bytes(&body)?.saturating_mul(8)>memory(q){return Err("E_RESOURCE: candidate package residency".into());}
+    Ok(json!({"state":"prepared","mechanism":body,"objectiveComplete":false,
+        "independentQualification":false,"activationAuthorized":false}))
+}
+pub(in crate::cognition::development) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    admit(q)?;stop(cancel)?;
+    let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
+    let steps=grant["steps"].as_u64().unwrap_or(512);
+    let mut state:Value;
+    let mut request:Value;
+    if let Some(cp)=q.get("checkpoint"){
+        if q.get("input").is_some()||q.get("mechanism").is_some(){return Err("E_REVISION: frozen invocation".into());}
+        state=unseal(CURSOR,cp)?;
+        let m=unpack(&state["mechanism"],cancel)?;
+        let child=&state["child"]["state"];
+        if child["mechanism"]!=state["mechanism"]["program"]["consumer"]||
+            child["input"]!=state["producer"]||state["cost"]!=cost(&m)||
+            child["transitions"].as_u64().and_then(|n|n.checked_add(1))!=state["transitions"].as_u64()||
+            child["primitiveWork"].as_u64().and_then(|n|n.checked_add(cost(&m)))!=state["primitiveWork"].as_u64(){
+            return Err("E_REVISION: child execution changed".into());
+        }
+        request=json!({"checkpoint":state["child"]});
+    }else{
+        let body=&q["mechanism"];
+        let m=unpack(body,cancel)?;
+        let x:Vec<f64>=decode(&q["input"])?;
+        let units=cost(&m);
+        let consumer=&body["program"]["consumer"];
+        let extra=u64::from(!consumer.is_null());
+        if steps<=extra||work(q).saturating_sub(extra)<units{return Err("E_RESOURCE: producer plus consumer grant".into());}
+        let y=predict(&m,&x,cancel)?;
+        if consumer.is_null(){
+            return Ok(json!({"state":"completed","complete":true,"objectiveComplete":false,"result":y,
+                "outputTypeSatisfied":true,"mechanismRevision":body["revision"],"outputPorts":m.output_ports,
+                "sourceRoots":body["sourceRoots"],"activationAuthorized":false,"independentQualification":false,
+                "receipt":{"nativeStepsTotal":1,"nativeStepsThisGrant":1,"primitiveWorkTotal":units,"primitiveWorkThisGrant":units}}));
+        }
+        let producer=json!({"numeric":y,"numericalRevision":sealed(MODEL_DOMAIN,&m)?["digest"],"sourceRoots":body["sourceRoots"]});
+        request=json!({"mechanism":consumer,"input":producer});
+        state=json!({"mechanism":body,"input":q["input"],"cost":units,"producer":producer});
+        grant["steps"]=json!(steps-1);
+        grant["primitiveWork"]=json!(work(q)-units);
+    }
+    grant["memoryBytes"]=json!(memory(q)/2);
+    request["grant"]=grant;
+    let mut result=execute_mechanism(&request,cancel)?;
+    let first=state.get("child").is_none();
+    state["child"]=result["checkpoint"].take();
+    let cost=state["cost"].as_u64().ok_or("E_INTEGRITY: producer cost")?;
+    for (field,total,local,amount) in [("primitiveWork","primitiveWorkTotal","primitiveWorkThisGrant",cost),
+        ("transitions","nativeStepsTotal","nativeStepsThisGrant",1)]{
+        for (key,n) in [(total,amount),(local,if first{amount}else{0})]{
+            let value=result["receipt"][key].as_u64().and_then(|v|v.checked_add(n)).ok_or("E_RESOURCE: receipt overflow")?;
+            result["receipt"][key]=json!(value);
+        }
+        state[field]=result["receipt"][total].clone();
+    }
+    result["consumerRevision"]=state["mechanism"]["program"]["consumer"]["revision"].clone();
+    for field in ["programDigest","sourceRoots"]{result[field]=state["mechanism"][field].clone();}
+    result["mechanismRevision"]=state["mechanism"]["revision"].clone();
+    result["inputDigest"]=json!(digest("control.development.input",&state["input"])?);
+    result["checkpoint"]=sealed(CURSOR,&state)?;
+    if resident_bytes(&result)?.saturating_mul(4)>memory(q){return Err("E_RESOURCE: numerical invocation residency".into());}
+    Ok(result)
+}
