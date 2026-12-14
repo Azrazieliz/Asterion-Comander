@@ -187,7 +187,7 @@ final class ElysiumManifestation {
             long ticket=localEpoch;CancellationSignal signal=new CancellationSignal();checking=signal;
             try{worker.execute(()->{
                 boolean valid=false;
-                try(ParcelFileDescriptor file=!signal.isCanceled()&&owner.readable(expected)?context.getContentResolver().openFileDescriptor(Uri.parse(expected.uri),"r",signal):null){
+                try(ParcelFileDescriptor file=!signal.isCanceled()&&owner.readable(expected)?openCharacter(Uri.parse(expected.uri),signal):null){
                     valid=file!=null&&file.getStatSize()>0&&file.getFd()>=0&&!signal.isCanceled()&&owner.readable(expected);
                 }catch(RuntimeException|IOException ended){}
                 boolean allowed=valid;

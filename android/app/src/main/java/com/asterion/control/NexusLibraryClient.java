@@ -134,8 +134,12 @@ final class NexusLibraryClient {
             }
             NexusLibraryProtocol.require(LIVE.size()<32&&!LIVE.containsKey(grant.token()),"Library session capacity");
             LIVE.put(grant.token(),session);
+            try{
+                session.expiry=EXPIRY.schedule(session::retire,Math.max(0,grant.deadlineElapsed-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+            }catch(RuntimeException unavailable){
+                session.retire();throw unavailable;
+            }
         }
-        session.expiry=EXPIRY.schedule(session::retire,Math.max(0,grant.deadlineElapsed-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
         return session;
     }
     private static Session session(Context c,Uri uri)throws Exception{
@@ -154,7 +158,11 @@ final class NexusLibraryClient {
         return session;
     }
     static boolean hasLiveRead(Context c,Uri uri){
-        try{session(c,uri);return true;}catch(Exception ended){return false;}
+        try{
+            Session selected=session(c,uri);
+            NexusLibraryProtocol.Item item=selected.items.get(uri.getPathSegments().get(3));
+            return item!=null&&(!"K01".equals(item.type)||selected.verifiedCurrent(item));
+        }catch(Exception ended){return false;}
     }
     static JSONObject descriptor(Context c,Uri uri)throws Exception{
         Session session=session(c,uri);return session.items.get(uri.getPathSegments().get(3)).json();
@@ -185,6 +193,11 @@ final class NexusLibraryClient {
         private void clearVerified(){
             synchronized(verifiedGate){if(verified!=null){verified.close();verified=null;}}
             java.util.concurrent.ScheduledFuture<?> task=expiry;if(task!=null)task.cancel(false);
+        }
+        private boolean verifiedCurrent(NexusLibraryProtocol.Item item){
+            synchronized(verifiedGate){
+                return timeLive()&&verified!=null&&verified.item.same(item)&&item.same(items.get(item.id));
+            }
         }
         private volatile Map<String,NexusLibraryProtocol.Item> items=Map.of();
         private Session(Context context,String identity,NexusLibraryProtocol.Grant grant){
@@ -305,7 +318,8 @@ final class NexusLibraryClient {
                     "Nexus source pin changed during verification");
                 check(stop);
                 synchronized(verifiedGate){
-                    if(retired||!timeLive()||(stop!=null&&stop.isCanceled()))throw new SecurityException("Nexus scope ended");
+                    if(retired||!timeLive()||!item.same(items.get(item.id))||(stop!=null&&stop.isCanceled()))
+                        throw new SecurityException("Nexus source changed or scope ended");
                     if(verified!=null)verified.close();
                     verified=new VerifiedFile(item,pinned);pinned=null;
                 }
@@ -321,12 +335,13 @@ final class NexusLibraryClient {
         }
         private ParcelFileDescriptor openVerified(NexusLibraryProtocol.Item item,CancellationSignal stop)throws Exception{
             Uri uri=address(item);check(stop);
+            NexusLibraryProtocol.require(verifiedCurrent(item),"Verified Character selection ended");
             try(ParcelFileDescriptor probe=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
                 NexusLibraryProtocol.require(probe!=null&&probe.getStatSize()==item.bytes,"Nexus source extent changed");
                 check(stop);
             }catch(SecurityException revoked){retire();throw revoked;}
             synchronized(verifiedGate){
-                if(retired||!timeLive()||(stop!=null&&stop.isCanceled())||verified==null||!verified.item.same(item))
+                if(retired||!timeLive()||!item.same(items.get(item.id))||(stop!=null&&stop.isCanceled())||verified==null||!verified.item.same(item))
                     throw new SecurityException("Verified Character selection ended; select it again in Nexus");
                 return ParcelFileDescriptor.dup(verified.file.getFileDescriptor());
             }

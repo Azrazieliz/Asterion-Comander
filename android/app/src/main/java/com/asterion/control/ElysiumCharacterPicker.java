@@ -86,7 +86,7 @@ final class ElysiumCharacterPicker {
         }
         void probe(){
             if(!current())return;boolean allowed=readable(uri);
-            if(allowed&&scoped)try(ParcelFileDescriptor file=screen.getContentResolver().openFileDescriptor(uri,"r",signal)){
+            if(allowed&&scoped)try(ParcelFileDescriptor file=openCharacter(uri,signal)){
                 allowed=file!=null&&file.getStatSize()>0&&file.getFd()>=0&&readable(uri);
             }catch(RuntimeException|IOException ended){allowed=false;}
             if(!current())return;if(allowed)schedule();else deny();
