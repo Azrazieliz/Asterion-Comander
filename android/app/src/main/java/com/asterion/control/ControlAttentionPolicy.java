@@ -23,17 +23,22 @@ public final class ControlAttentionPolicy {
         String effort=task.optString("effort","ultra");
         if(!task.has("effort")&&task.optDouble("difficulty",1)<.1&&task.optDouble("uncertainty",1)<.05&&task.optDouble("consequence",1)<.1)effort="standard";
         int workers=Math.max(1,requestedLimit);
-        long observed=number(health,"observedAt","observed_at_ms",0);
+        final long observed,thermal,battery,available,reserve,need;
+        long runtimeFree=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));
+        try{
+            observed=number(health,"observedAt","observed_at_ms",0);
+            thermal=number(health,"thermalStatus","thermal_status",-1);
+            battery=number(health,"batteryPercent","battery_percent",-1);
+            available=number(health,"availableMemoryBytes","available_memory_bytes",runtimeFree);
+            reserve=number(health,"reserveMemoryBytes","reserve_memory_bytes",0);
+            need=number(task,"memoryBytes","memoryBytes",0);
+        }catch(IllegalArgumentException invalid){return new Decision(false,"invalid_resource_telemetry",effort,1,0);}
         // Compare positive timestamps by direction; adding a tolerance to the
         // clock can overflow. Do not narrow telemetry and wrap critical heat.
-        boolean stale=observed>0&&(now<0||(observed>now?observed-now>5000:now-observed>120000));if(stale)workers=1;
-        long thermal=number(health,"thermalStatus","thermal_status",-1),battery=number(health,"batteryPercent","battery_percent",-1);
+        boolean stale=observed>0&&!freshTimestamp(observed,now);if(stale)workers=1;
         boolean charging=bool(health,"charging","charging",false),foreground=task.optBoolean("foreground",false);
         boolean pressure=bool(health,"foregroundPressure","foreground_pressure",false)||health.optBoolean("memory_pressure",false);
         boolean saver=bool(health,"powerSave","power_save",false);
-        long runtimeFree=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));
-        long available=number(health,"availableMemoryBytes","available_memory_bytes",runtimeFree);
-        long reserve=number(health,"reserveMemoryBytes","reserve_memory_bytes",0),need=task.optLong("memoryBytes",0);
         // Clamp before subtraction: a negative reported capacity plus a
         // positive reserve must not wrap into an enormous allocation grant.
         long capacity=Math.max(0,available);
@@ -48,6 +53,24 @@ public final class ControlAttentionPolicy {
     }
     public static double priority(JSONObject task,long now){return task.optInt("priority",0)+(task.optBoolean("foreground",false)?100d:0d)
         +Math.log1p(Math.max(0,now-task.optLong("createdAt",now))/1000d);}
-    private static long number(JSONObject value,String camel,String snake,long fallback){return value.has(camel)?value.optLong(camel,fallback):value.optLong(snake,fallback);}
+    private static boolean freshTimestamp(long observed,long now){
+        return observed>0&&now>=0&&(observed>now?observed-now<=5000:now-observed<=120000);
+    }
+    /** Resource renewal requires a fresh exact integer observation, never a coerced timestamp. */
+    static boolean freshObservation(JSONObject health,long now){
+        if(health==null)return false;
+        try{return freshTimestamp(number(health,"observedAt","observed_at_ms",0),now);}
+        catch(IllegalArgumentException malformed){return false;}
+    }
+    private static long number(JSONObject value,String camel,String snake,long fallback){
+        String field=value.has(camel)?camel:value.has(snake)?snake:null;
+        if(field==null)return fallback;
+        Object raw=value.opt(field);
+        if(raw instanceof Byte||raw instanceof Short||raw instanceof Integer||raw instanceof Long)
+            return ((Number)raw).longValue();
+        if(raw instanceof java.math.BigInteger)try{return ((java.math.BigInteger)raw).longValueExact();}
+        catch(ArithmeticException overflow){throw new IllegalArgumentException("resource_integer_out_of_range:"+field,overflow);}
+        throw new IllegalArgumentException("resource_integer_required:"+field);
+    }
     private static boolean bool(JSONObject value,String camel,String snake,boolean fallback){return value.has(camel)?value.optBoolean(camel,fallback):value.optBoolean(snake,fallback);}
 }

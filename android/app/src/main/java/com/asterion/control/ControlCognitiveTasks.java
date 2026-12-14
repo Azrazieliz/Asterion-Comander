@@ -544,8 +544,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         long proposed=Math.max(reservation,wantedMemory>0?wantedMemory*4:reservation);
         JSONObject renewal=new JSONObject().put("schema",RESOURCE_RENEWAL_SCHEMA).put("grant",grant).put("memoryBytes",proposed);
         decision.put("renewal",renewal).put("nativeBlocker",copy(blocked)).put("identicalGrantRetry",false);
-        long observed=health.has("observedAt")?health.optLong("observedAt",0):health.optLong("observed_at_ms",0);
-        if(observed<=0||observed>now+5000||now-observed>120000)
+        if(!ControlAttentionPolicy.freshObservation(health,now))
             return decision.put("state","waiting-telemetry").put("reason","fresh-device-resource-observation-required");
         JSONObject proposedTask=new JSONObject().put("memoryBytes",proposed);
         for(String field:new String[]{"effort","difficulty","uncertainty","consequence","foreground"})if(task.has(field))proposedTask.put(field,task.get(field));
