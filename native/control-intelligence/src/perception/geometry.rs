@@ -52,7 +52,7 @@ fn runs(positions:&[u32])->Vec<[u32;2]>{
     }result
 }
 pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,top:u32,cancel:&AtomicBool)->Result<Value,String>{
-    checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut adjacent=0u64;
+    checkpoint(cancel)?;points.sort_unstable();let mut m=Moments::default();let mut adjacent=0u64;let mut faces=0u64;
     let mut columns=vec![0u32;b[2]-b[0]];let mut rows=vec![0u32;b[3]-b[1]];
     let mut sides:[Vec<u32>;4]=std::array::from_fn(|_|vec![]);
     for(i,&p)in points.iter().enumerate(){
@@ -63,9 +63,10 @@ pub(crate) fn fragment(points:&mut [usize],w:usize,h:usize,b:[usize;4],left:u32,
         if x+1==w{sides[2].push(top+y as u32);}if y+1==h{sides[3].push(left+x as u32);}
         if x+1<w&&points.get(i+1)==Some(&(p+1)){adjacent+=1;}
         if y+1<h&&points.binary_search(&(p+w)).is_ok(){adjacent+=1;}
+        if x+1<w&&y+1<h&&points.get(i+1)==Some(&(p+1))&&points.binary_search(&(p+w)).is_ok()&&points.binary_search(&(p+w+1)).is_ok(){faces+=1;}
     }
     Ok(json!({"schema":"asterion.control.visual-fragment/1","moments":m.value(),"perimeter":4*points.len()as u64-2*adjacent,
-        "columns":columns,"rows":rows,"edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
+        "columns":columns,"rows":rows,"faces2x2":faces,"edgeRuns":sides.iter().map(|p|runs(p)).collect::<Vec<_>>(),"smallSeamFragment":points.len()<3}))
 }
 /// The two density profiles retain one bin per actual sampled row and
 /// column. No interior mask, RGB or fitted class data is needed. Offsets
@@ -155,6 +156,57 @@ fn parse_fragment<'a>(v:&'a Value,t:[u32;4],index:usize,seams:&mut BTreeMap<Seam
     if edge_total>p{return Err("E_INTEGRITY: edge run exceeds measured perimeter".into());}
     Ok(Fragment{region:v,b,n,m,p,dark})
 }
+// The pixel-center cubical complex has one vertex per foreground pixel,
+// one edge per four-neighbour link and one face per full 2x2 block.
+// For a connected component 1 - Euler is the count of holes with
+// eight-connected background. No raster or interior point mask is retained.
+pub(crate) const TOPOLOGY:&str="asterion.control.visual-topology/1";
+fn holes(n:u64,p:u64,faces:u64)->Result<u64,String>{
+    let edges=(4*n).checked_sub(p).ok_or("E_INTEGRITY: topology perimeter")?;
+    if edges%2!=0||faces>=n{return Err("E_INTEGRITY: impossible topology face/edge count".into());}
+    (1+edges/2).checked_sub(n).and_then(|v|v.checked_sub(faces)).ok_or_else(||"E_INTEGRITY: impossible connected Euler characteristic".into())
+}
+// Cross-tile faces need both adjacent seam links. Merge contiguous intervals
+// for the final component; deduplicate faces spanning both seam orientations.
+type Link=(u8,u32,u32,u32,usize);
+fn seam_faces(links:&[Link],joined:&mut Union,cancel:&AtomicBool)->Result<BTreeMap<usize,u64>,String>{
+    let mut runs:BTreeMap<(usize,u8,u32),Vec<[u32;2]>>=BTreeMap::new();
+    for &(axis,c,lo,hi,i) in links{checkpoint(cancel)?;runs.entry((joined.root(i),axis,c)).or_default().push([lo,hi]);}
+    let mut counts=BTreeMap::<usize,u64>::new();
+    for (&(root,_,_),spans) in runs.iter_mut(){
+        checkpoint(cancel)?;spans.sort_unstable();let mut merged:Vec<[u32;2]>=Vec::new();
+        for &[lo,hi] in spans.iter(){if let Some(last)=merged.last_mut(){if lo<=last[1]{last[1]=last[1].max(hi);continue;}}merged.push([lo,hi]);}
+        for &[lo,hi] in &merged{*counts.entry(root).or_default()+=(hi-lo-1)as u64;}*spans=merged;
+    }
+    for (&(root,axis,x),vertical) in &runs{
+        if axis!=0||x==0{continue;}
+        for &[lo,hi] in vertical{
+            for (_,horizontal) in runs.range((root,1,lo+1)..(root,1,hi)){
+                checkpoint(cancel)?;
+                let k=horizontal.partition_point(|r|r[1]<=x);
+                if horizontal.get(k).is_some_and(|r|r[0]<x&&r[1]>x){
+                    let count=counts.get_mut(&root).ok_or("E_INTEGRITY: seam face count")?;
+                    *count=count.checked_sub(1).ok_or("E_INTEGRITY: duplicate seam face count")?;
+                }
+            }
+        }
+    }
+    Ok(counts)
+}
+pub(crate) fn topology_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
+    if v["schema"]!=TOPOLOGY{return Err("E_TYPE: visual topology descriptor".into());}
+    let mut shape=v.clone();shape["schema"]=json!(SCHEMA);
+    let (mut values,aspect)=geometry_shape(&shape)?;
+    let n=v["area"].as_u64().ok_or("E_TYPE: topology area")?;
+    let p=v["perimeter"].as_u64().ok_or("E_TYPE: topology perimeter")?;
+    let faces=v["faces2x2"].as_u64().ok_or("E_TYPE: topology faces")?;
+    let count=holes(n,p,faces)?;
+    if v["holes"]!=count{return Err("E_INTEGRITY: topology hole count".into());}
+    // Absolute hole count is invariant under scale when the measured digital
+    // topology remains resolved; density/moments still describe geometry.
+    values.push((count as f64).ln_1p());
+    Ok((values,aspect))
+}
 struct Union{parent:Vec<usize>,size:Vec<usize>,shared:Vec<u64>}
 impl Union{
     fn new(n:usize)->Self{Self{parent:(0..n).collect(),size:vec![1;n],shared:vec![0;n]}}
@@ -175,17 +227,18 @@ pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[
     if absent{return Ok(None);}
     let mut fragments=vec![];let mut seams:BTreeMap<SeamKey,[Vec<Run>;2]>=BTreeMap::new();
     for(t,rs)in tiles{for &region in *rs{checkpoint(cancel)?;let index=fragments.len();fragments.push(parse_fragment(region,*t,index,&mut seams)?);}}
-    let mut joined=Union::new(fragments.len());
-    for sides in seams.values_mut(){
+    let mut joined=Union::new(fragments.len());let mut links:Vec<Link>=Vec::new();
+    for (&(axis,coordinate),sides) in seams.iter_mut(){
         checkpoint(cancel)?;
         for side in sides.iter_mut(){side.sort_unstable_by_key(|r|(r.lo,r.hi));if side.windows(2).any(|p|p[0].hi>p[1].lo){return Err("E_INTEGRITY: overlapping measured runs on one side of a tile boundary".into());}}
         let(mut i,mut j)=(0,0);
         while i<sides[0].len()&&j<sides[1].len(){
             checkpoint(cancel)?;let(a,b)=(sides[0][i],sides[1][j]);let overlap=a.hi.min(b.hi).saturating_sub(a.lo.max(b.lo));
-            if overlap>0&&a.dark==b.dark{joined.join(a.index,b.index,overlap as u64);}
+            if overlap>0&&a.dark==b.dark{joined.join(a.index,b.index,overlap as u64);links.push((axis,coordinate,a.lo.max(b.lo),a.hi.min(b.hi),a.index));}
             if a.hi<=b.hi{i+=1;}if b.hi<=a.hi{j+=1;}
         }
     }
+    let shared_faces=seam_faces(&links,&mut joined,cancel)?;
     let mut groups:BTreeMap<usize,Vec<usize>>=BTreeMap::new();
     for i in 0..fragments.len(){checkpoint(cancel)?;groups.entry(joined.root(i)).or_default().push(i);}
     let mut result=vec![];
@@ -214,10 +267,21 @@ pub(crate) fn compose<'a>(tiles:&[([u32;4],&[&'a Value])],frame:[u32;2],native:[
         let clipped=outer||(!complete&&touched)||n<3;
         let detail=aggregate_profile(&fragments,&indices,b,n,cancel)?;
         let detail_digest=if detail.is_null(){Value::Null}else{json!(asterion_store::operative::digest("control.perception.shape",&detail).map_err(|e|e.to_string())?)};
+        let topology=if !clipped&&indices.iter().all(|&i|fragments[i].region["geometry"].get("faces2x2").is_some()){
+            let mut faces=shared_faces.get(&root).copied().unwrap_or(0);
+            for &i in &indices{checkpoint(cancel)?;let f=&fragments[i];
+                let count=f.region["geometry"]["faces2x2"].as_u64().filter(|v|*v<f.n).ok_or("E_INTEGRITY: fragment face extent")?;
+                holes(f.n,f.p,count)?;
+                faces=faces.checked_add(count).ok_or("E_RESOURCE: visual face extent")?;
+            }
+            let mut value=geometry.clone();value["schema"]=json!(TOPOLOGY);value["faces2x2"]=json!(faces);value["holes"]=json!(holes(n,p,faces)?);
+            topology_shape(&value)?;value
+        }else{Value::Null};
+        let topology_digest=if topology.is_null(){Value::Null}else{json!(asterion_store::operative::digest("control.perception.shape",&topology).map_err(|e|e.to_string())?)};
         let alternate=if indices.len()==1{fragments[indices[0]].region["shape"].clone()}else{Value::Null};
         result.push(json!({"id":id,"bounds":b,"nativeBounds":native_bounds(b,frame[0],frame[1],native[0],native[1]),
             "shape":geometry,"descriptorDigest":descriptor_digest,"alternateShape":alternate,"area":n,
-            "profile":detail,"profileDigest":detail_digest,
+            "profile":detail,"profileDigest":detail_digest,"topology":topology,"topologyDigest":topology_digest,
             "fragments":ids,"joinedBoundaryEdges":joined.shared[root],"recognitionClipped":clipped,
             "geometryEvidence":"measured moments and exact four-neighbour seam adjacency, not semantic identity"}));
     }
@@ -243,6 +307,29 @@ pub(crate) fn geometry_shape(v:&Value)->Result<(Vec<f64>,f64),String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn topology_is_invariant_at_four_tile_junction(){
+        let cancel=AtomicBool::new(false);
+        for ring in [false,true]{
+            let mut records=Vec::new();let mut boxes=Vec::new();
+            for top in [0u32,3]{for left in [0u32,3]{
+                let mut points=Vec::new();let mut b=[3usize,3,0,0];
+                for y in 0..3{for x in 0..3{let gx=left+x as u32;let gy=top+y as u32;
+                    if (1..=4).contains(&gx)&&(1..=4).contains(&gy)&&(!ring||gx==1||gx==4||gy==1||gy==4){
+                        points.push(y*3+x);b=[b[0].min(x),b[1].min(y),b[2].max(x+1),b[3].max(y+1)];
+                    }
+                }}
+                let geometry=fragment(&mut points,3,3,b,left,top,&cancel).unwrap();
+                records.push(json!({"id":format!("{left}:{top}"),"bounds":[left+b[0]as u32,top+b[1]as u32,left+b[2]as u32,top+b[3]as u32],
+                    "area":points.len(),"shape":{"polarity":"dark"},"touchesTileEdges":[b[0]==0,b[1]==0,b[2]==3,b[3]==3],"geometry":geometry}));
+                boxes.push([left,top,left+3,top+3]);
+            }}
+            let refs=records.iter().map(|r|vec![r]).collect::<Vec<_>>();
+            let tiles=boxes.iter().zip(&refs).map(|(b,r)|(*b,r.as_slice())).collect::<Vec<_>>();
+            let groups=compose(&tiles,[6,6],[6,6],true,&cancel).unwrap().unwrap();
+            assert_eq!(groups.len(),1);assert_eq!(groups[0]["topology"]["holes"],json!(if ring{1}else{0}));
+            assert_eq!(groups[0]["topology"]["faces2x2"],json!(if ring{0}else{9}));
+        }
+    }
     #[test]fn exact_seam_and_additive_translation(){
         let c=AtomicBool::new(false);
         // left tile: pixels x=2,3 at y=1,2. right tile: x=0,1 at y=1,2.

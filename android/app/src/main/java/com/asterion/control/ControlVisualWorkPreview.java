@@ -16,7 +16,7 @@ final class ControlVisualWorkPreview {
         JSONObject model=result.optJSONObject("model"),state=model==null?null:model.optJSONObject("state");
         if(model==null||model.length()!=2||!(model.opt("revision") instanceof String revision)
             ||!revision.matches("[0-9a-f]{64}")||state==null||state.length()!=3
-            ||!java.util.Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3").contains(state.optString("schema",""))
+            ||!java.util.Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3","asterion.control.visual-memory/4").contains(state.optString("schema",""))
             ||state.optJSONArray("examples")==null||integer(state.opt("generation"))<0)return null;
         return model;
     }
@@ -99,6 +99,9 @@ final class ControlVisualWorkPreview {
             if(bounds!=null&&bounds.length()==4&&integer(bounds.opt(0))>=0&&integer(bounds.opt(1))>=0
                 &&integer(bounds.opt(2))>=0&&integer(bounds.opt(3))>=0)
                 text.append(" · native bounds ").append(bounds);
+            JSONObject topology=row.optJSONObject("measuredTopology");
+            if(topology!=null&&"asterion.control.visual-topology/1".equals(topology.optString("schema"))&&integer(topology.opt("holes"))>=0)
+                text.append(" · measured enclosed holes ").append(integer(topology.opt("holes")));
             JSONArray alternatives=row.optJSONArray("alternatives");
             int total=0,listed=0;
             for(int j=0;alternatives!=null&&j<alternatives.length();j++){

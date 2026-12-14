@@ -230,7 +230,7 @@ final class ControlVisualObservation {
         if(!(revision instanceof String)||!((String)revision).matches("[0-9a-f]{64}"))
             throw new IllegalArgumentException("sealed_acquired_visual_model_required");
         JSONObject state=model.getJSONObject("state");requireKeys(state,Set.of("schema","examples","generation"));
-        if(!Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3").contains(state.optString("schema",""))||!integer(state.get("generation")))
+        if(!Set.of("asterion.control.visual-memory/1","asterion.control.visual-memory/2","asterion.control.visual-memory/3","asterion.control.visual-memory/4").contains(state.optString("schema",""))||!integer(state.get("generation")))
             throw new IllegalArgumentException("acquired_visual_model_schema_required");
         JSONArray examples=state.getJSONArray("examples");
         for(int i=0;i<examples.length();i++){
@@ -242,6 +242,8 @@ final class ControlVisualObservation {
             switch(shape.optString("schema","")){
                 case "asterion.control.visual-profile/1":
                     requireKeys(shape,Set.of("schema","columns","rows","width","height","area","polarity"));break;
+                case "asterion.control.visual-topology/1":
+                    requireKeys(shape,Set.of("schema","moments","perimeter","width","height","area","polarity","faces2x2","holes"));break;
                 case "asterion.control.visual-geometry/1":
                     requireKeys(shape,Set.of("schema","moments","perimeter","width","height","area","polarity"));break;
                 case "asterion.control.visual-shape/1":
