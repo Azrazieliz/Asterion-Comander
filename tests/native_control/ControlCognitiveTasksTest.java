@@ -121,6 +121,23 @@ public final class ControlCognitiveTasksTest {
             tasks.updateHealth(health());awaitState(tasks,"memory","completed");awaitNoWorkers(tasks);
             ControlAttentionPolicy.Decision normal=ControlAttentionPolicy.assess(health(),new JSONObject(),0,0,4,System.currentTimeMillis());check(normal.effort.equals("ultra"),"Default reasoning quality was weakened");
             ControlAttentionPolicy.Decision trivial=ControlAttentionPolicy.assess(health(),new JSONObject().put("difficulty",0).put("uncertainty",0).put("consequence",0),0,0,4,System.currentTimeMillis());check(trivial.effort.equals("standard"),"Explicitly trivial work cannot reduce wasted effort");
+            long now=System.currentTimeMillis();
+            ControlAttentionPolicy.Decision overflowMemory=ControlAttentionPolicy.assess(health().put("available_memory_bytes",Long.MIN_VALUE)
+                .put("reserve_memory_bytes",1),new JSONObject().put("memoryBytes",1),0,0,4,now);
+            check(!overflowMemory.admitted&&overflowMemory.availableBytes==0&&overflowMemory.reason.equals("memory_pressure"),
+                "Negative memory telemetry wrapped into a large grant");
+            ControlAttentionPolicy.Decision hugeReserve=ControlAttentionPolicy.assess(health().put("available_memory_bytes",100)
+                .put("reserve_memory_bytes",Long.MAX_VALUE),new JSONObject().put("memoryBytes",1),0,0,4,now);
+            check(!hugeReserve.admitted&&hugeReserve.availableBytes==0,"Reserve subtraction overflowed");
+            ControlAttentionPolicy.Decision wrappedHeat=ControlAttentionPolicy.assess(health().put("thermal_status",1L<<32),
+                new JSONObject(),0,0,4,now);
+            check(!wrappedHeat.admitted&&wrappedHeat.reason.equals("thermal_critical"),"Thermal reading was narrowed to a cool status");
+            ControlAttentionPolicy.Decision boundaryClock=ControlAttentionPolicy.assess(health().put("observed_at_ms",Long.MAX_VALUE),
+                new JSONObject(),0,0,4,Long.MAX_VALUE-1000);
+            check(boundaryClock.admitted&&boundaryClock.workerLimit==4,"Fresh timestamp near integer boundary was marked stale");
+            ControlAttentionPolicy.Decision expiredClock=ControlAttentionPolicy.assess(health().put("observed_at_ms",Long.MAX_VALUE-121000),
+                new JSONObject(),0,0,4,Long.MAX_VALUE);
+            check(expiredClock.admitted&&expiredClock.workerLimit==1,"Expired telemetry did not limit concurrency");
             JSONObject unknown=specification("unknown-memory","reasoning.search",true);unknown.remove("memoryBytes");tasks.submit(unknown);check(tasks.task("unknown-memory").getString("reason").equals("memory_estimate_required"),"Unbounded unknown native allocation silently admitted");
             tasks.setMemoryEstimator(request->128L);tasks.updateHealth(health());awaitState(tasks,"unknown-memory","completed");check(tasks.task("unknown-memory").getLong("memoryBytes")==128,"Trusted memory reservation was not bound to admitted work");awaitNoWorkers(tasks);
         }

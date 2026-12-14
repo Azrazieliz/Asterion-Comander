@@ -24,15 +24,20 @@ public final class ControlAttentionPolicy {
         if(!task.has("effort")&&task.optDouble("difficulty",1)<.1&&task.optDouble("uncertainty",1)<.05&&task.optDouble("consequence",1)<.1)effort="standard";
         int workers=Math.max(1,requestedLimit);
         long observed=number(health,"observedAt","observed_at_ms",0);
-        boolean stale=observed>0&&(observed>now+5000||now-observed>120000);if(stale)workers=1;
-        int thermal=(int)number(health,"thermalStatus","thermal_status",-1),battery=(int)number(health,"batteryPercent","battery_percent",-1);
+        // Compare positive timestamps by direction; adding a tolerance to the
+        // clock can overflow. Do not narrow telemetry and wrap critical heat.
+        boolean stale=observed>0&&(now<0||(observed>now?observed-now>5000:now-observed>120000));if(stale)workers=1;
+        long thermal=number(health,"thermalStatus","thermal_status",-1),battery=number(health,"batteryPercent","battery_percent",-1);
         boolean charging=bool(health,"charging","charging",false),foreground=task.optBoolean("foreground",false);
         boolean pressure=bool(health,"foregroundPressure","foreground_pressure",false)||health.optBoolean("memory_pressure",false);
         boolean saver=bool(health,"powerSave","power_save",false);
         long runtimeFree=Math.max(0,Runtime.getRuntime().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()));
         long available=number(health,"availableMemoryBytes","available_memory_bytes",runtimeFree);
         long reserve=number(health,"reserveMemoryBytes","reserve_memory_bytes",0),need=task.optLong("memoryBytes",0);
-        long usable=Math.max(0,available-Math.max(0,reserve));
+        // Clamp before subtraction: a negative reported capacity plus a
+        // positive reserve must not wrap into an enormous allocation grant.
+        long capacity=Math.max(0,available);
+        long usable=capacity-Math.min(capacity,Math.max(0,reserve));
         if(!bool(health,"deviceAvailable","device_available",true))return new Decision(false,"device_unavailable",effort,workers,usable);
         if(thermal>=4)return new Decision(false,"thermal_critical",effort,1,usable);
         if(thermal>=3||pressure||saver||(battery>=0&&battery<=20&&!charging))workers=1;
