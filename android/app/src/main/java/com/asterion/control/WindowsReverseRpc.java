@@ -32,6 +32,8 @@ final class WindowsReverseRpc {
   static boolean supportsWindowsOperation(String method,String path){
     if("GET".equals(method))return path.equals("/api/v1/vpn/default-regional")||path.equals("/api/v1/device-health")||path.equals("/api/v1/recovery/status")||path.matches("/api/v1/recovery/status\\?request_id=[a-f0-9]{32}")||path.equals("/api/v1/monitors")||
       path.equals("/api/v1/phone")||path.equals("/api/v1/phone/exports")||
+      path.equals("/api/v1/phone/transfers")||
+      path.matches("/api/v1/phone/transfers\\?limit=(?:[1-9]|[1-4][0-9]|50)(?:&before=[a-f0-9]{32})?")||
       path.matches("/api/v1/phone/(transfers|folder-operations)/[a-f0-9]{32}")||
       path.equals("/api/v1/v2/skills?limit=100")||
       path.matches("/api/v1/v2/skills/[a-z][a-z0-9_:-]{3,71}")||

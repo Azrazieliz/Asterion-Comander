@@ -2166,6 +2166,7 @@ public final class MainActivity extends Activity {
     button(summary,"Advanced recovery","settings",false,()->recovery.setVisibility(recovery.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
     button(recovery,"Force reinitialize all components","power",false,()->fullRepair(true));
     gap(recovery,6);button(recovery,"Cycle status","check",false,this::showCycleStatus);
+    gap(recovery,6);button(recovery,"Retained transfer history","check",false,()->showTransferHistory(""));
     wide(summary,recovery);
     gap(summary,10);pairingFeedback=t("Your phone is the controller. Connect once; the Windows worker follows.",12,DesignSystem.MUTED,false);
     pairingFeedback.setMaxLines(13);wide(summary,pairingFeedback);
@@ -3183,6 +3184,70 @@ public final class MainActivity extends Activity {
           beginTransferPolling(id);
         }
       });}
+    });
+  }
+  // History is read-only and never replaces an active or uncertain receipt.
+  private void showTransferHistory(String before){
+    if(destroyed||!retainedReadEnabled()){toast("Enable the original paired access to inspect retained receipts");return;}
+    if(!before.isEmpty()&&!before.matches("[a-f0-9]{32}"))return;
+    final String token=prefs.getString("token",""),url=prefs.getString("url","");
+    io.execute(()->{
+      try{
+        JSONObject page=pcTransferRequest("/api/v1/phone/transfers?limit=20"+
+          (before.isEmpty()?"":"&before="+before),"GET",null,token);
+        if(!"retained_local_history".equals(page.getString("source")))throw new IllegalStateException("Unknown evidence source");
+        JSONArray items=page.getJSONArray("items");
+        if(items.length()>20)throw new IllegalStateException("Unbounded history page");
+        String next=page.optString("next_before","");
+        if(page.isNull("next_before"))next="";
+        if(!next.isEmpty()&&!next.matches("[a-f0-9]{32}"))throw new IllegalStateException("Invalid cursor");
+        final String cursor=next;
+        String[] labels=new String[items.length()];
+        for(int i=0;i<items.length();i++){
+          JSONObject row=items.getJSONObject(i);
+          if(!row.getString("id").matches("[a-f0-9]{32}")||
+              !"retained_receipt".equals(row.getString("evidence"))||
+              !row.optBoolean("requires_exact_review"))throw new IllegalStateException("Invalid retained identity");
+          String name=row.optString("name","File transfer");
+          if(name.length()>180||name.indexOf('\n')>=0||name.indexOf('\r')>=0)throw new IllegalStateException("Invalid receipt label");
+          String direction="phone_to_pc".equals(row.optString("direction"))?"Phone → Windows":
+            "pc_to_phone".equals(row.optString("direction"))?"Windows → Phone":"Direction unverified";
+          labels[i]=name+" · "+direction+"\nRetained: "+row.optString("state","unknown").replace('_',' ')+
+            (row.optBoolean("stop_requested")?" · Stop retained":"");
+        }
+        runOnUiThread(()->{
+          if(destroyed||!retainedReadEnabled()||!token.equals(prefs.getString("token",""))||!url.equals(prefs.getString("url","")))return;
+          AlertDialog.Builder history=new AlertDialog.Builder(this).setTitle("Retained transfer history")
+            .setNegativeButton("Close",null);
+          if(labels.length==0)history.setMessage("No retained transfer receipts for this pairing.");
+          else history.setItems(labels,(dialog,index)->reviewHistoryReceipt(items.optJSONObject(index).optString("id"),token,url));
+          if(!cursor.isEmpty())history.setNeutralButton("Older",(dialog,which)->showTransferHistory(cursor));
+          history.setPositiveButton("Refresh",(dialog,which)->showTransferHistory("")).show();
+        });
+      }catch(Exception unavailable){runOnUiThread(()->{
+        if(!destroyed)toast("Retained transfer history unavailable. Original receipts unchanged.");
+      });}
+    });
+  }
+  private void reviewHistoryReceipt(String id,String token,String url){
+    if(!id.matches("[a-f0-9]{32}")||destroyed||!retainedReadEnabled()||
+        !token.equals(prefs.getString("token",""))||!url.equals(prefs.getString("url","")))return;
+    io.execute(()->{
+      try{
+        JSONObject row=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null,token);
+        if(!id.equals(row.getString("id")))throw new IllegalStateException("Different receipt");
+        String state=row.optString("state","unknown");
+        long sent=row.optLong("bytes_sent",-1),size=row.optLong("size",-1);
+        String summary="Exact receipt: "+id+"\nState: "+state.replace('_',' ')+
+          (row.optBoolean("stop_requested")?"\nStop retained":"")+
+          (sent>=0&&size>=sent?"\nRetained progress: "+sent+" / "+size+" bytes":"\nProgress unverified")+
+          "\n"+(row.optBoolean("worker_active")?"Worker reports active":"No active worker observed")+
+          "\nThis review does not start, resume or cancel a transfer.";
+        runOnUiThread(()->{
+          if(!destroyed&&retainedReadEnabled()&&token.equals(prefs.getString("token",""))&&url.equals(prefs.getString("url","")))
+            new AlertDialog.Builder(this).setTitle("Transfer receipt").setMessage(summary).setPositiveButton("Close",null).show();
+        });
+      }catch(Exception unavailable){runOnUiThread(()->{if(!destroyed)toast("Exact transfer receipt unavailable; no replay.");});}
     });
   }
   private void reviewLastBatch(){

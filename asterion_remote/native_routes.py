@@ -5,7 +5,7 @@ import hmac
 import time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 from pydantic import AfterValidator, BaseModel, Field
@@ -335,6 +335,22 @@ def submit_phone_transfer(data: TransferRequest):
 def submit_transfer_batch(data: batches.BatchRequest):
     from .app import safe_path, MAX_UPLOAD
     return batches.start(data,safe_path,MAX_UPLOAD)
+
+@router.get('/phone/transfers')
+def phone_transfer_history(limit: int=Query(default=20,ge=1,le=50),
+                           before: str | None=Query(default=None,pattern=r"^[a-f0-9]{32}$")):
+    from . import native_transfer, transfer_history
+    paired=native_transfer.phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    binding=native_transfer._pairing_key(paired)
+    try:result=transfer_history.recent(binding,limit,before)
+    except ValueError as exc:raise HTTPException(409,"Retained transfer history requires review") from exc
+    except Exception as exc:raise HTTPException(503,"Retained transfer history unavailable") from exc
+    current=native_transfer.phone_pairing()
+    if not current or native_transfer._pairing_key(current)!=binding:
+        raise HTTPException(409,"Pairing changed during history read")
+    return result
+
 
 @router.get('/phone/transfers/{key}')
 def phone_transfer_status(key: str):
