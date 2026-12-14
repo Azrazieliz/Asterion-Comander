@@ -14,7 +14,7 @@ from test_nexus_library_client import DOUBLES as TRANSPORT_DOUBLES, ROOT
 DOUBLES = dict(TRANSPORT_DOUBLES)
 DOUBLES.update({
     "android/os/CancellationSignal.java": """package android.os;
-public class CancellationSignal {private volatile boolean cancelled;public void cancel(){cancelled=true;}
+public class CancellationSignal {private volatile boolean cancelled;private OnCancelListener listener;public interface OnCancelListener{void onCancel();}public synchronized void setOnCancelListener(OnCancelListener next){listener=next;if(cancelled&&next!=null)next.onCancel();}public synchronized void cancel(){cancelled=true;if(listener!=null)listener.onCancel();}
 public void throwIfCanceled(){if(cancelled)throw new java.util.concurrent.CancellationException();}
 public boolean isCanceled(){return cancelled;}}""",
     "android/content/Context.java": """package android.content;
@@ -125,6 +125,7 @@ def run_activity_checks(directory):
     sources += [
         str(ROOT / "android/app/src/main/java/com/asterion/control/NexusLibraryProtocol.java"),
         str(ROOT / "android/app/src/main/java/com/asterion/control/NexusLibraryClient.java"),
+        str(ROOT / "android/app/src/main/java/com/asterion/control/NexusVerifiedStream.java"),
         str(ROOT / "android/app/src/main/java/com/asterion/control/NexusLibraryActivity.java"),
         str(ROOT / "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java"),
         str(ROOT / "tests/native_control/NexusLibraryActivityTest.java"),

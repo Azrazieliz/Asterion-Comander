@@ -60,16 +60,28 @@ final class NexusLibraryClient {
         NexusLibraryProtocol.require(parent.isDirectory()&&!java.nio.file.Files.isSymbolicLink(parent.toPath()),"Artifact journal unsafe");
         File target=new File(parent,request.getString("operationId")+".json");
         NexusLibraryProtocol.require(!java.nio.file.Files.isSymbolicLink(target.toPath()),"Artifact journal unsafe");
-        if(!target.exists()&&!new File(target+".bak").exists())return null;
+        if(!target.exists()&&!new File(target+".bak").exists()){
+            NexusLibraryProtocol.require(!new File(target+".new").exists(),"Artifact intent interrupted; inspect Nexus before retry");return null;
+        }
         try(FileInputStream input=new AtomicFile(target).openRead()){
             byte[] raw=readBounded(input,16*1024);
             try{
                 JSONObject prior=new JSONObject(new String(raw,StandardCharsets.UTF_8));
                 NexusLibraryProtocol.require("asterion.control.nexus-write/1".equals(prior.getString("schema"))&&
                     NexusLibraryProtocol.sameRequest(prior.getJSONObject("request"),request),"Artifact operation identity changed");
-                return new JSONObject().put("operationId",request.getString("operationId"))
-                    .put("state",prior.getString("state")).put("dispatchRetrySafe",false)
-                    .put("receiptRequiresOriginalLiveScope",true);
+                String state=prior.getString("state");
+                NexusLibraryProtocol.require(java.util.Set.of("outcome-unknown","committed").contains(state)&&
+                    NexusLibraryProtocol.sha(prior.getString("scopeHash"))&&!prior.getString("authority").isBlank(),"Invalid retained write record");
+                JSONObject result=new JSONObject().put("operationId",request.getString("operationId"))
+                    .put("state",state).put("dispatchRetrySafe",false).put("receiptRequiresOriginalLiveScope",true);
+                if("committed".equals(state)){
+                    // Historical verified receipt, not a fresh provider read
+                    // or authority to retrieve the committed object.
+                    result.put("receipt",NexusLibraryProtocol.receipt(prior.getJSONObject("receipt"),request))
+                        .put("historicalReceipt",true).put("receiptRequiresOriginalLiveScope",false)
+                        .put("currentExistenceVerified",false);
+                }
+                return result;
             }finally{Arrays.fill(raw,(byte)0);}
         }
     }
@@ -205,22 +217,28 @@ final class NexusLibraryClient {
             return Uri.parse(grant.readAddress(item));
         }
         void verify(NexusLibraryProtocol.Item item,CancellationSignal stop,Progress progress)throws Exception{
-            Uri uri=address(item);check(stop);byte[] block=new byte[64*1024];
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");long read=0;
+            Uri uri=address(item);check(stop);
             try(ParcelFileDescriptor file=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
                 NexusLibraryProtocol.require(file!=null&&file.getStatSize()==item.bytes,"Nexus file size changed");
+                // Cancel an already-open proxy read, not only the next loop
+                // iteration. No new acquisition follows an uncertain failure.
+                if(stop!=null)stop.setOnCancelListener(()->{try{file.close();}catch(Exception ignored){}});
                 try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(file)){
-                    while(read<item.bytes){
-                        check(stop);int count=input.read(block,0,(int)Math.min(block.length,item.bytes-read));
-                        if(count<=0)throw new java.io.IOException("Nexus source ended early");
-                        check(stop);digest.update(block,0,count);read+=count;Arrays.fill(block,(byte)0);
-                        if(progress!=null)progress.bytes(read,item.bytes);
-                    }
-                    check(stop);NexusLibraryProtocol.require(input.read()==-1,"Nexus source grew");
-                }
-                check(stop);NexusLibraryProtocol.require(NexusLibraryProtocol.hex(digest.digest()).equals(item.sha256),
-                    "Nexus source digest changed");
-            }finally{Arrays.fill(block,(byte)0);}
+                    NexusVerifiedStream.verify(input,item.bytes,item.sha256,()->check(stop),progress==null?null:progress::bytes);
+                }finally{if(stop!=null)stop.setOnCancelListener(null);}
+                check(stop);
+                // LIST rechecks exact scope, descriptor revision and parent at
+                // the provider after the last byte, before returning a source.
+                Map<String,NexusLibraryProtocol.Item> after=list(stop);
+                NexusLibraryProtocol.require(item.same(after.get(item.id)),"Nexus source pin changed during verification");
+            }catch(SecurityException revoked){retire();throw revoked;}
+            catch(java.io.IOException failure){
+                if(stop!=null)stop.throwIfCanceled();
+                // Distinguish provider revocation from a transient source read
+                // error. The original IO failure still denies this read.
+                try{list(stop);}catch(Exception unavailable){retire();}
+                throw failure;
+            }
         }
         void retire(){retired=true;items=Map.of();synchronized(LIVE){LIVE.remove(grant.token(),this);}}
         void close(CancellationSignal stop)throws Exception{
@@ -277,15 +295,25 @@ final class NexusLibraryClient {
             NexusLibraryProtocol.require(privateFile&&file.equals(source.getAbsoluteFile())&&file.isFile()&&
                 !java.nio.file.Files.isSymbolicLink(source.toPath())&&file.length()==request.getLong("bytes"),
                 "A private regular signed artifact is required");
-            AtomicFile record=journal(request);
-            synchronized(NexusLibraryClient.class){
-                // An intent surviving a process interruption is not replayable.
-                NexusLibraryProtocol.require(!record.getBaseFile().exists()&&!new File(record.getBaseFile()+".bak").exists(),
-                    "Use receipt recovery for the existing artifact operation");
-                transition.begin();retain(record,request,transition.state(),null);
-            }
-            check(stop);
+            // Read the same opened regular descriptor that will be handed
+            // to Nexus. Duplicating it for inspection shares its file offset;
+            // reset to zero before Binder dispatch. Nexus still independently
+            // verifies every received byte and native signature.
             try(ParcelFileDescriptor descriptor=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)){
+                NexusLibraryProtocol.require(descriptor.getStatSize()==request.getLong("bytes"),"Artifact extent changed");
+                try(ParcelFileDescriptor duplicate=ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+                    ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(duplicate)){
+                    NexusVerifiedStream.verify(input,request.getLong("bytes"),request.getString("sha256"),()->check(stop),null);
+                }
+                Os.lseek(descriptor.getFileDescriptor(),0,OsConstants.SEEK_SET);
+                check(stop);
+                AtomicFile record=journal(request);
+                synchronized(NexusLibraryClient.class){
+                    NexusLibraryProtocol.require(!record.getBaseFile().exists()&&!new File(record.getBaseFile()+".bak").exists()&&!new File(record.getBaseFile()+".new").exists(),
+                        "Use receipt recovery for the existing artifact operation");
+                    transition.begin();retain(record,request,transition.state(),null);
+                }
+                check(stop);
                 Bundle args=arguments();args.putString("request_json",request.toString());args.putParcelable("source",descriptor);
                 JSONObject receipt=transition.accept(call(NexusLibraryProtocol.CREATE,args,stop));
                 retain(record,request,transition.state(),receipt);return receipt;

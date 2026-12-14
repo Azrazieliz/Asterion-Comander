@@ -68,6 +68,7 @@ public final class NexusLibraryClientTest {
         fails(()->writer.receipt(new JSONObject(request.toString()).put("sha256",A),new CancellationSignal()));
         File journal=new File(context.getNoBackupFilesDir(),"nexus-library-transactions/"+request.getString("operationId")+".json");
         String retained=Files.readString(journal.toPath());check(retained.contains("committed"));check(!retained.contains(C));
+        JSONObject historical=NexusLibraryClient.retainedWrite(context,request);check(historical.getBoolean("historicalReceipt"));check(!historical.getBoolean("currentExistenceVerified"));check(historical.getJSONObject("receipt").getString("itemId").equals(B));
         writer.close(null);
         NexusLibraryClient.Session cancelled=scope(context,C,true);
         JSONObject next=request("01234567-89ab-cdef-0123-456789abcdee",hash);context.resolver.receipt=receipt(next);
@@ -77,6 +78,10 @@ public final class NexusLibraryClientTest {
         fails(()->cancelled.create(file,next,new CancellationSignal()));check(context.resolver.creates==2);
         check(cancelled.receipt(next,new CancellationSignal()).getString("state").equals("committed"));
         cancelled.close(null);
+        NexusLibraryClient.Session changedArtifact=scope(context,C,true);
+        JSONObject wrong=request("01234567-89ab-cdef-0123-456789abcccd",A);
+        fails(()->changedArtifact.create(file,wrong,new CancellationSignal()));check(context.resolver.creates==2);
+        check(NexusLibraryClient.retainedWrite(context,wrong)==null);changedArtifact.close(null);
         NexusLibraryClient.Session noDurability=scope(context,C,true);
         JSONObject unsynced=request("01234567-89ab-cdef-0123-456789abcddd",hash);android.system.Os.failSync=true;
         fails(()->noDurability.create(file,unsynced,new CancellationSignal()));check(context.resolver.creates==2);

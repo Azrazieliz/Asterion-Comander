@@ -68,7 +68,10 @@ public final class NexusLibraryActivity extends Activity {
                 JSONObject retained=NexusLibraryClient.retainedWrite(this,state.writeRequest);
                 if(retained!=null){
                     state.writeStarted=true;
-                    state.notice="A previous creation attempt is retained. Its original access scope is no longer in this process. Check the Control project in Nexus before authorizing any new creation.";
+                    if(retained.optBoolean("historicalReceipt",false)){
+                        state.receipt=retained.getJSONObject("receipt");
+                        state.notice="A verified committed receipt was retained. This is historical evidence; current file existence has not been rechecked.";
+                    }else state.notice="A previous creation attempt is retained. Its original access scope is no longer in this process. Check the Control project in Nexus before authorizing any new creation.";
                 }
             }catch(Exception invalid){state.notice="The signed artifact request is unavailable.";state.writeStarted=true;}
         }

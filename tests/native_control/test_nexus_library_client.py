@@ -10,17 +10,18 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLES = {
     "android/system/OsConstants.java": """package android.system;public class OsConstants{
-public static final int O_RDONLY=1,O_DIRECTORY=2,O_CLOEXEC=4,O_NOFOLLOW=8;}""",
+public static final int O_RDONLY=1,O_DIRECTORY=2,O_CLOEXEC=4,O_NOFOLLOW=8,SEEK_SET=0;}""",
     "android/system/Os.java": """package android.system;public class Os{
 public static int syncs;public static boolean failSync;
 public static java.io.FileDescriptor open(String path,int flags,int mode)throws Exception{
 if((flags&14)!=14)throw new AssertionError("Directory sync must reject symlinks");return new java.io.FileDescriptor();}
-public static void fsync(java.io.FileDescriptor fd)throws Exception{if(failSync)throw new java.io.IOException("Directory durability unavailable");syncs++;}
+public static long lseek(java.io.FileDescriptor fd,long off,int whence)throws Exception{return android.os.ParcelFileDescriptor.seek(fd,off);}
+ public static void fsync(java.io.FileDescriptor fd)throws Exception{if(failSync)throw new java.io.IOException("Directory durability unavailable");syncs++;}
 public static void close(java.io.FileDescriptor fd){}}""",
     "android/os/SystemClock.java": """package android.os;
 public class SystemClock {public static long now=100;public static long elapsedRealtime(){return now;}}""",
     "android/os/CancellationSignal.java": """package android.os;
-public class CancellationSignal {private boolean cancelled;public void cancel(){cancelled=true;}
+public class CancellationSignal {private boolean cancelled;private OnCancelListener listener;public interface OnCancelListener{void onCancel();}public synchronized void setOnCancelListener(OnCancelListener next){listener=next;if(cancelled&&next!=null)next.onCancel();}public synchronized void cancel(){cancelled=true;if(listener!=null)listener.onCancel();}
 public void throwIfCanceled(){if(cancelled)throw new java.util.concurrent.CancellationException();}
 public boolean isCanceled(){return cancelled;}}""",
     "android/os/Bundle.java": """package android.os;
@@ -67,7 +68,11 @@ public java.io.File getCacheDir(){return dir("cache");}}""",
     "android/os/ParcelFileDescriptor.java": """package android.os;
 public class ParcelFileDescriptor implements AutoCloseable {
 public static final int MODE_READ_ONLY=1;private final java.io.File file;private final java.io.FileInputStream input;
-private ParcelFileDescriptor(java.io.File f)throws Exception{file=f;input=new java.io.FileInputStream(f);}
+private static final java.util.Map<java.io.FileDescriptor,ParcelFileDescriptor> OPEN=new java.util.IdentityHashMap<>();
+ private ParcelFileDescriptor(java.io.File f)throws Exception{file=f;input=new java.io.FileInputStream(f);OPEN.put(input.getFD(),this);}
+ public java.io.FileDescriptor getFileDescriptor()throws Exception{return input.getFD();}
+ public static ParcelFileDescriptor dup(java.io.FileDescriptor fd)throws Exception{return new ParcelFileDescriptor(OPEN.get(fd).file);}
+ public static long seek(java.io.FileDescriptor fd,long off)throws Exception{OPEN.get(fd).input.getChannel().position(off);return off;}
 public static ParcelFileDescriptor open(java.io.File f,int mode)throws Exception{if(mode!=MODE_READ_ONLY)throw new AssertionError();return new ParcelFileDescriptor(f);}
 public long getStatSize(){return file.length();}public void close()throws java.io.IOException{input.close();}
 public static class AutoCloseInputStream extends java.io.FilterInputStream{
@@ -120,6 +125,7 @@ def run_client_checks(directory):
     sources += [
         str(ROOT / "android/app/src/main/java/com/asterion/control/NexusLibraryProtocol.java"),
         str(ROOT / "android/app/src/main/java/com/asterion/control/NexusLibraryClient.java"),
+        str(ROOT / "android/app/src/main/java/com/asterion/control/NexusVerifiedStream.java"),
         str(ROOT / "android/app/src/main/java/com/asterion/control/PartnerDispatchPolicy.java"),
         str(ROOT / "tests/native_control/NexusLibraryClientTest.java"),
     ]
