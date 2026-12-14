@@ -5,6 +5,7 @@ pub mod diagnosis;
 pub mod discovery;
 pub mod interaction;
 mod numerical;
+mod semantic_consumer;
 
 use super::{continuation, engineering};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ pub(crate) fn make_mechanism(q: &Value) -> Result<Value, String> {
             return Err("E_TYPE: typed input contract requires valid JSON pointers and native types".into());
         }
     }
+    semantic_consumer::validate_contract(contract)?;
     let analysis = engineering::analyze_program(program, Some(&contract["inputTypes"]))?;
     if analysis["pure"] != true { return Err("E_EFFECT: developmental mechanisms cannot invoke ambient host effects".into()); }
     if analysis["lexicallyClosed"] != true { return Err("E_SCOPE: mechanism contains unresolved lexical or function dependencies".into()); }
@@ -176,6 +178,11 @@ fn open_execution(cp: &Value) -> Result<Execution, String> {
     Ok(state)
 }
 fn execute_mechanism(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+    if semantic_consumer::applies(&q["mechanism"])||semantic_consumer::applies(&q["checkpoint"]["state"]["mechanism"]){
+        semantic_consumer::run(q,cancel)
+    }else{execute_raw_mechanism(q,cancel)}
+}
+fn execute_raw_mechanism(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     admit_request(q,q["grant"]["memoryBytes"].as_u64().unwrap_or(64 << 20))?;
     let mut state = if let Some(cp) = q.get("checkpoint") {
         if q.get("mechanism").is_some() || q.get("input").is_some() {

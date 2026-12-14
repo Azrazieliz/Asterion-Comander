@@ -136,6 +136,38 @@ final class ControlAcceptedMechanisms {
             default:throw denied("unsupported_qualified_domain");
         }
     }
+    // The proof consumer is explicitly scoped; input evidence must be fixed
+    // by the independent signed domain, not invented by a public caller.
+    // The native consumer replays the candidate certificate against these
+    // exact inputs. This is structural proof, not a source-truth declaration.
+    private static void semanticProfileScope(Map<String,Object> qualification)throws Exception{
+        Map<String,Object> m=mechanism(qualification),contract=object(m.get("contract"));
+        boolean profile="semantic.proof/1".equals(contract.get("consumerProfile"));
+        boolean consumer="semantic.proof/1".equals(qualification.get("consumer"));
+        if(!profile&&!consumer)return;
+        if(!profile||!consumer||!"semantic.operator".equals(qualification.get("capability"))||
+            !"asterion.control.computational-mechanism/1".equals(m.get("schema")))
+            throw denied("semantic_proof_consumer_scope_changed");
+        Map<String,Object> domain=object(qualification.get("inputDomain"));
+        Map<String,Object> evidence;
+        if("exact".equals(domain.get("kind")))evidence=object(domain.get("value"));
+        else if("object".equals(domain.get("kind"))){
+            Map<String,Object> properties=object(domain.get("properties"));
+            equal(properties.keySet(),Set.of("facts","rules","goal","time"),"semantic_proof_input_scope_changed");
+            evidence=new LinkedHashMap<>();
+            for(String field:List.of("facts","rules")){
+                Map<String,Object> exact=object(properties.get(field));
+                equal(exact.get("kind"),"exact","semantic_proof_input_evidence_not_pinned");
+                evidence.put(field,exact.get("value"));
+            }
+        }else throw denied("semantic_proof_input_evidence_not_pinned");
+        Set<String> sourcePins=object(qualification.get("sourcePins")).keySet();
+        for(String field:List.of("facts","rules"))for(Object value:array(evidence.get(field))){
+            List<Object> roots=array(object(value).get("sources"));
+            if(roots.isEmpty())throw denied("semantic_proof_input_source_missing");
+            for(Object root:roots)if(!sourcePins.contains(text(root)))throw denied("semantic_proof_input_source_unpinned");
+        }
+    }
     private static void resourcePolicy(Map<String,Object> policy){equal(policy.keySet(),GRANTS,"exact_resource_policy_required");for(String key:GRANTS)positive(policy.get(key));}
     private static void resources(Map<String,Object> policy,Map<String,Object> grant){resourcePolicy(grant);for(String key:GRANTS)if(positive(grant.get(key))>positive(policy.get(key)))throw denied("outside_qualified_resource_policy");}
     private static boolean sourceLive(Map<String,Object> q,Sources sources,long now)throws Exception{
@@ -207,6 +239,7 @@ final class ControlAcceptedMechanisms {
         Set<String> roots=new HashSet<>();for(Object root:array(m.get("sourceRoots")))if(!roots.add(text(root)))throw denied("duplicate_source_root");
         if(roots.isEmpty()||!roots.equals(object(q.get("sourcePins")).keySet())||!sourceLive(q,sources,now))throw denied("source_closure_unavailable");
         validateDomain(object(q.get("inputDomain")),0);resourcePolicy(object(q.get("resourcePolicy")));
+        semanticProfileScope(q);
         if(!prior.isEmpty()){
             Map<String,Object> old=qual(entry(r,prior));equal(pin(mechanism(old).get("contract")),pin(m.get("contract")),"accepted_contract_incompatible");
             equal(pin(old.get("inputDomain")),pin(q.get("inputDomain")),"qualified_domain_incompatible");
@@ -251,7 +284,7 @@ final class ControlAcceptedMechanisms {
     static Map<String,Object> resolve(Map<String,Object> r,String project,String capability,String consumer,String runtime,String pinId,Object input,Map<String,Object> grant,Sources sources,long now)throws Exception{
         String slot=slot(project,capability,consumer),id=pinId==null?current(r,slot):identity(pinId);
         if(id.isEmpty())throw denied("accepted_capability_unavailable");eligible(r,id,runtime,sources,now);
-        Map<String,Object> q=qual(entry(r,id));equal(slot(q),slot,"accepted_scope_changed");within(object(q.get("inputDomain")),input,0);resources(object(q.get("resourcePolicy")),grant);
+        Map<String,Object> q=qual(entry(r,id));equal(slot(q),slot,"accepted_scope_changed");semanticProfileScope(q);within(object(q.get("inputDomain")),input,0);resources(object(q.get("resourcePolicy")),grant);
         return Map.of("id",id,"mechanism",mechanism(q),"resourcePolicy",q.get("resourcePolicy"),"sourceRoots",new ArrayList<>(object(q.get("sourcePins")).keySet()),"capability",capability,"consumer",consumer,"authority",q.get("authority"),"evidenceDigest",q.get("evidenceDigest"));
     }
     static String rollback(Map<String,Object> r,Authority a,Map<String,Object> d,byte[] sig,Sources sources,long now)throws Exception{
