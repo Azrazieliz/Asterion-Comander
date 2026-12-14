@@ -18,7 +18,7 @@ def test_native_cursor_resource_renewal_and_evidence_boundary(tmp_path):
         pytest.skip("JDK, CONTROL_JSON_JAR and actual native shared library required")
     sources = [SRC / f"{name}.java" for name in (
         "ControlCognitiveTasks", "ControlAttentionPolicy", "ControlNativeCognition",
-        "ControlCognitiveStore", "ControlAffect", "NativeControlKernel")]
+        "ControlCognitiveStore", "ControlAcceptedMechanisms", "ControlAffect", "NativeControlKernel")]
     sources.append(ROOT / "tests/native_control/ControlCognitiveResourceRenewalTest.java")
     subprocess.run([javac, "-J-XX:-UsePerfData", "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
                     *(str(path) for path in sources)], check=True, capture_output=True, text=True, timeout=60)

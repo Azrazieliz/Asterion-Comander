@@ -175,6 +175,9 @@ public final class ControlCognitiveStore {
                         }
                     }
                 }
+                // The accepted registry contains signed evidence identities and
+                // executable bodies. Ordinary memory snapshots do not export it.
+                out.remove("acceptedMechanisms");
                 JSONObject affect=ControlAffect.derive(values(out.getJSONObject("records")),System.currentTimeMillis());
                 out.put("affect",affect).put("personality",affect.getJSONObject("personality"));
                 out.put("memory",filtered(image,"memory",full));
@@ -660,6 +663,7 @@ public final class ControlCognitiveStore {
                 .put("inactive_reason",row.has("superseded_by")?"superseded":"superseded_evidence");
         }
         rebuildConflicts(records);
+        pruneAccepted(next);
     }
 
     // An imported passage's value is the exact span itself. Its title is a
@@ -682,6 +686,76 @@ public final class ControlCognitiveStore {
         for(List<String> group:slots.values())for(String id:group){
             JSONObject row=records.getJSONObject(id);JSONArray conflicts=row.getJSONArray("conflicts");
             for(String other:group)if(!other.equals(id)&&!canonical(row.get("value")).equals(canonical(records.getJSONObject(other).get("value"))))conflicts.put(other);
+        }
+    }
+
+    // The following entry points are host-only. Public apply() has no
+    // activation event; its source/memory payload cannot write this registry.
+    static Object acceptedValue(Object value)throws Exception{
+        if(value==null||value==JSONObject.NULL)return null;
+        if(value instanceof JSONObject){
+            JSONObject row=(JSONObject)value;Map<String,Object> out=new java.util.LinkedHashMap<>();
+            for(String key:keys(row))out.put(key,acceptedValue(row.get(key)));return out;
+        }
+        if(value instanceof JSONArray){
+            JSONArray row=(JSONArray)value;List<Object> out=new ArrayList<>();
+            for(int i=0;i<row.length();i++)out.add(acceptedValue(row.get(i)));return out;
+        }
+        if(value instanceof String||value instanceof Boolean||value instanceof Number)return value;
+        throw new IllegalArgumentException("unsupported_accepted_statement_value");
+    }
+    private static Map<String,Object> acceptedRegistry(JSONObject state)throws Exception{
+        if(!state.has("acceptedMechanisms"))return ControlAcceptedMechanisms.empty();
+        return ControlAcceptedMechanisms.object(acceptedValue(state.getJSONObject("acceptedMechanisms")));
+    }
+    private static ControlAcceptedMechanisms.Sources acceptedSources(JSONObject state)throws Exception{
+        JSONObject sources=state.getJSONObject("sources");
+        return (project,id,identity,now)->{
+            JSONObject row=sources.optJSONObject(id);
+            return row!=null&&project.equals(row.optString("project"))&&identity.equals(row.optString("content_identity"))
+                &&!expired(row,now)&&(row.optString("conversation_id","").isEmpty()||row.optBoolean("independently_retained",false));
+        };
+    }
+    private static void pruneAccepted(JSONObject next)throws Exception{
+        if(!next.has("acceptedMechanisms"))return;
+        Map<String,Object> registry=acceptedRegistry(next);
+        if(ControlAcceptedMechanisms.pruneSources(registry,acceptedSources(next),System.currentTimeMillis())>0)
+            next.put("acceptedMechanisms",new JSONObject(registry));
+    }
+    JSONObject acceptedResolve(String project,String capability,String consumer,String runtime,String pinned,Object input,JSONObject grant)throws Exception{
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                Image image=liveImage();
+                return new JSONObject(ControlAcceptedMechanisms.resolve(acceptedRegistry(image.data),project,capability,consumer,
+                    runtime,pinned,acceptedValue(input),ControlAcceptedMechanisms.object(acceptedValue(grant)),acceptedSources(image.data),System.currentTimeMillis()));
+            }
+        }
+    }
+    JSONObject acceptedActivate(ControlAcceptedMechanisms.Authority authority,JSONObject qualification,byte[] qualificationSignature,
+            JSONObject decision,byte[] decisionSignature,ControlAcceptedMechanisms.NativeValidation validation)throws Exception{
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject next=copy(image.data);long now=System.currentTimeMillis();
+                Map<String,Object> registry=acceptedRegistry(next);
+                String id=ControlAcceptedMechanisms.activate(registry,authority,ControlAcceptedMechanisms.object(acceptedValue(qualification)),
+                    qualificationSignature,ControlAcceptedMechanisms.object(acceptedValue(decision)),decisionSignature,acceptedSources(next),validation,now);
+                next.put("acceptedMechanisms",new JSONObject(registry));
+                return commit(image,next,"mechanism.accept","protected-mechanism-authority",new JSONArray().put(id),now).put("acceptedRevision",id);
+            }
+        }
+    }
+    JSONObject acceptedDecision(ControlAcceptedMechanisms.Authority authority,JSONObject decision,byte[] signature)throws Exception{
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                Image image=liveImage();JSONObject next=copy(image.data);long now=System.currentTimeMillis();
+                Map<String,Object> registry=acceptedRegistry(next),body=ControlAcceptedMechanisms.object(acceptedValue(decision));
+                String action=decision.getString("action"),id;
+                if("rollback".equals(action))id=ControlAcceptedMechanisms.rollback(registry,authority,body,signature,acceptedSources(next),now);
+                else if("revoke".equals(action)){ControlAcceptedMechanisms.revoke(registry,authority,body,signature,now);id=decision.getString("target");}
+                else throw new SecurityException("unsupported_protected_mechanism_decision");
+                next.put("acceptedMechanisms",new JSONObject(registry));
+                return commit(image,next,"mechanism."+action,"protected-mechanism-authority",new JSONArray().put(id),now).put("acceptedRevision",id);
+            }
         }
     }
 

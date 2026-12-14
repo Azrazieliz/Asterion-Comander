@@ -17,7 +17,7 @@ def test_incremental_source_pages_and_recovery(tmp_path):
         pytest.skip("JDK compiler module and real org.json jar required")
     compiler = [javac] if javac else [java, "-m", "jdk.compiler/com.sun.tools.javac.Main"]
     subprocess.run(compiler + ["-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
-        str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
+        str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAcceptedMechanisms.java"), str(SRC / "ControlAffect.java"),
         str(Path(__file__).with_name("ControlCognitiveIncrementalStoreTest.java"))],
         check=True, capture_output=True, text=True, timeout=60)
     observed = subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar,

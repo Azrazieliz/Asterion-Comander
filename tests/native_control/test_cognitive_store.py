@@ -16,7 +16,7 @@ def test_encrypted_cognition_grounding_deletion_recovery_and_affect(tmp_path):
     if not javac or not java or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR (real org.json runtime) required")
     subprocess.run([javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
-                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
+                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAcceptedMechanisms.java"), str(SRC / "ControlAffect.java"),
                     str(SRC / "ControlCognitiveResult.java"), str(SRC / "ControlCognitivePresentation.java"),
                     str(ROOT / "tests/native_control/ControlCognitiveStoreTest.java")],
                    check=True, capture_output=True, text=True, timeout=60)

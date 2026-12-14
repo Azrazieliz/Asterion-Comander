@@ -27,6 +27,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Shared phone-local cognition for conversation, durable workers, host operations and Elysium. */
 public final class ControlCognitionRuntime {
+    private static final String ACCEPTED_INVOKE="cognition.accepted.invoke";
     private static final String SCREEN_SAMPLE="perception.screen.sample";
     private static final String SCREEN_INTERPRET="perception.screen.interpret";
     private static volatile ControlCognitionRuntime instance;
@@ -101,6 +102,7 @@ public final class ControlCognitionRuntime {
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,this::cognitiveQuantum):
+                operation.equals(ACCEPTED_INVOKE)?runAcceptedMechanism(request,execution):
                 nativeComputation(operation)?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
@@ -238,6 +240,17 @@ public final class ControlCognitionRuntime {
         validateCognitiveGrants(specification.getJSONObject("request"),request);
         String operation=operation(request);requireDurableOperation(operation);
         if(nativeComputation(operation))request.put("operation",operation);
+        if(ACCEPTED_INVOKE.equals(operation)){
+            // Only the admitted task receives a binding; no public checkpoint
+            // or historical pin is accepted, even when its digest is valid.
+            for(String field:new String[]{"acceptedBinding","checkpoint","generationCheckpoint","rebaseContext","mechanism"})
+                if(request.has(field))throw new SecurityException("caller_cannot_supply_accepted_binding");
+            if(!request.optString("conversation_id","").isEmpty())
+                throw new SecurityException("accepted_invocation_requires_explicit_project_work");
+            JSONObject binding=resolveAccepted(request,null);
+            request.put("acceptedBinding",new JSONObject().put("id",binding.getString("id"))
+                .put("sourceRoots",binding.getJSONArray("sourceRoots")));
+        }
         // This closure is host-authored, including for generic computations
         // whose input already contains copied values from retained records.
         request.remove("hostEvidenceDependencies");
@@ -323,6 +336,7 @@ public final class ControlCognitionRuntime {
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
+            case ACCEPTED_INVOKE:throw new SecurityException("accepted_mechanism_requires_admitted_durable_work");
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
             case "work.acquire.advance":{
@@ -456,6 +470,87 @@ public final class ControlCognitionRuntime {
             .put("queryDigest",query).put("kernelCheckpoint",checkpoint);
         execution.checkpoint(progress.put("continuation",next));
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
+    }
+    /** Qualification binds the actual loaded native input digest, build trees,
+     * ABI and host architecture. Runtime replacement requires requalification. */
+    private static String acceptedRuntimeIdentity()throws Exception{
+        JSONObject kernel=NativeControlKernel.call(new JSONObject().put("operation","foundation.inspect"));
+        JSONObject inputs=kernel.getJSONObject("controlNativeInputs");
+        if(!inputs.getString("sha256").matches("[0-9a-f]{64}")||inputs.getLong("files")<=0)
+            throw new SecurityException("accepted_runtime_identity_unavailable");
+        JSONObject identity=new JSONObject().put("nativeAbi",kernel.get("nativeAbi")).put("nativeInputs",inputs.getString("sha256"))
+            .put("controlSourceRevision",kernel.getString("controlSourceRevision")).put("controlSourceTree",kernel.getString("controlSourceTree"))
+            .put("controlSharedTree",kernel.getString("controlSharedTree")).put("wp09Revision",kernel.getString("wp09Revision"))
+            .put("wp09Tree",kernel.getString("wp09Tree")).put("host",kernel.getJSONObject("host"));
+        for(String field:new String[]{"controlSourceRevision","controlSourceTree","controlSharedTree","wp09Revision","wp09Tree"})
+            if(!identity.getString(field).matches("[0-9a-f]{40,64}"))throw new SecurityException("accepted_runtime_identity_unavailable:"+field);
+        return ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(identity));
+    }
+    /** Called only by separately trusted owner/evaluator provisioning code.
+     * No production key is generated, imported or accepted by public requests. */
+    JSONObject activateAcceptedMechanism(ControlAcceptedMechanisms.Authority authority,JSONObject qualification,byte[] qualificationSignature,
+            JSONObject decision,byte[] decisionSignature)throws Exception{
+        if(authority==null||!acceptedRuntimeIdentity().equals(authority.runtime))throw new SecurityException("accepted_authority_runtime_changed");
+        JSONObject receipt=cognition.acceptedActivate(authority,qualification,qualificationSignature,decision,decisionSignature,mechanism->{
+            JSONObject exact=new JSONObject(mechanism);
+            JSONObject grant=qualification.getJSONObject("resourcePolicy");
+            JSONObject preparation=new JSONObject(exact.toString()).put("operation","cognition.development.mechanism.prepare")
+                .put("grant",new JSONObject().put("memoryBytes",grant.getLong("memoryBytes")));
+            JSONObject result=NativeControlKernel.call(preparation);
+            if(!"prepared".equals(result.optString("state"))||
+                !ControlAcceptedMechanisms.pin(mechanism).equals(ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(result.getJSONObject("mechanism")))))
+                throw new SecurityException("accepted_native_preparation_changed");
+        });changed();return receipt;
+    }
+    JSONObject decideAcceptedMechanism(ControlAcceptedMechanisms.Authority authority,JSONObject decision,byte[] signature)throws Exception{
+        if(authority==null||!acceptedRuntimeIdentity().equals(authority.runtime))throw new SecurityException("accepted_authority_runtime_changed");
+        JSONObject receipt=cognition.acceptedDecision(authority,decision,signature);changed();return receipt;
+    }
+    private JSONObject resolveAccepted(JSONObject request,String pinned)throws Exception{
+        return cognition.acceptedResolve(request.getString("project"),request.getString("capability"),request.getString("consumer"),
+            acceptedRuntimeIdentity(),pinned,request.get("input"),request.getJSONObject("grant"));
+    }
+    private JSONObject runAcceptedMechanism(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
+        String pinned=request.getJSONObject("acceptedBinding").getString("id");
+        JSONObject binding=resolveAccepted(request,pinned),mechanism=binding.getJSONObject("mechanism"),policy=binding.getJSONObject("resourcePolicy");
+        JSONObject nativeRequest=new JSONObject().put("operation","cognition.development.mechanism.execute").put("mechanism",mechanism)
+            .put("input",request.get("input")).put("grant",request.getJSONObject("grant")).put("requestId",request.getString("requestId"))
+            .put("memory_bytes",request.getLong("memory_bytes")).put("hostEvidenceDependencies",request.getJSONObject("hostEvidenceDependencies"));
+        JSONObject result=ControlNativeCognition.runComputation(nativeRequest,execution,slice->{
+            execution.checkCancelled();resolveAccepted(request,pinned);
+            JSONObject cursor=slice.optJSONObject("checkpoint");long steps=0,work=0;
+            if(cursor!=null){
+                JSONObject state=cursor.getJSONObject("state");
+                if(!mechanism.getString("revision").equals(state.getJSONObject("mechanism").getString("revision"))||
+                    !ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(request.get("input"))).equals(
+                        ControlAcceptedMechanisms.pin(ControlCognitiveStore.acceptedValue(state.get("input")))))
+                    throw new SecurityException("accepted_continuation_changed");
+                steps=state.getLong("transitions");work=state.getLong("primitiveWork");
+            }
+            long remainingSteps=policy.getLong("steps")-steps,remainingWork=policy.getLong("primitiveWork")-work;
+            if(steps<0||work<0||remainingSteps<=0||remainingWork<=0){
+                return new JSONObject().put("state","suspended").put("complete",false).put("objectiveComplete",false)
+                    .put("checkpoint",cursor==null?JSONObject.NULL:cursor).put("progress",new JSONObject().put("zeroProgress",true))
+                    .put("blockKind","accepted-resource-policy").put("blocker",new JSONObject().put("kind","accepted-policy-exhausted"));
+            }
+            JSONObject grant=slice.getJSONObject("grant");
+            grant.put("steps",Math.min(grant.getLong("steps"),remainingSteps)).put("primitiveWork",Math.min(grant.getLong("primitiveWork"),remainingWork))
+                .put("memoryBytes",Math.min(grant.getLong("memoryBytes"),policy.getLong("memoryBytes")));
+            JSONObject observed=cognitiveQuantum(slice);execution.checkCancelled();resolveAccepted(request,pinned);
+            JSONObject receipt=observed.getJSONObject("receipt");
+            if(receipt.getLong("nativeStepsTotal")>policy.getLong("steps")||receipt.getLong("primitiveWorkTotal")>policy.getLong("primitiveWork")||
+                !mechanism.getString("revision").equals(observed.getString("mechanismRevision")))
+                throw new SecurityException("accepted_execution_receipt_changed");
+            return observed;
+        });
+        execution.checkCancelled();resolveAccepted(request,pinned);
+        if("completed".equals(result.optString("state"))&&Boolean.TRUE.equals(result.opt("outputTypeSatisfied"))){
+            result.put("objectiveComplete",true).put("blocked",false);result.remove("blockKind");
+        }
+        return result.put("acceptedRevision",pinned).put("qualifiedScope",new JSONObject().put("project",request.getString("project"))
+            .put("capability",request.getString("capability")).put("consumer",request.getString("consumer"))
+            .put("evidenceDigest",binding.getString("evidenceDigest")).put("authority",binding.getString("authority")))
+            .put("generalIntelligenceQualified",false);
     }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
