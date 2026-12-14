@@ -497,7 +497,7 @@ public final class ControlCognitionRuntime {
     }
     /** Qualification binds the actual loaded native input digest, build trees,
      * ABI and host architecture. Runtime replacement requires requalification. */
-    private static String acceptedRuntimeIdentity()throws Exception{
+    static String acceptedRuntimeIdentity()throws Exception{
         JSONObject kernel=NativeControlKernel.call(new JSONObject().put("operation","foundation.inspect"));
         JSONObject inputs=kernel.getJSONObject("controlNativeInputs");
         if(!inputs.getString("sha256").matches("[0-9a-f]{64}")||inputs.getLong("files")<=0)

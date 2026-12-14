@@ -27,6 +27,7 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         runtime_source_sha=hashlib.sha256(runtime_source.read_bytes()).hexdigest()
         sources.extend(str(base/(name+".java")) for name in ("ControlCognitionRuntime","ControlLawSearch","ControlClaimGraph","ControlNativeCognition","ControlCognitiveStore","ControlAcceptedMechanisms","ControlAffect","ControlCognitiveTasks","ControlAttentionPolicy","NativeControlKernel"))
         sources.append(str(ROOT/"tests/native_control/ControlRuntimeNativeJniTest.java"))
+        if harness=="ControlRelationJniTest":sources.append(str(ROOT/"tests/native_control/ControlAcceptedStorageTest.java"))
         if harness!="ControlRuntimeNativeJniTest":sources.append(str(ROOT/"tests/native_control"/(harness+".java")))
         production={str(pathlib.Path(path).relative_to(ROOT)):hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
                     for path in sources if pathlib.Path(path).is_relative_to(ROOT)}
@@ -52,6 +53,6 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("library","javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)
-    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
+    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlRelationJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
     p.add_argument("--report",type=pathlib.Path)
     a=p.parse_args();run(a.library,a.javac,a.java,a.json_jar,a.harness,a.report)
