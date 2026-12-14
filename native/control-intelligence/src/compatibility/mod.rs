@@ -3,6 +3,7 @@
 //! A matching SHA-256 establishes integrity only; caller labels are untrusted.
 pub mod png;
 pub mod csv;
+pub mod text;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -12,8 +13,9 @@ pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 pub fn inspect() -> Value {
     json!({"schema":"asterion.control.artifact-capabilities/1",
         "profile":"png-static-rgba8-v1", "codec":"native-png-zlib",
-        "operations":["artifact.png.decode","artifact.png.encode","artifact.png.transcode","artifact.csv.decode","artifact.csv.edit"],
-        "additionalProfiles":["csv-utf8-inert-cells-v1"],
+        "operations":["artifact.png.decode","artifact.png.encode","artifact.png.transcode","artifact.csv.decode","artifact.csv.edit","artifact.text.edit"],
+        "additionalProfiles":["csv-utf8-inert-cells-v1","text-utf8-byte-range-edit-v1"],
+        "textLimits":{"fileBytes":text::MAX_TEXT_BYTES,"edits":text::MAX_EDITS},
         "csvLimits":{"fileBytes":csv::MAX_FILE_BYTES,"cells":csv::MAX_CELLS},"csvExecutesFormulas":false,
         "limits":{"fileBytes":png::MAX_FILE_BYTES,"pixels":png::MAX_PIXELS,
             "dimension":png::MAX_DIMENSION,"metadataBytes":png::MAX_METADATA_BYTES},
@@ -50,6 +52,12 @@ pub fn invoke_host(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
         let actual=png::sha256(&raw);
         if digest(&q["expectedSha256"])?!=actual{return Err("E_INTEGRITY: CSV source digest mismatch".into());}
         return csv::invoke(q,operation,label,&raw,&actual,cancel);
+    }
+    if operation=="artifact.text.edit"{
+        let raw=bytes(&q["text"],text::MAX_TEXT_BYTES)?;
+        let actual=png::sha256(&raw);
+        if digest(&q["expectedSha256"])?!=actual{return Err("E_INTEGRITY: text source digest mismatch".into());}
+        return text::invoke(q,label,&raw,&actual,cancel);
     }
     let (image,source_hash,source_kind)=match operation {
         "artifact.png.decode"|"artifact.png.transcode"=>{

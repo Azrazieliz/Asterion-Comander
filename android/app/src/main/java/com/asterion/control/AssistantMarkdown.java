@@ -122,6 +122,11 @@ final class AssistantMarkdown {
                         DesignSystem.clickable(table,c,panel,muted,10);
                         table.setOnClickListener(v->AssistantCsvEditor.open(c,artifact,export,text,muted,panel));
                         actions.addView(table);
+                    }else if(artifact.editableText()){
+                        TextView edit=DesignSystem.text(c,"Edit source",14,text,true);edit.setMinHeight(dp(c,48));
+                        edit.setGravity(android.view.Gravity.CENTER);edit.setPadding(dp(c,12),0,dp(c,12),0);
+                        DesignSystem.clickable(edit,c,panel,muted,10);
+                        edit.setOnClickListener(v->AssistantTextEditor.open(c,artifact,export,text,muted));actions.addView(edit);
                     }
                 }
                 box.addView(actions);HorizontalScrollView scroll=new HorizontalScrollView(c);

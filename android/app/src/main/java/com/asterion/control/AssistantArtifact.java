@@ -29,6 +29,25 @@ final class AssistantArtifact {
             throw new IllegalArgumentException("Invalid edited CSV revision");
         return new AssistantArtifact("asterion-edited.csv","text/csv",result.clone(),parent.sha256);
     }
+    boolean editableText(){
+        return java.util.Set.of("text/plain","text/markdown","text/html","text/css","application/json","application/xml",
+            "text/tab-separated-values").contains(mime);
+    }
+    String inertText(){
+        if(!editableText())throw new IllegalArgumentException("Not a text artifact");
+        String text=new String(bytes,StandardCharsets.UTF_8);
+        if(!verified(AssistantTextPatch.utf8(text)))throw new SecurityException("Invalid original text bytes");
+        return text;
+    }
+    static AssistantArtifact editedText(AssistantArtifact parent,byte[] result,String expected,String ownerText){
+        if(parent==null||!parent.editableText()||result==null||!digest(result).equals(expected)||
+            !MessageDigest.isEqual(result,AssistantTextPatch.utf8(ownerText)))
+            throw new SecurityException("Edited text differs from the exact owner revision");
+        int dot=parent.filename.lastIndexOf('.');
+        if(dot<=0)throw new IllegalArgumentException("Artifact filename");
+        return new AssistantArtifact(parent.filename.substring(0,dot)+"-edited"+parent.filename.substring(dot),
+            parent.mime,result.clone(),parent.sha256);
+    }
     static AssistantArtifact create(String language,String content){
         String ext,mime;
         switch(language.toLowerCase(Locale.ROOT)){
