@@ -149,6 +149,9 @@ fn forward(m:&Model,x:&[f64],cancel:&AtomicBool)->Result<Vec<f64>,String>{
 }
 fn add(a:&mut f64,b:f64)->Result<(),String>{*a=finite(*a+b)?;Ok(())}
 fn row_gradients(m:&Model,row:&Row,cancel:&AtomicBool)->Result<(Vec<f64>,f64),String>{
+    if !input_valid(&row.target,m.output_ports.len()) {
+        return Err("E_DOMAIN: target dimension or finite numerical domain".into());
+    }
     let v=forward(m,&row.input,cancel)?;
     let mut d=vec![0.0;m.nodes.len()]; let mut g=vec![0.0;m.parameters.len()];
     let count=m.outputs.len() as f64;
@@ -411,6 +414,11 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             return Err("E_INCOMPATIBLE: actual consumer must declare exact numerical input ports and read the numerical output".into());
         }
         let remaining=work(q).checked_sub(cost(&m)).filter(|n|*n>0).ok_or("E_RESOURCE: composition primitive work grant")?;
+        // The producer is one admitted native step. The first grant must
+        // also leave a positive child step, as in numerical package execution.
+        let remaining_steps=grant["steps"].as_u64().unwrap_or(512).checked_sub(1)
+            .filter(|n|*n>0).ok_or("E_RESOURCE: producer plus consumer step grant")?;
+        grant["steps"]=json!(remaining_steps);
         grant["primitiveWork"]=json!(remaining);
         let y=predict(&m,&x,cancel)?;let mut source_roots=m.source_roots.clone();source_roots.extend(roots(&consumer["sourceRoots"])?);
         let input=json!({"numeric":y,"numericalRevision":q["model"]["digest"],"sourceRoots":source_roots});
@@ -429,7 +437,12 @@ fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let advanced=result["receipt"]["nativeStepsThisGrant"].as_u64().unwrap_or(0);
     Ok(json!({"state":result["state"],"complete":result["complete"],"producer":producer,"consumer":result,
         "checkpoint":checkpoint,"blocker":result["blocker"],
-        "receipt":{"producerAdmissionUnitsThisGrant":producer_units,"consumer":result["receipt"],"physicalMemoryMeasured":false},
+        "receipt":{"producerAdmissionUnitsThisGrant":producer_units,
+            "producerStepsThisGrant":u64::from(producer_units!=0),
+            "nativeStepsThisGrant":advanced.checked_add(u64::from(producer_units!=0)).ok_or("E_RESOURCE: composition step receipt overflow")?,
+            "primitiveWorkThisGrant":result["receipt"]["primitiveWorkThisGrant"].as_u64().ok_or("E_INVARIANT: composition child work receipt")?
+                .checked_add(producer_units).ok_or("E_RESOURCE: composition work receipt overflow")?,
+            "consumer":result["receipt"],"physicalMemoryMeasured":false},
         "progress":{"zeroProgress":advanced==0&&producer_units==0,"consumerStepsThisGrant":advanced},
         "objectiveComplete":false,"independentQualification":false,"activationAuthorized":false}))
 }
@@ -521,6 +534,39 @@ mod tests{
         let mut m=sample();let before=encode(&m).unwrap();
         let row=Row{id:"r".into(),source_root:"s".into(),partition:"fit".into(),input:vec![1e300],target:vec![1e300]};
         assert!(train_row(&mut m,&row,&BTreeSet::from(["w".into()]),&c).is_err());
+        assert_eq!(before,encode(&m).unwrap());
+    }
+    #[test]fn multioutput_shared_parameter_and_invalid_targets(){
+        let c=AtomicBool::new(false);
+        let mut m=sample();
+        m.parameters[0].value=2.0;
+        // A separate node for the same slot and a repeated edge into one node.
+        m.nodes.extend([
+            Node{id:"same-slot".into(),operation:Op::Parameter{slot:0}},
+            Node{id:"shared-square".into(),operation:Op::Mul{left:3,right:3}},
+        ]);
+        m.output_ports.push(Port{id:"square".into(),meaning:"square".into(),unit:"1".into()});
+        m.outputs.push(4);
+        validate(&m,&c).unwrap();
+        let mut row=Row{id:"r".into(),source_root:"fit".into(),partition:"fit".into(),
+            input:vec![3.0],target:vec![1.0,2.0]};
+        let (g,loss)=row_gradients(&m,&row,&c).unwrap();
+        assert_eq!(loss,14.5);
+        assert_eq!(g,vec![23.0]);
+        let mut high=m.clone();high.parameters[0].value+=1e-6;
+        let mut low=m.clone();low.parameters[0].value-=1e-6;
+        let difference=(row_gradients(&high,&row,&c).unwrap().1-row_gradients(&low,&row,&c).unwrap().1)/2e-6;
+        assert!((g[0]-difference).abs()<1e-6);
+        let selected=BTreeSet::from(["w".into()]);
+        let before=encode(&m).unwrap();
+        for bad in [vec![1.0],vec![1.0,2.0,3.0],vec![1.0,f64::NAN]]{
+            row.target=bad;
+            assert!(train_row(&mut m,&row,&selected,&c).is_err());
+            assert_eq!(before,encode(&m).unwrap());
+        }
+        row.target=vec![1.0,2.0];
+        c.store(true,Ordering::Release);
+        assert!(train_row(&mut m,&row,&selected,&c).is_err());
         assert_eq!(before,encode(&m).unwrap());
     }
     #[test]fn public_checkpoint_is_not_authority(){
