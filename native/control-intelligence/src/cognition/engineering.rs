@@ -17,6 +17,7 @@ mod python_scan;
 mod hygiene;
 mod comparison;
 mod repository_graph;
+mod repair_investigation;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -144,6 +145,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.import" => repository::import(request,cancel),
         "cognition.engineering.repository.graph" | "cognition.engineering.repository.graph.resume" => repository_graph::execute(request,cancel),
         "cognition.engineering.compare" | "cognition.engineering.compare.resume" => comparison::execute(request,cancel),
+        "cognition.engineering.repair.investigate" => repair_investigation::execute(request,cancel),
         "cognition.engineering.python.emit" => python_source::emit(request),
         "cognition.engineering.python.scan" => python_scan::scan(request,cancel),
         "cognition.engineering.hygienize" => hygiene::propose(request),

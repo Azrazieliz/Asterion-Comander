@@ -1034,6 +1034,7 @@ public final class ControlCognitionRuntime {
             {"cognition.plan.regress","Prerequisites for unresolved goals"},
             {"cognition.plan.replan","Replan from observed outcomes without replaying completed actions"},
             {"cognition.engineering.repository.graph","Source-pinned dependencies, change impact and defect hypotheses"},
+            {"cognition.engineering.repair.investigate","Source-pinned repair search and frozen developmental regression comparison"},
             {"cognition.engineering.compare","Compare implementations against independent cases and retained baselines"},
             {ControlLawSearch.OP,"Investigate measured relationships and verify the resulting numerical model"},
             {"cognition.development.discover","Discover and reuse executable mechanisms"},

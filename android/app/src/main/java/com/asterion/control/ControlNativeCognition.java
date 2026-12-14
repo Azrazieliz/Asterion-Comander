@@ -238,6 +238,8 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.development.interaction.compare"))next.put("operation","cognition.development.interaction.resume");
                 if(operation.equals("cognition.development.mechanism.execute"))next.put("operation","cognition.development.mechanism.resume");
                 if(operation.equals("cognition.development.numerical.fit"))next.put("operation","cognition.development.numerical.fit.resume");
+                if(operation.equals("cognition.engineering.repair.investigate"))
+                    for(String fresh:new String[]{"sourceRoot","sourceRevision","sourceSha256","sourceText","grammar","observations","cases","inputTypes","repairScope","absoluteTolerances"})next.remove(fresh);
                 if(operation.equals("cognition.language.document.acquire"))
                     for(String fresh:new String[]{"sourceRoot","sourceRevision","sourceSha256","sourceText","language","model"})next.remove(fresh);
                 if(operation.equals("cognition.development.numerical.sequence.fit"))next.put("operation","cognition.development.numerical.sequence.fit.resume");
