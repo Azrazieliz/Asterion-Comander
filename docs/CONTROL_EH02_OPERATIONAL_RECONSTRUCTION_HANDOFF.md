@@ -1,5 +1,7 @@
 # EH02 operational reconstruction — implementation checkpoint handoff
 
+> Updated through checkpoint 24. The continuation section below records the current source identity and disposition; the initial checkpoint 1–15 record is retained for audit.
+
 ## Authority and source identity
 
 - Repository: `Azrazieliz/Asterion-Comander`
@@ -115,3 +117,77 @@ Shared integration points: `MainActivity` connection, recovery, remote status on
 - Merge exact feature commits into cumulative candidate only with owner-authorized coordinated integration. Check source compatibility with EH01 and all peers; then complete remaining source gaps before qualification. No approval to deploy, sign, run a live Bridge job, or interrupt actual owner services.
 
 The operational lane is not finished; all mandatory gaps above remain obligations, not waived. Publication preserves every material checkpoint. Continue independently implementable work rather than treating host tests as physical acceptance.
+
+## Continuation 2026-12-14 — checkpoints 16–24
+
+**Current disposition: additional production implementation and focused verification, not complete EH02 or release qualification.** This section supersedes earlier statements about volatile capability history, absent Bridge history testing, and absent transfer Stop/history and repair review support. Earlier evidence remains historical. The final implementation commit is `c1630042f659f157b3b795b3e8dd046600620e80`; exact tree `3491cf57b6a061c84c3c7736145cd9607bf86085`. The previous handoff commit was `5abf6c3c9dbce4514fbb2f1d8bfdecc4122327f6`. Nine further source checkpoints are published, affecting 19 files; 24 implementation checkpoints overall. No production merge, owner-device operation, live Bridge dispatch, signing, CI, or modification of the private Bridge repository.
+
+| Checkpoint | Commit | Tree | Change |
+|---|---|---|---|
+| 16 | `7911106c41a9d7236c3a9e7382d93fe798848d74` | `4f6ceeccf7c292ae6b913adf361ddd6bbf0e2109` | EH02 continuation 16: persist Bridge replay fences and recover interrupted exact receipts |
+| 17 | `88a98ce4727341757a704a46104f037bf491fe00` | `d89fc1cf080a73d209bb30b4d0fd724a2c9d6303` | EH02 continuation 17: persist transfer Stop, exact cancellation and publication-only reconciliation |
+| 18 | `1fe3d2c93783adcc8a62ea746f92e664545feec8` | `849a0086150e1961f5f0739c4d0c4b35264659fa` | EH02 continuation 18: persist scoped historical connection observations without live promotion |
+| 19 | `f2b4d0f2dc17ea9cf1ff740a68cb866301be1fef` | `f343af1493d3b233f5047dadf20b013960708eb5` | EH02 continuation 19: transactional batch withdrawal and child identity fence |
+| 20 | `d5493e5f0ce6e51b5a7ad230f6045000bbf0e2ba` | `d3d39730567e938c6ab7872668e640a8274faf07` | EH02 continuation 20: correct batch Stop schema initialization |
+| 21 | `95483d02e17bafcb1d1e81e86a599a2b05c845b8` | `f5fe2f67c424adedc364c696c45dfdd84e0a785d` | EH02 continuation 21: freeze original observation time and guard history restore |
+| 22 | `f0f3641ba37d5c0421fd32befe14a10da32b9eb4` | `0949229b3311377000644891cddf4cf9d522e1de` | EH02 continuation 22: indexed paired transfer receipt history and read-only review |
+| 23 | `a58b10c6a7a27279d7dfd0ee1883435b1d45f593` | `38a10b0282197f46bc15af4d836951c4f312a720` | EH02 continuation 23: original repair receipt age and read-only journal review |
+| 24 | `c1630042f659f157b3b795b3e8dd046600620e80` | `3491cf57b6a061c84c3c7736145cd9607bf86085` | EH02 continuation 24: reject conflicting upstream receipt history before reconciliation |
+
+### Implemented and connected in the continuation
+
+- CP16/18/24: durable SQLite Bridge identity and terminal receipt fence outside the Git worktree; bounded exact precommit marker; complete interrupted pending receipt recovery; missing-result protection; prospective validation before fast-forward; divergence validation also covers unrelated upstream receipts and rejects malformed/non-regular blobs, inconsistent native binding, and changed terminal outcomes before moving HEAD. The existing Git object journal and original recovery ref are preserved. No additional transport or execution path.
+- CP17: single-transfer Stop and remote-cancellation claims persisted before signaling; exact paired receipt checked; lost cancellation response is not a new mutation authorization; original source binding required for forward resume; reverse publication admission distinguished from pre-publication cancellation. Stopped reverse receipt review can verify the exact destination but cannot republish. Android represents retained Stop/uncertainty without automatic replay.
+- CP18/21: bounded checksummed historical capability store, separate original elapsed and wall-clock observation times, restore only as stale and never live; route and pairing invalidation; asynchronous restore/write ordering, rejection of contradictory equal-time observations, and verified phone round-trip conditioned on fresh Windows API evidence.
+- CP19/20: additive batch Stop journal and manifest/parent/child identity constraints. Parent withdrawal and child stop requests are journaled transactionally without disturbing worker revision. Corrected schema table initialization before verification. **Not connected to the actual batch cancellation worker or child-admission caller.** The attempted worker-integration write was refused by the execution tool and was not committed. Do not treat these journal tests as proof of end-to-end batch Stop.
+- CP22: indexed paired transfer receipt history for single and batch receipts, bounded pagination, exact read-only review through the existing authenticated transport; independent of the current active/uncertain transfer; no replay or new transfer mutation.
+- CP23: original repair receipt age and read-only unique-terminal repair journal candidate, authenticated GET routes and explicit review UI; corrupt pointer retained, disconnected history refused, and no new mutation or pending-repair replacement introduced.
+
+### Actual continuation verification
+
+Isolated Linux fixture workspace `/tmp/eh02-cont`; selected exact published blobs reconstructed locally and verified against Git object hashes. Full repository checkout still unavailable via direct Git network. No production services or native dispatch imported or started. Actual final run: `PYTHONPATH=. python -m unittest discover -s tests -p 'test_eh02_*' -v`: **22 passed, 0 failed, 0 skipped, 0.978s**. These are 22 continuation cases, separate from the 22 earlier cases above (earlier cases not rerun here).
+
+| Test scope | Cases | Evidence boundary |
+|---|---:|---|
+| Bridge receipt history | 5 | Actual local SQLite and file recovery; exact final module blob `e80cde6f73488379501343827f4519d87fe0eae1`; test `52261696939fc5029968f6bff28264ed6b7c70fe`. |
+| Bridge divergent convergence | 4 | Actual temporary Git repository and synthetic receipts, no remote access or live worker. Exact test blob `b53c41d0d892c4598469615b3cedea332c623220`. Selected production functions from blob `1078a3aee2647687ec95c90be515b9defc5b4719`, 6490 ASCII chars, FNV64 `d00f21b7b3b330d9`. Functions `git`, `_compact_unpublished_receipts`, `_read_upstream_receipt`, `verify_upstream_receipts` executed using AST extraction. |
+| Single-transfer Stop journal | 4 | Actual local SQLite, stale worker/restart and publication/cancel claim cases; not physical transfer. Test `8275536b78e19ed4cf4ab712ede54744677be98c`. |
+| Batch withdrawal journal | 3 | Exact parent/child binding and monotonic withdrawal, completed child not reclassified. Actual journal, not worker integration. Test `46c3285efaf901361c7ca67904bfce571117af45`. |
+| Paired transfer history | 3 | Exact module `23d24d23b07ba1df62fb6df04dc2538f9c822418`, test `6090d93d64e3ef51c95c448b29b98fe9017e93bf`; >2 GiB logical progress metadata and pairing/pagination, not sustained byte transfer. |
+| Repair review | 3 | Original observation age, corrupt pointer preservation, disconnected-chain refusal; test `8bef3e02fbabdb8b8d5a096332ae1e0121b20f6c`, actual read-only recovery prefix. |
+
+Journal fixture used published `session_journal.py` blob `be3a4a478f7a618d5826e22e7c25ce5100769718` slices `[0,3269)` + `[13038,27150)`, 17381 ASCII chars, FNV64 `9be24a152089fbf0` (unrelated session/partner code excluded). Repair fixture used prefix through read-only candidate of blob `226c2df693643dcde1360af78fe61f71105b1ea7`, 8757 chars, FNV64 `ecb73a2ca9a5622`; exact lock and security blobs `b825bd541974198a81f76ad8e2362969ecb320bd` and `40ea514c21874cbd873455102eabbc4ecfb7bc50`. This is explicit selected-function verification, not full module/application integration.
+
+Actual standalone Java compile/run: `javac -encoding UTF-8 -d classes java/com/asterion/control/*.java`, followed by `java -ea -cp classes com.asterion.control.OperationalConnectionEvidenceTest` and `java -ea -cp classes com.asterion.control.OperationalEvidenceStoreTest`; both passed. Exact model `f6f484040d6f6f1e0f6e463927eb8e6e5ae8039e`, model test `c80be9c80fa1bb9447a02a2fffff62523f654f6a`, store `df2ef02554ea173c50be0d66178343659e972953`, store test `96605b82e7691f027841aff860612889e90f1c86`. No Android application compilation.
+
+### Continuation changed paths (relative to prior handoff)
+
+- `android/app/src/main/java/com/asterion/control/MainActivity.java` — modified, +157/-11
+- `android/app/src/main/java/com/asterion/control/OperationalConnectionEvidence.java` — modified, +107/-7
+- `android/app/src/main/java/com/asterion/control/OperationalEvidenceStore.java` — added, +112/-0
+- `android/app/src/main/java/com/asterion/control/WindowsReverseRpc.java` — modified, +3/-1
+- `asterion_remote/bridge_receipt_history.py` — added, +297/-0
+- `asterion_remote/github_bridge_git.py` — modified, +114/-70
+- `asterion_remote/native_routes.py` — modified, +17/-1
+- `asterion_remote/native_transfer.py` — modified, +154/-31
+- `asterion_remote/recovery.py` — modified, +33/-2
+- `asterion_remote/session_journal.py` — modified, +96/-4
+- `asterion_remote/transfer_history.py` — added, +99/-0
+- `asterion_remote/windows_reverse_rpc.py` — modified, +4/-1
+- `tests/java/com/asterion/control/OperationalEvidenceStoreTest.java` — added, +45/-0
+- `tests/test_eh02_batch_stop.py` — added, +44/-0
+- `tests/test_eh02_bridge_convergence.py` — added, +110/-0
+- `tests/test_eh02_bridge_history.py` — added, +76/-0
+- `tests/test_eh02_repair_review.py` — added, +38/-0
+- `tests/test_eh02_transfer_history.py` — added, +45/-0
+- `tests/test_eh02_transfer_stop.py` — added, +46/-0
+
+### Outstanding obligations and integration constraints
+
+- **Batch Stop worker integration is unfinished**: the actual batch worker still uses a volatile event; actual transfer callers do not supply the new parent binding. Tool refused the attempted integration write. The additive journal and its tests are preserved, not deployed.
+- Full Action/Task/native Work ownership and schedule/conditional/provider-specific continuation behavior still need integration evidence and completion. R01/R02/R08 diagnostic correlation, complete regression lock, transfer/workspace/Resource Governor/Network Route Lab presentation and signed partner coordination are not complete.
+- Native frame foreground/window/view binding and postcondition routes, full Android streaming/transfer cancellation/resume under actual faults, sustained representative >2 GiB transfer, throughput and latency evidence remain open. No source-only or metadata fixture establishes these.
+- Full Windows PowerShell 5.1/Win32 watchdog, launcher, lock and actual recovery qualification; full Android and integrated repository builds; complete fault matrix, coordinated peer-lane integration, and all 85 physical acceptance obligations remain open. The missing original Campaign 06 source and evidence remain unavailable.
+- Preserve the Bridge sibling `*.receipt-history.sqlite3` and initialized seal with the worktree and original Git recovery refs; never silently recreate the index or reinterpret a deleted receipt as new authority. Additive transfer DB tables/indexes and retained Stop/unknown records must survive rollback. Historical capability storage is bounded and stale on restore; never convert persisted evidence into a live connection claim. Read-only review is not publication or execution authority.
+
+Do not mark EH02 complete. These checkpoints advance the existing mechanisms and provide actual focused evidence. The remaining implementation and qualification requirements are not waived.
