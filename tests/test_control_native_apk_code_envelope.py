@@ -247,8 +247,8 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
     def test_verified_owner_stage_requires_exact_wp09_native_api(self):
         for api in (26, 29, 37):
             shared = {"sdkLicenseLocalPackagingAcknowledged": True, "qualificationFixtures": False,
-                      "profile": "ndk", "nativeApi": api}
-            host = {"host": "ndk", "api": api}
+                      "profile": "ndk", "nativeApi": api, "androidJavaPlatformSha256": "a" * 64}
+            host = {"host": "ndk", "api": api, "androidJavaPlatformSha256": "a" * 64}
             delivery.verify_owner_stage_profile(host, shared, ["arm64-v8a"])
             for bad in (None, True, 29.0, "29", 25, 38, api + 1):
                 for left, right in ((host, dict(shared, nativeApi=bad)), (dict(host, api=bad), shared),

@@ -15,7 +15,26 @@ from verify_control_wp09 import verify as verify_foundation
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
 REQUIRED_QAIRT={"libQnnHtp.so","libQnnHtpPrepare.so","libQnnSystem.so","libQnnHtpV81Stub.so","libQnnHtpV81CalculatorStub.so"}
+# The Android SDK loads WP09 through the unified Control library. All its
+# production methods must survive linking and stripping for each supplied ABI.
+WP09_JNI_METHODS = {
+    "ForeignMemory": ("retain0", "release0"),
+    "NativePackage": ("configureProcessMemory0", "processMemoryUsage0", "open0",
+                      "bindEmbeddedLibrary0", "request0", "frame0", "objectFrame0",
+                      "range0", "cancel0", "close0"),
+    "NativeAcceleration": ("cacheTransfer0", "initialize0", "import0", "export0",
+                           "thermal0", "trim0", "assemble0"),
+}
+REQUIRED_EXPORTS = (
+    "Java_com_asterion_control_NativeControlKernel_invoke",
+    "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation",
+    "ast_abi_version",
+    "Java_com_asterion_control_ElysiumCharacter_renderSelected",
+    "Java_com_asterion_control_ElysiumCharacter_cancel",
+) + tuple(f"Java_org_asterion_runtime_{owner}_{method}"
+          for owner, methods in WP09_JNI_METHODS.items() for method in methods)
 MANIFEST="native-delivery.json"
+ANDROID_NATIVE_PAGE_BYTES = 16 * 1024
 def load_json(path, *, expected_sha256=None):
     def unique(pairs):
         value={}
@@ -30,6 +49,18 @@ def load_json(path, *, expected_sha256=None):
 def sha(path):
     if path.is_symlink() or not path.is_file():raise ValueError("Missing regular native artifact: "+str(path))
     with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
+
+
+def adapted_java_bytes(source):
+    """Retain the pinned SDK bytes on every host except the unified loader name."""
+    # Do not let a Windows code page or universal newline handling change the
+    # program. Malformed UTF-8 is a source error, not a substitutable character.
+    content = source.read_bytes()
+    content.decode("utf-8", errors="strict")
+    return content.replace(b'System.loadLibrary("asterion_store")',
+                           b'System.loadLibrary("control_intelligence")')
+
+
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
     paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
@@ -37,29 +68,55 @@ def source_inventory():
     paths += [ROOT / "docs/control-native-intelligence" / name
               for name in ("OWNER_REQUIREMENTS.md", "DESIGN_CLARIFICATIONS.md")]
     return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
-def inspect_elf(path,abi,tool):
-    header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
+
+
+def verify_load_page_alignment(headers, path):
+    """Check actual ELF load segments, not only the linker flags or ZIP layout."""
+    found = False
+    for line in headers.splitlines():
+        fields = line.split()
+        if not fields or fields[0] != "LOAD":
+            continue
+        found = True
+        values = (fields[1], fields[2], fields[-1]) if len(fields) >= 7 else ()
+        if not values or not all(re.fullmatch(r"0x[0-9a-fA-F]+", value) for value in values):
+            raise ValueError("Malformed native ELF PT_LOAD segment: " + str(path))
+        offset, address, alignment = (int(value, 16) for value in values)
+        if (alignment < ANDROID_NATIVE_PAGE_BYTES or alignment & (alignment - 1)
+                or (address - offset) % alignment):
+            raise ValueError("Native ELF PT_LOAD is not 16 KiB aligned: " + str(path))
+    if not found:
+        raise ValueError("Missing native ELF PT_LOAD segments: " + str(path))
+
+
+def inspect_elf(path,abi,tool,*,fixtures=False):
+    header=subprocess.check_output([str(tool),"-h","-l","-W",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
     symbols=subprocess.check_output([str(tool),"--dyn-syms","--wide",str(path)],text=True)
     machine={"arm64-v8a":"AArch64","x86_64":"Advanced Micro Devices X86-64"}.get(abi)
     if machine is None or not re.search(r"Machine:\s*"+re.escape(machine),header,re.I):raise ValueError("Native ELF ABI mismatch: "+str(path))
-    if path.name=="libcontrol_intelligence.so":
+    verify_load_page_alignment(header, path)
+    if path.name in ("libcontrol_intelligence.so", "libasterion_accel.so"):
         exported=set()
         for line in symbols.splitlines():
             fields=line.split()
             if (len(fields)>=8 and fields[0].endswith(":") and fields[3]=="FUNC" and fields[4] in ("GLOBAL","WEAK")
-                    and fields[5] in ("DEFAULT","PROTECTED") and fields[6]!="UND"):
+                    and fields[5] in ("DEFAULT","PROTECTED") and fields[6].isdecimal() and int(fields[6]) > 0):
                 exported.add(fields[7].split("@",1)[0])
-        for symbol in (
-            "Java_com_asterion_control_NativeControlKernel_invoke",
-            "Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation",
-            "ast_abi_version",
-            "Java_org_asterion_runtime_NativePackage_open0",
-            "Java_org_asterion_runtime_NativePackage_request0",
-            "Java_org_asterion_runtime_NativeAcceleration_initialize0",
-            "Java_com_asterion_control_ElysiumCharacter_renderSelected",
-            "Java_com_asterion_control_ElysiumCharacter_cancel",
-        ):
-            if symbol not in exported:raise ValueError("Missing actual native runtime export: "+symbol)
+        accelerator = path.name == "libasterion_accel.so"
+        required = ("asterion_accel_dispatch_v1",) if accelerator else REQUIRED_EXPORTS
+        # WP09's phone test feature adds fault injection. Recheck actual ELF
+        # exports, even if the staged receipt claims a production build.
+        probes = {"asterion_accel_fixture_arm_v1", "asterion_accel_fixture_observed_v1",
+                  "asterion_accel_fixture_discard_caches_v1"}
+        if not fixtures and any(name in probes or name.startswith((
+                "Java_org_asterion_runtime_PhoneNativeAccelerationFixture_",
+                "Java_org_asterion_runtime_D26LearnedColdCacheQualification_")) for name in exported):
+            raise ValueError("WP09 qualification exports in a non-fixture delivery")
+        if fixtures and accelerator and not probes <= exported:
+            raise ValueError("WP09 qualification receipt lacks accelerator fixture exports")
+        for symbol in required:
+            if symbol not in exported:
+                raise ValueError("Missing actual native runtime export: " + symbol)
     for runpath in re.findall(r"\((?:RUNPATH|RPATH)\).*?\[([^]]+)\]",dynamic):
         if runpath!="$ORIGIN":raise ValueError("Nonportable native library search path: "+str(path))
     return re.findall(r"\(NEEDED\).*?\[([^]]+)\]",dynamic)
@@ -75,6 +132,7 @@ def verify_wp09_inputs(wp09, abis, files):
     control = {f"jniLibs/{abi}/libcontrol_intelligence.so" for abi in abis}
     retained = {path for path in files if path.startswith("jniLibs/")} - control
     outstanding = retained | stores
+    retained_needed = {}
     for row in rows:
         if not isinstance(row, dict) or row.get("abi") not in abis:
             raise ValueError("WP09 library receipt has an undeclared ABI")
@@ -88,9 +146,15 @@ def verify_wp09_inputs(wp09, abis, files):
         if path not in outstanding:
             raise ValueError("WP09 library receipt is duplicated or not present in the delivery")
         outstanding.remove(path)
-        if path in retained and (row.get("sha256") != files[path]["sha256"]
-                                 or row.get("bytes") != files[path]["bytes"]):
-            raise ValueError("WP09 library identity differs from the original AAR: " + path)
+        needed = row.get("needed")
+        if not isinstance(needed, list) or any(
+                not isinstance(dep, str) or not re.fullmatch(r"[a-zA-Z0-9._+-]+", dep)
+                for dep in needed):
+            raise ValueError("WP09 library receipt lacks a valid ordered ELF DT_NEEDED list: " + path)
+        if path in retained:
+            if row["sha256"] != files[path]["sha256"] or row["bytes"] != files[path]["bytes"]:
+                raise ValueError("WP09 library identity differs from the original AAR: " + path)
+            retained_needed[path] = needed
     if outstanding:
         raise ValueError("WP09 library receipts do not cover the staged ABI trees")
 
@@ -100,6 +164,8 @@ def verify_wp09_inputs(wp09, abis, files):
             raise ValueError("WP09 DSP manifest identity differs from the original AAR")
     elif "qairtDspManifestSha256" in wp09 or any(p.startswith("assets/asterion/qairt/") for p in files):
         raise ValueError("WP09 DSP assets require an arm64-v8a delivery")
+    # The removed standalone store is not available for a binary comparison.
+    return retained_needed
 
 def verify_v81_dsp(dsp_path, profile):
     # Mirror the pinned WP09 package_qairt.py contract. Only an installed
@@ -144,22 +210,25 @@ def select_readelf(explicit, profile):
     return shutil.which("llvm-readelf") or shutil.which("readelf")
 
 
-def verify_owner_stage_profile(build, wp09, abis):
-    # Only existing build receipts qualify. Never infer license acceptance
-    # from an SDK location, or allow the phone's isolated fixture profile.
+def verify_owner_stage_profile(build, wp09, abis, *, owner=True):
+    # The receipt records the builder's acknowledgement. Verification never
+    # sets the environment flag, accepts terms or infers a license from a path.
     if wp09.get("sdkLicenseLocalPackagingAcknowledged") is not True:
-        raise ValueError("Missing WP09 local packaging acknowledgement")
-    if wp09.get("qualificationFixtures") is not False:
-        raise ValueError("Owner delivery must exclude WP09 qualification fixtures")
-    host = build.get("host")
+        raise ValueError("WP09 SDK local packaging acknowledgement is missing")
+    host, api = build.get("host"), build.get("api")
     if (host not in ("ndk", "phone") or wp09.get("profile") != host
-            or (host == "phone" and abis != ["arm64-v8a"])):
-        raise ValueError("Owner delivery WP09 build profile or ABI mismatch")
-    api = build.get("api")
-    # Match the two independent receipts to the supported WP09 native range.
-    if (type(api) is not int or not 26 <= api <= 37
+            or (host == "phone" and abis != ["arm64-v8a"])
+            or type(api) is not int or not 26 <= api <= 37
             or type(wp09.get("nativeApi")) is not int or wp09["nativeApi"] != api):
-        raise ValueError("Owner WP09 native API differs from Control or is unsupported")
+        raise ValueError("WP09 build profile or native API differs from Control")
+    platform_digest = build.get("androidJavaPlatformSha256")
+    if (not isinstance(platform_digest, str) or not re.fullmatch(r"[a-f0-9]{64}", platform_digest)
+            or wp09.get("androidJavaPlatformSha256") != platform_digest):
+        raise ValueError("WP09 Java platform receipt is missing, malformed or differs from Control")
+    fixtures = wp09.get("qualificationFixtures")
+    if type(fixtures) is not bool or (fixtures and (owner or host != "phone")):
+        raise ValueError("WP09 qualification fixtures require an isolated phone build")
+    return fixtures
 
 
 def verify_stage(directory,readelf=None,*,owner=False):
@@ -177,7 +246,8 @@ def verify_stage(directory,readelf=None,*,owner=False):
     sdk=ROOT/"shared/asterion-files/native/android/src";expected_java={"java/"+p.relative_to(sdk).as_posix():p for p in sdk.rglob("*.java")}
     if {p for p in expected if p.startswith("java/")}!=set(expected_java):raise ValueError("Native Java host SDK source closure differs")
     for relative,source in expected_java.items():
-        if (directory/relative).read_text()!=source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'):raise ValueError("Native Java SDK differs from its single-runtime adaptation: "+relative)
+        if (directory/relative).read_bytes() != adapted_java_bytes(source):
+            raise ValueError("Native Java SDK differs from its single-runtime adaptation: " + relative)
     for relative,item in expected.items():
         if pathlib.PurePosixPath(relative).is_absolute() or ".." in pathlib.PurePosixPath(relative).parts:raise ValueError("Invalid delivery path")
         path=directory/relative
@@ -203,9 +273,8 @@ def verify_stage(directory,readelf=None,*,owner=False):
     if (not isinstance(abis, list) or not abis or any(abi not in ("arm64-v8a", "x86_64") for abi in abis)
             or len(set(abis)) != len(abis)):
         raise ValueError("Actual native ABIs required")
-    verify_wp09_inputs(wp09, abis, expected)
-    if owner:
-        verify_owner_stage_profile(build, wp09, abis)
+    fixtures = verify_owner_stage_profile(build, wp09, abis, owner=owner)
+    retained_needed = verify_wp09_inputs(wp09, abis, expected)
     for abi in abis:
         libraries={p.name for p in (directory/"jniLibs"/abi).glob("*.so")}
         if not {"libcontrol_intelligence.so","libasterion_accel.so"}<=libraries or "libasterion_store.so" in libraries:raise ValueError("Native runtime must use one unified WP09/Control registry")
@@ -213,8 +282,12 @@ def verify_stage(directory,readelf=None,*,owner=False):
         allowed={"libcontrol_intelligence.so","libasterion_accel.so","libc++_shared.so"}
         if abi=="arm64-v8a":allowed|=REQUIRED_QAIRT
         if libraries-allowed:raise ValueError("Unexpected native code in delivery: "+str(sorted(libraries-allowed)))
-        for library in libraries:
-            for needed in inspect_elf(directory/"jniLibs"/abi/library,abi,tool):
+        for library in sorted(libraries):
+            relative = f"jniLibs/{abi}/{library}"
+            actual_needed = inspect_elf(directory/relative, abi, tool, fixtures=fixtures)
+            if relative in retained_needed and actual_needed != retained_needed[relative]:
+                raise ValueError("WP09 ELF DT_NEEDED list differs from the staged library: " + relative)
+            for needed in actual_needed:
                 if needed not in libraries|PUBLIC:raise ValueError("Unpackaged or nonpublic native dependency: "+needed)
     if "arm64-v8a" in abis:
         if wp09.get("profile") != build.get("host"):
@@ -222,7 +295,11 @@ def verify_stage(directory,readelf=None,*,owner=False):
         verify_v81_dsp(directory / "assets/asterion/qairt/v81/manifest.json", wp09.get("profile"))
     if sha(manifest_path) != manifest_sha:
         raise ValueError("Native stage changed during verification")
-    return {"ok":True,"nativeApi":build.get("api"),"nativeFilesVerified":len(expected),"abis":abis,"qualificationFixtures":wp09.get("qualificationFixtures"),"deliverySha256":manifest_sha,"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
+    return {"ok":True,"nativeApi":build["api"],"host":build["host"],"nativeFilesVerified":len(expected),
+            "abis":abis,"qualificationFixtures":fixtures,"deliverySha256":manifest_sha,
+            "compiledArtifactVerified":True,"wp09RetainedNeededListsMatch":True,
+            "stagedNativeLoadMinAlignmentBytes":ANDROID_NATIVE_PAGE_BYTES,
+            "deviceExecutionPerformed":False,"intelligenceQualified":False}
 
 def manifest_dump_args(aapt, apk):
     option = ["--file"] if pathlib.Path(aapt).stem.lower().startswith("aapt2") else []

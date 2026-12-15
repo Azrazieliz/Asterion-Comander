@@ -63,6 +63,23 @@ class CargoStagingTest(unittest.TestCase):
                     self.assertEqual(child.get(key), settings.get(key))
             self.assertNotIn("--offline", self.command(control))
 
+    def test_encoded_rustflags_cannot_shadow_android_link_flags(self):
+        for encoded in ("", "-C\x1fopt-level=2"):
+            for phone, offline in ((False, False), (False, True), (True, True)):
+                with self.subTest(encoded=encoded, phone=phone, offline=offline):
+                    inherited = {"RUSTFLAGS": "-C debuginfo=1", "CARGO_ENCODED_RUSTFLAGS": encoded}
+                    env = inherited.copy()
+                    with self.assertRaisesRegex(ValueError, "CARGO_ENCODED_RUSTFLAGS.*RUSTFLAGS"):
+                        native.cargo_stage_environments(env, Path("private stage"), phone=phone, offline=offline)
+                    self.assertEqual(env, inherited)
+
+    def test_unencoded_user_flags_are_preserved_for_both_android_roots(self):
+        inherited = {"RUSTFLAGS": "-C debuginfo=1"}
+        aar, control = native.cargo_stage_environments(inherited, Path("private stage"), offline=True)
+        for child in (aar, control):
+            self.assertEqual(child["RUSTFLAGS"], inherited["RUSTFLAGS"])
+            self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", child)
+
     def command(self, control):
         triple = "aarch64-linux-android"
         with patch.object(native.subprocess, "run") as intercepted:

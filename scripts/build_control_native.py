@@ -8,17 +8,25 @@ import json
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
 from verify_control_wp09 import verify as verify_foundation
-from control_native_delivery import source_inventory, verify_stage, sha
+from control_native_delivery import adapted_java_bytes, default_ndk_host, source_inventory, verify_stage, sha
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
 
 def cargo_stage_environments(env, stage, *, phone=False, offline=False):
     """Share the caller's registry cache, not intermediate or output trees."""
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        # Even an empty encoded value wins over RUSTFLAGS in Cargo. The
+        # immutable WP09 producer adds its native search path via RUSTFLAGS;
+        # both builds add the Android page-alignment flag there. Do not lose
+        # those additions or silently discard the caller's encoded settings.
+        raise ValueError("CARGO_ENCODED_RUSTFLAGS overrides the required Android RUSTFLAGS; "
+                         "unset it and explicitly review any user flags passed in RUSTFLAGS")
     base = dict(env)
     # WP09's phone profile is already offline. Apply that restriction, or
     # the caller's explicit request, to the second Cargo root and rustup too.
@@ -68,6 +76,119 @@ def require_windows_build_space(output, env):
                              f"{free // (1024 ** 2)} MiB free, at least 1024 MiB reserved")
 
 
+def stage_java_sdk(delivery):
+    """Adapt only the SDK library loader; never transcode a host source file."""
+    sdk = ROOT / "shared/asterion-files/native/android/src"
+    for source in sdk.rglob("*.java"):
+        target = delivery / "java" / source.relative_to(sdk)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(adapted_java_bytes(source))
+
+
+def require_wp09_release8_jdk():
+    """Reject incomplete or incompatible PATH toolchains before any build."""
+    javac = shutil.which("javac")
+    if not javac or not shutil.which("jar"):
+        raise ValueError("Installed JDK with javac and jar on PATH required for WP09 host SDK")
+    # WP09's immutable AAR script uses --release 8. A Java runtime plus a
+    # compiler shim using -source/-target can emit Java 8 class headers while
+    # using newer APIs. Check the selected JDK's release signatures without
+    # invoking the compiler, changing PATH, or downloading anything.
+    reason = ("Selected WP09 javac has no usable Java 8 API signatures in lib/ct.sym. "
+              "Put the bin of a complete approved JDK with javac --release 8 on PATH before any shim.")
+    try:
+        tool = pathlib.Path(javac).resolve(strict=True)
+        with zipfile.ZipFile(tool.parent.parent / "lib/ct.sym") as signatures:
+            release8_object = [row for row in signatures.infolist()
+                               if re.fullmatch(r"[0-9A-Z]*8[0-9A-Z]*/java\.base/java/lang/Object\.sig",
+                                               row.filename)]
+            if len(release8_object) != 1 or release8_object[0].file_size < 24:
+                raise ValueError(reason)
+            with signatures.open(release8_object[0]) as source:
+                if source.read(4) != bytes.fromhex("cafebabe"):
+                    raise ValueError(reason)
+    except (OSError, zipfile.BadZipFile) as error:
+        raise ValueError(reason) from error
+
+
+WP09_HOST_JAVA_API = 35
+
+
+def require_implicit_wp09_platform_metadata(selected_jar, resolved_jar):
+    """Check the selected installed package, not just its directory name."""
+    folder = selected_jar.parent.resolve()
+    properties = folder / "source.properties"
+    api = WP09_HOST_JAVA_API
+    repair = f"Use an approved installed platforms/android-{api}, or explicitly select an approved ANDROID_JAR."
+    if resolved_jar.parent != folder:
+        raise ValueError(f"Implicit Android API {api} android.jar resolves outside its SDK package. " + repair)
+    try:
+        if not properties.is_file() or properties.resolve(strict=True).parent != folder:
+            raise OSError("no adjacent SDK descriptor")
+        with properties.open("rb") as source:
+            raw = source.read(8193)
+    except OSError as error:
+        raise ValueError(f"Implicit Android API {api} package needs readable adjacent source.properties. " + repair) from error
+    if len(raw) > 8192:
+        raise ValueError("Invalid oversized Android SDK source.properties. " + repair)
+    expected = {"AndroidVersion.ApiLevel", "AndroidVersion.CodeName", "Pkg.Revision"}
+    fields = {}
+    for line in raw.decode("latin-1").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "!")):
+            continue
+        key, *value = re.split(r"\s*[=:]\s*|\s+", stripped, maxsplit=1)
+        if key in expected:
+            if key in fields:
+                raise ValueError(f"Android SDK source.properties has duplicate {key}. " + repair)
+            fields[key] = value[0].strip() if value else ""
+    observed_api = fields.get("AndroidVersion.ApiLevel", "")
+    revision = fields.get("Pkg.Revision", "")
+    if not re.fullmatch(r"[1-9][0-9]{0,5}(?:\.[0-9]{1,6}){0,2}", revision):
+        raise ValueError("Missing or invalid Pkg.Revision in Android SDK source.properties. " + repair)
+    if not re.fullmatch(r"[1-9][0-9]{0,3}", observed_api):
+        raise ValueError("Missing or invalid AndroidVersion.ApiLevel in Android SDK source.properties. " + repair)
+    if int(observed_api) != api:
+        raise ValueError(f"Implicit Android platform reports API {observed_api}, revision {revision}; "
+                         f"WP09 requires API {api}. " + repair)
+    if fields.get("AndroidVersion.CodeName", "REL") not in ("", "REL"):
+        raise ValueError(f"Implicit Android API {api} platform revision {revision} is marked as a preview. " + repair)
+
+
+def wp09_platform_path(env, *, phone=False):
+    """Match WP09's standalone default. Never silently substitute Control's API."""
+    if env.get("ANDROID_JAR"):
+        return pathlib.Path(env["ANDROID_JAR"])
+    if phone and env.get("HOME"):
+        return pathlib.Path(env["HOME"]) / "asterion-probe-sdk/android.jar"
+    sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT")
+    if not phone and sdk:
+        return pathlib.Path(sdk) / f"platforms/android-{WP09_HOST_JAVA_API}/android.jar"
+    raise ValueError("Set ANDROID_JAR to an approved Android platform jar for WP09")
+
+
+def wp09_java_platform(env, *, phone=False):
+    """Check selected classpath structure, not SDK licensing or device readiness."""
+    selected = wp09_platform_path(env, phone=phone)
+    if not selected.is_file() or selected.stat().st_size == 0:
+        default = ("$HOME/asterion-probe-sdk/android.jar" if phone
+                   else f"platforms/android-{WP09_HOST_JAVA_API}/android.jar")
+        raise ValueError("Missing or empty WP09 Android platform. Provide " + default
+                         + " or explicitly set ANDROID_JAR to an approved installed platform.")
+    jar = selected.resolve(strict=True)
+    if not phone and not env.get("ANDROID_JAR"):
+        require_implicit_wp09_platform_metadata(selected, jar)
+    try:
+        with zipfile.ZipFile(jar) as archive:
+            for name in ("android/app/Activity.class", "android/view/View.class", "android/os/Build.class"):
+                with archive.open(name) as stream:
+                    if stream.read(4) != bytes.fromhex("cafebabe"):
+                        raise ValueError("Invalid WP09 Android platform class header: " + name)
+    except (OSError, KeyError, zipfile.BadZipFile) as error:
+        raise ValueError("WP09 Android platform is incomplete; check ANDROID_JAR") from error
+    return jar, sha(jar)
+
+
 def build(output,abis,*,offline=False):
     if output.exists():raise ValueError("Build output must be a new directory")
     output=output.resolve()
@@ -81,7 +202,14 @@ def build(output,abis,*,offline=False):
     phone=profile=="phone" or (not profile and system!="Windows" and platform.machine()=="aarch64" and bool(env.get("PREFIX") and env.get("ANDROID_ROOT")))
     windows=system=="Windows"
     if not shutil.which("cargo") or not shutil.which("rustc"):raise ValueError("Installed Rust compiler and Cargo required")
-    if not shutil.which("javac") or not shutil.which("jar"):raise ValueError("Installed JDK with javac and jar required for WP09 host SDK")
+    if phone:
+        # The standalone phone profile prepends its own JAVA_HOME in Bash.
+        # Keep its existing gates; the host PATH check below would not
+        # describe the compiler selected by that phone-only profile.
+        if not shutil.which("javac") or not shutil.which("jar"):
+            raise ValueError("Installed JDK with javac and jar required for WP09 host SDK")
+    else:
+        require_wp09_release8_jdk()
     if env.get("ASTERION_QAIRT_LOCAL_LICENSE_ACK")!="1":raise ValueError("Existing WP09 QAIRT build requires acknowledgment for the local licensed SDK")
     if phone and abis!=["arm64-v8a"]:raise ValueError("Phone builds must target the actual arm64-v8a ABI")
     if phone:
@@ -90,7 +218,7 @@ def build(output,abis,*,offline=False):
     else:
         ndk=env.get("ANDROID_NDK_HOME")
         if not ndk:raise ValueError("Android build needs installed ANDROID_NDK_HOME (or actual phone-host toolchain)")
-        host=env.get("ANDROID_NDK_HOST") or {"Windows":"windows-x86_64","Darwin":"darwin-x86_64"}.get(system,"linux-x86_64")
+        host=env.get("ANDROID_NDK_HOST") or default_ndk_host(system)
         env["ANDROID_NDK_HOST"]=host
         ndk=pathlib.Path(ndk)
         if windows:env["ANDROID_NDK_HOME"]=ndk.as_posix()
@@ -98,6 +226,7 @@ def build(output,abis,*,offline=False):
     executable_suffix=".exe" if windows else ""
     readelf=tool_bin/("llvm-readelf"+executable_suffix)
     if not readelf.is_file():raise ValueError("Installed NDK/phone LLVM readelf required")
+    platform_jar, platform_digest = wp09_java_platform(env, phone=phone)
     api=env.get("ASTERION_ANDROID_API","29");env["ASTERION_ANDROID_API"]=api;output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="control-native-",dir=output.parent) as temp:
         stage=pathlib.Path(temp)
@@ -105,6 +234,7 @@ def build(output,abis,*,offline=False):
         # with explicit corrections. This wrapper binds the complete exact
         # baseline+patch identity above and below instead of weakening it.
         shared_env,control_env=cargo_stage_environments(env,stage,phone=phone,offline=offline)
+        shared_env["ANDROID_JAR"] = platform_jar.as_posix()
         dependency=stage/"wp09";dependency_builder=ROOT/"shared/asterion-files/native/android/build.sh"
         run(["bash",dependency_builder.as_posix(),dependency.as_posix(),*abis],shared_env)
         if windows:require_windows_build_space(output,env)
@@ -133,12 +263,13 @@ def build(output,abis,*,offline=False):
             library=pathlib.Path(native_env["CARGO_TARGET_DIR"])/triple/"release/libcontrol_intelligence.so";shutil.copyfile(library,native_dir/library.name)
             run([tool_bin/("llvm-strip"+executable_suffix),"--strip-unneeded",native_dir/library.name],native_env)
         # Generated SDK host copies load the one unified runtime registry.
-        for source in (ROOT/"shared/asterion-files/native/android/src").rglob("*.java"):
-            target=delivery/"java"/source.relative_to(ROOT/"shared/asterion-files/native/android/src");target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_text(source.read_text().replace('System.loadLibrary("asterion_store")','System.loadLibrary("control_intelligence")'))
+        stage_java_sdk(delivery)
         if verify_foundation()!=foundation or source_inventory()!=sources:raise ValueError("Source changed during native build; rebuild the exact revision")
         rustc=subprocess.check_output(["rustc","--version","--verbose"],env=control_env,text=True)
         manifest={"schema":"asterion.control.native-delivery/1","foundation":foundation,"sources":sources,"abis":abis,"generalIntelligenceQualified":False,"deviceQualified":False,"sourceBuilt":True,"files":[],"build":{"rustc":rustc,"host":"phone" if phone else "ndk","api":int(api),"profile":"release","locked":True,"rustflags":env.get("RUSTFLAGS",""),"controlCargoLockSha256":sha(ROOT/"native/control-intelligence/Cargo.lock")}}
+        if sha(platform_jar) != platform_digest:
+            raise ValueError("WP09 Android platform changed during the native build")
+        manifest["build"]["androidJavaPlatformSha256"] = platform_digest
         for path in sorted(p for p in delivery.rglob("*") if p.is_file()):manifest["files"].append({"path":path.relative_to(delivery).as_posix(),"bytes":path.stat().st_size,"sha256":sha(path)})
         (delivery/"native-delivery.json").write_text(json.dumps(manifest,indent=2)+"\n");report=verify_stage(delivery,readelf);delivery.rename(output)
     return report
