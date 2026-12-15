@@ -935,8 +935,15 @@ def _run_owned_worker():
             failures+=1
             # Preserve the current inflight_id when an operation is uncertain:
             # the watchdog must never restart/replay a side effect blindly.
-            health('retrying',consecutive_errors=failures,
-                   error_kind=type(exc).__name__)
+            try:
+                health('retrying',consecutive_errors=failures,
+                       error_kind=type(exc).__name__)
+            except OSError as journal_error:
+                # A full or temporarily unwritable health volume must not
+                # turn bounded retry into process exit. The next cycle still
+                # requires a successful durable heartbeat before syncing,
+                # and the in-flight and receipt writes remain mandatory.
+                _diagnostic('Bridge health retry deferred:',type(journal_error).__name__)
             _diagnostic('Bridge retry:',type(exc).__name__)
             time.sleep(min(45,failures*5))
 

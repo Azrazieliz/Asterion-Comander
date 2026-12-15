@@ -174,6 +174,46 @@ def test_repeated_recovery_diagnostics_never_print_private_error_details(tmp_pat
     assert "TimeoutError" in output and "private retry detail" not in output
 
 
+def test_full_heartbeat_volume_pauses_then_recovers_without_restarting(
+    tmp_path, monkeypatch, capsys,
+):
+    import errno
+
+    monkeypatch.setattr(worker, "HEALTH", tmp_path / "health.json")
+    monkeypatch.setattr(worker, "HEALTH_STATE", dict(worker.HEALTH_STATE))
+    for name in ("setup", "migrate", "local_token", "recover_unpublished"):
+        monkeypatch.setattr(worker, name, lambda: None)
+    for name in ("entries", "outstanding_jobs"):
+        monkeypatch.setattr(worker, name, lambda: [])
+    monkeypatch.setattr(worker, "run", lambda *_: pytest.fail("No command may dispatch"))
+    replace = worker.os.replace
+    writes, syncs, pauses = [], [], []
+
+    def interrupted_replace(source, dest):
+        if dest == worker.HEALTH:
+            phase = json.loads(source.read_text())["phase"]
+            writes.append(phase)
+            if phase in ("syncing", "retrying") and not pauses:
+                raise OSError(errno.ENOSPC, "private local storage path")
+        return replace(source, dest)
+
+    def sync():
+        syncs.append(1)
+        if len(syncs) == 2:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(worker.os, "replace", interrupted_replace)
+    monkeypatch.setattr(worker, "sync_remote", sync)
+    monkeypatch.setattr(worker.time, "sleep", pauses.append)
+    worker._run_owned_worker()
+    assert writes[:5] == ["starting", "setup", "syncing", "retrying", "syncing"]
+    assert pauses == [5, 3]
+    assert len(syncs) == 2
+    assert json.loads(worker.HEALTH.read_text())["phase"] == "idle"
+    assert not worker.HEALTH.with_suffix(".tmp").exists()
+    assert "private local storage path" not in capsys.readouterr().out
+
+
 def test_cli_exits_nonzero_instead_of_mirroring_private_errors_to_stderr(monkeypatch, capsys):
     def fail_before_setup():
         raise OSError("private startup detail")
