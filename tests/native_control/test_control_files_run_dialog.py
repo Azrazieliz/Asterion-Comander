@@ -13,7 +13,7 @@ import pytest
 from test_control_files_workspace import ACTIVITY, DOUBLES, FILES
 
 
-def test_foreground_calculation(tmp_path):
+def compile_dialog(tmp_path, boundary, host_sources=()):
     home = os.environ.get("ASTERION_JAVA_HOME", os.environ.get("JAVA_HOME", ""))
     def binary(cmd):
         return str(Path(home) / "bin" / cmd) if home else shutil.which(cmd)
@@ -21,8 +21,7 @@ def test_foreground_calculation(tmp_path):
     jar = os.environ.get("CONTROL_JSON_JAR") or os.environ.get("ASTERION_JSON_JAR")
     if not all(item and Path(item).is_file() for item in (java, javac, jar)):
         pytest.skip("Set CONTROL_JSON_JAR and provide a JDK for operator host checks")
-    classes = {**DOUBLES, **UI, ACTIVITY: FILES.read_text(),
-               "com.asterion.control.RunDialogTest": CASES}
+    classes = {**DOUBLES, **UI, ACTIVITY: FILES.read_text(), **boundary}
     del classes["com.asterion.control.ControlFilesRunDialog"]
     base = "org.asterion.runtime.DocumentWorkspaceActivity"
     classes[base] = classes[base].replace("class DocumentWorkspaceActivity {",
@@ -31,11 +30,25 @@ def test_foreground_calculation(tmp_path):
         path = tmp_path / (package.replace(".", "/") + ".java")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    src = [*tmp_path.rglob("*.java"), FILES.with_name("ControlFilesOperator.java"),
+    src = [*tmp_path.rglob("*.java"), *host_sources, FILES.with_name("ControlFilesOperator.java"),
            FILES.with_name("ControlFilesRunDialog.java"), Path(__file__).with_name("ControlFilesOperatorTest.java")]
     subprocess.run([javac, "-encoding", "UTF-8", "-d", str(tmp_path), "-cp", jar, *map(str, src)],
                    check=True, timeout=30)
-    subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.RunDialogTest"],
+    return [java, "-cp", os.pathsep.join((str(tmp_path), jar))]
+
+
+def test_foreground_calculation(tmp_path):
+    boundary = {
+        "com.asterion.control.RunDialogTest": CASES,
+        "org.asterion.runtime.ControlWorkingDocument": """package org.asterion.runtime;
+            public class ControlWorkingDocument {
+                public static java.util.List<ControlWorkingDocument> list(Object app,Object signal){throw new AssertionError();}
+                public String name(){throw new AssertionError();}
+                public interface Reader<T>{T read(NativePackage file)throws Exception;}
+                public <T> T read(Object app,Object signal,Reader<T> action){throw new AssertionError();}
+            }"""
+    }
+    subprocess.run([*compile_dialog(tmp_path, boundary), "com.asterion.control.RunDialogTest"],
                    check=True, timeout=20)
 
 
@@ -112,7 +125,9 @@ UI = {
             public interface Click {void run(AlertDialog dialog,int which);}
             public interface Tap {void run(Object v);}
             private java.util.function.Consumer<AlertDialog> dismissed;
-            private Click positive,neutral;
+            private Click positive,neutral,selected;
+            public String[] labels;
+            public void choose(int i){selected.run(this,i);dismiss();}
             public final Button button=new Button();
             public static class Button {
                 Tap tap;public void setOnClickListener(Tap listener){tap=listener;}
@@ -132,7 +147,7 @@ UI = {
                 public Builder setTitle(String s){dialog.title=s;return this;}
                 public Builder setMessage(String s){dialog.message=s;return this;}
                 public Builder setView(ScrollView v){dialog.view=v;return this;}
-                public Builder setItems(String[] labels,Click action){return this;}
+                public Builder setItems(String[] labels,Click action){dialog.labels=labels;dialog.selected=action;return this;}
                 public Builder setPositiveButton(String label,Click action){dialog.positive=action;return this;}
                 public Builder setNegativeButton(String label,Click action){return this;}
                 public Builder setNeutralButton(String label,Click action){dialog.neutral=action;return this;}
@@ -187,6 +202,11 @@ public final class RunDialogTest {
     }
     static void choose(){
         owner.actions.get("Run a calculation").run();
+        AlertDialog sources=AlertDialog.last;
+        if(sources==null||!sources.title.equals("Run a calculation")
+            ||!java.util.Arrays.equals(sources.labels,new String[]{"Working documents","Device storage"}))
+            throw new AssertionError("Private Working documents require an export before calculation");
+        sources.choose(1);
         owner.onActivityResult(owner.request,-1,new Intent().setData(new Uri("content","provider","report",1)));
         check(AlertDialog.last.title.equals("Find calculations"));
     }

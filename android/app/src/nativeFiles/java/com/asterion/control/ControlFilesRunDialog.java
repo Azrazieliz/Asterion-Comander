@@ -19,6 +19,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.asterion.runtime.ControlWorkingDocument;
 import org.asterion.runtime.DocumentPackage;
 import org.asterion.runtime.NativePackage;
 
@@ -33,6 +34,7 @@ final class ControlFilesRunDialog {
     private final Uri source;
     private final CancellationSignal stop=new CancellationSignal();
     private volatile NativePackage active;
+    private ControlWorkingDocument working;
     private AlertDialog current;
 
     ControlFilesRunDialog(ControlFilesActivity owner,Uri source){this.owner=owner;this.source=source;}
@@ -53,7 +55,7 @@ final class ControlFilesRunDialog {
     }
     private boolean mayContinue(AlertDialog dialog){
         if(!visible(dialog))return false;
-        if(owner.canReadOperator(source))return true;
+        if(source==null||owner.canReadOperator(source))return true;
         notice("Read access ended. Choose the file again.");return false;
     }
     private AlertDialog show(AlertDialog.Builder builder){
@@ -67,10 +69,26 @@ final class ControlFilesRunDialog {
     }
     private void check(){
         stop.throwIfCanceled();
-        if(!owner.canReadOperator(source))throw new SecurityException();
+        if(source!=null&&!owner.canReadOperator(source))throw new SecurityException();
     }
     private interface Operation<T>{T read(Source source)throws Exception;}
+    private interface Task<T>{T perform(Context context)throws Exception;}
+    private <T> T apply(NativePackage file,Operation<T> operation)throws Exception{
+        active=file;
+        try{return operation.read(q->{check();String reply=file.request(q);check();return reply;});}
+        finally{active=null;}
+    }
     private <T> void read(String title,Operation<T> operation,Consumer<T> render){
+        ControlWorkingDocument selected=working;
+        load(title,context->{
+            if(selected!=null&&source==null)return selected.read(context,stop,file->apply(file,operation));
+            if(source==null||selected!=null)throw new SecurityException();
+            try(DocumentPackage document=DocumentPackage.openBounded(context,source,64L<<20,stop)){
+                return apply(document.runtime(),operation);
+            }
+        },render);
+    }
+    private <T> void load(String title,Task<T> task,Consumer<T> render){
         AlertDialog waiting=show(new AlertDialog.Builder(owner).setTitle(title).setMessage("Reading on this device…")
             .setNegativeButton("Cancel",(d,w)->{if(current==d)cancel();}));
         Context context=owner.getApplicationContext();
@@ -78,13 +96,7 @@ final class ControlFilesRunDialog {
             IO.execute(()->{
                 try{
                     check();
-                    T value;
-                    try(DocumentPackage document=DocumentPackage.openBounded(context,source,64L<<20,stop)){
-                        NativePackage file=document.runtime();active=file;
-                        try{
-                            value=operation.read(q->{check();String reply=file.request(q);check();return reply;});
-                        }finally{active=null;}
-                    }
+                    T value=task.perform(context);
                     check();
                     owner.runOnUiThread(()->{
                         if(mayContinue(waiting))render.accept(value);
@@ -92,6 +104,7 @@ final class ControlFilesRunDialog {
                 }catch(Exception|LinkageError failure){
                     if(stop.isCanceled())return;
                     String message=failure instanceof Changed?"The document changed. Choose it again to review the current calculation."
+                        :failure instanceof SecurityException&&source==null?"Working document changed or unavailable. Choose it again."
                         :failure instanceof SecurityException?"Read access ended. Choose the file again."
                         :failure instanceof UnsupportedOperationException?"This package does not support a read-only calculation."
                         :failure instanceof IOException?"The package or calculation could not be verified. No result was accepted."
@@ -100,6 +113,24 @@ final class ControlFilesRunDialog {
                 }
             });
         }catch(RejectedExecutionException occupied){notice("Files is busy. Please try again.");}
+    }
+
+    void choose(){
+        show(new AlertDialog.Builder(owner).setTitle("Run a calculation")
+            .setItems(new String[]{"Working documents","Device storage"},(d,i)->{
+                if(current!=d||!visible(current))return;
+                if(i==1){owner.chooseOperatorFile(this);return;}
+                if(i!=0)return;
+                load("Working documents",app->ControlWorkingDocument.list(app,stop),documents->{
+                    if(documents.isEmpty()){notice("No saved working documents to calculate from.");return;}
+                    String[] names=new String[documents.size()];
+                    for(int n=0;n<names.length;n++)names[n]=documents.get(n).name();
+                    show(new AlertDialog.Builder(owner).setTitle("Working documents").setItems(names,(picker,row)->{
+                        if(current!=picker||!visible(current)||working!=null)return;
+                        working=documents.get(row);open();
+                    }).setNegativeButton("Cancel",null));
+                });
+            }).setNegativeButton("Cancel",null));
     }
 
     void open(){
@@ -124,7 +155,8 @@ final class ControlFilesRunDialog {
         TextView view=new TextView(owner);view.setText(text);view.setTextIsSelectable(true);layout.addView(view);return view;
     }
     private String sourceLabel(Entry entry){
-        return entry.pin().document()+" · revision "+entry.pin().revision().substring(0,12);
+        String location=working==null?"":working.name()+"\n";
+        return location+entry.pin().document()+" · revision "+entry.pin().revision().substring(0,12);
     }
     private void form(Entry entry,Map<String,String> previous){
         LinearLayout fields=panel();
@@ -182,6 +214,7 @@ final class ControlFilesRunDialog {
             .setNeutralButton("Source",(d,w)->{
                 if(current!=d||!mayContinue(current))return;
                 LinearLayout details=panel();
+                if(working!=null)label(details,"Working document: "+working.name());
                 label(details,"Package: "+entry.pin().document()+" ("+entry.pin().profile()+")");
                 label(details,"Revision");label(details,entry.pin().revision());
                 label(details,"Calculation: "+entry.name());label(details,entry.objectHash());

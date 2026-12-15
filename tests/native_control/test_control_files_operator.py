@@ -120,3 +120,37 @@ def test_calculations_with_two_real_read_only_handles(driver, runtime, tmp_path)
                           source="asterion 2; package Estimate knowledge; export fn other() -> int = 3;")["revision"] != rev
     result, calls = drive(driver, runtime, file, "constant", {}, change)
     assert result["changed"] and not calls and "result" not in result
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir() or not hasattr(os, "O_NOFOLLOW"), reason="Linux host descriptors")
+def test_private_native_descriptor_reopening(driver, runtime, tmp_path):
+    folder = tmp_path / "asterion-documents"
+    folder.mkdir()
+    path = folder / "Estimate.astk"
+    with runtime(path, edit=True, create={"id": "Estimate", "profile": "knowledge"}) as doc:
+        rev = doc("compileAdd", expected=doc("inspect")["revision"], source=(
+            "asterion 2; package Estimate knowledge; "
+            "export fn remaining(capacity:int,used:int) -> int = capacity - used;"
+        ))["revision"]
+    identity = hashlib.sha256(path.read_bytes()).digest()
+    descriptors = []
+
+    @contextlib.contextmanager
+    def opened(selected):
+        assert selected == path
+        parent = os.open(folder, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(f"/proc/self/fd/{parent}/{selected.name}", os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                descriptors.append(os.fstat(fd).st_ino)
+                with runtime(Path(f"/proc/self/fd/{fd}"), presentation=False) as read:
+                    yield read
+            finally:
+                os.close(fd)
+        finally:
+            os.close(parent)
+
+    report, calls = drive(driver, opened, path, "remaining", {"capacity": "625", "used": "83"})
+    assert report["result"] == 542 and report["revision"] == rev and calls == [{"capacity": 625, "used": 83}]
+    assert descriptors == [path.stat().st_ino] * 2 and list(folder.iterdir()) == [path]
+    assert hashlib.sha256(path.read_bytes()).digest() == identity

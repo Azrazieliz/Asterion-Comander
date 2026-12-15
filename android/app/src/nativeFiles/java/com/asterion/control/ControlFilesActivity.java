@@ -42,8 +42,11 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
     }
     @Override protected void home(){
         super.home();setTitle("Asterion Files");
-        action("Run a calculation",()->startActivityForResult(
-            new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),RUN_TYPED));
+        action("Run a calculation",()->{
+            if(isFinishing()||isDestroyed()||pending!=null||calculation!=null)return;
+            calculation=new ControlFilesRunDialog(this,null);
+            calculation.choose();
+        });
         label("Choose a local package to run its supported calculations on this device. Nothing is sent to Nexus.");
         label("Originals open read-only. Edit a copy to keep a local working document. Save As exports a separate file, not a Nexus Library entry.");
     }
@@ -51,6 +54,10 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
         super.onSaveInstanceState(out);
         // Never restore a pending SDK callback without its original session.
         out.putInt(FLOOR,nextPicker);
+    }
+    void chooseOperatorFile(ControlFilesRunDialog dialog){
+        if(dialog!=calculation||pending!=null||isFinishing()||isDestroyed())return;
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),RUN_TYPED);
     }
     boolean canReadOperator(Uri uri){
         try{return !isFinishing()&&!isDestroyed()&&checked(uri,false)!=null;}

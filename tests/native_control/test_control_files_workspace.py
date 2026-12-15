@@ -188,10 +188,14 @@ DOUBLES = {
     "com.asterion.control.ControlFilesRunDialog": """package com.asterion.control;
         final class ControlFilesRunDialog {
             static int opened, cancelled;
+            private final ControlFilesActivity owner;
+            private boolean openedFile;
             ControlFilesRunDialog(ControlFilesActivity a,android.net.Uri file){
-                if(!a.canReadOperator(file))throw new AssertionError("Missing permission");}
-            void open(){opened++;}
-            void cancel(){cancelled++;}
+                owner=a;
+                if(file!=null&&!a.canReadOperator(file))throw new AssertionError("Missing permission");}
+            void choose(){owner.chooseOperatorFile(this);}
+            void open(){opened++;openedFile=true;}
+            void cancel(){if(openedFile)cancelled++;}
         }""",
     "org.asterion.runtime.DocumentWorkspaceActivity": """package org.asterion.runtime;
         import android.os.Bundle;
