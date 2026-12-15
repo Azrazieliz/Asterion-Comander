@@ -296,6 +296,7 @@ public final class AssistantActivity extends Activity {
     @Override protected void onStop(){landingCharacter.stop();reportLandingCharacter("");super.onStop();}
     private void restoreSavedConversation(Bundle state){
         if(getLastNonConfigurationInstance() instanceof HistoryHandoff handoff){
+            landingCharacter.resumeLocalPickerAfterRecreation(handoff.characterPicker);
             DeferredHistory read=handoff.pending;handoff.pending=null;
             if(canRestore(read))observeHistory(read);
             return;
@@ -319,21 +320,29 @@ public final class AssistantActivity extends Activity {
         })));
     }
 
-    // Only the in-flight read crosses a configuration change. FutureTask.run()
+    // The in-flight read can cross a configuration change. FutureTask.run()
     // is idempotent: the replacement Activity observes the same read even if
     // the original worker finished before its UI callback could be delivered.
     private record DeferredHistory(String id,AssistantConversation.Review owner,
                                    java.util.concurrent.FutureTask<AssistantConversation> lookup){}
-    private static final class HistoryHandoff {DeferredHistory pending;}
+    private static final class HistoryHandoff {
+        DeferredHistory pending;
+        final ElysiumCharacterPicker.LocalPickerHandoff characterPicker;
+        HistoryHandoff(DeferredHistory pending,ElysiumCharacterPicker.LocalPickerHandoff characterPicker){
+            this.pending=pending;this.characterPicker=characterPicker;
+        }
+    }
     private DeferredHistory pendingHistory;
     private boolean canRestore(DeferredHistory read){
         return read!=null&&alive&&read.owner().matches(session.conversation)&&!session.conversation.recoverable()
             &&!session.busy()&&!textAttachment.pending()&&ControlAssistantPreferences.saveHistory(this);
     }
     @Override public Object onRetainNonConfigurationInstance(){
-        if(!canRestore(pendingHistory))return null;
-        HistoryHandoff handoff=new HistoryHandoff();handoff.pending=pendingHistory;pendingHistory=null;
-        return handoff;
+        DeferredHistory history=canRestore(pendingHistory)?pendingHistory:null;
+        ElysiumCharacterPicker.LocalPickerHandoff characterPicker=landingCharacter.detachLocalPickerForRecreation();
+        if(history==null&&characterPicker==null)return null;
+        pendingHistory=null;
+        return new HistoryHandoff(history,characterPicker);
     }
     private void observeHistory(DeferredHistory read){
         pendingHistory=read;

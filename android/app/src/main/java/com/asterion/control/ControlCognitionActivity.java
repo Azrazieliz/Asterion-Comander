@@ -117,6 +117,7 @@ public final class ControlCognitionActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){showNotice("Cognitive state could not be opened. Existing Control operations remain available.");}
+        characters.resumeLocalPickerAfterRecreation(getLastNonConfigurationInstance());
         renderTabs();renderBody();
     }
     @Override protected void onStart(){
@@ -145,6 +146,9 @@ public final class ControlCognitionActivity extends Activity {
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        return characters.detachLocalPickerForRecreation();
     }
     @Override protected void onSaveInstanceState(Bundle out){
         rememberMemoryDraft();

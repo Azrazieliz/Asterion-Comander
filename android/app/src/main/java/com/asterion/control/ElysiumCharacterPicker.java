@@ -9,7 +9,11 @@ import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -30,22 +34,50 @@ final class ElysiumCharacterPicker {
     }
     private Viewpoint focused=new Viewpoint(new ElysiumCharacter()),other,projecting;
     private boolean editingB;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private Uri source;
+    // A provider can ignore cancellation until it returns a descriptor. Allow
+    // one replacement without queuing stale picks or growing a pool per Activity.
+    // The native renderer still enforces a single active projection.
+    private static final ExecutorService PREVIEWS=new ThreadPoolExecutor(0,2,30,TimeUnit.SECONDS,
+        new SynchronousQueue<>(),r->{
+            Thread thread=new Thread(r,"Control Character preview");thread.setDaemon(true);return thread;
+        });
+    private static final String OCCUPIED="Character previews are still busy. Try again when a file has closed.";
+    private Future<?> preview;
+    private Uri source,deferredPick;
     private boolean active,picking;
     private CancellationSignal opening;
 
     ElysiumCharacterPicker(Activity screen,Runnable changed,Consumer<String> notice){
         this.screen=screen;this.changed=changed;this.notice=notice;
     }
-    void start(){active=true;}
+    void start(){
+        active=true;
+        Uri uri=deferredPick;deferredPick=null;
+        if(uri!=null)openPicked(uri);
+    }
+    // A configuration change may replace the screen while the system picker
+    // is still open. Move the gesture once, never a result, URI, or grant.
+    static final class LocalPickerHandoff {
+        private boolean pending=true;
+        private LocalPickerHandoff(){}
+        private boolean take(){boolean hadRequest=pending;pending=false;return hadRequest;}
+    }
+    LocalPickerHandoff detachLocalPickerForRecreation(){
+        if(!picking)return null;
+        picking=false;
+        return new LocalPickerHandoff();
+    }
+    void resumeLocalPickerAfterRecreation(Object retained){
+        if(retained instanceof LocalPickerHandoff handoff&&handoff.take()&&!active&&!picking&&deferredPick==null)
+            picking=true;
+    }
     void stop(){
         active=false;
         // A system picker temporarily stops its caller. Keep the outstanding
         // gesture only, never any previous URI, content, or pending projection.
         retire();
     }
-    void destroy(){stop();picking=false;worker.shutdownNow();}
+    void destroy(){stop();picking=false;}
     ElysiumCharacter.Selected selected(){return focused.state.selected();}
     Bitmap image(){return focused.image;}
     ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
@@ -78,14 +110,23 @@ final class ElysiumCharacterPicker {
     void receive(int resultCode,Intent data){
         if(!picking)return;
         picking=false;
-        if(!active||resultCode!=Activity.RESULT_OK)return;
+        if(resultCode!=Activity.RESULT_OK)return;
         Uri uri=data==null?null:data.getData();
         if(uri==null||!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
                 ||uri.getAuthority()==null||uri.getAuthority().isBlank()
-                ||!readable(uri)
                 ||(data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0
                 ||(data.getClipData()!=null&&(data.getClipData().getItemCount()!=1
                     ||!uri.equals(data.getClipData().getItemAt(0).getUri())))){
+            if(active)notice.accept("Choose one readable document with the Android picker.");
+            return;
+        }
+        // A result can arrive before onStart. Never retain the result Intent
+        // or query the provider while the screen is stopped.
+        if(active)openPicked(uri);else deferredPick=uri;
+    }
+
+    private void openPicked(Uri uri){
+        if(!readable(uri)){
             notice.accept("Choose one readable document with the Android picker.");
             return;
         }
@@ -158,8 +199,14 @@ final class ElysiumCharacterPicker {
         focused.clear();
         if(other!=null)other.clear();
         if(projecting!=null&&projecting!=focused)projecting.clear();
-        other=null;projecting=null;editingB=false;source=null;
+        other=null;projecting=null;editingB=false;source=null;deferredPick=null;
         if(opening!=null){opening.cancel();opening=null;}
+        if(preview!=null){preview.cancel(true);preview=null;}
+    }
+
+    private ParcelFileDescriptor open(Uri uri,CancellationSignal signal)throws IOException{
+        if(signal.isCanceled()||!readable(uri)||signal.isCanceled())return null;
+        return screen.getContentResolver().openFileDescriptor(uri,"r",signal);
     }
 
     private void load(Uri uri,Viewpoint target,ElysiumCharacter.Request request){
@@ -171,17 +218,23 @@ final class ElysiumCharacterPicker {
             catch(LinkageError unavailable){/* No native work can be signalled in this build. */}
         });
         notice.accept("");changed.run();
-        worker.execute(()->{
+        try{preview=PREVIEWS.submit(()->{
             if(signal.isCanceled())return;
             ElysiumCharacter.Frame frame=null;
             Bitmap bitmap=null;
             boolean recovered=false;
             String error=FAILED;
-            try(ParcelFileDescriptor file=readable(uri)?screen.getContentResolver().openFileDescriptor(uri,"r",signal):null){
-                if(file==null||file.getStatSize()<=0)throw new IOException();
+            try(ParcelFileDescriptor file=open(uri,signal)){
+                // A late return still owns a descriptor to close, but no
+                // authority to inspect it if cancellation or revocation won.
+                if(signal.isCanceled())return;
+                if(file==null||!readable(uri))throw new IOException();
+                if(signal.isCanceled())return;
+                if(file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
                 int descriptor=file.getFd();
                 if(descriptor<0)throw new IOException();
+                if(signal.isCanceled())return;
                 try{frame=ElysiumCharacter.project(descriptor,request);}
                 catch(IllegalStateException failure){
                     // An edge-on mesh can have no visible face. Only on a turn,
@@ -206,7 +259,7 @@ final class ElysiumCharacterPicker {
             boolean restored=recovered;
             screen.runOnUiThread(()->{
                 if(!active||projecting!=target||opening!=signal||!target.state.current(request)||signal.isCanceled())return;
-                opening=null;projecting=null;
+                opening=null;preview=null;projecting=null;
                 if(!readable(uri)){
                     retire();notice.accept("Document access ended. Select the file again.");
                 }else if(restored?target.state.restoreView(request,result):target.state.accept(request,result)){
@@ -226,6 +279,8 @@ final class ElysiumCharacterPicker {
                 }
                 changed.run();
             });
-        });
+        });}catch(RuntimeException unavailable){
+            retire();notice.accept(unavailable instanceof RejectedExecutionException?OCCUPIED:FAILED);changed.run();
+        }
     }
 }

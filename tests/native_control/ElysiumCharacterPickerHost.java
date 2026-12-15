@@ -38,8 +38,35 @@ public final class ElysiumCharacterPickerHost {
             check(!picker.busy()&&screen.resolver.opens==0,"invalid source opened");
             picker.choose();picker.receive(Activity.RESULT_OK,new Intent("result").setData(new Uri("content","selected.documents")).addFlags(1).multiple());
             check(screen.resolver.opens==0,"multiple input accepted");
-            if(args.length==0){System.out.println("K01 picker grant, duplicate, inactive and source tests PASS");return;}
-            picker.choose();picker.stop();picker.start();picker.receive(Activity.RESULT_OK,readable);
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,readable);
+            notice.set("");screen.allowed=false;
+            check(!picker.busy()&&screen.resolver.opens==0,"background result opened before foreground");
+            picker.start();
+            check(!notice.get().isEmpty()&&screen.resolver.opens==0,"deferred document grant was not rechecked");
+            screen.allowed=true;notice.set("");picker.start();
+            check(notice.get().isEmpty()&&screen.resolver.opens==0&&!picker.busy(),"rejected document was retried");
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,readable);picker.stop();picker.start();
+            check(!picker.busy()&&screen.resolver.opens==0,"second stop did not discard a deferred result");
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,readable);picker.clear();picker.start();
+            check(!picker.busy()&&screen.resolver.opens==0,"clear did not discard a deferred result");
+            picker.choose();picker.stop();picker.receive(0,readable);picker.receive(Activity.RESULT_OK,readable);picker.start();
+            check(!picker.busy()&&screen.resolver.opens==0,"cancelled selection was revived");
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,grant("content",1).multiple());picker.start();
+            check(!picker.busy()&&screen.resolver.opens==0,"deferred multiple selection opened");
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,grant("content",0));picker.start();
+            check(!picker.busy()&&screen.resolver.opens==0,"deferred selection accepted missing grant");
+            if(args.length==0)screen.resolver.throwOnOpen=true;
+            picker.choose();picker.stop();picker.receive(Activity.RESULT_OK,readable);
+            picker.receive(0,null);
+            check(!picker.busy()&&screen.resolver.opens==0,"background descriptor access");
+            picker.start();picker.start();
+            check(picker.busy(),"valid foreground selection was lost");
+            if(args.length==0){
+                dispatch(screen);
+                check(screen.resolver.opens==1&&!picker.busy()&&picker.image()==null
+                    &&!notice.get().isEmpty()&&!notice.get().contains("PRIVATE"),"failed provider retried or leaked");
+                System.out.println("K01 picker grant, deferred selection, duplicate, clear, inactive and source tests PASS");return;
+            }
             dispatch(screen);
             if(args.length==2&&args[1].equals("plate")){
                 check(picker.selected()!=null&&picker.selected().mode()==ElysiumCharacter.PLATE

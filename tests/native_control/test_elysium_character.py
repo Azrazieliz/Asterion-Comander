@@ -60,10 +60,20 @@ public class DocumentsContract {public static boolean isDocumentUri(android.app.
 public class ContentResolver {
     public static final String SCHEME_CONTENT="content";
     public volatile int opens,closed;public volatile String mode;public volatile boolean throwOnOpen,badDescriptor;
+    public volatile java.util.function.Function<android.os.CancellationSignal,Runnable> nextOpen;
+    public volatile boolean inspectedRetired;
     public android.os.ParcelFileDescriptor openFileDescriptor(android.net.Uri uri,String mode,android.os.CancellationSignal signal){
         this.mode=mode;opens++;
         if(throwOnOpen)throw new IllegalStateException("PRIVATE provider diagnostic");
-        return new android.os.ParcelFileDescriptor(()->closed++,badDescriptor);
+        var provider=nextOpen;nextOpen=null;
+        Runnable released=provider==null?null:provider.apply(signal);
+        return new android.os.ParcelFileDescriptor(()->{
+            synchronized(this){closed++;}
+            if(released!=null)released.run();
+        },badDescriptor){
+            @Override public long getStatSize(){if(released!=null)inspectedRetired=true;return super.getStatSize();}
+            @Override public int getFd(){if(released!=null)inspectedRetired=true;return super.getFd();}
+        };
     }
 }""",
     "android/net/Uri.java": """package android.net; public record Uri(String getScheme,String getAuthority){}""",
@@ -456,6 +466,7 @@ def run_host(out, library=None, *options):
     subprocess.run(["javac", "--release", "17", "-d", str(out), *files,
                     SRC / "ElysiumCharacter.java", SRC / "ElysiumCharacterPicker.java",
                     HERE / "ElysiumCharacterHost.java", HERE / "ElysiumCharacterPickerHost.java",
+                    HERE / "ElysiumCharacterProviderHost.java",
                     HERE / "ElysiumCharacterShrinkHost.java", HERE / "ElysiumCharacterComparisonHost.java"],
                    check=True, stdin=subprocess.DEVNULL)
     primary = "ElysiumCharacterShrinkHost" if options else "ElysiumCharacterHost"
@@ -467,8 +478,15 @@ def run_host(out, library=None, *options):
         if library:
             command.extend([library, *options])
         subprocess.run(command, check=True, timeout=60)
+    if library and not options:
+        run_provider(out, "replace", library)
     if library and (r8 := os.environ.get("CONTROL_CHARACTER_TEST_R8")):
         run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"), *options)
+
+
+def run_provider(out, case, *args):
+    subprocess.run(["java", "-cp", str(out), "com.asterion.control.ElysiumCharacterProviderHost", case, *args],
+                   check=True, timeout=30)
 
 
 def test_k01_selection_and_picker(tmp_path):
@@ -476,6 +494,8 @@ def test_k01_selection_and_picker(tmp_path):
         import pytest
         pytest.skip("JDK 17+ required")
     run_host(tmp_path)
+    for case in ("replace", "saturated", "revoked"):
+        run_provider(tmp_path, case)
 
 
 if __name__ == "__main__":

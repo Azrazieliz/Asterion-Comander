@@ -171,6 +171,15 @@ final class HistoryHost extends Activity {
     final Bundle prefs=new Bundle();
     final Session session;
     final Stub textAttachment=new Stub();
+    // This harness selects history, not a Character.
+    static final class ElysiumCharacterPicker {
+        static final class LocalPickerHandoff {}
+        LocalPickerHandoff detachLocalPickerForRecreation(){return null;}
+        void resumeLocalPickerAfterRecreation(LocalPickerHandoff handoff){
+            if(handoff!=null)throw new AssertionError("An unopened Character picker was retained");
+        }
+    }
+    final ElysiumCharacterPicker landingCharacter=new ElysiumCharacterPicker();
     boolean alive=true,artifactOutcomeLost;
     HistoryHost(Session s){session=s;}
     Bundle getSharedPreferences(String name,int mode){return prefs;}
