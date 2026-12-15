@@ -116,7 +116,10 @@ BOUNDARY = {
                 if(actual<0)throw new AssertionError("Opened an unselected file");
                 FileDescriptor fd=new FileDescriptor();active.put(fd,actual);return fd;
             }
-            public static void close(FileDescriptor fd){if(active.remove(fd)==null)throw new AssertionError();}
+            public static void close(FileDescriptor fd){
+                if(active.remove(fd)==null)throw new AssertionError();
+                if(active.isEmpty())com.asterion.control.WorkingTest.drained();
+            }
         }""",
     "android.os.ParcelFileDescriptor": """package android.os;
         import android.system.Os;
@@ -145,7 +148,7 @@ BOUNDARY = {
                 WorkingTest.opens++;return new NativePackage();
             }
             public String request(String text)throws Exception{return WorkingTest.request(text);}
-            public void cancel(){}
+            public void cancel(){WorkingTest.cancelled.countDown();}
             public void close(){WorkingTest.closes++;}
         }""",
     "com.asterion.control.WorkingTest": r"""
@@ -159,12 +162,18 @@ import static com.asterion.control.ControlFilesOperatorTest.*;
 public final class WorkingTest {
     static Sample sample;
     public static volatile int opens,closes;
-    static final ControlFilesActivity owner=new ControlFilesActivity();
+    static ControlFilesActivity owner=new ControlFilesActivity();
     static final Path folder=Path.of(System.getProperty("workspace"),"asterion-documents");
     static final Path source=folder.resolve("Estimate.astk"),hold=folder.resolveSibling("held");
-    static volatile boolean replaceDuringRun;
+    static volatile boolean replaceDuringRun,holdRun;
+    public static final CountDownLatch cancelled=new CountDownLatch(1);
+    static final CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1),closed=new CountDownLatch(1);
+    public static void drained(){if(holdRun&&entered.getCount()==0)closed.countDown();}
     public static String request(String q)throws Exception{
         String answer=sample.request(q);
+        if(holdRun&&new org.json.JSONObject(q).getString("method").equals("run")){
+            entered.countDown();check(release.await(4,TimeUnit.SECONDS));
+        }
         if(replaceDuringRun&&new org.json.JSONObject(q).getString("method").equals("run")){
             Files.move(source,hold);Files.createSymbolicLink(source,hold);
         }
@@ -187,6 +196,66 @@ public final class WorkingTest {
         check(form.title.equals("cost")&&form.field(0).text.contains("Estimate.astk"));
         ((CheckBox)form.field(2)).setChecked(true);form.field(3).setText("7");return form;
     }
+    static final android.os.Bundle state=new android.os.Bundle();
+    static Object stopForRotation(){
+        owner.changing=true;owner.onSaveInstanceState(state);owner.stopForTest();
+        check(state.keySet().equals(java.util.Set.of("control.files.nextPicker")));
+        Object held=owner.onRetainNonConfigurationInstance();owner.destroyed=true;
+        check(owner.onRetainNonConfigurationInstance()==null);
+        return held;
+    }
+    static void restart(Object previous){
+        owner=new ControlFilesActivity();owner.previous=previous;owner.onCreate(state);
+    }
+    static void rotation()throws Exception{
+        sample=new Sample();
+        AlertDialog first=form();first.field(3).setText("-");
+        Object held=stopForRotation();
+        if(held==null)throw new AssertionError("Rotation discarded the private working form before Run");
+        restart(held);first.button.click();
+        AlertDialog resumed=next();
+        check(resumed.title.equals("cost")&&resumed.field(3).text.equals("-"));
+        check(((CheckBox)resumed.field(2)).isChecked()&&sample.runs==0);
+        resumed.field(3).setText("7");resumed.button.click();check(next().field(2).text.equals("7"));
+        check(sample.runs==1&&stopForRotation()==null);
+        restart(held);check(!AlertDialog.last.isShowing()&&owner.replies.isEmpty());
+
+        // Two rapid rotations while the verification callback is still queued.
+        sample=new Sample();form();restart(stopForRotation());
+        Runnable stale=owner.replies.poll(4,TimeUnit.SECONDS);check(stale!=null);
+        Object again=stopForRotation();check(again!=null);restart(again);stale.run();
+        AlertDialog fresh=next();check(fresh.field(3).text.equals("7")&&sample.runs==0);
+        fresh.button.click();Runnable late=owner.replies.poll(4,TimeUnit.SECONDS);check(late!=null);
+        check(stopForRotation()==null);restart(null);late.run();
+        check(sample.runs==1&&!AlertDialog.last.isShowing()&&owner.replies.isEmpty());
+
+        sample=new Sample();AlertDialog busy=form();holdRun=true;busy.button.click();
+        check(entered.await(4,TimeUnit.SECONDS)&&stopForRotation()==null&&cancelled.getCount()==0);
+        restart(null);release.countDown();check(closed.await(4,TimeUnit.SECONDS));holdRun=false;
+        check(sample.runs==1&&owner.replies.isEmpty()&&!AlertDialog.last.isShowing());
+
+        sample=new Sample();
+        var op=sample.object.getJSONObject("value");
+        op.getJSONObject("inputs").put("units","string");
+        var body=op.getJSONObject("body");
+        body.put("then",new org.json.JSONObject().put("op","length")
+            .put("args",new org.json.JSONArray().put(body.getJSONObject("then"))));
+        String text="  Août 🐈\n測定  ";
+        AlertDialog raw=form();raw.field(3).setText(text);restart(stopForRotation());
+        check(next().field(3).text.equals(text)&&sample.runs==0);AlertDialog.last.dismiss();
+
+        sample=new Sample();form();Object prior=stopForRotation();
+        sample.grants.getJSONObject("grants").put("edit",true);restart(prior);
+        check(next().message.contains("read-only")&&sample.runs==0);AlertDialog.last.dismiss();
+        sample=new Sample();form();prior=stopForRotation();
+        sample.state.put("revision",HASH);restart(prior);
+        check(next().message.contains("changed")&&sample.runs==0);AlertDialog.last.dismiss();
+        sample=new Sample();form();prior=stopForRotation();
+        Files.move(source,hold);Files.createSymbolicLink(source,hold);restart(prior);
+        check(next().message.contains("changed")&&sample.runs==0);AlertDialog.last.dismiss();
+        Files.delete(source);Files.move(hold,source);
+        sample=new Sample();form();owner.stopForTest();check(owner.onRetainNonConfigurationInstance()==null);
+    }
     public static void main(String[] args)throws Exception{
         owner.onCreate(null);sample=new Sample();
         AlertDialog first=form();check(opens==1);first.button.click();first.button.click();
@@ -205,6 +274,7 @@ public final class WorkingTest {
         check(choose().message.contains("unavailable")&&opens==5);AlertDialog.last.dismiss();
         Files.delete(folder);Files.move(hold,folder);
         check(owner.replies.isEmpty()&&owner.launches==0&&Os.active.isEmpty());
+        rotation();check(owner.replies.isEmpty()&&owner.launches==0&&Os.active.isEmpty());
     }
 }"""
 }

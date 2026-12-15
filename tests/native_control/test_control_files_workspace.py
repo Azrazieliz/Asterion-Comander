@@ -131,6 +131,7 @@ DOUBLES = {
     "android.os.Bundle": """package android.os;
         public class Bundle {
             java.util.Map<String,Integer> values=new java.util.HashMap<>();
+            public java.util.Set<String> keySet(){return values.keySet();}
             public void putInt(String k,int v){values.put(k,v);}
             public int getInt(String k,int d){return values.getOrDefault(k,d);}
         }""",
@@ -188,6 +189,9 @@ DOUBLES = {
     "com.asterion.control.ControlFilesRunDialog": """package com.asterion.control;
         final class ControlFilesRunDialog {
             static int opened, cancelled;
+            static class Handoff {}
+            Handoff takeForm(){return null;}
+            boolean restore(Handoff ignored){throw new AssertionError("Unexpected restore");}
             private final ControlFilesActivity owner;
             private boolean openedFile;
             ControlFilesRunDialog(ControlFilesActivity a,android.net.Uri file){
@@ -213,6 +217,11 @@ DOUBLES = {
             public final java.util.Map<String,Runnable> actions=new java.util.HashMap<>();
             protected void action(String name,Runnable action){actions.put(name,action);}
             public void stopForTest(){onStop();} protected void onStop(){}
+            public boolean changing;
+            public Object previous;
+            public boolean isChangingConfigurations(){return changing;}
+            public Object getLastNonConfigurationInstance(){return previous;}
+            public Object onRetainNonConfigurationInstance(){return null;}
             protected void home(){} protected void label(String s){} public void setTitle(String s){}
             public void finish(){finishing=true;}public boolean isFinishing(){return finishing;}
             public boolean isDestroyed(){return destroyed;}

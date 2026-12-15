@@ -26,6 +26,7 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
     private Selection pending;
     private static final int RUN_TYPED=0x1870;
     private ControlFilesRunDialog calculation;
+    private ControlFilesRunDialog.Handoff rotating;
     // The SDK switches from the source URI to a private working file on
     // Edit a copy. Keep the original ineligible as a write target after that.
     private final HashSet<Document> originals=new HashSet<>();
@@ -38,6 +39,9 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
         super.onCreate(saved);
         if(!NativeControlKernel.available()){
             notice("Asterion Files needs the native runtime.");finish();
+        }else if(getLastNonConfigurationInstance() instanceof ControlFilesRunDialog.Handoff handoff){
+            calculation=new ControlFilesRunDialog(this,null);
+            if(!calculation.restore(handoff))retireCalculation();
         }
     }
     @Override protected void home(){
@@ -68,8 +72,14 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
         if(calculation!=null){calculation.cancel();calculation=null;}
     }
     @Override protected void onStop(){
+        rotating=isChangingConfigurations()&&!isFinishing()&&calculation!=null
+            ?calculation.takeForm():null;
         retireCalculation();
         super.onStop();
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        ControlFilesRunDialog.Handoff handoff=rotating;rotating=null;
+        return handoff;
     }
     private void notice(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     private void cancel(int request,String message){

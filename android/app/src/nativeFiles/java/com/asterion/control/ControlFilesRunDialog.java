@@ -36,11 +36,37 @@ final class ControlFilesRunDialog {
     private volatile NativePackage active;
     private ControlWorkingDocument working;
     private AlertDialog current;
+    // The supplier can see widgets only while their form is live. A handoff
+    // contains immutable field text, declaration and private file identity only.
+    private Supplier<Draft> editing;
+    private record Draft(ControlWorkingDocument document,Entry entry,Map<String,String> fields){}
+    static final class Handoff {
+        private Draft draft;
+        private Handoff(Draft draft){this.draft=draft;}
+        private Draft take(){Draft saved=draft;draft=null;return saved;}
+    }
 
     ControlFilesRunDialog(ControlFilesActivity owner,Uri source){this.owner=owner;this.source=source;}
 
+    Handoff takeForm(){
+        if(source!=null||working==null||editing==null||!visible(current))return null;
+        Draft saved=editing.get();editing=null;
+        return new Handoff(saved);
+    }
+    boolean restore(Handoff handoff){
+        Draft saved=handoff.take();
+        if(saved==null||source!=null||working!=null||stop.isCanceled())return false;
+        working=saved.document();
+        // This is another inspection, never a continuation of Run.
+        AlertDialog verifying=read("Check working document",
+            file->ControlFilesOperator.recheck(file,saved.entry()),entry->form(entry,saved.fields()));
+        if(visible(verifying))editing=()->saved; // Another rotation while checking.
+        return true;
+    }
+
     void cancel(){
         if(stop.isCanceled())return;
+        editing=null;
         stop.cancel();
         NativePackage file=active;
         if(file!=null)file.cancel();
@@ -59,6 +85,7 @@ final class ControlFilesRunDialog {
         notice("Read access ended. Choose the file again.");return false;
     }
     private AlertDialog show(AlertDialog.Builder builder){
+        editing=null; // Selection, execution, receipt and error screens never resume.
         AlertDialog next=builder.create(),previous=current;current=next;
         if(previous!=null)previous.dismiss();
         next.setOnDismissListener(d->{if(current==next)cancel();});
@@ -78,9 +105,9 @@ final class ControlFilesRunDialog {
         try{return operation.read(q->{check();String reply=file.request(q);check();return reply;});}
         finally{active=null;}
     }
-    private <T> void read(String title,Operation<T> operation,Consumer<T> render){
+    private <T> AlertDialog read(String title,Operation<T> operation,Consumer<T> render){
         ControlWorkingDocument selected=working;
-        load(title,context->{
+        return load(title,context->{
             if(selected!=null&&source==null)return selected.read(context,stop,file->apply(file,operation));
             if(source==null||selected!=null)throw new SecurityException();
             try(DocumentPackage document=DocumentPackage.openBounded(context,source,64L<<20,stop)){
@@ -88,7 +115,7 @@ final class ControlFilesRunDialog {
             }
         },render);
     }
-    private <T> void load(String title,Task<T> task,Consumer<T> render){
+    private <T> AlertDialog load(String title,Task<T> task,Consumer<T> render){
         AlertDialog waiting=show(new AlertDialog.Builder(owner).setTitle(title).setMessage("Reading on this device…")
             .setNegativeButton("Cancel",(d,w)->{if(current==d)cancel();}));
         Context context=owner.getApplicationContext();
@@ -113,6 +140,7 @@ final class ControlFilesRunDialog {
                 }
             });
         }catch(RejectedExecutionException occupied){notice("Files is busy. Please try again.");}
+        return waiting;
     }
 
     void choose(){
@@ -180,10 +208,15 @@ final class ControlFilesRunDialog {
         }
         AlertDialog dialog=show(new AlertDialog.Builder(owner).setTitle(entry.name()).setView(scroll(fields))
             .setPositiveButton("Run",null).setNegativeButton("Cancel",null));
+        Supplier<Map<String,String>> snapshot=()->{
+            Map<String,String> fieldsNow=new LinkedHashMap<>();
+            input.forEach((name,field)->fieldsNow.put(name,field.get()));
+            return Map.copyOf(fieldsNow);
+        };
+        if(source==null&&working!=null)editing=()->new Draft(working,entry,snapshot.get());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!mayContinue(dialog))return;
-            Map<String,String> form=new LinkedHashMap<>();
-            input.forEach((name,field)->form.put(name,field.get()));
+            Map<String,String> form=snapshot.get();
             try{
                 Map<String,Object> values=ControlFilesOperator.values(entry,form);
                 read("Run "+entry.name(),source->ControlFilesOperator.run(source,entry,values),r->result(r,form));

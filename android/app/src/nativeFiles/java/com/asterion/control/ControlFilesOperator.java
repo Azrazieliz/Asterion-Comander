@@ -171,12 +171,17 @@ final class ControlFilesOperator {
         return Collections.unmodifiableMap(fields);
     }
 
-    /** Open a fresh read-only handle for this callback. No user-supplied method,
-     * entry address, grants or native options can be forwarded. */
-    static Result run(Source fresh,Entry selected,Map<String,Object> submitted)throws Exception{
+    static Entry recheck(Source fresh,Entry selected)throws Exception{
         Root current=root(fresh);
         if(!selected.pin.equals(current.pin)||!current.names.contains(selected.name)
                 ||!selected.equals(inspect(fresh,current,selected.name)))throw new Changed();
+        return selected;
+    }
+
+    /** Open a fresh read-only handle for this callback. No user-supplied method,
+     * entry address, grants or native options can be forwarded. */
+    static Result run(Source fresh,Entry selected,Map<String,Object> submitted)throws Exception{
+        recheck(fresh,selected);
         Map<String,Object> inputs=new LinkedHashMap<>(submitted);
         require(inputs.keySet().equals(selected.inputs.keySet()));
         JSONObject wire=new JSONObject();

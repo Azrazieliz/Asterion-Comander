@@ -242,7 +242,8 @@ public final class RunDialogTest {
         hold=true;choose();check(started.await(4,TimeUnit.SECONDS));owner.stopForTest();
         check(cancelled.getCount()==0&&!AlertDialog.last.isShowing()&&retired.await(4,TimeUnit.SECONDS));
         hold=false;choose();check(delivery().title.equals("cost"));
-        check(sample.runs==1&&owner.replies.isEmpty());owner.stopForTest();
+        check(sample.runs==1&&owner.replies.isEmpty());owner.changing=true;owner.stopForTest();
+        check(owner.onRetainNonConfigurationInstance()==null); // never carry a provider grant or its form
     }
 }
 """
