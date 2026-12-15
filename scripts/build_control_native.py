@@ -43,12 +43,39 @@ def control_build_command(triple, env):
     return ["cargo", "build", "--locked", *flags, "--release", "--lib", "--target", triple,
             "--manifest-path", ROOT / "native/control-intelligence/Cargo.toml"]
 
+# An emergency reserve, not a promise that a complete build will fit.
+WINDOWS_BUILD_RESERVE = 1024 ** 3
+
+
+def require_windows_build_space(output, env):
+    volumes = [("build destination", output.parent)]
+    if system_root := env.get("SystemRoot"):
+        volumes.append(("Windows system volume", pathlib.Path(system_root)))
+    if cargo_home := env.get("CARGO_HOME"):
+        volumes.append(("Cargo cache", pathlib.Path(cargo_home)))
+    for purpose, path in volumes:
+        try:
+            probe = path.resolve()
+            while not probe.is_dir():
+                if probe.exists() or probe == probe.parent:
+                    raise OSError("no existing directory")
+                probe = probe.parent
+            free = shutil.disk_usage(probe).free
+        except OSError as exc:
+            raise ValueError(f"Cannot verify free space for the native build ({purpose}: {path})") from exc
+        if free < WINDOWS_BUILD_RESERVE:
+            raise ValueError(f"Not enough free space for the native build ({purpose}: {probe}); "
+                             f"{free // (1024 ** 2)} MiB free, at least 1024 MiB reserved")
+
+
 def build(output,abis,*,offline=False):
     if output.exists():raise ValueError("Build output must be a new directory")
     output=output.resolve()
     if output.is_relative_to(ROOT/"shared/asterion-files"):raise ValueError("Build artifacts must remain outside the imported source")
-    foundation=verify_foundation();sources=source_inventory();env=os.environ.copy()
+    env=os.environ.copy()
     system=platform.system()
+    if system=="Windows":require_windows_build_space(output,env)
+    foundation=verify_foundation();sources=source_inventory()
     profile=env.get("ASTERION_ANDROID_HOST","")
     if profile not in ("","phone","ndk"):raise ValueError("Unsupported Android host profile")
     phone=profile=="phone" or (not profile and system!="Windows" and platform.machine()=="aarch64" and bool(env.get("PREFIX") and env.get("ANDROID_ROOT")))
@@ -80,6 +107,7 @@ def build(output,abis,*,offline=False):
         shared_env,control_env=cargo_stage_environments(env,stage,phone=phone,offline=offline)
         dependency=stage/"wp09";dependency_builder=ROOT/"shared/asterion-files/native/android/build.sh"
         run(["bash",dependency_builder.as_posix(),dependency.as_posix(),*abis],shared_env)
+        if windows:require_windows_build_space(output,env)
         delivery=stage/"delivery";delivery.mkdir(mode=0o700)
         with zipfile.ZipFile(dependency/"asterion-runtime.aar") as archive:
             for entry in archive.infolist():

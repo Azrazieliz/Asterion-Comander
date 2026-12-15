@@ -16,6 +16,52 @@ class FirstBuildStep(Exception):
 
 
 class NativeBuildHostTest(unittest.TestCase):
+    def test_windows_low_storage_blocks_before_build_writes(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            output = root / "uncreated" / "delivery"
+            for free in (13 * 1024**2, 1024**3 - 1):
+                with (patch("platform.system", return_value="Windows"),
+                      patch.object(native.shutil, "disk_usage", return_value=type("Usage", (), {"free": free})()) as probe,
+                      patch.object(native, "verify_foundation") as source,
+                      patch.object(native, "run") as run,
+                      patch.dict(os.environ, {}, clear=True)):
+                    with self.assertRaisesRegex(ValueError, "Not enough free space for the native build"):
+                        native.build(output, ["arm64-v8a"])
+                    self.assertEqual(probe.call_args_list[0].args, (root,))
+                    source.assert_not_called()
+                    run.assert_not_called()
+                    self.assertFalse(output.parent.exists())
+
+    def test_windows_unreadable_disk_does_not_start_a_build(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            output = pathlib.Path(scratch) / "uncreated" / "delivery"
+            with (patch("platform.system", return_value="Windows"),
+                  patch.object(native.shutil, "disk_usage", side_effect=OSError("drive unavailable")),
+                  patch.object(native, "verify_foundation") as source,
+                  patch.dict(os.environ, {}, clear=True)):
+                with self.assertRaisesRegex(ValueError, "Cannot verify free space for the native build"):
+                    native.build(output, ["arm64-v8a"])
+                source.assert_not_called()
+                self.assertFalse(output.parent.exists())
+
+    def test_windows_system_volume_blocks_build_staged_on_another_drive(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            windows = root / "Windows"
+            windows.mkdir()
+            output = root / "uncreated" / "delivery"
+            def disk(path):
+                return type("Usage", (), {"free": 13 * 1024**2 if path == windows else 20 * 1024**3})()
+            with (patch("platform.system", return_value="Windows"),
+                  patch.object(native.shutil, "disk_usage", side_effect=disk),
+                  patch.object(native, "verify_foundation") as source,
+                  patch.dict(os.environ, {"SystemRoot": str(windows)}, clear=True)):
+                with self.assertRaisesRegex(ValueError, "Windows system volume"):
+                    native.build(output, ["arm64-v8a"])
+                source.assert_not_called()
+                self.assertFalse(output.parent.exists())
+
     def test_delivery_requires_callable_authenticated_continuation(self):
         # A normal invocation can work while restoring a retained native task
         # fails at the separate JNI entry point. Exercise the actual parser,
