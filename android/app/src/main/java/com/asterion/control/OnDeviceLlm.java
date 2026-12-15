@@ -263,6 +263,13 @@ final class OnDeviceLlm {
         modelReady=false;residentProfile=null;cachedBackendReport=null;
     }
     static JSONObject status(Context context) throws Exception {
+        if(!LIBRARY_LOADED)return new JSONObject()
+            .put("ok",true).put("platform","android_phone").put("inference_backend","retired_legacy_runtime")
+            .put("native_library_loaded",false).put("inference_active",false).put("model_name","")
+            .put("model_loaded",false).put("model_bundled_in_apk",false).put("model_sha_verified",false)
+            .put("signed_memory_tiers",new org.json.JSONArray()).put("reason","legacy_external_model_disabled")
+            .put("vision",new JSONObject().put("native_image_engine_compiled",false)
+                .put("signed_visual_profile_present",false));
         OnDeviceModelProfile profile=displayProfile(context);
         OnDeviceModelProfile loadedProfile=residentProfile;
         boolean loaded=modelReady&&loadedProfile!=null;

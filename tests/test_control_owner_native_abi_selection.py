@@ -123,6 +123,15 @@ class OwnerNativeAbiSelectionTest(unittest.TestCase):
         self.assertNotIn("native or legacy", release)
         self.assertIn("if (nativeDelivery == null || ownerVersionCode == null", release)
 
+    def test_native_release_rejects_assigned_codes_before_computing_an_abi_plan(self):
+        import control_owner_maintenance as maintenance
+
+        app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
+        before_plan = app.split("def nativeOwnerAbiPlan", 1)[0]
+        self.assertIn("if (nativeDelivery != null && ownerVersionCode != null && "
+                      f"ownerVersionCode.toInteger() <= {maintenance.TARGET_CODE})", before_plan)
+        self.assertIn(f"output.versionCode.set({maintenance.TARGET_CODE})", app)
+
     def test_gradle_wiring_filters_only_the_explicit_native_owner_release(self):
         app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
         config, project = app.split("\nandroid {\n", 1)

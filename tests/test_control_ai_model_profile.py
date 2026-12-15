@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "android/app/src/main/cpp/on_device_llm.cpp"
 JAVA = ROOT / "android/app/src/main/java/com/asterion/control"
-MANIFEST = ROOT / "android/app/src/main/assets/models/control-model.json"
+MANIFEST = ROOT / "tests/fixtures/legacy-control-model-profile.json"
 
 
 def test_model_profile_has_signed_asset_hash_and_reasonable_budgets():

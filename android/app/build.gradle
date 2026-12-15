@@ -35,6 +35,11 @@ if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
     ownerVersionCode.toInteger() <= 941 || !(ownerVersionName ==~ /[0-9]+\.[0-9]+\.[0-9]+/))) {
   throw new GradleException('Owner candidate needs a new, explicit upgrade version')
 }
+// 942 is the incumbent donor and 943 is reserved for ownerMaintenance.
+// This is a repository floor, not evidence of the installed phone version.
+if (nativeDelivery != null && ownerVersionCode != null && ownerVersionCode.toInteger() <= 943) {
+  throw new GradleException('Native Control needs a versionCode above 943 and the separately verified installed version')
+}
 // Filter only the existing explicit native owner release. Read the owner
 // verifier's ABI plan, not unverified stage JSON or the connected device.
 def nativeOwnerAbiPlan = null

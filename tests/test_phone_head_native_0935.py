@@ -14,7 +14,7 @@ WORKSPACE=(JAVA/"AssistantActivity.java").read_text("utf8")
 SESSION=(JAVA/"AssistantSession.java").read_text("utf8")
 JOBS=(JAVA/"OnDeviceAiJobs.java").read_text("utf8")
 GATE=(JAVA/"InferenceGate.java").read_text("utf8")
-PROFILE=json.loads((ROOT/"android/app/src/main/assets/models/control-model.json").read_text("utf8"))
+PROFILE=json.loads((ROOT/"tests/fixtures/legacy-control-model-profile.json").read_text("utf8"))
 
 class PhoneHeadTests(unittest.TestCase):
     def test_model_runs_only_in_phone(self):

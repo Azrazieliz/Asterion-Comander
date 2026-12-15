@@ -48,7 +48,7 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
                              native_api=29, min_sdk="29", sdk_namespace="android", duplicate_sdk=False,
                              sdk_attribute_id="0x0101020c", source_case="exact",
                              stage_abis=("arm64-v8a",), extra_native=(), owner_target_sdk=None, badged_sdk=35,
-                             change_during_signer_check=False):
+                             change_during_signer_check=False, version_code=999):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             stage = root / "inert-stage"
@@ -132,16 +132,30 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
                   patch.object(release_pack, "_tool_output", side_effect=android_tool_output),
                   patch.object(self_source, "ROOT", checkout)):
                 if owner_target_sdk is None:
-                    return delivery.verify_apk(package, stage, "never-used", "aapt2", 999, "1.0.0")
+                    return delivery.verify_apk(package, stage, "never-used", "aapt2", version_code, "1.0.0")
                 out = io.StringIO()
                 with redirect_stdout(out):
                     selection.main(("verify-apk", str(package), str(stage), "--expect-delivery-sha256", digest,
-                                    "--apksigner", "never-used", "--aapt", "aapt2", "--version-code", "999",
+                                    "--apksigner", "never-used", "--aapt", "aapt2", "--version-code", str(version_code),
                                     "--version-name", "1.0.0", "--min-sdk", "29",
                                     "--target-sdk", str(owner_target_sdk)))
                 report = json.loads(out.getvalue())
                 self.assertEqual(report["apkSha256"], delivery.sha(package))
                 return report
+
+    def test_native_owner_upgrade_cannot_reuse_donor_or_maintenance_versions(self):
+        import control_owner_maintenance as maintenance
+
+        self.assertEqual((maintenance.DONOR_CODE, maintenance.TARGET_CODE), (942, 943))
+        for code in (941, maintenance.DONOR_CODE, maintenance.TARGET_CODE,
+                     True, 944.0, "944", 1_000_000_000):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "versionCode"):
+                self.verify_inert_package(dex=dex_envelope(), version_code=code)
+        for code in (944, 999_999_999):
+            with self.subTest(code=code):
+                receipt = self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35, version_code=code)
+                self.assertTrue(receipt["apkVerified"])
+                self.assertFalse(receipt["deviceExecutionPerformed"])
 
     def test_native_owner_receipt_checks_the_manifest_target_for_the_verified_archive(self):
         report = self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35)

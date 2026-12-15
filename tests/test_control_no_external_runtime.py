@@ -24,3 +24,19 @@ class NativeOnlyRuntimeTest(unittest.TestCase):
                 body = source.split(signature, 1)[1]
                 self.assertEqual(body.strip().splitlines()[0].strip(), 'requireLegacyRuntime();')
         self.assertIn('throw new IllegalStateException("legacy_external_model_disabled")', source)
+
+    def test_application_assets_exclude_retired_model_profiles(self):
+        asset_root = SOURCES.parents[3] / 'assets'
+        self.assertTrue(asset_root.is_dir())
+        for profile in ('control-model.json', 'control-vision.json'):
+            self.assertFalse((asset_root / 'models' / profile).exists(), profile)
+
+    def test_owner_stage_and_apk_classifier_reject_legacy_model_members(self):
+        from control_native_delivery import legacy_payload
+        for name in ('control-model.json', 'CONTROL-VISION.JSON', 'Qwen3-0.6B.weights',
+                     'SmolLM2-small.bin', 'candidate.safetensors', 'candidate.GGUF',
+                     'libasterion_llm.so', 'libggml.so'):
+            with self.subTest(name=name):
+                self.assertTrue(legacy_payload(name))
+        for name in ('control-requirements.json', 'libcontrol_intelligence.so', 'Character.asterion'):
+            self.assertFalse(legacy_payload(name), name)

@@ -252,7 +252,7 @@ def verify_stage(directory,readelf=None,*,owner=False):
         if pathlib.PurePosixPath(relative).is_absolute() or ".." in pathlib.PurePosixPath(relative).parts:raise ValueError("Invalid delivery path")
         path=directory/relative
         if path.stat().st_size!=item["bytes"] or sha(path)!=item["sha256"]:raise ValueError("Changed compiled delivery: "+relative)
-        if path.suffix.lower() in (".gguf",".tflite",".onnx") or re.search(r"lib(asterion_llm|llama|ggml)",path.name):raise ValueError("Legacy neural payload is not a native reconstruction delivery")
+        if legacy_payload(path.name):raise ValueError("Legacy neural payload is not a native reconstruction delivery")
     # The AAR was built as its own Cargo root, before Control linked WP09
     # as a path dependency. Its file hash alone does not bind that build
     # to the standalone lock, and the Control lock cannot substitute for it.
@@ -380,9 +380,11 @@ def verify_native_manifest_tree(tree, *, native_api=None):
     return minimum
 
 def legacy_payload(name):
-    return (name.lower().endswith((".gguf", ".tflite", ".onnx"))
-            or re.search(r"lib(asterion_llm|llama|ggml)", name, re.I) is not None)
-
+    name = name.lower()
+    return (re.fullmatch(r"control-(?:model|vision)(?:[-_.].*)?\.json", name) is not None
+            or re.match(r"(?:qwen|smollm|smolvlm)(?:[0-9._-]|$)", name) is not None
+            or name.endswith((".gguf", ".ggml", ".tflite", ".onnx", ".safetensors"))
+            or re.search(r"lib(asterion_llm|llama|ggml)", name) is not None)
 
 def verify_primary_dex_envelope(archive, entry):
     # Matching JNI libraries alone do not prove that the package contains its
@@ -470,6 +472,10 @@ def verify_native_members(archive, files, *, staged_abis=None, require_app_code=
 
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf,owner=True)
+    # Match the native Gradle candidate range without changing the historical
+    # donor (942) and private maintenance (943) identity verification paths.
+    if type(version_code) is not int or not 943 < version_code <= 999_999_999:
+        raise ValueError("Native owner versionCode must be above 943 and at most nine digits")
     native_api = report.get("nativeApi")
     if type(native_api) is not int or native_api < 1:
         raise ValueError("Missing or invalid native API in the verified stage")
