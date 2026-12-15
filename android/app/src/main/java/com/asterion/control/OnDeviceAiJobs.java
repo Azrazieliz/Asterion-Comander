@@ -126,6 +126,7 @@ final class OnDeviceAiJobs {
     }
 
     static JSONObject submit(Context ctx,JSONObject request)throws Exception{
+        OnDeviceLlm.requireLegacyRuntime();
         String id=request.getString("request_id");
         String prompt=request.getString("prompt");
         validate(id);
