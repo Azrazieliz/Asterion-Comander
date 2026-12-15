@@ -35,21 +35,40 @@ FINAL_TREE = """E: manifest
 """
 
 
-def dex_envelope(version=39, *, class_count=1, class_offset=None, endian=0x12345678):
-    # Header/table extent only; the bytes are intentionally not loadable DEX.
-    # No class or method body, no Android tooling, and no APK is signed.
+def dex_envelope(version=39, *, class_count=1, class_offset=None, endian=0x12345678,
+                 define_files=True, padding=0, leb_width=1):
+    # Inert identity tables only; deliberately no executable methods or APK signing.
     header_size = 0x78 if version == 41 else 0x70
-    data = bytearray(header_size + 32)
+    descriptors = (b"Lcom/asterion/control/ControlFilesActivity;", b"Lneutral/OtherActivity;")
+    strings, types, definitions = header_size, header_size + 8, header_size + 16
+    data_offset = definitions + 32
+    data = bytearray(data_offset)
     data[:8] = f"dex\n{version:03d}\0".encode("ascii")
+    struct.pack_into("<II", data, 56, len(descriptors), strings)
+    struct.pack_into("<II", data, 64, len(descriptors), types)
+    struct.pack_into("<II", data, 96, class_count, definitions if class_offset is None else class_offset)
+    struct.pack_into("<I", data, definitions, 0 if define_files else 1)
+    data.extend(b" " * padding)
+    for i, descriptor in enumerate(descriptors):
+        struct.pack_into("<I", data, strings + 4*i, len(data))
+        struct.pack_into("<I", data, types + 4*i, i)
+        uleb = bytes([len(descriptor)]) if leb_width == 1 else (
+            bytes([len(descriptor) | 0x80]) + b"\x80" * (leb_width-2) + b"\0")
+        data.extend(uleb + descriptor + b"\0")
+    data.extend(b"\0" * ((-len(data)) % 4))
     struct.pack_into("<III", data, 32, len(data), header_size, endian)
-    struct.pack_into("<II", data, 96, class_count, header_size if class_offset is None else class_offset)
     if version == 41:
+        # Standalone v041: container length and header-at-zero, with the old
+        # data_size/data_off fields unused and left at zero.
         struct.pack_into("<II", data, 112, len(data), 0)
+    else:
+        struct.pack_into("<II", data, 104, len(data)-data_offset, data_offset)
     return bytes(data)
 
 
 class NativeApkCodeEnvelopeTest(unittest.TestCase):
     def verify_inert_package(self, *, dex=None, has_code=None, secondary=False,
+                             secondary_dex=None, secondary_name="classes2.dex",
                              native_api=29, min_sdk="29", sdk_namespace="android", duplicate_sdk=False,
                              sdk_attribute_id="0x0101020c", source_case="exact",
                              stage_abis=("arm64-v8a",), extra_native=(), owner_target_sdk=None, badged_sdk=35,
@@ -113,9 +132,10 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
                 if source_case != "missing-archive":
                     archive.write(archive_asset, "assets/control/self-source.zip")
                 if dex is not None:
-                    archive.writestr("classes.dex", dex)
-                if secondary:
-                    archive.writestr("classes2.dex", dex_envelope())
+                    archive.writestr("classes.dex", dex, compress_type=zipfile.ZIP_DEFLATED)
+                if secondary or secondary_dex is not None:
+                    archive.writestr(secondary_name, secondary_dex if secondary_dex is not None else dex_envelope(),
+                                     compress_type=zipfile.ZIP_DEFLATED)
             code = "" if has_code is None else f"    A: android:hasCode={has_code}\n"
             sdk = "" if min_sdk is None else (
                 f"  E: uses-sdk\n    A: {sdk_namespace}:minSdkVersion({sdk_attribute_id})={min_sdk}\n")
@@ -309,9 +329,14 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "hasCode"):
                 self.verify_inert_package(dex=dex_envelope(), has_code=value)
 
-    def test_apk_rejects_experimental_container_as_owner_primary_dex(self):
-        with self.assertRaisesRegex(ValueError, "DEX"):
-            self.verify_inert_package(dex=dex_envelope(41))
+    def test_apk_rejects_standalone_experimental_dex_for_owner_api_29(self):
+        standalone = dex_envelope(41)
+        self.assertEqual(struct.unpack_from("<IIII", standalone, 104), (0, 0, len(standalone), 0))
+        for options in ({"dex": standalone},
+                        {"dex": dex_envelope(define_files=False), "secondary_dex": standalone}):
+            with self.subTest(multidex="secondary_dex" in options):
+                with self.assertRaisesRegex(ValueError, "DEX 041 is experimental.*API 29"):
+                    self.verify_inert_package(**options)
 
     def test_native_apk_bytes_cannot_change_after_signer_check(self):
         with self.assertRaisesRegex(ValueError, "APK changed"):
@@ -330,6 +355,45 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
                         continue
                     with self.subTest(api=api, control=left, wp09=right), self.assertRaisesRegex(ValueError, "native API"):
                         delivery.verify_owner_stage_profile(left, right, ["arm64-v8a"])
+
+    def test_files_workspace_must_be_defined_not_just_written_in_manifest_or_types(self):
+        with self.assertRaisesRegex(ValueError, "defined Files workspace activity"):
+            self.verify_inert_package(dex=dex_envelope(define_files=False))
+
+    def test_files_workspace_may_be_defined_in_a_canonical_secondary_dex(self):
+        report = self.verify_inert_package(dex=dex_envelope(define_files=False),
+                                           secondary_dex=dex_envelope())
+        self.assertEqual(report["apkPrivateFilesWorkspaceClassDefinedIn"], "classes2.dex")
+        self.assertFalse(report["deviceExecutionPerformed"])
+
+    def test_files_workspace_definition_cannot_be_duplicated_or_hidden_in_noncanonical_dex(self):
+        with self.assertRaisesRegex(ValueError, "defined Files workspace activity"):
+            self.verify_inert_package(dex=dex_envelope(), secondary_dex=dex_envelope())
+        with self.assertRaisesRegex(ValueError, "defined Files workspace activity"):
+            self.verify_inert_package(dex=dex_envelope(define_files=False),
+                                      secondary_dex=dex_envelope(), secondary_name="classes02.dex")
+        with self.assertRaisesRegex(ValueError, "canonical DEX sequence"):
+            self.verify_inert_package(dex=dex_envelope(define_files=False),
+                                      secondary_dex=dex_envelope(), secondary_name="classes3.dex")
+
+    def test_files_workspace_lookup_bounds_class_indices_and_compressed_chunk_boundaries(self):
+        for width in (1, 5):
+            with self.subTest(width=width), patch.object(delivery, "DEX_IDENTITY_CHUNK", 7):
+                report = self.verify_inert_package(dex=dex_envelope(padding=13, leb_width=width))
+                self.assertEqual(report["apkPrivateFilesWorkspaceClassDefinedIn"], "classes.dex")
+        payload = bytearray(dex_envelope())
+        definitions = struct.unpack_from("<I", payload, 100)[0]
+        struct.pack_into("<I", payload, definitions, 2)
+        with self.assertRaisesRegex(ValueError, "DEX class definition index"):
+            self.verify_inert_package(dex=payload)
+        payload = bytearray(dex_envelope())
+        strings = struct.unpack_from("<I", payload, 60)[0]
+        struct.pack_into("<I", payload, strings, 8)
+        with self.assertRaisesRegex(ValueError, "DEX class string offset"):
+            self.verify_inert_package(dex=payload)
+        with patch.object(delivery, "DEX_IDENTITY_MAX_BYTES", 16):
+            with self.assertRaisesRegex(ValueError, "bounded owner verification extent"):
+                self.verify_inert_package(dex=dex_envelope())
 
     def test_primary_dex_envelope_requires_a_nonempty_bounded_class_table(self):
         wrong_size = bytearray(dex_envelope())

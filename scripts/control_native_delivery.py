@@ -13,6 +13,10 @@ import subprocess
 import zipfile
 from verify_control_wp09 import verify as verify_foundation
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+PRIVATE_FILES_ACTIVITY = "com.asterion.control.ControlFilesActivity"
+# Stream bounded DEX identity tables; never copy packaged code to disk.
+DEX_IDENTITY_MAX_BYTES = 256 << 20
+DEX_IDENTITY_CHUNK = 256 << 10
 PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
 REQUIRED_QAIRT={"libQnnHtp.so","libQnnHtpPrepare.so","libQnnSystem.so","libQnnHtpV81Stub.so","libQnnHtpV81CalculatorStub.so"}
 # The Android SDK loads WP09 through the unified Control library. All its
@@ -308,7 +312,7 @@ def manifest_dump_args(aapt, apk):
 def verify_private_files_workspace(application, activities, aliases):
     """Require the launch contract from the merged owner APK, not source XML."""
     package = "com.asterion.control"
-    files = package + ".ControlFilesActivity"
+    files = PRIVATE_FILES_ACTIVITY
     enabled = ("true", "(type 0x12)0xffffffff", "(type 0x12)0x1")
     disabled = ("false", "(type 0x12)0x0")
 
@@ -447,7 +451,11 @@ def verify_primary_dex_envelope(archive, entry):
         raise ValueError("APK is missing primary classes.dex application bytecode")
     with archive.open(entry) as stream:
         header = stream.read(0x70)
-    # DEX 041 containers are experimental and not for production Android apps.
+    # AOSP documents DEX 041 as experimental in Android 16. Even valid
+    # one-header containers are not suitable for this API 29 owner APK.
+    if header[:8] == b"dex\n041\0":
+        raise ValueError("APK DEX 041 is experimental on Android 16; use production D8/R8 "
+                         "output for the Control Android API 29 minimum")
     if len(header) != 0x70 or not re.fullmatch(rb"dex\n(?:03[5789]|040)\0", header[:8]):
         raise ValueError("APK primary DEX has a missing or invalid production header")
     version = int(header[4:7])
@@ -460,6 +468,90 @@ def verify_primary_dex_envelope(archive, entry):
             or class_offset + 32 * class_count > file_size):
         raise ValueError("APK primary DEX has no complete declared class table")
     return {"version": version, "memberBytes": file_size, "declaredClasses": class_count}
+
+
+def verify_private_files_dex(archive):
+    """Prove the internal activity has one declared class in Android's DEX roster.
+
+    This is bounded identity evidence, not a bytecode or runtime verifier. The
+    APK signer and exact member bytes are checked independently by the caller.
+    """
+    entries = {}
+    for entry in archive.infolist():
+        name = entry.filename
+        if name == "classes.dex":
+            entries[1] = entry
+        elif match := re.fullmatch(r"classes([2-9]|[1-9][0-9]{1,8})\.dex", name):
+            entries[int(match[1])] = entry
+    indices = sorted(entries)
+    if not indices or len(indices) > 64 or indices != list(range(1, len(indices)+1)):
+        raise ValueError("APK needs a bounded canonical DEX sequence for the Files workspace")
+    if sum(entry.file_size for entry in entries.values()) > DEX_IDENTITY_MAX_BYTES:
+        raise ValueError("APK DEX identity exceeds the bounded owner verification extent")
+    descriptor = ("L" + PRIVATE_FILES_ACTIVITY.replace(".", "/") + ";").encode("ascii")
+    # DEX stores unsigned UTF-16 length, modified UTF-8 bytes and a NUL.
+    # These are all permitted ULEB128 encodings for this short ASCII length.
+    tail = descriptor + b"\0"
+    prefix = [bytes([len(descriptor)])] + [
+        bytes([len(descriptor) | 0x80]) + b"\x80" * (width-2) + b"\0" for width in range(2, 6)]
+    locations = []
+    for index in indices:
+        entry = entries[index]
+        verify_primary_dex_envelope(archive, entry)
+        with archive.open(entry) as stream:
+            def at(offset, size):
+                stream.seek(offset)
+                data = stream.read(size)
+                if len(data) != size:
+                    raise ValueError("Truncated APK DEX identity table")
+                return data
+
+            header = at(0, 0x70)
+            strings, sp, types, tp = struct.unpack_from("<IIII", header, 56)
+            classes, cp, data_size, dp = struct.unpack_from("<IIII", header, 96)
+            end = dp + data_size
+            spans = sorted(((sp, sp + 4*strings), (tp, tp + 4*types), (cp, cp + 32*classes)))
+            if (not 0 < classes <= types <= 65535 or not strings or not data_size or dp % 4
+                    or not 0x70 <= dp < end <= entry.file_size
+                    or any(start < 0x70 or start % 4 or stop > dp for start, stop in spans)
+                    or any(a[1] > b[0] for a, b in zip(spans, spans[1:]))):
+                raise ValueError("Invalid APK DEX class identity extent")
+            type_indices = {idx for (idx,) in struct.iter_unpack("<I28x", at(cp, classes*32))}
+            if len(type_indices) != classes or max(type_indices) >= types:
+                raise ValueError("Invalid APK DEX class definition index")
+            type_data = at(tp, types*4)
+            names = sorted(struct.unpack_from("<I", type_data, i*4)[0] for i in type_indices)
+            if len(set(names)) != classes or names[-1] >= strings:
+                raise ValueError("Invalid APK DEX type descriptor index")
+            offsets = {struct.unpack("<I", at(sp + 4*i, 4))[0] for i in names}
+            if len(offsets) != classes or not dp <= min(offsets) <= max(offsets) < end:
+                raise ValueError("Invalid APK DEX class string offset")
+
+            # One forward stream over the needed data span, with enough overlap
+            # to verify both string and length when they cross chunk boundaries.
+            # Merely naming the activity in a type reference cannot satisfy this:
+            # every candidate offset came from an actual class_def above.
+            cursor = min(offsets)
+            limit = min(end, max(offsets) + len(tail) + 5)
+            retained = b""
+            observed = set()
+            while cursor < limit:
+                chunk = at(cursor, min(DEX_IDENTITY_CHUNK, limit-cursor))
+                data = retained + chunk
+                origin = cursor - len(retained)
+                pos = data.find(tail)
+                while pos != -1:
+                    for length in prefix:
+                        start = pos - len(length)
+                        if start >= 0 and origin + start in offsets and data[start:pos] == length:
+                            observed.add(origin + start)
+                    pos = data.find(tail, pos + len(tail))
+                cursor += len(chunk)
+                retained = data[-(len(tail)+4):]
+            locations.extend(entry.filename for _ in observed)
+    if len(locations) != 1:
+        raise ValueError("APK must contain exactly one defined Files workspace activity in its DEX roster")
+    return locations[0]
 
 
 def verify_native_members(archive, files, *, staged_abis=None, require_app_code=False):
@@ -545,13 +637,15 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
     with zipfile.ZipFile(apk) as archive:
         dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
                                              require_app_code=True)
+        files_class = verify_private_files_dex(archive)
         self_source = verify_packaged_assets(archive)
     if sha(apk) != apk_digest:
         raise ValueError("Owner APK changed during signer or package verification")
     return dict(report, signerSha256=certificate, apkSha256=apk_digest, apkVerified=True,
                 apkNativeAbis=sorted(report["abis"]), apkMinSdkVersion=minimum,
                 primaryDexEnvelope=dex_envelope, bundledSelfSource=self_source,
-                apkPrivateFilesWorkspaceManifestVerified=True)
+                apkPrivateFilesWorkspaceManifestVerified=True,
+                apkPrivateFilesWorkspaceClassDefinedIn=files_class)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")
