@@ -1,5 +1,7 @@
 """Final verifier tests with inert ZIP data; no real manifest, APK or signer."""
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
@@ -12,10 +14,12 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import control_ai_release_pack as release_pack
 import control_native_delivery as delivery
+import control_owner_native_abi_plan as selection
+import control_self_source as self_source
 
 INERT_NATIVE = b"fixture contents; never a shared library"
 FINAL_TREE = """E: manifest
-  E: application
+{uses_sdk}  E: application
     A: android:extractNativeLibs=true
 {has_code}    E: uses-native-library
       A: android:name="libcdsprpc.so"
@@ -40,29 +44,187 @@ def dex_envelope(version=39, *, class_count=1, class_offset=None, endian=0x12345
 
 
 class NativeApkCodeEnvelopeTest(unittest.TestCase):
-    def verify_inert_package(self, *, dex=None, has_code=None, secondary=False):
+    def verify_inert_package(self, *, dex=None, has_code=None, secondary=False,
+                             native_api=29, min_sdk="29", sdk_namespace="android", duplicate_sdk=False,
+                             sdk_attribute_id="0x0101020c", source_case="exact",
+                             stage_abis=("arm64-v8a",), extra_native=(), owner_target_sdk=None, badged_sdk=35,
+                             change_during_signer_check=False):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             stage = root / "inert-stage"
             stage.mkdir()
-            entries = [{"path": "jniLibs/arm64-v8a/libcontrol_intelligence.so",
-                        "bytes": len(INERT_NATIVE), "sha256": hashlib.sha256(INERT_NATIVE).hexdigest()}]
+            entries = [{"path": f"jniLibs/{abi}/libcontrol_intelligence.so",
+                        "bytes": len(INERT_NATIVE), "sha256": hashlib.sha256(INERT_NATIVE).hexdigest()}
+                       for abi in stage_abis]
             (stage / delivery.MANIFEST).write_text(json.dumps({"files": entries}), encoding="utf-8")
+            checkout = root / "source-checkout"
+            names = ["native/control-intelligence/src/lib.rs",
+                     "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+                     "shared/asterion-files/native/src/lib.rs", "shared/asterion-files/asterion/__init__.py",
+                     "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+                     "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
+                     "docs/control-native-intelligence/REQUIREMENTS.json",
+                     "native/control-intelligence/wp09-integration.json"]
+            for name in names:
+                path = checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"inert fixture: {name}\n", encoding="utf-8")
+            output = root / "generated"
+            with patch.object(self_source, "ROOT", checkout):
+                self_source.build(output)
+            if source_case == "stale":
+                (checkout / names[1]).write_text("new locally approved source\n", encoding="utf-8")
+            index_asset = output / "control/self-source-index.json"
+            archive_asset = output / "control/self-source.zip"
+            if source_case in ("changed-archive", "reordered"):
+                altered_archive = root / "changed.zip"
+                with zipfile.ZipFile(archive_asset) as original, zipfile.ZipFile(altered_archive, "w") as changed:
+                    members = original.infolist()
+                    if source_case == "reordered":
+                        members.reverse()
+                    for member in members:
+                        data = original.read(member)
+                        if source_case == "changed-archive" and member.filename == names[1]:
+                            data = b"_" + data[1:]  # Same length, unequal exact source.
+                        changed.writestr(member.filename, data)
+                archive_asset = altered_archive
+            if source_case in ("reordered", "wrong-index-identity"):
+                index = json.loads(index_asset.read_bytes())
+                if source_case == "reordered":
+                    index = self_source.source_index(list(reversed(index["sources"])))
+                else:
+                    index["identity"] = "0" * 64
+                index_asset.write_bytes((json.dumps(index, indent=2) + "\n").replace("\n", "\r\n").encode())
             package = root / "fixture.zip"
             with zipfile.ZipFile(package, "w") as archive:
-                archive.writestr("lib/arm64-v8a/libcontrol_intelligence.so", INERT_NATIVE)
+                for abi in stage_abis:
+                    archive.writestr(f"lib/{abi}/libcontrol_intelligence.so", INERT_NATIVE)
+                for name in extra_native:
+                    archive.writestr(name, b"inert dependency path fixture")
+                if source_case != "missing-index":
+                    archive.write(index_asset, "assets/control/self-source-index.json")
+                if source_case != "missing-archive":
+                    archive.write(archive_asset, "assets/control/self-source.zip")
                 if dex is not None:
                     archive.writestr("classes.dex", dex)
                 if secondary:
                     archive.writestr("classes2.dex", dex_envelope())
             code = "" if has_code is None else f"    A: android:hasCode={has_code}\n"
-            with (patch.object(delivery, "verify_stage", return_value={"fixture": True,
-                                                                     "deviceExecutionPerformed": False,
-                                                                     "abis": ["arm64-v8a"],
-                                                                     "deliverySha256": delivery.sha(stage / delivery.MANIFEST)}),
-                  patch.object(release_pack, "_verify_owner_apk_identity", return_value="inert test"),
-                  patch.object(release_pack, "_tool_output", return_value=FINAL_TREE.format(has_code=code))):
-                return delivery.verify_apk(package, stage, "never-used", "aapt2", 999, "1.0.0")
+            sdk = "" if min_sdk is None else (
+                f"  E: uses-sdk\n    A: {sdk_namespace}:minSdkVersion({sdk_attribute_id})={min_sdk}\n")
+            tree = FINAL_TREE.format(has_code=code, uses_sdk=sdk * (2 if duplicate_sdk else 1))
+            digest = delivery.sha(stage / delivery.MANIFEST)
+
+            def android_tool_output(_tool, _command, action, *_args):
+                return f"targetSdkVersion:'{badged_sdk}'\n" if action == "badging" else tree
+
+            def check_identity(*_args):
+                if change_during_signer_check:
+                    with zipfile.ZipFile(package, "a") as changed:
+                        changed.writestr("assets/other.txt", "added after identity check")
+                return "inert test"
+
+            with (patch.object(delivery, "verify_stage", return_value={"fixture": True, "nativeApi": native_api,
+                                                                     "deliverySha256": digest,
+                                                                     "abis": list(stage_abis),
+                                                                     "deviceExecutionPerformed": False}),
+                  patch.object(release_pack, "_verify_owner_apk_identity", side_effect=check_identity),
+                  patch.object(release_pack, "_tool_output", side_effect=android_tool_output),
+                  patch.object(self_source, "ROOT", checkout)):
+                if owner_target_sdk is None:
+                    return delivery.verify_apk(package, stage, "never-used", "aapt2", 999, "1.0.0")
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    selection.main(("verify-apk", str(package), str(stage), "--expect-delivery-sha256", digest,
+                                    "--apksigner", "never-used", "--aapt", "aapt2", "--version-code", "999",
+                                    "--version-name", "1.0.0", "--min-sdk", "29",
+                                    "--target-sdk", str(owner_target_sdk)))
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["apkSha256"], delivery.sha(package))
+                return report
+
+    def test_native_owner_receipt_checks_the_manifest_target_for_the_verified_archive(self):
+        report = self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35)
+        self.assertEqual(report["apkTargetSdkVersion"], 35)
+        self.assertEqual(report["apkMinSdkVersion"], 29)
+        self.assertFalse(report["deviceExecutionPerformed"])
+        with self.assertRaisesRegex(ValueError, "targetSdkVersion 34.*targetSdk 35"):
+            self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35, badged_sdk=34)
+
+    def test_native_owner_receipt_refuses_changed_install_api_floor(self):
+        # An intact native ABI library's API is not the Java app floor.
+        self.assertEqual(self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35,
+                                                  native_api=26)["apkMinSdkVersion"], 29)
+        for native_api, packaged in ((26, 28), (29, 30)):
+            with self.subTest(native_api=native_api, packaged=packaged), self.assertRaisesRegex(
+                    ValueError, f"minSdkVersion {packaged}.*minSdk 29"):
+                self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35,
+                                          native_api=native_api, min_sdk=str(packaged))
+
+    def test_owner_verifier_refuses_abi_advertised_by_a_dependency_alone(self):
+        for abi, name in (("x86_64", "libtor.so"), ("armeabi-v7a", "libtor.so"), ("x86", "libwg-go.so")):
+            with self.subTest(abi=abi, name=name), self.assertRaisesRegex(ValueError, "ABI.*" + abi):
+                self.verify_inert_package(dex=dex_envelope(), extra_native=(f"lib/{abi}/{name}",))
+
+    def test_owner_receipt_reports_exact_verified_package_abis(self):
+        for abis in (("arm64-v8a",), ("arm64-v8a", "x86_64")):
+            paths = tuple(f"lib/{abi}/libtor.so" for abi in abis) + ("assets/lib/x86/libtor.so",)
+            with self.subTest(abis=abis):
+                result = self.verify_inert_package(dex=dex_envelope(), stage_abis=abis, extra_native=paths)
+                self.assertEqual(result["apkNativeAbis"], sorted(abis))
+                self.assertFalse(result["deviceExecutionPerformed"])
+
+    def test_owner_verifier_refuses_stale_bundled_checkout_even_with_consistent_old_assets(self):
+        with self.assertRaisesRegex(ValueError, "self-source.*checked-out source"):
+            self.verify_inert_package(dex=dex_envelope(), source_case="stale")
+
+    def test_owner_verifier_requires_both_bundled_source_assets_and_exact_nested_bytes(self):
+        for case in ("missing-index", "missing-archive", "changed-archive", "wrong-index-identity"):
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "self-source"):
+                self.verify_inert_package(dex=dex_envelope(), source_case=case)
+        report = self.verify_inert_package(dex=dex_envelope())
+        self.assertEqual(report["bundledSelfSource"]["files"], 8)
+        self.assertRegex(report["bundledSelfSource"]["identity"], r"^[a-f0-9]{64}$")
+        self.assertFalse(report["deviceExecutionPerformed"])
+
+    def test_package_source_check_respects_valid_build_host_order(self):
+        exact = self.verify_inert_package(dex=dex_envelope())["bundledSelfSource"]
+        reordered = self.verify_inert_package(dex=dex_envelope(), source_case="reordered")["bundledSelfSource"]
+        self.assertEqual((exact["files"], exact["sourceBytes"]), (reordered["files"], reordered["sourceBytes"]))
+        self.assertNotEqual(exact["identity"], reordered["identity"])
+
+    def test_owner_verifier_rejects_native_api_above_packaged_minimum(self):
+        for minimum in ("29", "(type 0x10)0x1d", '(type 0x10)0x1d (Raw: "35")'):
+            with self.subTest(minimum=minimum), self.assertRaisesRegex(
+                    ValueError, "Native.*API 35.*minSdkVersion 29"):
+                self.verify_inert_package(dex=dex_envelope(), native_api=35, min_sdk=minimum)
+
+    def test_owner_verifier_reads_only_one_compiled_android_minimum(self):
+        for options in ({"min_sdk": None}, {"min_sdk": '"AndroidPreview"'}, {"min_sdk": "@0x7f020123"},
+                        {"min_sdk": "(type 0x12)0xffffffff"}, {"min_sdk": "0"},
+                        {"sdk_namespace": "unrelated"}, {"duplicate_sdk": True},
+                        {"sdk_attribute_id": "0x01010000"}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "minSdkVersion"):
+                self.verify_inert_package(dex=dex_envelope(), **options)
+
+    def test_owner_verifier_cannot_claim_compatibility_without_stage_api(self):
+        for native_api in (None, "29", True, 0):
+            with self.subTest(native_api=native_api), self.assertRaisesRegex(ValueError, "native API"):
+                self.verify_inert_package(dex=dex_envelope(), native_api=native_api)
+
+    def test_owner_receipt_binds_packaged_min_sdk_to_verified_native_api(self):
+        forms = (
+            (29, "29", "android"),
+            (26, "(type 0x10)0x1d", "android"),
+            (29, "0x0000001d", "http://schemas.android.com/apk/res/android"),
+        )
+        for native_api, min_sdk, namespace in forms:
+            with self.subTest(native_api=native_api, min_sdk=min_sdk):
+                receipt = self.verify_inert_package(dex=dex_envelope(), native_api=native_api,
+                                                   min_sdk=min_sdk, sdk_namespace=namespace)
+                self.assertEqual(receipt["apkMinSdkVersion"], 29)
+                self.assertEqual(receipt["nativeApi"], native_api)
+                self.assertFalse(receipt["deviceExecutionPerformed"])
 
     def test_owner_verifier_does_not_accept_missing_primary_application_dex(self):
         for secondary in (False, True):
@@ -77,6 +239,24 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
     def test_apk_rejects_experimental_container_as_owner_primary_dex(self):
         with self.assertRaisesRegex(ValueError, "DEX"):
             self.verify_inert_package(dex=dex_envelope(41))
+
+    def test_native_apk_bytes_cannot_change_after_signer_check(self):
+        with self.assertRaisesRegex(ValueError, "APK changed"):
+            self.verify_inert_package(dex=dex_envelope(), change_during_signer_check=True)
+
+    def test_verified_owner_stage_requires_exact_wp09_native_api(self):
+        for api in (26, 29, 37):
+            shared = {"sdkLicenseLocalPackagingAcknowledged": True, "qualificationFixtures": False,
+                      "profile": "ndk", "nativeApi": api}
+            host = {"host": "ndk", "api": api}
+            delivery.verify_owner_stage_profile(host, shared, ["arm64-v8a"])
+            for bad in (None, True, 29.0, "29", 25, 38, api + 1):
+                for left, right in ((host, dict(shared, nativeApi=bad)), (dict(host, api=bad), shared),
+                                    (dict(host, api=bad), dict(shared, nativeApi=bad))):
+                    if type(bad) is int and 26 <= bad <= 37 and left["api"] == right["nativeApi"]:
+                        continue
+                    with self.subTest(api=api, control=left, wp09=right), self.assertRaisesRegex(ValueError, "native API"):
+                        delivery.verify_owner_stage_profile(left, right, ["arm64-v8a"])
 
     def test_primary_dex_envelope_requires_a_nonempty_bounded_class_table(self):
         wrong_size = bytearray(dex_envelope())

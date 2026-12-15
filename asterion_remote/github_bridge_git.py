@@ -25,6 +25,29 @@ HEALTH_STATE={'phase':'starting','last_sync_utc':None,'last_publish_utc':None,
               'inflight_id':None,'pending_count':None,'consecutive_errors':0}
 HEALTH_PHASES={'starting','setup','syncing','idle','processing','publishing',
                'retrying','startup_error'}
+# Windows redirects stdout to one file per worker launch. Advisory diagnostics
+# must neither fill that file indefinitely nor prevent durable receipt writes.
+_DIAGNOSTIC_REMAINING = 1 << 20
+
+
+def _diagnostic(*parts):
+    """Bound ASCII output, including Windows CRLF. Never pass exception text."""
+    global _DIAGNOSTIC_REMAINING
+    if not _DIAGNOSTIC_REMAINING:
+        return
+    line = re.sub(r"[^ -~]", "?", " ".join(map(str, parts)))[:240]
+    size = len(line) + 2
+    if size > _DIAGNOSTIC_REMAINING:
+        _DIAGNOSTIC_REMAINING = 0
+        return
+    _DIAGNOSTIC_REMAINING -= size
+    try:
+        print(line, flush=True)
+    except (OSError, ValueError):
+        # A full/closed log is optional. Health and receipt fsyncs remain mandatory.
+        _DIAGNOSTIC_REMAINING = 0
+
+
 def _utc_now():
     from datetime import datetime,timezone
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -252,7 +275,7 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             try:
                 job=run({"op":"pc_folder_operation_status","params":{"operation_id":expected}},key)
             except Exception as exc:
-                if "404" in str(exc):
+                if isinstance(exc,urllib.error.HTTPError) and exc.code==404:
                     record(identity,dict(receipt,ok=False,status="uncertain",
                         error="Original folder receipt unavailable; no replay"))
                 continue
@@ -335,11 +358,9 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             else:
                 job=run({'op':'pc_job_status','params':{'job_id':ident}},key)
         except Exception as exc:
-            # A native ID or timeout description can itself contain "404".
-            # Only a real HTTP 404 proves that a transfer lookup failed.
-            missing=(isinstance(exc,urllib.error.HTTPError) and exc.code==404
-                     if transfer else '404' in str(exc) or 'Unknown job' in str(exc))
-            if missing:
+            # Neither a job ID nor timeout text mentioning "404"/"Unknown job"
+            # establishes disappearance. Retain the binding on transient errors.
+            if isinstance(exc,urllib.error.HTTPError) and exc.code==404:
                 record(identity,dict(receipt,ok=False,status='uncertain',
                     error=('Original native transfer receipt unavailable; no new transfer dispatched'
                            if transfer else
@@ -347,7 +368,7 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 continue
             # A transient query failure for an old job must not starve fresh
             # commands. Keep its accepted receipt and revisit on rotation.
-            print('Native job reconciliation deferred:',type(exc).__name__,flush=True)
+            _diagnostic('Native job reconciliation deferred:',type(exc).__name__)
             continue
         if transfer:
             if not isinstance(job,dict) or job.get("id")!=ident:
@@ -405,6 +426,12 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             continue
         if not isinstance(job,dict) or job.get('status')!='finished':continue
         code=job.get('exit_code')
+        # A finished observation must belong to this exact stored job. JSON
+        # false and 0.0 compare equal to 0 in Python but are not exit codes.
+        if job.get('id')!=ident or type(code) is not int:
+            record(identity,dict(receipt,ok=False,status='uncertain',
+                result={'id':ident},error='Native job identity or exit code unverified; no replay'))
+            continue
         good=code==0
         record(identity,dict(receipt,ok=good,
             status='complete' if good else 'error',
@@ -462,7 +489,7 @@ def preserve_dirty_receipts():
     git('-c','user.name=Asterion Control',
         '-c','user.email=asterion-control@users.noreply.github.com',
         'commit','--quiet','-m','Recover durable local Asterion Control result receipts')
-    print('Bridge preserved',len(candidates),'dirty receipt(s) before remote sync',flush=True)
+    _diagnostic('Bridge preserved',len(candidates),'dirty receipt(s) before remote sync')
     return len(candidates)
 
 
@@ -857,7 +884,7 @@ def cycle(key):
         # Both a confirmed start and an observation-only acknowledgement
         # remain outstanding. Publication is not native completion.
         if reply["status"]!="accepted":pending_count-=1
-        print('Asterion Control',identity,reply['status'],flush=True)
+        _diagnostic('Asterion Control',identity,reply['status'])
     if batch:
         health('publishing',inflight_id=None)
         upstream_merged=publish(batch)
@@ -884,11 +911,16 @@ def _run_owned_worker():
             import traceback
             error_file=HEALTH.parent/'control-git-bridge-startup-last-error.log'
             with error_file.open('w',encoding='utf8') as stream:
-                stream.write(traceback.format_exc()[-6000:])
+                # Keep the failing functions and line numbers, not paths,
+                # source fragments, subprocess output or exception arguments.
+                frames=traceback.extract_tb(exc.__traceback__,limit=-12)
+                stream.write(type(exc).__name__+'\n')
+                for frame in frames:
+                    stream.write(f'{frame.name[:96]}:{frame.lineno}\n')
         except OSError:
             pass
         raise
-    print('Asterion Control private Git transport active; no REST quota',flush=True)
+    _diagnostic('Asterion Control private Git transport active; no REST quota')
     failures=0
     while True:
         try:
@@ -905,7 +937,7 @@ def _run_owned_worker():
             # the watchdog must never restart/replay a side effect blindly.
             health('retrying',consecutive_errors=failures,
                    error_kind=type(exc).__name__)
-            print('Bridge retry:',type(exc).__name__,str(exc)[:180],flush=True)
+            _diagnostic('Bridge retry:',type(exc).__name__)
             time.sleep(min(45,failures*5))
 
 def main():
@@ -914,7 +946,12 @@ def main():
             _run_owned_worker()
     except WorkerAlreadyRunning:
         # Never overwrite the real owner's heartbeat or result journal.
-        print('Asterion Control relay already owns the queue; duplicate refused',flush=True)
+        _diagnostic('Asterion Control relay already owns the queue; duplicate refused')
+    except Exception as exc:
+        # CLI callers redirect stderr, too. Keep failure visible to the
+        # supervisor without copying native exceptions into its log.
+        _diagnostic('Bridge stopped:',type(exc).__name__)
+        raise SystemExit(1) from None
 
 if __name__=='__main__':main()
 

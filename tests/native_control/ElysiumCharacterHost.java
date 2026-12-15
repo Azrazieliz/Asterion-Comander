@@ -59,6 +59,14 @@ public final class ElysiumCharacterHost {
         ElysiumCharacter owner=new ElysiumCharacter();
         String a="a".repeat(64),b="b".repeat(64);
         independentCursors(a);
+        for(int sector=1;sector<24;sector++){
+            var stepped=new ElysiumCharacter.Request(1,ElysiumCharacter.MODEL,a,sector-24,"mesh",0,125,-1);
+            var direct=new ElysiumCharacter.Request(2,ElysiumCharacter.MODEL,a,sector,"mesh",0,125,-1);
+            check(stepped.yaw()==direct.yaw()&&direct.yaw()==(float)(sector*Math.PI/12.),
+                "camera mismatch at sector "+sector);
+        }
+        for(int invalid:new int[]{Integer.MIN_VALUE,-24,24,Integer.MAX_VALUE})
+            expectRejected(()->new ElysiumCharacter.Request(3,ElysiumCharacter.MODEL,a,invalid,"mesh",0,125,-1).yaw());
         int plate=ElysiumCharacter.PLATE,model=ElysiumCharacter.MODEL,both=plate|model;
         expectRejected(()->owner.switchTo(model,0));
         expectRejected(owner::resumePose);
@@ -139,6 +147,24 @@ public final class ElysiumCharacterHost {
             check(pixels.mode()==model&&pixels.candidates()==both,"wrong native selection");
             check(owner.accept(request,pixels),"native model rejected");
             check(owner.selected().timeline().clips().size()==1,"actual timeline missing");
+            // A left step records -1 in memory, whereas choosing 345 degrees
+            // directly (or restoring the persisted camera) uses sector 23.
+            // Both paths must show the exact same authored pose and pixels.
+            var moving=owner.anotherView();
+            var sampled=moving.sample(0,125);
+            check(moving.accept(sampled,ElysiumCharacter.project(0,sampled)),"could not establish motion at 1/4 s");
+            var directView=moving.anotherView();
+            var leftStep=moving.switchTo(model,-1);
+            var retained=directView.viewAt(23);
+            var leftFrame=ElysiumCharacter.project(0,leftStep);
+            var retainedFrame=ElysiumCharacter.project(0,retained);
+            check(moving.accept(leftStep,leftFrame)&&directView.accept(retained,retainedFrame)
+                    &&leftFrame.timeline().seconds()==.25&&leftFrame.timeline().equals(retainedFrame.timeline())
+                    &&leftFrame.revision().equals(retainedFrame.revision())
+                    &&leftFrame.representation().equals(retainedFrame.representation()),
+                "same camera lost the signed motion identity");
+            check(java.util.Arrays.equals(leftFrame.argb(),retainedFrame.argb()),
+                "345 degree camera changed signed pixels between a left step and a direct view");
             var phase=owner.sample(0,750);
             check(owner.previousView(phase)==null,"motion selection offered a camera recovery");
             var posed=ElysiumCharacter.project(0,phase);

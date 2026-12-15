@@ -167,6 +167,7 @@ def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec
     fileTree(new File(repo, 'shared/asterion-files/asterion')) { include '**/*.py' },
     fileTree(file('src/main/java')) { include '**/*.java' }, controlSelfSourceTool,
     new File(repo, 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md'),
+    new File(repo, 'docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md'),
     new File(repo, 'docs/control-native-intelligence/REQUIREMENTS.json'),
     new File(repo, 'native/control-intelligence/wp09-integration.json'))
   outputs.dir(controlSelfSourceAssets)
@@ -203,7 +204,13 @@ def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
     '--aapt', ownerAapt ?: 'missing-aapt', '--version-code', ownerVersionCode ?: '0',
     '--version-name', ownerVersionName ?: 'missing-version']
   if (nativeOwnerAbiPlan != null) {
-    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common + ownerNativeStagePin)
+    def minSdk = project.android.defaultConfig.minSdk
+    def targetSdk = project.android.defaultConfig.targetSdk
+    if (minSdk == null || targetSdk == null || minSdk <= 0 || minSdk > targetSdk) {
+      throw new GradleException('Owner native packaging requires explicit numeric app minSdk and targetSdk')
+    }
+    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] +
+      common + ownerNativeStagePin + ['--min-sdk', minSdk.toString(), '--target-sdk', targetSdk.toString()])
   } else {
     commandLine([aiPackPython, nativePackTool.absolutePath, 'verify-apk', apkPath, 'missing-owner-native-delivery'] + common)
   }

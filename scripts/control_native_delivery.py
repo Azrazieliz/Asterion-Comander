@@ -33,6 +33,9 @@ def sha(path):
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
     paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
+    # Rust includes both documents in the native language bootstrap.
+    paths += [ROOT / "docs/control-native-intelligence" / name
+              for name in ("OWNER_REQUIREMENTS.md", "DESIGN_CLARIFICATIONS.md")]
     return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
 def inspect_elf(path,abi,tool):
     header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
@@ -152,6 +155,11 @@ def verify_owner_stage_profile(build, wp09, abis):
     if (host not in ("ndk", "phone") or wp09.get("profile") != host
             or (host == "phone" and abis != ["arm64-v8a"])):
         raise ValueError("Owner delivery WP09 build profile or ABI mismatch")
+    api = build.get("api")
+    # Match the two independent receipts to the supported WP09 native range.
+    if (type(api) is not int or not 26 <= api <= 37
+            or type(wp09.get("nativeApi")) is not int or wp09["nativeApi"] != api):
+        raise ValueError("Owner WP09 native API differs from Control or is unsupported")
 
 
 def verify_stage(directory,readelf=None,*,owner=False):
@@ -214,15 +222,15 @@ def verify_stage(directory,readelf=None,*,owner=False):
         verify_v81_dsp(directory / "assets/asterion/qairt/v81/manifest.json", wp09.get("profile"))
     if sha(manifest_path) != manifest_sha:
         raise ValueError("Native stage changed during verification")
-    return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"qualificationFixtures":wp09.get("qualificationFixtures"),"deliverySha256":manifest_sha,"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
+    return {"ok":True,"nativeApi":build.get("api"),"nativeFilesVerified":len(expected),"abis":abis,"qualificationFixtures":wp09.get("qualificationFixtures"),"deliverySha256":manifest_sha,"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
 
 def manifest_dump_args(aapt, apk):
     option = ["--file"] if pathlib.Path(aapt).stem.lower().startswith("aapt2") else []
     return ["dump", "xmltree", apk, *option, "AndroidManifest.xml"]
 
-def verify_native_manifest_tree(tree):
+def verify_native_manifest_tree(tree, *, native_api=None):
     """Require the final application contract, not just JNI files in the ZIP."""
-    applications, libraries, stack = [], [], []
+    applications, libraries, sdk_declarations, stack = [], [], [], []
     seen_manifest = False
     for raw in tree.splitlines():
         line = raw.lstrip()
@@ -249,14 +257,19 @@ def verify_native_manifest_tree(tree):
                 applications.append(attrs)
             elif path == ("manifest", "application", "uses-native-library"):
                 libraries.append(attrs)
-            elif name in ("application", "uses-native-library"):
+            elif path == ("manifest", "uses-sdk"):
+                sdk_declarations.append(attrs)
+            elif name in ("application", "uses-native-library", "uses-sdk"):
                 raise ValueError("Invalid Android manifest parent for " + name)
         elif stack and depth > stack[-1][0] and line.startswith("A: "):
             match = re.fullmatch(
                 r"A: (?:android|http://schemas\.android\.com/apk/res/android):"
-                r"(extractNativeLibs|hasCode|required|name)(?:\(0x[0-9a-fA-F]+\))?=(.+?)(?: \(Raw: \".*\"\))?", line)
+                r"(extractNativeLibs|hasCode|required|name|minSdkVersion)(?:\((0x[0-9a-fA-F]+)\))?="
+                r"(.+?)(?: \(Raw: \".*\"\))?", line)
             if match:
-                key, value = match.groups()
+                key, resource_id, value = match.groups()
+                if key == "minSdkVersion" and (not resource_id or int(resource_id, 16) != 0x0101020C):
+                    raise ValueError("APK minSdkVersion is not the compiled Android attribute")
                 attrs = stack[-1][2]
                 if key in attrs:
                     raise ValueError("Duplicate Android manifest attribute: " + key)
@@ -265,13 +278,29 @@ def verify_native_manifest_tree(tree):
     enabled = ("true", "(type 0x12)0xffffffff", "(type 0x12)0x1")
     if len(applications) != 1 or applications[0].get("extractNativeLibs") not in enabled:
         raise ValueError("WP09 requires explicit native extraction in the packaged application")
-    # Android defaults hasCode to true if the compiled application omits it.
     if applications[0].get("hasCode", "true") not in enabled:
         raise ValueError("Control requires android:hasCode enabled in the packaged application")
     for name in ("libcdsprpc.so", "libadsprpc.so"):
         declarations = [attrs for attrs in libraries if attrs.get("name") == f'"{name}"']
         if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
             raise ValueError("Packaged application requires one optional FastRPC declaration for " + name)
+    if native_api is None:
+        return None
+    if len(sdk_declarations) != 1:
+        raise ValueError("APK needs one explicit minSdkVersion on the manifest's uses-sdk")
+    value = sdk_declarations[0].get("minSdkVersion", "")
+    # aapt2 prints the compiled integer; legacy aapt shows type and hex.
+    # Do not use any decorative Raw value or resolve a package reference.
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        minimum = int(value)
+    else:
+        hex_value = re.fullmatch(r"(?:\(type 0x1[01]\)\s*)?(0x[0-9a-fA-F]{1,8})", value)
+        minimum = int(hex_value[1], 16) if hex_value else 0
+    if not 1 <= minimum <= 0x7FFFFFFF:
+        raise ValueError("APK minSdkVersion must be a positive compiled Android API level")
+    if native_api > minimum:
+        raise ValueError(f"Native stage API {native_api} exceeds packaged Android minSdkVersion {minimum}")
+    return minimum
 
 def legacy_payload(name):
     return (name.lower().endswith((".gguf", ".tflite", ".onnx"))
@@ -364,16 +393,27 @@ def verify_native_members(archive, files, *, staged_abis=None, require_app_code=
 
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf,owner=True)
+    native_api = report.get("nativeApi")
+    if type(native_api) is not int or native_api < 1:
+        raise ValueError("Missing or invalid native API in the verified stage")
     manifest_path = pathlib.Path(directory) / MANIFEST
     manifest = load_json(manifest_path, expected_sha256=report["deliverySha256"])
     from control_ai_release_pack import _tool_output, _verify_owner_apk_identity
-    certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name)
-    verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)))
+    from control_self_source import verify_packaged_assets
+    apk = pathlib.Path(apk)
+    apk_digest = sha(apk)
+    certificate = _verify_owner_apk_identity(apk, apksigner, aapt, version_code, version_name)
+    minimum = verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)),
+                                         native_api=native_api)
     with zipfile.ZipFile(apk) as archive:
         dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
                                              require_app_code=True)
-    return dict(report, signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
-                apkNativeAbis=sorted(report["abis"]), primaryDexEnvelope=dex_envelope)
+        self_source = verify_packaged_assets(archive)
+    if sha(apk) != apk_digest:
+        raise ValueError("Owner APK changed during signer or package verification")
+    return dict(report, signerSha256=certificate, apkSha256=apk_digest, apkVerified=True,
+                apkNativeAbis=sorted(report["abis"]), apkMinSdkVersion=minimum,
+                primaryDexEnvelope=dex_envelope, bundledSelfSource=self_source)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")

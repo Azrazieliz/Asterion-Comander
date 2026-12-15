@@ -60,30 +60,56 @@ class OwnerNativeAbiSelectionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "stage changed"):
                 self.invoke("verify-stage", str(STAGE), "--expect-delivery-sha256", DIGEST)
 
+    def native_apk_args(self):
+        return ("verify-apk", "inert.zip", str(STAGE), "--expect-delivery-sha256", DIGEST,
+                "--apksigner", "unused", "--aapt", "never-executed-aapt", "--version-code", "999",
+                "--version-name", "1.0.0", "--min-sdk", "29", "--target-sdk", "35")
+
     def test_final_package_refuses_a_changed_stage_before_signer_tools(self):
         with (patch.object(delivery, "sha", return_value="a"*64),
               patch.object(delivery, "verify_apk") as apk_verify,
               patch.object(release_pack, "_verify_owner_apk_identity") as signer):
             with self.assertRaisesRegex(ValueError, "stage changed"):
-                self.invoke("verify-apk", "inert.zip", str(STAGE), "--apksigner", "unused",
-                            "--aapt", "unused", "--version-code", "999", "--version-name", "1.0.0",
-                            "--expect-delivery-sha256", DIGEST)
+                self.invoke(*self.native_apk_args())
             apk_verify.assert_not_called()
             signer.assert_not_called()
 
     def test_final_package_checks_the_report_digest_again_after_the_existing_verifier(self):
         for observed in (DIGEST, "a"*64):
-            args = ("verify-apk", "inert.zip", str(STAGE), "--apksigner", "unused",
-                    "--aapt", "unused", "--version-code", "999", "--version-name", "1.0.0",
-                    "--expect-delivery-sha256", DIGEST)
+            report = {"deliverySha256": observed, "apkSha256": DIGEST, "apkMinSdkVersion": 29}
             with (self.subTest(observed=observed), patch.object(delivery, "sha", return_value=DIGEST),
-                  patch.object(delivery, "verify_apk", return_value={"deliverySha256": observed}) as verify):
+                  patch.object(delivery, "verify_apk", return_value=report) as verify,
+                  patch.object(release_pack, "_tool_output", return_value="targetSdkVersion:'35'\n") as badging):
                 if observed == DIGEST:
-                    self.assertEqual(self.invoke(*args), {"deliverySha256": DIGEST})
+                    self.assertEqual(self.invoke(*self.native_apk_args()), dict(report, apkTargetSdkVersion=35))
+                    badging.assert_called_once_with("never-executed-aapt", "dump", "badging", Path("inert.zip"))
                 else:
                     with self.assertRaisesRegex(ValueError, "stage changed"):
-                        self.invoke(*args)
+                        self.invoke(*self.native_apk_args())
+                    badging.assert_not_called()
                 verify.assert_called_once()
+
+    def test_owner_receipt_refuses_a_stale_packaged_target_sdk(self):
+        observations = {"deliverySha256": DIGEST, "apkSha256": DIGEST, "apkVerified": True, "apkMinSdkVersion": 29}
+        fixtures = (("targetSdkVersion:'34'\n", "targetSdkVersion.*34.*35"),
+                    ("targetSdkVersion:'36'\n", "targetSdkVersion.*36.*35"),
+                    ("sdkVersion:'29'\n", "one numeric targetSdkVersion"),
+                    ("targetSdkVersion:'AndroidPreview'\n", "one numeric targetSdkVersion"),
+                    ("targetSdkVersion:'35'\ntargetSdkVersion:'35'\n", "one numeric targetSdkVersion"))
+        for text, reason in fixtures:
+            with (self.subTest(text=text), patch.object(delivery, "sha", return_value=DIGEST),
+                  patch.object(delivery, "verify_apk", return_value=observations),
+                  patch.object(release_pack, "_tool_output", return_value=text)):
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.invoke(*self.native_apk_args())
+
+    def test_owner_receipt_cannot_be_copied_to_changed_apk_bytes(self):
+        observations = {"deliverySha256": DIGEST, "apkSha256": DIGEST, "apkVerified": True, "apkMinSdkVersion": 29}
+        with (patch.object(delivery, "sha", side_effect=[DIGEST, "a"*64]),
+              patch.object(delivery, "verify_apk", return_value=observations),
+              patch.object(release_pack, "_tool_output", return_value="targetSdkVersion:'35'\n")):
+            with self.assertRaisesRegex(ValueError, "APK changed.*targetSdkVersion"):
+                self.invoke(*self.native_apk_args())
 
     def test_owner_gradle_has_no_legacy_model_delivery_path(self):
         app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
@@ -108,7 +134,11 @@ class OwnerNativeAbiSelectionTest(unittest.TestCase):
         self.assertEqual(app.count("abiFilters.addAll"), 1)
         self.assertIn("ownerNativeAbiTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath] + ownerNativeStagePin",
                       after_release)
-        self.assertIn("ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common + ownerNativeStagePin",
+        self.assertIn("ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] +",
+                      after_release)
+        self.assertIn("def targetSdk = project.android.defaultConfig.targetSdk", after_release)
+        self.assertIn("def minSdk = project.android.defaultConfig.minSdk", after_release)
+        self.assertIn("common + ownerNativeStagePin + ['--min-sdk', minSdk.toString(), '--target-sdk', targetSdk.toString()]",
                       after_release)
         source_tasks = after_release.split("def verifyNativeSourceDelivery", 1)[1].split("if (maintenance", 1)[0]
         self.assertIn("'verify-stage', nativeDelivery.absolutePath", source_tasks)

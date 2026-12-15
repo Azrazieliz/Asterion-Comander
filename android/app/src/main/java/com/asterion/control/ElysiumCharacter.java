@@ -108,7 +108,15 @@ final class ElysiumCharacter {
                 throw new IllegalArgumentException("Invalid Character projection.");
         }
     }
-    record Request(long token,int mode,String revision,int turn,String representation,int clip,int phase,int key) {}
+    record Request(long token,int mode,String revision,int turn,String representation,int clip,int phase,int key) {
+        float yaw(){
+            // The stepped cursor is signed; direct and restored cameras are not.
+            // Normalize before converting to float so a single named angle
+            // always rasterizes the same edge pixels, including during motion.
+            if(turn<=-24||turn>=24)throw new IllegalArgumentException("Invalid model angle.");
+            return (float)(Math.floorMod(turn,24)*Math.PI/12.);
+        }
+    }
     record Selected(String revision,String namespace,String identity,String representation,String form,
                     int mode,int candidates,int turn,Timeline timeline){
         boolean has(int candidate){return (candidate&candidates)!=0;}
@@ -253,7 +261,7 @@ final class ElysiumCharacter {
     }
 
     static Frame project(int descriptor,Request request){
-        float yaw=(float)(request.turn()*Math.PI/12.);
+        float yaw=request.yaw();
         return renderSelected(descriptor,request.mode(),request.revision(),yaw,request.token(),
             request.representation(),request.clip(),request.phase(),request.key());
     }
