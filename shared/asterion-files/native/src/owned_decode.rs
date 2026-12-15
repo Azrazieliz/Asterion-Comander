@@ -223,7 +223,11 @@ fn tensor(value:&Value)->Result<Tensor>{
 }
 
 fn encode_bytes(raw:&[u8],tokenizer:&Value,pieces:&BTreeMap<usize,Vec<u8>>,budget:&mut Budget,c:&AtomicBool)->Result<Vec<usize>>{
-    let offset=usize::try_from(tokenizer["byte_offset"].as_u64().unwrap_or(8))?;
+    let offset=match tokenizer.get("byte_offset"){
+        None=>8,
+        Some(value)=>usize::try_from(value.as_u64().ok_or("E_MODEL: tokenizer byte offset")?)?,
+    };
+    let merges=tokenizer.get("merges").map(|v|v.as_array().ok_or("E_MODEL: BPE merge list")).transpose()?;
     let first_merge=offset.checked_add(256).ok_or("E_LIMIT: tokenizer byte identities")?;
     let bytes=(raw.len()as u64).checked_mul(4*std::mem::size_of::<usize>()as u64).and_then(|n|n.checked_add(4096))
         .ok_or("E_LIMIT: actual tokenizer sequence workspace")?;
@@ -232,12 +236,16 @@ fn encode_bytes(raw:&[u8],tokenizer:&Value,pieces:&BTreeMap<usize,Vec<u8>>,budge
     let mut tokens=raw.iter().map(|b|offset+*b as usize).collect::<Vec<_>>();
     for byte in 0..=255u8{if pieces.get(&(offset+byte as usize)).map(Vec::as_slice)!=Some(&[byte][..]){return Err("E_MODEL: tokenizer is not byte complete".into());}}
     let mut ranks=BTreeMap::new();
-    if let Some(merges)=tokenizer["merges"].as_array(){
+    if let Some(merges)=merges{
         budget.reserve((merges.len()as u64).checked_mul(192).ok_or("E_LIMIT: tokenizer rank table")?)?;
         for(rank,pair)in merges.iter().enumerate(){
         let pair=pair.as_array().filter(|x|x.len()==2).ok_or("E_MODEL: BPE merge")?;
         let a=usize::try_from(pair[0].as_u64().ok_or("E_MODEL: BPE token")?)?;let b=usize::try_from(pair[1].as_u64().ok_or("E_MODEL: BPE token")?)?;
         let token=first_merge.checked_add(rank).ok_or("E_LIMIT: BPE merge identity")?;
+        // Match the acquired tokenizer: only literal bytes and earlier
+        // ranks exist when this merge is constructed, even if a future
+        // entry in the supplied table would concatenate to the same bytes.
+        if a<offset||b<offset||a>=token||b>=token{return Err("E_MODEL: BPE source rank".into());}
         let left=pieces.get(&a).ok_or("E_MODEL: BPE source")?;
         let right=pieces.get(&b).ok_or("E_MODEL: BPE source")?;
         let extent=left.len().checked_add(right.len()).ok_or("E_LIMIT: expected BPE byte extent")?;

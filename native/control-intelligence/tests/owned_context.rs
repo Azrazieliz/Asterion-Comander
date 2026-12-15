@@ -163,3 +163,50 @@ fn encode_only_mask_and_cancellation_remain_exact() -> Result<()> {
     }
     Ok(())
 }
+
+// The original ByteTokenizer constructs each merge only from literal
+// bytes or earlier merges, not arbitrary future entries in the pieces map.
+fn two_rank_program() -> Value {
+    let mut p = program(16);
+    p["tokenizer"]["pieces"]["265"] = json!([195, 169, 34]);
+    p["tokenizer"]["merges"] = json!([[203, 177], [264, 42]]);
+    p["forward"]["nodes"][1]["shape"] = json!([1, 2, 266]);
+    p["forward"]["nodes"][1]["attrs"]["shape"] = json!([1, 2, 266]);
+    p
+}
+
+#[test]
+fn acquired_merges_must_be_constructible_in_declared_order() -> Result<()> {
+    let mut p = two_rank_program();
+    let encoded = encode(&p, &sample(), &NoWeights, &mut budget(), &AtomicBool::new(false))?;
+    assert_eq!(encoded["tokenCount"], 5);
+    assert_eq!(encoded["context"]["values"][1].as_f64(), Some(265.0));
+    assert_decision(&p, 0)?;
+
+    // Both concatenation checks still match, but rank 0 now needs rank 1.
+    p["tokenizer"]["pieces"]["264"] = json!([195, 169, 34]);
+    p["tokenizer"]["pieces"]["265"] = json!([195, 169]);
+    p["tokenizer"]["merges"] = json!([[265, 42], [203, 177]]);
+    assert_both_refuse(&p, &sample(), "E_MODEL: BPE")
+}
+
+#[test]
+fn invalid_explicit_tokenizer_metadata_never_falls_back_to_raw_bytes() -> Result<()> {
+    for (field, invalid) in [
+        ("merges", json!({})), ("merges", Value::Null),
+        ("byte_offset", json!("8")), ("byte_offset", json!(-1)),
+    ] {
+        let mut p = program(16);
+        p["tokenizer"][field] = invalid;
+        assert_both_refuse(&p, &sample(), "E_MODEL:")?;
+    }
+    let mut p = program(16);
+    let tokenizer = p["tokenizer"].as_object_mut().unwrap();
+    tokenizer.remove("merges");
+    tokenizer.remove("byte_offset");
+    tokenizer["pieces"].as_object_mut().unwrap().remove("264");
+    let encoded = encode(&p, &sample(), &NoWeights, &mut budget(), &AtomicBool::new(false))?;
+    assert_eq!(encoded["tokenCount"], 7);
+    assert_eq!(encoded["context"]["values"][1].as_f64(), Some(203.0));
+    assert_decision(&p, 0)
+}
