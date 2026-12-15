@@ -53,6 +53,20 @@ public final class ControlCognitivePresentation {
         if(schema.equals(GROUNDED))return reasoning(result,budget,result);
         if(schema.equals("asterion.control.source-structure/1"))return source(result,budget);return null;
     }
+    /** Null when the storage and dependent-work receipts do not confirm this source. */
+    static String sourceDeletionMessage(String id,JSONObject receipt){
+        if(id==null||id.isBlank()||receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))
+                ||!Boolean.TRUE.equals(receipt.opt("committed"))||!"source.delete".equals(receipt.opt("kind"))
+                ||!(receipt.opt("existed") instanceof Boolean existed))return null;
+        Object count=receipt.opt("removed_sources");
+        if(!(count instanceof Integer||count instanceof Long)||((Number)count).longValue()!=(existed?1:0))return null;
+        JSONObject work=receipt.optJSONObject("task_deletion");
+        JSONArray awaiting=work==null?null:work.optJSONArray("awaitingWorkers");
+        if(work==null||!id.equals(work.opt("sourceId"))||!Boolean.TRUE.equals(work.opt("ok"))
+                ||!Boolean.TRUE.equals(work.opt("complete"))||awaiting==null||awaiting.length()!=0)return null;
+        return existed?"Source deleted.":"Source was already absent.";
+    }
+
     private static final String INTERACTION="asterion.control.interaction-result/1";
     record Reply(String text,String state){
         // A stop can race the UI post after the calculation has returned.

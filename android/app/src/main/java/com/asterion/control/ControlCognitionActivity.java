@@ -1157,7 +1157,16 @@ public final class ControlCognitionActivity extends Activity {
                 if(!sourceText.isBlank()){TextView excerpt=text(sourceText,14,DesignSystem.TEXT,false);excerpt.setTextIsSelectable(true);content.addView(excerpt);}
                 if(sources!=null&&sources.has(key)){
                     gap(content,8);content.addView(button("Delete source & dependent knowledge",()->new AlertDialog.Builder(this).setTitle("Delete this source?").setMessage("The original private source and representations supported exclusively by it will be removed. Independently supported knowledge remains.")
-                        .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();memoryMatches=null;toast("Source deleted");refresh();})).show()));
+                        .setNegativeButton("Keep",null).setPositiveButton("Delete source",(d,w)->perform(
+                            ()->runtime.execute(new JSONObject().put("operation","source.delete").put("id",key)),receipt->{
+                                String result=ControlCognitivePresentation.sourceDeletionMessage(key,receipt);
+                                if(result!=null){
+                                    for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();
+                                    memoryMatches=null;
+                                }
+                                toast(result==null?"Source deletion wasn’t confirmed.":result);
+                                refresh();
+                            })).show()));
                 }
             }
         }
