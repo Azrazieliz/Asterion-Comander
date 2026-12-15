@@ -18,10 +18,15 @@ import control_owner_native_abi_plan as selection
 import control_self_source as self_source
 
 INERT_NATIVE = b"fixture contents; never a shared library"
+FILES_ACTIVITY = "com.asterion.control.ControlFilesActivity"
+FILES_WORKSPACE = f"""    E: activity
+      A: android:name(0x01010003)="{FILES_ACTIVITY}"
+      A: android:exported(0x01010010)=false
+"""
 FINAL_TREE = """E: manifest
 {uses_sdk}  E: application
     A: android:extractNativeLibs=true
-{has_code}    E: uses-native-library
+{has_code}{app_enabled}{files_workspace}    E: uses-native-library
       A: android:name="libcdsprpc.so"
       A: android:required=false
     E: uses-native-library
@@ -48,7 +53,8 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
                              native_api=29, min_sdk="29", sdk_namespace="android", duplicate_sdk=False,
                              sdk_attribute_id="0x0101020c", source_case="exact",
                              stage_abis=("arm64-v8a",), extra_native=(), owner_target_sdk=None, badged_sdk=35,
-                             change_during_signer_check=False, version_code=999):
+                             change_during_signer_check=False, version_code=999,
+                             files_workspace=FILES_WORKSPACE, app_enabled=""):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             stage = root / "inert-stage"
@@ -113,7 +119,8 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
             code = "" if has_code is None else f"    A: android:hasCode={has_code}\n"
             sdk = "" if min_sdk is None else (
                 f"  E: uses-sdk\n    A: {sdk_namespace}:minSdkVersion({sdk_attribute_id})={min_sdk}\n")
-            tree = FINAL_TREE.format(has_code=code, uses_sdk=sdk * (2 if duplicate_sdk else 1))
+            tree = FINAL_TREE.format(has_code=code, uses_sdk=sdk * (2 if duplicate_sdk else 1),
+                                     files_workspace=files_workspace, app_enabled=app_enabled)
             digest = delivery.sha(stage / delivery.MANIFEST)
 
             def android_tool_output(_tool, _command, action, *_args):
@@ -156,6 +163,57 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
             with self.subTest(code=code):
                 receipt = self.verify_inert_package(dex=dex_envelope(), owner_target_sdk=35, version_code=code)
                 self.assertTrue(receipt["apkVerified"])
+                self.assertFalse(receipt["deviceExecutionPerformed"])
+
+    def test_owner_apk_refuses_missing_or_disabled_files_workspace(self):
+        for tree, app_enabled in [
+            ("", ""),
+            (FILES_WORKSPACE + "      A: android:enabled(0x0101000e)=false\n", ""),
+            (FILES_WORKSPACE + "      A: android:enabled(0x0101000e)=@0x7f020011\n", ""),
+            (FILES_WORKSPACE, "    A: android:enabled(0x0101000e)=false\n"),
+        ]:
+            with self.subTest(tree=tree, app_enabled=app_enabled), self.assertRaisesRegex(ValueError, "Files workspace"):
+                self.verify_inert_package(dex=dex_envelope(), files_workspace=tree, app_enabled=app_enabled)
+
+    def test_owner_apk_refuses_published_or_ambiguous_files_workspace(self):
+        for tree in (
+            FILES_WORKSPACE.replace("=false", "=true"),
+            FILES_WORKSPACE.replace("=false", "=@0x7f020011"),
+            FILES_WORKSPACE.replace("      A: android:exported(0x01010010)=false\n", ""),
+            FILES_WORKSPACE.replace("0x01010010", "0x01010011"),
+            FILES_WORKSPACE.replace("0x01010003", "0x01010004"),
+            FILES_WORKSPACE + FILES_WORKSPACE,
+            FILES_WORKSPACE + FILES_WORKSPACE.replace(FILES_ACTIVITY, ".ControlFilesActivity"),
+        ):
+            with self.subTest(tree=tree), self.assertRaisesRegex(ValueError, "Files workspace"):
+                self.verify_inert_package(dex=dex_envelope(), files_workspace=tree)
+
+    def test_owner_apk_refuses_files_workspace_alias_or_implicit_dispatch(self):
+        alias = f"""    E: activity-alias
+      A: android:name(0x01010003)="com.asterion.control.FilesAlias"
+      A: android:targetActivity(0x01010202)="{FILES_ACTIVITY}"
+      A: android:exported(0x01010010)=true
+"""
+        chooser = "      E: intent-filter\n        E: action\n"
+        for extra in (alias, alias.replace("0x01010202", "0x01010201"), chooser):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "Files workspace"):
+                self.verify_inert_package(dex=dex_envelope(), files_workspace=FILES_WORKSPACE + extra)
+
+    def test_owner_apk_accepts_one_enabled_private_files_workspace(self):
+        for tree in (FILES_WORKSPACE,
+                     FILES_WORKSPACE.replace("android:", "http://schemas.android.com/apk/res/android:").replace(
+                         "=false", "=(type 0x12)0x0") + "      A: android:enabled(0x0101000e)=(type 0x12)0xffffffff\n",
+                     FILES_WORKSPACE.replace(FILES_ACTIVITY, ".ControlFilesActivity") + "      A: android:enabled(0x0101000e)=true\n",
+                     FILES_WORKSPACE + """    E: activity-alias
+      A: android:name(0x01010003)="com.asterion.control.OtherAlias"
+      A: android:targetActivity(0x01010202)="com.asterion.control.OtherActivity"
+      A: android:exported(0x01010010)=false
+"""):
+            with self.subTest(tree=tree):
+                receipt = self.verify_inert_package(
+                    dex=dex_envelope(), files_workspace=tree, owner_target_sdk=35)
+                self.assertTrue(receipt["apkVerified"])
+                self.assertTrue(receipt["apkPrivateFilesWorkspaceManifestVerified"])
                 self.assertFalse(receipt["deviceExecutionPerformed"])
 
     def test_native_owner_receipt_checks_the_manifest_target_for_the_verified_archive(self):

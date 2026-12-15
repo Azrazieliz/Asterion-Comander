@@ -305,10 +305,57 @@ def manifest_dump_args(aapt, apk):
     option = ["--file"] if pathlib.Path(aapt).stem.lower().startswith("aapt2") else []
     return ["dump", "xmltree", apk, *option, "AndroidManifest.xml"]
 
-def verify_native_manifest_tree(tree, *, native_api=None):
+def verify_private_files_workspace(application, activities, aliases):
+    """Require the launch contract from the merged owner APK, not source XML."""
+    package = "com.asterion.control"
+    files = package + ".ControlFilesActivity"
+    enabled = ("true", "(type 0x12)0xffffffff", "(type 0x12)0x1")
+    disabled = ("false", "(type 0x12)0x0")
+
+    def component(item, key, expected_id):
+        value = item["attrs"].get(key, "")
+        literal = re.fullmatch(r'"(\.?[A-Za-z_$][A-Za-z0-9_$.]*)"', value)
+        if literal is None or item["ids"].get(key) != expected_id:
+            raise ValueError("Files workspace manifest check cannot resolve compiled activity " + key)
+        name = literal[1]
+        if name.startswith("."):
+            return package + name
+        return name if "." in name else package + "." + name
+
+    def is_enabled(item):
+        attrs = item["attrs"]
+        return ("enabled" not in attrs or
+                (item["ids"].get("enabled") == 0x0101000E and attrs["enabled"] in enabled))
+
+    matches = [item for item in activities if component(item, "name", 0x01010003) == files]
+    if len(matches) != 1:
+        raise ValueError("APK must register exactly one private Files workspace activity")
+    entry = matches[0]
+    if not is_enabled(application) or not is_enabled(entry):
+        raise ValueError("APK Files workspace activity must be enabled")
+    if (entry["ids"].get("exported") != 0x01010010 or
+            entry["attrs"].get("exported") not in disabled):
+        raise ValueError("APK Files workspace activity must be explicitly non-exported")
+    if "intent-filter" in entry["children"]:
+        raise ValueError("APK Files workspace must not have an intent filter")
+    for alias in aliases:
+        if (component(alias, "name", 0x01010003) == files or
+                component(alias, "targetActivity", 0x01010202) == files):
+            raise ValueError("APK Files workspace must not be reachable through an activity alias")
+
+
+def verify_native_manifest_tree(tree, *, native_api=None, require_files_workspace=False):
     """Require the final application contract, not just JNI files in the ZIP."""
     applications, libraries, sdk_declarations, stack = [], [], [], []
+    activities, aliases = [], []
     seen_manifest = False
+    attribute_names = "extractNativeLibs|hasCode|required|name|minSdkVersion"
+    if require_files_workspace:
+        attribute_names += "|enabled|exported|targetActivity"
+    attribute = re.compile(
+        r"A: (?:android|http://schemas\.android\.com/apk/res/android):("
+        + attribute_names + r")(?:\((0x[0-9a-fA-F]+)\))?=(.+?)(?: \(Raw: \".*\"\))?"
+    )
     for raw in tree.splitlines():
         line = raw.lstrip()
         depth = len(raw) - len(line)
@@ -327,36 +374,43 @@ def verify_native_manifest_tree(tree, *, native_api=None):
                 seen_manifest = True
             elif name == "manifest":
                 raise ValueError("Nested Android manifest")
-            attrs = {}
-            stack.append((depth, name, attrs))
+            node = {"attrs": {}, "ids": {}, "children": set()}
+            if stack:
+                stack[-1][2]["children"].add(name)
+            stack.append((depth, name, node))
             path = tuple(item[1] for item in stack)
             if path == ("manifest", "application"):
-                applications.append(attrs)
+                applications.append(node)
             elif path == ("manifest", "application", "uses-native-library"):
-                libraries.append(attrs)
+                libraries.append(node["attrs"])
             elif path == ("manifest", "uses-sdk"):
-                sdk_declarations.append(attrs)
+                sdk_declarations.append(node["attrs"])
             elif name in ("application", "uses-native-library", "uses-sdk"):
                 raise ValueError("Invalid Android manifest parent for " + name)
+            elif require_files_workspace and name in ("activity", "activity-alias"):
+                if path[:-1] != ("manifest", "application"):
+                    raise ValueError("Invalid APK Files workspace activity placement")
+                (activities if name == "activity" else aliases).append(node)
         elif stack and depth > stack[-1][0] and line.startswith("A: "):
-            match = re.fullmatch(
-                r"A: (?:android|http://schemas\.android\.com/apk/res/android):"
-                r"(extractNativeLibs|hasCode|required|name|minSdkVersion)(?:\((0x[0-9a-fA-F]+)\))?="
-                r"(.+?)(?: \(Raw: \".*\"\))?", line)
+            match = attribute.fullmatch(line)
             if match:
                 key, resource_id, value = match.groups()
-                if key == "minSdkVersion" and (not resource_id or int(resource_id, 16) != 0x0101020C):
+                node = stack[-1][2]
+                attr_id = int(resource_id, 16) if resource_id else None
+                if key == "minSdkVersion" and attr_id != 0x0101020C:
                     raise ValueError("APK minSdkVersion is not the compiled Android attribute")
-                attrs = stack[-1][2]
-                if key in attrs:
+                if key in node["attrs"]:
                     raise ValueError("Duplicate Android manifest attribute: " + key)
-                attrs[key] = value
+                node["attrs"][key] = value
+                node["ids"][key] = attr_id
     # AAPT prints compiled TYPE_INT_BOOLEAN; AAPT2 prints true/false.
     enabled = ("true", "(type 0x12)0xffffffff", "(type 0x12)0x1")
-    if len(applications) != 1 or applications[0].get("extractNativeLibs") not in enabled:
+    if len(applications) != 1 or applications[0]["attrs"].get("extractNativeLibs") not in enabled:
         raise ValueError("WP09 requires explicit native extraction in the packaged application")
-    if applications[0].get("hasCode", "true") not in enabled:
+    if applications[0]["attrs"].get("hasCode", "true") not in enabled:
         raise ValueError("Control requires android:hasCode enabled in the packaged application")
+    if require_files_workspace:
+        verify_private_files_workspace(applications[0], activities, aliases)
     for name in ("libcdsprpc.so", "libadsprpc.so"):
         declarations = [attrs for attrs in libraries if attrs.get("name") == f'"{name}"']
         if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
@@ -487,7 +541,7 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
     apk_digest = sha(apk)
     certificate = _verify_owner_apk_identity(apk, apksigner, aapt, version_code, version_name)
     minimum = verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)),
-                                         native_api=native_api)
+                                         native_api=native_api, require_files_workspace=True)
     with zipfile.ZipFile(apk) as archive:
         dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
                                              require_app_code=True)
@@ -496,7 +550,8 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
         raise ValueError("Owner APK changed during signer or package verification")
     return dict(report, signerSha256=certificate, apkSha256=apk_digest, apkVerified=True,
                 apkNativeAbis=sorted(report["abis"]), apkMinSdkVersion=minimum,
-                primaryDexEnvelope=dex_envelope, bundledSelfSource=self_source)
+                primaryDexEnvelope=dex_envelope, bundledSelfSource=self_source,
+                apkPrivateFilesWorkspaceManifestVerified=True)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")
