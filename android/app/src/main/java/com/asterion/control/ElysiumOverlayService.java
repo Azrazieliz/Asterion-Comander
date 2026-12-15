@@ -1,5 +1,6 @@
 package com.asterion.control;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,6 +19,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -50,7 +52,7 @@ public final class ElysiumOverlayService extends Service {
     private SharedPreferences settings;
     private final Rect usable=new Rect();
     private Gesture gesture;
-    private boolean alive,screenOn=true,registered;
+    private boolean alive,screenOn,registered;
     private Interaction lastInteraction;
     private ScaleGestureDetector scale;
     private final Runnable observer=this::refresh;
@@ -66,14 +68,40 @@ public final class ElysiumOverlayService extends Service {
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){screenOn=false;observation.stop();cancelGesture(true);frames.invalidate();}
-            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())){screenOn=true;observation.start();reposition();refresh();}
-            if(presence!=null){
-                presence.setVisibility(screenOn?View.VISIBLE:View.GONE);
-                if(!screenOn)presence.bindSnapshot(null,settings.getBoolean("quiet",false));
+            String action=intent.getAction();
+            if(Intent.ACTION_SCREEN_OFF.equals(action)){setScreenAvailable(false);return;}
+            if((Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))&&
+               setScreenAvailable(displayReady())){
+                reposition();refresh();
             }
         }
     };
+    private boolean displayReady(){
+        try{
+            PowerManager power=getSystemService(PowerManager.class);
+            KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+            return power!=null&&power.isInteractive()&&keyguard!=null&&
+                !keyguard.isKeyguardLocked()&&!keyguard.isDeviceLocked();
+        }catch(RuntimeException unavailable){return false;}
+    }
+    /** Cache display eligibility for the UI, never as authority to sample. */
+    private boolean setScreenAvailable(boolean allowed){
+        boolean changed=screenOn!=allowed;
+        screenOn=allowed;
+        if(!allowed){
+            observation.stop();
+
+            if(changed){
+                cancelGesture(true);frames.invalidate();
+                if(presence!=null)presence.bindSnapshot(null,settings.getBoolean("quiet",false));
+            }
+        }else if(changed){
+            observation.start();
+
+        }
+        if(presence!=null)presence.setVisibility(allowed?View.VISIBLE:View.GONE);
+        return changed&&allowed;
+    }
     @Override public void onCreate(){
         super.onCreate();alive=true;settings=getSharedPreferences(PREFERENCES,MODE_PRIVATE);windows=getSystemService(WindowManager.class);
         NotificationManager notices=getSystemService(NotificationManager.class);
@@ -128,12 +156,15 @@ public final class ElysiumOverlayService extends Service {
         layout=new WindowManager.LayoutParams(DesignSystem.dp(this,96),DesignSystem.dp(this,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=.95f;calculateBounds();applyPlacement();
+        // Construct the overlay hidden, then enable it only after registration and a live eligibility check.
+        presence.setVisibility(View.GONE);
         try{windows.addView(presence,layout);}catch(RuntimeException rejected){settings.edit().putBoolean("visible",false).apply();stopSelf();return;}
         settings.registerOnSharedPreferenceChangeListener(preferenceChanged);
-        IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);filter.addAction(Intent.ACTION_USER_PRESENT);
+        IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
         registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
-        if(screenOn)observation.start();
+        setScreenAvailable(displayReady());
         reportInteraction("show");refresh();
     }
     /** One stream owns a single placement transaction. In particular, once a
@@ -314,12 +345,12 @@ public final class ElysiumOverlayService extends Service {
         return "Screen observation unavailable. Check screen sharing in Control.";
     }
     private void observeScreen(){
-        if(runtime==null||!alive||!registered||!screenOn)return;
+        if(runtime==null||!alive||!registered||!screenOn||!displayReady())return;
         observation.request(reads,ui::post,()->{
-            if(!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
+            if(!displayReady()||!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
             return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
         },result->{
-            if(alive&&registered&&screenOn&&settings.getBoolean("visible",false))
+            if(alive&&registered&&screenOn&&displayReady()&&settings.getBoolean("visible",false))
                 Toast.makeText(this,observationMessage(result),Toast.LENGTH_LONG).show();
         });
     }
@@ -430,17 +461,19 @@ public final class ElysiumOverlayService extends Service {
     }
     private void refresh(){
         if(!alive||runtime==null||presence==null)return;
+        if(screenOn&&!displayReady())setScreenAvailable(false);
         long ticket=frames.request(screenOn);
         if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
         if(ticket==0)return;
         try{reads.execute(()->{
             // The serial reader may have been occupied when the display went dark.
-            ElysiumPresenceView.Frame captured=frames.current(ticket)?readPresence():null;
+            ElysiumPresenceView.Frame captured=frames.current(ticket)&&displayReady()?readPresence():null;
             if(!ui.post(()->{
                 frames.release();
                 if(!alive||presence==null)return;
                 if(!Settings.canDrawOverlays(this)){hide();return;}
                 if(!screenOn)return;
+                if(!displayReady()){setScreenAvailable(false);return;}
                 if(!frames.current(ticket)){refresh();return;}
                 presence.bindFrame(captured,settings.getBoolean("quiet",false));
             }))frames.release();

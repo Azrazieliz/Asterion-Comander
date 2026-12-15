@@ -1,0 +1,129 @@
+"""Run Chat's source chip and confirmation callbacks against the production conversation."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+def test_detach_preserves_draft_and_scope_and_rejects_stale_clicks(tmp_path):
+    java = shutil.which("java")
+    jar = os.environ.get("CONTROL_JSON_JAR") or os.environ.get("ASTERION_JSON_JAR")
+    if not (java and jar):
+        pytest.skip("JDK and CONTROL_JSON_JAR required")
+    src = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
+    activity = (src / "AssistantActivity.java").read_text()
+    create = activity[activity.index('        selectedDocument=control('):activity.index('        box.addView(selectedDocument);')]
+    methods = activity[activity.index('    private boolean managementCurrent('):activity.index('    private void rename()')]
+    start = activity.index('        title.setText(c.title);')
+    render = activity[activity.index('\n', start):activity.index('        model.setText(', start)]
+    if '    private void bindDraftSource(' in activity:
+        methods += activity[activity.index('    private void bindDraftSource('):activity.index('    private void changeProject()')]
+    source = tmp_path / "DetachHost.java"
+    source.write_text(r"""
+package com.asterion.control;
+import java.util.*;
+
+final class DetachHost {
+    static class View {
+        static final int GONE=8,VISIBLE=0;
+        int visibility;
+        String text,desc;
+        java.util.function.Consumer<View> click;
+        void setText(String s){text=s;}
+        void setContentDescription(String s){desc=s;}
+        void setVisibility(int value){visibility=value;}
+        void setOnClickListener(java.util.function.Consumer<View> callback){click=callback;}
+        Runnable capture(){var handler=click;return ()->handler.accept(this);}
+    }
+    static class AlertDialog {
+        static class Builder {
+            DetachHost host;
+            Builder(DetachHost owner){host=owner;}
+            Builder setTitle(String value){return this;}
+            Builder setMessage(String value){return this;}
+            Builder setNegativeButton(String value,Runnable unused){return this;}
+            Builder setPositiveButton(String label,java.util.function.BiConsumer<Object,Integer> action){
+                host.confirm=()->action.accept(null,1);return this;
+            }
+            void show(){}
+        }
+    }
+    final DetachHost session=this;
+    AssistantConversation conversation=new AssistantConversation();
+    boolean alive=true,busy,fail,editing;
+    String status="",persistenceIssue="",notice="";
+    int saves,changed;
+    View selectedDocument;
+    Runnable confirm;
+    boolean idle(){return !busy;}
+    boolean canLeaveFileEdit(){return !editing;}
+    void notice(String value){notice=value;}
+    void save(DetachHost owner){saves++;persistenceIssue=fail?"Not saved.":"";}
+    void changed(){changed++;render();}
+    View control(String name,Runnable action){View v=new View();v.setOnClickListener(w->action.run());return v;}
+    DetachHost(){
+""" + create + r"""
+    }
+    void render(){
+        var c=conversation;
+""" + render + r"""
+    }
+""" + methods + r"""
+    static void check(boolean ok,String detail){if(!ok)throw new AssertionError(detail);}
+    static AssistantResearchSelection captures(){
+        return new AssistantResearchSelection("notes",List.of(UUID.randomUUID().toString(),
+            UUID.randomUUID().toString()),List.of("a".repeat(64),"b".repeat(64)));
+    }
+    void exercise(boolean research){
+        var owner=conversation;
+        var selection=research?captures():null;
+        owner.project=research?BrowserResearchText.PROJECT:"Current project";
+        String project=owner.project;
+        if(research)owner.researchSelection=selection;
+        else owner.selectSource("document-1","Local.txt");
+        render();
+        check(selectedDocument.visibility==View.VISIBLE,"No way to detach "+(research?"research captures":"document"));
+        check(selectedDocument.desc.contains(research?"2":"Local.txt"),"Missing accessible source identity");
+        Runnable tap=selectedDocument.capture();
+        String draft="  Keep my draft 🙂.\n";
+        owner.replaceDraft(draft);
+        var review=owner.review();
+        busy=true;tap.run();busy=false;
+        check(saves==0&&confirm==null,"Busy source changed");
+        alive=false;tap.run();alive=true;
+        check(saves==0&&confirm==null,"Destroyed Activity detached a source");
+        if(research){
+            tap.run();check(confirm!=null&&saves==0,"Capture detachment should require confirmation");
+            var prior=confirm;confirm=null;
+            owner.replaceDraft("changed");prior.run();owner.replaceDraft(draft);
+            check(saves==0&&owner.researchSelection==selection,"Stale confirmation removed reviewed captures");
+            review=owner.review();
+        }
+        fail=true;tap.run();if(research){confirm.run();confirm=null;}
+        check(saves==1&&review.matches(owner)&&owner.researchSelection==selection&&
+            (research||owner.pendingSourceId.equals("document-1")&&owner.pendingSourceName.equals("Local.txt"))&&
+            owner.draft().equals(draft),"Save failure lost source, draft or edit identity");
+        fail=false;tap.run();if(research){check(confirm!=null,"Missing fresh confirmation");confirm.run();confirm=null;}
+        check(saves==2&&owner.researchSelection==null&&owner.pendingSourceId.isEmpty()&&owner.pendingSourceName.isEmpty()&&
+            owner.draft().equals(draft)&&owner.draftVersion()==review.draftVersion()&&owner.project.equals(project)&&
+            owner.revision==review.revision()+1&&owner.messages.isEmpty()&&selectedDocument.visibility==View.GONE,
+            "Detachment must only remove the source; never send, switch projects or edit the draft");
+        owner.selectSource("document-2","Next.txt");
+        tap.run();check(saves==2&&owner.pendingSourceId.equals("document-2")&&confirm==null,"Old click detached a newer source");
+        render();var old=selectedDocument.capture();
+        conversation=new AssistantConversation();conversation.selectSource("document-2","Next.txt");
+        old.run();check(saves==2&&conversation.pendingSourceId.equals("document-2"),"Old click crossed conversations");
+    }
+    public static void main(String[] args){
+        new DetachHost().exercise(true);new DetachHost().exercise(false);
+    }
+}
+""", encoding="utf-8")
+    classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
+               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+    subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
+                    "-d", tmp_path, source, *classes], check=True, timeout=30)
+    subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DetachHost"],
+                   check=True, timeout=15)

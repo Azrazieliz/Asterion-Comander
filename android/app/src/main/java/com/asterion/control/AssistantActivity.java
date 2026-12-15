@@ -208,10 +208,7 @@ public final class AssistantActivity extends Activity {
         artifactStatus=label("",12,muted,false);artifactStatus.setPadding(dp(20),dp(6),dp(20),dp(6));
         artifactStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(artifactStatus);
         LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(12),dp(6),dp(12),dp(10));
-        selectedDocument=control("",()->{
-            if(!idle())return;
-            session.conversation.selectSource("","");session.save(this);render();
-        });
+        selectedDocument=control("",()->{}); // Bound to the displayed source during render.
         box.addView(selectedDocument);
         composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Native computation or typed request");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
@@ -419,9 +416,7 @@ public final class AssistantActivity extends Activity {
         composer.setEnabled(!session.deletingConversation());
         if(!session.deletingConversation()&&ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
-        selectedDocument.setText(c.pendingSourceName+"   ×");
-        selectedDocument.setContentDescription("Remove attached document "+c.pendingSourceName);
-        selectedDocument.setVisibility(c.pendingSourceId.isEmpty()?View.GONE:View.VISIBLE);
+        bindDraftSource(c);
         model.setText("Native work · Elysium");
         refreshSendAction();
         updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
@@ -574,7 +569,45 @@ public final class AssistantActivity extends Activity {
                     new AlertDialog.Builder(this).setTitle("Selected research captures").setMessage(evidence.preview)
                         .setPositiveButton("Close",null).show();
                 });
-            }catch(Exception failure){runOnUiThread(()->notice("One or more selected captures could not be verified."));}
+            }catch(Exception failure){runOnUiThread(()->{
+                if(alive&&session.conversation==owner&&owner.researchSelection==selection)
+                    notice("One or more selected captures could not be verified.");
+            });}
+        });
+    }
+    private void bindDraftSource(AssistantConversation owner){
+        AssistantResearchSelection captures=owner.researchSelection;
+        String id=owner.pendingSourceId,name=owner.pendingSourceName;
+        long revision=owner.revision;
+        boolean attached=captures!=null||!id.isEmpty();
+        String label=captures==null?name:captures.ids.size()+" browser captures";
+        selectedDocument.setVisibility(attached?View.VISIBLE:View.GONE);
+        selectedDocument.setText(attached?label+"   ×":"");
+        selectedDocument.setContentDescription(!attached?"":captures==null?"Remove attached document "+name:"Detach "+label);
+        selectedDocument.setOnClickListener(!attached?null:v->{
+            if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||
+                !owner.pendingSourceId.equals(id)||!idle())return;
+            // Editing the draft since render is normal. Once a dialog opens,
+            // however, its confirmation must still refer to that exact draft.
+            AssistantConversation.Review review=owner.review();
+            Runnable detach=()->{
+                if(!managementCurrent(review)||owner.researchSelection!=captures||
+                    !owner.pendingSourceId.equals(id))return;
+                if(captures!=null)owner.researchSelection=null;
+                else{owner.pendingSourceId="";owner.pendingSourceName="";}
+                session.save(this);
+                if(!session.persistenceIssue.isEmpty()){
+                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                    notice("Could not save this change. Your source and draft were kept.");return;
+                }
+                owner.revision++;
+                session.status="Detached. Review the draft before sending. Saved sources are unchanged.";
+                session.changed();
+            };
+            if(captures==null){detach.run();return;}
+            new AlertDialog.Builder(this).setTitle("Detach "+label+"?")
+                .setMessage("Remove these references from this conversation only? The saved captures and draft stay intact. Nothing will be sent.")
+                .setNegativeButton("Keep attached",null).setPositiveButton("Detach",(d,w)->detach.run()).show();
         });
     }
     private void changeProject(){

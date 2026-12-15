@@ -93,7 +93,16 @@ final class AssistantSession {
     }
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
-        if(conversation!=owner||!owner.draft().equals(exactDraft))return false;
+        if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;
+        // The worker cannot bind these sources. Refuse before beginDraft consumes
+        // the attachment and text or commits a failed turn to encrypted history.
+        if(!owner.pendingSourceId.isEmpty()||owner.researchSelection!=null){
+            status=owner.researchSelection!=null?
+                "Not sent. Chat can’t analyze selected captures yet. Your draft was kept.":
+                "Not sent. Chat can’t use the attached document yet. Your draft was kept.";
+            changed();
+            return false;
+        }
         return send(context,exactDraft,"",null,true);
     }
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}

@@ -1,0 +1,131 @@
+"""Run the actual Chat submit and native draft admission methods, without an Android app or inference."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+
+import pytest
+
+
+def test_source_bound_draft_is_refused_before_a_turn_or_task_is_created(tmp_path):
+    java = shutil.which("java")
+    jar = os.environ.get("CONTROL_JSON_JAR") or os.environ.get("ASTERION_JSON_JAR")
+    if not (java and jar):
+        pytest.skip("JDK and CONTROL_JSON_JAR required")
+    src = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
+    session = (src / "AssistantSession.java").read_text()
+    activity = (src / "AssistantActivity.java").read_text()
+    submit = activity[activity.index("    private void submit()"):activity.index("    private void render()")]
+    methods = session[session.index("    boolean busy()"):session.index("    void save(Context c)")]
+    methods += session[session.index("    boolean sendDraft("):session.index("    void sendVoice(")]
+    methods += session[session.index("    private boolean send("):session.index("    void recoverNativeWork(")]
+    uri = tmp_path / "Uri.java"
+    uri.write_text("package android.net; public class Uri {}")
+    host = tmp_path / "DraftSend.java"
+    host.write_text(r"""
+package com.asterion.control;
+import java.util.*;
+import java.util.function.BooleanSupplier;
+import org.json.JSONObject;
+class Context {Context getApplicationContext(){return this;}}
+final class DraftSend extends Context {
+    static final class Composer {
+        String text;
+        String getText(){return text;}
+        void setText(String value){text=value;}
+    }
+    final Composer composer=new Composer();
+    final DraftSend session=this;
+    AssistantConversation conversation=new AssistantConversation(),composerOwner=conversation;
+    final List<Runnable> listeners=new ArrayList<>();
+    String status="Ready",activeNativeInvocation="",transientConversation="";
+    JSONObject transientCognition;
+    boolean actionBusy;
+    Object sourceDeletion;
+    boolean importingModel(){return false;}
+    boolean deletingConversation(){return false;}
+    boolean idle(){return !busy();}
+    final InferenceGate nativeRequests=new InferenceGate(()->{},()->{});
+    InferenceGate.Request activeRequest;
+    static final class Dispatch extends ArrayDeque<Runnable>{
+        void execute(Runnable job){add(job);}
+        void post(Runnable job){add(job);}
+    }
+    final Dispatch work=new Dispatch(),main=new Dispatch();
+    final class NoIntake {boolean pending(){return false;} Object active(){return null;}}
+    final NoIntake textAttachment=new NoIntake(),dictationAttempt=new NoIntake();
+    int saves,updates;
+    void save(Context app){saves++;}
+    void notice(String text){throw new AssertionError(text);}
+    static class ControlAssistantPreferences {static boolean saveHistory(Context app){return true;}}
+    static class ControlNativeCognition {static final String OPERATION="cognition.test";}
+    static class ControlCognitionRuntime {
+        static int opens;
+        static ControlCognitionRuntime get(Context app){opens++;return new ControlCognitionRuntime();}
+        void recoverPendingDeletions(){}
+        JSONObject converse(JSONObject args,BooleanSupplier cancel){throw new AssertionError("Unexpected inference");}
+        JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel){throw new AssertionError();}
+        JSONObject executeCancellable(JSONObject args,BooleanSupplier cancel){throw new AssertionError();}
+    }
+    static class ControlCognitivePresentation {
+        record Reply(String text,String state){Reply forDelivery(boolean cancelled){throw new AssertionError();}}
+    }
+    static class ControlCognitiveResult {
+        static ControlCognitivePresentation.Reply reply(String operation,JSONObject json){throw new AssertionError();}
+    }
+""" + methods + submit + r"""
+    static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
+    void run(boolean research){
+        var owner=conversation;
+        String draft=" \tCompare les notes 🙂.\n  ";
+        owner.project=research?BrowserResearchText.PROJECT:"Local project";
+        if(research)owner.researchSelection=new AssistantResearchSelection("notes",
+            List.of(UUID.randomUUID().toString(),UUID.randomUUID().toString()),List.of("a".repeat(64),"b".repeat(64)));
+        else owner.selectSource(UUID.randomUUID().toString(),"Notes.txt");
+        owner.replaceDraft(draft);composer.setText(draft);
+        var selection=owner.researchSelection;
+        String id=owner.pendingSourceId,name=owner.pendingSourceName;
+        var review=owner.review();
+        listeners.add(()->updates++);
+        actionBusy=true;
+        check(!sendDraft(this,owner,draft),"Busy session accepted a draft");
+        actionBusy=false;
+        check(!sendDraft(this,owner,"stale")&&!sendDraft(this,owner.fork(),draft)&&updates==0&&status.equals("Ready"),
+            "Stale or occupied request replaced the visible status");
+        for(int tap=1;tap<=2;tap++){
+            submit();
+            // Let any wrongly enqueued work reach the actual source guard and failure callback.
+            while(!work.isEmpty())work.remove().run();
+            while(!main.isEmpty())main.remove().run();
+            check(draft.equals(composer.text)&&draft.equals(owner.draft())&&owner.unsavedDraftChange()&&
+                review.matches(owner)&&owner.messages.isEmpty()&&owner.pendingSourceId.equals(id)&&
+                owner.pendingSourceName.equals(name)&&owner.researchSelection==selection,
+                "Refusal consumed a reviewed draft: editor="+composer.text.length()+" chars, pending="+
+                !owner.pendingSourceId.isEmpty()+", turns="+owner.messages.size()+", saves="+saves+", status="+status);
+            check(saves==0&&activeRequest==null&&activeNativeInvocation.isEmpty()&&
+                ControlCognitionRuntime.opens==0&&!busy(),"Refusal created work or wrote history");
+            check(updates==tap&&status.contains("Not sent")&&status.contains(research?"captures":"document")&&
+                status.contains("draft"),"No explicit refusal status: "+status);
+        }
+        if(!research){
+            owner.selectSource("","");
+            check(work.isEmpty()&&owner.messages.isEmpty(),"Detaching sent without a fresh request");
+            submit();
+            check(owner.messages.size()==2&&owner.messages.get(0).sourceId.isEmpty()&&owner.running()&&
+                owner.draft().isEmpty()&&composer.text.isEmpty()&&work.size()==1&&saves==1,
+                "An explicit unbound send no longer admits exactly one turn");
+        }
+    }
+    public static void main(String[] args){
+        new DraftSend().run(false);
+        new DraftSend().run(true);
+        System.out.println("Source and capture refusals preserved exact drafts; detached submission admitted once");
+    }
+}
+""", encoding="utf-8")
+    classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
+               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+    subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
+                    "-d", tmp_path, uri, host, *classes], check=True, timeout=30)
+    subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DraftSend"],
+                   check=True, timeout=15)
