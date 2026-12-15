@@ -210,3 +210,92 @@ fn invalid_explicit_tokenizer_metadata_never_falls_back_to_raw_bytes() -> Result
     assert_eq!(encoded["context"]["values"][1].as_f64(), Some(203.0));
     assert_decision(&p, 0)
 }
+
+// Supply controlled logits through an existing typed context input rather than
+// manufacturing weights or loading an acoustic/language model. This isolates
+// the exact beam search, grammar and probability normalization code.
+fn score_probe(logits:&[f32],columns:usize,schema:Value,pieces:Value,width:usize)->(Value,Value){
+    let capacity=logits.len()/columns;
+    let p=json!({"version":1,"origin":"asterion-developed",
+        "tokenizer":{"bos":1,"eos":2,"pad":0,"pieces":pieces},
+        "forward":{"version":1,"origin":"asterion-developed","parameters":{},"nodes":[],
+            "inputs":{"prefix":{"shape":[1,capacity]},"row":{"shape":[1,capacity,columns]}},
+            "outputs":{"logits":"row"}},
+        "context_inputs":{"row":"scores"},"token_input":"prefix","logits_output":"logits",
+        "policy":{"max_tokens":capacity,"beam_width":width,"max_interpretations":width,
+            "max_grammar_states":1024,"plausibility_log_margin":0.0},"schema":schema});
+    (p,json!({"scores":{"shape":[1,capacity,columns],"values":logits}}))
+}
+
+#[test]
+fn shared_logit_offset_cannot_erase_an_earlier_token_decision() -> Result<()> {
+    for offset in [0.,1e24,-1e24] {
+        let mut logits=vec![0.,0.,0.,0.,2.];
+        logits.extend_from_slice(&[offset;5]);
+        let (p,input)=score_probe(&logits,5,json!({"enum":[0,1]}),json!({"3":[48],"4":[49]}),2);
+        let r=decode(&p,&input,&NoWeights,&mut budget(),&AtomicBool::new(false))?;
+        let expected=-(4.*(-2f64).exp()).ln_1p()-5f64.ln();
+        eprintln!("uniform last-row offset {offset:e}: {:?}",r["values"]);
+        assert_eq!(r["complete"],true);
+        assert_eq!(r["values"].as_array().unwrap().len(),1);
+        assert_eq!(r["values"][0]["value"],1);
+        assert_eq!(r["values"][0]["tokens"],json!([1,4,2]));
+        assert!((r["values"][0]["log_probability"].as_f64().unwrap()-expected).abs()<1e-12);
+    }
+    Ok(())
+}
+#[test]
+fn nonzero_probability_tails_survive_peaked_logits() -> Result<()> {
+    let (p,input)=score_probe(&[-60.,-60.,-60.,0.,-60.,-60.,-60.,0.,-60.,-60.],
+        5,json!({"enum":[0,1]}),json!({"3":[48],"4":[49]}),2);
+    let r=decode(&p,&input,&NoWeights,&mut budget(),&AtomicBool::new(false))?;
+    let expected=-2.*(4.*(-60f64).exp()).ln_1p();
+    let actual=r["values"][0]["log_probability"].as_f64().unwrap();
+    assert!((actual-expected).abs()<1e-36,"{actual} vs {expected}");
+    Ok(())
+}
+#[test]
+fn narrow_grammar_admits_a_wide_enum_without_cloning_it_for_impossible_tokens() -> Result<()> {
+    let alphabet=264;
+    let mut pieces=json!({});
+    for byte in 0..=255 {pieces[(byte+8).to_string()]=json!([byte]);}
+    let mut rows=vec![-20f32;7*alphabet];
+    for (row,&byte) in b"100173".iter().enumerate(){rows[row*alphabet+8+byte as usize]=0.;}
+    rows[6*alphabet+2]=0.;
+    let (program,input)=score_probe(&rows,alphabet,json!({"enum":(100000..100256).collect::<Vec<_>>()}),pieces,1);
+    let cancel=AtomicBool::new(false);
+    let mut full=Budget::new(8<<20,10_000_000);
+    let baseline=decode(&program,&input,&NoWeights,&mut full,&cancel)?;
+    eprintln!("256-value enum: work={}, peak={}",full.work,full.peak_bytes);
+    assert_eq!(baseline["complete"],true);
+    assert_eq!(baseline["values"][0]["value"],100173);
+    let mut bounded=Budget::new(8<<20,200_000);
+    bounded.reserve(32)?;
+    assert_eq!(decode(&program,&input,&NoWeights,&mut bounded,&cancel)?,baseline);
+    assert_eq!(bounded.live_bytes,32);
+    let mut short=Budget::new(8<<20,full.work-1);
+    short.reserve(32)?;
+    assert!(decode(&program,&input,&NoWeights,&mut short,&cancel).is_err());
+    assert_eq!(short.live_bytes,32);
+    Ok(())
+}
+
+#[test]
+fn first_byte_filter_retains_unicode_checks_suffix_and_checks_even_rejected_ids() -> Result<()> {
+    // At the second step the high-scoring token begins with the correct
+    // UTF-8 lead byte but diverges at its continuation; it must not win.
+    let mut scores=vec![-10f32;4*6];
+    for (row,token) in [3,4,3,2].into_iter().enumerate(){scores[row*6+token]=5.;}
+    scores[6+5]=10.;
+    let (mut program,input)=score_probe(&scores,6,json!({"enum":["é"]}),
+        json!({"3":[34],"4":[195,169],"5":[195,170]}),1);
+    let cancel=AtomicBool::new(false);
+    let r=decode(&program,&input,&NoWeights,&mut budget(),&cancel)?;
+    assert_eq!(r["complete"],true);
+    assert_eq!(r["values"][0]["tokens"],json!([1,3,4,3,2]));
+    assert_eq!(r["values"][0]["value"],"é");
+    program["tokenizer"]["pieces"]["6"]=json!([255]);
+    assert!(decode(&program,&input,&NoWeights,&mut budget(),&cancel).unwrap_err()
+        .to_string().contains("exceeds output vocabulary"));
+    Ok(())
+}

@@ -142,8 +142,8 @@
     {
       "path": "native/src/owned_decode.rs",
       "originalSha256": "9a17461a85d77c293ee2b92b197fc5614dc7813aba79119140c536d4498814b2",
-      "integratedSha256": "a7adea80ae5fb439a64fa379a2e54b6dda7e17c143465f07064f0c72b578c3cc",
-      "correction": "Use one explicit raw UTF-8 or legacy JSON context codec for native encode and decode; refuse malformed codec flags, ambiguous token keys and inexact role identities. Require declared BPE ranks to depend only on literal bytes and earlier ranks, never silently defaulting malformed tokenizer metadata."
+      "integratedSha256": "54d0b9eb8d8c11160a242f18dfc4974f4fb8cdace4a2dcbeb46f6d2069f18a05",
+      "correction": "Use one explicit raw UTF-8 or legacy JSON context codec for native encode and decode; refuse malformed codec flags, ambiguous token keys and inexact role identities. Require declared BPE ranks to depend only on literal bytes and earlier ranks, never silently defaulting malformed tokenizer metadata. Retain prefix and small-tail evidence with max-shifted log-softmax. Filter impossible initial bytes before allocating per-token frontier copies, never bypassing full grammar validation."
     }
   ],
   "initialCheck": {

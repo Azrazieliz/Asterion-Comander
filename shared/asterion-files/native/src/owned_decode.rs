@@ -155,6 +155,27 @@ impl Grammar {
             self.closure(next,budget,c)
         })
     }
+    // A closure has already removed all epsilon edges. Test the first
+    // byte once for the whole frontier instead of copying every cursor
+    // stack once for each impossible vocabulary token. This is a necessary
+    // condition only: all remaining bytes still go through consume().
+    fn first_bytes(&self,states:&States,budget:&mut Budget,c:&AtomicBool)->Result<[u64;4]>{
+        let mut bits=[0u64;4];
+        let mut include=|b:u8|bits[(b>>6)as usize]|=1u64<<(b&63);
+        for state in states{
+            budget.charge(1,c)?;
+            let Some(first)=state.first()else{continue;};
+            match &self.atoms[first.atom]{
+                Atom::Literal(bytes)=>include(*bytes.get(first.offset).ok_or("E_INVARIANT: unclosed grammar literal")?),
+                Atom::Bytes(allowed)=>{
+                    budget.charge(allowed.len()as u64,c)?;
+                    for &b in allowed{include(b);}
+                },
+                _=>return Err("E_INVARIANT: unclosed grammar frontier".into()),
+            }
+        }
+        Ok(bits)
+    }
     fn consume(&self,states:&States,bytes:&[u8],budget:&mut Budget,c:&AtomicBool)->Result<States>{
         budget.with_live_scope(|budget|{
             let mut held=states_memory(states)?;budget.reserve(held)?;
@@ -424,9 +445,30 @@ fn decode_metered(program:&Value,inputs:&Value,source:&dyn ParameterSource,budge
             let logits=output.get(logits_output).ok_or("E_MODEL: decoder logits missing")?;
             if logits.shape.len()!=3||logits.shape[0]!=1||logits.shape[1]!=capacity{return Err("E_MODEL: decoder logits dimensions".into());}
             let vocabulary=logits.shape[2];if eos>=vocabulary{return Err("E_MODEL: stop token outside vocabulary".into());}
-            budget.charge((vocabulary as u64).checked_mul(4).ok_or("E_LIMIT: logit normalization work")?,cancel)?;
-            let start=(beam.tokens.len()-1)*vocabulary;let row=&logits.values[start..start+vocabulary];let max=row.iter().copied().fold(f32::NEG_INFINITY,f32::max)as f64;
-            let normalizer=libm::log(row.iter().map(|x|libm::exp(*x as f64-max)).sum::<f64>())+max;
+            budget.charge((vocabulary as u64).checked_mul(8).ok_or("E_LIMIT: logit normalization work")?,cancel)?;
+            let start=(beam.tokens.len()-1)*vocabulary;
+            let row=&logits.values[start..start+vocabulary];
+            // Keep log softmax entirely in the max-shifted frame. Adding
+            // the maximum back before subtracting can erase the prefix
+            // score and turn different readings into a false tie. Omit
+            // exactly one peak so log1p also retains sub-epsilon tails.
+            let mut peak=0;
+            for (i,&v) in row.iter().enumerate(){
+                if i%1024==0{budget.charge(0,cancel)?;}
+                if v>row[peak]{peak=i;}
+            }
+            let max=row[peak]as f64;
+            let (mut tail,mut compensation)=(0.0,0.0);
+            for (i,&v) in row.iter().enumerate(){
+                if i%1024==0{budget.charge(0,cancel)?;}
+                if i==peak{continue;}
+                let term=libm::exp(v as f64-max)-compensation;
+                let next=tail+term;
+                compensation=(next-tail)-term;
+                tail=next;
+            }
+            let normalizer=libm::log1p(tail);
+            let score=|token:usize|beam.score+((row[token]as f64-max)-normalizer);
             if beam.states.contains(&Vec::new()){
                 let parsed=(beam.raw.len()as u64).checked_mul(128).and_then(|n|n.checked_add(4096)).ok_or("E_LIMIT: completed decode projection")?;
                 budget.reserve(parsed)?;budget.charge((beam.raw.len()as u64).div_ceil(8)+1,cancel)?;
@@ -436,13 +478,17 @@ fn decode_metered(program:&Value,inputs:&Value,source:&dyn ParameterSource,budge
                             .and_then(|n|n.checked_add((beam.tokens.len()as u64+1)*16+512)).ok_or("E_LIMIT: finished decode retention")?;
                         budget.reserve(held)?;
                         let mut tokens=beam.tokens.clone();tokens.push(eos);
-                        finished.push(Finished{score:beam.score+row[eos]as f64-normalizer,value,tokens});
+                        finished.push(Finished{score:score(eos),value,tokens});
                     }
                 }
                 budget.release(parsed);
             }
+            let first=grammar.first_bytes(&beam.states,budget,cancel)?;
             for (&token,piece)in &pieces{
+                budget.charge(1,cancel)?;
                 if token>=vocabulary{return Err("E_MODEL: owned tokenizer exceeds output vocabulary".into());}
+                let b=piece[0]; // token_pieces rejects empty pieces.
+                if first[(b>>6)as usize]&(1u64<<(b&63))==0{continue;}
                 let states=grammar.consume(&beam.states,piece,budget,cancel)?;if states.is_empty(){continue;}
                 let count=beam.raw.len().checked_add(piece.len()).ok_or("E_LIMIT: actual decoded byte extent")?;
                 let held=beam_memory(beam.tokens.len().checked_add(1).ok_or("E_LIMIT: native token count")?,count,&states)?;
@@ -452,7 +498,7 @@ fn decode_metered(program:&Value,inputs:&Value,source:&dyn ParameterSource,budge
                 let mut tokens=Vec::new();tokens.try_reserve_exact(beam.tokens.len()+1)?;
                 tokens.extend_from_slice(&beam.tokens);tokens.push(token);
                 let mut raw=Vec::new();raw.try_reserve_exact(count)?;raw.extend_from_slice(&beam.raw);raw.extend_from_slice(piece);
-                insert_beam(&mut expanded,Beam{score:beam.score+row[token]as f64-normalizer,tokens,states,raw,held},beam_width,&mut discarded,budget);
+                insert_beam(&mut expanded,Beam{score:score(token),tokens,states,raw,held},beam_width,&mut discarded,budget);
             }
             drop(output);drop(arguments);budget.release(output_bytes+arguments_bytes);budget.release(beam.held);
         }
