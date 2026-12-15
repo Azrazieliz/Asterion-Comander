@@ -62,6 +62,7 @@ public class ContentResolver {
     public volatile int opens,closed;public volatile String mode;public volatile boolean throwOnOpen,badDescriptor;
     public volatile java.util.function.Function<android.os.CancellationSignal,Runnable> nextOpen;
     public volatile boolean inspectedRetired;
+    public volatile Runnable onStat,onDescriptor;
     public android.os.ParcelFileDescriptor openFileDescriptor(android.net.Uri uri,String mode,android.os.CancellationSignal signal){
         this.mode=mode;opens++;
         if(throwOnOpen)throw new IllegalStateException("PRIVATE provider diagnostic");
@@ -71,8 +72,8 @@ public class ContentResolver {
             synchronized(this){closed++;}
             if(released!=null)released.run();
         },badDescriptor){
-            @Override public long getStatSize(){if(released!=null)inspectedRetired=true;return super.getStatSize();}
-            @Override public int getFd(){if(released!=null)inspectedRetired=true;return super.getFd();}
+            @Override public long getStatSize(){if(onStat!=null)onStat.run();if(released!=null)inspectedRetired=true;return super.getStatSize();}
+            @Override public int getFd(){if(onDescriptor!=null)onDescriptor.run();if(released!=null)inspectedRetired=true;return super.getFd();}
         };
     }
 }""",
@@ -480,6 +481,7 @@ def run_host(out, library=None, *options):
         subprocess.run(command, check=True, timeout=60)
     if library and not options:
         run_provider(out, "replace", library)
+        run_provider(out, "parallel", library)
     if library and (r8 := os.environ.get("CONTROL_CHARACTER_TEST_R8")):
         run_shrunk(out, library, r8, os.environ.get("CONTROL_CHARACTER_TEST_R8_DEFAULTS"), *options)
 
@@ -494,7 +496,7 @@ def test_k01_selection_and_picker(tmp_path):
         import pytest
         pytest.skip("JDK 17+ required")
     run_host(tmp_path)
-    for case in ("replace", "saturated", "revoked"):
+    for case in ("replace", "saturated", "revoked", "wait-revoked", "wait-cleared", "wait-interrupted"):
         run_provider(tmp_path, case)
 
 

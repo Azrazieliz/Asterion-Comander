@@ -83,12 +83,97 @@ public final class ElysiumCharacterProviderHost {
         check(!picker.busy()&&picker.image()==null&&!notice.get().isEmpty()&&screen.resolver.closed==1
             &&!screen.resolver.inspectedRetired,"inspected a descriptor after grant ended during open");
     }
+    private void waiting(String action)throws Exception{
+        var peer=new ElysiumCharacterProviderHost();
+        var third=new ElysiumCharacterProviderHost();
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var opened=new CountDownLatch(1);
+        var closed=new CountDownLatch(1);
+        var worker=new AtomicReference<Thread>();
+        var handedOff=new java.util.concurrent.atomic.AtomicBoolean();
+        // Hold the first admitted descriptor on a worker, without JNI. Both
+        // providers are still independent; if either request makes it as far
+        // as the descriptor hook its native handoff will fail intentionally.
+        screen.resolver.badDescriptor=true;
+        screen.resolver.onDescriptor=()->{
+            entered.countDown();
+            try{check(release.await(15,TimeUnit.SECONDS),"UI failed to release first worker");}
+            catch(InterruptedException e){throw new AssertionError(e);}
+        };
+        peer.screen.resolver.badDescriptor=true;
+        peer.screen.resolver.nextOpen=signal->closed::countDown;
+        peer.screen.resolver.onStat=()->{worker.set(Thread.currentThread());opened.countDown();};
+        peer.screen.resolver.onDescriptor=()->handedOff.set(true);
+        peer.picker.start();third.picker.start();
+        try{
+            pick();check(entered.await(5,TimeUnit.SECONDS),"First handoff did not enter");
+            peer.pick();check(opened.await(5,TimeUnit.SECONDS),"Renderer serialized provider opens");
+            // Do not race retirement against the second worker arriving.
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while(worker.get().getState()!=Thread.State.WAITING&&closed.getCount()!=0&&System.nanoTime()<deadline)
+                java.util.concurrent.locks.LockSupport.parkNanos(1000000);
+            check(!handedOff.get()&&closed.getCount()==1&&worker.get().getState()==Thread.State.WAITING,
+                "Second descriptor was not waiting for native entry");
+            third.pick();
+            check(third.screen.resolver.opens==0&&!third.picker.busy()&&third.notice.get().contains("busy"),
+                "Renderer queue bypassed bounded provider admission");
+            if(action.equals("wait-revoked"))peer.screen.allowed=false;
+            else{
+                if(action.equals("wait-cleared"))peer.picker.clear();else worker.get().interrupt();
+                check(closed.await(5,TimeUnit.SECONDS),"Queued cancellation waited for another renderer");
+            }
+            release.countDown();
+            check(closed.await(5,TimeUnit.SECONDS)&&!handedOff.get()&&peer.screen.resolver.closed==1,
+                "Retired queued request touched the raw descriptor or did not close it");
+            if(action.equals("wait-cleared"))check(peer.screen.ui.isEmpty(),"Cancelled view published a callback");
+            else{
+                Runnable denied=peer.screen.ui.poll(5,TimeUnit.SECONDS);
+                check(denied!=null,"Missing refusal");denied.run();
+                check(!peer.notice.get().isEmpty()&&!peer.notice.get().contains("PRIVATE"),"Failure not contained");
+            }
+            check(!peer.picker.busy()&&peer.picker.image()==null&&peer.picker.selected()==null,
+                "Inactive queued request published pixels or stayed busy");
+            Runnable first=screen.ui.poll(5,TimeUnit.SECONDS);
+            check(first!=null,"Retirement interrupted the unrelated holder");first.run();
+            check(!picker.busy()&&screen.resolver.closed==1,"Unrelated descriptor leaked");
+        }finally{release.countDown();peer.picker.destroy();third.picker.destroy();}
+    }
+    private void parallel()throws Exception{
+        var peer=new ElysiumCharacterProviderHost();
+        var both=new java.util.concurrent.CyclicBarrier(2);
+        // Both provider calls must enter concurrently. Serialize only the
+        // single-flight native renderer, never source opening or the UI.
+        java.util.function.Function<CancellationSignal,Runnable> open=signal->{
+            try{both.await(5,TimeUnit.SECONDS);}
+            catch(Exception timeout){throw new AssertionError("Independent provider opens were serialized",timeout);}
+            return null;
+        };
+        screen.resolver.nextOpen=open;peer.screen.resolver.nextOpen=open;
+        peer.picker.start();
+        try{
+            pick();peer.pick();
+            for(var host:new ElysiumCharacterProviderHost[]{this,peer}){
+                Runnable result=host.screen.ui.poll(10,TimeUnit.SECONDS);
+                check(result!=null,"Missing concurrent preview callback");
+                result.run();
+                check(!host.picker.busy()&&host.picker.selected()!=null&&host.picker.image()!=null
+                    &&host.screen.resolver.opens==1&&host.screen.resolver.closed==1,
+                    "Lost a valid concurrent signed projection: "+host.notice.get());
+            }
+            check(picker.selected().equals(peer.picker.selected())&&picker.image()!=peer.picker.image()
+                &&java.util.Arrays.equals(picker.image().argb,peer.picker.image().argb),
+                "Separate previews did not agree on the source pixels");
+        }finally{peer.picker.destroy();}
+    }
     public static void main(String[] args)throws Exception{
         if(args.length>1)System.load(args[1]);
         var host=new ElysiumCharacterProviderHost();host.picker.start();
         try{
             switch(args[0]){
                 case "replace" -> host.replace(args.length>1);
+                case "parallel" -> host.parallel();
+                case "wait-revoked", "wait-cleared", "wait-interrupted" -> host.waiting(args[0]);
                 case "saturated" -> host.saturated();
                 case "revoked" -> host.revoked();
                 default -> throw new AssertionError(args[0]);

@@ -15,6 +15,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
@@ -88,12 +89,15 @@ final class ElysiumCharacterPicker {
     private boolean editingB;
     // A provider can ignore cancellation until it returns a descriptor. Allow
     // one replacement without queuing stale picks or growing a pool per Activity.
-    // The native renderer still enforces a single active projection.
     private static final ExecutorService PREVIEWS=new ThreadPoolExecutor(0,2,30,TimeUnit.SECONDS,
         new SynchronousQueue<>(),r->{
             Thread thread=new Thread(r,"Control Character preview");thread.setDaemon(true);return thread;
         });
     private static final String OCCUPIED="Character previews are still busy. Try again when a file has closed.";
+    // Never compete for the process-wide single-flight native renderer.
+    // Only the two already admitted workers can queue or enter; cancellation,
+    // UI actions and opening a provider never acquire this lock.
+    private static final ReentrantLock RENDER_ENTRY=new ReentrantLock(true);
     private Future<?> preview;
     private Uri source,deferredPick;
     private boolean active,picking;
@@ -333,21 +337,29 @@ final class ElysiumCharacterPicker {
                 if(signal.isCanceled())return;
                 if(file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
-                int descriptor=file.getFd();
-                if(descriptor<0)throw new IOException();
-                if(signal.isCanceled())return;
-                try{frame=ElysiumCharacter.project(descriptor,request);}
-                catch(IllegalStateException failure){
-                    // An edge-on mesh can have no visible face. Only on a turn,
-                    // make at most one independent projection of the last exact
-                    // view through this same descriptor. No provider retry, old
-                    // pixels, or fallback to another representation.
-                    error=failure.getMessage();
-                    if(previous==null||signal.isCanceled()||!allowed(uri,scoped))throw new IOException();
+                try{RENDER_ENTRY.lockInterruptibly();}
+                catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new IOException();}
+                try{
+                    // A read grant can end while another signed frame renders.
+                    if(signal.isCanceled()||!allowed(uri,scoped)||signal.isCanceled()
+                            ||Thread.currentThread().isInterrupted())throw new IOException();
+                    int descriptor=file.getFd();
+                    if(descriptor<0||Thread.currentThread().isInterrupted())throw new IOException();
                     if(signal.isCanceled())return;
-                    frame=ElysiumCharacter.project(descriptor,previous);
-                    recovered=true;
-                }
+                    try{frame=ElysiumCharacter.project(descriptor,request);}
+                    catch(IllegalStateException failure){
+                        // An edge-on mesh can have no visible face. Only on a turn,
+                        // make at most one independent projection of the last exact
+                        // view through this same descriptor. No provider retry, old
+                        // pixels, or fallback to another representation.
+                        error=failure.getMessage();
+                        if(previous==null||signal.isCanceled()||!allowed(uri,scoped)
+                                ||Thread.currentThread().isInterrupted())throw new IOException();
+                        if(signal.isCanceled())return;
+                        frame=ElysiumCharacter.project(descriptor,previous);
+                        recovered=true;
+                    }
+                }finally{RENDER_ENTRY.unlock();}
                 if(signal.isCanceled())return;
                 if(scoped!=null){
                     if(!frame.revision().equals(scoped.revision()))
