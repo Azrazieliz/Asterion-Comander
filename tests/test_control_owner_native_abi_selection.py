@@ -85,6 +85,18 @@ class OwnerNativeAbiSelectionTest(unittest.TestCase):
                         self.invoke(*args)
                 verify.assert_called_once()
 
+    def test_owner_gradle_has_no_legacy_model_delivery_path(self):
+        app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
+        settings, tasks = app.split("// Owner release packaging requires the owned native runtime.", 1) if "// Owner release packaging requires the owned native runtime." in app else (app, app)
+        self.assertIn("if (System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT'))", settings)
+        self.assertIn("Legacy model delivery is disabled on the native Control branch", settings)
+        self.assertNotIn("new File(aiDelivery", app)
+        release = tasks.split("if (nativeDelivery != null) {\n  def verifyNativeSourceDelivery", 1)[0]
+        self.assertNotIn("control_ai_release_pack.py", app)
+        self.assertNotIn("'--purpose', 'production'", release)
+        self.assertNotIn("native or legacy", release)
+        self.assertIn("if (nativeDelivery == null || ownerVersionCode == null", release)
+
     def test_gradle_wiring_filters_only_the_explicit_native_owner_release(self):
         app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
         config, project = app.split("\nandroid {\n", 1)
