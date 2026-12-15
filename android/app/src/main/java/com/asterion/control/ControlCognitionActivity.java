@@ -534,9 +534,24 @@ public final class ControlCognitionActivity extends Activity {
         body.removeAllViews();memoryQuery=null;memoryResults=null;
         switch(tab){case "Memory":renderMemory();break;case "Presence":renderPresence();break;case "Capabilities":renderCapabilities();break;default:renderWork();}
     }
+    private void openAsterionFiles(){
+        if(!alive||!started||!"Work".equals(tab))return;
+        if(!NativeControlKernel.available()){
+            showNotice("Asterion Files needs the native runtime. No file was opened.");return;
+        }
+        try{
+            // The private Activity and its WP09 superclass exist only in native
+            // deliveries. Never send the selection to an external resolver.
+            Class<?> workspace=Class.forName("com.asterion.control.ControlFilesActivity",false,getClassLoader());
+            startActivity(new Intent(this,workspace));
+        }catch(ClassNotFoundException|LinkageError|RuntimeException unavailable){
+            showNotice("The Asterion Files workspace is unavailable in this build.");
+        }
+    }
     private void renderWork(){
         LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
-        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,14);
+        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));gap(body,6);
+        body.addView(button("Asterion Files",this::openAsterionFiles),lp(-1,48));gap(body,14);
         WorkRows rows=workRows;
         if(rows==null){card(card(runtime==null?"Work status unavailable":"Loading work",null));return;}
         JSONArray tasks=state.optJSONArray("tasks");

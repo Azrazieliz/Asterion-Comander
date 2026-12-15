@@ -13,6 +13,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/control_self_source.py"
 REQUIRED = (
     "native/control-intelligence/src/lib.rs",
     "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+    "android/app/src/nativeFiles/java/com/asterion/control/ControlFilesActivity.java",
     "shared/asterion-files/native/src/lib.rs",
     "shared/asterion-files/asterion/__init__.py",
 )

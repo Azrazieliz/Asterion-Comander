@@ -100,8 +100,15 @@ android {
       if (nativeDelivery != null) {
         jniLibs.setSrcDirs([new File(nativeDelivery, 'jniLibs')])
         java.srcDir(new File(nativeDelivery, 'java'))
+        java.srcDir('src/nativeFiles/java')
       }
     }
+  }
+  // Both variants use the staged WP09 SDK. Non-native builds never declare
+  // a component whose superclass is absent; the main manifest stays shared.
+  if (nativeDelivery != null) {
+    sourceSets.debug.manifest.srcFile 'src/nativeFiles/AndroidManifest.xml'
+    sourceSets.release.manifest.srcFile 'src/nativeFiles/AndroidManifest.xml'
   }
   androidResources { noCompress += ['gguf'] }
   packaging {
@@ -170,7 +177,8 @@ def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec
   inputs.files(fileTree(new File(repo, 'native/control-intelligence/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'shared/asterion-files/native/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'shared/asterion-files/asterion')) { include '**/*.py' },
-    fileTree(file('src/main/java')) { include '**/*.java' }, controlSelfSourceTool,
+    fileTree(file('src/main/java')) { include '**/*.java' },
+    fileTree(file('src/nativeFiles/java')) { include '**/*.java' }, controlSelfSourceTool,
     new File(repo, 'docs/control-native-intelligence/OWNER_REQUIREMENTS.md'),
     new File(repo, 'docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md'),
     new File(repo, 'docs/control-native-intelligence/REQUIREMENTS.json'),

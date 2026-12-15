@@ -60,6 +60,7 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
             checkout = root / "source-checkout"
             names = ["native/control-intelligence/src/lib.rs",
                      "android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java",
+                     "android/app/src/nativeFiles/java/com/asterion/control/ControlFilesActivity.java",
                      "shared/asterion-files/native/src/lib.rs", "shared/asterion-files/asterion/__init__.py",
                      "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
                      "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.md",
@@ -197,7 +198,7 @@ class NativeApkCodeEnvelopeTest(unittest.TestCase):
             with self.subTest(case=case), self.assertRaisesRegex(ValueError, "self-source"):
                 self.verify_inert_package(dex=dex_envelope(), source_case=case)
         report = self.verify_inert_package(dex=dex_envelope())
-        self.assertEqual(report["bundledSelfSource"]["files"], 8)
+        self.assertEqual(report["bundledSelfSource"]["files"], 9)
         self.assertRegex(report["bundledSelfSource"]["identity"], r"^[a-f0-9]{64}$")
         self.assertFalse(report["deviceExecutionPerformed"])
 

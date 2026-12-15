@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The workspace is reached only from Control. No external URI or shared storage grant. -->
+        <activity android:name="com.asterion.control.ControlFilesActivity"
+                  android:exported="false" android:windowSoftInputMode="adjustResize"/>
+    </application>
+</manifest>

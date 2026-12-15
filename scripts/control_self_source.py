@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_GROUPS = (
     ('native/control-intelligence/src', '*.rs', 'lib.rs'),
     ('android/app/src/main/java', '*.java', 'com/asterion/control/ControlCognitionActivity.java'),
+    ('android/app/src/nativeFiles/java', '*.java', 'com/asterion/control/ControlFilesActivity.java'),
     ('shared/asterion-files/native/src', '*.rs', 'lib.rs'),
     ('shared/asterion-files/asterion', '*.py', '__init__.py'),
 )
