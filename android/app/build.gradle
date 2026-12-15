@@ -43,7 +43,12 @@ if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
 def publicBrowserBenchmark = providers.gradleProperty('controlPublicBrowserBenchmark').orElse('false').get() == 'true'
 android {
   namespace 'com.asterion.control'
-  compileSdk 37
+  // The pinned Tor AAR requires the 37.2 platform; keep the install and target APIs unchanged.
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
   defaultConfig {
     applicationId 'com.asterion.control'
     minSdk 29
