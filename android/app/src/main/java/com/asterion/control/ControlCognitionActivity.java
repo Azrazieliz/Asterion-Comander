@@ -50,7 +50,8 @@ public final class ControlCognitionActivity extends Activity {
     private LinearLayout root,body,tabs,memoryResults;
     private TextView nativeBadge,subtitle,notice;
     private ElysiumPresenceView presence;
-    private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice);
+    private final ElysiumCharacterPicker characters=new ElysiumCharacterPicker(this,this::characterChanged,this::showNotice,
+        ()->NexusLibraryClient.prepare(this));
     private ImageView characterHero;
     private LinearLayout characterPanel;
     private AlertDialog characterTransform;
@@ -1346,6 +1347,9 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void characterChanged(){
         if(!alive||!started)return;
+        if(characters.selected()==null&&characterTransform!=null){
+            AlertDialog retired=characterTransform;characterTransform=null;retired.dismiss();
+        }
         syncCharacterHero();
         bindCharacterPanel();
     }
@@ -1574,6 +1578,7 @@ public final class ControlCognitionActivity extends Activity {
                 "Workspace view only. It does not activate voice or run file code, certify the publisher, or change Elysium’s memory or overlay.",
                 14,DesignSystem.MUTED,false));
             gap(panel,10);panel.addView(button(selected==null?"Choose Character file":"Choose another Character",characters::choose));
+            if(characters.canChooseLibrary()){gap(panel,8);panel.addView(button("Choose Character in Nexus",characters::chooseLibrary));}
             if(selected!=null){gap(panel,8);panel.addView(button("Clear Character",characters::clear));}
         }
     }
@@ -1848,6 +1853,7 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
+        if(requestCode==ElysiumCharacterPicker.LIBRARY_REQUEST){characters.receiveLibrary(resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
     }

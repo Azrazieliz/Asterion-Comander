@@ -1,0 +1,138 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.content.Intent;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class NexusLibraryReadHost {
+    private static final String TOKEN="c".repeat(64), ITEM="a".repeat(64), REV="b".repeat(64), OTHER="d".repeat(64);
+    private static final String CONTRACT="asterion.control.library/1";
+    private static final String AUTHORITY="com.asterion.nexus.control-library";
+    private static int projections;
+    private static String nativeRevision=REV;
+    private static Runnable onProject=()->{};
+    private final Activity screen=new Activity();
+    private final byte[] content=new byte[256];
+    private final ElysiumCharacterPicker picker=new ElysiumCharacterPicker(screen,()->{},msg->notice=msg,
+        ()->NexusLibraryClient.prepare(screen));
+    private String notice="";
+    private NexusLibraryReadHost()throws Exception{
+        for(int i=0;i<content.length;i++)content[i]=(byte)i;
+        screen.resolver.content=content;screen.resolver.scope=TOKEN;
+        screen.resolver.expectedUri="content://"+AUTHORITY+"/v1/read/"+TOKEN+"/"+ITEM+"/"+REV;
+        rows(new JSONArray().put(k01()));
+        picker.start();
+    }
+    static ElysiumCharacter.Frame project(int descriptor){
+        require(descriptor==9);projections++;onProject.run();
+        return new ElysiumCharacter.Frame(nativeRevision,"host-only","neutral-character","neutral-surface","Neutral fixture",
+            ElysiumCharacter.PLATE,ElysiumCharacter.PLATE,1,1,new int[]{-1},new double[0],-1,0,-1,-1,"");
+    }
+    private JSONObject k01()throws Exception{
+        return new JSONObject().put("itemId",ITEM).put("revision",REV).put("type","K01")
+            .put("bytes",256).put("sha256",NexusLibraryProtocol.hash(content)).put("mime","application/x-asterion");
+    }
+    private void rows(JSONArray items)throws Exception{
+        screen.resolver.receipt=new JSONObject().put("contract",CONTRACT).put("items",items);
+    }
+    private static Intent grant(){
+        return new Intent("fixture").putExtra("contract",CONTRACT).putExtra("authority",AUTHORITY)
+            .putExtra("scope",TOKEN).putExtra("expires_at_ms",System.currentTimeMillis()+840000L);
+    }
+    private void choose(){
+        picker.chooseLibrary();require(screen.launches==1);
+        require(screen.last.action.equals("asterion.control.library.v1.request_read"));
+        require(screen.last.component.name().equals("com.asterion.nexus.NexusControlLibraryConsentActivity"));
+        require(screen.last.extras.isEmpty()&&screen.last.getData()==null&&screen.last.getFlags()==0);
+    }
+    private void settle()throws Exception{
+        Runnable callback=screen.ui.poll(3500,TimeUnit.MILLISECONDS);
+        if(callback==null)throw new AssertionError("No picker callback");
+        callback.run();
+        require(!picker.busy());
+    }
+    private void visible(){require(picker.selected()!=null&&picker.image()!=null);}
+    private void blank(){require(picker.selected()==null&&picker.image()==null);}
+    private static void require(boolean good){if(!good)throw new AssertionError();}
+    private void run(String name)throws Exception{
+        if(name.equals("missing-owner-approval"))AppBridge.version="";
+        if(name.equals("provider-changed"))screen.pm.provider.grantUriPermissions=true;
+        if(name.equals("missing-owner-approval")||name.equals("provider-changed")){
+            picker.chooseLibrary();
+            require(screen.launches==0&&screen.resolver.opens==0&&notice.contains("unavailable"));return;
+        }
+
+        choose();
+        // Consent pauses Control. Do not fetch Library data before Control returns.
+        picker.stop();
+        Intent result=grant();
+        switch(name){
+            case "original"->rows(new JSONArray().put(k01()).put(new JSONObject().put("type","original").put("itemId",OTHER)
+                .put("revision",OTHER).put("parentItemId",ITEM).put("parentRevision",REV)
+                .put("sha256",OTHER).put("bytes",242).put("mime","image/png")));
+            case "expired"->result.putExtra("expires_at_ms",System.currentTimeMillis()-100);
+            case "app-replaced"->AppBridge.version="new installed revision";
+            case "wrong-contract"->result.putExtra("contract","unrecognized fixture");
+            case "extra-data"->result.putExtra("another","not part of the selection");
+            case "modified-bytes"->screen.resolver.content=new byte[256];
+            case "truncated-file"->screen.resolver.content=new byte[255];
+            case "other-revision"->nativeRevision=OTHER;
+            case "out-of-scope"->screen.resolver.refusal="OUT_OF_SCOPE";
+            case "revoked-before-project"->screen.resolver.readFinished=()->screen.resolver.refusal="REVOKED";
+            case "revoked-after-project"->onProject=()->screen.resolver.refusal="REVOKED";
+        }
+        if(name.equals("rotation")){
+            Object handoff=picker.detachLocalPickerForRecreation();
+            picker.destroy();
+            ElysiumCharacterPicker replacement=new ElysiumCharacterPicker(screen,()->{},msg->{});
+            replacement.resumeLocalPickerAfterRecreation(handoff);
+            replacement.receiveLibrary(Activity.RESULT_OK,result);require(screen.resolver.lists==0);
+            replacement.start();
+            Runnable publish=screen.ui.poll(3500,TimeUnit.MILLISECONDS);
+            require(publish!=null);publish.run();
+            require(replacement.selected()!=null&&replacement.image()!=null&&screen.resolver.opens==1);
+            replacement.destroy();return;
+        }
+        picker.receiveLibrary(name.equals("cancelled")?0:Activity.RESULT_OK,result);
+        require(screen.resolver.lists==0&&screen.resolver.opens==0);blank();
+        picker.start();
+        switch(name){
+            case "wrong-contract","expired","cancelled","app-replaced","extra-data"->{
+                require(!picker.busy()&&screen.resolver.lists==0&&screen.resolver.opens==0);blank();return;
+            }
+            case "late-revocation"->{
+                Runnable publish=screen.ui.poll(3500,TimeUnit.MILLISECONDS);
+                require(publish!=null);AppBridge.version="replaced after verification";publish.run();
+                blank();require(projections==1);return;
+            }
+        }
+        settle();
+        switch(name){
+            case "modified-bytes","truncated-file","revoked-before-project",
+                 "revoked-after-project","other-revision","out-of-scope"->{
+                blank();require(!notice.isBlank()&&(!notice.contains(TOKEN)));
+                require(projections==(name.equals("revoked-after-project")||name.equals("other-revision")?1:0));
+                if(name.equals("out-of-scope"))require(notice.contains("scope")&&screen.resolver.opens==0);
+                if(name.equals("revoked-before-project")||name.equals("revoked-after-project"))require(notice.contains("access ended"));
+                if(name.equals("truncated-file"))require(notice.contains("unreadable"));
+                if(name.equals("modified-bytes"))require(notice.contains("approved bytes"));
+                if(name.equals("other-revision"))require(notice.contains("revision differs"));
+            }
+            case "exact","original"->{visible();require(projections==1&&screen.resolver.opens==1&&screen.resolver.lists==3);}
+            case "idle-revocation"->{
+                visible();screen.resolver.refusal="REVOKED";
+                settle();blank();require(projections==1&&notice.contains("cleared"));
+            }
+            case "background"->{
+                visible();picker.stop();blank();require(projections==1);
+            }
+            default->throw new AssertionError(name);
+        }
+    }
+    public static void main(String[] args)throws Exception{
+        NexusLibraryReadHost test=new NexusLibraryReadHost();
+        try{test.run(args[0]);}finally{test.picker.destroy();}
+    }
+}

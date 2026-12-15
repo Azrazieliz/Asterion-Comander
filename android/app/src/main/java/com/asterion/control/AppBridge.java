@@ -96,6 +96,16 @@ final class AppBridge {
     if(installed.getLongVersionCode()!=expected.version||installed.lastUpdateTime!=expected.lastUpdate)
       throw new SecurityException("Installed partner version changed");
   }
+  /** Identity continuity for a separately consented public partner channel.
+   * This is not a Library grant and never calls a partner's private provider. */
+  static String approvedExternalIdentity(Context ctx,String pkg)throws Exception{
+    Approval a=currentApproval(ctx,pkg);
+    JSONObject binding=new JSONObject().put("package",pkg).put("signer",a.signer)
+        .put("epoch",a.epoch).put("version",a.version).put("lastUpdate",a.lastUpdate);
+    byte[] digest=MessageDigest.getInstance("SHA-256").digest(binding.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    StringBuilder hex=new StringBuilder();for(byte b:digest)hex.append(String.format(java.util.Locale.US,"%02x",b&255));
+    return hex.toString();
+  }
   private static boolean sameOperationAuthority(SharedPreferences p,String id,Approval expected){
     return PartnerDispatchPolicy.sameOperationAuthority(p.getString("request_epoch:"+id,""),
         p.getLong("request_version:"+id,-1),p.getLong("request_update:"+id,0),

@@ -136,18 +136,26 @@ pub(super) fn acquire_reserved(request:&Value,cancel:&AtomicBool,retained:u64,me
     complete_acquisition(request,&acquired,model,cancel)
 }
 
+// Surface replay is independent of semantic supervision. Never drop an
+// unlabelled selection row: that would let an exact subset qualify the whole
+// request. Both one-shot and checkpointed selection require the same target.
+pub(super) fn selection_target(row:&Value)->Result<&Value,String>{
+    let root=array(&row["tree"],"nodes")?.iter()
+        .find(|node|node["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
+    root.get("meaning").filter(|value|!value.is_null())
+        .ok_or_else(||"E_LANGUAGE_ALIGNMENT: independent selection meaning".to_owned())
+}
+
 pub(super) fn complete_acquisition(request:&Value,acquired:&Value,model:LanguageModel,cancel:&AtomicBool)->Result<Value,String>{
     let rows=array(request,"observations")?;
     let mut semantic_selection=Vec::new();
     for row in rows.iter().filter(|r|r["partition"]=="selection" && request["evaluateSemanticSelection"]!=false) {
         cancelled(cancel)?;
-        let root=array(&row["tree"],"nodes")?.iter().find(|n|n["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
-        if let Some(expected)=root.get("meaning") {
-            let check=super::parse(&json!({"model":model,"text":row["text"],"language":row.get("language").cloned().unwrap_or(Value::Null),
-                "grant":request.get("parseGrant").cloned().unwrap_or(json!({"work":100000,"memoryBytes":67108864}))}),cancel)?;
-            semantic_selection.push(json!({"observation":row["id"],"sourceWork":row["sourceWork"],
-                "exact":check["state"]=="understood" && check["interpretations"][0]["meaning"]==*expected,"result":check}));
-        }
+        let expected=selection_target(row)?;
+        let check=super::parse(&json!({"model":model,"text":row["text"],"language":row.get("language").cloned().unwrap_or(Value::Null),
+            "grant":request.get("parseGrant").cloned().unwrap_or(json!({"work":100000,"memoryBytes":67108864}))}),cancel)?;
+        semantic_selection.push(json!({"observation":row["id"],"sourceWork":row["sourceWork"],
+            "exact":check["state"]=="understood" && check["interpretations"][0]["meaning"]==*expected,"result":check}));
     }
     let semantic_executed=request["evaluateSemanticSelection"]!=false;
     let semantic_exact=semantic_executed&&!semantic_selection.is_empty()&&semantic_selection.iter().all(|row|row["exact"]==true);

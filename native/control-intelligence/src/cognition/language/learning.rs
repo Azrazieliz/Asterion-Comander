@@ -126,8 +126,8 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             },
             "selection"=>{
                 if state.selection_cursor>=state.observations.len(){state.phase="done".into();continue;}
-                let row=&state.observations[state.selection_cursor];let root=array(&row["tree"],"nodes")?.iter().find(|node|node["id"]==row["tree"]["root"]).ok_or("E_LANGUAGE_ALIGNMENT: selection root")?;
-                let expected=root.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: independent selection meaning")?;
+                let row=&state.observations[state.selection_cursor];
+                let expected=acquisition::selection_target(row)?;
                 let acquired=state.acquisition.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: fitted model")?;
                 let mut parse_request=json!({"model":acquired["model"],"text":row["text"],"language":row["language"],"grant":{"work":work-consumed,"memoryBytes":memory.saturating_sub(resident)}});
                 if let Some(primitive_work)=request["grant"].get("primitiveWork"){parse_request["grant"]["primitiveWork"]=primitive_work.clone();}
@@ -140,7 +140,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     resident=resident.saturating_sub(previous).saturating_add(bytes(&checkpoint)?);state.selection_checkpoint=Some(checkpoint);
                     diagnostic=parsed.get("verificationDiagnostic").and_then(Value::as_str).map(str::to_owned);suspension=Some(if parsed["suspension"]=="work"{"work"}else{"selection-resource"});charge(&mut state,&mut consumed,used)?;break;
                 }
-                let result=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exact":parsed["state"]=="understood"&&parsed["interpretations"][0]["meaning"]==expected,"result":parsed});
+                let result=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exact":parsed["state"]=="understood"&&parsed["interpretations"][0]["meaning"]==*expected,"result":parsed});
                 resident=resident.saturating_sub(previous).saturating_add(bytes(&result)?);state.selection_checkpoint=None;state.selection.push(result);state.selection_cursor+=1;charge(&mut state,&mut consumed,used)?;
             },
             _=>return Err("E_LANGUAGE_LEARNING_CHECKPOINT: unsupported acquisition stage".into()),

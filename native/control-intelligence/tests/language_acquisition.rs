@@ -270,6 +270,62 @@ fn surface_replay_cannot_qualify_an_incorrect_or_unevaluated_meaning(){
 }
 
 #[test]
+fn no_fitted_verdict_from_an_exact_subset_of_the_requested_meanings(){
+    for operation in ["cognition.language.acquire","cognition.language.learn"]{
+        for absent in [true,false]{
+            let mut rows=fixture();
+            // The first selection still parses exactly. The second has a valid
+            // surface but no independent meaning to compare against.
+            let row=rows.iter_mut().find(|row|row["id"]=="fr-held").unwrap();
+            let root=row["tree"]["root"].clone();
+            let target=row["tree"]["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|node|node["id"]==root).unwrap().as_object_mut().unwrap();
+            if absent{target.remove("meaning");}else{target.insert("meaning".into(),Value::Null);}
+            if absent && operation=="cognition.language.acquire"{
+                let deferred=dispatch(json!({"operation":operation,"observations":rows,"policy":policy(rows.len()),
+                    "evaluateSemanticSelection":false})).unwrap();
+                assert_eq!(deferred["state"],"acquired");
+                assert_eq!(deferred["semanticSelectionExecuted"],false);
+                assert_eq!(deferred["semanticSelectionExact"],false);
+                assert_eq!(deferred["generalLanguageQualified"],false);
+            }
+            let outcome=dispatch(json!({"operation":operation,"observations":rows,"policy":policy(rows.len())}));
+            if let Ok(receipt)=&outcome{
+                panic!("{operation}: missing target (absent={absent}) produced {} from {} of {} selections",
+                    receipt["state"],receipt["semanticSelection"].as_array().unwrap().len(),
+                    receipt["surfaceSelection"].as_array().unwrap().len());
+            }
+            assert!(outcome.unwrap_err().starts_with("E_LANGUAGE_ALIGNMENT: independent selection meaning"));
+        }
+    }
+}
+
+#[test]
+fn exact_bilingual_selection_is_narrow_evidence_not_general_language_readiness(){
+    let rows=fixture();
+    for operation in ["cognition.language.acquire","cognition.language.learn"]{
+        let receipt=dispatch(json!({"operation":operation,"observations":rows,"policy":policy(rows.len())})).unwrap();
+        assert_eq!(receipt["state"],"fitted");
+        assert_eq!(receipt["semanticSelectionExact"],true);
+        assert_eq!(receipt["selectionParametersUpdated"],false);
+        assert_eq!(receipt["generalLanguageQualified"],false);
+        let selected=receipt["semanticSelection"].as_array().unwrap();
+        assert_eq!(selected.len(),2);
+        for (row,id) in selected.iter().zip(["en-held","fr-held"]){
+            assert_eq!(row["observation"],id);
+            assert_eq!(row["exact"],true);
+            let parse=&row["result"];
+            assert_eq!(parse["state"],"understood");
+            assert_eq!(parse["completeSearch"],true);
+            assert_eq!(parse["interpretations"].as_array().unwrap().len(),1);
+            assert_eq!(parse["interpretations"][0]["surfaceReplayed"],true);
+            assert_eq!(parse["generalLanguageQualified"],false);
+            assert_eq!(parse["worldFactsAsserted"],false);
+        }
+    }
+}
+
+#[test]
 fn morphology_source_deletion_invalidates_every_dependent_derived_form(){
     let row=|id:&str,lemma:&str,surface:&str,partition:&str|json!({"id":id,"sourceWork":format!("morphology-work:{id}"),"sourceRoots":[format!("morphology-original:{id}")],
         "lemma":lemma,"surface":surface,"language":"en","category":"proposition","partition":partition,

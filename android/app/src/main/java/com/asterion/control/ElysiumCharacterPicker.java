@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -21,11 +22,62 @@ import java.util.function.Consumer;
  * Nexus nor approval to execute, retain, or export anything in the package.
  */
 final class ElysiumCharacterPicker {
-    static final int REQUEST=7133;
+    static final int REQUEST=7133,LIBRARY_REQUEST=7134;
     private static final String FAILED="Could not read this Character file. Choose a local, readable K01 .asterion document.";
     private final Activity screen;
     private final Runnable changed;
     private final Consumer<String> notice;
+    @FunctionalInterface interface LibraryChooser {LibraryRequest prepare()throws Exception;}
+    interface LibraryRequest {
+        Intent intent();
+        LibrarySource accept(Intent result)throws Exception;
+    }
+    interface LibrarySource {
+        boolean current();
+        ParcelFileDescriptor open(CancellationSignal stop)throws Exception;
+        String revision();
+        void confirm(CancellationSignal stop)throws Exception;
+        void close();
+    }
+    static final class LibraryFailure extends IOException {
+        LibraryFailure(String notice){super(notice);}
+    }
+    private final LibraryChooser libraryChooser;
+    private LibraryRequest requestedLibrary;
+    private LibrarySource library,deferredLibrary;
+    private LibraryWatch watching;
+    private static final ScheduledThreadPoolExecutor WATCHES=new ScheduledThreadPoolExecutor(1,r->{
+        Thread thread=new Thread(r,"Control Character read authority");thread.setDaemon(true);return thread;
+    });
+    static {WATCHES.setRemoveOnCancelPolicy(true);}
+    // No continuation or re-select on revoke. Nexus cannot recall delivered
+    // bytes, so explicitly remove settled pixels if authority stops verifying.
+    private final class LibraryWatch implements Runnable {
+        final LibrarySource watched;
+        final CancellationSignal stop=new CancellationSignal();
+        private Future<?> next;
+        LibraryWatch(LibrarySource watched){this.watched=watched;}
+        synchronized void schedule(){
+            if(!stop.isCanceled())next=WATCHES.schedule(this,1000,TimeUnit.MILLISECONDS);
+        }
+        synchronized void end(){
+            stop.cancel();
+            if(next!=null)next.cancel(true);
+        }
+        public void run(){
+            try{
+                if(stop.isCanceled())return;
+                watched.confirm(stop);schedule();
+            }catch(Exception unconfirmed){
+                screen.runOnUiThread(()->{
+                    if(active&&watching==this&&!stop.isCanceled()){
+                        retire();notice.accept("Nexus access could not be confirmed. Character was cleared.");
+                        changed.run();
+                    }
+                });
+            }
+        }
+    }
     private static final class Viewpoint {
         final ElysiumCharacter state;
         Bitmap image;
@@ -48,28 +100,37 @@ final class ElysiumCharacterPicker {
     private CancellationSignal opening;
 
     ElysiumCharacterPicker(Activity screen,Runnable changed,Consumer<String> notice){
-        this.screen=screen;this.changed=changed;this.notice=notice;
+        this(screen,changed,notice,null);
+    }
+    ElysiumCharacterPicker(Activity screen,Runnable changed,Consumer<String> notice,LibraryChooser libraryChooser){
+        this.screen=screen;this.changed=changed;this.notice=notice;this.libraryChooser=libraryChooser;
     }
     void start(){
         active=true;
         Uri uri=deferredPick;deferredPick=null;
-        if(uri!=null)openPicked(uri);
+        LibrarySource granted=deferredLibrary;deferredLibrary=null;
+        if(granted!=null)openLibrary(granted);
+        else if(uri!=null)openPicked(uri);
     }
     // A configuration change may replace the screen while the system picker
     // is still open. Move the gesture once, never a result, URI, or grant.
     static final class LocalPickerHandoff {
         private boolean pending=true;
-        private LocalPickerHandoff(){}
+        private LibraryRequest requestedLibrary;
+        private LocalPickerHandoff(LibraryRequest requestedLibrary){this.requestedLibrary=requestedLibrary;}
         private boolean take(){boolean hadRequest=pending;pending=false;return hadRequest;}
     }
     LocalPickerHandoff detachLocalPickerForRecreation(){
         if(!picking)return null;
         picking=false;
-        return new LocalPickerHandoff();
+        LibraryRequest request=requestedLibrary;requestedLibrary=null;
+        return new LocalPickerHandoff(request);
     }
     void resumeLocalPickerAfterRecreation(Object retained){
-        if(retained instanceof LocalPickerHandoff handoff&&handoff.take()&&!active&&!picking&&deferredPick==null)
-            picking=true;
+        if(retained instanceof LocalPickerHandoff handoff&&handoff.take()&&!active&&!picking&&deferredPick==null
+                &&deferredLibrary==null){
+            requestedLibrary=handoff.requestedLibrary;handoff.requestedLibrary=null;picking=true;
+        }
     }
     void stop(){
         active=false;
@@ -77,7 +138,7 @@ final class ElysiumCharacterPicker {
         // gesture only, never any previous URI, content, or pending projection.
         retire();
     }
-    void destroy(){stop();picking=false;}
+    void destroy(){stop();picking=false;requestedLibrary=null;}
     ElysiumCharacter.Selected selected(){return focused.state.selected();}
     Bitmap image(){return focused.image;}
     ElysiumCharacter.Selected companion(){return other==null?null:other.state.selected();}
@@ -99,6 +160,38 @@ final class ElysiumCharacterPicker {
         catch(RuntimeException unavailable){picking=false;notice.accept("No document picker is available.");}
     }
 
+    boolean canChooseLibrary(){return libraryChooser!=null;}
+    void chooseLibrary(){
+        if(!active||picking||busy()||libraryChooser==null)return;
+        if(!NativeControlKernel.available()){
+            notice.accept("Native Character rendering is unavailable in this build.");return;
+        }
+        try{
+            requestedLibrary=libraryChooser.prepare();
+            picking=true;screen.startActivityForResult(requestedLibrary.intent(),LIBRARY_REQUEST);
+        }catch(Exception unavailable){
+            picking=false;requestedLibrary=null;
+            notice.accept("Scoped Nexus access is unavailable. Check that the signed Nexus build supports it and is approved in app integrations.");
+        }
+    }
+    void receiveLibrary(int resultCode,Intent data){
+        if(!picking||requestedLibrary==null)return;
+        LibraryRequest pending=requestedLibrary;
+        picking=false;requestedLibrary=null;
+        if(resultCode!=Activity.RESULT_OK)return;
+        try{
+            LibrarySource accepted=pending.accept(data);
+            if(active)openLibrary(accepted);
+            else deferredLibrary=accepted;
+        }catch(Exception denied){notice.accept("Nexus access was not approved or ended. Select the Character again.");}
+    }
+    private void openLibrary(LibrarySource granted){
+        if(!granted.current()){
+            granted.close();notice.accept("Nexus access ended. Select the Character again.");return;
+        }
+        retire();library=granted;load(null,focused,focused.state.choose());
+    }
+
     private boolean readable(Uri uri){
         try{
             return android.provider.DocumentsContract.isDocumentUri(screen,uri)&&
@@ -108,7 +201,7 @@ final class ElysiumCharacterPicker {
     }
 
     void receive(int resultCode,Intent data){
-        if(!picking)return;
+        if(!picking||requestedLibrary!=null)return;
         picking=false;
         if(resultCode!=Activity.RESULT_OK)return;
         Uri uri=data==null?null:data.getData();
@@ -135,7 +228,10 @@ final class ElysiumCharacterPicker {
     }
 
     private boolean ready(ElysiumCharacter.Selected expected){
-        return active&&!picking&&!busy()&&expected!=null&&expected==selected()&&source!=null;
+        if(library!=null&&!library.current()){
+            retire();notice.accept("Nexus access ended. Select the Character again.");changed.run();return false;
+        }
+        return active&&!picking&&!busy()&&expected!=null&&expected==selected()&&(source!=null||library!=null);
     }
 
     void display(ElysiumCharacter.Selected expected,int mode,int delta){
@@ -169,7 +265,7 @@ final class ElysiumCharacterPicker {
         if(!ready(expected)||other==null)return;
         // Both views are already visible. Switching the controls should not
         // read the file, but must not expose either after access ends.
-        if(!readable(source)){
+        if(library==null&&!readable(source)){
             retire();notice.accept("Document access ended. Select the file again.");
         }else{
             if(keepOnly){
@@ -202,14 +298,19 @@ final class ElysiumCharacterPicker {
         other=null;projecting=null;editingB=false;source=null;deferredPick=null;
         if(opening!=null){opening.cancel();opening=null;}
         if(preview!=null){preview.cancel(true);preview=null;}
+        if(watching!=null){watching.end();watching=null;}
+        if(library!=null){library.close();library=null;}
+        if(deferredLibrary!=null){deferredLibrary.close();deferredLibrary=null;}
     }
 
-    private ParcelFileDescriptor open(Uri uri,CancellationSignal signal)throws IOException{
-        if(signal.isCanceled()||!readable(uri)||signal.isCanceled())return null;
-        return screen.getContentResolver().openFileDescriptor(uri,"r",signal);
+    private boolean allowed(Uri uri,LibrarySource scoped){return scoped==null?readable(uri):scoped.current();}
+    private ParcelFileDescriptor open(Uri uri,LibrarySource scoped,CancellationSignal signal)throws Exception{
+        if(signal.isCanceled()||!allowed(uri,scoped)||signal.isCanceled())return null;
+        return scoped==null?screen.getContentResolver().openFileDescriptor(uri,"r",signal):scoped.open(signal);
     }
 
     private void load(Uri uri,Viewpoint target,ElysiumCharacter.Request request){
+        LibrarySource scoped=library;
         ElysiumCharacter.Request previous=target.state.previousView(request);
         CancellationSignal signal=new CancellationSignal();
         opening=signal;projecting=target;
@@ -223,12 +324,12 @@ final class ElysiumCharacterPicker {
             ElysiumCharacter.Frame frame=null;
             Bitmap bitmap=null;
             boolean recovered=false;
-            String error=FAILED;
-            try(ParcelFileDescriptor file=open(uri,signal)){
+            String error=scoped==null?FAILED:"The selected Nexus Character could not be verified and rendered.";
+            try(ParcelFileDescriptor file=open(uri,scoped,signal)){
                 // A late return still owns a descriptor to close, but no
                 // authority to inspect it if cancellation or revocation won.
                 if(signal.isCanceled())return;
-                if(file==null||!readable(uri))throw new IOException();
+                if(file==null||!allowed(uri,scoped))throw new IOException();
                 if(signal.isCanceled())return;
                 if(file.getStatSize()<=0)throw new IOException();
                 if(signal.isCanceled())return;
@@ -242,14 +343,21 @@ final class ElysiumCharacterPicker {
                     // view through this same descriptor. No provider retry, old
                     // pixels, or fallback to another representation.
                     error=failure.getMessage();
-                    if(previous==null||signal.isCanceled()||!readable(uri))throw new IOException();
+                    if(previous==null||signal.isCanceled()||!allowed(uri,scoped))throw new IOException();
                     if(signal.isCanceled())return;
                     frame=ElysiumCharacter.project(descriptor,previous);
                     recovered=true;
                 }
                 if(signal.isCanceled())return;
+                if(scoped!=null){
+                    if(!frame.revision().equals(scoped.revision()))
+                        throw new LibraryFailure("The signed Character revision differs from the one selected in Nexus.");
+                    scoped.confirm(signal);
+                }
+                if(signal.isCanceled())return;
                 bitmap=Bitmap.createBitmap(frame.argb(),frame.width(),frame.height(),Bitmap.Config.ARGB_8888);
-            }catch(RuntimeException|IOException|LinkageError failure){
+            }catch(Exception|LinkageError failure){
+                if(failure instanceof LibraryFailure denied)error=denied.getMessage();
                 frame=null;bitmap=null;
             }
             if(signal.isCanceled())return;
@@ -260,8 +368,9 @@ final class ElysiumCharacterPicker {
             screen.runOnUiThread(()->{
                 if(!active||projecting!=target||opening!=signal||!target.state.current(request)||signal.isCanceled())return;
                 opening=null;preview=null;projecting=null;
-                if(!readable(uri)){
-                    retire();notice.accept("Document access ended. Select the file again.");
+                if(!allowed(uri,scoped)){
+                    retire();notice.accept(scoped==null?"Document access ended. Select the file again.":
+                        result!=null?"Nexus access ended. Select the Character again.":message);
                 }else if(restored?target.state.restoreView(request,result):target.state.accept(request,result)){
                     if(target!=focused){
                         // A failed second angle can revalidate A, never mint B
@@ -271,6 +380,7 @@ final class ElysiumCharacterPicker {
                         focused=target;
                     }
                     source=uri;focused.image=rendered;
+                    if(scoped!=null&&watching==null){watching=new LibraryWatch(scoped);watching.schedule();}
                     if(restored)notice.accept("That angle couldn’t be shown. The previous view was rendered again.");
                 }else{
                     // A failed revision or source check invalidates both cursors.
