@@ -24,6 +24,8 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
     private record Document(String provider,String id){}
     private int nextPicker=FIRST;
     private Selection pending;
+    private static final int RUN_TYPED=0x1870;
+    private ControlFilesRunDialog calculation;
     // The SDK switches from the source URI to a private working file on
     // Edit a copy. Keep the original ineligible as a write target after that.
     private final HashSet<Document> originals=new HashSet<>();
@@ -40,6 +42,9 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
     }
     @Override protected void home(){
         super.home();setTitle("Asterion Files");
+        action("Run a calculation",()->startActivityForResult(
+            new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),RUN_TYPED));
+        label("Choose a local package to run its supported calculations on this device. Nothing is sent to Nexus.");
         label("Originals open read-only. Edit a copy to keep a local working document. Save As exports a separate file, not a Nexus Library entry.");
     }
     @Override protected void onSaveInstanceState(Bundle out){
@@ -47,9 +52,21 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
         // Never restore a pending SDK callback without its original session.
         out.putInt(FLOOR,nextPicker);
     }
+    boolean canReadOperator(Uri uri){
+        try{return !isFinishing()&&!isDestroyed()&&checked(uri,false)!=null;}
+        catch(RuntimeException denied){return false;}
+    }
+    void forgetCalculation(ControlFilesRunDialog owner){if(calculation==owner)calculation=null;}
+    private void retireCalculation(){
+        if(calculation!=null){calculation.cancel();calculation=null;}
+    }
+    @Override protected void onStop(){
+        retireCalculation();
+        super.onStop();
+    }
     private void notice(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
     private void cancel(int request,String message){
-        super.onActivityResult(request,RESULT_CANCELED,null);
+        if(request!=RUN_TYPED)super.onActivityResult(request,RESULT_CANCELED,null);
         if(!isFinishing()&&!isDestroyed())notice(message);
     }
 
@@ -65,6 +82,7 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
             cancel(request,pending!=null?"Finish the current file selection first.":"Reopen Files to choose another document.");
             return;
         }
+        retireCalculation();
         boolean multiple=!output&&choice.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE,false);
         Selection selection=new Selection(nextPicker++,request,output,multiple);
         pending=selection;
@@ -115,7 +133,8 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
         if(selection==null||selection.request()!=request||isFinishing()||isDestroyed())return;
         pending=null;
         if(result!=RESULT_OK){
-            super.onActivityResult(selection.sdkRequest(),RESULT_CANCELED,null);return;
+            if(selection.sdkRequest()!=RUN_TYPED)super.onActivityResult(selection.sdkRequest(),RESULT_CANCELED,null);
+            return;
         }
         Intent checked=null;
         try{checked=admitted(selection,data);}catch(RuntimeException malformed){ /* Provider changed or was revoked. */ }
@@ -125,6 +144,9 @@ public final class ControlFilesActivity extends DocumentWorkspaceActivity {
                 :"Choose a readable document using the system picker.");
             return;
         }
-        super.onActivityResult(selection.sdkRequest(),RESULT_OK,checked);
+        if(selection.sdkRequest()==RUN_TYPED){
+            calculation=new ControlFilesRunDialog(this,checked.getData());
+            calculation.open();
+        }else super.onActivityResult(selection.sdkRequest(),RESULT_OK,checked);
     }
 }

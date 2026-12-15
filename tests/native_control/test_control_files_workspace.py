@@ -166,6 +166,7 @@ DOUBLES = {
             public Intent(){}
             public Intent(Object o, Class<?> c){}
             public Intent(String action){this.action=action;}
+            public Intent setType(String mime){return this;}
             public Intent setFlags(int v){flags=v;return this;}
             public Intent addCategory(String value){openable=CATEGORY_OPENABLE.equals(value);return this;}
             public String getAction(){return action;}
@@ -184,6 +185,14 @@ DOUBLES = {
         }""",
     "com.asterion.control.NativeControlKernel": """package com.asterion.control;
         class NativeControlKernel {static boolean loaded=true; static boolean available(){return loaded;}}""",
+    "com.asterion.control.ControlFilesRunDialog": """package com.asterion.control;
+        final class ControlFilesRunDialog {
+            static int opened, cancelled;
+            ControlFilesRunDialog(ControlFilesActivity a,android.net.Uri file){
+                if(!a.canReadOperator(file))throw new AssertionError("Missing permission");}
+            void open(){opened++;}
+            void cancel(){cancelled++;}
+        }""",
     "org.asterion.runtime.DocumentWorkspaceActivity": """package org.asterion.runtime;
         import android.os.Bundle;
         import android.content.Intent;
@@ -197,6 +206,9 @@ DOUBLES = {
             public void onCreate(Bundle b){
                 if(incoming.getData()!=null)throw new AssertionError("Incoming URI forwarded to SDK");home();
             }
+            public final java.util.Map<String,Runnable> actions=new java.util.HashMap<>();
+            protected void action(String name,Runnable action){actions.put(name,action);}
+            public void stopForTest(){onStop();} protected void onStop(){}
             protected void home(){} protected void label(String s){} public void setTitle(String s){}
             public void finish(){finishing=true;}public boolean isFinishing(){return finishing;}
             public boolean isDestroyed(){return destroyed;}
@@ -282,6 +294,19 @@ public final class PickerTest {
         require(active>retired,"Picker code reused on recreation");
         b.onActivityResult(retired,-1,read);require(b.dispatches==0,"Stale result reached restored session");
         b.onActivityResult(active,-1,read);require(b.admitted==1,"Current result lost");
+        Runnable run=b.actions.get("Run a calculation");
+        require(run!=null,"No typed Asterion Files path outside raw JSON inspection");
+        int dispatched=b.dispatches;
+        run.run();int attempt=b.request;
+        require(b.last.flags==1&&!b.last.many&&b.last.openable,"Unexpected operator authority");
+        b.onActivityResult(attempt,-1,new Intent().setData(uri("private",2)));
+        require(ControlFilesRunDialog.opened==0&&b.dispatches==dispatched,"Unreadable file routed to operator or editor");
+        run.run();int confirmed=b.request;
+        b.onActivityResult(attempt,-1,read);b.onActivityResult(confirmed,-1,read);b.onActivityResult(confirmed,-1,read);
+        require(ControlFilesRunDialog.opened==1&&b.dispatches==dispatched,"Not one read-only operator session");
+        b.providerThrew=true;require(!b.canReadOperator(source),"Revoked access retained");b.providerThrew=false;
+        b.stopForTest();require(ControlFilesRunDialog.cancelled==1,"Operator survived file owner stop");
+        denied(b,choose(b,true,false),new Intent().setData(uri("report",3)));
         NativeControlKernel.loaded=false;var c=new ControlFilesActivity();c.onCreate(null);
         c.startActivityForResult(new Intent("open"),1);
         require(c.finishing&&c.launches==0,"Unavailable native runtime admitted selection");
