@@ -12,15 +12,21 @@ public final class VoiceNativeTerminalTest {
     private static final AssistantSession chat=AssistantSession.INSTANCE;
     private static final String ACTION="\u0060\u0060\u0060asterion_action\nsynthetic-proposal\n\u0060\u0060\u0060";
     private static void require(boolean value,String reason){if(!value)throw new AssertionError(reason);}
-    private static void create(boolean wake)throws Exception{
+    private static void create(boolean wake,boolean defer)throws Exception{
         PendingVoiceStore.fixture=true;
         service.prefs.edit().putBoolean(VoiceDialogueService.MUSIC_SAFE_MIGRATION_PREF,true)
             .putBoolean(VoiceDialogueService.ALWAYS_ON_PREF,wake).apply();
         service.onCreate();service.onStartCommand(new Intent("START"),0,1);Handler.flush();
+        if(defer)return;
         var submit=VoiceDialogueService.class.getDeclaredMethod("dispatchNativeOwnerVoice");
         submit.setAccessible(true);submit.invoke(service);
         require(chat.submissions==1&&PendingVoiceStore.claimed&&chat.listeners.size()==1,
             "No synthetic native submission");
+    }
+    private static void retry(java.util.concurrent.ExecutorService worker,long delay)throws Exception{
+        Handler.runTimer(delay);
+        worker.submit(()->{}).get(2,java.util.concurrent.TimeUnit.SECONDS);
+        Handler.flush();
     }
     private static void end(String role,String state,String text){
         chat.conversation.generating=false;
@@ -47,8 +53,42 @@ public final class VoiceNativeTerminalTest {
         String mode=args[0];
         boolean blocked=mode.contains("blocked"),manual=mode.contains("manual");
         boolean quiet=mode.contains("quiet"),wake=mode.startsWith("wake_");
-        create(wake);
+        create(wake,mode.startsWith("source_"));
         try{
+            if(mode.startsWith("source_")){
+                var composer=chat.conversation;
+                if(mode.equals("source_research"))composer.researchSelection=new Object();
+                else composer.pendingSourceId="chat-document";
+                var workerField=VoiceDialogueService.class.getDeclaredField("voiceControlWorker");
+                workerField.setAccessible(true);
+                var worker=(java.util.concurrent.ExecutorService)workerField.get(service);
+                android.os.SystemClock.now=30000;
+                retry(worker,600);
+                JSONObject held=service.report();
+                require(chat.submissions==0&&!PendingVoiceStore.claimed&&held.getBoolean("voice_request_awaiting_send")
+                    &&"native_waiting_for_chat_source".equals(held.getString("last_voice_dispatch"))
+                    &&(mode.equals("source_research")?composer.researchSelection!=null:"chat-document".equals(composer.pendingSourceId)),
+                    "Voice took Chat’s selected source or lost the spoken request");
+                composer.pendingSourceId="";composer.researchSelection=null;
+                if(mode.equals("source_stop")){
+                    service.onStartCommand(new Intent("STOP"),0,2);Handler.advance(1400);
+                    require(chat.submissions==0&&!PendingVoiceStore.claimed,"Stop submitted the held voice request");
+                    return;
+                }
+                if(mode.equals("source_switched")){
+                    composer.id="chat-two";retry(worker,1400);
+                    require(chat.submissions==0&&!PendingVoiceStore.claimed
+                        &&"native_waiting_for_original_chat".equals(service.report().getString("last_voice_dispatch")),
+                        "A different conversation received the deferred request");
+                    composer.id="chat-one";
+                }
+                retry(worker,1400);
+                require(chat.submissions==1&&PendingVoiceStore.claimed&&!service.report().getBoolean("voice_request_awaiting_send"),
+                    "Voice did not resume once the original Chat released its source");
+                end("assistant","completed","Response to deferred voice request");
+                require(TextToSpeech.queued==1&&PendingVoiceStore.clears==1,"Resumed speech did not settle once");
+                return;
+            }
             if(mode.startsWith("claim_")){
                 PendingVoiceStore.claimReplaced=mode.equals("claim_replaced");
                 PendingVoiceStore.claimUnreadable=mode.equals("claim_unavailable");

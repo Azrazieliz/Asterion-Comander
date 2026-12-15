@@ -277,6 +277,7 @@ class AssistantConversation{
         Message(String value){text=value;}
     }
     final java.util.List<Message> messages=new java.util.ArrayList<>();
+    String id="chat-one",pendingSourceId="";Object researchSelection;
     boolean generating;long revision;boolean running(){return generating;}
 }
 class AssistantSession{
@@ -555,7 +556,7 @@ def test_wake_after_native_reply(dialogue_runner, case):
 @pytest.mark.parametrize("case", [
     "empty", "blank", "format", "null_text", "missing", "wrong_role", "superseded",
     "suspended", "unresolved", "manual_unresolved", "wake_suspended", "blocked_suspended",
-    "claim_replaced", "claim_unavailable",
+    "claim_replaced", "claim_unavailable", "source_document", "source_research", "source_switched", "source_stop",
     "cancelled", "interrupted", "truncated", "unknown", "failed", "ordinary", "review",
     "quiet_empty", "quiet_review", "manual_empty", "wake_failed", "wake_manual_failed",
     "blocked_empty", "blocked_review", "blocked_cancelled", "wake_blocked_failed",

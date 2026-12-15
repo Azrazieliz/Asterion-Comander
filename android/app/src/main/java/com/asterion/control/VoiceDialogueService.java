@@ -194,6 +194,7 @@ public final class VoiceDialogueService extends Service {
   private volatile boolean pendingRestored=false;
   private final VoiceNativeAssistant nativeAssistant=new VoiceNativeAssistant();
   private volatile String nativeDispatchClaim="";
+  private String deferredComposerId="";
   private boolean nativeVoiceBusy(){return !nativeDispatchClaim.isEmpty();}
   private enum QuietSetting {
     OFF,ON,UNVERIFIED;
@@ -421,6 +422,7 @@ public final class VoiceDialogueService extends Service {
       state("failed","Voice command was not submitted. Review any retained request or record again.");
       return;
     }
+    deferredComposerId="";
     pendingSpeechLocale=language;pendingSpeechRoute=route;
     pendingOwnerSpeech=spoken;lastVoiceDispatch=observed;
     onChatWindowVisible();
@@ -1653,7 +1655,20 @@ public final class VoiceDialogueService extends Service {
       pendingVoiceState("awaiting_device","Unlock the phone to submit the native voice request");
       refreshVoiceNotification();return;
     }
-    if(AssistantSession.INSTANCE.conversation.running()){
+    // Chat.begin consumes the selected source. A voice turn cannot use
+    // that attachment, and must not steal it from the owner's draft.
+    AssistantConversation composer=AssistantSession.INSTANCE.conversation;
+    boolean switched=!deferredComposerId.isEmpty()&&!deferredComposerId.equals(composer.id);
+    if(switched||!composer.pendingSourceId.isEmpty()||composer.researchSelection!=null){
+      if(!switched)deferredComposerId=composer.id;
+      lastVoiceDispatch=switched?"native_waiting_for_original_chat":"native_waiting_for_chat_source";
+      pendingVoiceState("awaiting_device",switched?
+        "Spoken request saved. Return to the original conversation before sending.":
+        "Spoken request saved. Send or clear the selected Chat source first.");
+      if(ownerDispatchRetryCount<MAX_OWNER_DISPATCH_RETRIES)retryOwnerVoiceWhenChatReady();
+      refreshVoiceNotification();return;
+    }
+    if(composer.running()){
       lastVoiceDispatch="native_assistant_busy";
       pendingVoiceState("awaiting_device","Native assistant is busy; spoken request retained");
       retryOwnerVoiceWhenChatReady();refreshVoiceNotification();return;
@@ -1678,6 +1693,7 @@ public final class VoiceDialogueService extends Service {
       boolean submitted=nativeAssistant.submit(this,spoken,responseLocale,new VoiceNativeAssistant.Listener(){
         public void accepted(){
           if(active!=VoiceDialogueService.this||!PendingVoiceStore.claimCurrent(VoiceDialogueService.this,dispatchClaim))return;
+          deferredComposerId="";
           pendingOwnerSpeech="";pendingRestored=false;transcript="";consumed=true;
           ownerDispatchRetryCount=0;
           nativeResponseStatus="pending";lastVoiceDispatch="native_submitted";
@@ -1784,6 +1800,7 @@ public final class VoiceDialogueService extends Service {
     if(result!=PendingVoiceStore.ReviewRemoval.REMOVED)return result;
     if(ownerDispatchRetry!=null)ui.removeCallbacks(ownerDispatchRetry);
     ownerDispatchRetry=null;ownerDispatchRetryCount=0;
+    deferredComposerId="";
     pendingOwnerSpeech="";pendingSpeechRoute="";pendingRestored=false;
     lastVoiceDispatch="retained_voice_removed_by_owner";
     if(listener==null&&!ownerCommandMode&&("awaiting_device".equals(phase)||"failed".equals(phase))){
