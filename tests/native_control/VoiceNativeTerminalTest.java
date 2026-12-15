@@ -35,7 +35,8 @@ public final class VoiceNativeTerminalTest {
         for(var callback:copy)callback.run();
         Handler.flush();
         require(chat.listeners.isEmpty()&&chat.submissions==1&&chat.cancels==0&&PendingVoiceStore.writes==0
-            &&PendingVoiceStore.clearAttempts==1,"Terminal observer did not settle once");
+            &&PendingVoiceStore.clearAttempts==(PendingVoiceStore.claimReplaced||PendingVoiceStore.claimUnreadable?0:1),
+            "Terminal observer did not settle once");
         if(role!=null){
             var message=chat.conversation.messages.get(0);
             require(java.util.Objects.equals(message.text,text)&&role.equals(message.role)&&state.equals(message.state),
@@ -48,6 +49,19 @@ public final class VoiceNativeTerminalTest {
         boolean quiet=mode.contains("quiet"),wake=mode.startsWith("wake_");
         create(wake);
         try{
+            if(mode.startsWith("claim_")){
+                PendingVoiceStore.claimReplaced=mode.equals("claim_replaced");
+                PendingVoiceStore.claimUnreadable=mode.equals("claim_unavailable");
+                end("assistant","completed","Do not read a stale reply");
+                JSONObject result=service.report();
+                require(!result.getBoolean("assistant_dispatch_active")&&result.getBoolean("retained_voice_review_available")
+                    &&"blocked_claim".equals(result.getString("native_readback_status"))
+                    &&"claim_unverified".equals(result.getString("native_response_status"))
+                    &&PendingVoiceStore.claimed&&PendingVoiceStore.clears==0&&TextToSpeech.queued==0
+                    &&SpeechRecognizer.starts==0&&!result.toString().contains("private claim diagnostic"),
+                    "Receipt loss left a stuck submission, leaked a stale reply, or changed the replacement claim");
+                return;
+            }
             if(mode.equals("readback_error")){
                 require("pending".equals(service.report().getString("native_response_status")),
                     "Accepted request lacks pending evidence");
@@ -80,6 +94,10 @@ public final class VoiceNativeTerminalTest {
                 case "superseded":chat.conversation.revision++;outcome="superseded";break;
                 case "cancelled":case "blocked_cancelled":state="cancelled";text="";outcome=state;break;
                 case "interrupted":case "truncated":state=mode;outcome=state;break;
+                case "suspended":case "wake_suspended":case "blocked_suspended":
+                    state="suspended";text="Waiting for resources.";outcome=state;break;
+                case "unresolved":case "manual_unresolved":
+                    state="unresolved";text="Evidence conflicts.";outcome=state;break;
                 case "unknown":state="synthetic-private-diagnostic";outcome="failed";break;
                 case "failed":case "wake_failed":case "wake_blocked_failed":
                 case "wake_manual_failed":case "blocked_manual_failed":case "blocked_throw_failed":
@@ -115,6 +133,11 @@ public final class VoiceNativeTerminalTest {
                 var receipt=service.report().getJSONObject("playback_receipt");
                 require(speechId.equals(receipt.getString("speech_id"))&&"completed".equals(receipt.getString("phase")),
                     "Unrelated manual speaker receipt changed");
+            }else if(!blocked&&(outcome.equals("suspended")||outcome.equals("unresolved"))){
+                require("ready".equals(r.getString("phase"))&&outcome.equals(r.getString("native_response_status"))
+                    &&r.getString("error").contains(outcome)&&TextToSpeech.queued==0&&!r.getBoolean("speaker_finished")
+                    &&!r.getBoolean("bounded_cpu_wake_held"),
+                    "An incomplete objective failed the voice transport, spoke a partial, or retained its CPU grant");
             }else if(!success||blocked){
                 require(TextToSpeech.queued==0&&"failed".equals(r.getString("phase"))
                     &&!r.getBoolean("speaker_finished"),"Invalid response marked ready or played");

@@ -330,7 +330,11 @@ class PendingVoiceStore{
         if(blockClear||!claimCurrent(c,claim))return false;
         clears++;claimed=false;return true;
     }
-    static boolean claimCurrent(Context c,String claim){return fixture&&claimed&&"synthetic-claim".equals(claim);}
+    static boolean claimReplaced,claimUnreadable;
+    static boolean claimCurrent(Context c,String claim){
+        if(claimUnreadable)throw new IllegalStateException("private claim diagnostic");
+        return fixture&&claimed&&!claimReplaced&&"synthetic-claim".equals(claim);
+    }
     static ReviewSnapshot reviewSnapshot(Context c){return null;}
     static ReviewRemoval removeReviewedRecord(Context c,ReviewSnapshot r){throw new AssertionError();}
 }""",
@@ -550,6 +554,8 @@ def test_wake_after_native_reply(dialogue_runner, case):
 
 @pytest.mark.parametrize("case", [
     "empty", "blank", "format", "null_text", "missing", "wrong_role", "superseded",
+    "suspended", "unresolved", "manual_unresolved", "wake_suspended", "blocked_suspended",
+    "claim_replaced", "claim_unavailable",
     "cancelled", "interrupted", "truncated", "unknown", "failed", "ordinary", "review",
     "quiet_empty", "quiet_review", "manual_empty", "wake_failed", "wake_manual_failed",
     "blocked_empty", "blocked_review", "blocked_cancelled", "wake_blocked_failed",

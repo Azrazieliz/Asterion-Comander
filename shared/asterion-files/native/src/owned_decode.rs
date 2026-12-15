@@ -260,10 +260,27 @@ fn encode_bytes(raw:&[u8],tokenizer:&Value,pieces:&BTreeMap<usize,Vec<u8>>,budge
 fn token_pieces(tokenizer:&Value)->Result<BTreeMap<usize,Vec<u8>>>{
     let bos=size(tokenizer,"bos")?;let eos=size(tokenizer,"eos")?;let pad=size(tokenizer,"pad")?;
     if bos==eos||bos==pad||eos==pad{return Err("E_MODEL: distinct tokenizer role identities".into());}
+    if bos>16_777_216||eos>16_777_216||pad>16_777_216{return Err("E_MODEL: token table roles/precision".into());}
     tokenizer["pieces"].as_object().ok_or("E_MODEL: owned tokenizer pieces")?.iter().map(|(key,value)|{
-        let key=key.parse::<usize>()?;let raw=value.as_array().ok_or("E_MODEL: token bytes")?.iter().map(|x|Ok(u8::try_from(x.as_u64().ok_or("E_MODEL: token byte")?)?)).collect::<Result<Vec<_>>>()?;
+        // Distinct JSON keys must never silently collapse to one token ID.
+        if key.starts_with('+')||(key.len()>1&&key.starts_with('0')){return Err("E_MODEL: noncanonical token identity".into());}
+        let key=key.parse::<usize>().map_err(|_|"E_MODEL: token identity")?;
+        let raw=value.as_array().ok_or("E_MODEL: token bytes")?.iter().map(|x|Ok(u8::try_from(x.as_u64().ok_or("E_MODEL: token byte")?)?)).collect::<Result<Vec<_>>>()?;
         if raw.is_empty()||key==eos||key==bos||key==pad||key>16_777_216{return Err("E_MODEL: token table roles/precision".into());}Ok((key,raw))
     }).collect()
+}
+
+// Both entry points must derive the same tokens, including byte-pair merges,
+// from the same file-owned binding. Omitted textOnly is the v1 JSON codec.
+fn context_tokens(binding:&Value,context:&Value,tokenizer:&Value,pieces:&BTreeMap<usize,Vec<u8>>,
+                  budget:&mut Budget,cancel:&AtomicBool)->Result<Vec<usize>>{
+    let serialized;
+    let bytes=match binding.get("textOnly"){
+        Some(Value::Bool(true))=>context.as_str().ok_or("E_TYPE: actual user text")?.as_bytes(),
+        None|Some(Value::Bool(false))=>{serialized=serde_json::to_vec(context)?;serialized.as_slice()},
+        Some(_)=>return Err("E_MODEL: context textOnly must be boolean".into()),
+    };
+    encode_bytes(bytes,tokenizer,pieces,budget,cancel)
 }
 
 /// Encode actual user text/captured input with the owning file's acquired
@@ -284,8 +301,7 @@ fn encode_metered(program:&Value,inputs:&Value,source:&dyn ParameterSource,budge
     let context_bytes=crate::native_program::value_bytes(context,budget.max_bytes,0)?;
     budget.reserve(context_bytes.checked_mul(8).ok_or("E_LIMIT: encoded native context workspace")?)?;
     budget.charge(context_bytes.div_ceil(8)+1,cancel)?;
-    let bytes=if binding["textOnly"]==true{context.as_str().ok_or("E_TYPE: actual user text")?.as_bytes().to_vec()}else{serde_json::to_vec(context)?};
-    let tokens=encode_bytes(&bytes,tokenizer,&pieces,budget,cancel)?;
+    let tokens=context_tokens(binding,context,tokenizer,&pieces,budget,cancel)?;
     if program["encode_only"]==true{
         let capacity=size(program,"token_capacity")?;if tokens.len()>capacity{return Err("E_BUDGET: actual native token sequence exceeds its admitted capacity".into());}
         budget.reserve((capacity as u64).checked_mul(128).ok_or("E_LIMIT: native token and mask projection")?)?;
@@ -346,8 +362,7 @@ fn decode_metered(program:&Value,inputs:&Value,source:&dyn ParameterSource,budge
         let extent=crate::native_program::value_bytes(encoded_input,budget.max_bytes,0)?;
         budget.reserve(extent.checked_mul(8).ok_or("E_LIMIT: captured decoder context workspace")?)?;
         budget.charge(extent.div_ceil(8)+1,cancel)?;
-        let bytes=serde_json::to_vec(encoded_input)?;
-        let encoded=encode_bytes(&bytes,tokenizer,&pieces,budget,cancel)?;
+        let encoded=context_tokens(binding,encoded_input,tokenizer,&pieces,budget,cancel)?;
         let encoder_input=binding["token_input"].as_str().ok_or("E_MODEL: context token binding")?;
         let encoder_shape=encoder["inputs"][encoder_input]["shape"].as_array().filter(|s|s.len()==2&&s[0]==1).ok_or("E_MODEL: context encoder shape")?;
         let admitted=usize::try_from(encoder_shape[1].as_u64().ok_or("E_MODEL: context capacity")?)?;

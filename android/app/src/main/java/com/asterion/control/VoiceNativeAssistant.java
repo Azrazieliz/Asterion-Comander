@@ -43,7 +43,10 @@ final class VoiceNativeAssistant {
         if(last==null){done.failed("missing");return;}
         if(!"assistant".equals(last.role)){done.failed("invalid_role");return;}
         if(!"completed".equals(last.state)){
-            boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state);
+            // The voice exchange can settle while the native objective remains open.
+            // These canonical states carry no speakable answer and are not transport faults.
+            boolean known="cancelled".equals(last.state)||"interrupted".equals(last.state)||"truncated".equals(last.state)
+                ||"suspended".equals(last.state)||"unresolved".equals(last.state);
             done.failed(known?last.state:"failed");return;
         }
         if(!VoiceReplyPolicy.hasSpeechText(last.text)){done.failed("empty");return;}

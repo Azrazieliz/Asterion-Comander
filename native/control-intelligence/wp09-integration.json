@@ -138,6 +138,12 @@
       "integratedSha256": "21c6aeb4b383be59edcd4782314c373b033039314689dc5b3034305450f50498",
       "compilerError": "javac: illegal forward reference in Slot.consumption",
       "correction": "Qualify the current slot handle in the deferred click callback so it still reads the selected result at click time."
+    },
+    {
+      "path": "native/src/owned_decode.rs",
+      "originalSha256": "9a17461a85d77c293ee2b92b197fc5614dc7813aba79119140c536d4498814b2",
+      "integratedSha256": "14a3c4026362400ee887bf967baf056c5d201dd03e6360fa2642059919c8702a",
+      "correction": "Use one explicit raw UTF-8 or legacy JSON context codec for native encode and decode; refuse malformed codec flags, ambiguous token keys and inexact role identities."
     }
   ],
   "initialCheck": {

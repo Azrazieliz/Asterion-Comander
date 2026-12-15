@@ -193,7 +193,8 @@ public final class VoiceDialogueService extends Service {
   private boolean audioRetired;
   private volatile boolean pendingRestored=false;
   private final VoiceNativeAssistant nativeAssistant=new VoiceNativeAssistant();
-  private volatile boolean nativeVoiceBusy=false;
+  private volatile String nativeDispatchClaim="";
+  private boolean nativeVoiceBusy(){return !nativeDispatchClaim.isEmpty();}
   private enum QuietSetting {
     OFF,ON,UNVERIFIED;
     String suppression(boolean began){
@@ -349,7 +350,7 @@ public final class VoiceDialogueService extends Service {
     return active==this&&!ownerStopping&&ambientEnabled&&!audioPausedByOwner&&!wakePermissionBlocked&&
       VoiceTransportPolicy.wakeMayStart(phase,consumed,ambientCapture||listener!=null||ownerCommandMode||
         startup.pending()!=null||!pendingOwnerSpeech.isEmpty()||
-        nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this));
+        nativeVoiceBusy()||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this));
   }
   private synchronized void scheduleAmbient(long delayMs){
     if(ambientRetry!=null)ui.removeCallbacks(ambientRetry);
@@ -446,7 +447,7 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping||!testOpen||id.isEmpty()||!id.equals(testRequestId))return;
     try{
       if(!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
-          nativeVoiceBusy,PendingVoiceStore.requiresReview(this))||ownerCommandMode||
+          nativeVoiceBusy(),PendingVoiceStore.requiresReview(this))||ownerCommandMode||
           (!ambientCapture&&("speaking".equals(phase)||"processing".equals(phase)||"listening".equals(phase)||"fallback".equals(phase)))||
           ("answered".equals(phase)&&!consumed)){
         testReceipt(id,"rejected","Finish or review the active voice exchange first.");
@@ -721,7 +722,7 @@ public final class VoiceDialogueService extends Service {
     // Reject a repeated notification tap without changing the state of the
     // microphone, speaker, outstanding answer or already admitted request.
     if(!ambientCapture&&!VoiceTransportPolicy.wakeMayStart(phase,consumed,
-        listener!=null||ownerCommandMode||nativeVoiceBusy||voiceRequestDispatching.get()||
+        listener!=null||ownerCommandMode||nativeVoiceBusy()||voiceRequestDispatching.get()||
         !pendingOwnerSpeech.isEmpty()||PendingVoiceStore.requiresReview(this)))return;
     try{beginOwnerVoiceControl(VoiceLanguageSettings.locale(this),microphoneOnly);}
     catch(Exception e){state("failed","Voice start failed: "+e.getMessage());}
@@ -843,7 +844,7 @@ public final class VoiceDialogueService extends Service {
       if(!text.equals(question)||!languageTag.equals(listeningLocale))throw new IllegalStateException("Question ID was already used");
       return report();  // Safe retry: never speak a question twice.
     }
-    if(!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this))
+    if(!pendingOwnerSpeech.isEmpty()||nativeVoiceBusy()||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this))
       throw new IllegalStateException("Review or finish the admitted voice request first");
     if(ambientCapture)cancelAmbient();
     if("fallback".equals(phase)||"speaking".equals(phase)||"listening".equals(phase)||"processing".equals(phase))
@@ -1349,7 +1350,7 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized JSONObject beginOwnerVoiceControl(String locale,boolean microphoneOnly)throws Exception{
     if(active!=this||ownerStopping)throw new IllegalStateException("Enable voice session first");
-    if(ownerCommandMode||nativeVoiceBusy||startup.pending()!=null)throw new IllegalStateException("Voice command already running");
+    if(ownerCommandMode||nativeVoiceBusy()||startup.pending()!=null)throw new IllegalStateException("Voice command already running");
     if(PendingVoiceStore.requiresReview(this))throw new IllegalStateException("Previous submission uncertain; review assistant history and stop/restart voice");
     if(!pendingOwnerSpeech.isEmpty())
       throw new IllegalStateException("Previous spoken instruction is waiting for dispatch");
@@ -1571,7 +1572,7 @@ public final class VoiceDialogueService extends Service {
     QuietSetting quiet=quietSetting();
     if(quiet==QuietSetting.OFF)return false;
     // Keep the first blocker for this response. Recovery must not replay it.
-    if(nativeVoiceBusy&&quietForNativeReply==QuietSetting.OFF)quietForNativeReply=quiet;
+    if(nativeVoiceBusy()&&quietForNativeReply==QuietSetting.OFF)quietForNativeReply=quiet;
     if(nativeReadbackId.isEmpty()||!nativeReadbackId.equals(questionId)||!speakOnly)return true;
     // Retire local callbacks immediately, but do not claim that Android
     // stopped an already submitted utterance if the engine refused the stop.
@@ -1623,12 +1624,18 @@ public final class VoiceDialogueService extends Service {
   // terminal path, settle only the exact submission, once. Never speak or
   // retry a response when cleanup is unconfirmed; surface owner review.
   private synchronized boolean settleNativeResponse(String claim,String result,boolean review){
-    if(active!=this||!PendingVoiceStore.claimCurrent(this,claim))return false;
-    nativeVoiceBusy=false;
-    nativeResponseStatus=result;
-    nativeResponseReviewRequired=review;
+    // Only the exact local turn may leave busy. An unreadable or replaced
+    // persistent claim blocks readback, not future access to owner review.
+    if(active!=this||claim.isEmpty()||!claim.equals(nativeDispatchClaim))return false;
+    nativeDispatchClaim="";
+    nativeResponseStatus="claim_unverified";
+    nativeResponseReviewRequired=false;
     try{
-      if(PendingVoiceStore.clearClaim(this,claim))return true;
+      if(PendingVoiceStore.claimCurrent(this,claim)){
+        nativeResponseStatus=result;
+        nativeResponseReviewRequired=review;
+        if(PendingVoiceStore.clearClaim(this,claim))return true;
+      }
     }catch(RuntimeException unavailable){/* Same review path as a failed local commit. */}
     nativeReadbackStatus="blocked_claim";
     lastVoiceDispatch="native_submission_cleanup_requires_review";
@@ -1636,7 +1643,7 @@ public final class VoiceDialogueService extends Service {
     refreshVoiceNotification();return false;
   }
   private void dispatchNativeOwnerVoice(){
-    if(active!=this||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy)return;
+    if(active!=this||pendingOwnerSpeech.isEmpty()||nativeVoiceBusy())return;
     String spoken=pendingOwnerSpeech;
     if(!boundVoiceRequestAvailable("native",spoken))return;
     PowerManager power=(PowerManager)getSystemService(POWER_SERVICE);
@@ -1664,7 +1671,7 @@ public final class VoiceDialogueService extends Service {
         PendingVoiceStore.releaseClaim(this,claim);return;
       }
       final String dispatchClaim=claim;
-      nativeVoiceBusy=true;
+      nativeDispatchClaim=dispatchClaim;
       quietForNativeReply=quietSetting();nativeResponseReviewRequired=false;
       nativeResponseStatus="none";nativeReadbackStatus="none";
       pendingVoiceState("native_generating","Native assistant is preparing a response");
@@ -1686,12 +1693,17 @@ public final class VoiceDialogueService extends Service {
           lastVoiceDispatch="native_response_"+reason;
           // state() already schedules an eligible wake. If explicit audio
           // owns the turn, it must finish before requesting its own retry.
-          pendingVoiceState("failed","Native assistant did not complete; review conversation");
+          // Ready means the audio channel is free, never that Work is complete.
+          if("suspended".equals(reason))
+            pendingVoiceState("ready","Native work is suspended. Check the conversation for progress.");
+          else if("unresolved".equals(reason))
+            pendingVoiceState("ready","The request is unresolved. Check the conversation for details.");
+          else pendingVoiceState("failed","Native assistant did not complete; review conversation");
           refreshVoiceNotification();
         }
       });
       if(!submitted){
-        nativeVoiceBusy=false;
+        nativeDispatchClaim="";
         if(!PendingVoiceStore.releaseClaim(this,dispatchClaim)){
           pendingVoiceState("failed","Native voice claim requires review");refreshVoiceNotification();return;
         }
@@ -1699,7 +1711,7 @@ public final class VoiceDialogueService extends Service {
         retryOwnerVoiceWhenChatReady();
       }
     }catch(Exception failure){
-      nativeVoiceBusy=false;
+      nativeDispatchClaim="";
       if(!claim.isEmpty()){pendingOwnerSpeech="";pendingRestored=false;}
       lastVoiceDispatch=!claim.isEmpty()?"native_submission_uncertain_review_history":"native_storage_unavailable";
       pendingVoiceState("failed","Native voice submission not confirmed; review assistant history");
@@ -1758,7 +1770,7 @@ public final class VoiceDialogueService extends Service {
     return report();
   }
   private boolean canReviewRetainedVoice(){
-    return active==this&&!voiceRequestDispatching.get()&&!nativeVoiceBusy&&
+    return active==this&&!voiceRequestDispatching.get()&&!nativeVoiceBusy()&&
         (PendingVoiceStore.hasSaved(this)||PendingVoiceStore.hasNativeClaim(this));
   }
   synchronized PendingVoiceStore.ReviewSnapshot retainedVoiceForOwnerReview(){
@@ -1788,7 +1800,7 @@ public final class VoiceDialogueService extends Service {
     if(ownerStopping||active!=this)return false;
     if(speakerOnlyControl())return true;
     boolean blocked=!VoiceTransportPolicy.canInterrupt(!pendingOwnerSpeech.isEmpty(),voiceRequestDispatching.get(),
-        nativeVoiceBusy,PendingVoiceStore.requiresReview(this));
+        nativeVoiceBusy(),PendingVoiceStore.requiresReview(this));
     return VoiceTransportPolicy.explicitAudioInterruptible(phase,ambientCapture,
         startup.pending()!=null,blocked);
   }
@@ -1880,7 +1892,7 @@ public final class VoiceDialogueService extends Service {
       .put("question",question).put("transcript",transcript)
       .put("microphone_active",microphoneActive)
       .put("recognizer_cleanup",recognizerCleanup==null?new JSONObject():recognizerCleanup.report())
-      .put("voice_control_active",ownerCommandMode||nativeVoiceBusy)
+      .put("voice_control_active",ownerCommandMode||nativeVoiceBusy())
       .put("owner_voice_route",nativeOwnerRoute(this)?"native":"chatgpt")
       .put("native_submission_claimed",PendingVoiceStore.hasNativeClaim(this))
       .put("native_response_status",nativeResponseStatus)
@@ -1898,7 +1910,7 @@ public final class VoiceDialogueService extends Service {
       .put("audio_interruptible",canInterruptCurrentAudio())
       .put("foreground_audio_waiting_for_speaker",startup.pending()!=null)
       .put("speaker_initialization_finished",speakerInitializationFinished)
-      .put("assistant_dispatch_active",voiceRequestDispatching.get()||nativeVoiceBusy)
+      .put("assistant_dispatch_active",voiceRequestDispatching.get()||nativeVoiceBusy())
       .put("ambient_recognizer_active",ambientCapture)
       .put("wake_word","asterion")
       .put("recognized_wake_count",recognizedWakeCount)
@@ -1940,7 +1952,7 @@ public final class VoiceDialogueService extends Service {
     if(presenceSettings!=null)try{presenceSettings.unregisterOnSharedPreferenceChangeListener(quietChange);}
     catch(RuntimeException unavailable){/* Remaining voice teardown must still run. */}
     if(active==this)active=null;
-    nativeAssistant.interrupt();nativeVoiceBusy=false;
+    nativeAssistant.interrupt();nativeDispatchClaim="";
     if(unlockedReceiver!=null){
       try{unregisterReceiver(unlockedReceiver);}catch(Exception ignored){}
       unlockedReceiver=null;

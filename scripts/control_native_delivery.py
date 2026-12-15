@@ -8,6 +8,7 @@ import platform
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import zipfile
 from verify_control_wp09 import verify as verify_foundation
@@ -253,7 +254,7 @@ def verify_native_manifest_tree(tree):
         elif stack and depth > stack[-1][0] and line.startswith("A: "):
             match = re.fullmatch(
                 r"A: (?:android|http://schemas\.android\.com/apk/res/android):"
-                r"(extractNativeLibs|required|name)(?:\(0x[0-9a-fA-F]+\))?=(.+?)(?: \(Raw: \".*\"\))?", line)
+                r"(extractNativeLibs|hasCode|required|name)(?:\(0x[0-9a-fA-F]+\))?=(.+?)(?: \(Raw: \".*\"\))?", line)
             if match:
                 key, value = match.groups()
                 attrs = stack[-1][2]
@@ -261,9 +262,12 @@ def verify_native_manifest_tree(tree):
                     raise ValueError("Duplicate Android manifest attribute: " + key)
                 attrs[key] = value
     # AAPT prints compiled TYPE_INT_BOOLEAN; AAPT2 prints true/false.
-    if len(applications) != 1 or applications[0].get("extractNativeLibs") not in (
-            "true", "(type 0x12)0xffffffff", "(type 0x12)0x1"):
+    enabled = ("true", "(type 0x12)0xffffffff", "(type 0x12)0x1")
+    if len(applications) != 1 or applications[0].get("extractNativeLibs") not in enabled:
         raise ValueError("WP09 requires explicit native extraction in the packaged application")
+    # Android defaults hasCode to true if the compiled application omits it.
+    if applications[0].get("hasCode", "true") not in enabled:
+        raise ValueError("Control requires android:hasCode enabled in the packaged application")
     for name in ("libcdsprpc.so", "libadsprpc.so"):
         declarations = [attrs for attrs in libraries if attrs.get("name") == f'"{name}"']
         if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
@@ -274,7 +278,29 @@ def legacy_payload(name):
             or re.search(r"lib(asterion_llm|llama|ggml)", name, re.I) is not None)
 
 
-def verify_native_members(archive, files, *, staged_abis=None):
+def verify_primary_dex_envelope(archive, entry):
+    # Matching JNI libraries alone do not prove that the package contains its
+    # Java host code. Inspect a bounded envelope, not compressed class bodies.
+    if entry is None:
+        raise ValueError("APK is missing primary classes.dex application bytecode")
+    with archive.open(entry) as stream:
+        header = stream.read(0x70)
+    # DEX 041 containers are experimental and not for production Android apps.
+    if len(header) != 0x70 or not re.fullmatch(rb"dex\n(?:03[5789]|040)\0", header[:8]):
+        raise ValueError("APK primary DEX has a missing or invalid production header")
+    version = int(header[4:7])
+    file_size, header_size, endian = struct.unpack_from("<III", header, 32)
+    class_count, class_offset = struct.unpack_from("<II", header, 96)
+    if header_size != 0x70 or endian != 0x12345678 or file_size != entry.file_size:
+        raise ValueError("APK primary DEX has an invalid extent or endianness")
+    # Standard class_def_item entries are 32 bytes and four-byte aligned.
+    if (class_count < 1 or class_offset < header_size or class_offset % 4
+            or class_offset + 32 * class_count > file_size):
+        raise ValueError("APK primary DEX has no complete declared class table")
+    return {"version": version, "memberBytes": file_size, "declaredClasses": class_count}
+
+
+def verify_native_members(archive, files, *, staged_abis=None, require_app_code=False):
     # Validate the complete inventory before any payload lookup. ZIP's
     # name lookup alone does not establish a one-to-one member identity.
     paths, members = set(), {}
@@ -327,12 +353,14 @@ def verify_native_members(archive, files, *, staged_abis=None):
                         or basename == "libc++_shared.so"))
         if (runtime or name.startswith("assets/asterion/qairt/")) and name not in staged:
             raise ValueError("APK contains an unrecorded native runtime member: " + name)
+    dex_envelope = verify_primary_dex_envelope(archive, members.get("classes.dex")) if require_app_code else None
     for target, item in staged.items():
         if target not in members:
             raise ValueError("Native delivery member missing from APK: " + target)
         with archive.open(members[target]) as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != item["sha256"]:
                 raise ValueError("APK differs from verified native delivery: " + target)
+    return dex_envelope
 
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
     report=verify_stage(directory,readelf,owner=True)
@@ -342,8 +370,10 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
     certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name)
     verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)))
     with zipfile.ZipFile(apk) as archive:
-        verify_native_members(archive, manifest["files"], staged_abis=report["abis"])
-    return dict(report,signerSha256=certificate,apkSha256=sha(pathlib.Path(apk)),apkVerified=True,apkNativeAbis=sorted(report["abis"]))
+        dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
+                                             require_app_code=True)
+    return dict(report, signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
+                apkNativeAbis=sorted(report["abis"]), primaryDexEnvelope=dex_envelope)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")
