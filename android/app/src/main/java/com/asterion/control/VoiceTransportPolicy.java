@@ -10,6 +10,11 @@ final class VoiceTransportPolicy {
     static boolean canRecognize(boolean onDevice,boolean explicitlyAllowed,boolean systemAvailable){
         return onDevice||systemAllowed(explicitlyAllowed,systemAvailable);
     }
+    // Android selects a voice by its provider ID, not its quality or locale.
+    // Readiness, ranking, and the final applied-voice check must agree.
+    static boolean hasVoiceId(String name){
+        return name!=null&&!name.isBlank();
+    }
     static boolean voiceAllowed(String expected,String actual,boolean needsNetwork,boolean notInstalled,boolean explicitlyAllowed){
         return expected!=null&&actual!=null&&expected.equalsIgnoreCase(actual)&&!notInstalled&&
             (!needsNetwork||explicitlyAllowed);

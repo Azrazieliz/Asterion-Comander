@@ -523,6 +523,36 @@ public final class VoiceDialogueLifecycleTest {
                 case "wrong_token":
                     queuedQuestion();TextToSpeech.events.onStart("different");TextToSpeech.events.onDone("different");Handler.flush();
                     require(SpeechRecognizer.starts==0&&!service.report().getBoolean("speaker_started"),"Mismatched token admitted");break;
+                case "offline_name_null":case "offline_name_blank":case "offline_name_empty":{
+                    String name=switch(args[0]){
+                        case "offline_name_null"->null;
+                        case "offline_name_blank"->" \t\u3000";
+                        default->"";
+                    };
+                    Voice invalid=new Voice(java.util.Locale.FRANCE){
+                        @Override public String getName(){return name;}
+                        @Override public int getQuality(){return QUALITY_HIGH+100;}
+                    };
+                    Voice usable=new Voice(java.util.Locale.FRANCE){
+                        @Override public String getName(){return "named-offline-fr";}
+                    };
+                    TextToSpeech.inventory=java.util.Set.of(invalid,usable);
+                    queuedQuestion();JSONObject status=service.report();
+                    require(TextToSpeech.queued==1&&"named-offline-fr".equals(status.getString("voice"))
+                        &&status.getBoolean("high_quality_offline_voice")&&SpeechRecognizer.starts==0,
+                        "Unselectable inventory entry blocked the named offline voice");
+                    start();done();
+                    require(SpeechRecognizer.starts==1,"Question did not advance after the admitted voice finished");
+                    break;
+                }
+                case "playback_shutdown_failure":{
+                    queuedQuestion();start();
+                    TextToSpeech.throwOnShutdown=true;
+                    service.onDestroy();Handler.flush();done();
+                    require(VoiceDialogueService.active==null&&TextToSpeech.stops==1&&TextToSpeech.shutdowns==1
+                        &&SpeechRecognizer.starts==0,"Failed provider cleanup revived a stopped session");
+                    break;
+                }
                 case "network_voice":case "uninstalled_voice":
                     Voice.network=args[0].equals("network_voice");Voice.absent=!Voice.network;
                     queuedQuestion();require(TextToSpeech.queued==0&&!service.report().getBoolean("applied_voice_confirmed")

@@ -34,6 +34,14 @@ public final class VoicePackReadinessTest {
             var missing=new Voice(Locale.US,true,true);
             var otherAccent=new Voice(Locale.UK,false,false);
             switch(mode){
+                case "voices_invalid_only":
+                    TextToSpeech.inventory=Set.of(new Voice(Locale.US,false,false,null),
+                        new Voice(Locale.US,false,false,""),new Voice(Locale.US,false,false," \t\u3000"));
+                    playback="0 installed exact-locale offline voices; 0 network voices; 0 not installed.";break;
+                case "voices_valid_and_invalid":
+                    TextToSpeech.inventory=Set.of(new Voice(Locale.US,false,false),new Voice(Locale.US,false,false,null),
+                        new Voice(Locale.US,true,false,""),new Voice(Locale.US,false,true," "),otherAccent);
+                    break;
                 case "voices_mixed":
                     TextToSpeech.inventory=Set.of(new Voice(Locale.US,false,false),remote,missing,otherAccent);
                     playback="1 installed exact-locale offline voices; 1 network voices; 1 not installed.";break;
@@ -86,7 +94,11 @@ public final class VoicePackReadinessTest {
         if(!mode.equals("timeout"))Handler.timer.run();
         if(ttsTimeout)tts.run();
         verify(expected);
+        if(args[0].startsWith("voices_")&&args[0].contains("invalid"))
+            require(TextView.report.contains("Excluded entries without a usable voice ID: 3."),
+                "Excluded voices were not distinguished from absent packs");
         require(TextView.report.contains(ttsTimeout?"Voice inventory query timed out":playback)
+            &&TextView.report.contains("Android speech packs, not Asterion")
             &&TextView.report.contains("not proof of correct transcription or audible output"),
             "Incorrect playback readiness or misplaced evidence: "+TextView.report);
         String before=TextView.report;

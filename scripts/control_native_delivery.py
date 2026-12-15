@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+import os
+import platform
 import pathlib
 import re
 import shutil
@@ -13,20 +15,23 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
 REQUIRED_QAIRT={"libQnnHtp.so","libQnnHtpPrepare.so","libQnnSystem.so","libQnnHtpV81Stub.so","libQnnHtpV81CalculatorStub.so"}
 MANIFEST="native-delivery.json"
-def load_json(path):
+def load_json(path, *, expected_sha256=None):
     def unique(pairs):
         value={}
         for key,item in pairs:
             if key in value:raise ValueError("Duplicate native manifest field: "+key)
             value[key]=item
         return value
-    return json.loads(path.read_text(),object_pairs_hook=unique)
+    raw = path.read_bytes()
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("Native stage changed during verification")
+    return json.loads(raw, object_pairs_hook=unique)
 def sha(path):
     if path.is_symlink() or not path.is_file():raise ValueError("Missing regular native artifact: "+str(path))
     with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
-    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","verify_control_wp09.py","control_self_source.py")]
+    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
     return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
 def inspect_elf(path,abi,tool):
     header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
@@ -116,8 +121,42 @@ def verify_v81_dsp(dsp_path, profile):
         if path.stat().st_size != row.get("bytes") or sha(path) != row.get("sha256"):
             raise ValueError("DSP asset identity differs from pinned QAIRT packaging")
 
-def verify_stage(directory,readelf=None):
-    directory=pathlib.Path(directory).resolve();foundation=verify_foundation();manifest_path=directory/MANIFEST;manifest=load_json(manifest_path)
+def default_ndk_host(system):
+    return {"Windows": "windows-x86_64", "Darwin": "darwin-x86_64"}.get(system, "linux-x86_64")
+
+
+def select_readelf(explicit, profile):
+    """Match the configured NDK for Gradle's implicit repeat verification."""
+    if explicit:
+        return explicit
+    if profile == "ndk":
+        home = os.environ.get("ANDROID_NDK_HOME")
+        host = os.environ.get("ANDROID_NDK_HOST", default_ndk_host(platform.system()))
+        if home and pathlib.Path(home).is_absolute() and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
+            binary = "llvm-readelf.exe" if platform.system() == "Windows" else "llvm-readelf"
+            tool = pathlib.Path(home) / "toolchains/llvm/prebuilt" / host / "bin" / binary
+            if tool.is_file() and os.access(tool, os.X_OK):
+                return str(tool)
+    return shutil.which("llvm-readelf") or shutil.which("readelf")
+
+
+def verify_owner_stage_profile(build, wp09, abis):
+    # Only existing build receipts qualify. Never infer license acceptance
+    # from an SDK location, or allow the phone's isolated fixture profile.
+    if wp09.get("sdkLicenseLocalPackagingAcknowledged") is not True:
+        raise ValueError("Missing WP09 local packaging acknowledgement")
+    if wp09.get("qualificationFixtures") is not False:
+        raise ValueError("Owner delivery must exclude WP09 qualification fixtures")
+    host = build.get("host")
+    if (host not in ("ndk", "phone") or wp09.get("profile") != host
+            or (host == "phone" and abis != ["arm64-v8a"])):
+        raise ValueError("Owner delivery WP09 build profile or ABI mismatch")
+
+
+def verify_stage(directory,readelf=None,*,owner=False):
+    directory=pathlib.Path(directory).resolve();foundation=verify_foundation();manifest_path=directory/MANIFEST
+    manifest_sha = sha(manifest_path)
+    manifest = load_json(manifest_path, expected_sha256=manifest_sha)
     if manifest.get("schema")!="asterion.control.native-delivery/1":raise ValueError("Wrong native delivery schema")
     if manifest.get("foundation")!=foundation or manifest.get("sources")!=source_inventory():raise ValueError("Native delivery was built from different source or integration corrections")
     if manifest.get("generalIntelligenceQualified") is not False or manifest.get("deviceQualified") is not False:raise ValueError("Build receipt must not impersonate independent competence qualification")
@@ -145,17 +184,19 @@ def verify_stage(directory,readelf=None):
     receipt = "assets/asterion/wp09-dependency-build-receipt.json"
     if receipt not in expected:
         raise ValueError("WP09 Cargo.lock receipt is absent from the delivery")
-    wp09 = load_json(directory / receipt)
+    wp09 = load_json(directory / receipt, expected_sha256=expected[receipt]["sha256"])
     if (not isinstance(wp09, dict) or wp09.get("schema") != "asterion.phone-native-build/1"
             or wp09.get("cargoLockSha256") != sha(ROOT / "shared/asterion-files/native/Cargo.lock")):
         raise ValueError("WP09 Cargo.lock receipt is invalid or stale")
-    tool=readelf or shutil.which("llvm-readelf") or shutil.which("readelf")
+    tool=select_readelf(readelf,build.get("host"))
     if not tool:raise ValueError("ELF dependency verification needs installed readelf")
     abis=manifest.get("abis")
     if (not isinstance(abis, list) or not abis or any(abi not in ("arm64-v8a", "x86_64") for abi in abis)
             or len(set(abis)) != len(abis)):
         raise ValueError("Actual native ABIs required")
     verify_wp09_inputs(wp09, abis, expected)
+    if owner:
+        verify_owner_stage_profile(build, wp09, abis)
     for abi in abis:
         libraries={p.name for p in (directory/"jniLibs"/abi).glob("*.so")}
         if not {"libcontrol_intelligence.so","libasterion_accel.so"}<=libraries or "libasterion_store.so" in libraries:raise ValueError("Native runtime must use one unified WP09/Control registry")
@@ -170,7 +211,9 @@ def verify_stage(directory,readelf=None):
         if wp09.get("profile") != build.get("host"):
             raise ValueError("WP09 DSP host profile differs from Control")
         verify_v81_dsp(directory / "assets/asterion/qairt/v81/manifest.json", wp09.get("profile"))
-    return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"deliverySha256":sha(manifest_path),"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
+    if sha(manifest_path) != manifest_sha:
+        raise ValueError("Native stage changed during verification")
+    return {"ok":True,"nativeFilesVerified":len(expected),"abis":abis,"qualificationFixtures":wp09.get("qualificationFixtures"),"deliverySha256":manifest_sha,"compiledArtifactVerified":True,"deviceExecutionPerformed":False,"intelligenceQualified":False}
 
 def manifest_dump_args(aapt, apk):
     option = ["--file"] if pathlib.Path(aapt).stem.lower().startswith("aapt2") else []
@@ -226,7 +269,12 @@ def verify_native_manifest_tree(tree):
         if len(declarations) != 1 or declarations[0].get("required") not in ("false", "(type 0x12)0x0"):
             raise ValueError("Packaged application requires one optional FastRPC declaration for " + name)
 
-def verify_native_members(archive, files):
+def legacy_payload(name):
+    return (name.lower().endswith((".gguf", ".tflite", ".onnx"))
+            or re.search(r"lib(asterion_llm|llama|ggml)", name, re.I) is not None)
+
+
+def verify_native_members(archive, files, *, staged_abis=None):
     # Validate the complete inventory before any payload lookup. ZIP's
     # name lookup alone does not establish a one-to-one member identity.
     paths, members = set(), {}
@@ -244,16 +292,42 @@ def verify_native_members(archive, files):
             members[path] = entry
     if any(parent.as_posix() in members for path in paths for parent in pathlib.PurePosixPath(path).parents):
         raise ValueError("Native package member is both a file and directory")
-    if any(re.search(r"(^|/)(libasterion_llm\.so|.*\.gguf)$", name) for name in members):
-        raise ValueError("APK retained a conventional-model fallback")
+    staged = {}
     for item in files:
         source = item["path"]
         if source.startswith("jniLibs/"):
-            target = "lib/" + source[len("jniLibs/"):]
+            staged["lib/" + source[len("jniLibs/"):]] = item
         elif source.startswith("assets/"):
-            target = source
-        else:
-            continue
+            staged[source] = item
+    runtime_abis = {match[1] for name in staged
+                    if (match := re.fullmatch(r"lib/([^/]+)/libcontrol_intelligence\.so", name))}
+    if staged_abis is not None and runtime_abis != set(staged_abis):
+        raise ValueError("Control library ABI roster differs from verified stage")
+    if staged_abis is not None or runtime_abis:
+        # Android can choose an APK ABI based on any standard native member,
+        # not only libraries from Control's own stage. Dependencies alone
+        # must not advertise an ABI that lacks the verified Control runtime.
+        packaged_abis = {match[1] for name in members if name.startswith("lib/")
+                         and (match := re.fullmatch(r"lib/([^/]+)/lib[^/]*\.so", name))}
+        expected_abis = runtime_abis
+        if packaged_abis != expected_abis:
+            unsupported = ", ".join(sorted(packaged_abis - expected_abis)) or "none"
+            missing = ", ".join(sorted(expected_abis - packaged_abis)) or "none"
+            raise ValueError(f"APK native ABI roster differs from verified runtime stage: "
+                             f"unsupported {unsupported}; missing {missing}. "
+                             "Package only ABIs with a complete verified Control runtime.")
+    # The Gradle merger also brings in Tor, WireGuard and app assets. Only the
+    # unified runtime, its accelerators and DSP tree belong to this stage.
+    for name in members:
+        basename = name.rsplit("/", 1)[-1]
+        if legacy_payload(basename):
+            raise ValueError("APK retained a conventional-model fallback")
+        runtime = (name.startswith("lib/") and basename.endswith(".so")
+                   and (basename.startswith(("libasterion_", "libcontrol_intelligence", "libQnn"))
+                        or basename == "libc++_shared.so"))
+        if (runtime or name.startswith("assets/asterion/qairt/")) and name not in staged:
+            raise ValueError("APK contains an unrecorded native runtime member: " + name)
+    for target, item in staged.items():
         if target not in members:
             raise ValueError("Native delivery member missing from APK: " + target)
         with archive.open(members[target]) as stream:
@@ -261,13 +335,15 @@ def verify_native_members(archive, files):
                 raise ValueError("APK differs from verified native delivery: " + target)
 
 def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=None):
-    report=verify_stage(directory,readelf)
+    report=verify_stage(directory,readelf,owner=True)
+    manifest_path = pathlib.Path(directory) / MANIFEST
+    manifest = load_json(manifest_path, expected_sha256=report["deliverySha256"])
     from control_ai_release_pack import _tool_output, _verify_owner_apk_identity
-    certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name);manifest=load_json(pathlib.Path(directory)/MANIFEST)
+    certificate=_verify_owner_apk_identity(pathlib.Path(apk),apksigner,aapt,version_code,version_name)
     verify_native_manifest_tree(_tool_output(aapt, *manifest_dump_args(aapt, apk)))
     with zipfile.ZipFile(apk) as archive:
-        verify_native_members(archive, manifest["files"])
-    return dict(report,signerSha256=certificate,apkSha256=sha(pathlib.Path(apk)),apkVerified=True)
+        verify_native_members(archive, manifest["files"], staged_abis=report["abis"])
+    return dict(report,signerSha256=certificate,apkSha256=sha(pathlib.Path(apk)),apkVerified=True,apkNativeAbis=sorted(report["abis"]))
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
     stage=sub.add_parser("verify-stage");stage.add_argument("root",type=pathlib.Path);stage.add_argument("--readelf")

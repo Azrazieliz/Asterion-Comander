@@ -93,7 +93,9 @@ public class TextToSpeech{
     public void shutdown(){shutdowns++;}
 }""",
     "android.speech.tts.Voice": """
-public record Voice(java.util.Locale locale,boolean network,boolean pending){
+public record Voice(java.util.Locale locale,boolean network,boolean pending,String name){
+    public Voice(java.util.Locale locale,boolean network,boolean pending){this(locale,network,pending,"selectable");}
+    public String getName(){return name;}
     public java.util.Locale getLocale(){return locale;}
     public java.util.Set<String> getFeatures(){return pending?java.util.Set.of("missing"):java.util.Set.of();}
     public boolean isNetworkConnectionRequired(){return network;}
@@ -117,6 +119,7 @@ def pack_runner(tmp_path_factory):
         pytest.skip("Set ASTERION_JAVA_HOME to a JDK 17+ for offline inventory tests")
     temp = tmp_path_factory.mktemp("synthetic-offline-inventory")
     sources = [ROOT / "android/app/src/main/java/com/asterion/control/VoicePackReadiness.java",
+               ROOT / "android/app/src/main/java/com/asterion/control/VoiceTransportPolicy.java",
                Path(__file__).with_name("VoicePackReadinessTest.java")]
     for qualified, body in HOST.items():
         package, name = qualified.rsplit(".", 1)
@@ -132,6 +135,7 @@ def pack_runner(tmp_path_factory):
     "timeout", "error", "rejected", "reentrant", "null", "throws", "dismissed",
     "installed", "pending", "supported", "other_locale", "tts_timeout",
     "active_session", "voices_mixed", "voices_remote", "voices_empty", "voices_unknown",
+    "voices_invalid_only", "voices_valid_and_invalid",
 ])
 def test_pack_terminal_evidence(pack_runner, case):
     result = subprocess.run([*pack_runner, case], text=True, capture_output=True, timeout=10)

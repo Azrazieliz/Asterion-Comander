@@ -894,7 +894,7 @@ public final class VoiceDialogueService extends Service {
     Locale locale=applied.getLocale();
     boolean network=applied.isNetworkConnectionRequired();
     Set<String> features=applied.getFeatures();
-    boolean allowed=name!=null&&!name.isBlank()&&locale!=null&&VoiceTransportPolicy.voiceAllowed(
+    boolean allowed=VoiceTransportPolicy.hasVoiceId(name)&&locale!=null&&VoiceTransportPolicy.voiceAllowed(
         language.toLanguageTag(),locale.toLanguageTag(),network,
         features!=null&&features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED),
         systemSpeechAllowed(this));
@@ -910,6 +910,7 @@ public final class VoiceDialogueService extends Service {
         if(candidate==null||candidate.isNetworkConnectionRequired() ||
             candidate.getLocale()==null ||
             !candidate.getLocale().toLanguageTag().equalsIgnoreCase(language.toLanguageTag()))continue;
+        if(!VoiceTransportPolicy.hasVoiceId(candidate.getName()))continue;
         if(candidate.getFeatures()!=null &&
             candidate.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))continue;
         if(best==null||candidate.getQuality()>best.getQuality())best=candidate;
@@ -1945,7 +1946,13 @@ public final class VoiceDialogueService extends Service {
       unlockedReceiver=null;
     }
     ui.post(()->{
-      if(speaker!=null){speaker.shutdown();speaker=null;}
+      // Detach first. A failed provider release must not crash the main
+      // looper or leave the retired engine reachable on a second cleanup.
+      TextToSpeech retired=speaker;
+      speaker=null;speakerReady=false;
+      if(retired!=null)try{retired.shutdown();}catch(RuntimeException unavailable){
+        // No release or audible-stop confirmation can be inferred here.
+      }
     });
     if(ownerDispatchRetry!=null)ui.removeCallbacks(ownerDispatchRetry);
     ownerDispatchRetry=null;

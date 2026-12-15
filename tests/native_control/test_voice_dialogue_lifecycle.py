@@ -218,9 +218,12 @@ public class TextToSpeech{
     public static int stopStatus=SUCCESS;
     public int stop(){stops++;if(throwOnStop)throw new IllegalStateException("synthetic backend detail");return stopStatus;}
     public static int shutdowns;
-    public void shutdown(){shutdowns++;}public void setAudioAttributes(android.media.AudioAttributes a){}
+    public static boolean throwOnShutdown;
+    public void shutdown(){shutdowns++;if(throwOnShutdown)throw new IllegalStateException("synthetic release failure");}
+    public void setAudioAttributes(android.media.AudioAttributes a){}
     public int setLanguage(Locale locale){voice=new Voice(locale);return languageStatus;}
-    public Set<Voice> getVoices(){return Set.of(voice);}
+    public static Set<Voice> inventory;
+    public Set<Voice> getVoices(){return inventory==null?Set.of(voice):inventory;}
     public static Runnable onVoiceRead=()->{};
     public static boolean voiceMissing;
     public Voice getVoice(){onVoiceRead.run();return voiceMissing?null:voice;}
@@ -430,6 +433,7 @@ def dialogue_runner(tmp_path_factory):
     "ambient_owner_stop_notice_wake_throw", "ambient_owner_stop_notice_both_throw", "ambient_owner_stop_notice_normal",
     "stop_before_listen", "stop_before_final", "blank_answer", "blank_command",
     "normal_turn", "done_without_start", "wrong_token", "network_voice", "uninstalled_voice",
+    "offline_name_null", "offline_name_blank", "offline_name_empty", "playback_shutdown_failure",
     "handoff_say_network", "handoff_ask_network", "handoff_test_network", "handoff_talk_network",
     "handoff_say_missing", "handoff_say_uninstalled", "handoff_say_locale", "handoff_say_identity",
     "handoff_say_unavailable", "handoff_say_stop", "handoff_say_deadline", "handoff_say_stable",

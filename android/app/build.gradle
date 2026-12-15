@@ -12,6 +12,7 @@ def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
 def ownerAapt = System.getenv('ASTERION_CONTROL_AAPT')
 def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
 def nativePackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_native_delivery.py')
+def ownerNativeAbiTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_native_abi_plan.py')
 def controlSelfSourceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_self_source.py')
 def controlSelfSourceAssets = layout.buildDirectory.dir('generated/controlSelfSource/assets')
 if (aiDelivery != null && nativeDelivery != null) {
@@ -37,6 +38,30 @@ if (ownerVersionCode != null && (!(ownerVersionCode ==~ /[0-9]{1,9}/) ||
     ownerVersionCode.toInteger() <= 941 || !(ownerVersionName ==~ /[0-9]+\.[0-9]+\.[0-9]+/))) {
   throw new GradleException('Owner candidate needs a new, explicit upgrade version')
 }
+// Filter only the existing explicit native owner release. Read the owner
+// verifier's ABI plan, not unverified stage JSON or the connected device.
+def nativeOwnerAbiPlan = null
+if (nativeDelivery != null && ownerVersionCode != null && ownerApkSigner && ownerAapt &&
+    System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+  def checked = providers.exec {
+    commandLine aiPackPython, ownerNativeAbiTool.absolutePath, 'plan', nativeDelivery.absolutePath
+    ignoreExitValue = true
+  }
+  if (checked.result.get().exitValue != 0) {
+    throw new GradleException('Owner native ABI selection failed: ' + checked.standardError.asText.get().trim())
+  }
+  def plan = new groovy.json.JsonSlurper().parseText(checked.standardOutput.asText.get())
+  if (!(plan instanceof Map) || plan.schema != 'asterion.control.owner-native-abi-plan/1' ||
+      !(plan.deliverySha256 instanceof String) || !(plan.deliverySha256 ==~ /[a-f0-9]{64}/) ||
+      !(plan.abiFilters instanceof List) || plan.abiFilters.isEmpty() ||
+      !plan.abiFilters.every({ abi -> abi == 'arm64-v8a' || abi == 'x86_64' }) ||
+      plan.abiFilters.toSet().size() != plan.abiFilters.size()) {
+    throw new GradleException('The verified owner native stage did not provide a valid ABI plan')
+  }
+  nativeOwnerAbiPlan = [abiFilters: new ArrayList(plan.abiFilters), deliverySha256: plan.deliverySha256]
+}
+def ownerNativeStagePin = nativeOwnerAbiPlan == null ? [] : ['--expect-delivery-sha256', nativeOwnerAbiPlan.deliverySha256]
+
 // AGP generates one test instrumentation runner and overrides the manifest
 // name. Select the benchmark at build time instead of adding a second entry
 // that the test manifest merger overwrites with the default runner.
@@ -86,6 +111,8 @@ android {
       // requires a real nativeLibraryDir and tests libQnnHtp.so as a file.
       if (nativeDelivery != null) {
         useLegacyPackaging = true
+        // WP09 may stage libc++_shared.so; retain its verified exact bytes.
+        keepDebugSymbols += ['**/libc++_shared.so']
       }
       keepDebugSymbols += ['**/libasterion_llm.so', '**/libcontrol_intelligence.so', '**/libasterion_accel.so', '**/libQnn*.so']
     }
@@ -108,6 +135,12 @@ android {
   buildTypes {
     debug { debuggable true }
     release {
+      if (nativeOwnerAbiPlan != null) {
+        ndk {
+          abiFilters.clear()
+          abiFilters.addAll(nativeOwnerAbiPlan.abiFilters)
+        }
+      }
       // Real non-debuggable APK variant, signed with the installed app's
       // ORIGINAL certificate to preserve seamless in-place upgrades.
       // A new key would require uninstalling the existing application.
@@ -151,7 +184,9 @@ tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.con
 
 // Owner release packaging must never silently select the legacy baseline.
 def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
-  if (nativeDelivery != null) {
+  if (nativeOwnerAbiPlan != null) {
+    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath] + ownerNativeStagePin)
+  } else if (nativeDelivery != null) {
     commandLine aiPackPython, nativePackTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath
   } else {
     commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
@@ -162,10 +197,13 @@ def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
         !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
       throw new GradleException('Owner packaging requires verified native or legacy delivery, original signer, apksigner and explicit upgrade version')
     }
+    if (nativeDelivery != null && nativeOwnerAbiPlan == null) {
+      throw new GradleException('Owner packaging requires a verified native ABI plan')
+    }
   }
 }
-// Preflight is evaluated only when the actual release assets/package are
-// requested. Pure debug source checks do not imply a release or installation.
+// Reverify the pinned stage for actual release assets/package tasks.
+// Pure debug source checks do not imply a release or installation.
 tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'packageRelease' ||
   it.name == 'bundleRelease' }.configureEach {
   dependsOn verifyOwnerAiDelivery
@@ -176,7 +214,9 @@ def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
   def common = ['--apksigner', ownerApkSigner ?: 'missing-apksigner',
     '--aapt', ownerAapt ?: 'missing-aapt', '--version-code', ownerVersionCode ?: '0',
     '--version-name', ownerVersionName ?: 'missing-version']
-  if (nativeDelivery != null) {
+  if (nativeOwnerAbiPlan != null) {
+    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common + ownerNativeStagePin)
+  } else if (nativeDelivery != null) {
     commandLine([aiPackPython, nativePackTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common)
   } else {
     commandLine([aiPackPython, aiPackTool.absolutePath, 'verify-apk', apkPath,

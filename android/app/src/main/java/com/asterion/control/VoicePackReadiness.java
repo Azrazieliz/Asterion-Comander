@@ -45,7 +45,7 @@ final class VoicePackReadiness {
         details.setText("Locale: "+VoiceLanguageSettings.display(locale)+"\n\nRecognition\n"+recognition+
             "\n\nSpeech playback\n"+synthesis+
             "\n\nNetwork-capable Android speech: "+(VoiceDialogueService.systemSpeechAllowed(owner)?"explicitly allowed":"not authorized")+
-            "\n\nInstalled-pack reports are readiness evidence, not proof of correct transcription or audible output. Use the actual speaker/microphone test next.");
+            "\n\nThis checks Android speech packs, not Asterion’s native voice. Installed-pack reports are readiness evidence, not proof of correct transcription or audible output. Use the actual speaker/microphone test next.");
     }
     private static boolean contains(List<String> values,String locale){
         if(values!=null)for(String tag:values)if(locale.equalsIgnoreCase(tag))return true;
@@ -113,14 +113,16 @@ final class VoicePackReadiness {
         try{
             if(status!=TextToSpeech.SUCCESS){synthesis="Android TTS engine initialization failed";return;}
             Set<Voice> voices=tts.getVoices();
-            int installed=0,network=0,pending=0;
+            int installed=0,network=0,pending=0,unnamed=0;
             if(voices!=null)for(Voice voice:voices){
                 if(voice==null||voice.getLocale()==null||!locale.equalsIgnoreCase(voice.getLocale().toLanguageTag()))continue;
-                if(voice.getFeatures()!=null&&voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))pending++;
+                if(!VoiceTransportPolicy.hasVoiceId(voice.getName()))unnamed++;
+                else if(voice.getFeatures()!=null&&voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))pending++;
                 else if(voice.isNetworkConnectionRequired())network++;
                 else installed++;
             }
             synthesis=installed+" installed exact-locale offline voices; "+network+" network voices; "+pending+" not installed.";
+            if(unnamed>0)synthesis+=" Excluded entries without a usable voice ID: "+unnamed+".";
             if(voices==null)synthesis="Engine did not report a voice inventory; readiness unknown.";
         }catch(RuntimeException failure){synthesis="Voice inventory unavailable";}
         finally{releaseTts();refresh();}
