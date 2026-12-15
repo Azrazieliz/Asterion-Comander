@@ -124,6 +124,20 @@
       "integratedSha256": "714afb51c01ded1aa92327c83878432471061de20e306425fba5c11aab8a4c50",
       "pro02Correction": "Close the existing five-conjunct and_ expression before the require value/code arguments; the original unmatched parenthesis prevented Python parsing.",
       "pro02CorrectionProducer": "External development session; no native authorship of these generic mechanisms or syntax correction is claimed."
+    },
+    {
+      "path": "native/android/src/org/asterion/runtime/NativeCollectionPane.java",
+      "originalSha256": "08b7bbb8ff9b71695ee4be088ebc59cc28afef154a866cf87e59aa6934b14e48",
+      "integratedSha256": "8eed49d13764f970db1fc53d1f01427cae42d8d986dc48615cef5b5165643124",
+      "compilerError": "javac: incompatible method reference PackageView::openCreatedFile",
+      "correction": "Carry the originating collection panel visibility predicate with the target through asynchronous file opening, rejecting dismissed or replaced panels."
+    },
+    {
+      "path": "native/android/src/org/asterion/runtime/NativeResultPane.java",
+      "originalSha256": "6bd32c2fc76815d6b8b9bad3aea1de1405b36cf70bd2958095c1a60e915499f0",
+      "integratedSha256": "21c6aeb4b383be59edcd4782314c373b033039314689dc5b3034305450f50498",
+      "compilerError": "javac: illegal forward reference in Slot.consumption",
+      "correction": "Qualify the current slot handle in the deferred click callback so it still reads the selected result at click time."
     }
   ],
   "initialCheck": {
