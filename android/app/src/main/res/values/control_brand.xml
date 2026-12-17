@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="control_brand_plum">#211A2B</color>
+    <color name="control_brand_ivory">#F9EEDF</color>
+    <color name="control_brand_accent">#70486B</color>
+    <string name="control_brand_ribbon_path" translatable="false">M200 997 C288 913 390 563 494 365 C535 286 571 250 627 250 C684 250 726 291 760 366 C832 529 907 707 975 842 C1004 898 1002 933 966 967 C932 1001 870 1014 788 1014 C675 1014 594 987 580 927 C567 879 606 836 665 816 C602 863 653 921 863 970 C812 914 761 800 720 708 C633 661 502 690 410 757 C388 822 377 891 335 939 C304 976 258 999 200 997 Z M414 741 C457 626 520 463 580 361 C608 421 641 515 678 604 C575 615 475 672 414 741 Z</string>
+</resources>

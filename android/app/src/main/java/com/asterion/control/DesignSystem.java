@@ -7,13 +7,13 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -25,7 +25,7 @@ public final class DesignSystem {
   public static int PURPLE=Color.rgb(161,143,255),TEAL=Color.rgb(76,227,206),WARNING=Color.rgb(255,187,112),BAD=Color.rgb(255,118,143);
   public static void configure(Context c){
     boolean dark=(c.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-    PURPLE=dark?0xFFC5B5FF:0xFF6546C7;TEAL=dark?0xFF4CE3CE:0xFF087769;WARNING=dark?0xFFFFBB70:0xFF8F5900;BAD=dark?0xFFFF768F:0xFFB52443;
+    PURPLE=c.getColor(R.color.control_brand_accent);TEAL=dark?0xFF4CE3CE:0xFF087769;WARNING=dark?0xFFFFBB70:0xFF8F5900;BAD=dark?0xFFFF768F:0xFFB52443;
     BG=dark?0xFF0D1015:0xFFF7F8FA;SURFACE=dark?0xFF191D25:0xFFFFFFFF;SURFACE2=dark?0xFF242A35:0xFFEEF0F5;
     EDGE=dark?0xFF343B48:0xFFDADEE6;TEXT=dark?0xFFF1F2F5:0xFF181D26;MUTED=dark?0xFFA7AFBD:0xFF566174;
   }
@@ -69,13 +69,18 @@ public final class DesignSystem {
       c.drawRoundRect(0,0,Math.min(fill,w),h,h/2,h/2,brush);brush.setShader(null);}
     }
   }
-  public static final class AsterionMark extends View {
-    Paint p=new Paint(3);public AsterionMark(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
-    @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float s=Math.min(getWidth(),getHeight());canvas.save();canvas.translate((getWidth()-s)/2f,(getHeight()-s)/2f);canvas.scale(s/56f,s/56f);
-      p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,56,56,new int[]{0xFF7962F6,0xFF2EC9DB},null,Shader.TileMode.CLAMP));canvas.drawRoundRect(new RectF(0,0,56,56),18,18,p);p.setShader(null);
-      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setColor(0xDDFBFBFF);canvas.save();canvas.rotate(-28,28,28);canvas.drawOval(12,23,44,33,p);canvas.restore();
-      p.setStyle(Paint.Style.FILL);Path a=new Path();a.moveTo(28,12);a.lineTo(44,42);a.lineTo(36.5f,42);a.lineTo(28,24);a.lineTo(19.5f,42);a.lineTo(12,42);a.close();canvas.drawPath(a,p);
-      p.setColor(0xFF6B62D6);canvas.drawCircle(28,34.8f,3.3f,p);canvas.restore();
+  public static TextView brandTitle(Context c,String value,float sp,int color){
+    TextView title=text(c,value,sp,color,false);
+    title.setTypeface(Typeface.create("serif",Typeface.NORMAL));
+    return title;
+  }
+
+  public static final class AsterionMark extends ImageView {
+    public AsterionMark(Context c){
+      super(c);
+      setImageResource(R.drawable.ic_asterion);
+      setScaleType(ScaleType.FIT_CENTER);
+      setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
   }
   public static final class Icon extends View {

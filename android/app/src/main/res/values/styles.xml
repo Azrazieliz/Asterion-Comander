@@ -2,8 +2,8 @@
 <resources>
   <style name="AsterionTheme" parent="android:style/Theme.Material.Light.NoActionBar">
     <item name="android:fontFamily">sans</item>
-    <item name="android:colorAccent">#6546C7</item>
-    <item name="android:colorControlActivated">#8D7AF5</item>
+    <item name="android:colorAccent">@color/control_brand_accent</item>
+    <item name="android:colorControlActivated">@color/control_brand_accent</item>
     <item name="android:colorButtonNormal">#EEF0F5</item>
     <item name="android:textColorPrimary">#181D26</item>
     <item name="android:textColorSecondary">#566174</item>
@@ -17,8 +17,8 @@
     <item name="android:windowBackground">@drawable/asterion_dialog_background</item>
     <item name="android:windowMinWidthMinor">92%</item>
     <item name="android:windowMinWidthMajor">80%</item>
-    <item name="android:colorAccent">#6546C7</item>
-    <item name="android:colorControlActivated">#8D7AF5</item>
+    <item name="android:colorAccent">@color/control_brand_accent</item>
+    <item name="android:colorControlActivated">@color/control_brand_accent</item>
     <item name="android:textColorPrimary">#181D26</item>
     <item name="android:textColorSecondary">#566174</item>
     <item name="android:fontFamily">sans</item>

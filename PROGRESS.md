@@ -1,3 +1,11 @@
+# 2026-12-17 — Android branding refresh
+
+New ivory ribbon monogram on plum, with adaptive launcher layers and a themed silhouette. The dashboard header and Assistant welcome screen share the same vector mark and serif title. Light and dark themes use paired plum accents.
+
+Source verification covered Java syntax, icon resource wiring, the adaptive safe circle, launcher renders at 24/32/48 px and contrast on light and dark surfaces. Candidate is scoped to branding.
+
+---
+
 # 2026-12-09 — Control corrective continuation
 
 Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`; resumed `7d15770b099fe320dc32fad95b6cf9e10d5c1ee8`. Recovered the original Complete Corrective Work Order for all 85 CTL findings and verified its SHA-256 against the existing ledger. The separate owner-corrected R2 Markdown was recovered from the private owner Library and matches the ledger SHA-256. No private source is copied here. No physical acceptance, production installation or release; Asterion Files and conventional intelligence excluded.
