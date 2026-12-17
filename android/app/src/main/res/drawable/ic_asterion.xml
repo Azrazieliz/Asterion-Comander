@@ -2,11 +2,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="@color/control_brand_plum"
+    <path android:fillColor="@color/control_brand_ink"
         android:pathData="M24,0 H84 Q108,0 108,24 V84 Q108,108 84,108 H24 Q0,108 0,84 V24 Q0,0 24,0 Z"/>
-    <group android:scaleX="0.078" android:scaleY="0.078"
-        android:translateX="7.278" android:translateY="4.704">
-        <path android:fillColor="@color/control_brand_ivory"
-            android:fillType="evenOdd" android:pathData="@string/control_brand_ribbon_path"/>
+    <group android:scaleX="0.074" android:scaleY="0.074"
+        android:translateX="7.602" android:translateY="8.490">
+        <path android:fillColor="@color/control_brand_coral"
+            android:fillType="evenOdd" android:pathData="@string/control_brand_symbol_path"/>
     </group>
 </vector>

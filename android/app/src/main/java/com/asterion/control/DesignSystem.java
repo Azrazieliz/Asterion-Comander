@@ -69,12 +69,6 @@ public final class DesignSystem {
       c.drawRoundRect(0,0,Math.min(fill,w),h,h/2,h/2,brush);brush.setShader(null);}
     }
   }
-  public static TextView brandTitle(Context c,String value,float sp,int color){
-    TextView title=text(c,value,sp,color,false);
-    title.setTypeface(Typeface.create("serif",Typeface.NORMAL));
-    return title;
-  }
-
   public static final class AsterionMark extends ImageView {
     public AsterionMark(Context c){
       super(c);

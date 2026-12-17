@@ -3,8 +3,8 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:scaleX="0.056" android:scaleY="0.056"
-        android:translateX="20.456" android:translateY="18.608">
-        <path android:fillColor="@color/control_brand_ivory"
-            android:fillType="evenOdd" android:pathData="@string/control_brand_ribbon_path"/>
+        android:translateX="18.888" android:translateY="19.560">
+        <path android:fillColor="@color/control_brand_coral"
+            android:fillType="evenOdd" android:pathData="@string/control_brand_symbol_path"/>
     </group>
 </vector>

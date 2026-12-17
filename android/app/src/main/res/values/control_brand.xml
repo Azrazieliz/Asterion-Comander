@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="control_brand_plum">#211A2B</color>
-    <color name="control_brand_ivory">#F9EEDF</color>
-    <color name="control_brand_accent">#70486B</color>
-    <string name="control_brand_ribbon_path" translatable="false">M200 997 C288 913 390 563 494 365 C535 286 571 250 627 250 C684 250 726 291 760 366 C832 529 907 707 975 842 C1004 898 1002 933 966 967 C932 1001 870 1014 788 1014 C675 1014 594 987 580 927 C567 879 606 836 665 816 C602 863 653 921 863 970 C812 914 761 800 720 708 C633 661 502 690 410 757 C388 822 377 891 335 939 C304 976 258 999 200 997 Z M414 741 C457 626 520 463 580 361 C608 421 641 515 678 604 C575 615 475 672 414 741 Z</string>
+    <color name="control_brand_ink">#111925</color>
+    <color name="control_brand_coral">#FF806B</color>
+    <color name="control_brand_accent">#A83F32</color>
+    <string name="control_brand_symbol_path" translatable="false">M200 292 C200 272 208 268 222 282 C315 372 469 445 581 417 C630 405 664 397 696 378 C725 361 751 344 775 355 C799 364 812 391 817 426 C832 528 1056 657 1056 904 Q1056 935 1039 918 C947 822 803 753 699 727 C582 697 472 771 446 846 C425 902 476 954 556 985 C447 969 372 902 401 815 C416 769 463 727 446 685 C430 639 369 615 310 556 C239 487 198 382 200 292 Z</string>
 </resources>

@@ -439,7 +439,7 @@ public final class AssistantActivity extends Activity {
                 LinearLayout brand=DesignSystem.horizontal(this);
                 brand.setPadding(0,dp(60),0,dp(8));
                 brand.addView(new DesignSystem.AsterionMark(this),new LinearLayout.LayoutParams(dp(42),dp(42)));
-                TextView empty=DesignSystem.brandTitle(this,"Asterion Control",26,text);
+                TextView empty=label("Asterion Control",26,text,true);
                 empty.setPadding(dp(12),0,0,0);
                 brand.addView(empty,new LinearLayout.LayoutParams(0,-2,1));
                 body.addView(brand);

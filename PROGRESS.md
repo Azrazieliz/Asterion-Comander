@@ -1,8 +1,8 @@
 # 2026-12-17 — Android branding refresh
 
-New ivory ribbon monogram on plum, with adaptive launcher layers and a themed silhouette. The dashboard header and Assistant welcome screen share the same vector mark and serif title. Light and dark themes use paired plum accents.
+The new Control symbol is an abstract coral ray on dark ink. The launcher includes adaptive and themed layers. The dashboard header and Assistant welcome screen use the same symbol, and the light and dark themes use coral accents with context-specific contrast.
 
-Source verification covered Java syntax, icon resource wiring, the adaptive safe circle, launcher renders at 24/32/48 px and contrast on light and dark surfaces. Candidate is scoped to branding.
+Source verification covers Java syntax, icon resource wiring, the adaptive safe circle, launcher renders at 24/32/48 px and contrast on light and dark surfaces. Candidate is scoped to branding.
 
 ---
 

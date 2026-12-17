@@ -323,7 +323,7 @@ public final class MainActivity extends Activity {
   private void buildHeader(){
     LinearLayout header=h();header.setPadding(dp(20),dp(16),dp(20),dp(14));mark(header,43);
     LinearLayout brand=v();brand.setPadding(dp(12),0,0,0);
-    TextView name=DesignSystem.brandTitle(this,"Asterion",21,DesignSystem.TEXT);brand.addView(name);
+    TextView name=t("Asterion",19,DesignSystem.TEXT,true);brand.addView(name);
     TextView sub=t("Control",12,DesignSystem.PURPLE,true);margin(brand,sub,3);
     header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
     headerStatus=DesignSystem.pill(this,"ON DEVICE",DesignSystem.TEAL);header.addView(headerStatus);wide(root,header);
