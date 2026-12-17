@@ -1,3 +1,11 @@
+# 2026-12-17 — Android branding refresh
+
+Control uses a letter-free symbol made from two offset forms in ivory and ultramarine. The same vector appears in the adaptive and themed launcher, dashboard header and Assistant welcome screen. The product accent has light and dark variants.
+
+Source verification covers the adaptive safe circle, small-size renders and color contrast. The branding is in the existing draft.
+
+---
+
 # 2026-12-09 — Control corrective continuation
 
 Draft PR #107; authorized branch `work/control-owner-audit-corrections-20261204`; resumed `7d15770b099fe320dc32fad95b6cf9e10d5c1ee8`. Recovered the original Complete Corrective Work Order for all 85 CTL findings and verified its SHA-256 against the existing ledger. The separate owner-corrected R2 Markdown was recovered from the private owner Library and matches the ledger SHA-256. No private source is copied here. No physical acceptance, production installation or release; Asterion Files and conventional intelligence excluded.

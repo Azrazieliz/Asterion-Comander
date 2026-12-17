@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="control_brand_ultramarine">#3438D5</color>
+    <color name="control_brand_ivory">#FBF7EC</color>
+    <color name="control_brand_accent">#3438D5</color>
+    <string name="control_brand_symbol_path" translatable="false">M248 730 C170 639 190 535 251 471 L459 265 C545 180 649 170 732 233 C756 251 795 289 818 320 C855 370 834 401 780 458 C675 568 470 674 338 780 C322 793 311 794 298 780 Z M424 950 C375 906 372 875 406 833 C488 731 706 612 927 457 C948 441 966 442 983 459 C1002 479 1008 502 1008 528 L1007 713 C1007 746 990 771 963 800 L755 1002 C678 1077 576 1076 500 1016 Z</string>
+</resources>

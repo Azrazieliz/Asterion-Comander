@@ -35,7 +35,7 @@
           <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
-    <application android:name=".ControlApplication" android:allowBackup="false" android:label="Asterion Control" android:icon="@drawable/ic_asterion" android:roundIcon="@drawable/ic_asterion" android:usesCleartextTraffic="true" android:theme="@style/AsterionTheme" android:supportsRtl="true">
+    <application android:name=".ControlApplication" android:allowBackup="false" android:label="Asterion Control" android:icon="@mipmap/ic_asterion_launcher" android:roundIcon="@mipmap/ic_asterion_launcher" android:usesCleartextTraffic="true" android:theme="@style/AsterionTheme" android:supportsRtl="true">
       <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
       <uses-native-library android:name="libadsprpc.so" android:required="false"/>
       <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="unspecified">

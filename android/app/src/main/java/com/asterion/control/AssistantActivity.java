@@ -177,7 +177,7 @@ public final class AssistantActivity extends Activity {
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         bg=dark?0xFF0D1015:0xFFF7F8FA;panel=dark?0xFF191D25:Color.WHITE;
         text=dark?0xFFF1F2F5:0xFF181D26;muted=dark?0xFFA7AFBD:0xFF566174;
-        accent=dark?0xFFC5B5FF:0xFF6546C7;edge=dark?0xFF343B48:0xFFDADEE6;
+        accent=getColor(R.color.control_brand_accent);edge=dark?0xFF343B48:0xFFDADEE6;
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root=DesignSystem.vertical(this);root.setBackgroundColor(bg);
@@ -436,7 +436,13 @@ public final class AssistantActivity extends Activity {
         if(rebuild){
             body.removeAllViews();liveAnswer=null;liveText="";
             if(c.messages.isEmpty()){
-                TextView empty=label("Asterion Control",26,text,true);empty.setPadding(0,dp(60),0,dp(8));body.addView(empty);
+                LinearLayout brand=DesignSystem.horizontal(this);
+                brand.setPadding(0,dp(60),0,dp(8));
+                brand.addView(new DesignSystem.AsterionMark(this),new LinearLayout.LayoutParams(dp(42),dp(42)));
+                TextView empty=label("Asterion Control",26,text,true);
+                empty.setPadding(dp(12),0,0,0);
+                brand.addView(empty,new LinearLayout.LayoutParams(0,-2,1));
+                body.addView(brand);
                 TextView local=label("Native computation · "+(ControlAssistantPreferences.saveHistory(this)?"Encrypted history":"History off"),14,muted,false);body.addView(local);
                 body.addView(label("Open Native work for problem forms, source acquisition, persistent tasks and evidence. General conversational language and native voice still require acquisition.",14,muted,false));
             }
