@@ -2,9 +2,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.056" android:scaleY="0.056"
-        android:translateX="18.888" android:translateY="19.560">
-        <path android:fillColor="@color/control_brand_coral"
+    <group android:scaleX="0.057" android:scaleY="0.057"
+        android:translateX="19.572" android:translateY="18.261">
+        <path android:fillColor="@color/control_brand_ivory"
             android:fillType="evenOdd" android:pathData="@string/control_brand_symbol_path"/>
     </group>
 </vector>

@@ -1,8 +1,8 @@
 # 2026-12-17 — Android branding refresh
 
-The new Control symbol is an abstract coral ray on dark ink. The launcher includes adaptive and themed layers. The dashboard header and Assistant welcome screen use the same symbol, and the light and dark themes use coral accents with context-specific contrast.
+Control uses a letter-free symbol made from two offset forms in ivory and ultramarine. The same vector appears in the adaptive and themed launcher, dashboard header and Assistant welcome screen. The product accent has light and dark variants.
 
-Source verification covers Java syntax, icon resource wiring, the adaptive safe circle, launcher renders at 24/32/48 px and contrast on light and dark surfaces. Candidate is scoped to branding.
+Source verification covers the adaptive safe circle, small-size renders and color contrast. The branding is in the existing draft.
 
 ---
 
