@@ -167,7 +167,9 @@ public final class ControlCognitivePresentation {
         }else if(conflict){
             message="The available evidence conflicts. I can’t give a reliable answer.";
         }else if("unknown".equals(status)){
-            message="There isn’t enough evidence to answer this.";
+            String findings=partialGroundedConditions(envelope,result,answers);
+            message=findings==null?"There isn’t enough evidence to answer this.":
+                "I could verify part of that, but not the whole request:\n"+findings;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&
             "done".equals(result.opt("phase"))&&Boolean.TRUE.equals(result.opt("objectiveComplete"))&&
             allowsAnswer(result)&&allowsAnswer(envelope)&&answers!=null&&
@@ -621,7 +623,7 @@ public final class ControlCognitivePresentation {
                 for(var slot:reading.values().entrySet()){
                     Object value=bindings.opt(slot.getKey());
                     if(!queryLiteral(value))return null;
-                    row.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+term(value.toString()));
+                    row.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+typedValue(value));
                 }
                 rows.add("• "+row);
                 continue;
@@ -630,7 +632,7 @@ public final class ControlCognitivePresentation {
             for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
                 String key=keys.next();Object value=bindings.opt(key);
                 if(!(value instanceof String||value instanceof Number||value instanceof Boolean))return null;
-                ordered.put(key,term(value.toString()));
+                ordered.put(key,typedValue(value));
             }
             java.util.StringJoiner row=new java.util.StringJoiner(" · ");
             ordered.forEach((key,value)->row.add(ordered.size()==1?value:term(key)+": "+value));
@@ -638,6 +640,51 @@ public final class ControlCognitivePresentation {
         }
         return (reading==null?"Matches already supported by the available evidence:\n":
             "these matches are supported by the evidence:\n")+String.join("\n",rows);
+    }
+    // For ordinary conjunctions, an unknown answer can still contain proved
+    // individual conditions. Do not equate that with a proof of the whole
+    // conjunction, or join independent matches with unbound variables.
+    private static String partialGroundedConditions(JSONObject envelope,JSONObject result,JSONObject answers){
+        if(!INTERACTION.equals(result.opt("schema"))||rejectedProof(envelope)||rejectedProof(result)||
+                !Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null||
+                !Boolean.TRUE.equals(answers.opt("closureComplete"))||!"unknown".equals(answers.opt("status")))return null;
+        JSONObject meaning=result.optJSONObject("meaning");
+        if(meaning==null||!"query".equals(meaning.opt("act"))||meaning.has("premises")||meaning.has("condition")||
+                result.optJSONObject("contextInterpretation")!=null)return null;
+        JSONArray atoms=meaning.optJSONArray("atoms"),conjuncts=answers.optJSONArray("conjuncts"),
+            conflicts=answers.optJSONArray("conflicts"),solutions=answers.optJSONArray("solutions");
+        if(atoms==null||atoms.length()<2||conjuncts==null||conjuncts.length()!=atoms.length()||
+                conflicts==null||conflicts.length()!=0||solutions==null||solutions.length()!=0)return null;
+        java.util.StringJoiner findings=new java.util.StringJoiner("\n");
+        boolean established=false,missing=false;
+        for(int i=0;i<atoms.length();i++){
+            JSONObject row=conjuncts.optJSONObject(i),query=row==null?null:row.optJSONObject("query");
+            if(!scalarAtom(query)||!matchesInterpretedAtom(atoms.optJSONObject(i),query,null))return null;
+            JSONArray positive=row.optJSONArray("positive"),negative=row.optJSONArray("negative");
+            if(positive==null||negative==null||negative.length()!=0)return null;
+            String assessment;
+            if("supported".equals(row.opt("status"))){
+                boolean matched=false;
+                for(int j=0;j<positive.length();j++)
+                    if(matchesGroundedWitness(query,positive.optJSONObject(j),true)){matched=true;break;}
+                if(!matched)return null;
+                established=true;assessment="supported";
+            }else if(positive.length()==0&&("unknown".equals(row.opt("status"))||"conditional".equals(row.opt("status")))){
+                missing=true;assessment="not established";
+            }else return null;
+            java.util.StringJoiner args=new java.util.StringJoiner(", ");
+            JSONArray values=queryArguments(query);
+            for(int j=0;j<values.length();j++)args.add(typedValue(values.opt(j)));
+            String condition=quoted(query.optString("predicate"))+(query.optBoolean("negative")?" does not hold":" holds");
+            if(args.length()>0)condition+=" for "+args;
+            findings.add("• "+condition+" — "+assessment+".");
+        }
+        return established&&missing?inertAnswer(findings.toString()):null;
+    }
+    // A string named "true" or "1" is not a Boolean or numeric value. Preserve
+    // that distinction when visible rows are deduplicated.
+    private static String typedValue(Object value){
+        return value instanceof String text?quoted(text):value.toString();
     }
     // A fully specified question can have a proved outcome without any returned
     // variables. Explicit opposite evidence is required for a negative result;
