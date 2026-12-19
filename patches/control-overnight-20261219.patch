@@ -1,0 +1,1852 @@
+diff --git a/android/app/src/main/java/com/asterion/control/AssistantActivity.java b/android/app/src/main/java/com/asterion/control/AssistantActivity.java
+index 49f7da4..e110202 100644
+--- a/android/app/src/main/java/com/asterion/control/AssistantActivity.java
++++ b/android/app/src/main/java/com/asterion/control/AssistantActivity.java
+@@ -294,7 +294,9 @@ public final class AssistantActivity extends Activity {
+         landingCharacterInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+         identity.addView(landingCharacterInfo);row.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
+         identity.setOnClickListener(v->characterActions());identity.setFocusable(true);
+-        landingCharacterChoose=control("Choose character",this::chooseLandingCharacter);
++        landingCharacterChoose=control("Choose character",()->{
++            if(landingCharacter.canRetryUse())landingCharacter.retryUse();else chooseLandingCharacter();
++        });
+         landingCharacterChoose.setTextColor(accent);
+         landingCharacterClear=control("Cancel",()->{reportLandingCharacter("");landingCharacter.clear();});
+         row.addView(landingCharacterChoose);row.addView(landingCharacterClear);
+@@ -373,11 +375,12 @@ public final class AssistantActivity extends Activity {
+         var state=ElysiumManifestation.get(this).snapshot();
+         boolean selection=state.binding()!=null&&state.unavailable().isEmpty();
+         boolean change=shown||selection;
+-        landingCharacterChoose.setText(change?"Change":state.configured()?"Choose again":"Choose character");
+-        landingCharacterChoose.setContentDescription(change?"Change Elysium’s character in Nexus":
++        boolean retry=landingCharacter.canRetryUse();
++        landingCharacterChoose.setText(retry?"Try again":change?"Change":state.configured()?"Choose again":"Choose character");
++        landingCharacterChoose.setContentDescription(retry?"Retry using this character":change?"Change Elysium’s character in Nexus":
+             state.configured()?"Choose Elysium’s character again in Nexus":"Choose a character in Nexus");
+         landingCharacterChoose.setVisibility(busy?View.GONE:View.VISIBLE);
+-        landingCharacterClear.setVisibility(busy?View.VISIBLE:View.GONE);
++        landingCharacterClear.setVisibility(busy||retry?View.VISIBLE:View.GONE);
+         landingCharacterClear.setContentDescription("Cancel opening the character");
+         String activeLabel=sharedCharacterLabel(state,selection,shown);
+         boolean relevantIssue=landingCharacterIssueEpoch==state.epoch()&&!landingCharacterIssue.isBlank();
+@@ -1693,7 +1696,7 @@ public final class AssistantActivity extends Activity {
+         review.setOnDismissListener(d->sourceIntake.cancel(attempt));review.show();
+     }
+     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+-        if(request==ElysiumCharacterPicker.LIBRARY_REQUEST){landingCharacter.receiveLibrary(result,data);return;}
++        if(ElysiumCharacterPicker.handlesLibraryRequest(request)){landingCharacter.receiveLibrary(request,result,data);return;}
+         if(request==ElysiumCharacterPicker.REQUEST){landingCharacter.receive(result,data);return;}
+         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
+         if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
+diff --git a/android/app/src/main/java/com/asterion/control/AssistantSession.java b/android/app/src/main/java/com/asterion/control/AssistantSession.java
+index f596849..02696b8 100644
+--- a/android/app/src/main/java/com/asterion/control/AssistantSession.java
++++ b/android/app/src/main/java/com/asterion/control/AssistantSession.java
+@@ -177,6 +177,12 @@ final class AssistantSession {
+         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
+         response.visual=image!=null;
+         boolean retain=ControlAssistantPreferences.saveHistory(app);
++        // Volatile history belongs to delivered turns. Capture the old context
++        // on the main thread, which also owns Stop and conversation deletion.
++        if(!retain&&!target.id.equals(transientConversation)){
++            transientCognition=null;transientConversation=target.id;
++        }
++        JSONObject priorContext=retain?null:transientCognition;
+         if(retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
+         InferenceGate.Request request=new InferenceGate.Request();
+         activeRequest=request;
+@@ -197,17 +203,17 @@ final class AssistantSession {
+                     throw new IllegalStateException("Native source binding requires an explicit acquired source operation");
+                 JSONObject result;
+                 if(retain)result=runtime.converse(computation,request::isCancelled);
+-                else{
+-                    if(!target.id.equals(transientConversation)){transientCognition=null;transientConversation=target.id;}
+-                    result=runtime.converseTransient(computation,transientCognition,request::isCancelled);
+-                    transientCognition=result.optJSONObject("context");
+-                }
++                else result=runtime.converseTransient(computation,priorContext,request::isCancelled);
+                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                 request.recordFinishReason("end_of_generation");
+                 main.post(()->{
+                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
+-                    target.update(generation,shown.text(),shown.state());
++                    boolean delivered=target.update(generation,shown.text(),shown.state());
++                    if(!retain&&delivered&&!"cancelled".equals(shown.state())&&
++                       conversation==target&&target.id.equals(transientConversation)){
++                        transientCognition=result.optJSONObject("context");
++                    }
+                     // The bubble already explains an unanswered turn. Do not
+                     // show an extra developer status or a false completion.
+                     status="cancelled".equals(shown.state())?"Stopped":retain?"":"History is off";
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java b/android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java
+index f818b29..5dd6b3e 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitionActivity.java
+@@ -914,8 +914,11 @@ public final class ControlCognitionActivity extends Activity {
+             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
+             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
+             related.attach(i,c,actions,entry);
+-            JSONObject invocation=memory.optJSONObject("value");
+-            if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
++            JSONObject invocation=ControlNativeCognition.qualifiedRetainedInvocation(memory);
++            if(invocation!=null)addAction(actions,"Use mechanism",()->useMechanism(invocation));
++            else if(ControlNativeCognition.RETAINED_EXECUTABLE.equals(memory.opt("predicate"))&&memory.optBoolean("active",true)){
++                gap(c,8);c.addView(text("This mechanism needs to be verified again before it can run.",13,DesignSystem.MUTED,false));
++            }
+             if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage(heading.forgetMessage())
+                 .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());
+             // TalkBack can traverse actions independently of their cards. Name
+@@ -1717,6 +1720,10 @@ public final class ControlCognitionActivity extends Activity {
+         if(characters.busy()){
+             panel.addView(text("Opening your character…",14,DesignSystem.MUTED,false));
+             gap(panel,8);panel.addView(button("Cancel and clear",characters::clear));
++        }else if(characters.canRetryUse()){
++            panel.addView(text("Control couldn’t save the character setting on this phone.",14,DesignSystem.MUTED,false));
++            gap(panel,8);panel.addView(button("Try again",characters::retryUse));
++            panel.addView(button("Cancel",characters::clear));
+         }else{
+             panel.addView(text(selected==null?
+                 "Choose a character in Nexus. You’ll be asked to allow access to that character only.":
+@@ -2164,7 +2171,7 @@ public final class ControlCognitionActivity extends Activity {
+     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+         super.onActivityResult(requestCode,resultCode,data);
+         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
+-        if(requestCode==ElysiumCharacterPicker.LIBRARY_REQUEST){characters.receiveLibrary(resultCode,data);return;}
++        if(ElysiumCharacterPicker.handlesLibraryRequest(requestCode)){characters.receiveLibrary(requestCode,resultCode,data);return;}
+         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
+         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);
+     }
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java b/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
+index 5f46667..75b3a71 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java
+@@ -177,7 +177,8 @@ public final class ControlCognitionRuntime {
+                 .put("memory_pressure",memory.lowMemory).put("thermal_status",power.getCurrentThermalStatus())
+                 .put("battery_percent",battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging",battery.isCharging())
+                 .put("foreground",visibleOwners.get()>0).put("execution_available",serviceAvailable||visibleOwners.get()>0)
+-                .put("available_processors",Runtime.getRuntime().availableProcessors());
++                .put("available_processors",Runtime.getRuntime().availableProcessors())
++                .put("available_storage_bytes",evolutionRoot.getUsableSpace());
+             health=observed;tasks.updateHealth(observed);signalSuspendedWork();
+             if(NativeControlKernel.available()&&nativeThermal!=power.getCurrentThermalStatus()){
+                 NativeControlKernel.call(new JSONObject().put("operation","foundation.thermal").put("status",power.getCurrentThermalStatus()));nativeThermal=power.getCurrentThermalStatus();}
+@@ -299,9 +300,8 @@ public final class ControlCognitionRuntime {
+         recallLearning.setEnabled(allowed);changed();
+     }
+     String submitApprovedRecallLearning(JSONArray approvedFit,JSONArray independentlyReviewed)throws Exception{
+-        if(!NativeControlKernel.available())throw new IllegalStateException("native_runtime_unavailable");
+-        JSONObject queued=tasks.submit(recallLearning.prepareTask(approvedFit,independentlyReviewed));
+-        changed();return queued.getString("id");
++        String trial=recallLearning.enqueueApprovedTrial(tasks,approvedFit,independentlyReviewed,NativeControlKernel::available);
++        changed();return trial;
+     }
+     boolean rollbackRecallLearning()throws Exception{
+         boolean applied=recallLearning.rollback();if(applied)changed();return applied;
+@@ -527,8 +527,10 @@ public final class ControlCognitionRuntime {
+     }
+     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
+         conversationalCancellation.set(cancelled);
+-        try{return ControlNativeCognition.runTransient(original,context,this::cognitiveQuantum,cancelled);}
+-        finally{conversationalCancellation.remove();}
++        try(var lease=tasks.volatileChatLease()){
++            return ControlNativeCognition.runTransient(original,context,request->nativeCall(request,true),cancelled,
++                reservation->{updateDeviceHealth();return lease.admit(reservation,visibleOwners.get()>0);});
++        }finally{conversationalCancellation.remove();}
+     }
+     /** Chat shares the durable executor, not the owner's actionable Work list.
+      * A grounded goal or an actionable checkpoint may still surface in Work. */
+@@ -711,18 +713,39 @@ public final class ControlCognitionRuntime {
+         cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism")).put("predicate","native_executable_source")
+             .put("sourceSpan",new JSONObject().put("source_id",retained.getString("id")).put("start",0).put("end",source.length())).put("epistemic","observation").put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
+         JSONObject invocation=null;
+-        if(evolution!=null){
++        String executable=qualifiedExecutableRevision(evolution,request.optJSONObject("domain"));
++        if(!executable.isEmpty()){
+             invocation=new JSONObject().put("operation","evolution.invoke").put("skill_id",request.optString("skill_id","primary"))
+-                .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"));
++                .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"))
++                .put("expectedRevision",executable).put("qualificationSchema",ControlNativeCognition.EXECUTABLE_QUALIFICATION);
+             if(!conversation.isEmpty())invocation.put("conversation_id",conversation);
+             cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism"))
+-                .put("predicate","native_executable_invocation").put("value",invocation).put("epistemic","observation")
++                .put("predicate",ControlNativeCognition.RETAINED_EXECUTABLE).put("value",invocation).put("epistemic","observation")
+                 .put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
+         }
+-        return new JSONObject().put("status",evolution==null?"validated_source_only":"validated_scoped_mechanism").put("competence_acquired",evolution!=null).put("synthesis",synthesis)
++        return new JSONObject().put("status",invocation!=null?"validated_scoped_mechanism":
++                evolution==null?"validated_source_only":"retained_evolution_unqualified")
++            .put("competence_acquired",invocation!=null).put("synthesis",synthesis)
+             .put("evolution",evolution==null?JSONObject.NULL:evolution).put("knowledge_receipt",receipt).put("invocation",invocation==null?JSONObject.NULL:invocation)
+             .put("scope","Example-constrained integer expression; passed withheld observations. General language, engineering and generalization remain unqualified.");
+     }
++    private static String qualifiedExecutableRevision(JSONObject receipt,JSONObject domain)throws Exception{
++        if(receipt==null||domain==null||Boolean.FALSE.equals(receipt.opt("ok")))return "";
++        JSONObject artifact=receipt.optJSONObject("artifact");
++        Object current=receipt.opt("current");
++        if(!(current instanceof String revision)||!revision.matches("[0-9a-f]{64}")||artifact==null
++            ||!"asterion-native-executable".equals(artifact.opt("kind"))||!"ControlCandidate/apply".equals(artifact.opt("entrypoint"))
++            ||!revision.equals(artifact.opt("revision"))||!(artifact.opt("sha256") instanceof String digest)||!digest.matches("[0-9a-f]{64}")
++            ||artifact.optJSONObject("domain")==null||!canonical(domain).equals(canonical(artifact.getJSONObject("domain"))))return "";
++        if(Boolean.TRUE.equals(receipt.opt("reused"))){
++            return Boolean.TRUE.equals(receipt.opt("verified"))&&Boolean.TRUE.equals(receipt.opt("equivalent"))
++                &&Boolean.TRUE.equals(receipt.opt("exactDomainVerified"))&&Boolean.TRUE.equals(receipt.opt("packageIntegrityVerified"))
++                &&revision.equals(receipt.opt("verifiedRevision"))&&receipt.optLong("checkedInputs",0)>0?revision:"";
++        }
++        JSONObject checks=receipt.optJSONObject("independentChecks");
++        return checks!=null&&Boolean.TRUE.equals(checks.opt("exactProgramEquivalence"))
++            &&Boolean.TRUE.equals(checks.opt("safeIntermediateDomain"))&&checks.optLong("retainedAndBoundaryCases",0)>0?revision:"";
++    }
+     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
+         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
+             String digest=sha256(result.toString()),id="task-result:"+sha256(project)+":"+operation+":"+digest+(conversation.isEmpty()?"":":"+conversation),event="experience:"+sha256(id);
+@@ -910,8 +933,8 @@ public final class ControlCognitionRuntime {
+         out.put(new JSONObject().put("id","native.voice").put("title","Native conversational voice").put("status","not_acquired").put("qualified",false));
+         JSONArray memory=state.optJSONArray("memory");
+         if(memory!=null)for(int i=0;i<memory.length();i++){
+-            JSONObject row=memory.optJSONObject(i);if(row==null||!row.optBoolean("active",true)||!row.optString("predicate").equals("native_executable_invocation"))continue;
+-            JSONObject invocation=row.optJSONObject("value");if(invocation==null)continue;
++            JSONObject row=memory.optJSONObject(i);if(row==null)continue;
++            JSONObject invocation=ControlNativeCognition.qualifiedRetainedInvocation(row);if(invocation==null)continue;
+             out.put(new JSONObject().put("id","knowledge:"+row.getString("id")).put("title",row.optString("subject","Retained mechanism"))
+                 .put("status","retained").put("runtime_available",NativeControlKernel.available()).put("invocation",new JSONObject(invocation.toString()))
+                 .put("scope","bounded native executable; exact retained source and declared input domain").put("qualified",false));
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java b/android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java
+index e2cbb61..959d7b7 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java
+@@ -149,7 +149,30 @@ public final class ControlCognitivePresentation {
+                  "To compare their behavior, give me an integer range, for example: for x from -100 to 100.",
+                  "I couldn't read the Java structure. Check that the snippet includes the whole method.",
+                  "I can compare one complete method per block. Please remove any other methods from the two blocks.",
+-                 "Use the same method name and signature in both Java blocks so I can compare them." -> hint;
++                 "Use the same method name and signature in both Java blocks so I can compare them.",
++                 "To compare the methods, give each argument an inclusive integer range, for example: for x from -100 to 100 and y from 0 to 4.",
++                 "Give each argument an inclusive integer range, for example: for x from -10 to 10 and y from 0 to 4.",
++                 "Give exactly one range for every argument, using its declared name. Don't include other names.",
++                 "The methods must have the same name, return type, and argument names and types in the same order." -> hint;
++            case "The start of an argument range must not exceed its end." ->
++                "Put the smaller number first in each range, for example: for x from -2 to 5.";
++            case "Give each Java argument exactly one range; a name appears twice." ->
++                "An argument name appears twice. Keep one range for each argument in your question.";
++            case "The Java block is empty.", "The Java code fence is not closed.",
++                 "Nested or mixed code fences are ambiguous.", "Every source block must have its own Java fence." ->
++                "Put each method in its own code block. Start it with three backticks followed by java, paste the method on the next line, then close it with three backticks on a line by themselves.";
++            case "Keep the full question together, before or after the Java blocks.",
++                 "Place the question before or after both Java blocks." ->
++                "Keep your question together before the first code block or after the last one.";
++            case "The Java question does not specify a supported read-only operation.",
++                 "Specify whether to inspect the code or compare two methods.", "Inspect one Java block or compare exactly two.",
++                 "Inspection needs one Java block; comparison needs two.", "Inspection reads the Java structure. Input ranges are for comparing two methods." ->
++                "For one method, ask “Inspect this Java method.” For two, ask “Compare these Java methods for x from -2 to 5.” Replace x and the bounds with your arguments and ranges.";
++            case "I couldn't compare these methods. This native analyzer only supports matching pure Java int or long methods within explicit input ranges." -> hint;
++            case "The Java comparison didn't finish within this analysis grant. I haven't established whether the methods agree." ->
++                "The comparison didn’t finish. I haven’t established whether the methods agree.";
++            case "I couldn't verify the numeric counterexample.", "I couldn't establish equivalence or find a verified difference in those ranges." ->
++                "I couldn’t verify that the methods agree or show a confirmed difference. The comparison is inconclusive.";
+             default -> "I couldn’t establish an answer about this code. You can revise the question or narrow it to one method.";
+         };
+     }
+@@ -180,8 +203,10 @@ public final class ControlCognitivePresentation {
+             state="suspended";
+             if(paused)message="Work is paused.";
+             else if(profile)message="The acquired language structures do not cover this request yet.";
+-            else if("resource-admission".equals(block)||"resource-admission".equals(kind))
+-                message="Work is waiting for resources.";
++            else if("resource-admission".equals(block)||"resource-admission".equals(kind)){
++                if(historyOff){state="unresolved";message="The phone couldn’t finish this reply with the resources available. Try again in a moment.";}
++                else message="Work is waiting for resources.";
++            }
+             else message="The answer is not complete yet.";
+             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
+                 message+=" Progress is saved in Work.";
+diff --git a/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java b/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
+index 50239b5..0d3e839 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
++++ b/android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java
+@@ -54,6 +54,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+     private final FileLock lease;
+     private final LinkedHashMap<String,JSONObject> tasks=new LinkedHashMap<>();
+     private final Map<String,Execution> active=new HashMap<>();
++    // Private Chat competes for the same resources, but never becomes a
++    // scheduler row or contributes source data to the Work journal.
++    private VolatileChatLease activeVolatileChat;
+     private final Set<String> revokedConversations=new HashSet<>();
+     private final Set<String> revokedEvidenceDigests=new HashSet<>();
+     private JSONObject health=new JSONObject();
+@@ -239,7 +242,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+             boolean applied=false;
+             if(!task.optBoolean("deletionPending",false)){
+                 if("paused".equals(task.optString("status"))){
+-                    mutateLocked(()->task.put("status","queued").put("requestedControl","").put("reason","resumed").put("updatedAt",System.currentTimeMillis()));
++                    boolean storageWait=recallStorageContinuation(task);
++                    mutateLocked(()->task.put("status",storageWait?"blocked":"queued").put("requestedControl","")
++                        .put("reason",storageWait?ControlRecallLearning.STORAGE_BLOCK:"resumed").put("updatedAt",System.currentTimeMillis()));
+                     applied=true;
+                 }else if(active.containsKey(id)&&"pause".equals(task.optString("requestedControl"))){
+                     // Withdrawing an owner pause does not withdraw a concurrent
+@@ -462,7 +467,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         for(String key:new String[]{"blocker","detail","suspension","source","translation"})if(fixedBoundary(value.optJSONObject(key)))return true;
+         return false;
+     }
+-    private static long resourceHint(JSONObject value,String field){
++    static long resourceHint(JSONObject value,String field){
+         if(value==null||!value.has(field))return -1;
+         try{return positiveResource(value.get(field),field);}catch(Exception invalid){return -1;}
+     }
+@@ -679,13 +684,50 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         long need=task.optLong("memoryBytes",-1);
+         return need<0||Long.MAX_VALUE-used<need?Long.MAX_VALUE:used+need;
+     }
++    final class VolatileChatLease implements AutoCloseable{
++        private long bytes;
++        private boolean released;
++
++        boolean admit(long requested,boolean foreground)throws Exception{
++            synchronized(ControlCognitiveTasks.this){
++                if(requested<=0)throw new IllegalArgumentException("positive_chat_reservation_required");
++                if(released||closed||!executionAvailable||(activeVolatileChat!=null&&activeVolatileChat!=this))return false;
++                long now=System.currentTimeMillis();
++                long observed=health.has("observedAt")?health.optLong("observedAt",0):health.optLong("observed_at_ms",0);
++                if(observed<=0||observed>now+5000||now-observed>120000)return false;
++                long reserved=0;
++                for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
++                long need=Math.max(bytes,requested);
++                JSONObject candidate=new JSONObject().put("memoryBytes",need).put("foreground",foreground);
++                if(!ControlAttentionPolicy.assess(health,candidate,reserved,active.size(),workerLimit,now).admitted)return false;
++                activeVolatileChat=this;bytes=need;
++                return true;
++            }
++        }
++        @Override public void close(){
++            synchronized(ControlCognitiveTasks.this){
++                if(released)return;
++                released=true;
++                if(activeVolatileChat!=this)return;
++                activeVolatileChat=null;
++                try{scheduleLocked();}catch(Exception failure){
++                    if(persistenceProblem.isEmpty())persistenceProblem="task_transition_not_durable";
++                }
++            }
++            changed();
++        }
++    }
++    VolatileChatLease volatileChatLease(){return new VolatileChatLease();}
++    private long volatileChatBytes(){return activeVolatileChat==null?0:activeVolatileChat.bytes;}
++    private int volatileChatWorkers(){return activeVolatileChat==null?0:1;}
++
+     /** Plan a viable set of workers after actual stop acknowledgements.
+      * Irreversible work is never interrupted by this policy. Already stopping
+      * replayable work is not selected twice. Until a worker really stops,
+      * scheduleLocked still charges its slot, memory and resource ownership. */
+     private void reassessActiveLocked()throws Exception{
+-        long now=System.currentTimeMillis(),reserved=0;
+-        int kept=0;
++        long now=System.currentTimeMillis(),reserved=volatileChatBytes();
++        int kept=volatileChatWorkers();
+         List<JSONObject> adjustable=new ArrayList<>();
+         for(String id:active.keySet()){
+             JSONObject task=requireTask(id);
+@@ -1112,7 +1154,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         if(readyTurn(waiter)==Long.MAX_VALUE)return null;
+         ControlAttentionPolicy.Decision alone=ControlAttentionPolicy.assess(health,waiter,0,0,workerLimit,now);
+         if(!alone.admitted)return null;
+-        long spare=alone.availableBytes-waiter.optLong("memoryBytes",0),compatible=0;
++        long spare=alone.availableBytes-waiter.optLong("memoryBytes",0),compatible=volatileChatBytes();
+         // Only holders that could coexist with the waiter can still be active
+         // at its turn. All holders remain charged to real admission above.
+         for(String id:active.keySet()){
+@@ -1129,6 +1171,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         Map<String,String> stoppedBy=new LinkedHashMap<>();
+         for(JSONObject task:tasks.values()){
+             automaticallyRenewLocked(task,now);
++            recoverRecallStorageLocked(task,now);
+             String state=task.optString("status");
+             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
+             boolean objectiveIncomplete=!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+@@ -1157,9 +1200,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+                 if(drain==null)drain=fairDrain(task,now);
+                 task.put("reason","waiting_ownership");continue;
+             }
+-            long reserved=0;
++            long reserved=volatileChatBytes();
+             for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
+-            ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
++            ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,task,reserved,active.size()+volatileChatWorkers(),workerLimit,now);
+             if(!admission.admitted){
+                 if(drain==null&&"memory_pressure".equals(admission.reason))drain=fairDrain(task,now);
+                 if(!"worker_capacity".equals(admission.reason)&&!admission.reason.equals(task.optString("reason")))mutateLocked(()->task.put("status","blocked").put("blockKind","device_admission").put("reason",admission.reason));
+@@ -1298,7 +1341,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+                             task.remove("blockKind");task.remove("suspensionReason");
+                         }
+                     }
+-                    if(!requested.isEmpty())task.put("controlTooLate",requested);
++                    if(recallStorageContinuation(task)&&"cancel".equals(requested)){
++                        task.put("status","cancelled").put("reason","cancellation_acknowledged");
++                    }else if(recallStorageContinuation(task)&&"pause".equals(requested)){
++                        task.put("status","paused").put("reason","checkpoint_paused");
++                    }else if(!requested.isEmpty())task.put("controlTooLate",requested);
+                 }
+                 else if(error instanceof Paused||error instanceof Cancelled){
+                     // The exception only acknowledges that the worker stopped.
+@@ -1329,6 +1376,34 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+         return false;
+     }
+     private static boolean overlap(String a,String b){return a.equals(b)||a.startsWith(b.endsWith("/")?b:b+"/")||b.startsWith(a.endsWith("/")?a:a+"/");}
++    private static boolean recallStorageContinuation(JSONObject task){
++        if(!RECALL_LEARNING.equals(task.opt("operation"))||!task.optBoolean("replaySafe",false)
++                ||!ControlRecallLearning.STORAGE_BLOCK.equals(task.opt("blockKind"))
++                ||!Boolean.FALSE.equals(task.opt("objectiveComplete")))return false;
++        JSONObject result=task.optJSONObject("result"),envelope=task.optJSONObject("checkpoint");
++        JSONObject phase=envelope==null?null:envelope.optJSONObject(RECALL_CURSOR);
++        JSONObject assessed=phase==null?null:phase.optJSONObject("assessed");
++        return result!=null&&Boolean.FALSE.equals(result.opt("objectiveComplete"))
++            &&ControlRecallLearning.STORAGE_BLOCK.equals(result.opt("blockKind"))
++            &&result.optBoolean("continuationInTaskCheckpoint",false)
++            &&assessed!=null&&"qualified".equals(assessed.opt("outcome"));
++    }
++    private void recoverRecallStorageLocked(JSONObject task,long now)throws Exception{
++        if(!"blocked".equals(task.opt("status"))||!recallStorageContinuation(task)
++                ||active.containsKey(task.getString("id"))||task.optBoolean("deletionPending",false)
++                ||!task.optString("requestedControl").isEmpty())return;
++        long observed=health.optLong("observed_at_ms",0),available=health.optLong("available_storage_bytes",-1);
++        long minimum=Math.max(ControlRecallLearning.ACTIVATION_STORAGE_HEADROOM,
++            task.getJSONObject("result").optLong("minimumUsableStorageBytes",0));
++        if(observed<=task.optLong("computationReturnedAt",0)||observed>now||now-observed>120000||available<minimum)return;
++        // Requeue only the existing sealed assessment. Normal worker admission
++        // and the model store revalidate resources, the exact grant and parent.
++        mutateLocked(()->{
++            task.put("status","queued").put("reason","private_learning_storage_recovered")
++                .put("cognitiveContinuationPending",true).put("updatedAt",now);
++            task.remove("blockKind");task.remove("result");
++        });
++    }
+     private static boolean renewableCognitive(JSONObject task){
+         JSONObject result=task.optJSONObject("result"),checkpoint=task.optJSONObject("checkpoint");
+         return "blocked".equals(task.optString("status"))&&"resource-admission".equals(task.optString("blockKind"))
+@@ -1372,7 +1447,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
+             String status=parent.optString("status"),reason=parent.optString("reason");
+             // An ID (including one starting with "failed:") is not a state.
+             // Admission, running slices and pending reconciliation can recover.
+-            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!runnableContinuation(parent)&&!renewableCognitive(parent)&&!awaitingAcquisitionInput(parent)
++            boolean stopped="blocked".equals(status)&&!"reconciliation_required".equals(reason)&&!runnableContinuation(parent)&&!renewableCognitive(parent)&&!recallStorageContinuation(parent)&&!awaitingAcquisitionInput(parent)
+                 &&(Boolean.FALSE.equals(parent.opt("objectiveComplete"))||"dependency_unsatisfied".equals(reason));
+             if(stoppedBy.containsKey(id)||stopped||"failed".equals(status)||"cancelled".equals(status)){
+                 stoppedBy.put(task.getString("id"),id);return false;
+diff --git a/android/app/src/main/java/com/asterion/control/ControlNativeCognition.java b/android/app/src/main/java/com/asterion/control/ControlNativeCognition.java
+index 00d81b9..fea7cdf 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlNativeCognition.java
++++ b/android/app/src/main/java/com/asterion/control/ControlNativeCognition.java
+@@ -21,6 +21,11 @@ final class ControlNativeCognition {
+     ControlNativeCognition(ControlCognitiveStore store){this(store,()->NO_RECALL_PROFILE);}
+     ControlNativeCognition(ControlCognitiveStore store,RecallProfiles recallProfiles){this.store=store;this.recallProfiles=recallProfiles;}
+     static void requireUnownedRecallRequest(JSONObject request){
++        // Typed Work later invokes the trusted kernel for its own cursors.
++        // That must not grant a raw caller the Chat host's timetable context.
++        JSONObject callerSelfModel=request.optJSONObject("selfModel");
++        if(callerSelfModel!=null&&callerSelfModel.has("dialogue.timetable.awaiting-input"))
++            throw new SecurityException("timetable_follow_up_context_is_host_owned");
+         if(request.has(RECALL_PROFILE)||request.has(RECALL_PIN)||request.has("learningPermit")||
+             request.optString("operation", "").startsWith("cognition.recall.")||
+             request.optString("op","").startsWith("cognition.recall."))
+@@ -31,8 +36,20 @@ final class ControlNativeCognition {
+         // Never restore parameters from the caller or conversation store.
+         try{return recallProfiles.selected();}catch(Exception unavailable){return NO_RECALL_PROFILE;}
+     }
++    static final String RETAINED_EXECUTABLE="native_executable_invocation";
++    static final String EXECUTABLE_QUALIFICATION="asterion.control.verified-invocation/1";
++    static JSONObject qualifiedRetainedInvocation(JSONObject row){
++        if(!RETAINED_EXECUTABLE.equals(row.opt("predicate"))||!row.optBoolean("active",true))return null;
++        JSONObject invocation=row.optJSONObject("value");
++        if(invocation==null||!"evolution.invoke".equals(invocation.opt("operation"))
++            ||!EXECUTABLE_QUALIFICATION.equals(invocation.opt("qualificationSchema"))
++            ||!(invocation.opt("expectedRevision") instanceof String pin)||!pin.matches("[0-9a-f]{64}")
++            ||invocation.optJSONObject("domain")==null)return null;
++        return invocation;
++    }
+     static void requirePublicRecord(JSONObject row){
+         if(CONTEXT.equals(row.optString("predicate")))throw new SecurityException("native_semantic_context_is_host_owned");
++        if(RETAINED_EXECUTABLE.equals(row.optString("predicate")))throw new SecurityException("native_executable_invocation_is_host_owned");
+     }
+     private static String hash(String value)throws Exception{
+         byte[] bytes=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+@@ -310,8 +327,10 @@ final class ControlNativeCognition {
+             return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
+         }
+     }
++    @FunctionalInterface interface VolatileAdmission{boolean admit(long hostBytes)throws Exception;}
+     /** History-off conversations retain only the caller's live in-memory context. */
+-    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled)throws Exception{
++    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,
++            java.util.function.BooleanSupplier cancelled,VolatileAdmission admission)throws Exception{
+         requireChatInputs(original);
+         String conversation=required(original,"conversation_id"),project=original.optString("project","General");
+         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
+@@ -320,15 +339,45 @@ final class ControlNativeCognition {
+         // This slot is supplied only by the live app session, not by the incoming
+         // Chat payload. The same conversation can move between projects.
+         JSONObject scope=context==null?null:context.optJSONObject("volatileHostScope");
+-        if(scope!=null&&conversation.equals(scope.opt("conversation"))&&project.equals(scope.opt("project")))
+-            attachChatContext(request,context);
+-        long reservation=original.optLong("memory_bytes",32L<<20);
+-        request.put("grant",new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4));
++        boolean sameScope=scope!=null&&conversation.equals(scope.opt("conversation"))&&project.equals(scope.opt("project"));
++        if(sameScope)attachChatContext(request,context);
++        // Caller and volatile context must not choose physical grants. Start
++        // small; let the actual native blocker request the next larger grant.
++        long reservation=32L<<20,work=20000;
+         while(true){
+             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
++            if(!admission.admit(reservation)){
++                JSONObject denied=new JSONObject().put("schema","asterion.control.interaction-result/1")
++                    .put("state","suspended").put("objectiveComplete",false).put("blocked",true)
++                    .put("blockKind","resource-admission").put("continuationSaved",false)
++                    .put("retention","volatile-history-disabled");
++                // No new context was committed by this turn. Retain the
++                // previously admitted chat only within its original scope.
++                return sameScope?denied.put("context",context):denied;
++            }
++            request.put("grant",new JSONObject().put("work",work).put("transitions",8).put("memoryBytes",reservation/4))
++                .put("memory_bytes",reservation);
+             JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
+-            JSONObject progress=result.optJSONObject("progress");boolean stop=differentGrant(result)||policyBoundary(result)!=null||(progress!=null&&progress.optBoolean("zeroProgress",false));
+-            if(!"suspended".equals(result.optString("state"))||stop){
++            if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
++            JSONObject progress=result.optJSONObject("progress");
++            JSONObject blocker=result.optJSONObject("blocker");
++            boolean suspended="suspended".equals(result.optString("state")),fixed=policyBoundary(result)!=null;
++            boolean stop=differentGrant(result)||fixed||(progress!=null&&progress.optBoolean("zeroProgress",false));
++            if(suspended&&!fixed&&blocker!=null){
++                // Resume only from the exact latest JNI cursor, and only if a
++                // typed native demand actually raises a host-admissible grant.
++                String kind=blocker.optString("kind");
++                long memory=ControlCognitiveTasks.resourceHint(blocker,"minimumMemoryBytes");
++                long requestedWork=ControlCognitiveTasks.resourceHint(blocker,"minimumWork");
++                if("memory".equals(kind)){
++                    stop=true;
++                    if(memory>reservation/4&&memory<=Long.MAX_VALUE/4){reservation=memory*4;stop=false;}
++                }else if("interaction-work-grant".equals(kind)){
++                    stop=true;
++                    if(requestedWork>work){work=requestedWork;stop=false;}
++                }
++            }
++            if(!suspended||stop){
+                 JSONObject next=result.optJSONObject("context");
+                 if(next!=null)next.put("volatileHostScope",new JSONObject().put("conversation",conversation).put("project",project));
+                 return result.put("retention","volatile-history-disabled");
+diff --git a/android/app/src/main/java/com/asterion/control/ControlRecallLearning.java b/android/app/src/main/java/com/asterion/control/ControlRecallLearning.java
+index 4151886..b13a992 100644
+--- a/android/app/src/main/java/com/asterion/control/ControlRecallLearning.java
++++ b/android/app/src/main/java/com/asterion/control/ControlRecallLearning.java
+@@ -43,6 +43,9 @@ final class ControlRecallLearning {
+     private static final String FIT_DOMAIN="control.recall.fit", ASSESSMENT_DOMAIN="control.recall.assessment";
+     private static final int CHECKPOINT_BYTES=1024*1024;
+     private static final int STATE_BYTES=256*1024;
++    // Allow room for the atomic replacement and the follow-up task journal.
++    static final long ACTIVATION_STORAGE_HEADROOM=1L<<20;
++    static final String STORAGE_BLOCK="private_learning_storage";
+     private static final Set<String> RELATIONS=Set.of("use","read","store","preserve","own");
+     // Ten supported typed forms, hence at most 45 distinct unordered pairs.
+     private static final int MAX_PAIRS=45, MIN_PAIRS=4;
+@@ -51,6 +54,7 @@ final class ControlRecallLearning {
+     private final Path directory,file,lock;
+     private final SecretKey key;
+     private final Object processLock;
++    private final java.util.function.LongSupplier usableStorage;
+ 
+     enum Preference {
+         USE_OR_READ("Used or read", "What someone used", "What someone read", "use", "read"),
+@@ -104,6 +108,10 @@ final class ControlRecallLearning {
+     private interface Access<T>{T run(State state)throws Exception;}
+     private interface BeforeCommit{void check()throws Exception;}
+     ControlRecallLearning(File directory,SecretKey key){
++        this(directory,key,directory::getUsableSpace);
++    }
++    ControlRecallLearning(File directory,SecretKey key,java.util.function.LongSupplier usableStorage){
++        this.usableStorage=usableStorage;
+         this.directory=directory.toPath().toAbsolutePath().normalize();this.key=key;
+         file=this.directory.resolve("recall-relevance.sealed");lock=this.directory.resolve("recall-relevance.lock");
+         processLock=LOCKS.computeIfAbsent(this.directory,unused->new Object());
+@@ -268,6 +276,40 @@ final class ControlRecallLearning {
+         });
+     }
+ 
++    /** Submit one exact authorized trial. The identity belongs to the two
++     * authorized cohorts and the consent epoch, not the current incumbent:
++     * activation can advance the incumbent before the caller receives its ID.
++     * Retrying that submission must recover its original Work record, including
++     * pauses, cancellations and failed assessments, not re-fit the same input. */
++    String enqueueApprovedTrial(ControlCognitiveTasks tasks,JSONArray approvedFit,JSONArray independentlyReviewed,
++                               java.util.function.BooleanSupplier nativeAvailable)throws Exception{
++        JSONObject specification=prepareTask(approvedFit,independentlyReviewed);
++        JSONObject request=specification.getJSONObject("request");
++        CohortPins pins=CohortPins.from(request);
++        String id="recall-trial:"+hashText(SCOPE+":trial/1:"+request.getString("learningPermit")+":"+
++            request.optString("ownerFitGrant")+":"+pins.fit()+":"+pins.assessment());
++        if(existingTrial(tasks,id))return id;
++        if(!nativeAvailable.getAsBoolean())throw new IllegalStateException("native_runtime_unavailable");
++        try{return tasks.submit(specification.put("id",id)).getString("id");}
++        catch(IllegalArgumentException duplicate){
++            // Two trusted callers can both miss the same row. The journal
++            // creates at most one; match the retained Work type before reuse.
++            if(!"task_id_already_exists".equals(duplicate.getMessage())||!existingTrial(tasks,id))throw duplicate;
++            return id;
++        }
++    }
++    private static boolean existingTrial(ControlCognitiveTasks tasks,String id)throws Exception{
++        JSONObject existing;
++        try{existing=tasks.task(id);}
++        catch(IllegalArgumentException missing){
++            if("task_not_found".equals(missing.getMessage()))return false;
++            throw missing;
++        }
++        if(!ControlCognitiveTasks.RECALL_LEARNING.equals(existing.opt("operation")))
++            throw new SecurityException("recall_trial_identity_conflict");
++        return true;
++    }
++
+     /** One schedulable, re-openable phase; Java never trains or synthesizes a
+      * native approval. All useful optimizer state comes from real JNI. */
+     JSONObject run(JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel)throws Exception{
+@@ -310,7 +352,12 @@ final class ControlRecallLearning {
+                     .put("parentDigest",digest(current.active())).put("revisionDigest",digest(revision))
+                     .put("fitDigest",assessed.getString("fitDigest")).put("assessmentDigest",assessed.getString("assessmentDigest"))
+                     .put("beforeCorrect",assessed.getInt("beforeCorrect")).put("afterCorrect",assessed.getInt("afterCorrect"))
+-                    .put("cases",assessed.getInt("cases")).put("regressions",0);
++                    .put("cases",assessed.getInt("cases")).put("regressions",0)
++                    .put("historicalCases",assessed.getInt("historicalCases"))
++                    .put("historicalBeforeCorrect",assessed.getInt("historicalBeforeCorrect"))
++                    .put("historicalAfterCorrect",assessed.getInt("historicalAfterCorrect")).put("historicalRegressions",0);
++                long available=usableStorage.getAsLong();
++                if(available<ACTIVATION_STORAGE_HEADROOM)return storageSuspended(ACTIVATION_STORAGE_HEADROOM);
+                 String used=request.optString("ownerFitGrant",current.activeLease());
+                 save(new State(Math.addExact(current.revision(),1),current.permit(),revision,current.active(),evidence,current.feedback(),
+                     used,current.activeLease(),current.activeLease().isEmpty()?null:current.beforeOwnerFit()),execution::checkCancelled);
+@@ -319,7 +366,11 @@ final class ControlRecallLearning {
+                 // Pending acceptance remains in the encrypted worker checkpoint;
+                 // do not retry an identical fit or pretend activation succeeded.
+                 if(!"No space left on device".equals(storage.getReason()))throw storage;
+-                return blocked("private_learning_storage").put("continuationInTaskCheckpoint",true);
++                long available=Math.max(0,usableStorage.getAsLong());
++                long reserve=ACTIVATION_STORAGE_HEADROOM;
++                // Quotas or a competing writer can report ENOSPC even when the
++                // volume appears to have room. Never retry against the same sample.
++                return storageSuspended(Math.max(reserve,Math.min(Long.MAX_VALUE-reserve,available)+reserve));
+             }
+         }
+         JSONObject nativeRequest=new JSONObject().put("operation",candidate==null?ControlCognitiveTasks.RECALL_LEARNING:ASSESS)
+@@ -408,6 +459,40 @@ final class ControlRecallLearning {
+             .put("regressions",regressions).put("historicalCases",history).put("historicalBeforeCorrect",past)
+             .put("historicalAfterCorrect",retained).put("historicalRegressions",lost);
+     }
++    /** Native qualification covers the fresh cohort AND every previously accepted
++     * comparison. Check the counted, ordered lineage against the incumbent, not
++     * just native's outcome string or the latest score. This also runs when
++     * recovering an assessed receipt from a worker checkpoint. */
++    private static boolean retainedHistory(JSONObject reply,JSONObject candidate,JSONObject active,CohortPins pins)throws Exception{
++        JSONObject history=candidate.optJSONObject("comparisonHistory"),prior=active==null?null:active.optJSONObject("comparisonHistory");
++        final String schema="asterion.control.recall-comparison-history/1";
++        if(history==null||!schema.equals(history.opt("schema"))||
++           (active!=null&&(prior==null||!schema.equals(prior.opt("schema")))))return false;
++        JSONArray next=history.optJSONArray("cohorts"),old=prior==null?null:prior.optJSONArray("cohorts");
++        int count=active==null?0:old==null?-1:old.length();
++        if(count<0||(active!=null&&(count<1||count!=integer(active.opt("generation"))))||
++           next==null||next.length()!=count+1||next.length()>MAX_PAIRS/MIN_PAIRS)return false;
++        int previous=0;
++        for(int i=0;i<next.length();i++){
++            JSONObject segment=next.optJSONObject(i);
++            JSONArray rows=segment==null?null:segment.optJSONArray("rows");
++            if(rows==null||integer(segment.opt("generation"))!=i+1||rows.length()<MIN_PAIRS||
++               rows.length()>MAX_PAIRS-previous)return false;
++            String pin;
++            try{pin=cohortPin(ASSESSMENT_DOMAIN,rows);}
++            catch(IllegalArgumentException|org.json.JSONException malformed){return false;}
++            if(!pin.equals(segment.opt("assessmentDigest")))return false;
++            if(i==count){
++                if(!pin.equals(pins.assessment())||rows.length()!=pins.cases())return false;
++            }else{
++                JSONObject retained=old.optJSONObject(i);
++                if(retained==null||!pin.equals(retained.opt("assessmentDigest")))return false;
++                previous+=rows.length();
++            }
++        }
++        return integer(reply.opt("historicalCases"))==previous&&integer(reply.opt("historicalBeforeCorrect"))==previous&&
++            integer(reply.opt("historicalAfterCorrect"))==previous&&integer(reply.opt("historicalRegressions"))==0;
++    }
+     private static JSONObject checkedRevision(JSONObject reply,State current,CohortPins pins)throws Exception{
+         if(!"qualified".equals(reply.opt("outcome"))||!Boolean.FALSE.equals(reply.opt("activationAuthorized"))
+                 ||!pins.identifies(reply))return null;
+@@ -423,7 +508,7 @@ final class ControlRecallLearning {
+            !reply.get("assessmentDigest").equals(candidate.opt("assessmentDigest"))||
+            integer(candidate.opt("beforeCorrect"))!=before||integer(candidate.opt("afterCorrect"))!=after||
+            integer(candidate.opt("cases"))!=cases||integer(candidate.opt("regressions"))!=0||
+-           integer(candidate.opt("generation"))!=nextGeneration(current))return null;
++           integer(candidate.opt("generation"))!=nextGeneration(current)||!retainedHistory(reply,candidate,current.active(),pins))return null;
+         return new JSONObject(candidate.toString());
+     }
+     private static long nextGeneration(State state){return state.active()==null?1:Math.addExact(integer(state.active().opt("generation")),1);}
+@@ -431,6 +516,10 @@ final class ControlRecallLearning {
+         Object actual=receipt.opt("parentDigest");
+         return receipt.has("parentDigest")&&(state.active()==null?JSONObject.NULL.equals(actual):digest(state.active()).equals(actual));
+     }
++    private static JSONObject storageSuspended(long required)throws Exception{
++        return blocked(STORAGE_BLOCK).put("state","suspended").put("minimumUsableStorageBytes",required)
++            .put("continuationInTaskCheckpoint",true);
++    }
+     private static JSONObject blocked(String kind)throws Exception{
+         return new JSONObject().put("ok",true).put("state","blocked").put("objectiveComplete",false)
+             .put("activated",false).put("blockKind",kind).put("reason",kind);
+diff --git a/android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java b/android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java
+index 6a6f11a..d4e67c9 100644
+--- a/android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java
++++ b/android/app/src/main/java/com/asterion/control/ElysiumCharacterPicker.java
+@@ -22,7 +22,8 @@ import java.util.function.Consumer;
+  * Nexus nor approval to execute, retain, or export anything in the package.
+  */
+ final class ElysiumCharacterPicker {
+-    static final int REQUEST=7133,LIBRARY_REQUEST=7134;
++    static final int REQUEST=7133,LIBRARY_REQUEST=7134,LIBRARY_APPROVAL_REQUEST=7135;
++    static boolean handlesLibraryRequest(int code){return code==LIBRARY_REQUEST||code==LIBRARY_APPROVAL_REQUEST;}
+     private static final String FAILED="Could not read this Character file. Choose a local, readable K01 .asterion document.";
+     private final Activity screen;
+     private final Runnable changed;
+@@ -30,6 +31,7 @@ final class ElysiumCharacterPicker {
+     @FunctionalInterface interface LibraryChooser {LibraryRequest prepare()throws Exception;}
+     interface LibraryRequest {
+         Intent intent();
++        default int requestCode(){return LIBRARY_REQUEST;}
+         LibrarySource accept(Intent result)throws Exception;
+         // A local partner confirmation has no inventory or file authority.
+         // Only the following explicit Nexus activity can grant an exact read.
+@@ -50,6 +52,12 @@ final class ElysiumCharacterPicker {
+     private final LibraryChooser libraryChooser;
+     private LibraryRequest requestedLibrary,deferredRequest;
+     private Adoption deferredUse;
++    // The local settings write may fail after verification. Retain only the
++    // foreground gesture and its still-watched lease, never pixels or an FD.
++    private Adoption retryAdoption;
++    static final class SelectionSaveFailure extends IOException {
++        SelectionSaveFailure(){super("Control couldn’t save the character setting on this phone.");}
++    }
+     private LibrarySource library,deferredLibrary;
+     private LibraryWatch watching;
+     private static final ScheduledThreadPoolExecutor WATCHES=new ScheduledThreadPoolExecutor(1,r->{
+@@ -77,7 +85,7 @@ final class ElysiumCharacterPicker {
+             }catch(Exception unconfirmed){
+                 screen.runOnUiThread(()->{
+                     if(active&&watching==this&&!stop.isCanceled()){
+-                        retire();notice.accept("Nexus access could not be confirmed. Character was cleared.");
++                        retire();notice.accept("Nexus access could not be confirmed. Choose the character again.");
+                         changed.run();
+                     }
+                 });
+@@ -160,6 +168,18 @@ final class ElysiumCharacterPicker {
+     boolean editingB(){return editingB;}
+     boolean busy(){return projecting!=null;}
+ 
++    boolean canRetryUse(){return active&&!picking&&!busy()&&library!=null&&retryAdoption!=null;}
++    void retryUse(){
++        if(!canRetryUse())return;
++        if(!library.current()){
++            retire();notice.accept("Nexus access ended. Choose the character again.");changed.run();return;
++        }
++        Adoption destination=retryAdoption;retryAdoption=null;
++        // Repeat the exact scoped read and signed projection. A previous frame
++        // cannot be used to approve an item which might now have changed.
++        load(null,focused,focused.state.choose(),destination);
++    }
++
+     void choose(){
+         if(!active||picking||busy())return;
+         if(!NativeControlKernel.available()){
+@@ -187,15 +207,18 @@ final class ElysiumCharacterPicker {
+     }
+     private void launch(LibraryRequest request){
+         try{
++            int code=request.requestCode();
++            if(!handlesLibraryRequest(code))throw new IllegalArgumentException("Invalid Character request");
+             requestedLibrary=request;
+-            picking=true;screen.startActivityForResult(request.intent(),LIBRARY_REQUEST);
++            picking=true;screen.startActivityForResult(request.intent(),code);
+         }catch(RuntimeException unavailable){
+             picking=false;requestedLibrary=null;
+             notice.accept("Nexus is unavailable. Open Nexus, then try again.");
+         }
+     }
+-    void receiveLibrary(int resultCode,Intent data){
+-        if(!picking||requestedLibrary==null)return;
++    void receiveLibrary(int requestCode,int resultCode,Intent data){
++        // A late local approval must not consume the actual signed selection.
++        if(!picking||requestedLibrary==null||requestCode!=requestedLibrary.requestCode())return;
+         LibraryRequest pending=requestedLibrary;
+         picking=false;requestedLibrary=null;
+         if(resultCode!=Activity.RESULT_OK)return;
+@@ -215,7 +238,13 @@ final class ElysiumCharacterPicker {
+         if(!granted.current()){
+             granted.close();notice.accept("Nexus access ended. Select the Character again.");return;
+         }
+-        retire();library=granted;load(null,focused,focused.state.choose(),use);
++        retire();library=granted;
++        // A provider can block on the first read, even after its grant was
++        // revoked. Monitor this exact lease independently from projection,
++        // starting at admission, not after pixels arrive. A slow but still
++        // authorized render has no time limit here.
++        watching=new LibraryWatch(granted);watching.schedule();
++        load(null,focused,focused.state.choose(),use);
+     }
+ 
+     private boolean readable(Uri uri){
+@@ -270,6 +299,7 @@ final class ElysiumCharacterPicker {
+         if(library==null&&!readable(source)){retire();changed.run();notice.accept("Document access ended.");return;}
+         final String detail;
+         try{detail=destination.use(source,library,expected);}
++        catch(SelectionSaveFailure notSaved){notice.accept(notSaved.getMessage()+" Try using this view again.");return;}
+         catch(Exception refused){notice.accept("Character access changed. Choose the source again.");return;}
+         library=null;
+         retire();changed.run();notice.accept(detail);
+@@ -338,7 +368,7 @@ final class ElysiumCharacterPicker {
+         if(other!=null)other.clear();
+         if(projecting!=null&&projecting!=focused)projecting.clear();
+         other=null;projecting=null;editingB=false;source=null;deferredPick=null;
+-        deferredRequest=null;deferredUse=null;
++        deferredRequest=null;deferredUse=null;retryAdoption=null;
+         if(opening!=null){opening.cancel();opening=null;}
+         if(preview!=null){preview.cancel(true);preview=null;}
+         if(watching!=null){watching.end();watching=null;}
+@@ -444,13 +474,16 @@ final class ElysiumCharacterPicker {
+                             use.use(null,scoped,selected());
+                             library=null;
+                             retire();notice.accept("");
++                        }catch(SelectionSaveFailure notSaved){
++                            focused.clear();
++                            retryAdoption=use;
++                            notice.accept(notSaved.getMessage()+" Tap Try again.");
+                         }catch(Exception refused){
+                             retire();notice.accept("The character or its access changed. Choose it in Nexus again.");
+                         }
+                         changed.run();return;
+                     }
+                     source=uri;focused.image=rendered;
+-                    if(scoped!=null&&watching==null){watching=new LibraryWatch(scoped);watching.schedule();}
+                     if(restored)notice.accept("That angle couldn’t be shown. The previous view was rendered again.");
+                 }else{
+                     // A failed revision or source check invalidates both cursors.
+diff --git a/android/app/src/main/java/com/asterion/control/ElysiumManifestation.java b/android/app/src/main/java/com/asterion/control/ElysiumManifestation.java
+index b17c43a..8c2529d 100644
+--- a/android/app/src/main/java/com/asterion/control/ElysiumManifestation.java
++++ b/android/app/src/main/java/com/asterion/control/ElysiumManifestation.java
+@@ -126,7 +126,7 @@ final class ElysiumManifestation {
+         ElysiumCharacterBinding next=new ElysiumCharacterBinding(selected,lease);
+         if(uri!=null||!readable(next))throw new SecurityException("Nexus access ended.");
+         if(!preferences.edit().putBoolean(CONFIGURED,true).putBoolean(UNAVAILABLE,false).remove(SELECTION).commit())
+-            throw new IOException("Could not record the selection.");
++            throw new ElysiumCharacterPicker.SelectionSaveFailure();
+         install(next);
+         return "Using the signed Character while the Nexus grant stays active.";
+     }
+diff --git a/android/app/src/main/java/com/asterion/control/ElysiumNexus.java b/android/app/src/main/java/com/asterion/control/ElysiumNexus.java
+index dfff588..a6dfe88 100644
+--- a/android/app/src/main/java/com/asterion/control/ElysiumNexus.java
++++ b/android/app/src/main/java/com/asterion/control/ElysiumNexus.java
+@@ -82,6 +82,7 @@ final class ElysiumNexus {
+     }
+ 
+     private record Approval(Context app,String build,Target target) implements ElysiumCharacterPicker.LibraryRequest {
++        public int requestCode(){return ElysiumCharacterPicker.LIBRARY_APPROVAL_REQUEST;}
+         public Intent intent(){
+             Intent request=new Intent(app,MainActivity.class).setAction(APPROVE).putExtra(BUILD,build);
+             if(target.preview())request.putExtra(PURPOSE,"preview");
+diff --git a/native/control-intelligence/src/cognition/workspace.rs b/native/control-intelligence/src/cognition/workspace.rs
+index f8c63f7..301e5be 100644
+--- a/native/control-intelligence/src/cognition/workspace.rs
++++ b/native/control-intelligence/src/cognition/workspace.rs
+@@ -418,6 +418,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+         // next phase quantum or replacing it with a generic work-grant marker.
+         if s.blocker["policyBoundary"]["renewableByPrimitiveGrant"]==false{break;}
+     }
++    dialogue::finalize_context(&mut s);
+     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
+     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+     let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"dialogue-resolved"|"code-analyzed"));
+diff --git a/native/control-intelligence/src/cognition/workspace/code.rs b/native/control-intelligence/src/cognition/workspace/code.rs
+index 7a843a6..fa4b729 100644
+--- a/native/control-intelligence/src/cognition/workspace/code.rs
++++ b/native/control-intelligence/src/cognition/workspace/code.rs
+@@ -23,11 +23,11 @@ fn run_java(text: &str, grant: &Value, cancel: &AtomicBool) -> Result<Outcome, S
+     let intake = match code_intake::parse(text) {
+         Ok(Some(input)) => input,
+         Ok(None) => return Ok(Outcome::NotCoding),
+-        Err(_) => return Ok(Outcome::Blocked("Put the Java source in separate Java code blocks and ask me to inspect one method or compare two.")),
++        Err(reason) => return Ok(Outcome::Blocked(reason)),
+     };
+     let compare = matches!(intake.intent, Intent::Compare);
+-    if compare && intake.domain.is_none() {
+-        return Ok(Outcome::Blocked("To compare their behavior, give me an integer range, for example: for x from -100 to 100."));
++    if compare && intake.domain.is_empty() {
++        return Ok(Outcome::Blocked("To compare the methods, give each argument an inclusive integer range, for example: for x from -100 to 100 and y from 0 to 4."));
+     }
+     let bytes = intake.blocks.iter().map(|b| b.source.len() as u64).sum::<u64>();
+     // Count one lexical prepass and reserve the native Java analyzer's
+@@ -76,10 +76,10 @@ fn run_java(text: &str, grant: &Value, cancel: &AtomicBool) -> Result<Outcome, S
+     if method != candidate {
+         return Ok(Outcome::Blocked("Use the same method name and signature in both Java blocks so I can compare them."));
+     }
+-    let Some((parameter, lo, hi)) = intake.domain else { return Ok(Outcome::NotCoding); };
++    let domain = json!(intake.domain);
+     request["semanticTarget"] = json!({"path":paths[0],"method":method,"comparePath":paths[1],
+         "sourceFileSha256":structure["files"][0]["source_sha256"],"compareSourceFileSha256":structure["files"][1]["source_sha256"],
+-        "domain":{(parameter):[lo,hi]}});
++        "domain":domain});
+     let available = work - scan_work;
+     request["maximumWork"] = json!(available);
+     request["memory_bytes"] = json!(memory);
+@@ -89,21 +89,40 @@ fn run_java(text: &str, grant: &Value, cancel: &AtomicBool) -> Result<Outcome, S
+         Err(e) if e == "E_RESOURCE: guard-cell replay exceeds the memory grant" =>
+             return Ok(Outcome::NeedMemory(memory.saturating_add((memory/4).max(1 << 20)))),
+         Err(e) if e.starts_with("E_RESOURCE") => return Ok(Outcome::Blocked("The Java comparison didn't finish within this analysis grant. I haven't established whether the methods agree.")),
+-        Err(_) => return Ok(Outcome::Blocked("I couldn't compare these methods. This native analyzer currently supports matching pure integer methods with an explicit input range.")),
++        Err(e) if e.starts_with("E_SCOPE: comparison requires exact ordered parameter signature") =>
++            return Ok(Outcome::Blocked("The methods must have the same name, return type, and argument names and types in the same order.")),
++        Err(e) if e.starts_with("E_SCOPE: each parameter needs exactly one domain or binding") ||
++            e.starts_with("E_SCOPE: ambiguous or missing Java parameter") =>
++            return Ok(Outcome::Blocked("Give exactly one range for every argument, using its declared name. Don't include other names.")),
++        Err(_) => return Ok(Outcome::Blocked("I couldn't compare these methods. This native analyzer only supports matching pure Java int or long methods within explicit input ranges.")),
+     };
+     let semantics = &native["semantics"];
+     let c = &semantics["comparison"];
++    if c.is_object() && semantics["domain"] != domain {
++        return Err("E_INTEGRITY: Java comparison returned a different input domain".into());
++    }
+     let answer = match c["status"].as_str() {
+-        Some("equivalent") if c["equivalenceEstablished"] == true =>
+-            format!("The two methods produce the same result for every integer {parameter} from {lo} to {hi}, inclusive."),
++        Some("equivalent") if c["equivalenceEstablished"] == true => {
++            let ranges = intake.domain.iter()
++                .map(|(name, [lo, hi])| format!("{name} from {lo} to {hi}"))
++                .collect::<Vec<_>>().join(", ");
++            format!("The two methods return the same result for every combination of integers in these inclusive ranges: {ranges}.")
++        }
+         Some("different") if c["witness"]["bothPackagesReplayed"] == true => {
+             let w = &c["witness"];
+-            let (Some(x),Some(a),Some(b)) = (w["inputs"][parameter].as_i64(),w["reference"].as_i64(),w["candidate"].as_i64()) else {
++            let arguments = w["inputs"].as_object()
++                .filter(|inputs| inputs.len() == intake.domain.len())
++                .and_then(|inputs| intake.domain.iter().map(|(name,[lo,hi])| {
++                    let v = inputs.get(*name)?.as_i64()?;
++                    (*lo <= v && v <= *hi).then(|| format!("{name} = {v}"))
++                }).collect::<Option<Vec<_>>>());
++            let (Some(arguments), Some(a), Some(b)) = (arguments, w["reference"].as_i64(), w["candidate"].as_i64()) else {
+                 return Ok(Outcome::Blocked("I couldn't verify the numeric counterexample."));
+             };
+-            format!("They differ at {parameter} = {x}: the first method returns {a}, the second returns {b}.")
++            if a == b { return Err("E_INTEGRITY: Java comparison counterexample returns equal values".into()); }
++            format!("They differ at {}: the first method returns {a}, the second returns {b}.", arguments.join(", "))
+         }
+-        _ => return Ok(Outcome::Blocked("I couldn't establish equivalence or find a verified difference in that range.")),
++        _ => return Ok(Outcome::Blocked("I couldn't establish equivalence or find a verified difference in those ranges.")),
+     };
+     let used = semantics["workUnits"].as_u64().filter(|n| *n <= available)
+         .ok_or("E_INTEGRITY: Java analysis work receipt")?;
+@@ -118,14 +137,26 @@ pub(super) fn analyze(text: &str, grant: &Value, cancel: &AtomicBool) -> Result<
+     }
+     // Own only an explicit, local syntactic subset; unsupported Python is not
+     // upgraded to a coding result. Resource allowance precedes the attempt.
+-    let work = (text.len() as u64).saturating_mul(2).saturating_add(1);
+-    if work > grant["work"].as_u64().unwrap_or(0) ||
+-        (text.len() as u64).saturating_mul(128) > grant["memoryBytes"].as_u64().unwrap_or(0) {
+-        return Ok(Outcome::NotCoding);
+-    }
++    let scan = (text.len() as u64).saturating_mul(2).saturating_add(1);
++    let allowed_work = grant["work"].as_u64().unwrap_or(0);
++    let memory = grant["memoryBytes"].as_u64().unwrap_or(0);
++    let minimum = (text.len() as u64).saturating_mul(128);
++    // Do not parse a large candidate intent using resources it has not
++    // actually been granted. A bounded admitted intent can request more
++    // work for independent candidate replay without repeating that replay.
++    if scan > allowed_work || minimum > memory { return Ok(Outcome::NotCoding); }
++    let synthesis = python_code::synthesis_cost(text);
++    let work = scan.saturating_add(synthesis.unwrap_or(0));
++    if work > allowed_work { return Ok(Outcome::NeedWork(work)); }
++    if cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: native code analysis".into()); }
+     let result = python_code::analyze(text);
+     if cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: native code analysis".into()); }
+     let Some(result) = result else { return Ok(Outcome::NotCoding); };
++    if let Some(expected)=synthesis {
++        if result["evidence"]["nativeWorkUnits"].as_u64()!=Some(expected) {
++            return Err("E_INTEGRITY: native Python synthesis cost evidence changed".into());
++        }
++    }
+     let answer = result["answer"].as_str().filter(|s| !s.is_empty()).ok_or("E_INTEGRITY: native coding answer")?.to_owned();
+     Ok(Outcome::Resolved {answer,evidence:result,work})
+ }
+diff --git a/native/control-intelligence/src/cognition/workspace/code_intake.rs b/native/control-intelligence/src/cognition/workspace/code_intake.rs
+index c31e7e2..42eb688 100644
+--- a/native/control-intelligence/src/cognition/workspace/code_intake.rs
++++ b/native/control-intelligence/src/cognition/workspace/code_intake.rs
+@@ -1,6 +1,6 @@
+ //! Read-only Java question envelope. No source token, comment, or string literal
+ //! supplies an instruction. Ranges refer to the unmodified UTF-8 utterance.
+-use std::ops::Range;
++use std::{collections::BTreeMap, ops::Range};
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub(super) enum Intent { Inspect, Compare }
+@@ -17,8 +17,8 @@ pub(super) struct JavaPrompt<'a> {
+     pub(super) question: &'a str,
+     pub(super) question_span: Range<usize>,
+     pub(super) blocks: Vec<JavaBlock<'a>>,
+-    /// Inclusive, owner-specified integer domain, never inferred from examples.
+-    pub(super) domain: Option<(&'a str, i64, i64)>,
++    /// Exact named, inclusive ranges supplied by the owner; empty if omitted.
++    pub(super) domain: BTreeMap<&'a str, [i64; 2]>,
+ }
+ 
+ type Words<'a> = std::iter::Peekable<std::str::SplitWhitespace<'a>>;
+@@ -59,42 +59,54 @@ fn ascii_identifier(name: &str) -> bool {
+ // This is an explicit authoring interface, not a general language classifier:
+ // consume the complete question or decline. Never skip a negation, assume a
+ // domain, infer a repair request, or turn a request to edit/run into inspection.
+-fn interpret(s: &str) -> Option<(Intent, Option<(&str, i64, i64)>)> {
++const UNSUPPORTED_QUESTION: &str = "The Java question does not specify a supported read-only operation.";
++const RANGE_SYNTAX: &str = "Give each argument an inclusive integer range, for example: for x from -10 to 10 and y from 0 to 4.";
++
++fn interpret(s: &str) -> Result<(Intent, BTreeMap<&str, [i64; 2]>), &'static str> {
+     let s = s.trim_end_matches(['?', '.', ':', '!']);
+     let mut w = s.split_whitespace().peekable();
+     eat(&mut w, &["please"]);
+     if eat(&mut w, &["can", "could", "would"]) {
+-        if !eat(&mut w, &["you"]) { return None; }
++        if !eat(&mut w, &["you"]) { return Err(UNSUPPORTED_QUESTION); }
+         eat(&mut w, &["please"]);
+     }
+     let intent = if eat(&mut w, &["compare"]) {
+-        if !object(&mut w, true) { return None; }
++        if !object(&mut w, true) { return Err(UNSUPPORTED_QUESTION); }
+         Intent::Compare
+     } else if eat(&mut w, &["are"]) {
+-        if !object(&mut w, true) { return None; }
++        if !object(&mut w, true) { return Err(UNSUPPORTED_QUESTION); }
+         eat(&mut w, &["semantically", "behaviorally", "behaviourally"]);
+-        if !eat(&mut w, &["equivalent"]) { return None; }
++        if !eat(&mut w, &["equivalent"]) { return Err(UNSUPPORTED_QUESTION); }
+         Intent::Compare
+     } else if eat(&mut w, &["do"]) {
+         if !object(&mut w, true) || !eat(&mut w, &["return", "produce"])
+             || !eat(&mut w, &["the"]) || !eat(&mut w, &["same"])
+-            || !eat(&mut w, &["value", "result", "output"]) { return None; }
++            || !eat(&mut w, &["value", "result", "output"]) { return Err(UNSUPPORTED_QUESTION); }
+         Intent::Compare
+     } else if eat(&mut w, &["inspect", "analyze", "analyse"]) {
+-        if !object(&mut w, false) { return None; }
++        if !object(&mut w, false) { return Err(UNSUPPORTED_QUESTION); }
+         Intent::Inspect
+-    } else { return None; };
+-    let domain = if eat(&mut w, &["for"]) {
+-        let parameter = w.next()?;
+-        if !ascii_identifier(parameter) || !eat(&mut w, &["from"]) { return None; }
+-        let lo = w.next()?.parse::<i64>().ok()?;
+-        if !eat(&mut w, &["to"]) { return None; }
+-        let hi = w.next()?.parse::<i64>().ok()?;
+-        if lo > hi { return None; }
+-        Some((parameter, lo, hi))
+-    } else { None };
+-    if w.next().is_some() { return None; }
+-    Some((intent, domain))
++    } else { return Err(UNSUPPORTED_QUESTION); };
++    let mut domain = BTreeMap::new();
++    if eat(&mut w, &["for"]) {
++        if intent != Intent::Compare { return Err("Inspection reads the Java structure. Input ranges are for comparing two methods."); }
++        loop {
++            let name = w.next().filter(|name| ascii_identifier(name)).ok_or(RANGE_SYNTAX)?;
++            if !eat(&mut w, &["from"]) { return Err(RANGE_SYNTAX); }
++            let lo = w.next().and_then(|v| v.parse::<i64>().ok()).ok_or(RANGE_SYNTAX)?;
++            if !eat(&mut w, &["to"]) { return Err(RANGE_SYNTAX); }
++            let hi = w.next().and_then(|v| v.parse::<i64>().ok()).ok_or(RANGE_SYNTAX)?;
++            if lo > hi { return Err("The start of an argument range must not exceed its end."); }
++            if domain.insert(name, [lo, hi]).is_some() {
++                return Err("Give each Java argument exactly one range; a name appears twice.");
++            }
++            if !eat(&mut w, &["and"]) { break; }
++        }
++        if w.next().is_some() { return Err(RANGE_SYNTAX); }
++    } else if w.next().is_some() {
++        return Err(UNSUPPORTED_QUESTION);
++    }
++    Ok((intent, domain))
+ }
+ 
+ fn fence(line: &str) -> Option<(u8, usize, &str)> {
+@@ -160,7 +172,7 @@ pub(super) fn parse(text: &str) -> Result<Option<JavaPrompt<'_>>, &'static str>
+     let (at, begin, end) = prose.ok_or("Specify whether to inspect the code or compare two methods.")?;
+     if at != 0 && at != blocks.len() { return Err("Place the question before or after both Java blocks."); }
+     let question = &text[begin..end];
+-    let (intent, domain) = interpret(question).ok_or("The Java question does not specify a supported read-only operation.")?;
++    let (intent, domain) = interpret(question)?;
+     let count = if intent == Intent::Inspect { 1 } else { 2 };
+     if blocks.len() != count { return Err("Inspection needs one Java block; comparison needs two."); }
+     Ok(Some(JavaPrompt { intent, question, question_span: begin..end, blocks, domain }))
+diff --git a/native/control-intelligence/src/cognition/workspace/dialogue.rs b/native/control-intelligence/src/cognition/workspace/dialogue.rs
+index 632436d..cd8f6ee 100644
+--- a/native/control-intelligence/src/cognition/workspace/dialogue.rs
++++ b/native/control-intelligence/src/cognition/workspace/dialogue.rs
+@@ -204,6 +204,7 @@ pub(super) fn eligible(s:&Interaction,cancel:&AtomicBool)->Result<bool,String>{
+     // Exact primary-language interpretations, custom acquired profiles and
+     // formal expressions retain precedence. Never attach a new grammar to an
+     // unrelated acquired model or to a partially evaluated parser cursor.
++    if timetable::follow_up_available(s){return Ok(true);}
+     if !matches!(s.language.as_str(),"en"|"fr"|"auto") ||
+        !s.text.starts_with(char::is_alphabetic) || s.text.contains(['\n','\r']) {return Ok(false);}
+     Ok(s.model["revision"]==language::bootstrap_model(cancel)?["revision"])
+@@ -211,6 +212,7 @@ pub(super) fn eligible(s:&Interaction,cancel:&AtomicBool)->Result<bool,String>{
+ 
+ pub(super) fn parse(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+     if timetable::pending(s){return timetable::parse(s,grant,cancel);}
++    if s.phase=="dialogue"&&s.pending.is_none()&&timetable::restore_follow_up(s,cancel)?{return Ok(());}
+     let (text,name)=written(&s.text);
+     let recalling=s.phase=="dialogue-recall";
+     let (grammar,profile)=if recalling{(recall::model(cancel)?,recall::SCOPE)}else{(base(cancel)?,PROFILE)};
+@@ -347,3 +349,9 @@ pub(super) fn input(s:&Interaction)->bool{
+     s.meaning["act"]==IN&&(s.interpretations[0]["dialogueEvidence"]["profile"]==PROFILE||recall::input(s)||timetable::input(s))
+ }
+ pub(super) fn restrict_output(request:&mut Value){request["rootCategories"]=json!([OUT]);}
++
++/// Keep the request private to the host-owned conversation lineage. A task may
++/// yield mid-turn; only a terminal result other than a clarification expires it.
++pub(super) fn finalize_context(s:&mut Interaction) {
++    timetable::finalize_context(s);
++}
+diff --git a/native/control-intelligence/src/cognition/workspace/dialogue/timetable.rs b/native/control-intelligence/src/cognition/workspace/dialogue/timetable.rs
+index b2f77e5..206eba0 100644
+--- a/native/control-intelligence/src/cognition/workspace/dialogue/timetable.rs
++++ b/native/control-intelligence/src/cognition/workspace/dialogue/timetable.rs
+@@ -6,6 +6,7 @@ use super::*;
+ const PROFILE_ID:&str="asterion.control.timetable-dialogue/1";
+ static TIMETABLE:OnceLock<Value>=OnceLock::new();
+ const WINDOW_EXAMPLE:&str="09:00-10:00; ";
++const OFFER:&str="dialogue.timetable.awaiting-input";
+ 
+ fn model(cancel:&AtomicBool)->Result<&'static Value,String>{
+     if let Some(value)=TIMETABLE.get(){return Ok(value);}
+@@ -90,6 +91,54 @@ pub(super) fn parse(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
+     s.phase="interpret".into();s.blocker=Value::Null;Ok(())
+ }
+ 
++// Shape admission is deliberately independent of the actual range check so a
++// malformed time still gets the planner's correction instead of a generic refusal.
++fn time_shape(raw:&str)->bool{
++    let Some((h,m))=raw.trim().split_once(':') else{return false;};
++    (1..=2).contains(&h.len())&&m.len()==2&&h.bytes().chain(m.bytes()).all(|b|b.is_ascii_digit())
++}
++fn offer_receipt(s:&Interaction)->Option<&Value>{
++    if s.text.contains(['\n','\r']){return None;}
++    let header=s.text.split(';').next()?.trim();
++    let (a,b)=header.split_once(['-','–'])?;
++    if !time_shape(a)||!time_shape(b){return None;}
++    let experience=s.experiences.get(OFFER)?;
++    let value=&experience.last_gap;
++    let original=value["requestSource"].as_str().filter(|v|!v.is_empty())?;
++    let prior=value["previousTurnSource"].as_str().filter(|v|!v.is_empty()&&*v!=s.source.as_str())?;
++    let lang=value["language"].as_str()?;
++    if value["schema"]!=PROFILE_ID||!matches!(lang,"en"|"fr")||(s.language!="auto"&&s.language!=lang)||
++        value["meaning"]["act"]!=IN||!value["meaning"]["action"].is_string()||!value["meaning"]["horizon"].is_string()||
++        !experience.dependencies.contains(original)||!experience.dependencies.contains(prior){return None;}
++    Some(value)
++}
++pub(super) fn follow_up_available(s:&Interaction)->bool{offer_receipt(s).is_some()}
++pub(super) fn restore_follow_up(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
++    let Some(value)=offer_receipt(s).cloned()else{return Ok(false);};
++    let grammar=model(cancel)?;
++    if value["grammarRevision"]!=grammar["revision"]{
++        s.experiences.remove(OFFER);
++        return Ok(false);
++    }
++    // A prior analyzed request, not the current textual payload, supplies the
++    // intent. Attribute both. Never say the payload was independently parsed
++    // as a complete natural-language request or apply a calendar effect.
++    let original=value["requestSource"].as_str().unwrap();
++    let previous=value["previousTurnSource"].as_str().unwrap();
++    s.language=value["language"].as_str().unwrap().to_owned();
++    s.meaning=value["meaning"].clone();
++    s.interpretations=json!([{"meaning":s.meaning,"contextEvidence":[original,previous],
++        "dialogueEvidence":{"profile":PROFILE_ID,"baseRevision":grammar["revision"],
++            "sourceId":s.source,"intentSource":original,"previousTurnSource":previous,"followUp":true}}]);
++    s.phase="interpret".into();s.blocker=Value::Null;
++    Ok(true)
++}
++pub(super) fn finalize_context(s:&mut Interaction){
++    if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted")&&s.answers["status"]!="needs-planning-input"{
++        s.experiences.remove(OFFER);
++    }
++}
++
+ fn clock(s:&str)->Option<u32>{
+     let (h,m)=s.trim().split_once(':')?;
+     if !(1..=2).contains(&h.len())||m.len()!=2||!h.bytes().chain(m.bytes()).all(|b|b.is_ascii_digit()){return None;}
+@@ -106,6 +155,14 @@ fn duration(item:&str)->Option<(&str,u32)>{
+ }
+ 
+ fn clarify(s:&mut Interaction,missing:&str,reply:String){
++    let evidence=&s.interpretations[0]["dialogueEvidence"];
++    let original=evidence["intentSource"].as_str().unwrap_or(&s.source).to_owned();
++    s.experiences.insert(OFFER.into(),CapabilityExperience{
++        dependencies:BTreeSet::from([original.clone(),s.source.clone()]),
++        last_gap:json!({"schema":PROFILE_ID,"grammarRevision":evidence["baseRevision"],"language":s.language,
++            "meaning":s.meaning,"requestSource":original,"previousTurnSource":s.source}),
++        ..CapabilityExperience::default()
++    });
+     s.answers=json!({"status":"needs-planning-input","missing":missing,"profile":PROFILE_ID,"utteranceSource":s.source});
+     s.responses.push(json!({"state":"clarification","text":reply}));
+     reject(s,"planning-input",json!({"required":missing,"worldEffectsExecuted":false}));
+@@ -114,11 +171,27 @@ pub(super) fn respond(s:&mut Interaction,cancel:&AtomicBool)->Result<(),String>{
+     if model(cancel)?["revision"]!=s.interpretations[0]["dialogueEvidence"]["baseRevision"]{
+         return Err("E_REVISION: timetable grammar changed".into());
+     }
+-    let en=s.language=="en";let (header,payload)=split(&s.text);
+-    let example=format!("{}: {WINDOW_EXAMPLE}{}",header.trim_end_matches('?').trim_end(),
+-        if en{"walk (20 min); read (30 min)"}else{"marche (20 min); lecture (30 min)"});
+-    let help=if en{format!("Which activities should I fit in, and when are you free? For example: {example}")}
+-        else{format!("Quelles activités veux-tu prévoir, et quand es-tu libre ? Par exemple : {example}")};
++    let evidence=&s.interpretations[0]["dialogueEvidence"];
++    let follow_up=evidence["followUp"]==true;
++    let en=s.language=="en";
++    // A concurrent turn can replace the active host context after parsing.
++    // Recheck the exact predecessor before using its intent, including on rebase.
++    if follow_up&&offer_receipt(s).is_none_or(|value|
++        value["requestSource"]!=evidence["intentSource"]||value["previousTurnSource"]!=evidence["previousTurnSource"]||
++        value["meaning"]!=s.meaning){
++        s.answers=json!({"status":"expired-planning-context","profile":PROFILE_ID});
++        s.responses.push(json!({"state":"clarification","text":if en{
++            "That planning request is no longer active. Start a new plan and include the time window and activities."
++        }else{"Cette demande de planification n’est plus active. Relance le plan avec le créneau et les activités."}}));
++        reject(s,"planning-context-expired",json!({"worldEffectsExecuted":false}));return Ok(());
++    }
++    // A follow-up carries only planner input; a fresh call starts with
++    // the already interpreted planning header followed by optional data.
++    let payload=if follow_up{Some(s.text.trim())}else{split(&s.text).1};
++    let activities=if en{"walk (20 min); read (30 min)"}else{"marche (20 min); lecture (30 min)"};
++    let reply_example=format!("{WINDOW_EXAMPLE}{activities}");
++    let help=if en{format!("Which activities should I fit in, and when are you free? Reply with a time window and durations, for example: {reply_example}")}
++        else{format!("Quelles activités veux-tu prévoir, et quand es-tu libre ? Réponds avec un créneau et des durées, par exemple : {reply_example}")};
+     let Some(data)=payload else{clarify(s,"time-window-and-durations",help);return Ok(());};
+     let mut args=data.split(';');let window=args.next().unwrap_or("").trim();
+     let range=window.split_once(['-','–']).and_then(|(a,b)|Some((clock(a)?,clock(b)?))).filter(|(a,b)|a<b);
+@@ -147,8 +220,10 @@ pub(super) fn respond(s:&mut Interaction,cancel:&AtomicBool)->Result<(),String>{
+     }
+     if cursor<end{lines.push(format!("{}–{}: {}",fmt_clock(cursor),fmt_clock(end),if en{"free"}else{"libre"}));}
+     let text=lines.join("\n");
++    let evidence=&s.interpretations[0]["dialogueEvidence"];
+     s.answers=json!({"status":"dialogue-resolved","profile":PROFILE_ID,"scope":"proposed-same-day-schedule-in-input-order",
+-        "utteranceSource":s.source,"slots":rows,"idleMinutes":end-cursor,"calendarRead":false,"calendarWritten":false});
++        "utteranceSource":s.source,"intentSource":evidence["intentSource"].as_str().unwrap_or(&s.source),
++        "followUp":follow_up,"slots":rows,"idleMinutes":end-cursor,"calendarRead":false,"calendarWritten":false});
+     s.responses.push(json!({"state":"computed","text":text}));
+     s.phase="done".into();s.blocker=Value::Null;Ok(())
+ }
+diff --git a/native/control-intelligence/src/cognition/workspace/python_code.rs b/native/control-intelligence/src/cognition/workspace/python_code.rs
+index 43b562f..0b9d943 100644
+--- a/native/control-intelligence/src/cognition/workspace/python_code.rs
++++ b/native/control-intelligence/src/cognition/workspace/python_code.rs
+@@ -1,9 +1,12 @@
+-//! Side-effect-free source explanation. Unlike the repository importer this path
+-//! requires no CPython-supplied AST. It admits exactly a standalone one-argument
+-//! Python function applying an unshadowed integer-list reduction to a slice.
+-//! It interprets that syntax, not the contents of arbitrary pasted programs.
++//! Side-effect-free source explanation and synthesis. No Python runtime is
++//! involved. This profile admits standalone one-argument list reductions for
++//! prediction and repair, and explicit integer-list selection for synthesis.
++//! It interprets that closed syntax, not arbitrary pasted programs.
+ use serde_json::{json, Value};
+ 
++#[path = "python_synthesis.rs"]
++mod synthesis;
++
+ #[derive(Clone, Copy, PartialEq)]
+ enum Reduce { Sum, Len, Min, Max }
+ impl Reduce {
+@@ -141,7 +144,10 @@ fn declared_goal(q:&str)->Option<Reduce>{
+     }
+ }
+ 
++pub(super) fn synthesis_cost(text:&str)->Option<u64>{synthesis::cost(text)}
++
+ pub(super) fn analyze(text:&str)->Option<Value>{
++    if let Some(result)=synthesis::synthesize(text){return Some(result);}
+     let (question,src,base)=split(text)?;
+     let f=function(src)?;
+     let scope="isolated Python function; standard unshadowed builtins and signed integer list; no Python execution";
+diff --git a/native/control-intelligence/src/cognition/workspace/python_synthesis.rs b/native/control-intelligence/src/cognition/workspace/python_synthesis.rs
+new file mode 100644
+index 0000000..85e5c23
+--- /dev/null
++++ b/native/control-intelligence/src/cognition/workspace/python_synthesis.rs
+@@ -0,0 +1,413 @@
++//! Closed, native synthesis for first/last-match selection over a list of
++//! signed integers. Natural-language admission, source synthesis, and the
++//! independent source-replay side all operate without a Python runtime.
++use super::binding;
++use serde_json::{json, Value};
++use std::collections::BTreeSet;
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Selector { First, Last }
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Join { All, Any }
++impl Join {
++    fn separator(self)->&'static str { match self { Self::All=>" and ", Self::Any=>" or " } }
++}
++#[derive(Clone, Copy)]
++enum Atom { Eq(i64), Ne(i64), Lt(i64), Le(i64), Gt(i64), Ge(i64), Mod { divisor: i64, remainder: i64 }, Between(i64,i64) }
++struct Contract<'a> {
++    name: &'a str,
++    argument: &'a str,
++    selector: Selector,
++    atoms: Vec<Atom>,
++    join: Join,
++    otherwise: Option<i64>,
++}
++
++#[derive(Clone, Copy)]
++enum Token<'a> { Word(&'a str), Integer(i64), Mark(u8) }
++#[derive(Clone, Copy)]
++struct Cursor<'a> { input: &'a str, at: usize }
++impl<'a> Cursor<'a> {
++    fn new(input: &'a str) -> Self { Self{input,at:0} }
++    fn next(&mut self)->Option<Token<'a>>{
++        let bytes=self.input.as_bytes();
++        let mut i=self.at;
++        while matches!(bytes.get(i),Some(b' '|b'\t'|b'\r'|b'\n')) {i+=1;}
++        let start=i;
++        let token=match *bytes.get(i)?{
++            b'a'..=b'z'|b'A'..=b'Z'|b'_'=>{
++                i+=1;
++                while bytes.get(i).is_some_and(|b|b.is_ascii_alphanumeric()||*b==b'_'){i+=1;}
++                Token::Word(&self.input[start..i])
++            }
++            b'0'..=b'9'|b'-'=>{
++                i+=1;
++                while bytes.get(i).is_some_and(u8::is_ascii_digit){i+=1;}
++                Token::Integer(self.input[start..i].parse().ok()?)
++            }
++            mark @ (b'('|b')'|b','|b'.'|b'!'|b'?')=>{i+=1;Token::Mark(mark)}
++            _=>return None,
++        };
++        self.at=i;
++        Some(token)
++    }
++    fn words(&mut self, expect: &[&str]) -> bool {
++        let mut probe=*self;
++        if expect.iter().all(|w|matches!(probe.next(),Some(Token::Word(got)) if got.eq_ignore_ascii_case(w))) {
++            *self=probe;true
++        }else{false}
++    }
++    fn mark(&mut self, expect: u8) -> bool {
++        let mut probe=*self;
++        if matches!(probe.next(),Some(Token::Mark(got)) if got==expect){*self=probe;true}else{false}
++    }
++    fn ident(&mut self) -> Option<&'a str> {
++        match self.next()?{Token::Word(w) if binding(w)=>Some(w),_=>None}
++    }
++    fn integer(&mut self) -> Option<i64> {
++        match self.next()?{Token::Integer(n)=>Some(n),_=>None}
++    }
++    fn done(&self) -> bool {self.input[self.at..].trim().is_empty()}
++}
++
++impl Atom {
++    fn parity(remainder: i64) -> Self { Self::Mod{divisor:2,remainder} }
++    fn parse(c:&mut Cursor<'_>)->Option<Self>{
++        if c.words(&["even"]){Some(Self::parity(0))}
++        else if c.words(&["odd"]){Some(Self::parity(1))}
++        else if c.words(&["divisible","by"]){let n=c.integer()?; (n>0).then_some(Self::Mod{divisor:n,remainder:0})}
++        else if c.words(&["not","equal","to"]){Some(Self::Ne(c.integer()?))}
++        else if c.words(&["equal","to"]){Some(Self::Eq(c.integer()?))}
++        else if c.words(&["greater","than","or","equal","to"])||c.words(&["at","least"]){Some(Self::Ge(c.integer()?))}
++        else if c.words(&["greater","than"]){Some(Self::Gt(c.integer()?))}
++        else if c.words(&["less","than","or","equal","to"])||c.words(&["at","most"]){Some(Self::Le(c.integer()?))}
++        else if c.words(&["less","than"]){Some(Self::Lt(c.integer()?))}
++        else if c.words(&["between"]){
++            let lo=c.integer()?;if !c.words(&["and"]){return None}let hi=c.integer()?;
++            (lo<=hi&&c.words(&["inclusive"])).then_some(Self::Between(lo,hi))
++        }else{None}
++    }
++    // Reference semantics describe the desired relation, not the emitted
++    // loop or its control flow.
++    fn specification(self,n:i64)->bool{
++        use std::cmp::Ordering::*;
++        match self {
++            Self::Eq(v)=>n.cmp(&v)==Equal, Self::Ne(v)=>n.cmp(&v)!=Equal,
++            Self::Lt(v)=>n.cmp(&v)==Less, Self::Le(v)=>n.cmp(&v)!=Greater,
++            Self::Gt(v)=>n.cmp(&v)==Greater, Self::Ge(v)=>n.cmp(&v)!=Less,
++            Self::Mod{divisor,remainder}=>((n as i128-remainder as i128) % divisor as i128)==0,
++            Self::Between(lo,hi)=>(lo..=hi).contains(&n),
++        }
++    }
++    fn expression(self,n:&str)->String{
++        match self {
++            Self::Eq(v)=>format!("{n} == {v}"), Self::Ne(v)=>format!("{n} != {v}"),
++            Self::Lt(v)=>format!("{n} < {v}"), Self::Le(v)=>format!("{n} <= {v}"),
++            Self::Gt(v)=>format!("{n} > {v}"), Self::Ge(v)=>format!("{n} >= {v}"),
++            Self::Mod{divisor,remainder}=>format!("{n} % {divisor} == {remainder}"),
++            Self::Between(lo,hi)=>format!("{n} >= {lo} and {n} <= {hi}"),
++        }
++    }
++    fn boundaries(self, out:&mut BTreeSet<i64>){
++        let mut around=|x:i64|out.extend([x.saturating_sub(1),x,x.saturating_add(1)]);
++        match self {
++            Self::Eq(v)|Self::Ne(v)|Self::Lt(v)|Self::Le(v)|Self::Gt(v)|Self::Ge(v)=>around(v),
++            Self::Between(lo,hi)=>{around(lo);around(hi);}
++            Self::Mod{divisor,remainder}=>{
++                around(remainder);
++                around(remainder.saturating_add(divisor));
++                around(remainder.saturating_sub(divisor));
++            }
++        }
++    }
++    fn describe(self)->Value{
++        match self {
++            Self::Eq(v)=>json!({"relation":"eq","value":v}), Self::Ne(v)=>json!({"relation":"ne","value":v}),
++            Self::Lt(v)=>json!({"relation":"lt","value":v}), Self::Le(v)=>json!({"relation":"le","value":v}),
++            Self::Gt(v)=>json!({"relation":"gt","value":v}), Self::Ge(v)=>json!({"relation":"ge","value":v}),
++            Self::Mod{divisor,remainder}=>json!({"relation":"mod","divisor":divisor,"remainder":remainder}),
++            Self::Between(lo,hi)=>json!({"relation":"closed-interval","min":lo,"max":hi}),
++        }
++    }
++}
++fn contract(text:&str)->Option<Contract<'_>>{
++    let mut c=Cursor::new(text);
++    c.words(&["please"]);
++    if !c.words(&["write","a","python","function"])&&!c.words(&["implement","a","python","function"]){return None;}
++    let name=c.ident()?;
++    if !c.mark(b'('){return None}
++    let argument=c.ident()?;
++    if !c.mark(b')')||(!c.words(&["that","returns","the"])&&!c.words(&["that","selects","the"])){return None;}
++    let selector=if c.words(&["first"]){Selector::First}else if c.words(&["last"]){Selector::Last}else{return None};
++    let mut atoms=Vec::new();
++    if c.words(&["even"]){atoms.push(Atom::parity(0));}
++    else if c.words(&["odd"]){atoms.push(Atom::parity(1));}
++    if !c.words(&["integer","in"]){return None}
++    if c.ident()?!=argument {return None;}
++    let mut join=Join::All;
++    if c.words(&["that","is"]){
++        let requires_alternative=c.words(&["either"]);
++        let prefixed=!atoms.is_empty();
++        if requires_alternative&&prefixed{return None;}
++        atoms.push(Atom::parse(&mut c)?);
++        let mut alternative=c;
++        let alternate=if !prefixed&&alternative.words(&["or"]){
++            alternative.words(&["is"]);
++            Atom::parse(&mut alternative)
++        }else{None};
++        if let Some(other)=alternate{
++            atoms.push(other);c=alternative;join=Join::Any;
++        }else if requires_alternative{return None;}
++        else if c.words(&["and"]){c.words(&["is"]); atoms.push(Atom::parse(&mut c)?);}
++    }
++    if atoms.is_empty(){return None;}
++    c.mark(b',');
++    if !c.words(&["or"]){return None;}
++    let otherwise=if c.words(&["none"]){None}else{Some(c.integer()?)};
++    if !c.words(&["if","nothing","matches"])&&!c.words(&["if","none","match"])&&!c.words(&["if","no","match"])&&
++        !c.words(&["if","there","is","no","match"])&&!c.words(&["if","there","are","no","matches"])&&
++        !c.words(&["if","there","are","no","matching","integers"])&&
++        !(matches!(atoms.as_slice(),[Atom::Mod{divisor:2,remainder:0}])&&c.words(&["if","there","are","no","even","integers"]))&&
++        !(matches!(atoms.as_slice(),[Atom::Mod{divisor:2,remainder:1}])&&c.words(&["if","there","are","no","odd","integers"])){return None;}
++    let _=c.mark(b'.')||c.mark(b'!')||c.mark(b'?');
++    if !c.done(){return None;}
++    Some(Contract{name,argument,selector,atoms,join,otherwise})
++}
++
++#[derive(Clone,Copy,PartialEq,Eq)]
++enum Strategy { ForwardReturn, ForwardRetain, ReverseReturn }
++impl Strategy {
++    fn name(self)->&'static str{match self{Self::ForwardReturn=>"forward-early-return",Self::ForwardRetain=>"forward-retain-last",Self::ReverseReturn=>"reverse-slice-early-return"}}
++    fn supports(self, selector: Selector)->bool{
++        matches!((self,selector),(Self::ForwardReturn,Selector::First)|(Self::ForwardRetain|Self::ReverseReturn,Selector::Last))
++    }
++    fn copies_input(self)->bool{matches!(self,Self::ReverseReturn)}
++}
++fn fresh(base:&str, forbidden:&[&str])->String{
++    let mut s=base.to_owned();
++    while forbidden.contains(&s.as_str()){s.push('_');}
++    s
++}
++fn render(c:&Contract<'_>,strategy:Strategy)->String{
++    let item=fresh("_item",&[c.name,c.argument]);
++    let result=fresh("_result",&[c.name,c.argument,&item]);
++    let cond=c.atoms.iter().map(|a|{
++        let atom=a.expression(&item);
++        if c.join==Join::Any&&matches!(a,Atom::Between(..)){format!("({atom})")}else{atom}
++    }).collect::<Vec<_>>().join(c.join.separator());
++    let fallback=c.otherwise.map_or_else(||"None".into(),|x|x.to_string());
++    let f=c.name;let xs=c.argument;
++    match strategy{
++        Strategy::ForwardReturn=>format!("def {f}({xs}):\n    for {item} in {xs}:\n        if {cond}:\n            return {item}\n    return {fallback}"),
++        Strategy::ReverseReturn=>format!("def {f}({xs}):\n    for {item} in {xs}[::-1]:\n        if {cond}:\n            return {item}\n    return {fallback}"),
++        Strategy::ForwardRetain=>format!("def {f}({xs}):\n    {result} = {fallback}\n    for {item} in {xs}:\n        if {cond}:\n            {result} = {item}\n    return {result}"),
++    }
++}
++
++// Read the emitted source back rather than checking only the pre-emission plan.
++// This deliberately small decoder handles the emitted primitive, side-effect-free
++// Python statements and reports no equivalence outside them.
++struct Compare<'a>{op:&'a str,rhs:i64,modulus:Option<i64>}
++impl Compare<'_>{
++    fn replay(&self,n:i64)->bool{
++        let left=self.modulus.map_or(n,|d|n.rem_euclid(d));
++        let right=self.rhs;
++        match self.op{"=="=>left==right,"!="=>left!=right,"<"=>left<right,"<="=>left<=right,">"=>left>right,">="=>left>=right,_=>false}
++    }
++}
++fn comparison<'a>(item:&str,text:&'a str)->Option<Compare<'a>>{
++    let parts:Vec<_>=text.split_ascii_whitespace().collect();
++    let (a,op,rhs,modulus)=match parts.as_slice(){
++        [a,op,b] if matches!(*op,"=="|"!="|"<"|"<="|">"|">=")=>(*a,*op,b.parse().ok()?,None),
++        [a,"%",m,"==",b]=>{
++            let divisor=m.parse::<i64>().ok()?;let residue=b.parse::<i64>().ok()?;
++            if divisor<=0||residue<0||residue>=divisor{return None;}
++            (*a,"==",residue,Some(divisor))
++        }
++        _=>return None,
++    };
++    (a==item).then_some(Compare{op,rhs,modulus})
++}
++fn fallback(source:&str)->Option<Option<i64>>{
++    if source=="None"{Some(None)}else{source.parse().ok().map(Some)}
++}
++struct Decoded<'a>{name:&'a str,argument:&'a str,strategy:Strategy,join:Join,conditions:Vec<Vec<Compare<'a>>>,otherwise:Option<i64>}
++impl Decoded<'_>{
++    fn replay(&self,items:&[i64])->Option<i64>{
++        let accepts=|n:i64|{
++            if self.join==Join::Any{self.conditions.iter().any(|group|group.iter().all(|c|c.replay(n)))}
++            else{self.conditions.iter().all(|group|group.iter().all(|c|c.replay(n)))}
++        };
++        let mut result=self.otherwise;
++        if self.strategy==Strategy::ReverseReturn {
++            for n in items.iter().rev().copied(){if accepts(n){return Some(n);}}
++        }else{
++            for n in items.iter().copied(){
++                if accepts(n){
++                    if self.strategy==Strategy::ForwardReturn{return Some(n);}
++                    result=Some(n);
++                }
++            }
++        }
++        result
++    }
++}
++fn spelling(name:&str)->bool{
++    let mut bytes=name.bytes();
++    bytes.next().is_some_and(|b|b.is_ascii_alphabetic()||b==b'_')&&
++        bytes.all(|b|b.is_ascii_alphanumeric()||b==b'_')&&binding(name)
++}
++fn decode(source:&str)->Option<Decoded<'_>>{
++    let lines:Vec<_>=source.lines().collect();
++    let (head,init,loop_line,test_line,action,tail)=match lines.as_slice(){
++        [h,l,t,a,r]=>(*h,None,*l,*t,*a,*r),
++        [h,i,l,t,a,r]=>(*h,Some(*i),*l,*t,*a,*r),
++        _=>return None,
++    };
++    let (name,argument)=head.strip_prefix("def ")?.strip_suffix("):")?.split_once('(')?;
++    let (item,iterable)=loop_line.strip_prefix("    for ")?.strip_suffix(':')?.split_once(" in ")?;
++    if item==argument||!spelling(name)||!spelling(argument)||!spelling(item){return None;}
++    let condition=test_line.strip_prefix("        if ")?.strip_suffix(':')?;
++    let join=if condition.contains(" or "){Join::Any}else{Join::All};
++    let conditions=condition.split(" or ").map(|group|{
++        let terms=if join==Join::Any {
++            if group.contains(" and "){group.strip_prefix('(')?.strip_suffix(')')?}
++            else{group}
++        }else{group};
++        terms.split(" and ").map(|p|comparison(item,p)).collect::<Option<Vec<_>>>()
++    }).collect::<Option<Vec<_>>>()?;
++    let tail=tail.strip_prefix("    return ")?;
++    let (strategy,otherwise)=if let Some(init)=init {
++        let (carry,value)=init.strip_prefix("    ")?.split_once(" = ")?;
++        let (target,rhs)=action.strip_prefix("            ")?.split_once(" = ")?;
++        if iterable!=argument||carry==argument||carry==item||!spelling(carry)||target!=carry||rhs!=item||tail!=carry{return None;}
++        (Strategy::ForwardRetain,fallback(value)?)
++    }else{
++        if action.strip_prefix("            return ")?!=item{return None;}
++        let s=if iterable==argument {Strategy::ForwardReturn}
++            else if iterable.strip_suffix("[::-1]")==Some(argument){Strategy::ReverseReturn}else{return None;};
++        (s,fallback(tail)?)
++    };
++    Some(Decoded{name,argument,strategy,join,conditions,otherwise})
++}
++
++fn oracle(spec:&Contract<'_>,items:&[i64])->Option<i64>{
++    let mut matching=items.iter().enumerate().filter(|(_,n)|match spec.join {
++        Join::Any=>spec.atoms.iter().any(|a|a.specification(**n)),
++        Join::All=>spec.atoms.iter().all(|a|a.specification(**n)),
++    });
++    let chosen=match spec.selector {Selector::First=>matching.next(),Selector::Last=>matching.next_back()};
++    chosen.map(|(i,_)|items[i]).or(spec.otherwise)
++}
++// Check the decoded comparison tree independently of render(). In particular,
++// do not let an omitted or duplicated predicate pass if a directed vector
++// census happens never to produce a satisfying value for the conjunction.
++fn exact_conditions(atoms:&[Atom],conditions:&[Compare<'_>])->bool{
++    let mut clauses=conditions.iter();
++    let mut take=|op:&str,rhs:i64,modulus:Option<i64>|
++        clauses.next().is_some_and(|c|c.op==op&&c.rhs==rhs&&c.modulus==modulus);
++    for a in atoms {
++        let ok=match *a {
++            Atom::Eq(x)=>take("==",x,None), Atom::Ne(x)=>take("!=",x,None),
++            Atom::Lt(x)=>take("<",x,None), Atom::Le(x)=>take("<=",x,None),
++            Atom::Gt(x)=>take(">",x,None), Atom::Ge(x)=>take(">=",x,None),
++            Atom::Between(lo,hi)=>take(">=",lo,None)&&take("<=",hi,None),
++            Atom::Mod{divisor,remainder}=>take("==",remainder,Some(divisor)),
++        };
++        if !ok{return false;}
++    }
++    clauses.next().is_none()
++}
++fn probe_domain(spec:&Contract<'_>)->BTreeSet<i64>{
++    let mut domain=BTreeSet::from([i64::MIN,-3,-2,-1,0,1,2,3,i64::MAX]);
++    for a in &spec.atoms { a.boundaries(&mut domain); }
++    let boundaries:Vec<_>=domain.iter().copied().collect();
++    for a in &spec.atoms{
++        if let Atom::Mod{divisor,remainder}=*a{
++            for &near in &boundaries{
++                let shift=(remainder-near.rem_euclid(divisor)).rem_euclid(divisor);
++                for step in [shift,shift-divisor]{
++                    if let Some(n)=near.checked_add(step){domain.insert(n);}
++                }
++            }
++        }
++    }
++    domain
++}
++fn probe_work(spec:&Contract<'_>,domain:&BTreeSet<i64>)->u64{
++    let n=domain.len() as u64;
++    let candidates=if spec.selector==Selector::First{1}else{2};
++    // Every directed single/pair/zero-anchored triple is visited once.
++    // Charge a conservative per-probe cost for both independent machines,
++    // worst-case clause traversal, and preparation of each strategy's source.
++    let arity=spec.atoms.len() as u64;
++    let per_probe=16+12*arity;
++    let initialization=64+64*arity+12*(spec.name.len() as u64+spec.argument.len() as u64);
++    candidates*((n*n+3*n)*per_probe+initialization)
++}
++pub(super) fn cost(text:&str)->Option<u64>{
++    let spec=contract(text)?;
++    Some(probe_work(&spec,&probe_domain(&spec)))
++}
++fn verify(spec:&Contract<'_>,source:&str,chosen:Strategy,domain:&BTreeSet<i64>)->Option<usize>{
++    let p=decode(source)?;
++    if p.name!=spec.name||p.argument!=spec.argument||p.strategy!=chosen||!p.strategy.supports(spec.selector)||p.otherwise!=spec.otherwise
++        ||p.join!=spec.join{return None;}
++    if spec.join==Join::Any{
++        if spec.atoms.len()!=p.conditions.len()||!spec.atoms.iter().zip(&p.conditions)
++            .all(|(atom,group)|exact_conditions(std::slice::from_ref(atom),group)){return None;}
++    }else if p.conditions.len()!=1||!exact_conditions(&spec.atoms,&p.conditions[0]){return None;}
++    let mut checked=0;
++    let mut check=|values:&[i64]|{
++        checked+=1;
++        p.replay(values)==oracle(spec,values)
++    };
++    if !check(&[]){return None;}
++    for &a in domain{
++        if !check(&[a])||!check(&[a,0,a])||(a!=0&&!check(&[0,a,0])){return None;}
++        // Ordered pairs check order sensitivity with every directed value.
++        for &b in domain {if !check(&[a,b]){return None;}}
++    }
++    Some(checked)
++}
++
++pub(super) fn synthesize(text:&str)->Option<Value>{
++    let spec=contract(text)?;
++    let domain=probe_domain(&spec);
++    let candidates=[Strategy::ForwardReturn,Strategy::ForwardRetain,Strategy::ReverseReturn];
++    let mut admitted=Vec::new();
++    for strategy in candidates.into_iter().filter(|s|s.supports(spec.selector)){
++        let source=render(&spec,strategy);
++        if let Some(checked)=verify(&spec,&source,strategy,&domain){admitted.push((strategy,source,checked));}
++    }
++    let checked_candidates=admitted.len();
++    let (strategy,source,checked)=admitted.into_iter().min_by_key(|(s,_,_)|s.copies_input())?;
++    let selector=match spec.selector{Selector::First=>"first",Selector::Last=>"last"};
++    let description=match strategy{
++        Strategy::ForwardReturn=>"It returns immediately on the first match.",
++        Strategy::ForwardRetain=>"It keeps the most recent match without copying the list.",
++        Strategy::ReverseReturn=>"It searches in reverse and returns the first match it encounters.",
++    };
++    let start=text.len()-text.trim_start().len();
++    let mut contract=json!({"function":spec.name,"parameter":spec.argument,"input":"integer-list","selector":selector,"otherwise":spec.otherwise});
++    let key=if spec.join==Join::Any{"anyPredicates"}else{"allPredicates"};
++    contract[key]=json!(spec.atoms.iter().map(|a|a.describe()).collect::<Vec<_>>());
++    Some(json!({
++        "operation":"python.selection.synthesize",
++        "scope":"original Python source for one pure first/last integer-list selection contract",
++        "sourceSpan":[start,start+text.trim().len()],
++        "answer":format!("{}
++
++```python
++{}
++```",description,source),
++        "codeExecuted":false,"sourceModified":false,"generalCodingQualified":false,
++        "evidence":{
++            "contract":contract,
++            "synthesizedSource":source,"loopStrategy":strategy.name(),"independentlyComparedInputs":checked,
++            "verifiedCandidates":checked_candidates,"nativeWorkUnits":probe_work(&spec,&domain),
++            "verification":"decode emitted source and compare native bounded replay to a separate selection oracle on directed integer boundary inputs",
++            "conditionRoundTripVerified":true,"wholeDomainProof":false,"pythonRuntimeUsed":false
++        }
++    }))
++}
+diff --git a/native/control-intelligence/src/evolution.rs b/native/control-intelligence/src/evolution.rs
+index 4af2996..b99f4b0 100644
+--- a/native/control-intelligence/src/evolution.rs
++++ b/native/control-intelligence/src/evolution.rs
+@@ -230,6 +230,15 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+         "evolution.optimize" => optimize(q, &mut store, cancel),
+         "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
+         "evolution.invoke" => {
++            let revision = store.current()?;
++            // A learned invocation is bound to the exact qualified revision,
++            // not whichever implementation happens to be live after rollback.
++            // Compare and execute under the same exclusive workspace lock.
++            if let Some(expected) = q.get("expectedRevision") {
++                if revision.is_empty() || expected.as_str() != Some(revision.as_str()) {
++                    return Err("E_CONFLICT: requested executable revision is no longer active".into());
++                }
++            }
+             let record = store.current_record()?;
+             let expr: Expr = serde_json::from_value(record["expression"].clone()).map_err(|e| e.to_string())?;
+             let domain: Domain = serde_json::from_value(record["domain"].clone()).map_err(|e| e.to_string())?;
+@@ -240,7 +249,7 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
+             let receipt = run_candidate(&package, &q["inputs"], &execution_budget(q)?, cancel)?;
+             let expected = verifier::evaluate(&expr, &q["inputs"], &mut meter)?;
+             if receipt["result"].as_i64() != expected.to_i64() { return Err("E_VERIFICATION: retained program disagrees with host arithmetic".into()); }
+-            Ok(json!({"revision": store.current()?, "receipt": receipt, "verified": true,
++            Ok(json!({"revision": revision, "receipt": receipt, "verified": true,
+                 "scope": "qualified bounded arithmetic executable", "generalIntelligenceQualified": false}))
+         }
+         _ => Err(format!("E_UNSUPPORTED: evolution operation {op}")),
+@@ -488,24 +497,34 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
+         store.checkpoint(&checkpoint_body("candidate-experiment",&reports,&best_revision,best_steps,"",meter.spent))?;
+     }
+     let improved = best_steps < baseline_steps;
++    let mut promotion_receipt = None;
+     let after = if improved {
++        let promotion = store.stage_promotion(&baseline_revision,&best_revision)?;
+         let record = json!({"schema":"asterion.control.executable-revision/1","parent":baseline_revision,
+             "expression":best,"domain":domain,"source":source(&best,&domain),"packageRevision":best_pin,
+             "verifierRevision":verifier::revision(),"retainedInputs":retained,
+             "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
+                 "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
++            "promotionReceipt":promotion,
+             "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","heldoutEvidence":heldout,"generalIntelligenceQualified":false});
+         let revision = store.retain(&record, &best_path)?;
+         meter.charge(1)?;
++        if !retained_target.is_empty() && retained_target!=revision {
++            return Err("E_CONFLICT: prepared promotion no longer has the same evidence-bound target".into());
++        }
+         store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
+-        if store.current()?!=revision{store.activate(&baseline_revision, &revision, "verified-source-optimization")?;}
++        promotion_receipt=Some(promotion);
+         revision
+     } else { baseline_revision.clone() };
+     let experiment = store.experiment(&json!({"schema":"asterion.control.source-experiment/1","baseline":baseline_revision,
+         "current":after,"baselineRuntimeSteps":baseline_steps,"candidateRuntimeSteps":best_steps,"improved":improved,
+-        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision(),"heldoutEvidence":heldout}))?;
++        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision(),
++        "heldoutEvidence":heldout,"promotionReceipt":promotion_receipt}))?;
++    // A restart after activation must be able to recover the immutable
++    // evidence even when the final convenience checkpoint was not saved.
++    if improved && store.current()?!=after{store.activate(&baseline_revision,&after,"verified-source-optimization")?;}
+     let result = json!({"scope":"native executable source evolution","baseline":baseline_revision,"current":after,"improved":improved,
+-        "experiment":experiment,"heldoutEvidence":heldout,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
++        "experiment":experiment,"promotionReceipt":promotion_receipt,"heldoutEvidence":heldout,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
+         "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
+         "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
+         "independentChecks":{"verifierRevision":verifier::revision(),"exactProgramEquivalence":true,
+diff --git a/native/control-intelligence/src/evolution/store.rs b/native/control-intelligence/src/evolution/store.rs
+index 7e6540d..5691c24 100644
+--- a/native/control-intelligence/src/evolution/store.rs
++++ b/native/control-intelligence/src/evolution/store.rs
+@@ -129,6 +129,9 @@ impl Store {
+         let generated=source(&expression,&domain);
+         if record["source"]!=generated || record["sourceSha256"]!=hash(generated.as_bytes()){return Err("E_INTEGRITY: retained source and executable syntax disagree".into());}
+         self.open_package(&record)?;
++        if !record["promotionReceipt"].is_null() {
++            self.verify_promotion(&record)?;
++        }
+         if !record["heldoutEvidence"].is_null() {
+             super::challenge::verify_binding(self,&record)
+                 .map_err(|e|format!("E_REQUALIFY: prior held-out evidence not intact: {e}"))?;
+@@ -194,9 +197,57 @@ impl Store {
+         self.record(&revision)?;
+         Ok(revision)
+     }
++    // Bind the proof and both measurements to exact candidate bytes and
++    // the same independent inputs, not merely to a lower step count.
++    fn promotion_subject(record:&Value)->Result<Value,String>{
++        let evidence=&record["evidence"];
++        let rows=record["retainedInputs"].as_array().filter(|rows|!rows.is_empty())
++            .ok_or("E_EVIDENCE: optimization has no independent inputs")?;
++        let baseline=evidence["baselineRuntimeSteps"].as_u64().ok_or("E_EVIDENCE: missing baseline measurement")?;
++        let candidate=evidence["runtimeSteps"].as_u64().ok_or("E_EVIDENCE: missing candidate measurement")?;
++        if candidate>=baseline || evidence["cases"]!=json!(rows.len()) {
++            return Err("E_EVIDENCE: candidate did not improve on the same input cohort".into());
++        }
++        Ok(json!({"parent":record["parent"],"sourceSha256":record["sourceSha256"],
++            "packageSha256":record["packageSha256"],"packageRevision":record["packageRevision"],
++            "domain":record["domain"],"verifierRevision":record["verifierRevision"],
++            "cohortSha256":hash(&encoded(&record["retainedInputs"])?),"cases":rows.len(),
++            "baselineRuntimeSteps":baseline,"candidateRuntimeSteps":candidate,
++            "heldoutEvidence":record["heldoutEvidence"]}))
++    }
++    fn check_promotion_proof(proof:&Value,domain:&Value)->Result<(),String>{
++        if proof["equal"]!=true || proof["allIntermediatesSafeOnDomain"]!=true || proof["qualifiedDomain"]!=*domain {
++            return Err("E_EVIDENCE: promotion requires exact equivalence and safe intermediates on the retained domain".into());
++        }
++        Ok(())
++    }
++    pub(super) fn stage_promotion(&self,parent:&str,staged:&str)->Result<String,String>{
++        let record=self.record(staged)?;
++        if record["parent"]!=parent || record["evidence"]["kind"]!="verified-nonactive-candidate" {
++            return Err("E_EVIDENCE: promotion target is not a verified nonactive candidate of this baseline".into());
++        }
++        let proof=&record["evidence"]["proof"];
++        Self::check_promotion_proof(proof,&record["domain"])?;
++        self.experiment(&json!({"schema":"asterion.control.source-promotion-receipt/1",
++            "stagedRevision":staged,"subject":Self::promotion_subject(&record)?,"proof":proof}))
++    }
++    fn verify_promotion(&self,record:&Value)->Result<(),String>{
++        let pin=record["promotionReceipt"].as_str().ok_or("E_INTEGRITY: promotion receipt identity")?;
++        let receipt=self.experiment_read(pin)?;
++        if receipt["schema"]!="asterion.control.source-promotion-receipt/1"
++            || !receipt["stagedRevision"].as_str().is_some_and(valid_pin)
++            || receipt["subject"]!=Self::promotion_subject(record)? {
++            return Err("E_INTEGRITY: promotion receipt is not bound to retained source and measurements".into());
++        }
++        Self::check_promotion_proof(&receipt["proof"],&record["domain"])
++    }
+     pub fn activate(&mut self,expected:&str,revision:&str,reason:&str)->Result<(),String>{
+         if self.state.current!=expected{return Err("E_CONFLICT: evolution source pointer changed".into());}
+-        self.record(revision)?;
++        let record=self.record(revision)?;
++        if reason=="verified-source-optimization"
++            && (record["parent"]!=expected || !record["promotionReceipt"].as_str().is_some_and(valid_pin)){
++            return Err("E_EVIDENCE: optimization requires an immutable promotion receipt and the exact active baseline".into());
++        }
+         let mut next=self.state.clone();
+         next.previous=next.current.clone();
+         next.current=revision.to_owned();
+diff --git a/native/control-intelligence/src/lib.rs b/native/control-intelligence/src/lib.rs
+index 60eed58..c0cbbfa 100644
+--- a/native/control-intelligence/src/lib.rs
++++ b/native/control-intelligence/src/lib.rs
+@@ -29,6 +29,12 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
+         (operation=="cognition.interact" && request.get("recallRelevance").is_some())) {
+         return Err("E_PERMISSION: learned recall requires the authenticated on-device owner adapter".into());
+     }
++    // An arbitrary public self-model is not a conversation receipt. The
++    // Android host derives this key only from the current authenticated context.
++    if !host_continuation&&operation=="cognition.interact"&&
++       request["selfModel"].get("dialogue.timetable.awaiting-input").is_some(){
++        return Err("E_PERMISSION: a timetable follow-up requires authenticated conversation context".into());
++    }
+     match operation.split('.').next().unwrap_or("") {
+         "voice" => voice::execute(&request, false),
+         "perception" if operation == "perception.inspect" => Ok(json!({
