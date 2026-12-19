@@ -122,13 +122,16 @@ public final class ControlCognitivePresentation {
             state="cancelled";message="Work was cancelled.";
         }else if(paused||waiting||profile){
             state="suspended";
+            String established=groundedMatches(result,answers,true);
             if(paused)message="Work is paused.";
-            else if(profile)message="The acquired language structures do not cover this request yet.";
+            else if(profile)message=established==null?"The acquired language structures do not cover this request yet.":
+                "I found matches, but the available language can’t yet express the full reply.";
             else if("resource-admission".equals(block)||"resource-admission".equals(kind))
                 message="Work is waiting for resources.";
             else message="The answer is not complete yet.";
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
+            if(established!=null)message+="\nMatches already supported by the available evidence:\n"+established;
         }else if("provider-observation-unconfirmed".equals(status)&&"invocation".equals(kind)
                 &&INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))
                 &&Boolean.FALSE.equals(result.opt("objectiveComplete"))
@@ -197,7 +200,7 @@ public final class ControlCognitivePresentation {
                     "I found different readings. Restate the request using the relationship and names you mean.\n"+readings;
             }else message="I couldn’t interpret that request. Please rephrase it.";
         }else if("expressive-knowledge".equals(kind)){
-            String matches=groundedMatches(result,answers);
+            String matches=groundedMatches(result,answers,false);
             message=matches==null?"I couldn’t put the result into a complete answer.":
                 "The available evidence supports these matches. I couldn’t turn them into a full reply.\n"+matches;
         }else message="No complete answer was established.";
@@ -335,10 +338,17 @@ public final class ControlCognitivePresentation {
                 ||!source.equals(grounding.opt("utteranceSource")))return null;
         return receipt;
     }
-    /** Expose exact joined query bindings when only expression failed. Neither
-     * an interpretation, a partly realized clause, nor a conditional match is a result. */
-    private static String groundedMatches(JSONObject result,JSONObject answers){
-        if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))
+    /** Expose exact joined query bindings when expression failed or a later
+     * stage was interrupted. Never read hypotheses, parser candidates or partial prose. */
+    private static String groundedMatches(JSONObject result,JSONObject answers,boolean suspended){
+        if(suspended){
+            // Only these stages are reached after semantic closure and binding
+            // verification. A cursor in parse/reason/answer has no preview.
+            String phase=result.optString("phase");
+            if(!"suspended".equals(result.opt("state"))||
+                !java.util.Set.of("formulate","explain","realize","adapt").contains(phase))return null;
+        }else if(!"unresolved".equals(result.opt("state")))return null;
+        if(!INTERACTION.equals(result.opt("schema"))
                 ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null
                 ||!"supported".equals(answers.opt("status"))||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
         JSONObject meaning=result.optJSONObject("meaning");
