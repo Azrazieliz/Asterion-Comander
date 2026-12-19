@@ -9,10 +9,12 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
 const WIDTH:usize=256;
+// Valid explicit mention indexes stop at 254 (shape count is a u8).
+const SHARED_OBJECT:u8=u8::MAX;
 const PROFILE:&str="native-context-model/1";
 
 #[derive(Clone,Copy,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
-enum Slot{Mention(u8),Prior(u8),Variable,Joined}
+enum Slot{Mention(u8),Prior(u8),Variable,Joined,JoinedSecond}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 enum Predicate{Prior,Literal(String)}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
@@ -30,7 +32,8 @@ fn positive_graph(mask:&[u64;4])->bool{*mask==[0;4]}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:bool,
     #[serde(default,skip_serializing_if="zero")] joins:u8,
-    #[serde(default,skip_serializing_if="positive_graph")] edge_negation:[u64;4]}
+    #[serde(default,skip_serializing_if="positive_graph")] edge_negation:[u64;4],
+    #[serde(default,skip_serializing_if="false_value")] dual:bool}
 impl Shape{
     fn negative_at(self,i:usize)->bool{
         if self.joins==0{return self.negative;}
@@ -39,6 +42,9 @@ impl Shape{
 }
 impl Frame{
     fn is_graph(&self)->bool{matches!(self,Self::Graph{..})}
+    fn is_dual(&self)->bool{
+        self.clauses().first().is_some_and(|clause|clause.arguments==[Slot::Joined,Slot::JoinedSecond])
+    }
     fn relation_combination(&self)->Option<Vec<(Predicate,bool)>>{
         if !self.is_graph(){return None;}
         let mut relations=self.clauses().iter().map(|clause|(clause.predicate.clone(),clause.negative)).collect::<Vec<_>>();
@@ -51,7 +57,7 @@ impl Frame{
     fn supports(&self,shape:Shape)->bool{
         let clauses=self.clauses();
         let joined=self.is_graph();
-        if clauses.len()!=usize::from(shape.joins)+1||joined!=(shape.joins>0){return false;}
+        if clauses.len()!=usize::from(shape.joins)+1||joined!=(shape.joins>0)||shape.dual!=self.is_dual(){return false;}
         let mut variables=0;
         let mut consumed=BTreeSet::new();
         for (i,clause) in clauses.iter().enumerate(){
@@ -66,8 +72,9 @@ impl Frame{
                 match slot{
                     Slot::Mention(i) if i<shape.mentions=>{consumed.insert(i);},
                     Slot::Prior(i) if i<2&&shape.prior&(1u8<<i)!=0=>{},
-                    Slot::Variable if !joined&&shape.variable=>variables+=1,
-                    Slot::Joined if joined&&shape.variable=>{},
+                    Slot::Variable if !joined&&!shape.dual&&shape.variable=>variables+=1,
+                    Slot::Joined if (joined||shape.dual)&&shape.variable=>{},
+                    Slot::JoinedSecond if shape.dual&&shape.variable=>{},
                     _=>return false,
                 }
             }
@@ -101,6 +108,8 @@ struct Arm{
     // Source entity occurrences mapped from this arm's naming order to the
     // whole question's scope. Neither order carries the entity's name.
     mentions:Vec<u8>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    dual_subject:Option<Slot>,
 }
 struct Prepared{
     features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,
@@ -109,7 +118,7 @@ struct Prepared{
 }
 impl Prepared{
     fn realize(&self,frame:&Frame)->Option<Vec<Atom>>{
-        if !frame.supports(self.shape){return None;}
+        if !frame.supports(self.shape)||!dual_edge_bindings(frame,self.shape,&self.arms){return None;}
         let mut atoms=Vec::new();
         let mut distinct=BTreeSet::new();
         for (edge,clause) in frame.clauses().iter().enumerate(){
@@ -119,6 +128,7 @@ impl Prepared{
                 Slot::Prior(index)=>self.roles.get(usize::from(index))?.as_ref().map(|value|json!(value)),
                 Slot::Variable=>Some(json!({"var":if i==0{"subject"}else{"object"}})),
                 Slot::Joined=>Some(json!({"var":"answer"})),
+                Slot::JoinedSecond=>Some(json!({"var":"answer2"})),
             }).collect::<Option<Vec<_>>>()?;
             let atom=Atom{predicate,arguments,negative:self.shape.negative_at(edge)};
             atom.validate(false).ok()?;
@@ -130,6 +140,12 @@ impl Prepared{
     fn recipe(&self,atoms:&[Atom])->Option<Frame>{
         let joined=self.shape.joins>0;
         if atoms.len()!=usize::from(self.shape.joins)+1{return None;}
+        let dual_names=if self.shape.dual{
+            let [left,right]=atoms.first()?.arguments.as_slice() else{return None;};
+            let names=[variable(left)?,variable(right)?];
+            if names[0]==names[1]{return None;}
+            Some(names)
+        }else{None};
         let mut clauses=Vec::with_capacity(atoms.len());
         let mut graph_variable:Option<&str>=None;
         for (edge,atom) in atoms.iter().enumerate(){
@@ -146,7 +162,11 @@ impl Prepared{
                         Slot::Prior(u8::try_from(at).ok()?)
                     }
                 }else if let Some(variable)=variable(arg){
-                    if joined{
+                    if let Some(names)=dual_names{
+                        if variable==names[0]{Slot::Joined}
+                        else if variable==names[1]{Slot::JoinedSecond}
+                        else{return None;}
+                    }else if joined{
                         // This profile expresses one answer role. A second
                         // distinct variable would need a different operator
                         // for selecting/projection; never weld it to the first.
@@ -156,7 +176,7 @@ impl Prepared{
                     }else{Slot::Variable}
                 }else{return None;};
             }
-            let predicate=if !joined&&self.predicate.as_deref()==Some(atom.predicate.as_str())&&
+            let predicate=if !joined&&!self.shape.dual&&self.predicate.as_deref()==Some(atom.predicate.as_str())&&
                 !self.predicate_words.contains(&atom.predicate.to_lowercase()){
                 Predicate::Prior
             }else{Predicate::Literal(atom.predicate.clone())};
@@ -178,6 +198,7 @@ impl Prepared{
                 key.push('|');
             }
         }
+        if self.shape.dual{key.push_str("two|");}
         for (index,sign) in &self.features{
             use std::fmt::Write as _;
             let _=write!(key,"{index}{sign:+};");
@@ -207,6 +228,20 @@ fn same_query(expected:&[Atom],actual:&[Atom])->bool{
     true
 }
 
+// Only an explicit local object pronoun can carry the second answer role
+// past its introducing clause. A missing subject may carry the first.
+fn dual_edge_bindings(frame:&Frame,shape:Shape,arms:&[Arm])->bool{
+    if !shape.dual||shape.joins==0{return true;}
+    if frame.clauses().len()!=arms.len(){return false;}
+    frame.clauses().iter().zip(arms).skip(1).all(|(clause,arm)|{
+        let linked_object=arm.mentions.contains(&SHARED_OBJECT);
+        arm.dual_subject==Some(clause.arguments[0])&&clause.arguments[1]!=Slot::Joined&&
+            (clause.arguments[1]==Slot::JoinedSecond)==linked_object
+    })
+}
+fn interrogative(word:&str)->bool{
+    matches!(word,"what"|"which"|"who"|"whom"|"whose"|"where"|"when"|"how")
+}
 fn strings(text:&str)->Option<Vec<String>>{
     if !text.chars().all(|c|c.is_alphanumeric()||c.is_whitespace()||matches!(c,'-'|'_'|'\''|'’')){
         return None;
@@ -270,7 +305,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if words.iter().any(|w|matches!(w.as_str(),"no"|"neither"|"none"|"nobody"|"nothing"|"hardly"|"barely"|"scarcely"|
         "cant"|"dont"|"doesnt"|"didnt"|"wont"|"isnt"|"arent"|"wasnt"|"werent")){return None;}
     let negatives=words.iter().filter(|w|negative_cue(w)).count();
-    let variable=words.iter().any(|w|matches!(w.as_str(),"what"|"which"|"who"|"whom"|"whose"|"where"|"when"|"how"));
+    let variable=words.iter().any(|w|interrogative(w));
     let prior_source=context_id(context,"source");
     let focus=context["focus"].as_array().filter(|v|!v.is_empty()&&prior_source.is_some());
     let mut names=BTreeMap::<Vec<String>,BTreeSet<String>>::new();
@@ -332,21 +367,58 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
         // Count and scope only after masking known entity spans.
         edge_signs(&masked)?
     };
+    let markers=masked.iter().filter(|w|interrogative(w)).map(String::as_str).collect::<Vec<_>>();
+    let first=masked.split(|w|w=="and").next()?;
+    let dual=matches!(markers.as_slice(),["who","what"])&&first.first().is_some_and(|w|w=="who")&&
+        first.last().is_some_and(|w|w=="what")&&first.len()>=3&&
+        !first.iter().any(|w|w=="<role>")&&negatives==0&&positive_graph(&edge_negation);
+    // Do not collapse two explicit interrogatives into one answer variable.
+    if markers.len()>1&&!dual{return None;}
     let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
         prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
-        variable,negative:joins==0&&negatives==1,prior_negative,joins,edge_negation};
+        variable,negative:joins==0&&negatives==1,prior_negative,joins,edge_negation,dual};
     let mut arms=Vec::new();
     if joins>0{
         let mut start=0;
+        let mut competing_object=false;
         for (edge,part) in masked.split(|w|w=="and").enumerate(){
             let end=start+part.len();
             let mut arm_mentions=Vec::new();
             for index in roles_at[start..end].iter().flatten().copied(){
                 if !arm_mentions.contains(&index){arm_mentions.push(index);}
             }
-            let arm_shape=Shape{mentions:u8::try_from(arm_mentions.len()).ok()?,joins:0,
+            let mut arm_text=None;
+            let mut dual_subject=None;
+            if dual&&edge>0{
+                // An inverted independently marked question is not a shared
+                // predicate. Only an overt first-position entity or the
+                // first answer role may provide this arm's subject.
+                if finite_auxiliary(&part[0])&&part.get(1).is_some_and(|token|local_referent(token)){
+                    return None;
+                }
+                dual_subject=Some(if part[0]=="<role>"{
+                    Slot::Mention(roles_at[start]?)
+                }else{Slot::Joined});
+                // 'it' is unambiguous only as this arm's terminal object,
+                // when no other explicit entity could be its antecedent.
+                if part.iter().any(|w|matches!(w.as_str(),"that"|"they"|"them"|"he"|"she"|"this"|"those")){
+                    return None;
+                }
+                let object_markers=part.iter().filter(|w|w.as_str()=="it").count();
+                if object_markers>0{
+                    if object_markers!=1||part.len()<2||part.last().is_none_or(|w|w!="it")||
+                        competing_object||!arm_mentions.is_empty(){return None;}
+                    let mut with_object=part.to_vec();
+                    *with_object.last_mut()?="<role>".into();
+                    arm_text=Some(with_object);
+                    arm_mentions.push(SHARED_OBJECT);
+                }
+                competing_object|=arm_mentions.iter().any(|index|*index!=SHARED_OBJECT);
+            }
+            let arm_shape=Shape{mentions:u8::try_from(arm_mentions.len()).ok()?,joins:0,dual:dual&&edge==0,
                 negative:shape.negative_at(edge),edge_negation:[0;4],..shape};
-            arms.push(Arm{features:features(part,arm_shape),shape:arm_shape,mentions:arm_mentions});
+            arms.push(Arm{features:features(arm_text.as_deref().unwrap_or(part),arm_shape),shape:arm_shape,
+                mentions:arm_mentions,dual_subject});
             start=end+1;
         }
     }
@@ -364,6 +436,7 @@ fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
         bins[slot]=bins[slot].saturating_add(sign);
     };
     add(1,&[shape.prior,shape.mentions,u8::from(shape.variable),u8::from(shape.negative)]);
+    if shape.dual{add(10,b"linked-answer-roles");}
     if shape.joins>0{
         add(7,&[shape.joins]);
         if !positive_graph(&shape.edge_negation){
@@ -448,9 +521,9 @@ impl Weights{
 fn is_factor_example(row:&Example)->bool{
     matches!(&row.frame,Frame::Single(Clause{predicate:Predicate::Literal(_),..}))
 }
-type Banks<'a>=(Option<&'a Weights>,Option<&'a Weights>);
+type Banks<'a>=(Option<&'a Weights>,Option<&'a Weights>,bool);
 fn compose(banks:Banks<'_>,shape:Shape,arms:&[Arm])->Option<Frame>{
-    if shape.joins==0||arms.len()!=usize::from(shape.joins)+1{return None;}
+    if shape.joins==0||arms.len()!=usize::from(shape.joins)+1||shape.dual&&!banks.2{return None;}
     let mut clauses=Vec::with_capacity(arms.len());
     let mut distinct=BTreeSet::new();
     for (edge,arm) in arms.iter().enumerate(){
@@ -460,12 +533,19 @@ fn compose(banks:Banks<'_>,shape:Shape,arms:&[Arm])->Option<Frame>{
         let Frame::Single(mut clause)=factors.select(&arm.features,arm.shape)?.clone()else{return None;};
         if !matches!(&clause.predicate,Predicate::Literal(_)){return None;}
         clause.negative=negative;
-        for slot in &mut clause.arguments{
+        for (role,slot) in clause.arguments.iter_mut().enumerate(){
             *slot=match *slot{
-                Slot::Mention(i)=>Slot::Mention(*arm.mentions.get(usize::from(i))?),
-                Slot::Variable=>Slot::Joined,
+                Slot::Mention(i)=>{
+                    let mention=*arm.mentions.get(usize::from(i))?;
+                    if mention==SHARED_OBJECT{
+                        if !(shape.dual&&edge>0&&role==1){return None;}
+                        Slot::JoinedSecond
+                    }else{Slot::Mention(mention)}
+                },
+                Slot::Variable if !shape.dual||edge>0&&role==0=>Slot::Joined,
                 prior @ Slot::Prior(_)=>prior,
-                Slot::Joined=>return None,
+                name @ (Slot::Joined|Slot::JoinedSecond) if shape.dual&&edge==0=>name,
+                _=>return None,
             };
         }
         if !distinct.insert(clause.clone()){return None;}
@@ -474,10 +554,10 @@ fn compose(banks:Banks<'_>,shape:Shape,arms:&[Arm])->Option<Frame>{
     let frame=Frame::Graph{graph:clauses};
     // This verifies the actual join: every edge must belong to one connected
     // typed graph with the same answer variable and all explicit mentions.
-    frame.supports(shape).then_some(frame)
+    (frame.supports(shape)&&dual_edge_bindings(&frame,shape,arms)).then_some(frame)
 }
 fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
-    let direct=weights.select(features,shape);
+    let direct=weights.select(features,shape).filter(|frame|dual_edge_bindings(frame,shape,arms));
     let joined=compose(banks,shape,arms);
     match (direct,joined){
         (Some(query),Some(composed)) if query!=&composed=>None,
@@ -492,9 +572,11 @@ struct Active{weights:Weights,revision:String,
     factors:Option<Weights>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     signed_factors:Option<Weights>,
+    #[serde(default,skip_serializing_if="false_value")]
+    dual_factors:bool,
 }
 impl Active{
-    fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref())}
+    fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref(),self.dual_factors)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
 enum Phase{Fit,FitFactors,FitCheck,HeldOut}
@@ -519,6 +601,12 @@ struct Trial{
     novel_signed_compositions:usize,
     #[serde(default,skip_serializing_if="false_value")]
     fit_signed:bool,
+    #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
+    qualified_dual_atoms:BTreeSet<Frame>,
+    #[serde(default,skip_serializing_if="false_value")]
+    fit_dual:bool,
+    #[serde(default)]
+    novel_dual_compositions:usize,
 }
 
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
@@ -583,7 +671,7 @@ impl ContextModel{
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
                 "joinedAtoms":atom_count,"factorizedComposition":factored,
-                "coordinatedNegation":scoped_negation,
+                "coordinatedNegation":scoped_negation,"twoAnswerRoles":prepared.shape.dual,
                 "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
     fn receipt(&self,state:&str,work:u64)->Value{
@@ -599,7 +687,10 @@ impl ContextModel{
             factored_assessment:Assessment::default(),novel_compositions:0,
             signed_factors:self.active.as_ref().and_then(|m|m.signed_factors.clone()).unwrap_or_default(),
             signed_assessment:Assessment::default(),novel_signed_compositions:0,
-            fit_signed:self.observations.iter().any(|row|row.split==Split::HeldOut&&!positive_graph(&row.shape.edge_negation))});
+            fit_signed:self.observations.iter().any(|row|row.split==Split::HeldOut&&!positive_graph(&row.shape.edge_negation)),
+            qualified_dual_atoms:BTreeSet::new(),
+            fit_dual:self.observations.iter().any(|row|row.split==Split::HeldOut&&row.shape.dual&&row.shape.joins>0),
+            novel_dual_compositions:0});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -631,9 +722,9 @@ impl ContextModel{
         let group=authored.iter().filter_map(|id|self.provenance.get(id).copied()).collect::<Vec<_>>();
         if group.windows(2).any(|w|w[0]!=w[1]){return Err("E_CONTEXT_EVIDENCE: example crosses fitting and held-out provenance".into());}
         let last=self.last_split.iter().find(|(known,_)|known==&frame).map(|(_,split)|*split);
-        let reserve_composition=last.is_none()&&frame.is_graph()&&frame.clauses().iter().all(|edge|
+        let reserve_composition=last.is_none()&&frame.is_graph()&&frame.clauses().iter().enumerate().all(|(i,edge)|
             self.observations.iter().any(|known|known.split==Split::Fit&&!self.challenged.contains(&known.pattern)&&
-                known.shape.negative==edge.negative&&
+                known.shape.negative==edge.negative&&known.shape.dual==(prepared.shape.dual&&i==0)&&
                 matches!(&known.frame,Frame::Single(clause) if clause.predicate==edge.predicate)));
         let split=group.first().copied().unwrap_or_else(||
             if reserve_composition||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){Split::HeldOut}else{Split::Fit});
@@ -689,8 +780,11 @@ impl ContextModel{
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
                     Phase::FitFactors if row.split==Split::Fit&&is_factor_example(row)=>{
-                        if !row.shape.negative{trial.factors.train(row);}
-                        else if trial.fit_signed{trial.signed_factors.train(row);}
+                        if !row.shape.negative{
+                            if !row.shape.dual||trial.fit_dual||self.active.as_ref().is_some_and(|active|active.dual_factors){
+                                trial.factors.train(row);
+                            }
+                        }else if trial.fit_signed{trial.signed_factors.train(row);}
                     },
                     Phase::FitCheck if row.split==Split::Fit=>{
                         trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
@@ -700,20 +794,24 @@ impl ContextModel{
                             select_query(&active.weights,active.banks(),&row.features,row.shape,&row.arms));
                         let before=baseline.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
                         let direct=trial.weights.select(&row.features,row.shape);
-                        if direct==Some(&row.frame)&&row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
-                        let prior_banks=self.active.as_ref().map(Active::banks).unwrap_or((None,None));
+                        if direct==Some(&row.frame){
+                            if row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
+                            else if row.frame.is_dual(){trial.qualified_dual_atoms.insert(row.frame.clone());}
+                        }
+                        let prior_banks=self.active.as_ref().map(Active::banks).unwrap_or((None,None,false));
+                        let proposed_dual=prior_banks.2||trial.fit_dual;
                         let preserved=select_query(&trial.weights,prior_banks,&row.features,row.shape,&row.arms);
                         let after=preserved.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
                         trial.held_before+=before as usize;
                         trial.held_after+=after as usize;
                         trial.held_regressions+=(before&&!after) as usize;
                         trial.held_wrong+=(preserved.is_some()&&!after) as usize;
-                        let factored=select_query(&trial.weights,(Some(&trial.factors),prior_banks.1),
+                        let factored=select_query(&trial.weights,(Some(&trial.factors),prior_banks.1,proposed_dual),
                             &row.features,row.shape,&row.arms);
                         trial.factored_assessment.record(&row.frame,before,factored.as_ref().map(|(frame,_)|frame));
                         let signed_graph=!positive_graph(&row.shape.edge_negation);
                         let signed=if signed_graph&&trial.fit_signed{
-                            select_query(&trial.weights,(Some(&trial.factors),Some(&trial.signed_factors)),
+                            select_query(&trial.weights,(Some(&trial.factors),Some(&trial.signed_factors),proposed_dual),
                                 &row.features,row.shape,&row.arms)
                         }else{factored.clone()};
                         trial.signed_assessment.record(&row.frame,before,signed.as_ref().map(|(frame,_)|frame));
@@ -724,6 +822,7 @@ impl ContextModel{
                             // not evidence of composing a new signed graph.
                             if factored.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
                                 trial.novel_compositions+=1;
+                                if row.shape.dual{trial.novel_dual_compositions+=1;}
                             }
                             if signed_graph&&signed.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
                                 trial.novel_signed_compositions+=1;
@@ -751,10 +850,14 @@ impl ContextModel{
                     // activate an unqualified whole-graph class next to it.
                     let graphs_qualified=trial.weights.rows.iter().all(|row|
                         !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
-                    let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified;
-                    let positive_qualified=can_promote&&trial.novel_compositions>0&&
+                    let dual_atoms_qualified=trial.weights.rows.iter().all(|row|
+                        row.frame.is_graph()||!row.frame.is_dual()||trial.qualified_dual_atoms.contains(&row.frame));
+                    let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified&&dual_atoms_qualified;
+                    let had_dual_factors=self.active.as_ref().is_some_and(|active|active.dual_factors);
+                    let can_promote_factors=can_promote&&(!trial.fit_dual||had_dual_factors||trial.novel_dual_compositions>0);
+                    let positive_qualified=can_promote_factors&&trial.novel_compositions>0&&
                         trial.factored_assessment.improves(trial.held_before)&&trial.factored_assessment.right>trial.held_after;
-                    let signed_qualified=can_promote&&trial.fit_signed&&trial.novel_signed_compositions>0&&
+                    let signed_qualified=can_promote_factors&&trial.fit_signed&&trial.novel_signed_compositions>0&&
                         trial.signed_assessment.improves(trial.held_before)&&trial.signed_assessment.right>
                             (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
                     let factored_qualified=positive_qualified||signed_qualified;
@@ -766,7 +869,12 @@ impl ContextModel{
                     let signed_factors=if signed_qualified{Some(trial.signed_factors)}else{
                         self.active.as_ref().and_then(|active|active.signed_factors.clone())
                     };
-                    let revision=if let Some(signed)=signed_factors.as_ref(){
+                    let newly_dual=factored_qualified&&!had_dual_factors&&trial.fit_dual&&trial.novel_dual_compositions>0;
+                    let dual_factors=had_dual_factors||newly_dual;
+                    let revision=if dual_factors{
+                        digest("control.context-frame.factor-weights/3",&json!({"whole":trial.weights,"factors":factors,
+                            "signed":signed_factors,"twoAnswerRoles":true}))?
+                    }else if let Some(signed)=signed_factors.as_ref(){
                         digest("control.context-frame.factor-weights/2",&json!({"whole":trial.weights,"factors":factors,"signed":signed}))?
                     }else if let Some(factors)=factors.as_ref(){
                         digest("control.context-frame.factor-weights/1",&json!({"whole":trial.weights,"factors":factors}))?
@@ -774,7 +882,8 @@ impl ContextModel{
                         digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?
                     };
                     if qualified{
-                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),factors,signed_factors});
+                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),
+                            factors,signed_factors,dual_factors});
                         self.rollback_ready=true;
                     }
                     let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
@@ -788,6 +897,9 @@ impl ContextModel{
                     result["heldOutWrong"]=json!(assessed.wrong);
                     result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
                     result["signedCompositionActivated"]=json!(signed_qualified);
+                    result["novelDualComposedHeldOut"]=json!(trial.novel_dual_compositions);
+                    result["twoRoleCompositionActivated"]=json!(newly_dual);
+                    result["allDualAtomicFramesQualified"]=json!(dual_atoms_qualified);
                     result["novelComposedHeldOut"]=json!(trial.novel_compositions);
                     result["factorizedPathActivated"]=json!(factored_qualified);
                     result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
