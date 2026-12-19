@@ -267,20 +267,39 @@ final class ControlNativeCognition {
             return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
         }
     }
-    /** History-off conversations retain only the caller's live in-memory context. */
+    interface VolatileAdmission {
+        JSONObject renew(JSONObject grant,long reservation,JSONObject blocker)throws Exception;
+    }
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return runTransient(original,context,kernel,cancelled,null);
+    }
+    /** History-off conversations retain only the caller's live in-memory context. */
+    static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                   VolatileAdmission admission)throws Exception{
         JSONObject request=new JSONObject().put("operation","cognition.interact").put("text",required(original,"text"))
             .put("sourceId","transient:"+requestIdentity(original)).put("objectiveId",original.getString("objectiveId"))
             .put("language",original.optString("language","en")).put("requestId",original.getString("requestId"));
         if(context!=null)request.put("knowledge",context.getJSONObject("knowledge")).put("selfModel",context.getJSONObject("selfModel")).put("discourse",context.optJSONObject("discourse"))
                 .put("nativeLearning",context.optJSONObject("nativeLearning"));
         long reservation=original.optLong("memory_bytes",32L<<20);
-        request.put("grant",new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4));
+        JSONObject grant=new JSONObject().put("work",20000).put("transitions",8).put("memoryBytes",reservation/4);
+        request.put("grant",grant).put("memory_bytes",reservation);
         while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
             JSONObject progress=result.optJSONObject("progress");boolean stop=differentGrant(result)||policyBoundary(result)!=null||(progress!=null&&progress.optBoolean("zeroProgress",false));
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
+            if(stop&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){
+                JSONObject renewal=admission.renew(grant,reservation,result.getJSONObject("blocker"));
+                if(renewal!=null){
+                    JSONObject changes=renewal.getJSONObject("grant");
+                    for(java.util.Iterator<String> it=changes.keys();it.hasNext();){
+                        String key=it.next();grant.put(key,changes.get(key));
+                    }
+                    reservation=renewal.getLong("memoryBytes");
+                    request.put("memory_bytes",reservation);stop=false;
+                }
+            }
             if(stop){
                 result.put("context",context==null?JSONObject.NULL:context);
                 return result.put("retention","volatile-history-disabled");

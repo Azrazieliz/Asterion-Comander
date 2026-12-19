@@ -472,6 +472,23 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(!admission.admitted)return decision.put("state","waiting-physical").put("reason",admission.reason);
         return decision.put("state","renew").put("reason","larger-native-grant-physically-admissible");
     }
+    // A volatile turn shares the same resource diagnosis, but never enters
+    // the durable task graph or its journal. Only grant data reaches here.
+    synchronized JSONObject transientRenewal(JSONObject grant,long reservation,JSONObject blocker)throws Exception{
+        JSONObject task=new JSONObject().put("memoryBytes",reservation).put("foreground",true)
+            .put("request",new JSONObject().put("grant",grant)).put("checkpoint",new JSONObject())
+            .put("result",new JSONObject().put("blocker",blocker));
+        long now=System.currentTimeMillis();
+        JSONObject decision=automaticResourceDecision(task,now);
+        if("renew".equals(decision.optString("state"))){
+            long reserved=0;
+            for(String running:active.keySet())reserved=reserve(reserved,requireTask(running));
+            task.put("memoryBytes",decision.getJSONObject("renewal").getLong("memoryBytes"));
+            ControlAttentionPolicy.Decision state=ControlAttentionPolicy.assess(health,task,reserved,active.size(),workerLimit,now);
+            if(!state.admitted)decision.put("state","waiting-physical").put("reason",state.reason);
+        }
+        return decision;
+    }
     private void automaticallyRenewLocked(JSONObject task,long now)throws Exception{
         if(!automaticResourceRenewal||active.containsKey(task.getString("id"))||!renewableCognitive(task)
             ||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty())return;

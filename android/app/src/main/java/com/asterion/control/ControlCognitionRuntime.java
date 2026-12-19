@@ -458,7 +458,17 @@ public final class ControlCognitionRuntime {
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum,live),cancelled);}
+        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum,live),cancelled,
+            (grant,reservation,blocker)->{
+                while(true){
+                    if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
+                    if(hostActive.get())updateDeviceHealth();
+                    JSONObject decision=tasks.transientRenewal(grant,reservation,blocker);
+                    if("renew".equals(decision.opt("state"))&&hostActive.get())return decision.getJSONObject("renewal");
+                    if(!pendingAdmission(decision)&&!"renew".equals(decision.opt("state")))return null;
+                    Thread.sleep(500);
+                }
+            });}
         finally{conversationalCancellation.remove();}
     }
     /** Natural text owns a durable task. UI detachment does not discard its cursor. */
@@ -481,6 +491,12 @@ public final class ControlCognitionRuntime {
         JSONArray dependencies=task.optJSONArray("dependencies");
         if(dependencies!=null)for(int i=0;i<dependencies.length();i++)if(parent.equals(dependencies.opt(i)))return true;
         return false;
+    }
+    private boolean pendingAdmission(JSONObject decision){
+        if(decision==null||decision.optJSONObject("renewal")==null||
+            !java.util.Set.of("waiting-physical","waiting-telemetry").contains(decision.optString("state")))return false;
+        long total=health.optLong("total_memory_bytes",0);
+        return total<=0||decision.optJSONObject("renewal").optLong("memoryBytes",0)<=total;
     }
     public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
         // A state change can arrive after the snapshot but before we park.
@@ -505,6 +521,12 @@ public final class ControlCognitionRuntime {
                 String state=task.optString("status");
                 if("paused".equals(state)&&"host_suspended".equals(task.opt("reason"))&&hostActive.get()){
                     recoverWorkAdmission();continue;
+                }
+                // Stay subscribed while physical conditions can still release
+                // this saved turn. A detached UI can reattach by objective ID.
+                if("blocked".equals(state)&&"resource-admission".equals(task.opt("blockKind"))&&
+                    hostActive.get()&&pendingAdmission(task.optJSONObject("automaticResources"))){
+                    changed.await();continue;
                 }
                 if("completed".equals(state)||("blocked".equals(state)&&(task.has("result")||finalDependencyStop(task)))
                     ||"paused".equals(state)||"cancelled".equals(state)){
