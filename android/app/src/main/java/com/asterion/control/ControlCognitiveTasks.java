@@ -479,7 +479,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject proposedTask=new JSONObject().put("memoryBytes",proposed);
         for(String field:new String[]{"effort","difficulty","uncertainty","consequence","foreground"})if(task.has(field))proposedTask.put(field,task.get(field));
         ControlAttentionPolicy.Decision admission=ControlAttentionPolicy.assess(health,proposedTask,0,0,workerLimit,now);
-        decision.put("availableMemoryBytes",admission.availableBytes);
+        decision.put("availableMemoryBytes",admission.availableBytes).put("availableMemoryObservedAt",observed);
         if(!admission.admitted)return decision.put("state","waiting-physical").put("reason",admission.reason);
         return decision.put("state","renew").put("reason","larger-native-grant-physically-admissible");
     }
@@ -500,15 +500,31 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         return decision;
     }
+    private static boolean memorySampleField(String field){
+        return "availableMemoryBytes".equals(field)||"availableMemoryObservedAt".equals(field);
+    }
+    private static boolean sameWaitingDecision(JSONObject previous,JSONObject next)throws Exception{
+        if(previous==null||(next.has("availableMemoryObservedAt")&&!previous.has("availableMemoryObservedAt")))return false;
+        int matched=0;
+        for(java.util.Iterator<String> it=previous.keys();it.hasNext();){String field=it.next();
+            if(memorySampleField(field))continue;
+            if(!next.has(field)||!same(previous.get(field),next.get(field)))return false;
+            matched++;
+        }
+        int nextFields=0;
+        for(java.util.Iterator<String> it=next.keys();it.hasNext();)if(!memorySampleField(it.next()))nextFields++;
+        return matched==nextFields;
+    }
     private void automaticallyRenewLocked(JSONObject task,long now)throws Exception{
         if(!automaticResourceRenewal||active.containsKey(task.getString("id"))||!renewableCognitive(task)
             ||task.optBoolean("deletionPending",false)||!task.optString("requestedControl").isEmpty())return;
         JSONObject decision=automaticResourceDecision(task,now);
         if("renew".equals(decision.optString("state"))){
             applyResourceRenewalLocked(task,decision.getJSONObject("renewal"),true,decision);
-        }else if(!decision.toString().equals(String.valueOf(task.opt("automaticResources")))){
-            // Waiting retains the exact sealed cursor. Health updates retry
-            // admission without executing the blocked native quantum again.
+        }else if(!sameWaitingDecision(task.optJSONObject("automaticResources"),decision)){
+            // Keep the sample that produced the last changed decision. New
+            // telemetry is still checked immediately: fluctuation alone must
+            // not re-encrypt and fsync the task graph or replay this cursor.
             mutateLocked(()->task.put("automaticResources",decision));
         }
     }
