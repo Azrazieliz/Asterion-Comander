@@ -234,6 +234,20 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
     Ok((observations,json!(receipts),json!(issues)))
 }
 
+fn same_morphology_family(left:&Value,right:&Value)->bool{
+    left["language"]==right["language"]&&left["category"]==right["category"]&&left["features"]==right["features"]
+}
+
+/// A native affix rule applies only to a lemma with its required prefix and
+/// suffix. Conflicting affixes prove disjointness; unknown or overlapping
+/// domains are not evidence that an existing reading can be preserved.
+fn separate_stem_classes(left:&Value,right:&Value)->bool{
+    let l=&left["transform"];let r=&right["transform"];
+    let (Some(lp),Some(ls),Some(rp),Some(rs))=(l["removePrefix"].as_str(),l["removeSuffix"].as_str(),
+        r["removePrefix"].as_str(),r["removeSuffix"].as_str())else{return false;};
+    (!lp.starts_with(rp)&&!rp.starts_with(lp))||(!ls.ends_with(rs)&&!rs.ends_with(ls))
+}
+
 // A qualified English fit is additive to the supplied model. Do not
 // replace any existing language or feature-family behavior with a newer fit.
 fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],cancel:&AtomicBool)->Result<(),String>{
@@ -257,8 +271,7 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
         if rule["language"]!="en"||!categories.contains(&rule["category"]){continue;}
         let declared=rule["features"].as_object().is_some_and(|features|features.iter().all(|(key,value)|
             domains.get(key).and_then(Value::as_array).is_some_and(|values|values.contains(value))));
-        if !declared||previous.iter().any(|old|old["language"]==rule["language"]&&old["category"]==rule["category"]
-            &&old["features"]==rule["features"]){continue;}
+        if !declared||previous.iter().any(|old|same_morphology_family(old,rule)&&!separate_stem_classes(old,rule)){continue;}
         additions.push(rule.clone());
     }
     if additions.is_empty(){reply["model"]=json!(model);return Ok(());}
