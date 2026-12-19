@@ -199,7 +199,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         ensureOpen();JSONObject task=requireTask(id);
         // Pausing an objective that already stopped for missing evidence
         // must not turn a later resume into a retry of the same evidence.
-        boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
+        boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&!resourceSuspension(task)
+            &&Boolean.FALSE.equals(task.opt("objectiveComplete"));
         // A normal pause/cancel acknowledgement cannot settle an unknown
         // outcome. Preserve the checkpoint for independently verified reconciliation.
         boolean reconciliationBlocked="blocked".equals(task.optString("status"))&&"reconciliation_required".equals(task.optString("reason"));
@@ -207,13 +208,24 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             task.remove("readySinceTurn");
             if(active.containsKey(id)){
                 if(!"cancel".equals(task.optString("requestedControl")))task.put("requestedControl",control).put("reason",control+"_requested");
-            }else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control).put("requestedControl","");
+            }else{
+                if("cancel".equals(control)&&resourceSuspension(task))acknowledgeNativeCancellation(task,"owner_cancel");
+                else task.put("status","pause".equals(control)?"paused":"cancelled").put("reason","owner_"+control);
+                task.put("requestedControl","");
+            }
             task.put("updatedAt",System.currentTimeMillis());
         });
     }
     public JSONObject resume(String id)throws Exception{
         JSONObject result;synchronized(this){ensureOpen();JSONObject task=requireTask(id);
-            if("paused".equals(task.optString("status")))mutateLocked(()->task.put("status","queued").put("requestedControl","").put("reason","resumed").put("updatedAt",System.currentTimeMillis()));
+            if("paused".equals(task.optString("status")))mutateLocked(()->{
+                if(resourceSuspension(task)){
+                    // Resume waiting for the grant, not running the old grant.
+                    JSONObject report=task.getJSONObject("result");
+                    task.put("status","blocked").put("reason",report.optString("reason","resource-admission"));
+                }else task.put("status","queued").put("reason","resumed");
+                task.put("requestedControl","").put("updatedAt",System.currentTimeMillis());
+            });
             else if(active.containsKey(id)&&"pause".equals(task.optString("requestedControl"))){
                 // Withdrawing an owner pause does not withdraw a concurrent
                 // device or host gate. The worker may still be stopping.
@@ -1313,6 +1325,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             task.put("result",rejected);
         }
     }
+    private static void acknowledgeNativeCancellation(JSONObject task,String reason)throws Exception{
+        task.put("status","cancelled").put("reason",reason).put("objectiveComplete",false)
+            .put("result",new JSONObject().put("state","cancelled").put("objectiveComplete",false).put("blocked",false).put("reason",reason));
+        task.remove("blockKind");task.remove("automaticResources");task.remove("controlTooLate");
+    }
     private static void settleSlice(JSONObject task,String requested,long now)throws Exception{
         boolean cognitive=task.optString("operation").startsWith("cognition.");
         task.put("objectiveComplete",false).put(cognitive?"cognitiveContinuationPending":"continuationPending",true).put("sliceReturnedAt",now);
@@ -1373,7 +1390,17 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                             task.remove("blockKind");task.remove("suspensionReason");
                         }
                     }
-                    if(!requested.isEmpty())task.put("controlTooLate",requested);
+                    if(!requested.isEmpty()){
+                        if(incomplete&&task.optBoolean("replaySafe",false)&&task.optString("operation").startsWith("cognition.")){
+                            // A returned resource or evidence stop is not a
+                            // completion. Honor the owner's late stop before
+                            // the scheduler can automatically renew resources.
+                            task.remove("controlTooLate");
+                            if("cancel".equals(requested))acknowledgeNativeCancellation(task,"cancellation_acknowledged");
+                            else if("pause".equals(requested)&&resourceSuspension(task))
+                                task.put("status","paused").put("reason","checkpoint_paused");
+                        }else task.put("controlTooLate",requested);
+                    }
                 }
                 else if(error instanceof Paused||error instanceof Cancelled){
                     // The exception only acknowledges that the worker stopped.
@@ -1405,13 +1432,16 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private static boolean overlap(String a,String b){return a.equals(b)||a.startsWith(b.endsWith("/")?b:b+"/")||b.startsWith(a.endsWith("/")?a:a+"/");}
     private static boolean renewableCognitive(JSONObject task){
-        JSONObject result=task.optJSONObject("result"),checkpoint=task.optJSONObject("checkpoint");
-        return "blocked".equals(task.optString("status"))&&"resource-admission".equals(task.optString("blockKind"))
+        return "blocked".equals(task.optString("status"))&&resourceSuspension(task);
+    }
+    private static boolean resourceSuspension(JSONObject task){
+        JSONObject result=task.optJSONObject("result");
+        return "resource-admission".equals(task.optString("blockKind"))
             &&task.optBoolean("replaySafe",false)&&task.optString("operation").startsWith("cognition.")
             &&Boolean.FALSE.equals(task.opt("objectiveComplete"))&&result!=null
             &&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&"suspended".equals(result.optString("state"))
             &&"resource-admission".equals(result.optString("blockKind"))
-            &&result.optBoolean("continuationInTaskCheckpoint",false)&&checkpoint!=null&&checkpoint.length()>0;
+            &&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint"))&&hasNativeCursor(task);
     }
     // A real staged acquisition can accept fresh evidence through work.acquire.advance.
     // Wait for that input; neither run its dependents nor seal a permanent failure.
