@@ -237,27 +237,47 @@ public final class ControlCognitivePresentation {
     }
     private static Reply completedQueryReply(JSONObject envelope,JSONObject result,JSONObject answers,
                                              String answer,boolean historyOff){
-        JSONObject offer=result.optJSONObject("contextTeachingOffer"),meaning=result.optJSONObject("meaning"),
+        JSONObject teaching=result.optJSONObject("contextTeachingOffer"),
+            correction=result.optJSONObject("contextCorrectionOffer"),meaning=result.optJSONObject("meaning"),
             grounding=result.optJSONObject("grounding");
         String shown=inertAnswer(answer);
-        if(historyOff||offer==null||meaning==null||grounding==null||
+        if(historyOff||(teaching==null&&correction==null)||meaning==null||grounding==null||
                 !saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()||
-                !"asterion.control.context-teaching-offer/1".equals(offer.opt("schema"))||
-                !"owner-confirmable-symbolic-interpretation".equals(offer.opt("basis"))||
-                !(offer.opt("utteranceSource") instanceof String source)||source.isBlank()||
-                !source.equals(grounding.opt("utteranceSource"))||
-                !"query".equals(meaning.opt("act"))||!"relational-discourse/1".equals(meaning.opt("composition"))||
-                Boolean.TRUE.equals(meaning.opt("explain"))||meaning.optJSONObject("contextModel")!=null||
-                result.optJSONObject("contextInterpretation")!=null)
+                !(grounding.opt("utteranceSource") instanceof String source)||source.isBlank()||
+                !"query".equals(meaning.opt("act"))||Boolean.TRUE.equals(meaning.opt("explain"))||
+                meaning.optJSONObject("contextModel")!=null||result.optJSONObject("contextInterpretation")!=null)
             return new Reply(shown,"completed");
         JSONArray atoms=meaning.optJSONArray("atoms");
-        if(atoms==null||atoms.length()<2)return new Reply(shown,"completed");
+        if(atoms==null||atoms.length()==0)return new Reply(shown,"completed");
+        String earlier=earlierPhrasing(correction,source);
+        boolean teach=teaching!=null&&"asterion.control.context-teaching-offer/1".equals(teaching.opt("schema"))&&
+            "owner-confirmable-symbolic-interpretation".equals(teaching.opt("basis"))&&
+            source.equals(teaching.opt("utteranceSource"))&&atoms.length()>1&&
+            "relational-discourse/1".equals(meaning.opt("composition"));
+        if(earlier==null&&!teach)return new Reply(shown,"completed");
         InterpretedQuestion reading=interpretedQuestion(meaning);
         if(reading==null||groundedOutcome(envelope,result,answers,false,reading)==null)
             return new Reply(shown,"completed");
         if(!shown.contains(reading.text()))shown+="\n\n"+reading.text();
-        shown+="\nIf that’s what you meant, reply “remember this interpretation” to add it as a learning example.";
+        if(earlier!=null){
+            // The native offer already pins the two source turns. Ask the
+            // owner whether they meant the same thing; the proof cannot say.
+            shown+="\n\nYour earlier wording: “"+earlier+"”";
+            shown+="\nIf you meant the same thing then, reply “remember the earlier phrasing” to add it as a learning example.";
+        }else shown+="\nIf that’s what you meant, reply “remember this interpretation” to add it as a learning example.";
         return new Reply(inertAnswer(shown),"completed");
+    }
+    private static String earlierPhrasing(JSONObject correction,String source){
+        if(correction==null||!"asterion.control.context-correction-offer/1".equals(correction.opt("schema"))||
+                !"owner-confirmable-phrasing-correction".equals(correction.opt("basis"))||
+                !source.equals(correction.opt("utteranceSource"))||!source.matches("utterance:[a-fA-F0-9]{64}")||
+                !(correction.opt("earlierSource") instanceof String earlier)||earlier.equals(source)||
+                !earlier.matches("utterance:[a-fA-F0-9]{64}")||
+                !(correction.opt("earlierPhrasing") instanceof String wording)||wording.isBlank())return null;
+        // Don't make a quoted earlier turn into a live Markdown control,
+        // alter the exact wording, or hide only part of what is being offered.
+        return wording.codePoints().anyMatch(c->Character.isISOControl(c)||Character.getType(c)==Character.FORMAT||
+                c==0x2028||c==0x2029)||wording.indexOf('`')>=0||wording.contains("](")||wording.contains("**")?null:wording;
     }
     private static Reply contextualLearning(JSONObject envelope,JSONObject result,boolean historyOff){
         JSONObject receipt=result.optJSONObject("contextLearning"),grounding=result.optJSONObject("grounding");
@@ -287,7 +307,9 @@ public final class ControlCognitivePresentation {
                 return new Reply("I’m checking a possible update. It isn’t active yet."+
                     (saved?" Progress is saved.":""),"suspended");
             case "awaiting-independent-evidence":
-                return new Reply(published&&"owner-confirmed-symbolic-interpretation".equals(receipt.opt("labelBasis"))?
+                return new Reply(published&&"owner-confirmed-phrasing-correction".equals(receipt.opt("labelBasis"))?
+                    "I kept the earlier phrasing as an example. I need separate evidence before it changes what I use.":
+                    published&&"owner-confirmed-symbolic-interpretation".equals(receipt.opt("labelBasis"))?
                     "I kept that interpretation example. I need separate evidence before it changes what I use.":
                     "This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
             case "retained-prior":
@@ -298,6 +320,8 @@ public final class ControlCognitivePresentation {
                 return new Reply("I don’t have a recent, independently checked question to learn from.","unresolved");
             case "example-changed":
                 return new Reply("The example changed. Ask the question again before saving its interpretation.","unresolved");
+            case "correction-not-groundable":
+                return new Reply("I couldn’t match the important parts of the earlier wording to this interpretation. What I use hasn’t changed.","unresolved");
             case "no-change":
                 return new Reply("rollback-context".equals(receipt.opt("feedbackAction"))?
                     "There’s no earlier update to restore.":"That feedback didn’t change what I use.",done?"completed":"unresolved");
