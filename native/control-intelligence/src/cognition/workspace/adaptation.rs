@@ -9,7 +9,7 @@ const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
 // Bump when update, replay, or assessment semantics change. A terminal fit
 // memo is valid only for the identical native algorithm and evidence.
-const FIT_PROTOCOL:u16=2;
+const FIT_PROTOCOL:u16=3;
 type Row=[i32;WIDTH];
 fn disabled(value:&bool)->bool{!*value}
 #[derive(Clone,Copy)]
@@ -225,8 +225,9 @@ impl Revision{
     fn probe_schedule(&self,genuine:&BTreeSet<usize>)->Vec<Option<String>>{
         let witnessed=genuine.iter().map(|&i|self.replay[i].label.as_str()).collect::<BTreeSet<_>>();
         let observed=self.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
-        let generated=self.replay.iter().map(|row|
-            (row.attested_revision.is_none()&&!witnessed.contains(row.label.as_str())).then(||row.probe()))
+        let generated=self.replay.iter().enumerate().map(|(i,row)|
+            (row.attested_revision.is_none()&&!genuine.contains(&i)&&!witnessed.contains(row.label.as_str()))
+                .then(||row.probe()))
             .collect::<Vec<_>>();
         let mut labels=BTreeMap::<&str,Option<&str>>::new();
         for (row,form) in self.replay.iter().zip(&generated){
@@ -306,6 +307,10 @@ struct Trial{
     #[serde(default)] fit_protocol:u16,
     #[serde(default)] genuine_holdouts:BTreeSet<usize>,
     #[serde(default)] control_failures:usize,
+    // Source-separated deferred forms which the serving parameters never
+    // fitted. Values are correctness under the pre-update serving predictor.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    transfer_control_baseline:BTreeMap<usize,bool>,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
@@ -404,9 +409,32 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     }
     let mut candidate=active.clone();
     let deferred_forms=corroborated.iter().map(|row|row.form.clone()).collect();
+    // An owner-authorized form that was deferred after a rejected trial is
+    // not part of the serving fit. When a distinct source later teaches a
+    // related form, reserve the deferred example instead of fitting both.
+    // Pin eligibility and the actual baseline before any candidate update.
+    let baseline_by_form={
+        let mut source_counts=BTreeMap::<&str,usize>::new();
+        for row in &corroborated{*source_counts.entry(row.source.as_str()).or_default()+=1;}
+        let active_sources=active.replay.iter().map(|row|row.source.as_str()).collect::<BTreeSet<_>>();
+        let active_forms=active.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
+        let mut baseline_by_form=BTreeMap::new();
+        for row in &corroborated{
+            if source_counts.get(row.source.as_str())==Some(&1)&&!active_sources.contains(row.source.as_str())
+                &&!active_forms.contains(row.form.as_str())
+                &&!active.net.embeddings.contains_key(&feature_id(row.form.as_bytes()).to_string()){
+                baseline_by_form.insert(row.form.clone(),
+                    s.learning.predict(&row.form).is_some_and(|(label,_)|label==row.label));
+            }
+        }
+        baseline_by_form
+    };
     for row in corroborated{candidate.record(row);}
     candidate.record(observation.clone());
-    let genuine_holdouts=candidate.genuine_holdouts(&active.net);
+    let transfer_control_baseline=candidate.replay.iter().enumerate().filter_map(|(i,row)|
+        baseline_by_form.get(row.form.as_str()).map(|&correct|(i,correct))).collect::<BTreeMap<_,_>>();
+    let mut genuine_holdouts=candidate.genuine_holdouts(&active.net);
+    genuine_holdouts.extend(transfer_control_baseline.keys().copied());
     if explicit{
         if let Some(rejected)=s.learning.rejected.get(form){
             if rejected.input==s.learning.fit_input(&candidate.replay,&genuine_holdouts)?{
@@ -425,7 +453,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     if candidate.net.output.is_empty(){candidate.net.evidence_only=true;}
     let evidence_only_passed=(!candidate.net.evidence_only).then_some(true);
     let probes=Some(candidate.probe_schedule(&genuine_holdouts));
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -512,7 +540,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     // Inspect the old cursor before any replay/probe migration can reset it.
     // Once a reserved row was reachable in a fitting pass, the absence of an
     // exact embedding is not used as proof that shared weights are clean.
-    let old_fit_reached_control=trial.fit_protocol!=FIT_PROTOCOL&&trial.candidate.replay.iter()
+    let old_fit_reached_control=trial.fit_protocol<2&&trial.candidate.replay.iter()
         .enumerate().any(|(i,row)|row.attested_revision.is_some()&&
             (trial.assessing||trial.rehearsals>0||i<trial.cursor));
     if trial.probes.is_none(){
@@ -547,13 +575,16 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let count=trial.candidate.replay.len();
     let probes=trial.probes.as_ref().ok_or("E_STATE: missing learning qualification schedule")?;
-    if count==0||trial.cursor>=count||probes.len()!=count{return Err("E_STATE: invalid learning cursor".into());}
+    if count==0||trial.cursor>=count||probes.len()!=count||trial.transfer_control_baseline.keys()
+        .any(|&i|i>=count-1||!trial.genuine_holdouts.contains(&i)){
+        return Err("E_STATE: invalid learning cursor".into());
+    }
     let mut used=0;
     while used<grant["work"].as_u64().unwrap_or(1){
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
         let sample=&trial.candidate.replay[trial.cursor];
         let net=&mut trial.candidate.net;
-        let held_out=sample.attested_revision.is_some();
+        let held_out=sample.attested_revision.is_some()||trial.transfer_control_baseline.contains_key(&trial.cursor);
         if trial.assessing{
             let (correct,deficit)=if held_out{
                 (net.predict(&sample.form).is_some_and(|(p,_)|p==sample.label),0)
@@ -615,6 +646,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     if trial.passed{
+        // Future revisions preserve these as controls. They were checked only
+        // after fitting and never contributed fit loss, gradients or retries.
+        for &i in trial.transfer_control_baseline.keys(){
+            trial.candidate.replay[i].attested_revision=Some(pin.clone());
+        }
         let mut undo=RollbackEvidence::default();
         for form in std::iter::once(&sample.form).chain(trial.deferred_forms.iter()){
             if let Some(row)=s.learning.deferred.remove(form){undo.deferred.insert(form.clone(),row);}
@@ -637,6 +673,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "distinctSourceHeldOutForms":trial.genuine_holdouts.len(),
         "attestedControlFailures":trial.control_failures,
+        "deferredFormsReservedForTransfer":trial.transfer_control_baseline.len(),
+        "correctBeforeOnReservedDeferredForms":trial.transfer_control_baseline.values().filter(|&&correct|correct).count(),
+        "newlyCorrectOnReservedDeferredForms":if trial.passed{
+            trial.transfer_control_baseline.values().filter(|&&correct|!correct).count()
+        }else{0},
         "corroboratingPriorForms":trial.deferred_forms.len(),
         "candidateUsesAcquiredFeaturesOnly":trial.candidate.net.evidence_only,
         "unresolvedCorrection":s.learning.corrections.get(&sample.form),
