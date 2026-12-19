@@ -1,6 +1,6 @@
 //! Infer a replacement expression from observed behavior. Take the signature
 //! and exact replacement span from the selected project, not from an invented
-//! stub. Only the single expression is changed.
+//! stub. A checked straight-line prelude is retained; only the final return is changed.
 use super::*;
 use crate::evolution::Expr;
 use std::ops::Range;
@@ -10,7 +10,8 @@ enum Target{Python,Int,Long}
 #[derive(Clone,Copy)]
 enum ReturnForm{Expression,Statement,Placeholder}
 struct Function{
-    arguments:Vec<String>, narrow_arguments:Vec<bool>, span:Range<usize>, target:Target, form:ReturnForm,
+    arguments:Vec<String>, narrow_arguments:Vec<bool>, locals:Vec<Local>,
+    span:Range<usize>, target:Target, form:ReturnForm,
 }
 impl Function{
     fn replacement(&self,expression:String)->String{
@@ -26,6 +27,99 @@ impl Function{
         }
     }
 }
+// Static initializer profile: integer literals, previously bound scalar
+// names, grouping, and +, -, *. Never interpret arbitrary project code.
+struct Initializer{expression:Expr,width:Target,promoted_int:Vec<Expr>}
+struct Local{name:String,initializer:Initializer}
+struct Arithmetic<'a,'b>{
+    tokens:&'a [&'b str],at:usize,scope:&'a BTreeMap<String,Target>,python:bool,cancel:&'a AtomicBool,
+}
+impl Arithmetic<'_,'_>{
+    fn take(&mut self,token:&str)->bool{
+        if self.tokens.get(self.at).copied()!=Some(token){return false;}
+        self.at+=1;true
+    }
+    fn atom(&mut self)->Result<Initializer,String>{
+        checked(self.cancel)?;
+        if self.take("("){
+            let result=self.sum()?;
+            if !self.take(")"){return Err("Expected a complete local initializer group".into());}
+            return Ok(result);
+        }
+        let negative=self.take("-");
+        let word=*self.tokens.get(self.at).ok_or("Missing scalar local operand")?;
+        self.at+=1;
+        if !negative{
+            if let Some(&width)=self.scope.get(word){
+                return Ok(Initializer{expression:Expr::Input{name:word.to_owned()},width,promoted_int:vec![]});
+            }
+        }
+        let (digits,width)=if self.python{(word,Target::Python)}
+            else if let Some(digits)=word.strip_suffix(['L','l']){(digits,Target::Long)}
+            else{(word,Target::Int)};
+        if digits.is_empty()||!digits.bytes().all(|b|b.is_ascii_digit())||digits.len()>1&&digits.starts_with('0'){
+            return Err("Expected a bound scalar name or decimal integer in the local initializer".into());
+        }
+        let magnitude=digits.parse::<i128>().map_err(|_|"Local integer literal is too large")?;
+        let n=i64::try_from(if negative{-magnitude}else{magnitude}).map_err(|_|"Local integer is outside its execution type")?;
+        literal(n,width)?;
+        Ok(Initializer{expression:Expr::Const{value:n},width,promoted_int:vec![]})
+    }
+    fn product(&mut self)->Result<Initializer,String>{
+        let mut left=self.atom()?;
+        while self.take("*"){left=join_local(left,self.atom()?,"*");}
+        Ok(left)
+    }
+    fn sum(&mut self)->Result<Initializer,String>{
+        let mut left=self.product()?;
+        while let Some(op @ ("+"|"-"))=self.tokens.get(self.at).copied(){
+            self.at+=1;left=join_local(left,self.product()?,op);
+        }
+        Ok(left)
+    }
+}
+fn join_local(mut left:Initializer,mut right:Initializer,op:&str)->Initializer{
+    let width=if left.width==Target::Long||right.width==Target::Long{Target::Long}else{left.width};
+    left.promoted_int.append(&mut right.promoted_int);
+    if width==Target::Long{
+        // Java widens the operands of this node, not the operations that
+        // produced them. Remember each int subtree for a separate bound.
+        if left.width==Target::Int{left.promoted_int.push(left.expression.clone());}
+        if right.width==Target::Int{left.promoted_int.push(right.expression.clone());}
+    }
+    let args=[Box::new(left.expression),Box::new(right.expression)];
+    let expression=match op{"+"=>Expr::Add{args},"-"=>Expr::Sub{args},_=>Expr::Mul{args}};
+    Initializer{expression,width,promoted_int:left.promoted_int}
+}
+fn initializer(tokens:&[&str],scope:&BTreeMap<String,Target>,python:bool,cancel:&AtomicBool)->Result<Initializer,String>{
+    let mut parse=Arithmetic{tokens,at:0,scope,python,cancel};
+    let value=parse.sum()?;
+    if parse.at!=tokens.len(){return Err("Unsupported operations in a local initializer".into());}
+    Ok(value)
+}
+fn python_local(statement:&str,scope:&mut BTreeMap<String,Target>,cancel:&AtomicBool)->Result<Local,String>{
+    let (left,expression)=statement.split_once('=').ok_or("Only scalar local assignments may precede the Python return")?;
+    let (name,annotation)=left.split_once(':').map_or((left,None),|(n,a)|(n,Some(a.trim())));
+    let name=name.trim();
+    if !binding(name)||scope.contains_key(name)||annotation.is_some_and(|t|t!="int"){
+        return Err("Expected a new, distinct Python integer local".into());
+    }
+    let mut rest=expression.trim_start();
+    let mut tokens=Vec::new();
+    while !rest.is_empty(){
+        checked(cancel)?;
+        let head=rest.as_bytes()[0];
+        let size=if head.is_ascii_alphanumeric()||head==b'_'{
+            rest.bytes().take_while(|b|b.is_ascii_alphanumeric()||*b==b'_').count()
+        }else if matches!(head,b'+'|b'-'|b'*'|b'('|b')'){1}
+        else{return Err("Unsupported token in a Python local initializer".into());};
+        let (word,tail)=rest.split_at(size);tokens.push(word);rest=tail.trim_start();
+    }
+    let initializer=initializer(&tokens,scope,true,cancel)?;
+    scope.insert(name.to_owned(),Target::Python);
+    Ok(Local{name:name.to_owned(),initializer})
+}
+struct PythonStatement{span:Range<usize>,text:String,inner_comment:bool}
 fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuiteStart)>,String>{
     let Some(after_def)=keyword(line,"def")else{
         if keyword(line,"async").and_then(|r|keyword(r.trim_start(),"def"))
@@ -63,14 +157,14 @@ fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuite
 }
 fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
     let mut arguments=None;
-    let (suite,_,_)=python_suite(src,name,cancel,|line|{
+    let (suite,indent,_)=python_suite(src,name,cancel,|line|{
         Ok(python_signature(line,name)?.map(|(names,suite)|{arguments=Some(names);suite}))
     })?;
     let arguments=arguments.ok_or("Missing selected Python signature")?;
     let mut lex=PythonLex::default();
     let mut offset=suite.start;
-    let mut start=None;
-    let mut end=suite.start;
+    let mut statements=Vec::new();
+    let mut current:Option<PythonStatement>=None;
     for raw in src[suite.clone()].split_inclusive('\n'){
         checked(cancel)?;
         let line=raw.trim_end_matches(['\r','\n']);
@@ -79,31 +173,43 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
         let content=indent_only(code);
         if !content.is_empty(){
             if content.contains([';','\\','"', '\'', '{','}']){
-                return Err("Not a single editable Python scalar statement".into());
+                return Err("Unsupported token in the Python arithmetic body".into());
             }
             if lex.logical_start(){
-                if start.is_some(){return Err("Expected one Python return or placeholder".into());}
-                start=Some(offset+code.len()-content.len());
+                let prefix=&code[..code.len()-content.len()];
+                if prefix!=indent{return Err("Expected straight-line Python indentation".into());}
+                let at=offset+prefix.len();
+                current=Some(PythonStatement{span:at..at,text:String::new(),inner_comment:false});
             }
-            end=offset+code.len();
+            let statement=current.as_mut().ok_or("Missing Python statement start")?;
+            if !statement.text.is_empty(){statement.text.push(' ');}
+            statement.text.push_str(content);
+            statement.span.end=offset+code.len();
         }
         lex.scan(code)?;
         if comment&&!lex.logical_start(){
-            return Err("Cannot preserve a comment inside the replaced Python expression".into());
+            if let Some(statement)=current.as_mut(){statement.inner_comment=true;}
+        }
+        if lex.logical_start(){
+            if let Some(statement)=current.take(){statements.push(statement);}
         }
         offset+=raw.len();
     }
     if !lex.logical_start(){return Err("Incomplete Python scalar expression".into());}
-    let start=start.ok_or("Missing Python scalar statement")?;
+    let selected=statements.pop().ok_or("Missing Python return statement")?;
+    if selected.inner_comment{return Err("Cannot preserve a comment inside the replaced Python return".into());}
+    let mut scope=arguments.iter().map(|name|(name.clone(),Target::Python)).collect::<BTreeMap<_,_>>();
+    let mut locals=Vec::new();
+    for statement in statements{locals.push(python_local(&statement.text,&mut scope,cancel)?);}
+    let Range{start,end}=selected.span;
     let statement=&src[start..end];
     let (begin,form)=if statement=="pass"{(start,ReturnForm::Placeholder)}
         else if let Some(expr)=keyword(statement,"return").map(str::trim_start).filter(|s|!s.is_empty()){
             (end-expr.len(),ReturnForm::Expression)
         }else if statement.strip_prefix("return").is_some_and(|s|s.starts_with('(')){
-            // In return(expr) there is no separating whitespace to preserve.
             (start,ReturnForm::Statement)
-        }else{return Err("Expected one Python return or pass".into());};
-    Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,
+        }else{return Err("Expected a final Python return or pass".into());};
+    Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,locals,
         span:begin..end,target:Target::Python,form})
 }
 #[derive(Clone,Copy)]
@@ -171,6 +277,23 @@ fn java_close(tokens:&[JavaToken<'_>],open:usize,cancel:&AtomicBool)->Result<usi
     }
     Err("Incomplete Java source construct".into())
 }
+fn java_local(tokens:&[JavaToken<'_>],scope:&mut BTreeMap<String,Target>,cancel:&AtomicBool)->Result<Local,String>{
+    let tokens=if tokens.first().is_some_and(|t|t.text=="final"){&tokens[1..]}else{tokens};
+    let [declared,name,equals,body @ ..]=tokens else{return Err("Missing scalar Java local declaration".into());};
+    let width=match declared.text{"int"=>Target::Int,"long"=>Target::Long,
+        _=>return Err("Only integer declarations may precede the Java return".into())};
+    if equals.text!="="||!binding(name.text)||scope.contains_key(name.text){
+        return Err("Expected a new, distinct Java integer local".into());
+    }
+    if body.windows(2).any(|p|p[0].end==p[1].start&&p[0].text==p[1].text&&matches!(p[0].text,"+"|"-")){
+        return Err("Cannot change a Java return preceded by an increment or decrement".into());
+    }
+    let collected=body.iter().map(|token|token.text).collect::<Vec<_>>();
+    let initializer=initializer(&collected,scope,false,cancel)?;
+    if width==Target::Int&&initializer.width==Target::Long{return Err("A Java local would narrow a long initializer".into());}
+    scope.insert(name.text.to_owned(),width);
+    Ok(Local{name:name.text.to_owned(),initializer})
+}
 fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
     let scan=java_scan(src,cancel)?;
     let tokens=&scan.tokens;
@@ -213,10 +336,17 @@ fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
         }
         let body_end=java_close(tokens,body_open,cancel)?;
         let body=&tokens[body_open+1..body_end];
-        if body.len()<3||body[0].text!="return"||body[body.len()-1].text!=";"{
-            return Err("Expected a single Java return statement".into());
+        if body.len()<3||body[body.len()-1].text!=";"{
+            return Err("Expected a complete Java return statement".into());
         }
-        let expression=&body[1..body.len()-1];
+        let mut scope=arguments.iter().zip(&narrow_arguments).map(|(name,narrow)|
+            (name.clone(),if *narrow{Target::Int}else{Target::Long})).collect::<BTreeMap<_,_>>();
+        let mut statements=body[..body.len()-1].split(|token|token.text==";").collect::<Vec<_>>();
+        let selected=statements.pop().ok_or("Missing Java return")?;
+        if selected.len()<2||selected[0].text!="return"{return Err("Expected a final scalar Java return".into());}
+        let mut locals=Vec::new();
+        for statement in statements{checked(cancel)?;locals.push(java_local(statement,&mut scope,cancel)?);}
+        let expression=&selected[1..];
         // Reject competing statements; delimiters inside literals are already
         // opaque and cannot masquerade as source punctuation.
         if expression.iter().any(|tok|matches!(tok.text,";"|"{"|"}")){
@@ -227,7 +357,7 @@ fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
         if scan.comments.iter().any(|comment|comment.start<end&&begin<comment.end){
             return Err("Cannot preserve a comment inside the replaced Java expression".into());
         }
-        found=Some(Function{arguments,narrow_arguments,span:begin..end,target,form:ReturnForm::Expression});
+        found=Some(Function{arguments,narrow_arguments,locals,span:begin..end,target,form:ReturnForm::Expression});
     }
     found.ok_or_else(||format!("No matching Java method {name} in the selected file"))
 }
@@ -465,6 +595,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         if validation{held.push(row);}else{fit.push(row);}
     }
     if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
+    let locals=local_extents(&function,&domain,cancel)?;
     let request=json!({"operation":"reasoning.synthesize","variables":function.arguments,"examples":fit,"validation":held,
         "memory_bytes":q["memory_bytes"]});
     let result=crate::reasoning::execute_cancelable(&request,cancel)?;
@@ -484,7 +615,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     let mut next=src.to_owned();next.replace_range(function.span,&code);
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
         "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,
-        "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,
+        "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,"preservedLocals":locals,
         "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return",
         "wholeDomainProof":false}))))
 }
@@ -550,6 +681,20 @@ impl<'a> Affine<'a>{
 struct TargetRange<'a>{extent:[i64;2],affine:Option<Affine<'a>>}
 impl<'a> TargetRange<'a>{
     fn widened(self)->([i128;2],Option<Affine<'a>>){(self.extent.map(i128::from),self.affine)}
+}
+fn local_extents(function:&Function,domain:&crate::evolution::Domain,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    let mut scoped=domain.clone();let mut proof=Vec::new();
+    for local in &function.locals{
+        checked(cancel)?;
+        let value=&local.initializer;
+        for subtree in &value.promoted_int{
+            range(subtree,&mut scoped,Target::Int,cancel)?;
+        }
+        let extent=range(&value.expression,&mut scoped,value.width,cancel)?;
+        scoped.insert(local.name.clone(),extent);
+        proof.push(json!({"local":local.name,"extent":extent,"checkedPromotedIntSubexpressions":value.promoted_int.len()}));
+    }
+    Ok(proof)
 }
 fn narrowed_range<'a>(expr:&'a Expr,domain:&mut crate::evolution::Domain,name:&str,limits:[i64;2],
     t:Target,cancel:&AtomicBool)->Result<TargetRange<'a>,String>
@@ -686,6 +831,7 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
         let value=inputs.get(name).and_then(Value::as_i64).ok_or("Missing typed live skill input")?;
         if !(lo..=hi).contains(&value){return Err(format!("Live skill input {name} is outside its qualified domain"));}
     }
+    let locals=local_extents(&f,&domain,cancel)?;
     // Even an unreachable arm must be well-bound and legal emitted source.
     let (code,decoded)=checked_emission(&expr,&f,cancel)?;
     let extent=range(&decoded,&mut domain,f.target,cancel)?;
@@ -694,6 +840,6 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
     let (code,guarded)=guarded_replacement(&f,src,code,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
-        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false,
+        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"preservedLocals":locals,"targetExecuted":false,
         "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return","expressionRoundTripVerified":true})))
 }
