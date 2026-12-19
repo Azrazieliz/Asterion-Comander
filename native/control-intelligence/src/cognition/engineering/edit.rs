@@ -140,6 +140,7 @@ fn selection_signature(line:&str,name:&str,arg:&str)->Result<bool,String>{
     let Some((decl,body))=headline.split_once('(')else{return Ok(false);};
     if decl.trim()!=name{return Ok(false);}
     let Some((param,tail))=body.split_once(')')else{return Err("Expected a complete Python function signature on one line".into());};
+    let param=param.trim_end().strip_suffix(',').unwrap_or(param);
     let (param,annotation)=param.split_once(':').map_or((param,None),|(n,a)|(n,Some(a.trim())));
     let tail=tail.trim();
     let typed_return=tail.strip_prefix("->").and_then(|tail|tail.strip_suffix(':')).is_some_and(|t|!t.trim().is_empty());
@@ -174,6 +175,43 @@ fn plain_docstring_end(source:&str,start:usize)->Option<usize>{
     None
 }
 enum PythonSuiteStart{Block,Inline(usize)}
+// Join a selected def's continued parameter list for the signature reader only.
+// Preserve byte offsets: each physical separator and stripped comment becomes
+// the same number of ASCII spaces. The source being edited remains untouched.
+fn continued_python_signature<'a>(line:&'a str,raw:&'a str,name:&str,
+    lines:&mut std::str::SplitInclusive<'a,char>,cancel:&AtomicBool)
+    ->Result<Option<(String,usize)>,String>
+{
+    let Some((decl,params))=line.split_once('(')else{return Ok(None);};
+    if keyword(decl,"def").map(str::trim)!=Some(name){return Ok(None);}
+    let before_comment=params.split('#').next().unwrap_or(params);
+    if before_comment.contains(')'){return Ok(None);}
+    // The existing signature contracts don't qualify quoted annotations,
+    // default expressions or nested callable signatures across lines.
+    fn ordinary(text:&str)->bool{!text.contains(['\'','"','\\','(',')','='])}
+    if !ordinary(before_comment){return Err("Unsupported continued Python declaration".into());}
+    let mut joined=String::new();
+    let mut extent=0;
+    let mut physical=raw;
+    loop{
+        checked(cancel)?;
+        let text=physical.trim_end_matches(['\r','\n']);
+        let code=text.split('#').next().unwrap_or(text);
+        if extent!=0{
+            if let Some((prefix,_))=code.split_once(')'){
+                if !ordinary(prefix){return Err("Unsupported continued Python parameter".into());}
+                joined.push_str(text);
+                return Ok(Some((joined,extent+physical.len())));
+            }
+            if !ordinary(code){return Err("Unsupported continued Python parameter".into());}
+        }
+        joined.push_str(code);
+        for _ in code.len()..physical.len(){joined.push(' ');}
+        extent+=physical.len();
+        physical=lines.next().ok_or("Incomplete Python function declaration")?;
+    }
+}
+
 fn python_suite<'a>(source:&'a str,name:&str,cancel:&AtomicBool,
     mut select:impl FnMut(&str)->Result<Option<PythonSuiteStart>,String>)
     ->Result<(std::ops::Range<usize>,&'a str,&'static str),String>
@@ -190,26 +228,29 @@ fn python_suite<'a>(source:&'a str,name:&str,cancel:&AtomicBool,
     let mut end=0;
     let mut indent="";
     let mut newline="\n";
-    for raw in source.split_inclusive('\n'){
+    let mut lines=source.split_inclusive('\n');
+    while let Some(raw)=lines.next(){
         checked(cancel)?;
         let line=raw.trim_end_matches(['\r','\n']);
         let content=indent_only(line);
         let prefix=line.len()-content.len();
         let logical=lex.logical_start();
         let structural=logical&&!content.is_empty()&&!content.starts_with('#');
+        let joined=if structural&&prefix==0{continued_python_signature(line,raw,name,&mut lines,cancel)?}else{None};
+        let (header,extent)=joined.as_ref().map_or((line,raw.len()),|(text,width)|(text.as_str(),*width));
         if structural&&prefix==0{
             active=false;
-            if let Some(selected)=select(content)?{
+            if let Some(selected)=select(header)?{
                 if found||decorated{return Err("Ambiguous or decorated Python function".into());}
                 found=true;
                 newline=if raw.ends_with("\r\n"){"\r\n"}else{"\n"};
                 match selected{
                     PythonSuiteStart::Block=>active=true,
                     PythonSuiteStart::Inline(column)=>{
-                        if column>=line.len()||!line.is_char_boundary(column){
+                        if column>=header.len()||!header.is_char_boundary(column){
                             return Err("Cannot delimit inline Python suite".into());
                         }
-                        start=Some(offset+column);end=offset+line.len();inline=true;
+                        start=Some(offset+column);end=offset+header.len();inline=true;
                     }
                 }
             }
@@ -224,8 +265,8 @@ fn python_suite<'a>(source:&'a str,name:&str,cancel:&AtomicBool,
                 end=offset+line.len();
             }
         }
-        lex.scan(line)?;
-        offset+=raw.len();
+        lex.scan(header)?;
+        offset+=extent;
     }
     if !lex.logical_start(){return Err("Incomplete Python string, expression or line continuation".into());}
     if !found{return Err(format!("No matching top-level Python function {name}"));}
