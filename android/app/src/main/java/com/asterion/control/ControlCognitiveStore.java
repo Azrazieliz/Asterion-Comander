@@ -165,6 +165,9 @@ public final class ControlCognitiveStore {
      * passages, rank detached metadata, and expand provenance only for winners.
      * No plaintext index is retained in another instance after deletion. */
     public JSONArray recall(String query,String project,int limit) throws Exception {
+        return recall(query,project,limit,"");
+    }
+    JSONArray recall(String query,String project,int limit,String conversation) throws Exception {
         if(query==null||project==null||limit<1)throw new IllegalArgumentException("invalid_recall_request");
         synchronized(processLock){
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
@@ -180,6 +183,12 @@ public final class ControlCognitiveStore {
                 for(String id:keys(records)){
                     JSONObject row=records.getJSONObject(id);
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
+                    // Discourse cursors and neural weights are host state,
+                    // not free-text memories to surface in other conversations.
+                    if("native_semantic_context".equals(row.optString("predicate")))continue;
+                    String scope=row.optString("scope");
+                    if(!conversation.isEmpty()&&scope.startsWith("conversation:")&&
+                        (!scope.equals("conversation:"+conversation)||!project.equals(row.optString("project","General"))))continue;
                     String p=row.optString("project","General");
                     if(!"*".equals(project)&&!p.equals(project)&&!p.equals("General"))continue;
                     double lexical=0;

@@ -34,7 +34,7 @@ fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
     let chosen=&s.discourse["selectedReference"];
     if chosen["slot"].as_u64()==Some(slot as u64)&&chosen["value"].is_string(){return Ok(chosen["value"].clone());}
     let mut seen=BTreeSet::new();
-    let options=focus(s).iter().filter_map(|a|a["arguments"][slot].as_str()).filter(|v|seen.insert(*v)).collect::<Vec<_>>();
+    let options=focus(s).into_iter().filter_map(|a|a["arguments"][slot].as_str()).filter(|v|seen.insert(*v)).collect::<Vec<_>>();
     if options.len()==1{return Ok(json!(options.first().unwrap()));}
     Err(json!({"kind":"reference-resolution","slot":slot,"options":options}))
 }

@@ -46,7 +46,6 @@ public final class ControlCognitionRuntime {
     private final java.util.concurrent.atomic.AtomicBoolean recoveringDeletions=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean recoveryScheduled=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean hostActive=new java.util.concurrent.atomic.AtomicBoolean();
-    private static final int WRITE_RETRY_LIMIT=2;
     private final AtomicInteger writeAttempts=new AtomicInteger();
     private volatile boolean serviceAvailable;
     private volatile String persistenceIssue="";
@@ -145,9 +144,7 @@ public final class ControlCognitionRuntime {
     }
     private void availabilityChanged(){
         boolean available=serviceAvailable||visibleOwners.get()>0;
-        // A second view, observer wake or successful intermediate seal is
-        // not a new session and cannot replenish a failing write loop.
-        if(!hostActive.getAndSet(available)&&available)writeAttempts.set(0);
+        hostActive.set(available);
         try{recoverPendingDeletions();tasks.setExecutionAvailable(serviceAvailable||visibleOwners.get()>0);signalSuspendedWork();updateDeviceHealth();}
         catch(Exception failure){
             try{tasks.setExecutionAvailable(false);signalSuspendedWork();}catch(Exception unavailable){}
@@ -318,7 +315,7 @@ public final class ControlCognitionRuntime {
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
-            case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30)));
+            case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30),request.optString("conversation_id","")));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
             case "work.acquire.advance":{
                 JSONObject evidence=request.getJSONObject("advance");
@@ -810,19 +807,22 @@ public final class ControlCognitionRuntime {
         if(persistenceIssue.startsWith("Deletion is checkpointed")||persistenceIssue.startsWith("Work is waiting"))persistenceIssue="";
     }
     private void scheduleStorageRecovery(){
-        if(instance!=this||!hostActive.get()||writeAttempts.get()>=WRITE_RETRY_LIMIT||!tasks.transientWritePending()
+        if(instance!=this||!hostActive.get()||!tasks.transientWritePending()
             ||!recoveryScheduled.compareAndSet(false,true))return;
         try{
-            maintenance.schedule(this::recoverStorage,writeAttempts.get()==0?100:500,java.util.concurrent.TimeUnit.MILLISECONDS);
+            // Only transient failures are eligible. Back off while the volume
+            // remains unavailable, then recover the sealed cursor in place.
+            long delay=Math.min(60_000L,100L<<Math.min(10,writeAttempts.get()));
+            maintenance.schedule(this::recoverStorage,delay,java.util.concurrent.TimeUnit.MILLISECONDS);
         }catch(java.util.concurrent.RejectedExecutionException closed){recoveryScheduled.set(false);}
     }
     private void recoverStorage(){
         try{
-            if(instance!=this||!hostActive.get()||writeAttempts.get()>=WRITE_RETRY_LIMIT||!tasks.transientWritePending())return;
-            writeAttempts.incrementAndGet();
+            if(instance!=this||!hostActive.get()||!tasks.transientWritePending())return;
+            writeAttempts.updateAndGet(n->n==Integer.MAX_VALUE?n:n+1);
             // The queue verifies its prior seal, drains holders and leaves
             // dispatch closed until the deletion journal is reconciled.
-            if(tasks.recoverTransientWrite())recoverWorkAdmission();
+            if(tasks.recoverTransientWrite()){writeAttempts.set(0);recoverWorkAdmission();}
         }catch(Exception unavailable){persistenceIssue="Work is waiting for private state and deletion recovery";}
         finally{
             recoveryScheduled.set(false);
@@ -839,7 +839,7 @@ public final class ControlCognitionRuntime {
     }
     public JSONObject snapshot(){
         try{JSONObject state=cognition.snapshot(),work=tasks.snapshot();JSONArray world=state.optJSONArray("world");if(world==null)world=new JSONArray();
-            work.put("persistenceRetryCount",writeAttempts.get()).put("persistenceRetryLimit",WRITE_RETRY_LIMIT);
+            work.put("persistenceRetryCount",writeAttempts.get()).put("persistenceRetryPending",recoveryScheduled.get());
             return state.put("world",new JSONObject().put("records",world)).put("tasks",work.optJSONArray("tasks")).put("work",work).put("health",health)
                 .put("native",nativeState).put("capabilities",capabilities(state,work)).put("evolution",evolutionResults(work)).put("persistence_issue",persistenceIssue).put("observed_at_ms",System.currentTimeMillis());
         }catch(Exception failure){try{return new JSONObject().put("error","Cognitive state unavailable").put("tasks",new JSONArray()).put("memory",new JSONArray()).put("capabilities",new JSONArray()).put("native",nativeState);}
