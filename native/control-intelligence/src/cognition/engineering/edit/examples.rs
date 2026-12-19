@@ -30,7 +30,7 @@ impl Function{
 // Static initializer profile: integer literals, previously bound scalar
 // names, grouping, and +, -, *. Never interpret arbitrary project code.
 struct Initializer{expression:Expr,width:Target,promoted_int:Vec<Expr>}
-struct Local{name:String,initializer:Initializer}
+struct Local{name:String,width:Target,initializer:Initializer}
 struct Arithmetic<'a,'b>{
     tokens:&'a [&'b str],at:usize,scope:&'a BTreeMap<String,Target>,python:bool,cancel:&'a AtomicBool,
 }
@@ -108,7 +108,8 @@ impl Comparison{
         match self{Self::Lt=>a<b,Self::Le=>a<=b,Self::Gt=>a>b,Self::Ge=>a>=b,Self::Eq=>a==b,Self::Ne=>a!=b}
     }
 }
-struct EarlyReturn{left:Initializer,comparison:Comparison,right:Initializer,value:Initializer}
+struct ReturnSite{range:Range<usize>,form:ReturnForm}
+struct EarlyReturn{left:Initializer,comparison:Comparison,right:Initializer,value:Initializer,site:Option<ReturnSite>}
 fn early_return(condition:&[&str],result:&[&str],scope:&BTreeMap<String,Target>,target:Target,
     cancel:&AtomicBool)->Result<EarlyReturn,String>
 {
@@ -131,7 +132,7 @@ fn early_return(condition:&[&str],result:&[&str],scope:&BTreeMap<String,Target>,
     let right=initializer(&condition[at+1..],scope,python,cancel)?;
     let value=initializer(result,scope,python,cancel)?;
     if target==Target::Int&&value.width==Target::Long{return Err("Early Java return would narrow a long".into());}
-    Ok(EarlyReturn{left,comparison,right,value})
+    Ok(EarlyReturn{left,comparison,right,value,site:None})
 }
 fn python_scalar_tokens<'a>(source:&'a str,cancel:&AtomicBool)->Result<Vec<&'a str>,String>{
     let mut rest=source.trim_start();
@@ -159,13 +160,31 @@ fn python_local(statement:&str,scope:&mut BTreeMap<String,Target>,cancel:&Atomic
     let tokens=python_scalar_tokens(expression,cancel)?;
     let initializer=initializer(&tokens,scope,true,cancel)?;
     scope.insert(name.to_owned(),Target::Python);
-    Ok(Local{name:name.to_owned(),initializer})
+    Ok(Local{name:name.to_owned(),width:Target::Python,initializer})
 }
 struct PythonStatement<'a>{span:Range<usize>,indent:&'a str,text:String,inner_comment:bool}
 fn python_return(text:&str)->Option<&str>{
     if let Some(value)=keyword(text,"return").filter(|_|text.starts_with("return")){
         Some(value.trim_start())
     }else{text.strip_prefix("return").filter(|tail|tail.starts_with('('))}
+}
+fn python_return_site(text:&str,offset:usize)->Option<ReturnSite>{
+    let statement=text.trim_start();
+    let value=python_return(statement)?;
+    if value.is_empty(){return None;}
+    let end=offset+text.len();
+    let (begin,form)=if keyword(statement,"return").is_some(){
+        (end-value.len(),ReturnForm::Expression)
+    }else{
+        (end-statement.len(),ReturnForm::Statement)
+    };
+    Some(ReturnSite{range:begin..end,form})
+}
+fn early_python_site(source:&str,statement:&PythonStatement<'_>,inline:bool)->Option<ReturnSite>{
+    if statement.inner_comment{return None;}
+    let text=&source[statement.span.clone()];
+    let tail=if inline{text.split_once(':')?.1}else{text};
+    python_return_site(tail,statement.span.end-tail.len())
 }
 fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuiteStart)>,String>{
     let Some(after_def)=keyword(line,"def")else{
@@ -252,16 +271,17 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
         if statement.indent!=indent{return Err("Unsupported nesting before the Python fallthrough return".into());}
         if let Some(after_if)=keyword(&statement.text,"if").filter(|_|statement.text.starts_with("if")){
             let (condition,inline)=after_if.split_once(':').ok_or("Missing early Python branch delimiter")?;
-            let result=if inline.trim().is_empty(){
+            let (result,site)=if inline.trim().is_empty(){
                 let next=statements.next().ok_or("Missing early Python branch return")?;
                 if next.indent==indent||!next.indent.starts_with(indent){
                     return Err("Expected one indented early Python return".into());
                 }
-                next.text.as_str()
-            }else{inline.trim()};
+                (next.text.as_str(),early_python_site(src,next,false))
+            }else{(inline.trim(),early_python_site(src,statement,true))};
             let result=python_return(result).ok_or("Expected a single, scalar early Python return")?;
-            early.push(early_return(&python_scalar_tokens(condition,cancel)?,&python_scalar_tokens(result,cancel)?,
-                &scope,Target::Python,cancel)?);
+            let mut guard=early_return(&python_scalar_tokens(condition,cancel)?,&python_scalar_tokens(result,cancel)?,
+                &scope,Target::Python,cancel)?;
+            guard.site=site;early.push(guard);
         }else{
             if !early.is_empty(){return Err("Only additional early returns may precede the fallthrough".into());}
             locals.push(python_local(&statement.text,&mut scope,cancel)?);
@@ -358,7 +378,7 @@ fn java_local(tokens:&[JavaToken<'_>],scope:&mut BTreeMap<String,Target>,cancel:
     let initializer=initializer(&collected,scope,false,cancel)?;
     if width==Target::Int&&initializer.width==Target::Long{return Err("A Java local would narrow a long initializer".into());}
     scope.insert(name.text.to_owned(),width);
-    Ok(Local{name:name.text.to_owned(),initializer})
+    Ok(Local{name:name.text.to_owned(),width,initializer})
 }
 fn java_scalar_tokens<'a>(src:&'a str,tokens:&[JavaToken<'a>],cancel:&AtomicBool)->Result<Vec<&'a str>,String>{
     let mut out=Vec::new();let mut at=0;
@@ -394,8 +414,13 @@ fn java_early<'a>(src:&'a str,body:&[JavaToken<'a>],at:usize,scope:&BTreeMap<Str
     if branch.len()<3||branch[0].text!="return"||branch[branch.len()-1].text!=";"{
         return Err("Expected one scalar return in the early Java branch".into());
     }
-    let guard=early_return(&java_scalar_tokens(src,&body[at+2..close],cancel)?,
+    let mut guard=early_return(&java_scalar_tokens(src,&body[at+2..close],cancel)?,
         &java_scalar_tokens(src,&branch[1..branch.len()-1],cancel)?,scope,target,cancel)?;
+    let range=branch[1].start..branch[branch.len()-2].end;
+    let original=&src[range.clone()];
+    if !original.contains("/*")&&!original.contains("//"){
+        guard.site=Some(ReturnSite{range,form:ReturnForm::Expression});
+    }
     Ok((guard,next))
 }
 fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
@@ -679,7 +704,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     if !binding(name){return Err("Expected the name of a function in this file".into());}
     let extension=file.to_ascii_lowercase();
     if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
-    let function=locate(src,name,extension.ends_with(".py"),cancel)?;
+    let mut function=locate(src,name,extension.ends_with(".py"),cancel)?;
     let mut fit=vec![];let mut held=vec![];let mut validation=false;
     let mut domain=crate::evolution::Domain::new();
     for line in lines{
@@ -708,10 +733,21 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     }
     if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
     let locals=local_extents(&function,&domain,cancel)?;
-    let (fit,protected_fit)=final_return_rows(&function,fit,cancel)?;
-    let (held,protected_held)=final_return_rows(&function,held,cancel)?;
+    let fit_routes=route_observations(&function,&fit,cancel)?;
+    let branch=select_repair(&fit,&fit_routes)?;
+    let held_routes=route_observations(&function,&held,cancel)?;
+    let prior_final=if branch.is_some()&&fit_routes.iter().chain(&held_routes).any(Option::is_none){
+        Some(fallthrough_initializer(&function,src,cancel)?)
+    }else{None};
+    let (fit,protected_fit)=selected_return_rows(&function,fit,fit_routes,branch,prior_final.as_ref(),cancel)?;
+    let (held,protected_held)=selected_return_rows(&function,held,held_routes,branch,prior_final.as_ref(),cancel)?;
     if fit.is_empty()||held.is_empty(){
-        return Err("Supply fitting and independent validation inputs that both reach the final return".into());
+        return Err("Supply fitting and independent validation inputs that both reach the selected return".into());
+    }
+    if let Some(index)=branch{
+        let site=function.early.get(index).and_then(|guard|guard.site.as_ref())
+            .ok_or("Cannot replace the selected early return without changing unsupported source")?;
+        function.span=site.range.clone();function.form=site.form;
     }
     if protected_fit>0||protected_held>0{
         // Observations answered by an unchanged branch do not widen the
@@ -745,6 +781,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,
         "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,"preservedLocals":locals,
         "protectedReturnCount":function.early.len(),"protectedFitCases":protected_fit,"protectedValidationCases":protected_held,
+        "editedReturn":if let Some(index)=branch{json!({"kind":"early","ordinal":index+1})}else{json!({"kind":"fallthrough"})},
         "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return",
         "wholeDomainProof":false}))))
 }
@@ -836,32 +873,79 @@ fn initializer_at(value:&Initializer,scoped:&Value)->Result<i64,String>{
     }
     evaluate(&value.expression,scoped,value.width).ok_or("Cannot evaluate protected branch on this observation".into())
 }
-fn early_outcome(function:&Function,inputs:&Value,cancel:&AtomicBool)->Result<Option<i64>,String>{
-    if function.early.is_empty(){return Ok(None);}
+fn scoped_inputs(function:&Function,inputs:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut scoped=inputs.clone();
     for local in &function.locals{
         checked(cancel)?;
         let value=initializer_at(&local.initializer,&scoped)?;
         scoped[local.name.as_str()]=json!(value);
     }
-    for guard in &function.early{
+    Ok(scoped)
+}
+fn early_outcome(function:&Function,inputs:&Value,cancel:&AtomicBool)->Result<Option<(usize,i64)>,String>{
+    if function.early.is_empty(){return Ok(None);}
+    let scoped=scoped_inputs(function,inputs,cancel)?;
+    for (branch,guard) in function.early.iter().enumerate(){
         checked(cancel)?;
         if guard.comparison.matches(initializer_at(&guard.left,&scoped)?,initializer_at(&guard.right,&scoped)?){
-            return initializer_at(&guard.value,&scoped).map(Some);
+            return initializer_at(&guard.value,&scoped).map(|value|Some((branch,value)));
         }
     }
     Ok(None)
 }
-fn final_return_rows(function:&Function,rows:Vec<Value>,cancel:&AtomicBool)->Result<(Vec<Value>,usize),String>{
-    if function.early.is_empty(){return Ok((rows,0));}
-    let mut kept=Vec::new();let mut protected=0;
-    for row in rows{
-        if let Some(value)=early_outcome(function,&row["inputs"],cancel)?{
+fn fallthrough_initializer(function:&Function,source:&str,cancel:&AtomicBool)->Result<Initializer,String>{
+    let target=function.target;
+    let mut scope=function.arguments.iter().zip(&function.narrow_arguments).map(|(name,narrow)|{
+        (name.clone(),if target==Target::Python{Target::Python}else if *narrow{Target::Int}else{Target::Long})
+    }).collect::<BTreeMap<_,_>>();
+    for local in &function.locals{scope.insert(local.name.clone(),local.width);}
+    let prior=function.prior_value(source)?;
+    if target==Target::Python{
+        initializer(&python_scalar_tokens(prior,cancel)?,&scope,true,cancel)
+    }else{
+        let scanned=java_scan(prior,cancel)?;
+        let value=initializer(&java_scalar_tokens(prior,&scanned.tokens,cancel)?,&scope,false,cancel)?;
+        if target==Target::Int&&value.width==Target::Long{return Err("Unqualified narrowing in original Java fallthrough".into());}
+        Ok(value)
+    }
+}
+type Route=Option<(usize,i64)>;
+fn route_observations(function:&Function,rows:&[Value],cancel:&AtomicBool)->Result<Vec<Route>,String>{
+    rows.iter().map(|row|{
+        checked(cancel)?;early_outcome(function,&row["inputs"],cancel)
+    }).collect()
+}
+fn select_repair(rows:&[Value],routes:&[Route])->Result<Option<usize>,String>{
+    // Choose only from fitting evidence; held-out outputs must not select or
+    // change the edited branch. An unchanged fallthrough is the default.
+    let mut selected=None;
+    for (row,route) in rows.iter().zip(routes){
+        if let Some((branch,value))=*route{
             if row["output"].as_i64()!=Some(value){
-                return Err("An observation disagrees with a protected early return; the fallthrough edit cannot repair it".into());
+                if selected.is_some_and(|prior|prior!=branch){
+                    return Err("The repair would have to change more than one early return".into());
+                }
+                selected=Some(branch);
             }
-            protected+=1;
-        }else{kept.push(row);}
+        }
+    }
+    Ok(selected)
+}
+fn selected_return_rows(function:&Function,rows:Vec<Value>,routes:Vec<Route>,selected:Option<usize>,
+    prior_final:Option<&Initializer>,cancel:&AtomicBool)->Result<(Vec<Value>,usize),String>
+{
+    let mut kept=Vec::new();let mut protected=0;
+    for (row,route) in rows.into_iter().zip(routes){
+        checked(cancel)?;
+        if route.map(|(branch,_)|branch)==selected{kept.push(row);continue;}
+        let value=if let Some((_,value))=route{value}else{
+            let original=prior_final.ok_or("Cannot qualify an observation against the original fallthrough")?;
+            initializer_at(original,&scoped_inputs(function,&row["inputs"],cancel)?)?
+        };
+        if row["output"].as_i64()!=Some(value){
+            return Err("An observation disagrees with a preserved return; no single branch edit is qualified".into());
+        }
+        protected+=1;
     }
     Ok((kept,protected))
 }
