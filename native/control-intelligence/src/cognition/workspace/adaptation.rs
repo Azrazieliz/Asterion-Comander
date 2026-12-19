@@ -466,6 +466,12 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
 // distinct, compatible transfer probe pass. A failed trial leaves it untouched.
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let mut trial:Trial=decode(s.pending.as_ref().ok_or("E_STATE: missing learning cursor")?,"learning cursor")?;
+    // Inspect the old cursor before any replay/probe migration can reset it.
+    // Once a reserved row was reachable in a fitting pass, the absence of an
+    // exact embedding is not used as proof that shared weights are clean.
+    let old_fit_reached_control=trial.fit_protocol!=FIT_PROTOCOL&&trial.candidate.replay.iter()
+        .enumerate().any(|(i,row)|row.attested_revision.is_some()&&
+            (trial.assessing||trial.rehearsals>0||i<trial.cursor));
     if trial.probes.is_none(){
         // Older trials could drop observations when a generated probe matched
         // the correction. Restore that evidence without discarding parameters
@@ -481,12 +487,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if trial.fit_protocol!=FIT_PROTOCOL{
         let genuine=trial.candidate.genuine_holdouts(&s.learning.active.net);
-        // Old cursors could update on a held-out form. A newly materialized
-        // full-form feature cannot establish clean separation in that trial.
+        // Only a first fitting pass strictly before every protected row can
+        // establish that an old in-flight candidate did not fit those rows.
         // Rebase that one candidate on serving parameters, not the app state.
-        let contaminated=genuine.iter().any(|&i|trial.candidate.net.embeddings
-            .contains_key(&feature_id(trial.candidate.replay[i].form.as_bytes()).to_string()));
-        if contaminated{
+        if old_fit_reached_control{
             trial.candidate.net=s.learning.active.net.clone();
             trial.cursor=0;trial.assessing=false;trial.rehearsals=0;
         }else if trial.assessing{trial.cursor=0;}
