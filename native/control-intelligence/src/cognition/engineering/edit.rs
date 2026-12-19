@@ -173,13 +173,16 @@ fn plain_docstring_end(source:&str,start:usize)->Option<usize>{
     }
     None
 }
-fn python_suite<'a>(source:&'a str,name:&str,arg:&str,cancel:&AtomicBool)
+enum PythonSuiteStart{Block,Inline(usize)}
+fn python_suite<'a>(source:&'a str,name:&str,cancel:&AtomicBool,
+    mut select:impl FnMut(&str)->Result<Option<PythonSuiteStart>,String>)
     ->Result<(std::ops::Range<usize>,&'a str,&'static str),String>
 {
     let mut lex=PythonLex::default();
     let mut offset=0;
     let mut found=false;
     let mut active=false;
+    let mut inline=false;
     let mut decorated=false;
     let mut first_statement=true;
     let mut docstring_end=0;
@@ -196,10 +199,19 @@ fn python_suite<'a>(source:&'a str,name:&str,arg:&str,cancel:&AtomicBool)
         let structural=logical&&!content.is_empty()&&!content.starts_with('#');
         if structural&&prefix==0{
             active=false;
-            if selection_signature(content,name,arg)?{
+            if let Some(selected)=select(content)?{
                 if found||decorated{return Err("Ambiguous or decorated Python function".into());}
-                found=true;active=true;
+                found=true;
                 newline=if raw.ends_with("\r\n"){"\r\n"}else{"\n"};
+                match selected{
+                    PythonSuiteStart::Block=>active=true,
+                    PythonSuiteStart::Inline(column)=>{
+                        if column>=line.len()||!line.is_char_boundary(column){
+                            return Err("Cannot delimit inline Python suite".into());
+                        }
+                        start=Some(offset+column);end=offset+line.len();inline=true;
+                    }
+                }
             }
             decorated=content.starts_with('@');
         }else if active&&(structural||!logical){
@@ -218,7 +230,7 @@ fn python_suite<'a>(source:&'a str,name:&str,arg:&str,cancel:&AtomicBool)
     if !lex.logical_start(){return Err("Incomplete Python string, expression or line continuation".into());}
     if !found{return Err(format!("No matching top-level Python function {name}"));}
     let start=start.ok_or("The selected Python function has no editable body")?;
-    if indent.is_empty(){return Err("Cannot establish Python suite indentation".into());}
+    if !inline&&indent.is_empty(){return Err("Cannot establish Python suite indentation".into());}
     Ok((start..end,indent,newline))
 }
 fn python_selection(source:&str,requirement:&str,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
@@ -226,7 +238,8 @@ fn python_selection(source:&str,requirement:&str,cancel:&AtomicBool)->Result<Opt
     let evidence=&result["evidence"];let spec=&evidence["contract"];
     let name=spec["function"].as_str().ok_or("Missing function identity")?;
     let arg=spec["parameter"].as_str().ok_or("Missing parameter identity")?;
-    let (suite,indent,newline)=python_suite(source,name,arg,cancel)?;
+    let (suite,indent,newline)=python_suite(source,name,cancel,
+        |line|selection_signature(line,name,arg).map(|matched|matched.then_some(PythonSuiteStart::Block)))?;
     let generated=evidence["synthesizedSource"].as_str().ok_or("Missing synthesized implementation")?;
     let (_,body)=generated.split_once('\n').ok_or("Missing synthesized suite")?;
     let mut revised=String::with_capacity(source.len());
@@ -365,7 +378,7 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let base=asterion_store::persistence::hash(original.as_bytes());
     if q["baseRevision"]!=base{return Err("E_REVISION: project source changed".into());}
     let mut current=original.to_string();let mut operations=vec![];
-    let repair=match examples::skill_request(original,file,requirements){
+    let repair=match examples::skill_request(original,file,requirements,cancel){
         Ok(Some(plan))=>{
             let Some(skill)=q.get("resolvedProjectSkill")else{
                 return Ok(json!({"state":"requires-skill","objectiveComplete":false,"baseRevision":base,"plan":plan}));

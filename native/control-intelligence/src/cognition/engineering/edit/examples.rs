@@ -10,76 +10,137 @@ enum Target{Python,Int,Long}
 struct Function{
     arguments:Vec<String>, narrow_arguments:Vec<bool>, span:Range<usize>, target:Target, placeholder:bool,
 }
-fn signature<'a>(line:&'a str,name:&str,python:bool)->Option<(Target,&'a str,&'a str)>{
+fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuiteStart)>,String>{
+    let Some(after_def)=keyword(line,"def")else{
+        if keyword(line,"async").and_then(|r|keyword(r.trim_start(),"def"))
+            .and_then(|r|r.trim_start().split_once('(')).is_some_and(|(found,_)|found.trim()==name){
+            return Err("The selected Python function is asynchronous".into());
+        }
+        return Ok(None);
+    };
+    let def=after_def.trim_start();
+    let Some((found,after_name))=def.split_once('(')else{return Ok(None);};
+    if found.trim()!=name{return Ok(None);}
+    let (parameters,tail)=after_name.split_once(')').ok_or("Expected a complete Python signature on one line")?;
+    let (declared_return,body)=tail.split_once(':').ok_or("Missing Python suite delimiter")?;
+    let declared_return=declared_return.trim();
+    if !declared_return.is_empty()&&!declared_return.strip_prefix("->").is_some_and(|t|t.trim()=="int"){
+        return Err("Expected a Python integer return".into());
+    }
+    let mut arguments=Vec::new();
+    let parameters=parameters.trim();
+    let parameters=parameters.strip_suffix(',').unwrap_or(parameters).trim();
+    if !parameters.is_empty(){
+        for each in parameters.split(','){
+            let (parameter,annotation)=each.split_once(':').map_or((each,None),|(n,a)|(n,Some(a.trim())));
+            let parameter=parameter.trim();
+            if annotation.is_some_and(|a|a!="int")||!binding(parameter)||arguments.iter().any(|a:&String|a.as_str()==parameter){
+                return Err("Expected distinct Python integer parameters".into());
+            }
+            arguments.push(parameter.to_owned());
+        }
+    }
+    let body=body.trim_start();
+    let suite=if body.is_empty()||body.starts_with('#'){PythonSuiteStart::Block}
+        else{PythonSuiteStart::Inline(line.len()-body.len())};
+    Ok(Some((arguments,suite)))
+}
+fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
+    let mut arguments=None;
+    let (suite,_,_)=python_suite(src,name,cancel,|line|{
+        Ok(python_signature(line,name)?.map(|(names,suite)|{arguments=Some(names);suite}))
+    })?;
+    let arguments=arguments.ok_or("Missing selected Python signature")?;
+    let mut lex=PythonLex::default();
+    let mut offset=suite.start;
+    let mut start=None;
+    let mut end=suite.start;
+    for raw in src[suite.clone()].split_inclusive('\n'){
+        checked(cancel)?;
+        let line=raw.trim_end_matches(['\r','\n']);
+        let (code,comment)=line.split_once('#').map_or((line,false),|(code,_)|(code,true));
+        let code=code.trim_end();
+        let content=indent_only(code);
+        if !content.is_empty(){
+            if content.contains([';','\\','"', '\'', '{','}']){
+                return Err("Not a single editable Python scalar statement".into());
+            }
+            if lex.logical_start(){
+                if start.is_some(){return Err("Expected one Python return or placeholder".into());}
+                start=Some(offset+code.len()-content.len());
+            }
+            end=offset+code.len();
+        }
+        lex.scan(code)?;
+        if comment&&!lex.logical_start(){
+            return Err("Cannot preserve a comment inside the replaced Python expression".into());
+        }
+        offset+=raw.len();
+    }
+    if !lex.logical_start(){return Err("Incomplete Python scalar expression".into());}
+    let start=start.ok_or("Missing Python scalar statement")?;
+    let statement=&src[start..end];
+    let (begin,placeholder)=if statement=="pass"{(start,true)}
+        else if let Some(expr)=keyword(statement,"return").map(str::trim_start).filter(|s|!s.is_empty()){
+            (end-expr.len(),false)
+        }else if statement.strip_prefix("return").is_some_and(|s|s.starts_with('(')){
+            // In return(expr) there is no separating whitespace to preserve.
+            (start,true)
+        }else{return Err("Expected one Python return or pass".into());};
+    Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,
+        span:begin..end,target:Target::Python,placeholder})
+}
+fn java_signature<'a>(line:&'a str,name:&str)->Option<(Target,&'a str,&'a str)>{
     let (head,rest)=line.split_once('(')?;
     let (parameters,tail)=rest.split_once(')')?;
     let mut prefix=head.split_whitespace().collect::<Vec<_>>();
     if prefix.pop()!=Some(name){return None;}
-    if python{
-        if prefix!=["def"]{return None;}
-        return Some((Target::Python,parameters,tail.strip_prefix(':')?.trim_start()));
-    }
     let ty=match prefix.pop()?{"int"=>Target::Int,"long"=>Target::Long,_=>return None};
     if prefix.iter().any(|w|!matches!(*w,"private"|"public"|"protected"|"final"|"static"|"synchronized")){return None;}
     Some((ty,parameters,tail.trim_start().strip_prefix('{')?.trim_start()))
 }
-fn locate(src:&str,name:&str,python:bool)->Result<Function,String>{
-    if src.contains("\"\"\"")||python&&src.contains("'''"){
+fn locate(src:&str,name:&str,python:bool,cancel:&AtomicBool)->Result<Function,String>{
+    if python{return locate_python(src,name,cancel);}
+    if src.contains("\"\"\""){
         return Err("Cannot delimit a function inside multiline literals".into());
     }
     let mut found=None;
     let mut offset=0;
     for raw in src.split_inclusive('\n'){
         let line=raw.trim_end();let start=offset;offset+=raw.len();
-        if python&&line.starts_with(char::is_whitespace){continue;}
-        let Some((target,params,tail))=signature(line,name,python)else{continue;};
+        checked(cancel)?;
+        let Some((target,params,tail))=java_signature(line,name)else{continue;};
+        if src[..start].rfind("/*")>src[..start].rfind("*/"){continue;}
         if found.is_some(){return Err(format!("Multiple functions match {name}"));}
-        if !python&&src[..start].rfind("/*")>src[..start].rfind("*/"){continue;}
         let mut arguments:Vec<String>=vec![];
         let mut narrow_arguments=vec![];
         for p in params.split(','){
             let p=p.trim();
-            let (variable,narrow)=if target==Target::Python {
-                (p.strip_suffix(": int").unwrap_or(p),false)
-            }else{
-                let mut words=p.split_whitespace();
-                let mut ty=words.next().ok_or("Missing parameter type")?;
-                if ty=="final"{ty=words.next().ok_or("Missing parameter type")?;}
-                let variable=words.next().ok_or("Missing parameter name")?;
-                if words.next().is_some()||!(ty=="int"||ty=="long"&&target==Target::Long){
-                    return Err("Expected scalar integer inputs without narrowing the return type".into());
-                }
-                (variable,ty=="int")
-            };
+            let mut words=p.split_whitespace();
+            let mut ty=words.next().ok_or("Missing parameter type")?;
+            if ty=="final"{ty=words.next().ok_or("Missing parameter type")?;}
+            let variable=words.next().ok_or("Missing parameter name")?;
+            if words.next().is_some()||!(ty=="int"||ty=="long"&&target==Target::Long){
+                return Err("Expected scalar integer inputs without narrowing the return type".into());
+            }
+            let narrow=ty=="int";
             if !binding(variable)||arguments.iter().any(|v|v.as_str()==variable){return Err("Expected simple distinct parameter names".into());}
             arguments.push(variable.to_owned());
             narrow_arguments.push(narrow);
         }
-        let body=if tail.is_empty(){
-            let rest=&src[offset..];let statement=rest.trim_start();
-            if python&&(rest.starts_with(|c:char|!c.is_whitespace())||!rest[..rest.len()-statement.len()].ends_with([' ','\t'])){
-                return Err("Missing indented Python function body".into());
-            }
-            statement
-        }else{&src[start+line.len()-tail.len()..]};
+        let body=if tail.is_empty(){src[offset..].trim_start()}
+            else{&src[start+line.len()-tail.len()..]};
         let body_start=src.len()-body.len();
         let line_body=body.lines().next().ok_or("Missing function body")?;
-        let (statement,end)=if python{
-            let end=line_body.find('#').unwrap_or(line_body.len());
-            let mut rest=body.lines().skip(1).filter(|l|!l.trim().is_empty()&&!l.trim_start().starts_with('#'));
-            if rest.next().is_some_and(|l|l.starts_with(char::is_whitespace)){return Err("Expected one Python return or placeholder".into());}
-            (line_body[..end].trim_end(),end)
-        }else{
-            let end=line_body.find(';').ok_or("Expected a complete return statement")?;
-            if !body[end+1..].trim_start().starts_with('}'){return Err("Expected a single Java return".into());}
-            (line_body[..end].trim_end(),end)
-        };
-        if end==0||statement.contains([';','\\','"', '\'', '{','}'])||statement.contains("/*")||statement.contains("//")&&!python{
+        let end=line_body.find(';').ok_or("Expected a complete return statement")?;
+        if !body[end+1..].trim_start().starts_with('}'){return Err("Expected a single Java return".into());}
+        let statement=line_body[..end].trim_end();
+        if end==0||statement.contains([';','\\','"', '\'', '{','}'])||statement.contains("/*")||statement.contains("//"){
             return Err("Not a single editable scalar statement".into());
         }
-        let placeholder=python&&statement=="pass";
-        if !placeholder&&!statement.starts_with("return "){return Err("Expected a single return or pass".into());}
-        let begin=body_start+if placeholder{0}else{"return ".len()};
+        if !statement.starts_with("return "){return Err("Expected a single Java return".into());}
+        let begin=body_start+"return ".len();
+        let placeholder=false;
         found=Some(Function{arguments,narrow_arguments,span:begin..body_start+statement.len(),target,placeholder});
     }
     found.ok_or_else(||format!("No matching function {name} in the selected file"))
@@ -161,7 +222,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     if !binding(name){return Err("Expected the name of a function in this file".into());}
     let extension=file.to_ascii_lowercase();
     if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
-    let function=locate(src,name,extension.ends_with(".py"))?;
+    let function=locate(src,name,extension.ends_with(".py"),cancel)?;
     let mut fit=vec![];let mut held=vec![];let mut validation=false;
     for line in lines{
         checked(cancel)?;
@@ -203,7 +264,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
 
 // Resolve the selected signature before asking the host for any executable.
 // No path, package, expression or permission comes from text in the project.
-pub(super) fn skill_request(src:&str,file:&str,requirement:&str)->Result<Option<Value>,String>{
+pub(super) fn skill_request(src:&str,file:&str,requirement:&str,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let line=requirement.trim().trim_end_matches('.').trim();
     if line.contains(['\n','\r']){return Ok(None);}
     let lower=line.to_ascii_lowercase();
@@ -216,7 +277,7 @@ pub(super) fn skill_request(src:&str,file:&str,requirement:&str)->Result<Option<
     if !binding(name)||skill.is_empty(){return Err("Specify a function and retained skill".into());}
     let extension=file.to_ascii_lowercase();
     if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected Python or Java source".into());}
-    let f=locate(src,name,extension.ends_with(".py"))?;
+    let f=locate(src,name,extension.ends_with(".py"),cancel)?;
     Ok(Some(json!({"function":name,"skill_id":skill,"parameters":f.arguments})))
 }
 
@@ -281,7 +342,7 @@ fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&Atomic
 }
 pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
     let name=plan["function"].as_str().ok_or("Missing function")?;
-    let f=locate(src,name,file.to_ascii_lowercase().ends_with(".py"))?;
+    let f=locate(src,name,file.to_ascii_lowercase().ends_with(".py"),cancel)?;
     let expr:Expr=serde_json::from_value(skill["expression"].clone()).map_err(|e|e.to_string())?;
     let mut domain:crate::evolution::Domain=serde_json::from_value(skill["domain"].clone()).map_err(|e|e.to_string())?;
     if plan["skill_id"]!=skill["skill_id"]||domain.len()!=f.arguments.len()||
