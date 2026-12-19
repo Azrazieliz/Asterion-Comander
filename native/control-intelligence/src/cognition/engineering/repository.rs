@@ -251,26 +251,33 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
     }
     Ok((module, unit))
 }
+struct ResolvedSymbol {
+    module: String,
+    symbol: String,
+    constant: bool,
+    route: Vec<(String, String)>,
+}
 fn resolve_symbol(
     units: &BTreeMap<String, Unit>,
     module: &str,
     symbol: &str,
-) -> Result<(String, String, bool), String> {
+) -> Result<ResolvedSymbol, String> {
     let mut module = module.to_owned();
     let mut symbol = symbol.to_owned();
     let mut visited = BTreeSet::new();
+    let mut route = Vec::new();
     loop {
-        if !visited.insert((module.clone(), symbol.clone())) {
+        let step = (module.clone(), symbol.clone());
+        if !visited.insert(step.clone()) {
             return Err("E_DEPENDENCY: cyclic unresolved import alias".into());
         }
+        route.push(step);
         let unit = units.get(&module).ok_or_else(|| {
             format!("E_DEPENDENCY: source module {module} is absent from the authorized snapshot")
         })?;
-        if unit.functions.contains_key(&symbol) {
-            return Ok((module, symbol, false));
-        }
-        if unit.constants.contains_key(&symbol) {
-            return Ok((module, symbol, true));
+        if unit.functions.contains_key(&symbol) || unit.constants.contains_key(&symbol) {
+            let constant = unit.constants.contains_key(&symbol);
+            return Ok(ResolvedSymbol { module, symbol, constant, route });
         }
         if let Some((m, s)) = unit.symbols.get(&symbol) {
             module = m.clone();
@@ -363,20 +370,38 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
 struct Linker<'a> {
     units: &'a BTreeMap<String, Unit>,
     pending: VecDeque<(String, String)>,
-    dependencies: BTreeSet<(String, String)>,
+    routes: BTreeMap<(String, String), Vec<(String, String)>>,
     used_modules: BTreeSet<String>,
 }
 impl<'a> Linker<'a> {
-    fn reference(&mut self, module: &str, symbol: &str) -> Result<(String, String, bool), String> {
+    fn reference(&mut self, module: &str, symbol: &str) -> Result<ResolvedSymbol, String> {
         let resolved = resolve_symbol(self.units, module, symbol)?;
-        self.used_modules.insert(resolved.0.clone());
-        if !resolved.2 {
-            self.pending
-                .push_back((resolved.0.clone(), resolved.1.clone()));
+        self.used_modules.extend(resolved.route.iter().map(|(module, _)| module.clone()));
+        if !resolved.constant {
+            self.pending.push_back((resolved.module.clone(), resolved.symbol.clone()));
         }
-        self.dependencies
-            .insert((resolved.0.clone(), resolved.1.clone()));
+        self.routes.entry((module.into(), symbol.into())).or_insert_with(|| resolved.route.clone());
         Ok(resolved)
+    }
+    fn module_attribute(&self, node: &Value, module: &str, locals: &BTreeSet<String>) -> Option<(String, String)> {
+        if kind(node) != "Attribute" || kind(&node["value"]) != "Name" { return None; }
+        let root = node["value"]["id"].as_str()?;
+        if locals.contains(root) { return None; }
+        Some((self.units[module].modules.get(root)?.clone(), node["attr"].as_str()?.to_owned()))
+    }
+    fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
+        if !resolved.constant {
+            return Err("E_UNSUPPORTED: first-class repository function values require a qualified closure representation".into());
+        }
+        let mut literal = self.units[&resolved.module].constants[&resolved.symbol].clone();
+        // Lower the actual declaration value, but leave the selected source
+        // expression pinned to the original use, not the imported module's line.
+        for key in ["lineno", "col_offset", "end_lineno", "end_col_offset"] {
+            if let Some(position) = node.get(key) { literal[key] = position.clone(); }
+            else if let Some(fields) = literal.as_object_mut() { fields.remove(key); }
+        }
+        *node = literal;
+        Ok(())
     }
     fn rewrite(
         &mut self,
@@ -429,34 +454,26 @@ impl<'a> Linker<'a> {
                 } else {
                     None
                 }
-            } else if kind(&node["func"]) == "Attribute" && kind(&node["func"]["value"]) == "Name" {
-                let root = node["func"]["value"]["id"]
-                    .as_str()
-                    .ok_or("E_SYNTAX: module call root")?;
-                if locals.contains(root) {
-                    None
-                } else {
-                    unit.modules.get(root).map(|m| {
-                        (
-                            m.clone(),
-                            node["func"]["attr"].as_str().unwrap_or("").to_owned(),
-                        )
-                    })
-                }
             } else {
-                None
+                self.module_attribute(&node["func"], module, locals)
             };
             if let Some((m, s)) = target {
-                let (m, s, is_constant) = self.reference(&m, &s)?;
-                if is_constant {
+                let resolved = self.reference(&m, &s)?;
+                if resolved.constant {
                     return Err("E_TYPE: original repository constant is not callable".into());
                 }
-                node["func"] = json!({"_type":"Name","id":qualified(&m,&s),"ctx":{"_type":"Load"}});
+                node["func"] = json!({"_type":"Name","id":qualified(&resolved.module,&resolved.symbol),"ctx":{"_type":"Load"}});
             }
             for key in ["args", "keywords"] {
                 self.rewrite(&mut node[key], module, locals, depth + 1)?;
             }
             return Ok(());
+        }
+        if node["ctx"]["_type"] == "Load" {
+            if let Some((module, symbol)) = self.module_attribute(node, module, locals) {
+                let resolved = self.reference(&module, &symbol)?;
+                return self.load_constant(node, &resolved);
+            }
         }
         if kind(node) == "Name" && node["ctx"]["_type"] == "Load" {
             let id = node["id"]
@@ -466,12 +483,8 @@ impl<'a> Linker<'a> {
             if !locals.contains(&id) {
                 let unit = &self.units[module];
                 if unit.constants.contains_key(&id) || unit.symbols.contains_key(&id) {
-                    let (m, s, constant) = self.reference(module, &id)?;
-                    if constant {
-                        *node = self.units[&m].constants[&s].clone();
-                    } else {
-                        return Err("E_UNSUPPORTED: first-class repository function values require a qualified closure representation".into());
-                    }
+                    let resolved = self.reference(module, &id)?;
+                    self.load_constant(node, &resolved)?;
                 }
             }
             return Ok(());
@@ -542,16 +555,17 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let entry = required(request, "entry")?;
     let original_module = nonempty(entry, "module")?;
     let original_symbol = nonempty(entry, "symbol")?;
-    let (entry_module, entry_symbol, is_constant) =
-        resolve_symbol(&units, &original_module, &original_symbol)?;
-    if is_constant {
+    let entry_definition = resolve_symbol(&units, &original_module, &original_symbol)?;
+    if entry_definition.constant {
         return Err("E_TYPE: executable repository entry must be an owned function".into());
     }
+    let ResolvedSymbol { module: entry_module, symbol: entry_symbol, route: entry_route, .. } = entry_definition;
+    let entry_modules = entry_route.iter().map(|(module, _)| module.clone()).collect();
     let mut linker = Linker {
         units: &units,
         pending: VecDeque::from([(entry_module.clone(), entry_symbol.clone())]),
-        dependencies: BTreeSet::new(),
-        used_modules: BTreeSet::from([entry_module.clone()]),
+        routes: BTreeMap::from([((original_module, original_symbol), entry_route)]),
+        used_modules: entry_modules,
     };
     let mut reached: BTreeMap<String, (String, Value)> = BTreeMap::new();
     let mut source_symbols = Vec::new();
@@ -598,6 +612,17 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         lines = joined.bytes().filter(|b| *b == b'\n').count() as u64;
         closure.push(json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}));
     }
+    let dependency_routes = linker.routes.values().map(|route| {
+        let definitions = route.iter().map(|(module, symbol)| {
+            let unit = &units[module];
+            let defined = unit.functions.get(symbol).or_else(|| unit.constants.get(symbol));
+            json!({"module":module,"symbol":symbol,"path":unit.path,"sourceSha256":unit.sha256,
+                "kind":if unit.functions.contains_key(symbol){"function"}else if unit.constants.contains_key(symbol){"literal-constant"}else{"import-alias"},
+                "definitionLine":defined.and_then(|node|node.get("lineno")),
+                "definitionEndLine":defined.and_then(|node|node.get("end_lineno"))})
+        }).collect::<Vec<_>>();
+        json!({"route":definitions})
+    }).collect::<Vec<_>>();
     let mut definitions = BTreeMap::new();
     for (id, (module, mut function)) in reached {
         shift_lines(&mut function, line_offsets[&module]);
@@ -616,7 +641,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let closure_identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
     Ok(
         json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
-        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"binding":linked["binding"],
+        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],
         "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":"host compiler syntax only; relative import resolution, lexical linkage and semantic lowering are native",
         "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
