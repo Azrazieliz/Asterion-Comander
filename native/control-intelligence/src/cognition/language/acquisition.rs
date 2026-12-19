@@ -259,6 +259,14 @@ pub(super) fn extend_lexicon(request: &Value,cancel:&AtomicBool)->Result<Value,S
 pub(super) fn acquire_morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut model=read_model(request)?;let predecessor=model.revision.clone();
     let acquired=native("text.acquire-morphology",json!({"observations":request["observations"],"policy":request["policy"]}),request,cancel)?;
+    // A held-out failure is an acquisition result, not a model update. In
+    // particular, do not erase the working morphology or add failed evidence
+    // to its active provenance when a subsequent corpus cannot qualify.
+    if acquired["state"]!="fitted"{
+        return Ok(json!({"state":acquired["state"],"model":model,"predecessorRevision":predecessor,
+            "selection":acquired["selection"],"activeModelChanged":false,
+            "generalLanguageQualified":false,"canonicalWrite":false}));
+    }
     model.grammar["morphology"]=acquired["morphology"].clone();
     for row in array(request,"observations")?{model.evidence.extend(source_ids(row)?);model.source_works.push(text(row,"sourceWork")?.into());}
     model.evidence.sort();model.evidence.dedup();model.source_works.sort();model.source_works.dedup();
