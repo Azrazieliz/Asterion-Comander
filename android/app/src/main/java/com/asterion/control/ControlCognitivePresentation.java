@@ -146,10 +146,10 @@ public final class ControlCognitivePresentation {
         }else if(taskState(result,"awaiting-action")&&"provider-observation".equals(status)
                 &&result.opt("answer") instanceof String observation&&!observation.isBlank()){
             message=observation;
-        }else if(taskState(result,"awaiting-action")&&"reviewable-proposal".equals(status)
-                &&Boolean.TRUE.equals(result.opt("authorizationPending"))&&Boolean.FALSE.equals(result.opt("providerCompleted"))
-                &&result.opt("answer") instanceof String proposal&&!proposal.isBlank()){
-            return new Reply(proposal,"completed");
+        }else if(taskState(result,"awaiting-action")&&"reviewable-proposal".equals(status)){
+            String proposal=reviewableProposal(result,answers);
+            if(proposal!=null)return new Reply(proposal,"completed");
+            message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
         }else if(taskState(result,"awaiting-action")){
             message="A plan is ready. It still needs authorized execution and an observed outcome.";
         }else if(conflict){
@@ -164,7 +164,7 @@ public final class ControlCognitivePresentation {
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
-                result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
+                result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(inertAnswer(answer),"completed");
             message="No complete answer was established.";
         }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
             message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
@@ -210,6 +210,31 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    private static String reviewableProposal(JSONObject result,JSONObject answers){
+        if(!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))
+                ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))
+                ||!Boolean.TRUE.equals(result.opt("authorizationPending"))||!Boolean.FALSE.equals(result.opt("providerCompleted"))
+                ||!Boolean.FALSE.equals(result.opt("worldEffectsExecuted"))||answers==null
+                ||!(result.opt("answer") instanceof String text)||text.isBlank())return null;
+        JSONObject action=answers.optJSONObject("action");
+        if(action==null||!(action.opt("package") instanceof String app)||app.isBlank()
+                ||!app.equals(result.opt("partnerPackage"))||!(action.opt("action") instanceof String name)||name.isBlank()
+                ||!name.equals(result.opt("partnerAction"))||action.optJSONObject("payload")==null
+                ||!(action.opt("expected_authority_revision") instanceof String revision)||!revision.matches("[a-f0-9]{64}"))return null;
+        try{
+            JSONObject shown=AssistantCapabilities.proposal(text);
+            // The review UI consumes the fenced display copy. Only carry it
+            // forward if it is exactly the same signed proposal as the receipt.
+            return shown!=null&&ControlCognitiveTasks.requestSha256(action).equals(ControlCognitiveTasks.requestSha256(shown))?text:null;
+        }catch(Exception invalid){return null;}
+    }
+    private static final Pattern ACTION_FENCE=Pattern.compile("(^|\\R)```asterion_action(?=\\R|$)");
+    private static String inertAnswer(String answer){
+        // Evidence can quote an action-shaped block verbatim. Keep the payload
+        // readable, but don't give quoted data the authorization affordance.
+        return AssistantStructured.singleBlock(answer,"asterion_action")==null?answer:
+            ACTION_FENCE.matcher(answer).replaceAll("$1```json");
     }
     private static JSONObject resumableDiscourse(JSONObject result,boolean historyOff){
         if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))

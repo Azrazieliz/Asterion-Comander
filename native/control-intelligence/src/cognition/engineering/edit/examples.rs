@@ -7,8 +7,24 @@ use std::ops::Range;
 
 #[derive(Clone,Copy,PartialEq)]
 enum Target{Python,Int,Long}
+#[derive(Clone,Copy)]
+enum ReturnForm{Expression,Statement,Placeholder}
 struct Function{
-    arguments:Vec<String>, narrow_arguments:Vec<bool>, span:Range<usize>, target:Target, placeholder:bool,
+    arguments:Vec<String>, narrow_arguments:Vec<bool>, span:Range<usize>, target:Target, form:ReturnForm,
+}
+impl Function{
+    fn replacement(&self,expression:String)->String{
+        match self.form{ReturnForm::Expression=>expression,_=>format!("return {expression}")}
+    }
+    fn prior_value<'a>(&self,src:&'a str)->Result<&'a str,String>{
+        let selected=src.get(self.span.clone()).ok_or("Selected return span no longer exists")?;
+        match self.form{
+            ReturnForm::Expression=>Ok(selected),
+            ReturnForm::Statement=>selected.strip_prefix("return").map(str::trim_start)
+                .filter(|s|!s.is_empty()).ok_or("Missing original Python return value".into()),
+            ReturnForm::Placeholder=>Ok("None"),
+        }
+    }
 }
 fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuiteStart)>,String>{
     let Some(after_def)=keyword(line,"def")else{
@@ -80,15 +96,15 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
     if !lex.logical_start(){return Err("Incomplete Python scalar expression".into());}
     let start=start.ok_or("Missing Python scalar statement")?;
     let statement=&src[start..end];
-    let (begin,placeholder)=if statement=="pass"{(start,true)}
+    let (begin,form)=if statement=="pass"{(start,ReturnForm::Placeholder)}
         else if let Some(expr)=keyword(statement,"return").map(str::trim_start).filter(|s|!s.is_empty()){
-            (end-expr.len(),false)
+            (end-expr.len(),ReturnForm::Expression)
         }else if statement.strip_prefix("return").is_some_and(|s|s.starts_with('(')){
             // In return(expr) there is no separating whitespace to preserve.
-            (start,true)
+            (start,ReturnForm::Statement)
         }else{return Err("Expected one Python return or pass".into());};
     Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,
-        span:begin..end,target:Target::Python,placeholder})
+        span:begin..end,target:Target::Python,form})
 }
 fn java_signature<'a>(line:&'a str,name:&str)->Option<(Target,&'a str,&'a str)>{
     let (head,rest)=line.split_once('(')?;
@@ -140,8 +156,7 @@ fn locate(src:&str,name:&str,python:bool,cancel:&AtomicBool)->Result<Function,St
         }
         if !statement.starts_with("return "){return Err("Expected a single Java return".into());}
         let begin=body_start+"return ".len();
-        let placeholder=false;
-        found=Some(Function{arguments,narrow_arguments,span:begin..body_start+statement.len(),target,placeholder});
+        found=Some(Function{arguments,narrow_arguments,span:begin..body_start+statement.len(),target,form:ReturnForm::Expression});
     }
     found.ok_or_else(||format!("No matching function {name} in the selected file"))
 }
@@ -255,8 +270,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         checked(cancel)?;
         if evaluate(&expr,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
     }
-    let mut code=emit(&expr,function.target,&function.arguments,cancel)?;
-    if function.placeholder{code=format!("return {code}");}
+    let code=function.replacement(emit(&expr,function.target,&function.arguments,cancel)?);
     let mut next=src.to_owned();next.replace_range(function.span,&code);
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
         "nativeRevision":result["package_revision"],"targetExecuted":false,"wholeDomainProof":false}))))
@@ -340,6 +354,36 @@ fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&Atomic
     literal(lo,t)?;literal(hi,t)?;
     Ok([lo,hi])
 }
+// A verified expression only carries evidence for the original domain.
+// Keep the original value computation for every other input rather than
+// silently swapping in an unqualified extrapolation.
+fn guard_retained(function:&Function,source:&str,code:String,domain:&crate::evolution::Domain,
+    cancel:&AtomicBool)->Result<(String,bool),String>
+{
+    let mut terms=Vec::new();
+    for (name,narrow) in function.arguments.iter().zip(&function.narrow_arguments){
+        checked(cancel)?;
+        let [lo,hi]=bounds(domain,name)?;
+        if function.target==Target::Python{
+            // Get the builtin type through the integer literal's class:
+            // a project may itself bind the unqualified names "type" or "int".
+            terms.push(format!("((0).__class__.__class__({name}) is (0).__class__ and {lo} <= {name} <= {hi})"));
+        }else{
+            let [minimum,maximum]=if *narrow{[i64::from(i32::MIN),i64::from(i32::MAX)]}
+                else{[i64::MIN,i64::MAX]};
+            if minimum<lo{terms.push(format!("{} <= {name}",literal(lo,function.target)?));}
+            if hi<maximum{terms.push(format!("{name} <= {}",literal(hi,function.target)?));}
+        }
+    }
+    if terms.is_empty(){return Ok((function.replacement(code),false));}
+    let prior=function.prior_value(source)?;
+    let guarded=if function.target==Target::Python {
+        format!("(({code}) if {} else ({prior}))",terms.join(" and "))
+    }else{
+        format!("(({}) ? ({code}) : ({prior}))",terms.join(" && "))
+    };
+    Ok((function.replacement(guarded),true))
+}
 pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
     let name=plan["function"].as_str().ok_or("Missing function")?;
     let f=locate(src,name,file.to_ascii_lowercase().ends_with(".py"),cancel)?;
@@ -361,12 +405,13 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
         if !(lo..=hi).contains(&value){return Err(format!("Live skill input {name} is outside its qualified domain"));}
     }
     // Even an unreachable arm must be well-bound and legal emitted source.
-    let mut code=emit(&expr,f.target,&f.arguments,cancel)?;
+    let code=emit(&expr,f.target,&f.arguments,cancel)?;
     let extent=range(&expr,&mut domain,f.target,cancel)?;
     let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
     if evaluate(&expr,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
-    if f.placeholder{code=format!("return {code}");}
+    let (code,guarded)=guard_retained(&f,src,code,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
-        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false})))
+        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false,
+        "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return"})))
 }
