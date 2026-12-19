@@ -5,6 +5,8 @@ use super::*;
 
 const WIDTH:usize=32;
 const SCALE:f64=8192.;
+const MIN_SCORE:f64=0.62;
+const MIN_MARGIN:f64=0.28;
 type Row=[i32;WIDTH];
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 struct Network{
@@ -57,7 +59,21 @@ impl Network{
             else{second=second.max(score);}
         }
         let margin=best.1-second;
-        (best.1>=0.62&&margin>=0.28).then_some((best.0,quantize(margin)))
+        (best.1>=MIN_SCORE&&margin>=MIN_MARGIN).then_some((best.0,quantize(margin)))
+    }
+    // Distance from the same absolute-score and separation gates used in serving.
+    // Quantization makes a genuinely improving plateau distinguishable from a
+    // cycle without introducing a lifetime epoch budget. Only fit forms call this.
+    fn fit_status(&self,word:&str,target:&str)->(bool,u64){
+        let h=self.encode(&features(word));
+        let mut target_score=0.;let mut rival=0.0_f64;
+        for (name,row) in &self.output{
+            let score=Self::score(row,&h);
+            if name==target{target_score=score;}else{rival=rival.max(score);}
+        }
+        let margin=target_score-rival;
+        let distance=(MIN_SCORE-target_score).max(0.)+(MIN_MARGIN-margin).max(0.);
+        (target_score>=MIN_SCORE&&margin>=MIN_MARGIN,(distance*SCALE).ceil() as u64)
     }
     fn update(&mut self,word:&str,target:&str){
         let keys=features(word);let h=self.encode(&keys);
@@ -68,8 +84,10 @@ impl Network{
             let score=Self::score(row,&h);
             let residual=if label==target{1.0-score}else{-score.max(0.)};
             for j in 0..WIDTH{
-                row[j]=quantize(scalar(row[j])+residual*h[j]/norm);
-                back[j]+=residual*scalar(row[j])*(1.-h[j]*h[j]);
+                // Both derivatives must refer to the network that produced score.
+                let weight=scalar(row[j]);
+                back[j]+=residual*weight*(1.-h[j]*h[j]);
+                row[j]=quantize(weight+residual*h[j]/norm);
             }
         }
         let rate=0.12/(keys.len()as f64).sqrt();
@@ -105,6 +123,10 @@ struct Trial{
     #[serde(default)] errors:usize,
     #[serde(default)] preceding_errors:Option<usize>,
     #[serde(default)] rehearsals:usize,
+    // Optional on old checkpoints: an incomplete legacy assessment must not
+    // declare a plateau using a loss measured over only part of its fit set.
+    #[serde(default)] fit_deficit:Option<u64>,
+    #[serde(default)] preceding_deficit:Option<u64>,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
@@ -116,7 +138,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     let mut candidate=s.learning.active.clone();
     candidate.replay.retain(|row|row.form!=form&&row.probe()!=form);
     candidate.replay.push(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -185,10 +207,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
         let sample=&trial.candidate.replay[trial.cursor];
         let net=&mut trial.candidate.net;
-        let correct=net.predict(&sample.form).is_some_and(|(p,_)|p==sample.label);
+        let (correct,deficit)=net.fit_status(&sample.form,&sample.label);
         if trial.assessing{
             let transfer=net.predict(&sample.probe()).is_some_and(|(p,_)|p==sample.label);
-            if !correct{trial.errors+=1;}
+            if !correct{
+                trial.errors+=1;
+                if let Some(total)=trial.fit_deficit.as_mut(){
+                    *total=(*total).saturating_add(deficit);
+                }
+            }
             trial.passed&=correct&&transfer;
         }else if !correct||trial.cursor+1==count&&trial.rehearsals==0{
             net.update(&sample.form,&sample.label);
@@ -196,10 +223,17 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         trial.cursor+=1;used+=1;
         if trial.cursor==count{
             if trial.assessing{
-                // Rehearse misclassified original forms only while that loss
-                // strictly falls. Never fit the separate inflection probes.
-                if trial.errors==0||trial.preceding_errors.is_some_and(|prior|trial.errors>=prior){break;}
-                trial.preceding_errors=Some(trial.errors);trial.errors=0;trial.rehearsals+=1;
+                // Stop when original fit forms no longer improve, not merely
+                // because the number of incorrect labels is unchanged. The
+                // compared pair is discrete, nonnegative and strictly decreasing.
+                // Neither synthetic probe outcomes nor probe margins drive updates.
+                let stalled=trial.preceding_errors.is_some_and(|prior|{
+                    trial.errors>prior||(trial.errors==prior&&trial.fit_deficit.zip(trial.preceding_deficit)
+                        .is_some_and(|(now,before)|now>=before))
+                });
+                if trial.errors==0||stalled{break;}
+                trial.preceding_errors=Some(trial.errors);trial.preceding_deficit=trial.fit_deficit;
+                trial.errors=0;trial.fit_deficit=Some(0);trial.rehearsals+=1;
                 trial.passed=true;trial.cursor=0;trial.assessing=false;
             }else{trial.cursor=0;trial.assessing=true;}
         }
@@ -210,6 +244,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
         "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":count,"source":s.source,
+        "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
     if trial.passed{
