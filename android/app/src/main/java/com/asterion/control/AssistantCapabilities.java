@@ -120,8 +120,13 @@ final class AssistantCapabilities {
         String raw=AssistantStructured.singleBlock(response,"asterion_action");
         if(raw==null||raw.length()>5000)return null;
         JSONObject object=new JSONObject(raw);
-        if(object.length()!=3||!(object.opt("package") instanceof String)||!(object.opt("action") instanceof String)||
+        if(!(object.opt("package") instanceof String)||!(object.opt("action") instanceof String)||
             !(object.opt("payload") instanceof JSONObject))return null;
+        if(object.length()==3)return object;
+        // Native proposals carry the exact signed pack the host checked. Legacy
+        // text-only proposals still get normal review and live validation.
+        if(object.length()!=4||!(object.opt("expected_authority_revision") instanceof String revision)||
+            !revision.matches("[a-f0-9]{64}"))return null;
         return object;
     }
     /** Bind the internal proposal used by both assistant and cognitive dispatch.

@@ -115,8 +115,10 @@ fn parse(s:&Interaction)->Option<Value>{
             (plugin[..index].trim_end().trim_end_matches(" with"),value)
         }else{(plugin,json!({}))};
         let (app,action)=target.rsplit_once(' ')?;
-        if !identifier(app)||!identifier(action)||action.contains(' '){return None;}
-        return Some(json!({"kind":"signed-action","partner":app,"action":action,"payload":payload}));
+        let offset=original.len()-plugin.len();
+        let partner=original.get(offset..offset+app.len())?.trim();
+        if !identifier(partner)||!identifier(action)||action.contains(' '){return None;}
+        return Some(json!({"kind":"signed-action","partner":partner,"action":action,"payload":payload}));
     }
     let explicit_skill=body.starts_with("skill ");
     body=body.strip_prefix("skill ").unwrap_or(body);
