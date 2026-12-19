@@ -120,6 +120,9 @@ public final class ControlCognitivePresentation {
         String state="unresolved",message;
         if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
             state="cancelled";message="Work was cancelled.";
+        }else if(result.has("contextLearning")){
+            Reply feedback=contextualLearning(envelope,result,historyOff);
+            state=feedback.state();message=feedback.text();
         }else if(result.has("contextInterpretation")){
             // The learner proposed a meaning, not a confirmed reading. Do not
             // pass it into completed-turn actions or quote unaudited prose.
@@ -231,6 +234,39 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    private static Reply contextualLearning(JSONObject envelope,JSONObject result,boolean historyOff){
+        JSONObject receipt=result.optJSONObject("contextLearning"),grounding=result.optJSONObject("grounding");
+        if(!INTERACTION.equals(result.opt("schema"))||receipt==null||grounding==null
+                ||!"asterion.control.context-learning/1".equals(receipt.opt("schema"))
+                ||!(receipt.opt("feedbackSource") instanceof String source)||source.isBlank()
+                ||!source.equals(grounding.opt("utteranceSource")))
+            return new Reply("I couldn’t confirm what happened to that feedback.","unresolved");
+        boolean stored=!historyOff&&saveAllowed(result)&&saveAllowed(envelope);
+        boolean done="done".equals(result.opt("phase"))&&allowsAnswer(envelope)&&allowsAnswer(result)
+            &&Boolean.TRUE.equals(result.opt("objectiveComplete"));
+        String active=receipt.opt("activeRevision") instanceof String pin?pin:"";
+        Object candidate=receipt.opt("candidateRevision");
+        switch(receipt.optString("state")){
+            case "activated":
+                if(done&&!active.isBlank()&&active.equals(candidate)&&(historyOff||
+                        stored&&!result.optString("contextRecordId").isBlank()))
+                    return new Reply(historyOff?"The checked update is active for this conversation.":
+                        "The checked update is active. It improved on examples kept separate from training.","completed");
+                return new Reply("An update passed its checks, but I couldn’t confirm that it’s active.","unresolved");
+            case "training":
+                boolean saved=stored&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint"));
+                return new Reply("I’m checking a possible update. It isn’t active yet."+
+                    (saved?" Progress is saved.":""),"suspended");
+            case "awaiting-independent-evidence":
+                return new Reply("This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
+            case "retained-prior":
+                return new Reply("The possible update didn’t pass its checks. What I already use hasn’t changed.","unresolved");
+            case "no-change":
+                return new Reply("That feedback didn’t change what I use.",done?"completed":"unresolved");
+            default:
+                return new Reply("I couldn’t confirm an update from that feedback.","unresolved");
+        }
     }
     private static String contextualQuery(JSONObject envelope,JSONObject result,JSONObject answers,
                                           boolean continuing,boolean historyOff){
