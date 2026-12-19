@@ -184,11 +184,11 @@ public final class ControlCognitivePresentation {
                 boolean needTuples=needsJoinedRows(answers);
                 if(needTuples||answer==null){
                     String exact=groundedOutcome(envelope,result,answers,needTuples&&answer!=null);
-                    if(exact!=null)return new Reply(inertAnswer(exact),"completed");
+                    if(exact!=null)return completedQueryReply(envelope,result,answers,exact,historyOff);
                 }
             }
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
-                answer!=null)return new Reply(inertAnswer(answer),"completed");
+                answer!=null)return completedQueryReply(envelope,result,answers,answer,historyOff);
             message="No complete answer was established.";
         }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
             message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
@@ -235,6 +235,30 @@ public final class ControlCognitivePresentation {
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
     }
+    private static Reply completedQueryReply(JSONObject envelope,JSONObject result,JSONObject answers,
+                                             String answer,boolean historyOff){
+        JSONObject offer=result.optJSONObject("contextTeachingOffer"),meaning=result.optJSONObject("meaning"),
+            grounding=result.optJSONObject("grounding");
+        String shown=inertAnswer(answer);
+        if(historyOff||offer==null||meaning==null||grounding==null||
+                !saveAllowed(result)||!saveAllowed(envelope)||result.optString("contextRecordId").isBlank()||
+                !"asterion.control.context-teaching-offer/1".equals(offer.opt("schema"))||
+                !"owner-confirmable-symbolic-interpretation".equals(offer.opt("basis"))||
+                !(offer.opt("utteranceSource") instanceof String source)||source.isBlank()||
+                !source.equals(grounding.opt("utteranceSource"))||
+                !"query".equals(meaning.opt("act"))||!"relational-discourse/1".equals(meaning.opt("composition"))||
+                Boolean.TRUE.equals(meaning.opt("explain"))||meaning.optJSONObject("contextModel")!=null||
+                result.optJSONObject("contextInterpretation")!=null)
+            return new Reply(shown,"completed");
+        JSONArray atoms=meaning.optJSONArray("atoms");
+        if(atoms==null||atoms.length()<2)return new Reply(shown,"completed");
+        InterpretedQuestion reading=interpretedQuestion(meaning);
+        if(reading==null||groundedOutcome(envelope,result,answers,false,reading)==null)
+            return new Reply(shown,"completed");
+        if(!shown.contains(reading.text()))shown+="\n\n"+reading.text();
+        shown+="\nIf that’s what you meant, reply “remember this interpretation” to add it as a learning example.";
+        return new Reply(inertAnswer(shown),"completed");
+    }
     private static Reply contextualLearning(JSONObject envelope,JSONObject result,boolean historyOff){
         JSONObject receipt=result.optJSONObject("contextLearning"),grounding=result.optJSONObject("grounding");
         if(!INTERACTION.equals(result.opt("schema"))||receipt==null||grounding==null
@@ -263,7 +287,9 @@ public final class ControlCognitivePresentation {
                 return new Reply("I’m checking a possible update. It isn’t active yet."+
                     (saved?" Progress is saved.":""),"suspended");
             case "awaiting-independent-evidence":
-                return new Reply("This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
+                return new Reply(published&&"owner-confirmed-symbolic-interpretation".equals(receipt.opt("labelBasis"))?
+                    "I kept that interpretation example. I need separate evidence before it changes what I use.":
+                    "This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
             case "retained-prior":
                 return new Reply("The possible update didn’t pass its checks. What I already use hasn’t changed.","unresolved");
             case "requires-retained-conversation":
