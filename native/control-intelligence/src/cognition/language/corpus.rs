@@ -221,6 +221,55 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
     Ok((observations,json!(receipts),json!(issues)))
 }
 
+// A qualified English fit is additive to the supplied model. Do not
+// replace any existing language or feature-family behavior with a newer fit.
+fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],cancel:&AtomicBool)->Result<(),String>{
+    if request.get("model").is_none(){return Ok(());}
+    let mut model=read_model(request)?;
+    reply["predecessorRevision"]=json!(model.revision);
+    reply["activeModelChanged"]=json!(false);
+    reply["addedEnglishRules"]=json!(0);
+    if reply["state"]!="fitted"{reply["model"]=json!(model);return Ok(());}
+    let learned=&reply["morphology"];
+    let current=&model.grammar["morphology"];
+    if !current.is_null()&&current["schema"]!="asterion.morphology/1"{
+        return Err("E_LANGUAGE_MODEL: cannot merge an unsupported morphology schema".into());
+    }
+    let previous=if current.is_null(){Vec::new()}else{array(current,"rules")?.clone()};
+    let categories=array(&model.grammar,"categories")?;
+    let domains=&model.grammar["featureDomains"];
+    let mut additions=Vec::new();
+    for rule in array(learned,"rules")?{
+        cancelled(cancel)?;
+        if rule["language"]!="en"||!categories.contains(&rule["category"]){continue;}
+        let declared=rule["features"].as_object().is_some_and(|features|features.iter().all(|(key,value)|
+            domains.get(key).and_then(Value::as_array).is_some_and(|values|values.contains(value))));
+        if !declared||previous.iter().any(|old|old["language"]==rule["language"]&&old["category"]==rule["category"]
+            &&old["features"]==rule["features"]){continue;}
+        additions.push(rule.clone());
+    }
+    if additions.is_empty(){reply["model"]=json!(model);return Ok(());}
+    let added=additions.len();
+    let mut rules=previous;rules.extend(additions);
+    let mut evidence=current.get("evidence").and_then(Value::as_array).cloned().unwrap_or_default();
+    evidence.extend(array(learned,"evidence")?.iter().cloned());
+    let mut roots=evidence.into_iter().map(|root|root.as_str().map(str::to_owned)
+        .ok_or("E_LANGUAGE_EVIDENCE: morphology source identity")).collect::<Result<Vec<_>,_>>()?;
+    roots.sort();roots.dedup();
+    let mut merged=json!({"schema":"asterion.morphology/1","rules":rules,"evidence":roots,"independentlyAccepted":false});
+    merged["revision"]=json!(digest("acquired-morphology",&merged)?);
+    model.grammar["morphology"]=merged;
+    let mut grammar=model.grammar.clone();grammar.as_object_mut().ok_or("E_LANGUAGE_MODEL: grammar object")?.remove("revision");
+    model.grammar["revision"]=json!(digest("control-WP09-grammar-with-morphology",&grammar)?);
+    model.evidence.extend(roots);model.evidence.sort();model.evidence.dedup();
+    for document in documents{model.source_works.push(text(document,"sourceWork")?.to_owned());}
+    model.source_works.sort();model.source_works.dedup();
+    reply["model"]=json!(seal_model(model)?);
+    reply["activeModelChanged"]=json!(true);
+    reply["addedEnglishRules"]=json!(added);
+    Ok(())
+}
+
 pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let documents=array(request,"documents")?;
     if !documents.is_empty()&&documents.iter().all(|document|document["language"]=="en"){
@@ -229,10 +278,12 @@ pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String
         let (observations,receipts,issues)=english_morphology_sources(documents,limit,cancel)?;
         let count=observations.len();
         let result=native("text.acquire-morphology",json!({"observations":observations,"policy":request["policy"]}),request,cancel)?;
-        return Ok(json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
+        let mut reply=json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
             "lexicalObservationCount":count,"corpusDocuments":receipts,"unresolvedAlignments":issues,
             "alignmentScope":"exact-english-token-spans-independent-of-dependency-replay",
-            "selectionUsedToFit":false,"generalLanguageQualified":false,"worldFactsAsserted":false}));
+            "selectionUsedToFit":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
+        attach_english_morphology(request,&mut reply,documents,cancel)?;
+        return Ok(reply);
     }
     let mut imported=import(request,cancel)?;let mut observations=Vec::new();
     let sentences=imported["observations"].take();
