@@ -52,6 +52,17 @@ final class ControlNativeActions {
         String conversation=owner.getString("conversation_id");
         JSONObject rows=store.metadataSnapshot().getJSONObject("records");
         JSONObject descriptor=null;
+        JSONObject context=forSource?null:result.getJSONObject("context");
+        JSONObject discourse=context==null?null:context.optJSONObject("discourse");
+        if(context!=null&&discourse==null)context.put("discourse",discourse=new JSONObject());
+        // Resolve authority from the live store on
+        // every turn; a saved signature is not permission to execute a skill.
+        JSONObject pending=discourse==null?null:discourse.optJSONObject("pendingSkillInputs");
+        boolean continuing=Boolean.TRUE.equals(plan.opt("completePendingInputs"));
+        if(discourse!=null&&!continuing)discourse.remove("pendingSkillInputs");
+        if(continuing&&(pending==null||!name.equals(pending.opt("skill_id"))||
+                !project.equals(pending.opt("project"))||!conversation.equals(pending.opt("conversation_id"))))
+            return unresolved(result,"The requested skill inputs are no longer pending.");
         String recordId="";int best=0;boolean ambiguous=false;
         for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
             String id=it.next();JSONObject row=rows.getJSONObject(id);
@@ -59,11 +70,17 @@ final class ControlNativeActions {
             int rank=rank(row,candidate,project,conversation);
             if(candidate==null||!name.equalsIgnoreCase(candidate.optString("skill_id")))continue;
             if(rank==0||rank<best)continue;
+            if(continuing&&(!id.equals(pending.opt("recordId"))||
+                !candidate.getString("expectedRevision").equals(pending.opt("revision"))||
+                !candidate.getString("source_generation").equals(pending.opt("sourceGeneration"))))continue;
             if(!plan.isNull("expectedRevision")&&!plan.getString("expectedRevision").equals(candidate.opt("expectedRevision")))continue;
             if(best==rank){ambiguous=true;continue;}
             best=rank;descriptor=candidate;recordId=id;ambiguous=false;
         }
-        if(descriptor==null)return unresolved(result,"No qualified revision of "+name+" is available in this scope.");
+        if(descriptor==null){
+            if(continuing)discourse.remove("pendingSkillInputs");
+            return unresolved(result,"No qualified revision of "+name+" is available in this scope.");
+        }
         if(ambiguous)return unresolved(result,"Several qualified revisions of "+name+" match. Select a revision in Native work.");
         JSONObject domain=descriptor.getJSONObject("domain");
         if(forSource){
@@ -78,7 +95,7 @@ final class ControlNativeActions {
             plan.put("inputs",sample).put("positional",new JSONArray());
         }
         JSONObject given=plan.getJSONObject("inputs");
-        JSONObject previous=plan.optJSONObject("previousInputs");
+        JSONObject previous=continuing?pending.getJSONObject("inputs"):plan.optJSONObject("previousInputs");
         JSONObject inputs=previous==null?new JSONObject():new JSONObject(previous.toString());
         java.util.Set<String> assigned=new java.util.HashSet<>();
         for(java.util.Iterator<String> it=given.keys();it.hasNext();){
@@ -99,13 +116,26 @@ final class ControlNativeActions {
             if(order==null||args.length()!=order.length())return unresolved(result,"Supply named inputs for "+name+" "+domain.toString());
             for(int i=0;i<args.length();i++)inputs.put(order.getString(i),args.get(i));
         }
-        if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+" "+domain.toString());
+        java.util.SortedSet<String> missing=new java.util.TreeSet<>();
         for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
             String key=it.next();JSONArray bounds=domain.getJSONArray(key);
+            if(!inputs.has(key)){missing.add(key);continue;}
             Object value=inputs.opt(key);
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
                 return unresolved(result,"Expected "+key+" in "+bounds.toString());
         }
+        if(!missing.isEmpty()&&!forSource){
+            String detail="To run "+descriptor.getString("skill_id")+", supply "+String.join(", ",missing)+
+                ". Reply in the form: with "+missing.first()+"=<value>.";
+            JSONObject waiting=new JSONObject().put("skill_id",descriptor.getString("skill_id"))
+                .put("project",project).put("conversation_id",conversation).put("recordId",recordId)
+                .put("sourceGeneration",descriptor.getString("source_generation")).put("revision",descriptor.getString("expectedRevision"))
+                .put("inputs",inputs).put("missing",new JSONArray(missing));
+            discourse.put("pendingSkillInputs",waiting);
+            linkSkillEvidence(discourse,recordId);
+            return unresolved(result,detail).put("answer",detail).put("answers",new JSONObject().put("status","needs-input"));
+        }
+        if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+" "+domain);
         JSONObject request=new JSONObject(descriptor.toString()).put("inputs",inputs)
             .put("requestId",owner.getString("requestId")).put("memory_bytes",owner.optLong("memory_bytes",32L<<20));
         if(forSource)request.put("includeSourceExpression",true);
@@ -122,17 +152,19 @@ final class ControlNativeActions {
         if(forSource)return new JSONObject().put("skill_id",name).put("domain",domain)
             .put("revision",output.getString("revision")).put("expression",output.getJSONObject("sourceExpression"))
             .put("inputs",inputs).put("result",receipt.get("result"));
-        JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
-        if(discourse==null)discourse=new JSONObject();
-        JSONArray dependencies=discourse.optJSONArray("record_ids");
-        if(dependencies==null)dependencies=new JSONArray();
-        boolean included=false;for(int i=0;i<dependencies.length();i++)if(recordId.equals(dependencies.opt(i)))included=true;
-        if(!included)dependencies.put(recordId);
+        discourse.remove("pendingSkillInputs");
+        linkSkillEvidence(discourse,recordId);
         JSONObject observed=new JSONObject().put("skill_id",descriptor.getString("skill_id")).put("inputs",inputs)
             .put("revision",output.getString("revision")).put("result",receipt.get("result"));
-        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result")).put("record_ids",dependencies));
+        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result")));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
+    }
+    private static void linkSkillEvidence(JSONObject discourse,String recordId)throws Exception{
+        JSONArray ids=discourse.optJSONArray("record_ids");
+        if(ids==null)discourse.put("record_ids",ids=new JSONArray());
+        for(int i=0;i<ids.length();i++)if(recordId.equals(ids.opt(i)))return;
+        ids.put(recordId);
     }
     private static JSONObject observed(Context app,JSONObject owner,JSONObject plan,JSONObject result,
                                        ControlNativeCognition.Kernel invoke,java.util.List<AssistantActionRecord> live)throws Exception{
