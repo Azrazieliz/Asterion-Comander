@@ -1136,6 +1136,25 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         });
         return true;
     }
+    private record NativeContextScope(String conversation,String project){}
+    private static NativeContextScope nativeContextScope(JSONObject task){
+        if(!ControlNativeCognition.OPERATION.equals(task.opt("operation")))return null;
+        JSONObject request=task.optJSONObject("request");if(request==null)return null;
+        String conversation=request.optString("conversation_id","");
+        return conversation.isBlank()?null:new NativeContextScope(conversation,request.optString("project","General"));
+    }
+    private Map<NativeContextScope,JSONObject> contextContinuations(List<JSONObject> eligible,long now){
+        Map<NativeContextScope,JSONObject> continuing=new HashMap<>();
+        for(JSONObject task:eligible){
+            NativeContextScope scope=nativeContextScope(task);
+            if(scope==null||!hasNativeCursor(task)||!ControlAttentionPolicy.assess(health,task,0,0,workerLimit,now).admitted)continue;
+            JSONObject prior=continuing.get(scope);
+            long created=task.optLong("createdAt",now),priorCreated=prior==null?now:prior.optLong("createdAt",now);
+            if(prior==null||created<priorCreated||(created==priorCreated&&task.optString("id").compareTo(prior.optString("id"))<0))
+                continuing.put(scope,task);
+        }
+        return continuing;
+    }
     private record FairDrain(JSONObject waiter,long spare){}
     private FairDrain fairDrain(JSONObject waiter,long now)throws Exception{
         if(readyTurn(waiter)==Long.MAX_VALUE)return null;
@@ -1181,7 +1200,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         // short forever. Protect only the first aged, independently runnable
         // waiter in this pass. No slot is acquired and no worker interrupted.
         FairDrain drain=null;
+        Map<NativeContextScope,JSONObject> continuing=contextContinuations(eligible,now);
         for(JSONObject task:eligible){
+            // Context rebases deliberately invalidate context-dependent
+            // parsing and learning trials. Don't let a later turn in the
+            // same scope publish between every slice of runnable work.
+            // A paused or genuinely blocked turn holds no scope priority.
+            JSONObject prior=continuing.get(nativeContextScope(task));
+            if(prior!=null&&prior!=task){task.put("reason","waiting_native_context");continue;}
             if(conflicts(task)){
                 if(drain==null)drain=fairDrain(task,now);
                 task.put("reason","waiting_ownership");continue;
