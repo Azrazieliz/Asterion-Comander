@@ -437,6 +437,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
     let function=locate(src,name,extension.ends_with(".py"),cancel)?;
     let mut fit=vec![];let mut held=vec![];let mut validation=false;
+    let mut domain=crate::evolution::Domain::new();
     for line in lines{
         checked(cancel)?;
         if matches!(line.trim_end_matches(':').to_ascii_lowercase().as_str(),"validation"|"check"|"validate"){
@@ -451,6 +452,13 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         }
         if function.target==Target::Int&&i32::try_from(y).is_err(){
             return Err("Observation is outside the declared Java int return domain".into());
+        }
+        // The fitted patch may operate over the bounds of observed *inputs*.
+        // Validation outcomes are never used to fit it or expand those bounds.
+        for (name,&value) in function.arguments.iter().zip(&values){
+            let bounds=domain.entry(name.clone()).or_insert([value,value]);
+            bounds[0]=bounds[0].min(value);
+            bounds[1]=bounds[1].max(value);
         }
         let inputs=function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>();
         let row=json!({"inputs":inputs,"output":y});
@@ -469,10 +477,16 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         checked(cancel)?;
         if evaluate(&decoded,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
     }
-    let code=function.replacement(emitted);
+    // A passing sample does not rule out target overflow in the gaps or
+    // justify replacing the previous algorithm outside the observed bounds.
+    let extent=range(&decoded,&mut domain,function.target,cancel)?;
+    let (code,guarded)=guarded_replacement(&function,src,emitted,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(function.span,&code);
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
-        "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,"wholeDomainProof":false}))))
+        "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,
+        "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,
+        "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return",
+        "wholeDomainProof":false}))))
 }
 
 // Resolve the selected signature before asking the host for any executable.
@@ -553,10 +567,10 @@ fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&Atomic
     literal(lo,t)?;literal(hi,t)?;
     Ok([lo,hi])
 }
-// A verified expression only carries evidence for the original domain.
-// Keep the original value computation for every other input rather than
-// silently swapping in an unqualified extrapolation.
-fn guard_retained(function:&Function,source:&str,code:String,domain:&crate::evolution::Domain,
+// Restrict a replacement to its admitted input bounds and keep the original
+// value computation elsewhere. This guard doesn't prove the candidate's
+// expected result on every input inside those bounds.
+fn guarded_replacement(function:&Function,source:&str,code:String,domain:&crate::evolution::Domain,
     cancel:&AtomicBool)->Result<(String,bool),String>
 {
     let mut terms=Vec::new();
@@ -608,7 +622,7 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
     let extent=range(&decoded,&mut domain,f.target,cancel)?;
     let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
     if evaluate(&decoded,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
-    let (code,guarded)=guard_retained(&f,src,code,&domain,cancel)?;
+    let (code,guarded)=guarded_replacement(&f,src,code,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
         "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false,
