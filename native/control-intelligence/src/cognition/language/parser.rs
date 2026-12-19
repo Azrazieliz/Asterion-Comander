@@ -803,6 +803,16 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
             let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            // Reconstruction above independently checks the exact resolved
+            // meaning against this derivation. An already replayed equal or
+            // cheaper proof of that very meaning cannot be improved by this
+            // root, and cannot hide a separate interpretation.
+            let key=digest("control-language-meaning",&meaning)?;
+            if state.verified.get(&key).is_some_and(|proof|
+                proof["meaning"]==meaning&&proof["surfaceReplayed"]==true&&proof["grammarRevision"]==model.grammar["revision"]&&
+                proof["cost"].as_u64().is_some_and(|cost|cost<=node.cost)){
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
             let tree=json!({"root":root,"nodes":tree_nodes});
             let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
@@ -813,7 +823,6 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if replay["state"]!="realized"||replay["text"]!=input||replay["meaning"]!=meaning{
                 state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
             }
-            let key=digest("control-language-meaning",&meaning)?;
             let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
                 "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
