@@ -112,6 +112,7 @@ public final class ControlCognitivePresentation {
             "volatile-history-disabled".equals(envelope.opt("retention"));
         JSONArray conflicts=answers==null?null:answers.optJSONArray("conflicts");
         boolean conflict="inconsistent".equals(status)||conflicts!=null&&conflicts.length()>0;
+        JSONObject currentLearning=currentExplicitLearning(result,historyOff);
         boolean profile="native-profile".equals(block)||fixedProfile(result)||fixedProfile(blocker);
         boolean paused=taskState(result,"paused")||taskState(envelope,"paused");
         boolean waiting=taskState(result,"suspended")||taskState(envelope,"suspended")||
@@ -167,7 +168,11 @@ public final class ControlCognitivePresentation {
         }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
             message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
         }else if("learning-assessment".equals(kind)){
-            message="The update failed its retention or inflection checks. The previous parameters are still active.";
+            if(currentLearning!=null&&"retained-prior".equals(currentLearning.opt("state"))
+                    &&Boolean.TRUE.equals(currentLearning.opt("awaitingMoreEvidence"))){
+                message="I kept that example for this conversation, but haven’t changed what I use yet. "
+                    +"If you can, give a different form of the same word and confirm that it means the same thing.";
+            }else message="The correction didn’t pass the learning checks. The previous learning is still active.";
         }else if("no-learning-predecessor".equals(kind)){
             message="There is no earlier learning revision in this conversation.";
         }else if("reference-resolution".equals(kind)){
@@ -190,8 +195,26 @@ public final class ControlCognitivePresentation {
             message=matches==null?"I couldn’t put the result into a complete answer.":
                 "The available evidence supports these matches. I couldn’t turn them into a full reply.\n"+matches;
         }else message="No complete answer was established.";
+        if("unresolved".equals(state)&&currentLearning!=null&&"activated".equals(currentLearning.opt("state"))){
+            JSONObject meaning=result.optJSONObject("meaning");
+            JSONObject correction=meaning==null?null:meaning.optJSONObject("lexicalCorrection");
+            if(correction!=null&&currentLearning.opt("candidateRevision") instanceof String revision
+                    &&!revision.isBlank()&&revision.equals(correction.opt("revision")))
+                message="I learned that correction, but the original question still isn’t resolved. "+message;
+        }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    private static JSONObject currentExplicitLearning(JSONObject result,boolean historyOff){
+        if(!INTERACTION.equals(result.opt("schema")))return null;
+        JSONObject receipt=result.optJSONObject("adaptation"),grounding=result.optJSONObject("grounding"),
+            context=result.optJSONObject("context");
+        if(receipt==null||grounding==null||context==null||context.optJSONObject("nativeLearning")==null
+                ||(!historyOff&&result.optString("contextRecordId").isBlank())
+                ||!Boolean.TRUE.equals(receipt.opt("explicitCorrection"))
+                ||!(receipt.opt("source") instanceof String source)||source.isBlank()
+                ||!source.equals(grounding.opt("utteranceSource")))return null;
+        return receipt;
     }
     /** Expose exact joined query bindings when only expression failed. Neither
      * an interpretation, a partly realized clause, nor a conditional match is a result. */
