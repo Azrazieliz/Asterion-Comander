@@ -369,8 +369,11 @@ impl ContextModel{
         for id in &sources{self.provenance.insert(id.clone(),split);}
         self.admitted.insert(evidence);
         self.patterns.insert(pattern.clone(),frame.clone());
-        match split{Split::Fit=>self.fit_frames.insert(frame.clone()),Split::HeldOut=>self.held_frames.insert(frame.clone())};
-        if let Some((_,last))=self.last_split.iter_mut().find(|(known,_)|known==&frame){*last=split;}
+        match split{
+            Split::Fit=>{self.fit_frames.insert(frame.clone());},
+            Split::HeldOut=>{self.held_frames.insert(frame.clone());},
+        }
+        if let Some(at)=self.last_split.iter().position(|(known,_)|known==&frame){self.last_split[at].1=split;}
         else{self.last_split.push((frame.clone(),split));}
         self.observations.push(Example{sources,shape:prepared.shape,features:prepared.features,pattern,frame,split});
         self.start_trial();
@@ -391,17 +394,17 @@ impl ContextModel{
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
                     Phase::FitCheck if row.split==Split::Fit=>{
-                        trial.fit_failures+=usize::from(trial.weights.select(&row.features,row.shape)!=Some(&row.frame));
+                        trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
                         let baseline=self.active.as_ref().and_then(|a|a.weights.select(&row.features,row.shape));
                         let candidate=trial.weights.select(&row.features,row.shape);
                         let before=baseline==Some(&row.frame);
                         let after=candidate==Some(&row.frame);
-                        trial.held_before+=usize::from(before);
-                        trial.held_after+=usize::from(after);
-                        trial.held_regressions+=usize::from(before&&!after);
-                        trial.held_wrong+=usize::from(candidate.is_some()&&!after);
+                        trial.held_before+=before as usize;
+                        trial.held_after+=after as usize;
+                        trial.held_regressions+=(before&&!after) as usize;
+                        trial.held_wrong+=(candidate.is_some()&&!after) as usize;
                     },
                     _=>{},
                 }
