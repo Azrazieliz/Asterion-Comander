@@ -80,6 +80,41 @@ struct LexicalChoice {
     text: String, features: Features, meaning: Value, evidence: Vec<String>, cost: u64,
 }
 
+// Bucket entries are absolute append-only arena IDs. Cursors and snapshot
+// extents remain authoritative, so rebuilds do not depend on hash iteration,
+// remap saved cursors or wake waiters that were not yet present.
+#[derive(Default)]
+struct JoinIndex(BTreeMap<String,BTreeMap<usize,BTreeSet<usize>>>);
+impl JoinIndex{
+    fn candidate(&self,category:&str,position:usize,cursor:usize,extent:usize)->Option<usize>{
+        if cursor>=extent{return None;}
+        self.0.get(category)?.get(&position)?.range(cursor..extent).next().copied()
+    }
+    fn admission(&self,category:&str,position:usize)->u64{
+        // Conservative allowance for ordered-tree entries and their buckets.
+        64+match self.0.get(category){
+            None=>512+category.len() as u64,
+            Some(positions) if !positions.contains_key(&position)=>256,
+            _=>0,
+        }
+    }
+    fn append(&mut self,category:&str,position:usize,id:usize){
+        if let Some(positions)=self.0.get_mut(category){positions.entry(position).or_default().insert(id);}
+        else{self.0.insert(category.into(),BTreeMap::from([(position,BTreeSet::from([id]))]));}
+    }
+}
+fn completion_start(node:&Node)->usize{
+    node.segments.first().map_or(node.start,|(start,_)|*start)
+}
+fn waiting_category<'a>(rules:&'a [Value],item:&Item)->Result<&'a str,String>{
+    let rule=rules.get(item.rule).ok_or("E_LANGUAGE_CHECKPOINT: waiting production")?;
+    let role=atoms(rule,item)?.get(item.dot).and_then(|a|a["child"].as_str())
+        .ok_or("E_LANGUAGE_CHECKPOINT: waiting child cursor")?;
+    let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role)
+        .ok_or("E_LANGUAGE_MODEL: undeclared semantic role")?;
+    text(requirement,"category")
+}
+
 struct Chart<'a> {
     model: &'a LanguageModel,
     rules: &'a [Value],
@@ -92,6 +127,9 @@ struct Chart<'a> {
     rule_index:BTreeMap<String,Vec<usize>>,
     lexical_index:BTreeMap<(String,u8),Vec<usize>>,
     indexed_scans:bool,
+    indexed_join:bool,
+    completions:JoinIndex,
+    waiting:JoinIndex,
 }
 
 #[derive(Default)]
@@ -341,15 +379,25 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
         },
         Task::Children{item,cursor,extent}=>{
             if *cursor>=*extent{return Ok(out);}
-            let node=state.nodes.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
-            out.tasks.push(Task::Children{item:item.clone(),cursor:cursor+1,extent:*extent});
-            if let Some(next)=advance_child(chart,state,item,node,*cursor)?{enqueue(&mut out,state,next)?;}
+            // Waiting items have not selected a child. advance_child accepts
+            // only segment zero for that first match, even for gapped nodes.
+            let selected=if chart.indexed_join{
+                chart.completions.candidate(waiting_category(chart.rules,item)?,item.position,*cursor,*extent)
+            }else{Some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let node=state.nodes.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: completion cursor")?;
+            out.tasks.push(Task::Children{item:item.clone(),cursor:selected+1,extent:*extent});
+            if let Some(next)=advance_child(chart,state,item,node,selected)?{enqueue(&mut out,state,next)?;}
         },
         Task::Wake{node,cursor,extent}=>{
             if *cursor>=*extent{return Ok(out);}
-            let item=state.waiters.get(*cursor).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
             let value=state.nodes.get(*node).ok_or("E_LANGUAGE_CHECKPOINT: completion identity")?;
-            out.tasks.push(Task::Wake{node:*node,cursor:cursor+1,extent:*extent});
+            let selected=if chart.indexed_join{
+                chart.waiting.candidate(&value.category,completion_start(value),*cursor,*extent)
+            }else{Some(*cursor)};
+            let Some(selected)=selected else{return Ok(out);};
+            let item=state.waiters.get(selected).ok_or("E_LANGUAGE_CHECKPOINT: waiter cursor")?;
+            out.tasks.push(Task::Wake{node:*node,cursor:selected+1,extent:*extent});
             if let Some(next)=advance_child(chart,state,item,value,*node)?{enqueue(&mut out,state,next)?;}
         },
         Task::Bind{item,variable,values,cursor}=>{
@@ -391,6 +439,28 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
         },
     }
     Ok(out)
+}
+
+fn restore_join(chart:&mut Chart<'_>,state:&Checkpoint,available:u64,cancel:&AtomicBool)->Result<u64,String>{
+    let mut admitted=0u64;
+    let mut completions=JoinIndex::default();
+    let mut waiting=JoinIndex::default();
+    for(id,node)in state.nodes.iter().enumerate(){
+        if cancel.load(Ordering::Acquire){return Ok(0);}
+        let start=completion_start(node);
+        admitted=admitted.saturating_add(completions.admission(&node.category,start));
+        if admitted>available{return Ok(0);}
+        completions.append(&node.category,start,id);
+    }
+    for(id,item)in state.waiters.iter().enumerate(){
+        if cancel.load(Ordering::Acquire){return Ok(0);}
+        let category=waiting_category(chart.rules,item)?;
+        admitted=admitted.saturating_add(waiting.admission(category,item.position));
+        if admitted>available{return Ok(0);}
+        waiting.append(category,item.position,id);
+    }
+    chart.completions=completions;chart.waiting=waiting;chart.indexed_join=true;
+    Ok(admitted)
 }
 
 fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
@@ -507,8 +577,8 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
     }}
     let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
-    let chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
-        indexed_scans:request["referenceLinearScans"]!=true};
+    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+        indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -530,6 +600,12 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
         }
     }
+    let mut join_bytes=0;
+    if chart.indexed_scans&&suspension.is_none()&&work>0&&!state.agenda.is_empty(){
+        join_bytes=restore_join(&mut chart,&state,memory.saturating_sub(resident),cancel)?;
+        resident=resident.saturating_add(join_bytes);
+    }
+    let started_with_join=chart.indexed_join;
     while suspension.is_none()&&!state.agenda.is_empty(){
         if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
         if consumed>=work{suspension=Some("work");break;}
@@ -540,13 +616,47 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for key in effects.seen.iter().chain(&effects.seeds){added=added.saturating_add(bytes(key)?);}
         if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);}
         if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
-        let next=resident.saturating_sub(bytes(task)?).saturating_add(added);
-        if next>memory{suspension=Some("memory");break;}
+        let waiter_category=if chart.indexed_join{
+            effects.waiter.as_ref().map(|waiter|waiting_category(chart.rules,waiter)).transpose()?
+        }else{None};
+        let mut join_added=0u64;
+        if chart.indexed_join{
+            if let Some((_,node))=&effects.node{
+                join_added=join_added.saturating_add(chart.completions.admission(&node.category,completion_start(node)));
+            }
+            if let (Some(waiter),Some(category))=(&effects.waiter,waiter_category){
+                join_added=join_added.saturating_add(chart.waiting.admission(category,waiter.position));
+            }
+        }
+        let next=resident.saturating_sub(bytes(task)?).saturating_add(added).saturating_add(join_added);
+        if next>memory{
+            if chart.indexed_join{
+                // Cache pressure must not suspend an otherwise admissible task.
+                chart.indexed_join=false;chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
+                resident=resident.saturating_sub(join_bytes);join_bytes=0;continue;
+            }
+            suspension=Some("memory");break;
+        }
         state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
-        if let Some((key,node))=effects.node{state.node_keys.insert(key);state.nodes.push(node);}
-        if let Some(waiter)=effects.waiter{state.waiters.push(waiter);}
+        if let Some((key,node))=effects.node{
+            if chart.indexed_join{chart.completions.append(&node.category,completion_start(&node),state.nodes.len());}
+            state.node_keys.insert(key);state.nodes.push(node);
+        }
+        if let Some(waiter)=effects.waiter{
+            if let Some(category)=waiter_category{chart.waiting.append(category,waiter.position,state.waiters.len());}
+            state.waiters.push(waiter);
+        }
+        join_bytes=join_bytes.saturating_add(join_added);
         state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;consumed+=1;resident=next;
     }
+    let completion_strategy=match (started_with_join,chart.indexed_join){
+        (true,true)=>"arrival-ordered-category-offset-buckets",
+        (true,false)=>"indexed-then-linear",
+        _=>"linear-reference",
+    };
+    // Replay needs the chart's arenas, not the transient search indexes.
+    chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
+    resident=resident.saturating_sub(join_bytes);
     let mut verification_error=None;
     if state.agenda.is_empty() && suspension.is_none(){
         while state.verification_cursor<state.nodes.len(){
@@ -585,6 +695,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
         "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
         "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+        "completionScanStrategy":completion_strategy,
         "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
         "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
