@@ -98,8 +98,9 @@ fn licensed_token_end(source:&str,end:usize,misc:&str)->bool{
         ||misc.split('|').any(|entry|entry=="SpaceAfter=No"))
 }
 
-fn english_observation(output:&mut Vec<Value>,document:&Value,sentence:&str,roots:&[Value],
-                       fields:&[&str],span:(usize,usize))->Option<()>{
+fn english_observation(output:&mut Vec<Value>,limit:usize,document:&Value,sentence:&str,roots:&[Value],
+                       fields:&[&str],span:(usize,usize))->Result<bool,String>{
+    let observation=(||->Option<Value>{
     if fields[2].is_empty()||fields[2]=="_"||fields[3].is_empty()||fields[3]=="_"{return None;}
     let mut features=Features::from([("language".into(),"en".into())]);
     if fields[5]!="_"{
@@ -108,14 +109,18 @@ fn english_observation(output:&mut Vec<Value>,document:&Value,sentence:&str,root
             if key.is_empty()||value.is_empty()||features.insert(key.into(),value.into()).is_some(){return None;}
         }
     }
-    output.push(json!({"id":format!("{}:{sentence}:token-{}",document["id"].as_str()?,fields[0]),
+    Some(json!({"id":format!("{}:{sentence}:token-{}",document["id"].as_str()?,fields[0]),
         "sourceWork":document["sourceWork"],"sourceRoots":roots,"partition":document["partition"],
         "lemma":fields[2],"surface":fields[1],"language":"en","category":fields[3],"features":features,
-        "originalSentenceId":sentence,"sourceByteSpan":span,"sourceDocumentSha256":document["sourceSha256"]}));
-    Some(())
+        "originalSentenceId":sentence,"sourceByteSpan":span,"sourceDocumentSha256":document["sourceSha256"]}))
+    })();
+    let Some(observation)=observation else{return Ok(false);};
+    if output.len()>=limit{return Err("E_LIMIT: admitted linguistic observation count".into());}
+    output.push(observation);
+    Ok(true)
 }
 
-fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:&mut Vec<Value>,
+fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:&mut Vec<Value>,limit:usize,
                  cancel:&AtomicBool)->Result<Vec<&'static str>,String>{
     let mut source=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){
@@ -163,7 +168,7 @@ fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:
             }
             if exact&&offset==end{
                 for(row,span)in candidates{
-                    if english_observation(output,document,identifier,roots,row,span).is_none(){
+                    if !english_observation(output,limit,document,identifier,roots,row,span)?{
                         withheld.push("missing-or-invalid-original-lexical-features");
                     }
                 }
@@ -179,7 +184,7 @@ fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:
         if !licensed_token_end(source,span.1,fields[9]){
             withheld.push("unlicensed-original-token-boundary");break;
         }
-        if english_observation(output,document,identifier,roots,fields,span).is_none(){
+        if !english_observation(output,limit,document,identifier,roots,fields,span)?{
             withheld.push("missing-or-invalid-original-lexical-features");
         }
         cursor=span.1;index+=1;expected+=1;
@@ -205,10 +210,18 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
         if roots.is_empty(){return Err("E_LANGUAGE_EVIDENCE: missing original corpus roots".into());}
         if !roots.iter().any(|root|root==hash.as_str()){roots.push(json!(hash));}
         let before=observations.len();let mut accepted=0usize;let mut rejected=0usize;let mut partial=0usize;
-        for (ordinal,block) in original.split("\n\n").filter(|block|!block.trim().is_empty()).enumerate(){
+        // Track offsets into the original for both LF and CRLF documents.
+        // The final synthetic separator is never included in an evidence span.
+        let mut start=0;let mut offset=0;let mut ordinal=0;
+        for line in original.split_inclusive('\n').chain(std::iter::once("\n")){
+            cancelled(cancel)?;
+            let end=offset;offset+=line.len();
+            if !line.trim().is_empty(){continue;}
+            let block=original.get(start..end).ok_or("E_LANGUAGE_ALIGNMENT: corpus block boundary")?;
+            start=offset;if block.trim().is_empty(){continue;}
             let previous=observations.len();
-            let withheld=english_block(block,document,ordinal,&roots,&mut observations,cancel)?;
-            if observations.len()>limit{return Err("E_LIMIT: admitted linguistic observation count".into());}
+            let withheld=english_block(block,document,ordinal,&roots,&mut observations,limit,cancel)?;
+            ordinal+=1;
             if observations.len()==previous{rejected+=1;}else{accepted+=1;if !withheld.is_empty(){partial+=1;}}
             if !withheld.is_empty(){
                 issues.push(json!({"document":document["id"],"sentenceOrdinal":ordinal,"retainedLexicalObservations":observations.len()-previous,
@@ -227,7 +240,7 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
     if request.get("model").is_none(){return Ok(());}
     let mut model=read_model(request)?;
     reply["predecessorRevision"]=json!(model.revision);
-    reply["activeModelChanged"]=json!(false);
+    reply["candidateModelChanged"]=json!(false);
     reply["addedEnglishRules"]=json!(0);
     if reply["state"]!="fitted"{reply["model"]=json!(model);return Ok(());}
     let learned=&reply["morphology"];
@@ -265,7 +278,7 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
     for document in documents{model.source_works.push(text(document,"sourceWork")?.to_owned());}
     model.source_works.sort();model.source_works.dedup();
     reply["model"]=json!(seal_model(model)?);
-    reply["activeModelChanged"]=json!(true);
+    reply["candidateModelChanged"]=json!(true);
     reply["addedEnglishRules"]=json!(added);
     Ok(())
 }
@@ -281,7 +294,7 @@ pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String
         let mut reply=json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
             "lexicalObservationCount":count,"corpusDocuments":receipts,"unresolvedAlignments":issues,
             "alignmentScope":"exact-english-token-spans-independent-of-dependency-replay",
-            "selectionUsedToFit":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
+            "selectionUsedToFit":false,"canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
         attach_english_morphology(request,&mut reply,documents,cancel)?;
         return Ok(reply);
     }
