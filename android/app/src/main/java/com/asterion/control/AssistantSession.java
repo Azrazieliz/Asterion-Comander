@@ -212,6 +212,9 @@ final class AssistantSession {
                     case "rename":details.append("\n").append(change.getString("from")).append(" → ").append(change.getString("to"))
                         .append(" · ").append(change.getInt("tokens")).append(" code tokens");break;
                     case "replace":details.append("\nReplaced ").append(change.getInt("spans")).append(" source spans");break;
+                    case "expression-repair":details.append("\nRepaired ").append(change.getString("function"))
+                        .append(" · ").append(change.getInt("fit")).append(" examples and ")
+                        .append(change.getInt("validation")).append(" separate validation cases");break;
                     case "python-selection":details.append("\nImplemented ").append(change.getString("function"))
                         .append(" · ").append(change.getInt("comparedInputs")).append(" native comparisons");break;
                 }

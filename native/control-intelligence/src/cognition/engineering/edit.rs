@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::atomic::Ordering;
 mod selection;
+mod examples;
 
 fn binding(word:&str)->bool{
     let mut chars=word.chars();
@@ -131,7 +132,13 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let base=asterion_store::persistence::hash(original.as_bytes());
     if q["baseRevision"]!=base{return Err("E_REVISION: project source changed".into());}
     let mut current=original.to_string();let mut operations=vec![];
-    for (i,line) in requirements.lines().enumerate(){
+    match examples::repair(q,original,file,requirements,cancel){
+        Ok(Some((next,proof)))=>{operations.push(proof);current=next;},
+        Ok(None)=>{},
+        Err(detail)=>{checked(cancel)?;return Ok(json!({"state":"unresolved","objectiveComplete":false,
+            "detail":detail,"baseRevision":base}));}
+    }
+    if operations.is_empty(){for (i,line) in requirements.lines().enumerate(){
         checked(cancel)?;
         if line.trim().is_empty(){continue;}
         match operation(&current,file,line,cancel){
@@ -139,7 +146,7 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             Err(detail)=>return Ok(json!({"state":"unresolved","objectiveComplete":false,
                 "failedRequirement":i+1,"detail":detail,"baseRevision":base}))
         }
-    }
+    }}
     checked(cancel)?;
     if current==original||current.trim().is_empty(){
         return Ok(json!({"state":"unresolved","objectiveComplete":false,"detail":"No source change"}));
