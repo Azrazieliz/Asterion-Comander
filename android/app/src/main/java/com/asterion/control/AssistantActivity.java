@@ -291,8 +291,25 @@ public final class AssistantActivity extends Activity {
         landingCharacterInfo.setText(!landingCharacterIssue.isBlank()?landingCharacterIssue:
             busy?"Opening the selected Character file…":shown?selected.displayName():"No Character file selected.");
     }
-    @Override protected void onStart(){super.onStart();landingCharacter.start();}
-    @Override protected void onStop(){landingCharacter.stop();reportLandingCharacter("");super.onStop();}
+    private ControlCognitionRuntime chatRuntime;
+    @Override protected void onStart(){
+        super.onStart();landingCharacter.start();
+        // Chat can be the only visible owner of the durable native queue.
+        if(chatRuntime==null)try{
+            chatRuntime=ControlCognitionRuntime.get(this);
+            chatRuntime.attach();
+            session.recoverNativeWork(this);
+        }catch(IllegalStateException unavailable){
+            notice("Native Chat is waiting for private storage. Your saved work is retained.");
+        }
+    }
+    private void detachChat(){
+        if(chatRuntime!=null){chatRuntime.detach();chatRuntime=null;}
+    }
+    @Override protected void onStop(){
+        detachChat();
+        landingCharacter.stop();reportLandingCharacter("");super.onStop();
+    }
     private void restoreSavedConversation(Bundle state){
         if(getLastNonConfigurationInstance() instanceof HistoryHandoff handoff){
             landingCharacter.resumeLocalPickerAfterRecreation(handoff.characterPicker);
@@ -399,7 +416,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        detachChat();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }

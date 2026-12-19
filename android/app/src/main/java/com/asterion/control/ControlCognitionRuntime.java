@@ -495,11 +495,17 @@ public final class ControlCognitionRuntime {
         try{
             boolean stopSent=false;
             while(true){
+                // A task waiting for device admission cannot reach a native
+                // quantum to refresh its own telemetry. Sampling is throttled.
+                if(hostActive.get())updateDeviceHealth();
                 JSONObject task=tasks.task(id);JSONArray provenance=task.optJSONArray("conversationSources");boolean associated=false;
                 if(provenance!=null)for(int i=0;i<provenance.length();i++)if(conversation.equals(provenance.getString(i)))associated=true;
                 if(!associated)throw new SecurityException("conversation_task_scope_changed");
                 if(cancelled.getAsBoolean()&&!stopSent){taskAction(id,"cancel");stopSent=true;continue;}
                 String state=task.optString("status");
+                if("paused".equals(state)&&"host_suspended".equals(task.opt("reason"))&&hostActive.get()){
+                    tasks.setExecutionAvailable(true);continue;
+                }
                 if("completed".equals(state)||("blocked".equals(state)&&(task.has("result")||finalDependencyStop(task)))
                     ||"paused".equals(state)||"cancelled".equals(state)){
                     JSONObject result=task.optJSONObject("result");if(result==null)result=new JSONObject().put("state",state)
