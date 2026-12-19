@@ -31,7 +31,10 @@ fn focus(s:&Interaction)->Vec<&Value>{
     grounded.or_else(||d["meaning"]["atoms"].as_array()).into_iter().flatten().collect()
 }
 fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
-    let options=focus(s).iter().filter_map(|a|a["arguments"][slot].as_str()).collect::<BTreeSet<_>>();
+    let chosen=&s.discourse["selectedReference"];
+    if chosen["slot"].as_u64()==Some(slot as u64)&&chosen["value"].is_string(){return Ok(chosen["value"].clone());}
+    let mut seen=BTreeSet::new();
+    let options=focus(s).iter().filter_map(|a|a["arguments"][slot].as_str()).filter(|v|seen.insert(*v)).collect::<Vec<_>>();
     if options.len()==1{return Ok(json!(options.first().unwrap()));}
     Err(json!({"kind":"reference-resolution","slot":slot,"options":options}))
 }
@@ -60,6 +63,8 @@ fn binary(predicate:&str,left:Value,right:Value,negative:bool)->Atom{
 fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>{
     if rows.len()!=1{return Err(json!({"kind":"correction-target"}));}
     let row=&rows[0];
+    let chosen=&s.discourse["selectedReference"];
+    let old=old.or_else(||(chosen["kind"]=="correction-target").then_some(&chosen["value"]));
     let candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate==row.predicate
         &&f.atom.arguments.len()==2&&f.atom.arguments[0]==row.arguments[0]
         &&f.sources.len()==1&&["utterance:","transient:"].iter().any(|prefix|s.source.starts_with(*prefix)&&f.sources[0].starts_with(*prefix))
@@ -81,20 +86,20 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
         ["who"|"what","does"|"do",tail @ ..]=>{
             ask=true;object=Some(json!({"var":"object"}));words=tail;
         },
-        ["what"|"who"|"where","is"|"are",tail @ ..]=>{
+        ["what"|"who"|"where","is"|"are"|"am",tail @ ..]=>{
             ask=true;subject=Some(term(s,tail,0)?);object=Some(json!({"var":"object"}));
             predicate=Some("be");words=&[];
         },
         ["who"|"what",tail @ ..]=>{ask=true;subject=Some(variable);words=tail;},
-        ["is"|"are",tail @ ..]=>{
-            ask=true;predicate=Some("be");
+        [aux @ ("is"|"are"|"am"|"isn't"|"aren't"),tail @ ..]=>{
+            ask=true;predicate=Some("be");neg=aux.ends_with("n't");
             let mut candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate=="be")
                 .filter_map(|f|f.atom.arguments.first()?.as_str())
                 .map(|name|name.split_whitespace().collect::<Vec<_>>())
                 .filter(|name|tail.starts_with(name)&&tail.len()>name.len())
                 .map(|name|name.len()).collect::<BTreeSet<_>>();
             if candidates.len()>1{return Err(json!({"kind":"reference-resolution"}));}
-            let n=candidates.pop_first().unwrap_or(1);
+            let n=candidates.pop_first().unwrap_or_else(||tail.iter().position(|w|*w=="not").unwrap_or(1));
             if n>=tail.len(){return Err(Value::Null);}
             subject=Some(term(s,&tail[..n],0)?);words=&tail[n..];
         },
@@ -151,11 +156,24 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
     Ok((binary(pred,left,right,neg),ask))
 }
 
-fn compose(s:&Interaction)->Result<Value,Value>{
-    let raw=s.text.trim();
+fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
+    let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
     if lower.contains(['?','!','\n','\r'])||lower.contains(". "){return Err(Value::Null);}
-    let mut input=lower.split_whitespace().collect::<Vec<_>>();
+    let mut input=Vec::new();
+    for token in lower.split_whitespace(){
+        match token{
+            "what's"=>input.extend(["what","is"]),
+            "who's"=>input.extend(["who","is"]),
+            "where's"=>input.extend(["where","is"]),
+            "i'm"=>input.extend(["i","am"]),
+            "it's"=>input.extend(["it","is"]),
+            "they're"=>input.extend(["they","are"]),
+            "isn't" if !input.is_empty()=>input.extend(["is","not"]),
+            "aren't" if !input.is_empty()=>input.extend(["are","not"]),
+            _=>input.push(token),
+        }
+    }
     if input.first()==Some(&"please"){input.remove(0);}
     let mut words=input.as_slice();
     let mut ask=raw.ends_with('?');
@@ -165,11 +183,12 @@ fn compose(s:&Interaction)->Result<Value,Value>{
     if let ["can"|"could"|"would","you",tail @ ..]=words{
         ask=true;words=tail;
     }
-    if let ["tell"|"remind","me",tail @ ..]=words{
+    if let ["tell"|"remind"|"show","me",tail @ ..]=words{
         ask=true;words=tail;
     }
     match words{
         ["whether"|"if",tail @ ..] if ask=>words=tail,
+        ["do","you","remember",tail @ ..]=>{ask=true;words=tail;},
         ["remember"|"note","that",tail @ ..]|["remember"|"note",tail @ ..] if !ask=>words=tail,
         ["is","it","true","that",tail @ ..]=>{words=tail;ask=true;},
         _=>{}
@@ -220,16 +239,83 @@ fn compose(s:&Interaction)->Result<Value,Value>{
     Ok(meaning)
 }
 
+// An unresolved pronoun is a suspended interpretation, never a new fact.
+// Keep its source in this discourse only; the next answer must select one
+// of the offered referents. No authority or executable plan is retained.
+fn clarification(s:&Interaction)->Option<(String,Value)>{
+    let pending=&s.discourse["clarification"];
+    let options=pending["detail"]["options"].as_array()?;
+    let text=s.text.trim().trim_end_matches(['.','!']).to_lowercase();
+    let choice=text.strip_prefix("i meant ").or_else(||text.strip_prefix("the ")).unwrap_or(&text);
+    let at=match choice.trim_end_matches(" one"){
+        "first"|"former"=>0,"second"=>1,"latter"|"last"=>options.len().checked_sub(1)?,
+        name=>options.iter().position(|v|v.as_str().is_some_and(|x|x.eq_ignore_ascii_case(name)))?,
+    };
+    let value=options.get(at)?.as_str()?;
+    Some((pending["text"].as_str()?.to_owned(),json!({"value":value,
+        "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"source":pending["source"]})))
+}
+
+fn surface(s:&Interaction,name:&str)->String{
+    let label=s.discourse["labels"][name].as_str().unwrap_or(name);
+    let parts=s.text.split_whitespace().map(|w|w.trim_matches(['.',',','?','!'])).collect::<Vec<_>>();
+    let n=name.split_whitespace().count();
+    let mut value=label.to_string();
+    if n>0&&n<=parts.len(){
+        for slice in parts.windows(n){
+            let found=slice.join(" ");
+            if found.to_lowercase()==name&&(value==name||found!=name){value=found;break;}
+        }
+    }
+    value
+}
+pub(super) fn labels(s:&Interaction)->Value{
+    let mut labels=s.discourse["labels"].clone();
+    if !labels.is_object(){labels=json!({});}
+    for a in s.meaning["atoms"].as_array().into_iter().flatten(){
+        for entity in a["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str){
+            let spelling=surface(s,entity);
+            if spelling!=entity{labels[entity]=json!(spelling);}
+        }
+    }
+    labels
+}
+fn addressed(s:&Interaction,name:&str)->String{
+    let text=surface(s,name);
+    let rest=text.split_once(' ').map(|(_,tail)|tail);
+    match name.split_whitespace().next().unwrap_or(""){
+        "i"|"me"=>"you".to_owned(),
+        "my"=>rest.map(|r|format!("your {r}")).unwrap_or(text),
+        "your"=>rest.map(|r|format!("my {r}")).unwrap_or(text),
+        _=>text,
+    }
+}
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
-    match compose(s){
-        Ok(meaning)=>{
+    let resolving=clarification(s);
+    let mut text=s.text.clone();
+    if let Some((original,choice))=&resolving{
+        text=original.clone();s.discourse["selectedReference"]=choice.clone();
+    }
+    let composed=compose(s,&text);
+    if let Some(object)=s.discourse.as_object_mut(){
+        object.remove("selectedReference");object.remove("clarification");
+    }
+    match composed{
+        Ok(mut meaning)=>{
+            if let Some((_,choice))=resolving{meaning["clarifiedBy"]=choice;}
             s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":s.discourse["source"]}]);
             s.meaning=meaning;s.language="en".into();s.phase="interpret".into();s.blocker=Value::Null;
             experience(s,"semantic.discourse",1,Some(true),Value::Null);
         },
-        Err(detail) if !detail.is_null()=>reject(s,"reference-resolution",detail),
+        Err(detail) if !detail.is_null()=>{
+            if detail["options"].as_array().is_some_and(|xs|!xs.is_empty()){
+                if !s.discourse.is_object(){s.discourse=json!({});}
+                s.discourse["clarification"]=json!({"text":text,"source":s.source,"detail":detail});
+            }
+            reject(s,"reference-resolution",detail);
+        },
         Err(_)=>return Ok(false),
     }
     Ok(true)
@@ -257,9 +343,11 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
     let verb=a["predicate"].as_str()?;
     if relation(verb)!=Some(verb)||a["arguments"].as_array()?.len()!=2{return None;}
     let negative=a["negative"].as_bool()?;
-    let plural=matches!(subject,"i"|"we"|"they"|"you");
+    let subject=addressed(s,subject);
+    let object=addressed(s,object);
+    let plural=matches!(subject.as_str(),"i"|"we"|"they"|"you");
     let surface=match verb{
-        "be"=>format!("{}{}",match subject{"i"=>"am",_ if plural=>"are",_=>"is"},if negative{" not"}else{""}),
+        "be"=>format!("{}{}",match subject.as_str(){"i"=>"am",_ if plural=>"are",_=>"is"},if negative{" not"}else{""}),
         _ if negative=>format!("{} not {verb}",if plural{"do"}else{"does"}),
         _ if plural=>verb.into(),
         "have"=>"has".into(),

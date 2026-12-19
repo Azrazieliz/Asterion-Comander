@@ -442,13 +442,13 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     let mut discourse=if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
-        let mut focus=BTreeMap::new();
+        let mut focus=Vec::new();let mut seen=BTreeSet::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
             for evidence in solution["evidence"].as_array().into_iter().flatten(){
-                let a=&evidence["atom"];focus.insert(a.to_string(),a.clone());
+                let a=&evidence["atom"];if seen.insert(a.to_string()){focus.push(a.clone());}
             }
         }
-        json!({"source":s.source,"meaning":s.meaning,"focus":focus.into_values().collect::<Vec<_>>()})
+        json!({"source":s.source,"meaning":s.meaning,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
