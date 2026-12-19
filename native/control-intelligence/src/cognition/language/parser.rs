@@ -282,16 +282,22 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
         let category=text(lexical,"category")?;
         let language=text(lexical,"language")?;
         let forms=array(lexical,"forms")?;
-        let append_form=|result:&mut Vec<LexicalChoice>,form:&str,surface:&str,features:&Features,cost:u64|{
+        let append_form=|result:&mut Vec<LexicalChoice>,form:&str,surface:&str,features:&Features,cost:u64,form_roots:&[String]|{
             for meaning in meanings{
+                let mut evidence=meaning.sources.clone();
+                if !form_roots.is_empty(){evidence.extend_from_slice(form_roots);evidence.sort();evidence.dedup();}
                 result.push(LexicalChoice{category:category.into(),language:language.into(),
                     lexeme:id.into(),form:form.into(),text:surface.into(),features:features.clone(),
-                    meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost});
+                    meaning:meaning.value.clone(),evidence,cost});
             }
         };
         for form in forms{
+            let roots=if form["evidenceKind"]=="exact-original-form-with-disjoint-corroboration"{
+                array(form,"sourceRoots")?.iter().map(|root|root.as_str().map(str::to_owned)
+                    .ok_or("E_LANGUAGE_EVIDENCE: attested lexical form root")).collect::<Result<Vec<_>,_>>()?
+            }else{Vec::new()};
             append_form(&mut result,text(form,"id")?,text(form,"text")?,&feature_values(&form["features"])?,
-                form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?);
+                form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?,&roots);
         }
         let Some(bundles)=plan.get(&(category,language))else{continue;};
         for &(bundle,features) in bundles{
@@ -305,7 +311,7 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
                 for index in (start..end).step_by(stride){
                     let template=result.get(index).ok_or("E_LANGUAGE_INVARIANT: productive form reuse cursor")?;
                     let (form,surface,features)=(template.form.clone(),template.text.clone(),template.features.clone());
-                    append_form(&mut result,&form,&surface,&features,0);
+                    append_form(&mut result,&form,&surface,&features,0,&[]);
                 }
                 continue;
             }
@@ -331,7 +337,7 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
             if !alternatives.is_empty(){
                 let features=feature_values(features)?;
                 for alternative in alternatives{
-                    append_form(&mut result,&alternative.id,&alternative.surface,&features,0);
+                    append_form(&mut result,&alternative.id,&alternative.surface,&features,0,&[]);
                 }
             }
             if let Some(key)=key{

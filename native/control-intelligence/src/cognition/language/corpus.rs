@@ -234,14 +234,113 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
     Ok((observations,json!(receipts),json!(issues)))
 }
 
+fn same_morphology_family(left:&Value,right:&Value)->bool{
+    left["language"]==right["language"]&&left["category"]==right["category"]&&left["features"]==right["features"]
+}
+
+/// A native affix rule applies only to a lemma with its required prefix and
+/// suffix. Conflicting affixes prove disjointness; unknown or overlapping
+/// domains are not evidence that an existing reading can be preserved.
+fn separate_stem_classes(left:&Value,right:&Value)->bool{
+    let l=&left["transform"];let r=&right["transform"];
+    let (Some(lp),Some(ls),Some(rp),Some(rs))=(l["removePrefix"].as_str(),l["removeSuffix"].as_str(),
+        r["removePrefix"].as_str(),r["removeSuffix"].as_str())else{return false;};
+    (!lp.starts_with(rp)&&!rp.starts_with(lp))||(!ls.ends_with(rs)&&!rs.ends_with(ls))
+}
+
+fn morphology_covers_lemma(rule:&Value,lemma:&str)->bool{
+    let change=&rule["transform"];
+    let (Some(prefix),Some(suffix),Some(minimum))=(change["removePrefix"].as_str(),change["removeSuffix"].as_str(),
+        change["minimumStemCharacters"].as_u64())else{return true;};
+    lemma.strip_prefix(prefix).and_then(|part|part.strip_suffix(suffix))
+        .is_some_and(|stem|(stem.chars().count() as u64)>=minimum)
+}
+
+#[derive(Default)]
+struct FormAttestation{
+    surface:String,
+    features:Value,
+    fit_works:BTreeSet<String>,
+    fit_documents:BTreeSet<String>,
+    fit_roots:BTreeSet<String>,
+    mixed:bool,
+    held_out_exact:bool,
+    held_out_contrary:bool,
+}
+
+// Learn an attested spelling for a known, unambiguous lemma, not a new
+// lexical sense or an affix rule. Independent originals must agree even
+// when productive morphology cannot explain the spelling.
+fn retain_corroborated_english_forms(model:&mut LanguageModel,observations:&[Value],rules:&[Value],cancel:&AtomicBool)
+    ->Result<(usize,BTreeSet<String>),String>{
+    let lexemes=array(&model.grammar,"lexemes")?;
+    let mut locators=BTreeMap::<(&str,&str),Option<usize>>::new();
+    for (index,lexeme) in lexemes.iter().enumerate(){
+        if lexeme["language"]!="en"{continue;}
+        let (Some(category),Some(lemma))=(lexeme["category"].as_str(),lexeme["lemma"].as_str())else{continue;};
+        locators.entry((category,lemma)).and_modify(|candidate|*candidate=None).or_insert(Some(index));
+    }
+    let mut evidence=BTreeMap::<(usize,String),FormAttestation>::new();
+    for fit in [true,false]{
+        for row in observations.iter().filter(|row|(row["partition"]=="fit")==fit){
+            cancelled(cancel)?;
+            let (category,lemma,surface)=(text(row,"category")?,text(row,"lemma")?,text(row,"surface")?);
+            let Some(index)=locators.get(&(category,lemma)).copied().flatten()else{continue;};
+            let lexeme=&lexemes[index];let lexical_id=text(lexeme,"id")?;
+            if !model.lexical_meanings.get(lexical_id).is_some_and(|meanings|meanings.len()==1){continue;}
+            let key=(index,serde_json::to_string(&row["features"]).map_err(|error|error.to_string())?);
+            if fit{
+                let declared=row["features"].as_object().is_some_and(|features|features.iter().all(|(name,value)|
+                    model.grammar["featureDomains"].get(name).and_then(Value::as_array).is_some_and(|values|values.contains(value))));
+                if !declared||array(lexeme,"forms")?.iter().any(|form|form["features"]==row["features"])||
+                    rules.iter().any(|rule|same_morphology_family(rule,row)&&morphology_covers_lemma(rule,lemma)){continue;}
+                let attestation=evidence.entry(key).or_insert_with(||FormAttestation{
+                    surface:surface.into(),features:row["features"].clone(),..FormAttestation::default()
+                });
+                if attestation.surface!=surface{attestation.mixed=true;continue;}
+                attestation.fit_works.insert(text(row,"sourceWork")?.to_owned());
+                attestation.fit_documents.insert(text(row,"sourceDocumentSha256")?.to_owned());
+                for root in array(row,"sourceRoots")?{
+                    attestation.fit_roots.insert(root.as_str().ok_or("E_LANGUAGE_EVIDENCE: attested form root")?.to_owned());
+                }
+            }else if let Some(attestation)=evidence.get_mut(&key){
+                // The native source scope already checks partition isolation.
+                // Recheck the corroboration itself before using the verdict.
+                if attestation.fit_works.contains(text(row,"sourceWork")?)||
+                    attestation.fit_documents.contains(text(row,"sourceDocumentSha256")?){continue;}
+                if surface==attestation.surface{attestation.held_out_exact=true;}
+                else{attestation.held_out_contrary=true;}
+            }
+        }
+    }
+    drop(locators);
+    let lexemes=model.grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: mutable lexeme catalogue")?;
+    let mut roots=BTreeSet::new();let mut added=0;
+    for ((index,_),attestation) in evidence{
+        cancelled(cancel)?;
+        if attestation.mixed||attestation.fit_works.len()<2||attestation.fit_documents.len()<2||
+            !attestation.held_out_exact||attestation.held_out_contrary{continue;}
+        let lexeme=lexemes.get_mut(index).ok_or("E_LANGUAGE_MODEL: attested lexeme identity")?;
+        let id=digest("control-corroborated-english-form",&json!({
+            "lexeme":lexeme["id"],"surface":attestation.surface,"features":attestation.features,"sourceRoots":attestation.fit_roots,
+        }))?;
+        let form=json!({"id":id,"text":attestation.surface,"features":attestation.features,"cost":0,
+            "sourceRoots":attestation.fit_roots,"evidenceKind":"exact-original-form-with-disjoint-corroboration"});
+        lexeme["forms"].as_array_mut().ok_or("E_LANGUAGE_MODEL: attested forms")?.push(form);
+        roots.extend(attestation.fit_roots);added+=1;
+    }
+    Ok((added,roots))
+}
+
 // A qualified English fit is additive to the supplied model. Do not
 // replace any existing language or feature-family behavior with a newer fit.
-fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],cancel:&AtomicBool)->Result<(),String>{
+fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],observations:&[Value],cancel:&AtomicBool)->Result<(),String>{
     if request.get("model").is_none(){return Ok(());}
     let mut model=read_model(request)?;
     reply["predecessorRevision"]=json!(model.revision);
     reply["candidateModelChanged"]=json!(false);
     reply["addedEnglishRules"]=json!(0);
+    reply["addedAttestedEnglishForms"]=json!(0);
     if reply["state"]!="fitted"{reply["model"]=json!(model);return Ok(());}
     let learned=&reply["morphology"];
     let current=&model.grammar["morphology"];
@@ -257,21 +356,25 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
         if rule["language"]!="en"||!categories.contains(&rule["category"]){continue;}
         let declared=rule["features"].as_object().is_some_and(|features|features.iter().all(|(key,value)|
             domains.get(key).and_then(Value::as_array).is_some_and(|values|values.contains(value))));
-        if !declared||previous.iter().any(|old|old["language"]==rule["language"]&&old["category"]==rule["category"]
-            &&old["features"]==rule["features"]){continue;}
+        if !declared||previous.iter().any(|old|same_morphology_family(old,rule)&&!separate_stem_classes(old,rule)){continue;}
         additions.push(rule.clone());
     }
-    if additions.is_empty(){reply["model"]=json!(model);return Ok(());}
     let added=additions.len();
     let mut rules=previous;rules.extend(additions);
-    let mut evidence=current.get("evidence").and_then(Value::as_array).cloned().unwrap_or_default();
-    evidence.extend(array(learned,"evidence")?.iter().cloned());
-    let mut roots=evidence.into_iter().map(|root|root.as_str().map(str::to_owned)
-        .ok_or("E_LANGUAGE_EVIDENCE: morphology source identity")).collect::<Result<Vec<_>,_>>()?;
-    roots.sort();roots.dedup();
-    let mut merged=json!({"schema":"asterion.morphology/1","rules":rules,"evidence":roots,"independentlyAccepted":false});
-    merged["revision"]=json!(digest("acquired-morphology",&merged)?);
-    model.grammar["morphology"]=merged;
+    let mut roots=BTreeSet::<String>::new();
+    let merged=if added>0{
+        let inherited=current.get("evidence").and_then(Value::as_array).into_iter().flatten();
+        for root in inherited.chain(array(learned,"evidence")?){
+            roots.insert(root.as_str().ok_or("E_LANGUAGE_EVIDENCE: morphology source identity")?.to_owned());
+        }
+        let mut merged=json!({"schema":"asterion.morphology/1","rules":rules,"evidence":roots,"independentlyAccepted":false});
+        merged["revision"]=json!(digest("acquired-morphology",&merged)?);
+        Some(merged)
+    }else{None};
+    let (forms,form_roots)=retain_corroborated_english_forms(&mut model,observations,&rules,cancel)?;
+    if added==0&&forms==0{reply["model"]=json!(model);return Ok(());}
+    if let Some(merged)=merged{model.grammar["morphology"]=merged;}
+    roots.extend(form_roots);
     let mut grammar=model.grammar.clone();grammar.as_object_mut().ok_or("E_LANGUAGE_MODEL: grammar object")?.remove("revision");
     model.grammar["revision"]=json!(digest("control-WP09-grammar-with-morphology",&grammar)?);
     model.evidence.extend(roots);model.evidence.sort();model.evidence.dedup();
@@ -280,6 +383,7 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
     reply["model"]=json!(seal_model(model)?);
     reply["candidateModelChanged"]=json!(true);
     reply["addedEnglishRules"]=json!(added);
+    reply["addedAttestedEnglishForms"]=json!(forms);
     Ok(())
 }
 
@@ -295,7 +399,7 @@ pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String
             "lexicalObservationCount":count,"corpusDocuments":receipts,"unresolvedAlignments":issues,
             "alignmentScope":"exact-english-token-spans-independent-of-dependency-replay",
             "selectionUsedToFit":false,"canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
-        attach_english_morphology(request,&mut reply,documents,cancel)?;
+        attach_english_morphology(request,&mut reply,documents,&observations,cancel)?;
         return Ok(reply);
     }
     let mut imported=import(request,cancel)?;let mut observations=Vec::new();
