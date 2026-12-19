@@ -200,6 +200,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         // Pausing an objective that already stopped for missing evidence
         // must not turn a later resume into a retry of the same evidence.
         boolean evidenceBlocked="blocked".equals(task.optString("status"))&&!runnableContinuation(task)&&!resourceSuspension(task)
+            &&!unstartedDependencyWait(task)
             &&Boolean.FALSE.equals(task.opt("objectiveComplete"));
         // A normal pause/cancel acknowledgement cannot settle an unknown
         // outcome. Preserve the checkpoint for independently verified reconciliation.
@@ -223,6 +224,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     // Resume waiting for the grant, not running the old grant.
                     JSONObject report=task.getJSONObject("result");
                     task.put("status","blocked").put("reason",report.optString("reason","resource-admission"));
+                }else if(unstartedDependencyWait(task)){
+                    // The owner resumed the waiting objective, not its failed prerequisite.
+                    task.put("status","blocked").put("reason","dependency_unsatisfied");
                 }else task.put("status","queued").put("reason","resumed");
                 task.put("requestedControl","").put("updatedAt",System.currentTimeMillis());
             });
@@ -1198,6 +1202,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             automaticallyRenewLocked(task,now);
             String state=task.optString("status");
             if("paused".equals(state)&&"host_suspended".equals(task.optString("reason"))){mutateLocked(()->task.put("status","queued").put("reason","host_available"));state="queued";}
+            if("blocked".equals(state)&&unstartedDependencyWait(task)&&allDependenciesReturned(task)){
+                // Fresh evidence can finish a previously failed acquisition.
+                // Reopen only an unstarted child whose own work never failed.
+                mutateLocked(()->{
+                    task.remove("blockedBy");task.remove("objectiveComplete");
+                    task.put("status","queued").put("reason","dependencies_recovered").put("updatedAt",now);
+                });
+                state="queued";
+            }
             boolean objectiveIncomplete=!runnableContinuation(task)&&task.has("objectiveComplete")&&!task.optBoolean("objectiveComplete",true);
             if(objectiveIncomplete||task.optBoolean("deletionPending",false))continue;
             if(!"queued".equals(state)&&!("blocked".equals(state)&&"device_admission".equals(task.optString("blockKind"))))continue;
@@ -1469,6 +1482,27 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         }
         return "awaiting-evidence".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("computationComplete"))
             &&Set.of("needs-evidence","awaiting-assessment","awaiting-observation").contains(phase);
+    }
+    private static boolean unstartedDependencyWait(JSONObject task){
+        String reason=task.optString("reason"),status=task.optString("status");
+        if(!(("dependency_unsatisfied".equals(reason)&&"blocked".equals(status))||
+             ("owner_pause".equals(reason)&&"paused".equals(status))))return false;
+        if(!Boolean.FALSE.equals(task.opt("objectiveComplete"))||task.optLong("attempts",-1)!=0||
+            task.has("result")||task.has("blockKind")||task.optBoolean("deletionPending",false)||
+            !task.optString("requestedControl","").isEmpty()||runnableContinuation(task))return false;
+        JSONObject checkpoint=task.optJSONObject("checkpoint");JSONArray deps=task.optJSONArray("dependencies");
+        if(checkpoint==null||checkpoint.length()!=0||deps==null||!(task.opt("blockedBy") instanceof String parent))return false;
+        for(int i=0;i<deps.length();i++)if(parent.equals(deps.opt(i)))return true;
+        return false;
+    }
+    private boolean allDependenciesReturned(JSONObject task)throws Exception{
+        JSONArray deps=task.getJSONArray("dependencies");
+        for(int i=0;i<deps.length();i++){
+            JSONObject parent=requireTask(deps.getString(i));
+            if(!"completed".equals(parent.opt("status"))||parent.optBoolean("deletionPending",false)||
+                Boolean.FALSE.equals(parent.opt("objectiveComplete"))||parent.optJSONObject("result")==null)return false;
+        }
+        return true;
     }
     private boolean dependenciesReady(JSONObject task,Map<String,String> stoppedBy)throws Exception{
         JSONArray dependencies=task.getJSONArray("dependencies");boolean ready=true;
