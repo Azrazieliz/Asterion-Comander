@@ -576,22 +576,37 @@ final class ControlNativeActions {
     private static JSONObject proposal(Context app,JSONObject plan,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         String partner=plan.getString("partner"),action=plan.getString("action");
         JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
-        String selected=null;
+        java.util.SortedSet<String> exact=new java.util.TreeSet<>(),packages=new java.util.TreeSet<>(),labels=new java.util.TreeSet<>();
         for(int i=0;i<apps.length();i++){
             JSONObject row=apps.getJSONObject(i);
-            if(!row.optBoolean("approved")||!(partner.equalsIgnoreCase(row.optString("package"))||
-                partner.equalsIgnoreCase(row.optString("name"))))continue;
-            if(selected!=null)return unresolved(result,"The plugin name is ambiguous. Use its package name.");
-            selected=row.getString("package");
+            if(!row.optBoolean("approved"))continue;
+            String id=row.getString("package");
+            if(partner.equals(id))exact.add(id);
+            if(partner.equalsIgnoreCase(id))packages.add(id);
+            if(partner.equalsIgnoreCase(row.optString("name")))labels.add(id);
         }
-        if(selected==null)return unresolved(result,"No approved plugin matches "+partner+".");
-        JSONObject proposal=new JSONObject().put("package",selected).put("action",action).put("payload",plan.getJSONObject("payload"));
-        try{AssistantCapabilities.validate(app,new JSONObject(proposal.toString()));}
+        // A display name is not an identity. If the owner supplies an actual
+        // package ID, a second app using that label must not capture the choice.
+        java.util.SortedSet<String> matches=!exact.isEmpty()?exact:!packages.isEmpty()?packages:labels;
+        if(matches.isEmpty())return unresolved(result,"No approved plugin matches "+partner+".");
+        if(matches.size()!=1)return unresolved(result,"The plugin name is ambiguous. Use its exact package ID.");
+        String selected=matches.first();
+        JSONObject payload=plan.getJSONObject("payload");
+        if(payload.toString().length()>4096)return unresolved(result,"The plugin payload is too large for the signed action interface.");
+        JSONObject pending=new JSONObject().put("package",selected).put("action",action).put("payload",payload);
+        // Keep the opaque pack revision that was actually validated. The
+        // single-use review and invoke path must not silently bind a new pack.
+        try{AssistantCapabilities.validate(app,pending);}
         catch(SecurityException unavailable){return unresolved(result,"The requested action is not currently advertised by "+selected+".");}
-        String text="Review "+action+" for "+selected+". No action has run.\n\n```asterion_action\n"+proposal+"\n```";
-        if(AssistantCapabilities.proposal(text)==null)return unresolved(result,"The action cannot be reviewed as one complete proposal.");
+        String revision=pending.optString("expected_authority_revision","");
+        if(!revision.matches("[a-f0-9]{64}"))return unresolved(result,"The plugin did not provide a verifiable action revision.");
+        String text="Review "+action+" for "+selected+". No action has run.\n\n```asterion_action\n"+pending+"\n```";
+        JSONObject reviewed=AssistantCapabilities.proposal(text);
+        if(reviewed==null||!revision.equals(reviewed.opt("expected_authority_revision")))
+            return unresolved(result,"The exact action cannot be reviewed. Nothing was submitted.");
         result.put("authorizationPending",true).put("providerCompleted",false)
-            .put("partnerPackage",selected).put("partnerAction",action);
-        return result.put("answer",text).put("answers",new JSONObject().put("status","reviewable-proposal"));
+            .put("partnerPackage",selected).put("partnerAction",action).put("worldEffectsExecuted",false);
+        return result.put("answer",text).put("answers",new JSONObject().put("status","reviewable-proposal")
+            .put("action",pending));
     }
 }
