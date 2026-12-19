@@ -141,7 +141,8 @@ public final class ControlCognitivePresentation {
             // action. Show it as last known, without completing the refresh.
             message=lastObservation;
         }else if("invocation".equals(kind)&&blocker.opt("detail") instanceof String detail){
-            message=detail;
+            String next="needs-input".equals(status)?pendingSkillPrompt(result,historyOff):null;
+            message=next!=null?next:detail;
         }else if(taskState(result,"awaiting-action")&&"provider-observation".equals(status)
                 &&result.opt("answer") instanceof String observation&&!observation.isBlank()){
             message=observation;
@@ -177,14 +178,12 @@ public final class ControlCognitivePresentation {
             message="There is no earlier learning revision in this conversation.";
         }else if("reference-resolution".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
-            JSONArray options=detail==null?null:detail.optJSONArray("options");
-            boolean correction=detail!=null&&"correction-target".equals(detail.optString("kind"));
-            message=correction?"Which earlier statement should change?":"Which subject or object do you mean?";
-            if(options!=null&&options.length()>0){
-                java.util.StringJoiner choices=new java.util.StringJoiner(", ");
-                for(int i=0;i<options.length();i++)choices.add(options.optString(i));
-                message+=" "+choices.toString();
-            }
+            boolean correction=detail!=null&&"correction-target".equals(detail.opt("kind"));
+            String focus=correction?"Which earlier value should I correct?":
+                "Who or what did you mean?";
+            String choices=pendingReferenceChoices(result,historyOff,detail);
+            message=choices!=null?focus+" "+choices+"\nReply with “I meant” followed by the choice, without quotes. You don’t need to retype the original request.":
+                focus+" Please restate the request with that reference made explicit.";
         }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
                 &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
             message="I couldn’t tell which part of the relationship you’re asking about. Please name who or what you mean, and what you want to find out.";
@@ -211,6 +210,48 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    private static JSONObject resumableDiscourse(JSONObject result,boolean historyOff){
+        if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))
+                ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))
+                ||(!historyOff&&result.optString("contextRecordId").isBlank()))return null;
+        JSONObject context=result.optJSONObject("context");
+        return context==null?null:context.optJSONObject("discourse");
+    }
+    private static String pendingReferenceChoices(JSONObject result,boolean historyOff,JSONObject detail){
+        JSONObject discourse=resumableDiscourse(result,historyOff),grounding=result.optJSONObject("grounding");
+        JSONObject pending=discourse==null?null:discourse.optJSONObject("clarification");
+        if(detail==null||pending==null||grounding==null
+                ||!(pending.opt("source") instanceof String source)||source.isBlank()
+                ||!source.equals(grounding.opt("utteranceSource")))return null;
+        JSONObject pendingDetail=pending.optJSONObject("detail");
+        if(pendingDetail==null||!detail.optString("kind").equals(pendingDetail.optString("kind")))return null;
+        JSONArray choices=pendingDetail.optJSONArray("options");
+        if(choices==null||choices.length()==0)return null;
+        java.util.StringJoiner names=new java.util.StringJoiner(", ");
+        for(int i=0;i<choices.length();i++){
+            if(!(choices.opt(i) instanceof String name)||name.isBlank())return null;
+            names.add(term(name));
+        }
+        return names+".";
+    }
+    private static String pendingSkillPrompt(JSONObject result,boolean historyOff){
+        JSONObject discourse=resumableDiscourse(result,historyOff),plan=result.optJSONObject("plan");
+        JSONObject pending=discourse==null?null:discourse.optJSONObject("pendingSkillInputs");
+        if(pending==null||plan==null||!(pending.opt("skill_id") instanceof String skill)||skill.isBlank()
+                ||!(plan.opt("skill_id") instanceof String requested)||!skill.equalsIgnoreCase(requested))return null;
+        JSONArray missing=pending.optJSONArray("missing");
+        if(missing==null||missing.length()==0)return null;
+        java.util.StringJoiner names=new java.util.StringJoiner(", ");
+        java.util.StringJoiner reply=new java.util.StringJoiner(", ","with ","");
+        for(int i=0;i<missing.length();i++){
+            if(!(missing.opt(i) instanceof String name)||name.isBlank())return null;
+            names.add(term(name));reply.add(name+"=…");
+        }
+        JSONObject inputs=pending.optJSONObject("inputs");
+        return "I still need "+names+" to run "+term(skill)+". "+
+            (inputs!=null&&inputs.length()>0?"The values you already supplied are kept. ":"")+
+            "Send the missing whole-number values together, replacing each … here:\n"+reply;
     }
     /** Contrast only semantic readings that the completed parser replayed.
      * Nothing here selects a reading or treats its fields as facts. */
