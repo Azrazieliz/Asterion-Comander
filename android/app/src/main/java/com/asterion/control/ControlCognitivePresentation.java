@@ -120,6 +120,12 @@ public final class ControlCognitivePresentation {
         String state="unresolved",message;
         if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
             state="cancelled";message="Work was cancelled.";
+        }else if(result.has("contextInterpretation")){
+            // The learner proposed a meaning, not a confirmed reading. Do not
+            // pass it into completed-turn actions or quote unaudited prose.
+            boolean continuing=paused||waiting;
+            state=continuing?"suspended":"unresolved";
+            message=contextualQuery(envelope,result,answers,continuing,historyOff);
         }else if(paused||waiting||profile){
             state="suspended";
             String established=groundedPreview(envelope,result,answers,true);
@@ -225,6 +231,61 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    private static String contextualQuery(JSONObject envelope,JSONObject result,JSONObject answers,
+                                          boolean continuing,boolean historyOff){
+        JSONObject marker=result.optJSONObject("contextInterpretation"),grounding=result.optJSONObject("grounding"),
+            meaning=result.optJSONObject("meaning");
+        if(!INTERACTION.equals(result.opt("schema"))||marker==null||grounding==null||meaning==null
+                ||!"asterion.control.context-interpretation/1".equals(marker.opt("schema"))
+                ||!"inferred-read-only".equals(marker.opt("state"))
+                ||!(marker.opt("utteranceSource") instanceof String source)||source.isBlank()
+                ||!source.equals(grounding.opt("utteranceSource"))||!"query".equals(meaning.opt("act")))
+            return "I couldn’t establish an interpretation of this request.";
+        StringBuilder text=new StringBuilder("I’m not certain I understood the question.");
+        String interpreted=interpretedQuestion(meaning);
+        if(interpreted!=null)text.append("\nI read it as asking ").append(interpreted).append('.');
+        String outcome=Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
+            groundedOutcome(envelope,result,answers,false):null;
+        if(outcome!=null)text.append("\nIf that’s what you meant:\n").append(outcome);
+        else if(continuing)text.append("\nI haven’t verified an answer yet.");
+        else if(answers!=null&&"inconsistent".equals(answers.opt("status")))
+            text.append("\nThe evidence conflicts under that reading.");
+        else text.append("\nI don’t have a verified answer to show for that reading.");
+        if(continuing&&!historyOff&&saveAllowed(result)&&saveAllowed(envelope)
+                &&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
+            text.append(" Progress is saved.");
+        if(!continuing)text.append("\nIf I misread it, rephrase the part I got wrong.");
+        return inertAnswer(text.toString());
+    }
+    private static String interpretedQuestion(JSONObject meaning){
+        JSONArray atoms=meaning.optJSONArray("atoms");
+        if(atoms==null||atoms.length()==0)return null;
+        java.util.StringJoiner claims=new java.util.StringJoiner(" and ");
+        for(int i=0;i<atoms.length();i++){
+            JSONObject atom=atoms.optJSONObject(i);
+            if(atom==null||!(atom.opt("predicate") instanceof String relation)||relation.isBlank())return null;
+            JSONArray args=atom.optJSONArray("arguments");
+            if(args==null)args=atom.optJSONArray("args");
+            if(args==null)return null;
+            java.util.StringJoiner parties=new java.util.StringJoiner(" and ");
+            boolean questionWord=false;
+            for(int j=0;j<args.length();j++){
+                Object value=args.opt(j);
+                if(value instanceof JSONObject variable&&variable.length()==1&&variable.opt("var") instanceof String){
+                    parties.add("an unknown value");questionWord=true;
+                }else if(value instanceof String literal&&!literal.isBlank())parties.add(term(literal));
+                else if(value instanceof Boolean||value instanceof Number)parties.add(value.toString());
+                else return null;
+            }
+            String claim=questionWord?"which values satisfy ":"whether ";
+            claim+="“"+term(relation)+"”";
+            if(!questionWord)claim+=atom.optBoolean("negative")?" does not hold":" holds";
+            else if(atom.optBoolean("negative"))claim+=" in the negative";
+            if(parties.length()>0)claim+=" for "+parties;
+            claims.add(claim);
+        }
+        return claims.toString();
     }
     private static String reviewableProposal(JSONObject result,JSONObject answers){
         if(!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))
