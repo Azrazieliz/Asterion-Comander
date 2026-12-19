@@ -99,7 +99,7 @@ public final class ControlCognitionRuntime {
         try{
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
-                operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum)):
+                operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
@@ -448,17 +448,20 @@ public final class ControlCognitionRuntime {
         execution.checkpoint(progress.put("continuation",next));
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
-    private JSONObject conversationQuantum(JSONObject owner,JSONObject request)throws Exception{
+    private JSONObject conversationQuantum(JSONObject owner,JSONObject request,java.util.List<AssistantActionRecord> live)throws Exception{
         JSONObject result=cognitiveQuantum(request);
         if(!"cognition.interact".equals(request.opt("operation")))return result;
-        return ControlNativeActions.finish(app,cognition,owner,result,this::execute);
+        return ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
     }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return converseTransient(original,context,cancelled,java.util.Collections.emptyList());
+    }
+    JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum),cancelled);}
+        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum,live),cancelled);}
         finally{conversationalCancellation.remove();}
     }
     /** Natural text owns a durable task. UI detachment does not discard its cursor. */

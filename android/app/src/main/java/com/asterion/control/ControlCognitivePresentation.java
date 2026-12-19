@@ -147,7 +147,7 @@ public final class ControlCognitivePresentation {
             (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
-            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
+            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
             message="No complete answer was established.";
         }else if("learning-assessment".equals(kind)){

@@ -71,7 +71,7 @@ final class AssistantSession {
         deletingConversation=null;
         if(conversation==owner){
             if(confirmed){
-                if(transientConversation.equals(owner.id)){transientCognition=null;transientConversation="";}
+                if(transientConversation.startsWith(owner.id+"/")){transientCognition=null;transientConversation="";}
                 conversation=new AssistantConversation();
                 android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
                 if(owner.id.equals(prefs.getString("assistant_last_conversation","")))
@@ -124,6 +124,8 @@ final class AssistantSession {
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
         boolean natural=source.sourceId.isEmpty()&&image==null&&!admittedPrompt.strip().startsWith("{");
         boolean retain=ControlAssistantPreferences.saveHistory(app);
+        java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
+        if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
         if(natural&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
@@ -152,9 +154,10 @@ final class AssistantSession {
                 JSONObject result;
                 if(operation.equals(ControlNativeCognition.OPERATION)){
                     if(!computation.has("objectiveId"))computation.put("objectiveId",invocation);
-                    if(retain)result=runtime.converse(computation,request::isCancelled);
-                    else{if(!target.id.equals(transientConversation)){transientCognition=null;transientConversation=target.id;}
-                        result=runtime.converseTransient(computation,transientCognition,request::isCancelled);transientCognition=result.optJSONObject("context");}
+                    if(retain){transientCognition=null;transientConversation="";result=runtime.converse(computation,request::isCancelled);}
+                    else{String scope=target.id+"/"+project;
+                        if(!scope.equals(transientConversation)){transientCognition=null;transientConversation=scope;}
+                        result=runtime.converseTransient(computation,transientCognition,request::isCancelled,liveReceipts);transientCognition=result.optJSONObject("context");}
                 }else result=runtime.executeCancellable(computation,request::isCancelled);
                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(operation,result);request.recordFinishReason("end_of_generation");
                 main.post(()->{

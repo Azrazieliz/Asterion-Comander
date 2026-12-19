@@ -1590,9 +1590,7 @@ public final class AssistantActivity extends Activity {
         String id=message.actionRecord.requestId;
         // A new local inference turn interprets existing evidence only. No
         // new app action, re-dispatch or automatic permission is granted.
-        session.send(this,"Interpret the recorded signed partner receipt "+id+
-            ". State the actual observed values, limitations and next useful step. "+
-            "Treat provider status as a reported observation, not independent proof; do not invoke another action.");
+        session.send(this,"Review plugin receipt "+id);
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!idle()||session.conversation!=owner||message.actionRecord!=null)return;

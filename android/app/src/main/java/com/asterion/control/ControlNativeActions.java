@@ -10,12 +10,14 @@ import org.json.JSONObject;
 final class ControlNativeActions {
     private ControlNativeActions(){}
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
-                             ControlNativeCognition.Kernel invoke)throws Exception{
+                             ControlNativeCognition.Kernel invoke,java.util.List<AssistantActionRecord> live)throws Exception{
         if(!"awaiting-action".equals(result.optString("state")))return result;
         JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
         if(meaning==null||!"invoke".equals(meaning.opt("act"))||plan==null)return result;
         switch(plan.getString("kind")){
-            case "signed-action":return proposal(app,plan,result);
+            case "signed-action":return proposal(app,plan,result,invoke);
+            case "partner-observation":return observed(app,owner,plan,result,invoke,live);
+            case "catalog":return catalog(store,owner,plan,result,invoke);
             case "retained-skill":return skill(store,owner,plan,result,invoke);
             default:return result;
         }
@@ -40,12 +42,8 @@ final class ControlNativeActions {
         for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
             String id=it.next();JSONObject row=rows.getJSONObject(id);
             JSONObject candidate=ControlNativeCognition.qualifiedRetainedInvocation(row);
-            if(candidate==null||!"memory".equals(row.optString("category"))||
-               !project.equals(row.opt("project"))||!project.equals(candidate.opt("project"))||
-               !name.equalsIgnoreCase(candidate.optString("skill_id")))continue;
-            String scope=row.optString("scope");
-            int rank=conversation.equals(candidate.opt("conversation_id"))&&scope.equals("conversation:"+conversation)?2:
-                !candidate.has("conversation_id")&&scope.startsWith("task:")?1:0;
+            int rank=rank(row,candidate,project,conversation);
+            if(candidate==null||!name.equalsIgnoreCase(candidate.optString("skill_id")))continue;
             if(rank==0||rank<best)continue;
             if(!plan.isNull("expectedRevision")&&!plan.getString("expectedRevision").equals(candidate.opt("expectedRevision")))continue;
             if(best==rank){ambiguous=true;continue;}
@@ -89,9 +87,92 @@ final class ControlNativeActions {
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
     }
-    private static JSONObject proposal(Context app,JSONObject plan,JSONObject result)throws Exception{
+    private static JSONObject observed(Context app,JSONObject owner,JSONObject plan,JSONObject result,
+                                       ControlNativeCognition.Kernel invoke,java.util.List<AssistantActionRecord> live)throws Exception{
+        String id=plan.optString("request_id","");
+        if(plan.isNull("request_id"))id="";
+        AssistantActionRecord found=null;
+        if(live==null){
+            AssistantConversation chat=ControlAssistantMemory.loadConversation(app,owner.getString("conversation_id"));
+            if(!chat.project.equals(owner.optString("project","General")))return unresolved(result,"Conversation project changed.");
+            for(AssistantConversation.Message m:chat.messages){
+                if(m.actionRecord!=null&&(id.isEmpty()||id.equals(m.actionRecord.requestId)))found=m.actionRecord;
+            }
+        }else for(AssistantActionRecord record:live)if(id.isEmpty()||id.equals(record.requestId))found=record;
+        if(found==null)return unresolved(result,"No matching plugin receipt in this conversation.");
+        if(plan.optBoolean("refresh",false)){
+            JSONObject latest=invoke.call(new JSONObject().put("operation","ecosystem.observe")
+                .put("request_id",found.requestId).put("package",found.appPackage));
+            if(!found.requestId.equals(latest.opt("request_id"))||!found.appPackage.equals(latest.opt("package")))
+                return unresolved(result,"The observed operation did not match the saved receipt.");
+            found=found.observed(latest.optString("status","outcome_unknown")).withData(AssistantPartnerEvidence.capture(found,latest));
+        }
+        StringBuilder text=new StringBuilder(found.appPackage).append(" / ").append(found.action)
+            .append("\nSubmission ").append(found.submission).append(" · last observation ").append(found.observation);
+        if(!found.data.isEmpty()){
+            JSONObject data=new JSONObject(found.data);
+            if("provider_reported_metadata_only".equals(data.opt("scope"))){
+                text.append("\nReported values at ").append(java.time.Instant.ofEpochMilli(data.getLong("observed_at_ms")));
+                appendObservations(text,"",data.getJSONObject("values"));
+            }
+        }
+        boolean pending=java.util.Set.of("accepted","running","queued","pending").contains(found.observation);
+        if(pending)text.append("\nThe operation is still pending. Check its receipt again without resubmitting.");
+        else if("completed".equals(found.observation))text.append("\nThe provider reports completion. Output verification is separate.");
+        else text.append("\nCompletion is unconfirmed. Check the original operation before retrying.");
+        result.put("providerRequestId",found.requestId).put("providerObservation",found.observation)
+            .put("worldEffectsExecuted",false).put("outputVerified",false);
+        return delivered(result,"provider-observation",text.toString());
+    }
+    private static void appendObservations(StringBuilder out,String prefix,JSONObject values)throws Exception{
+        for(java.util.Iterator<String> it=values.keys();it.hasNext();){
+            String key=it.next();Object value=values.get(key);
+            if(!key.matches("[A-Za-z0-9_]+"))continue;
+            String label=prefix+key.replace('_',' ');
+            if(value instanceof JSONObject nested)appendObservations(out,label+" / ",nested);
+            else if(value instanceof Number||value instanceof Boolean)out.append("\n").append(label).append(" = ").append(value);
+        }
+    }
+    private static int rank(JSONObject row,JSONObject candidate,String project,String conversation){
+        if(candidate==null||!"memory".equals(row.optString("category"))||!project.equals(row.opt("project"))||
+           !project.equals(candidate.opt("project")))return 0;
+        String scope=row.optString("scope");
+        return conversation.equals(candidate.opt("conversation_id"))&&scope.equals("conversation:"+conversation)?2:
+            !candidate.has("conversation_id")&&scope.startsWith("task:")?1:0;
+    }
+    private static JSONObject catalog(ControlCognitiveStore store,JSONObject owner,JSONObject plan,
+                                      JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
+        java.util.SortedSet<String> lines=new java.util.TreeSet<>();
+        if("skills".equals(plan.opt("resource"))){
+            JSONObject rows=store.metadataSnapshot().getJSONObject("records");
+            for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
+                JSONObject row=rows.getJSONObject(it.next()),descriptor=ControlNativeCognition.qualifiedRetainedInvocation(row);
+                if(rank(row,descriptor,owner.optString("project","General"),owner.getString("conversation_id"))>0)
+                    lines.add(descriptor.getString("skill_id")+" · "+descriptor.getJSONObject("domain"));
+            }
+        }else{
+            JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
+            for(int i=0;i<apps.length();i++){
+                JSONObject row=apps.getJSONObject(i);
+                if(!row.optBoolean("approved"))continue;
+                String pkg=row.getString("package");
+                try{
+                    JSONObject pack=invoke.call(new JSONObject().put("operation","ecosystem.capabilities").put("package",pkg));
+                    if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available"))continue;
+                    JSONArray actions=pack.getJSONArray("actions");
+                    for(int j=0;j<actions.length();j++){
+                        String name=actions.getJSONObject(j).getString("name");
+                        if(name.matches("[a-z][a-z0-9_.-]*")&&AppBridge.uniqueAction(actions,name))lines.add(pkg+" · "+name);
+                    }
+                }catch(InterruptedException stopped){throw stopped;}
+                catch(Exception unavailable){lines.add(pkg+" · capabilities unavailable");}
+            }
+        }
+        return delivered(result,"catalog",lines.isEmpty()?"No matching entries in the current scope.":String.join("\n",lines));
+    }
+    private static JSONObject proposal(Context app,JSONObject plan,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         String partner=plan.getString("partner"),action=plan.getString("action");
-        JSONArray apps=AppBridge.list(app).getJSONArray("apps");
+        JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
         String selected=null;
         for(int i=0;i<apps.length();i++){
             JSONObject row=apps.getJSONObject(i);

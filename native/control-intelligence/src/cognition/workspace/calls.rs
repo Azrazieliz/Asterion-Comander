@@ -35,6 +35,21 @@ fn parse(s:&Interaction)->Option<Value>{
     for lead in ["could you ","can you ","would you ","please "]{
         if let Some(rest)=body.strip_prefix(lead){body=rest.trim_start();}
     }
+    let parts=body.split_whitespace().collect::<Vec<_>>();
+    match parts.as_slice(){
+        ["show"|"list","the","skills"|"plugins"]|["show"|"list","skills"|"plugins"]=>{
+            return Some(json!({"kind":"catalog","resource":parts.last()?}));
+        }
+        ["check"|"show"|"review"|"interpret","plugin"|"partner","receipt"|"result"|"status",rest @ ..]=>{
+            if rest.len()>1{return None;}
+            return Some(json!({"kind":"partner-observation","request_id":rest.first(),
+                "refresh":parts[0]=="check"}));
+        }
+        ["what","did","the","plugin"|"partner","return"]|["what","was","the","plugin","result"]=>{
+            return Some(json!({"kind":"partner-observation","refresh":false}));
+        }
+        _=>{}
+    }
     let prior=&s.discourse["lastInvocation"];
     for intro in ["now with ","again with ","repeat with ","and with ","what about ","now use "]{
         if let Some(args)=body.strip_prefix(intro){return skill(prior["skill_id"].as_str()?,args,prior,true);}
