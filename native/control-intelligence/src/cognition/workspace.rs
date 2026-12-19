@@ -221,34 +221,80 @@ fn context_features(s:&Interaction)->Option<Value>{
     if s.language!="auto"&&s.language!=language{return None;}
     Some(json!({"source":source,"focus":s.discourse["focus"],"labels":s.discourse["labels"],"language":language}))
 }
-fn contextual_query_atom(meaning:&Value)->Option<Atom>{
-    if meaning["act"]!="query"{return None;}
-    let [atom]:[Atom;1]=atoms(meaning).ok()?.try_into().ok()?;
-    if atom.arguments.len()!=2||!atom.arguments.iter().all(|arg|
-        arg.as_str().is_some_and(|name|!name.trim().is_empty())||
-        arg.as_object().is_some_and(|obj|obj.len()==1&&arg["var"].as_str().is_some_and(|name|!name.is_empty()))){
-        return None;
-    }
-    Some(atom)
+// Connect clauses using exact logical identity. A literal name and a
+// variable that happen to have the same spelling are different terms.
+fn contextual_term(term:&Value)->Option<(bool,&str)>{
+    if let Some(name)=term.as_str().filter(|name|!name.trim().is_empty()){return Some((false,name));}
+    let object=term.as_object()?;
+    if object.len()!=1{return None;}
+    object.get("var")?.as_str().filter(|name|!name.trim().is_empty()).map(|name|(true,name))
 }
+fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
+    if meaning["act"]!="query"||meaning.as_object()?.keys().any(|key|
+        !matches!(key.as_str(),"act"|"atoms"|"composition"|"contextModel")){return None;}
+    let rows=atoms(meaning).ok()?;
+    let mut keys=BTreeSet::new();
+    let mut variables=BTreeSet::new();
+    let mut adjacent=BTreeMap::<(bool,&str),Vec<usize>>::new();
+    for (i,atom) in rows.iter().enumerate(){
+        let [left,right]=atom.arguments.as_slice() else{return None;};
+        let left=contextual_term(left)?;let right=contextual_term(right)?;
+        if left.0{variables.insert(left.1);}
+        if right.0{variables.insert(right.1);}
+        // Multi-clause transfer supports positive conjunction with one
+        // shared answer variable (or entirely grounded terms).
+        if (rows.len()>1&&(atom.negative||variables.len()>1))||
+            atom.predicate.trim().is_empty()||!keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
+            return None;
+        }
+        adjacent.entry(left).or_default().push(i);
+        if left!=right{adjacent.entry(right).or_default().push(i);}
+    }
+    // Consume each term's adjacency list once. Do not silently drop a
+    // detached clause, widen to OR, rename variables or reorder evidence.
+    let mut reached=vec![false;rows.len()];*reached.first_mut()?=true;
+    let mut frontier=vec![0];
+    while let Some(i)=frontier.pop(){
+        for value in &rows[i].arguments{
+            for next in adjacent.remove(&contextual_term(value)?).unwrap_or_default(){
+                if !reached[next]{reached[next]=true;frontier.push(next);}
+            }
+        }
+    }
+    if reached.into_iter().any(|connected|!connected){return None;}
+    Some(rows)
+}
+const SURFACE_REPLAY:&str="native-surface-replay";
+const SYMBOLIC_OFFER:&str="owner-confirmable-symbolic-interpretation";
+const SYMBOLIC_LABEL:&str="owner-confirmed-symbolic-interpretation";
 fn context_learning_example(s:&Interaction)->Option<Value>{
     if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
-        s.meaning["composition"]==LEARNED_CONTEXT{return None;}
+        s.meaning["composition"]==LEARNED_CONTEXT||s.language!="en"||!s.text.trim_end().ends_with('?'){return None;}
     let [reading]=s.interpretations.as_array()?.as_slice() else{return None;};
-    // A verified answer cannot on its own establish a verified interpretation.
-    if reading["surfaceReplayed"]!=true||reading["meaning"]!=s.meaning||
-        reading["grammarRevision"]!=s.model["grammar"]["revision"]||
+    if reading["meaning"]!=s.meaning||
         s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
-    let atom=contextual_query_atom(&s.meaning)?;
-    let mut context=context_features(s).unwrap_or_else(||json!({"language":s.language}));
+    let rows=contextual_query_atoms(&s.meaning)?;
+    let mut context=context_features(s)?;
+    let basis=if reading["surfaceReplayed"]==true&&reading["grammarRevision"]==s.model["grammar"]["revision"]{
+        SURFACE_REPLAY
+    }else if rows.len()>1&&s.meaning["composition"]=="relational-discourse/1"&&
+        reading["utteranceSource"]==s.source.as_str()&&reading["priorSource"]==context["source"]{
+        // Joined proof verifies the answer, not the wording. Expose the
+        // entire symbolic reading for the owner to confirm on the next turn.
+        // The key allowlist excludes neural candidates and corrected readings.
+        SYMBOLIC_OFFER
+    }else{return None;};
     context["evidenceSource"]=json!(s.source);
-    Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":[atom]},
-        "modelRevision":s.model["revision"],"language":s.language}))
+    Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":rows},
+        "basis":basis,"modelRevision":s.model["revision"],"language":s.language}))
 }
 fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
     receipt["schema"]=json!("asterion.control.context-learning/1");
     receipt["feedbackSource"]=json!(s.source);
     receipt["feedbackAction"]=s.meaning["act"].clone();
+    if let Some(basis)=s.context_learning_receipt["labelBasis"].as_str(){
+        receipt["labelBasis"]=json!(basis);
+    }
     let state=receipt["state"].as_str().unwrap_or("");
     if state=="training"{
         s.phase="context-adapt".into();
@@ -291,11 +337,17 @@ fn contextual_instruction(s:&mut Interaction)->Result<bool,String>{
     }else{
         let example=&s.discourse["contextLearningExample"];
         if example["modelRevision"]!=s.model["revision"]||example["language"].as_str().is_none()||
-            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atom(&example["meaning"]).is_none(){
+            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atoms(&example["meaning"]).is_none(){
             contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);
         }
+        let basis=match example["basis"].as_str(){
+            Some(SYMBOLIC_OFFER)=>SYMBOLIC_LABEL,
+            Some(SURFACE_REPLAY)|None=>SURFACE_REPLAY, // Existing examples required surface replay.
+            _=>{contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);},
+        };
         let utterance=example["utterance"].as_str().ok_or("E_STATE: missing contextual learning utterance")?;
-        let receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        let mut receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        if receipt["evidenceAccepted"]==true{receipt["labelBasis"]=json!(basis);}
         contextual_receipt(s,receipt);
     }
     Ok(true)
@@ -304,14 +356,14 @@ fn contextual_infer(s:&mut Interaction)->bool{
     if !registered_utterance(&s.source){return false;}
     let Some(context)=context_features(s)else{return false;};
     let Some(proposed)=s.learning.contextual.infer(&s.text,&context)else{return false;};
-    let Some(atom)=contextual_query_atom(&proposed)else{return false;};
+    let Some(rows)=contextual_query_atoms(&proposed)else{return false;};
     if proposed["composition"]!=LEARNED_CONTEXT||proposed["contextModel"]["readOnly"]!=true||
         proposed["contextModel"]["heldOutQualified"]!=true||
         proposed["contextModel"]["priorSource"]!=context["source"]{return false;}
     // Do not carry output-controlled instructions or authority-bearing fields.
     let Some(language)=context["language"].as_str().filter(|language|*language!="auto")else{return false;};
     if s.language=="auto"{s.language=language.into();}
-    s.meaning=json!({"act":"query","atoms":[atom],"composition":LEARNED_CONTEXT,"contextModel":proposed["contextModel"]});
+    s.meaning=json!({"act":"query","atoms":rows,"composition":LEARNED_CONTEXT,"contextModel":proposed["contextModel"]});
     s.interpretations=json!([{"meaning":s.meaning,"utteranceSource":s.source,"surfaceReplayed":false,
         "interpretationAuthority":"tentative-read-only-proposal"}]);
     s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
@@ -626,10 +678,19 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if updates_discourse{
             body.insert("focusLanguage".into(),json!(s.language));
             body.insert("independentFocus".into(),json!(s.answers["closureComplete"]==true&&
+                s.meaning.get("neuralCandidates").is_none()&&s.meaning.get("lexicalCorrection").is_none()&&
+                s.meaning.get("clarifiedBy").is_none()&&
                 matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
         }
     }
-    if let Some(example)=context_learning_example(&s){discourse["contextLearningExample"]=example;}
+    let mut teaching_offer=Value::Null;
+    if let Some(example)=context_learning_example(&s){
+        if example["basis"]==SYMBOLIC_OFFER{
+            teaching_offer=json!({"schema":"asterion.control.context-teaching-offer/1",
+                "utteranceSource":s.source,"basis":SYMBOLIC_OFFER});
+        }
+        discourse["contextLearningExample"]=example;
+    }
     if registered_utterance(&s.source)&&matches!(s.context_learning_receipt["state"].as_str(),
         Some("training"|"activated"|"awaiting-independent-evidence"|"retained-prior"|"rolled-back")){
         if !discourse.is_object(){discourse=json!({});}
@@ -656,7 +717,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
-        "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,
+        "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s)})

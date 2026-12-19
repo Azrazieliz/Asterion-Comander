@@ -12,32 +12,69 @@ const WIDTH:usize=256;
 const PROFILE:&str="native-context-model/1";
 
 #[derive(Clone,Copy,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
-enum Slot{Mention(u8),Prior(u8),Variable}
+enum Slot{Mention(u8),Prior(u8),Variable,Joined}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 enum Predicate{Prior,Literal(String)}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
-struct Frame{predicate:Predicate,arguments:[Slot;2]}
+#[serde(deny_unknown_fields)]
+struct Clause{predicate:Predicate,arguments:[Slot;2]}
+// Single uses the exact original object representation (no enum wrapper).
+// A trained graph is one label, not a vote over independently scored atoms.
+#[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
+#[serde(untagged)]
+enum Frame{Single(Clause),Graph{graph:Vec<Clause>}}
+fn zero(value:&u8)->bool{*value==0}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
-struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:bool}
+struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:bool,
+    #[serde(default,skip_serializing_if="zero")] joins:u8}
 impl Frame{
+    fn is_graph(&self)->bool{matches!(self,Self::Graph{..})}
+    fn clauses(&self)->&[Clause]{
+        match self{Self::Single(clause)=>std::slice::from_ref(clause),Self::Graph{graph}=>graph}
+    }
     fn supports(&self,shape:Shape)->bool{
-        if self.predicate==Predicate::Prior&&shape.prior&4==0{return false;}
-        if !shape.negative&&shape.prior_negative&&
-            (self.predicate==Predicate::Prior||self.arguments.iter().any(|slot|matches!(slot,Slot::Prior(_)))){
-            return false; // no inferred polarity reversal in a contextual reading
-        }
+        let clauses=self.clauses();
+        let joined=self.is_graph();
+        if clauses.len()!=usize::from(shape.joins)+1||joined!=(shape.joins>0)||joined&&shape.negative{return false;}
         let mut variables=0;
-        let mut consumed=0u8;
-        for slot in self.arguments{
-            match slot{
-                Slot::Mention(i) if i<shape.mentions=>consumed|=1u8<<i,
-                Slot::Prior(i) if i<2&&shape.prior&(1u8<<i)!=0=>{},
-                Slot::Variable if shape.variable=>variables+=1,
-                _=>return false,
+        let mut consumed=BTreeSet::new();
+        for clause in clauses{
+            if clause.predicate==Predicate::Prior&&shape.prior&4==0{return false;}
+            if !shape.negative&&shape.prior_negative&&
+                (clause.predicate==Predicate::Prior||clause.arguments.iter().any(|slot|matches!(slot,Slot::Prior(_)))){
+                return false; // no inferred polarity reversal in a contextual reading
+            }
+            for slot in clause.arguments{
+                match slot{
+                    Slot::Mention(i) if i<shape.mentions=>{consumed.insert(i);},
+                    Slot::Prior(i) if i<2&&shape.prior&(1u8<<i)!=0=>{},
+                    Slot::Variable if !joined&&shape.variable=>variables+=1,
+                    Slot::Joined if joined&&shape.variable=>{},
+                    _=>return false,
+                }
             }
         }
-        variables<2&&consumed.count_ones()==u32::from(shape.mentions)
+        variables<2&&consumed.len()==usize::from(shape.mentions)&&
+            (!joined||connected(clauses.iter().map(|clause|&clause.arguments)))
     }
+}
+// Follow the exact same entity/variable identity through every edge. Two
+// separately plausible questions must not be presented as one conjunction.
+fn connected<'a,T:Ord+'a>(edges:impl Iterator<Item=&'a [T;2]>)->bool{
+    let mut pending=edges.collect::<Vec<_>>();
+    let Some(first)=pending.pop()else{return false;};
+    let mut visited=first.iter().collect::<BTreeSet<_>>();
+    while !pending.is_empty(){
+        let before=pending.len();
+        pending.retain(|edge|{
+            let edge=*edge;
+            if edge.iter().any(|term|visited.contains(&term)){
+                visited.extend(edge.iter());false
+            }else{true}
+        });
+        if pending.len()==before{return false;}
+    }
+    true
 }
 
 struct Prepared{
@@ -46,57 +83,97 @@ struct Prepared{
     predicate_words:BTreeSet<String>,
 }
 impl Prepared{
-    fn realize(&self,frame:&Frame)->Option<Atom>{
+    fn realize(&self,frame:&Frame)->Option<Vec<Atom>>{
         if !frame.supports(self.shape){return None;}
-        let predicate=match &frame.predicate{Predicate::Prior=>self.predicate.clone()?,Predicate::Literal(p)=>p.clone()};
-        let arguments=frame.arguments.iter().enumerate().map(|(i,slot)|match *slot{
-            Slot::Mention(index)=>self.mentions.get(usize::from(index)).map(|value|json!(value)),
-            Slot::Prior(index)=>self.roles.get(usize::from(index))?.as_ref().map(|value|json!(value)),
-            Slot::Variable=>Some(json!({"var":if i==0{"subject"}else{"object"}})),
-        }).collect::<Option<Vec<_>>>()?;
-        let atom=Atom{predicate,arguments,negative:self.shape.negative};
-        atom.validate(false).ok()?;
-        Some(atom)
+        let mut atoms=Vec::new();
+        let mut distinct=BTreeSet::new();
+        for clause in frame.clauses(){
+            let predicate=match &clause.predicate{Predicate::Prior=>self.predicate.clone()?,Predicate::Literal(p)=>p.clone()};
+            let arguments=clause.arguments.iter().enumerate().map(|(i,slot)|match *slot{
+                Slot::Mention(index)=>self.mentions.get(usize::from(index)).map(|value|json!(value)),
+                Slot::Prior(index)=>self.roles.get(usize::from(index))?.as_ref().map(|value|json!(value)),
+                Slot::Variable=>Some(json!({"var":if i==0{"subject"}else{"object"}})),
+                Slot::Joined=>Some(json!({"var":"answer"})),
+            }).collect::<Option<Vec<_>>>()?;
+            let atom=Atom{predicate,arguments,negative:self.shape.negative};
+            atom.validate(false).ok()?;
+            if !distinct.insert(atom.key()){return None;}
+            atoms.push(atom);
+        }
+        Some(atoms)
     }
-    fn recipe(&self,atom:&Atom)->Option<Frame>{
-        if atom.arguments.len()!=2||atom.negative!=self.shape.negative{return None;}
-        let mut arguments=[Slot::Variable;2];
-        for (i,arg) in atom.arguments.iter().enumerate(){
-            arguments[i]=if let Some(value)=arg.as_str(){
-                if let Some(at)=self.mentions.iter().position(|v|v==value){
-                    Slot::Mention(u8::try_from(at).ok()?)
-                }else{
-                    let mut matching=self.roles.iter().enumerate().filter(|(_,term)|term.as_deref()==Some(value));
-                    let (at,_)=matching.next()?;
-                    if matching.next().is_some(){return None;}
-                    Slot::Prior(u8::try_from(at).ok()?)
-                }
-            }else if arg.as_object()?.len()==1&&arg["var"].as_str().is_some_and(|v|!v.is_empty()){
-                Slot::Variable
-            }else{return None;};
+    fn recipe(&self,atoms:&[Atom])->Option<Frame>{
+        let joined=self.shape.joins>0;
+        if atoms.len()!=usize::from(self.shape.joins)+1{return None;}
+        let mut clauses=Vec::with_capacity(atoms.len());
+        let mut graph_variable:Option<&str>=None;
+        for atom in atoms{
+            if atom.arguments.len()!=2||atom.negative!=self.shape.negative{return None;}
+            let mut arguments=[Slot::Variable;2];
+            for (i,arg) in atom.arguments.iter().enumerate(){
+                arguments[i]=if let Some(value)=arg.as_str(){
+                    if let Some(at)=self.mentions.iter().position(|v|v==value){
+                        Slot::Mention(u8::try_from(at).ok()?)
+                    }else{
+                        let mut matching=self.roles.iter().enumerate().filter(|(_,term)|term.as_deref()==Some(value));
+                        let (at,_)=matching.next()?;
+                        if matching.next().is_some(){return None;}
+                        Slot::Prior(u8::try_from(at).ok()?)
+                    }
+                }else if let Some(variable)=variable(arg){
+                    if joined{
+                        // This profile expresses one answer role. A second
+                        // distinct variable would need a different operator
+                        // for selecting/projection; never weld it to the first.
+                        if graph_variable.is_some_and(|known|known!=variable){return None;}
+                        graph_variable=Some(variable);
+                        Slot::Joined
+                    }else{Slot::Variable}
+                }else{return None;};
+            }
+            let predicate=if !joined&&self.predicate.as_deref()==Some(atom.predicate.as_str())&&
+                !self.predicate_words.contains(&atom.predicate.to_lowercase()){
+                Predicate::Prior
+            }else{Predicate::Literal(atom.predicate.clone())};
+            clauses.push(Clause{predicate,arguments});
         }
-        let predicate=if self.predicate.as_deref()==Some(atom.predicate.as_str())&&
-            !self.predicate_words.contains(&atom.predicate.to_lowercase()){
-            Predicate::Prior
-        }else{Predicate::Literal(atom.predicate.clone())};
-        let frame=Frame{predicate,arguments};
-        let recreated=self.realize(&frame)?;
-        if recreated.arguments.iter().zip(&atom.arguments).any(|(a,b)|a!=b&&!(a["var"].is_string()&&b["var"].is_string())){
-            return None;
-        }
-        Some(frame)
+        let frame=if joined{Frame::Graph{graph:clauses}}else{Frame::Single(clauses.pop()?)};
+        let replay=self.realize(&frame)?;
+        same_query(atoms,&replay).then_some(frame)
     }
     fn pattern(&self)->String{
         // Sparse coordinates and grounding capabilities only. No raw phrases
         // or name strings are retained in the learner.
         let mut key=format!("{}:{}:{}:{}:{}|",self.shape.mentions,self.shape.prior,
             self.shape.variable,self.shape.negative,self.shape.prior_negative);
+        if self.shape.joins>0{key.push_str(&format!("j{}|",self.shape.joins));}
         for (index,sign) in &self.features{
             use std::fmt::Write as _;
             let _=write!(key,"{index}{sign:+};");
         }
         key
     }
+}
+fn variable(arg:&Value)->Option<&str>{
+    arg.as_object().filter(|obj|obj.len()==1)?.get("var")?.as_str().filter(|name|!name.is_empty())
+}
+fn same_query(expected:&[Atom],actual:&[Atom])->bool{
+    if expected.len()!=actual.len(){return false;}
+    let mut renamed=BTreeMap::new();
+    let mut inverse=BTreeMap::new();
+    for (a,b) in expected.iter().zip(actual){
+        if a.predicate!=b.predicate||a.negative!=b.negative||a.arguments.len()!=b.arguments.len(){return false;}
+        for (left,right) in a.arguments.iter().zip(&b.arguments){
+            match (variable(left),variable(right)){
+                (Some(l),Some(r))=>{
+                    if *renamed.entry(l).or_insert(r)!=r||*inverse.entry(r).or_insert(l)!=l{return false;}
+                },
+                (None,None) if left==right=>{},
+                _=>return false,
+            }
+        }
+    }
+    true
 }
 
 fn strings(text:&str)->Option<Vec<String>>{
@@ -117,7 +194,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if context["language"].as_str().is_some_and(|language|!matches!(language,"en"|"auto")){return None;}
     let text=text.trim().strip_suffix('?')?.trim_end();
     let words=strings(text)?;
-    if words.iter().any(|w|matches!(w.as_str(),"and"|"or"|"nor"|"but"|"if"|"unless"|"except"|"only"|"without"|"then"|"either")){
+    if words.iter().any(|w|matches!(w.as_str(),"or"|"nor"|"but"|"if"|"unless"|"except"|"only"|"without"|"then"|"either")){
         return None;
     }
     // Cues are conservative grammar boundaries, not sentence matching. In
@@ -162,14 +239,13 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     }
     spans.sort_unstable();
     spans.dedup();
-    if spans.len()>2||spans.windows(2).any(|w|w[0].1>w[1].0||w[0].2==w[1].2){return None;}
-    let mentions=spans.iter().map(|(_,_,value)|value.clone()).collect::<Vec<_>>();
+    if spans.windows(2).any(|w|w[0].1>w[1].0){return None;}
+    let span_count=spans.len();
+    let mut mentions=Vec::new();
+    for (_,_,value) in &spans{if !mentions.contains(value){mentions.push(value.clone());}}
     let roles=std::array::from_fn(|i|focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["arguments"][i].as_str()))));
     let predicate=focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["predicate"].as_str())));
     let prior_negative=focus.is_some_and(|rows|rows.iter().any(|a|a["negative"]==true));
-    let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
-        prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
-        variable,negative,prior_negative};
     let mut masked=Vec::<String>::new();
     let mut at=0;
     for (start,end,_) in spans{
@@ -178,6 +254,18 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
         at=end;
     }
     masked.extend_from_slice(&words[at..]);
+    let joins=u8::try_from(masked.iter().filter(|w|w.as_str()=="and").count()).ok()?;
+    if joins==0{
+        if span_count>2||span_count!=mentions.len(){return None;}
+    }else{
+        // A named entity can contain "and" without opening an edge. Count
+        // only after grounding/masking, then reject elliptical empty arms,
+        // polarity scope, and any join that is not the whole typed graph.
+        if negative||masked.split(|w|w.as_str()=="and").any(|part|part.is_empty()){return None;}
+    }
+    let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
+        prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
+        variable,negative,prior_negative,joins};
     let predicate_words=masked.iter().cloned().collect();
     let features=features(&masked,shape);
     (!features.is_empty()).then_some(Prepared{features,shape,mentions,roles,predicate,prior_source,predicate_words})
@@ -192,6 +280,16 @@ fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
         bins[slot]=bins[slot].saturating_add(sign);
     };
     add(1,&[shape.prior,shape.mentions,u8::from(shape.variable),u8::from(shape.negative)]);
+    if shape.joins>0{
+        add(7,&[shape.joins]);
+        let mut edge=0u8;
+        for word in words{
+            if word=="and"{edge=edge.saturating_add(1);continue;}
+            let mut contextual=vec![edge,0];
+            contextual.extend_from_slice(word.as_bytes());
+            add(8,&contextual);
+        }
+    }
     for (i,word) in words.iter().enumerate(){
         add(2,word.as_bytes());
         if i==0{add(3,word.as_bytes());}
@@ -267,6 +365,8 @@ struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
     prior_failures:Option<usize>,fit_failures:usize,
     held_before:usize,held_after:usize,held_regressions:usize,held_wrong:usize,
+    #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
+    qualified_graphs:BTreeSet<Frame>,
 }
 
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
@@ -312,10 +412,11 @@ impl ContextModel{
         let prepared=prepare(utterance,context)?;
         if self.challenged.contains(&prepared.pattern()){return None;}
         let frame=active.weights.select(&prepared.features,prepared.shape)?;
-        let atom=prepared.realize(frame)?;
-        Some(json!({"act":"query","atoms":[atom],"composition":PROFILE,
+        let atoms=prepared.realize(frame)?;
+        let atom_count=atoms.len();
+        Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
-                "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
+                "joinedAtoms":atom_count,"readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
     fn receipt(&self,state:&str,work:u64)->Value{
         json!({"state":state,"workThisGrant":work,"readOnly":true,"activeRevision":self.active.as_ref().map(|m|&m.revision),
@@ -325,7 +426,7 @@ impl ContextModel{
         if self.pending.is_some()||self.held_frames.is_empty()||self.trained_through==self.observations.len(){return;}
         self.pending=Some(Trial{weights:self.active.as_ref().map(|m|m.weights.clone()).unwrap_or_default(),
             cursor:0,end:self.observations.len(),phase:Phase::Fit,prior_failures:None,fit_failures:0,
-            held_before:0,held_after:0,held_regressions:0,held_wrong:0});
+            held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new()});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -339,11 +440,10 @@ impl ContextModel{
         }
         if self.admitted.contains(&evidence){return Ok(self.receipt("no-change",0));}
         let prepared=prepare(utterance,context).ok_or("E_CONTEXT_EVIDENCE: cannot ground this question surface")?;
-        let atoms=verified["atoms"].as_array().filter(|atoms|atoms.len()==1)
-            .ok_or("E_CONTEXT_EVIDENCE: require one independently verified binary query atom")?;
-        let atom:Atom=serde_json::from_value(atoms[0].clone()).map_err(|e|format!("E_CONTEXT_EVIDENCE: {e}"))?;
-        atom.validate(false)?;
-        let frame=prepared.recipe(&atom).ok_or("E_CONTEXT_EVIDENCE: query roles or polarity are not unambiguous in the supplied context")?;
+        let atoms:Vec<Atom>=serde_json::from_value(verified["atoms"].clone()).map_err(|e|format!("E_CONTEXT_EVIDENCE: {e}"))?;
+        for atom in &atoms{atom.validate(false)?;}
+        let frame=prepared.recipe(&atoms)
+            .ok_or("E_CONTEXT_EVIDENCE: require an exact binary query or connected positive join with unambiguous roles")?;
         let pattern=prepared.pattern();
         // Group the authored utterance and its explicit approval. A prior
         // proof is a consulted input, not a second answer label. It remains
@@ -417,6 +517,7 @@ impl ContextModel{
                         trial.held_after+=after as usize;
                         trial.held_regressions+=(before&&!after) as usize;
                         trial.held_wrong+=(candidate.is_some()&&!after) as usize;
+                        if after&&row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
                     },
                     _=>{},
                 }
@@ -434,7 +535,12 @@ impl ContextModel{
                 },
                 Phase::FitCheck|Phase::HeldOut=>{
                     self.trained_through=trial.end;
-                    let qualified=trial.phase==Phase::HeldOut&&trial.held_regressions==0&&trial.held_wrong==0&&trial.held_after>trial.held_before;
+                    // Improvement on a separate single question must never
+                    // activate an unqualified whole-graph class next to it.
+                    let graphs_qualified=trial.weights.rows.iter().all(|row|
+                        !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
+                    let qualified=trial.phase==Phase::HeldOut&&trial.held_regressions==0&&trial.held_wrong==0&&
+                        trial.held_after>trial.held_before&&graphs_qualified;
                     let revision=digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?;
                     if qualified{
                         self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone()});
@@ -447,6 +553,8 @@ impl ContextModel{
                     result["heldOutAfter"]=json!(trial.held_after);
                     result["heldOutRegressions"]=json!(trial.held_regressions);
                     result["heldOutWrong"]=json!(trial.held_wrong);
+                    result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
+                    result["allJoinedFramesQualified"]=json!(graphs_qualified);
                     return Ok(result);
                 },
             }
