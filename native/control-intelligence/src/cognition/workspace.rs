@@ -259,15 +259,21 @@ fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
         let left=contextual_term(left)?;let right=contextual_term(right)?;
         if left.0{variables.insert(left.1);}
         if right.0{variables.insert(right.1);}
-        // Keep one shared answer variable (or entirely grounded terms).
-        // Each atom carries its own polarity: an independent label may have
-        // mixed polarity, but a proposal needs the scoped model receipt below.
-        if (rows.len()>1&&variables.len()>1)||
-            atom.predicate.trim().is_empty()||!keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
+        // Each clause keeps its own polarity and exact variable identities.
+        if variables.len()>2||atom.predicate.trim().is_empty()||
+            !keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
             return None;
         }
         adjacent.entry(left).or_default().push(i);
         if left!=right{adjacent.entry(right).or_default().push(i);}
+    }
+    if variables.len()==2{
+        // Ordered roles must come from one positive head, not from
+        // coincidentally named variables in unrelated questions.
+        let head=rows.first()?;
+        let left=contextual_term(&head.arguments[0])?;
+        let right=contextual_term(&head.arguments[1])?;
+        if head.negative||!left.0||!right.0||left==right{return None;}
     }
     // Consume each term's adjacency list once. Do not silently drop a
     // detached clause, widen to OR, rename variables or reorder evidence.
@@ -311,9 +317,15 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
 }
 // Keep only the immediately preceding, actually uninterpreted question.
 fn failed_context_question(s:&Interaction)->Option<Value>{
-    if s.phase!="blocked"||!s.meaning.is_null()||
-        !matches!(s.blocker["kind"].as_str(),Some("missing-predicate"|"linguistic-or-formal-evidence"))||
-        s.interpretations.as_array().is_some_and(|readings|!readings.is_empty())||
+    let no_reading=s.meaning.is_null()&&
+        matches!(s.blocker["kind"].as_str(),Some("missing-predicate"|"linguistic-or-formal-evidence"))&&
+        s.interpretations.as_array().is_none_or(|readings|readings.is_empty());
+    let unproved_candidate=s.meaning["composition"]==LEARNED_CONTEXT&&
+        s.blocker["kind"]=="contextual-query-no-provable-answer"&&
+        matches!(s.answers["status"].as_str(),Some("unknown"|"conditional"));
+    // Retain only the original words and independent context. Neither
+    // failed parsing nor an unproved model candidate supplies a label.
+    if s.phase!="blocked"||!(no_reading||unproved_candidate)||
         !registered_utterance(&s.source)||!matches!(s.language.as_str(),"en"|"auto")||
         !s.text.trim_end().ends_with('?')||s.text.trim_end().contains(['\n','\r']){return None;}
     let context=context_features(s)?;
@@ -419,11 +431,15 @@ fn contextual_infer(s:&mut Interaction)->bool{
     let Some(proposed)=s.learning.contextual.infer(&s.text,&context)else{return false;};
     let Some(rows)=contextual_query_atoms(&proposed)else{return false;};
     let coordinated_negation=rows.len()>1&&rows.iter().any(|atom|atom.negative);
+    let two_answer_roles=rows.iter().flat_map(|atom|atom.arguments.iter())
+        .filter_map(contextual_term).filter(|(variable,_)|*variable).map(|(_,name)|name)
+        .collect::<BTreeSet<_>>().len()==2;
     let provenance=&proposed["contextModel"];
     if proposed["composition"]!=LEARNED_CONTEXT||provenance["readOnly"]!=true||
         provenance["heldOutQualified"]!=true||provenance["priorSource"]!=context["source"]||
         provenance["joinedAtoms"].as_u64()!=u64::try_from(rows.len()).ok()||
-        (coordinated_negation&&provenance["coordinatedNegation"]!=true){return false;}
+        (coordinated_negation&&provenance["coordinatedNegation"]!=true)||
+        (two_answer_roles&&provenance["twoAnswerRoles"]!=true){return false;}
     // Do not carry output-controlled instructions or authority-bearing fields.
     let Some(language)=context["language"].as_str().filter(|language|*language!="auto")else{return false;};
     if s.language=="auto"{s.language=language.into();}
@@ -431,6 +447,76 @@ fn contextual_infer(s:&mut Interaction)->bool{
     s.interpretations=json!([{"meaning":s.meaning,"utteranceSource":s.source,"surfaceReplayed":false,
         "interpretationAuthority":"tentative-read-only-proposal"}]);
     s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+    true
+}
+
+fn independently_named_term(s:&Interaction,words:&[&str])->Option<Value>{
+    if words.is_empty(){return None;}
+    let name=words.join(" ");
+    let mut resolved=BTreeSet::<String>::new();
+    for label in s.knowledge.bases.iter().flat_map(|fact|fact.atom.arguments.iter()).filter_map(Value::as_str){
+        if label.to_lowercase()==name{resolved.insert(label.to_owned());}
+    }
+    for (canonical,label) in s.discourse["labels"].as_object().into_iter().flatten(){
+        if label.as_str().is_some_and(|label|label.to_lowercase()==name){resolved.insert(canonical.clone());}
+    }
+    if resolved.len()!=1{return None;}
+    resolved.pop_first().map(Value::String)
+}
+fn english_dual_role_surface(s:&Interaction)->bool{
+    if !matches!(s.language.as_str(),"en"|"auto"){return false;}
+    let Some(body)=s.text.trim().strip_suffix('?')else{return false;};
+    let lower=body.to_lowercase();
+    let head=lower.split_whitespace().take_while(|word|*word!="and").collect::<Vec<_>>();
+    matches!(head.as_slice(),["who",_,"what"])
+}
+fn compose_english_answer_roles(s:&mut Interaction)->bool{
+    if !english_dual_role_surface(s){return false;}
+    let Some(body)=s.text.trim().strip_suffix('?')else{return false;};
+    if body.contains(['\n','\r'])||
+        !body.chars().all(|c|c.is_alphanumeric()||c.is_whitespace()||matches!(c,'-'|'_'|'\''|'’')){
+        return false;
+    }
+    let lower=body.to_lowercase();
+    let words=lower.split_whitespace().collect::<Vec<_>>();
+    let mut clauses=words.split(|word|*word=="and");
+    // Ordered wh roles introduce independent variables; neither the object
+    // word "what" nor a same-spelled variable becomes an entity constant.
+    let Some(["who",relation,"what"])=clauses.next()else{return false;};
+    let Some(predicate)=dialogue::relation(relation)else{return false;};
+    let person=json!({"var":"answer"});
+    let thing=json!({"var":"answer2"});
+    let mut rows=vec![Atom{predicate:predicate.to_owned(),arguments:vec![person.clone(),thing.clone()],negative:false}];
+    for clause in clauses{
+        let mut relations=clause.iter().enumerate().filter_map(|(i,word)|dialogue::relation(word).map(|predicate|(i,predicate)));
+        let Some((at,predicate))=relations.next()else{return false;};
+        if relations.next().is_some(){return false;}
+        let (subject,negative)=match &clause[..at]{
+            [before @ ..,"do"|"does","not"]=>(before,true),
+            [before @ ..,"do"|"does"]=>(before,false),
+            before=>(before,false),
+        };
+        let left=match subject{
+            []|["the","same","person"]=>Some(person.clone()),
+            ["the","same","object"|"thing"]=>Some(thing.clone()),
+            words=>independently_named_term(s,words),
+        };
+        let right=match &clause[at+1..]{
+            // The local object binder supplies "it" only in a coordinated
+            // continuation that inherited the starting subject.
+            ["it"] if subject.is_empty()=>Some(thing.clone()),
+            ["the","same","object"|"thing"]=>Some(thing.clone()),
+            ["the","same","person"]=>Some(person.clone()),
+            words=>independently_named_term(s,words),
+        };
+        let (Some(left),Some(right))=(left,right)else{return false;};
+        rows.push(Atom{predicate:predicate.to_owned(),arguments:vec![left,right],negative});
+    }
+    let meaning=json!({"act":"query","atoms":rows,"composition":"relational-discourse/1"});
+    if contextual_query_atoms(&meaning).is_none(){return false;}
+    s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":s.discourse["source"],
+        "independentComposition":"english-ordered-wh-roles/1","surfaceReplayed":false}]);
+    s.meaning=meaning;s.language="en".into();s.phase="interpret".into();s.blocker=Value::Null;
     true
 }
 
@@ -471,7 +557,13 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression"});
                     s.phase="formal".into();s.blocker=Value::Null;
                 }else if !calls::interpret(s){
-                    let composed=dialogue::interpret(s,cancel)?;
+                    let composed=if compose_english_answer_roles(s){
+                        experience(s,"semantic.english-role-composition",1,Some(true),Value::Null);true
+                    }else if english_dual_role_surface(s){
+                        // This shape cannot safely fall back to treating the
+                        // second question word as an ordinary entity.
+                        false
+                    }else{dialogue::interpret(s,cancel)?};
                     // A distinct symbolic reading or an explicit ambiguity is never overruled.
                     if (!composed||s.blocker["kind"]=="missing-predicate")&&contextual_infer(s){
                         experience(s,"language.contextual-proposal",1,None,Value::Null);
@@ -566,8 +658,17 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
             let queries=atoms(&s.meaning)?;let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
-            if result["complete"]==true{s.answers=result["answer"].clone();s.pending=None;s.phase="formulate".into();s.blocker=Value::Null;}
-            else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+            if result["complete"]==true{
+                s.answers=result["answer"].clone();s.pending=None;
+                if s.meaning["composition"]==LEARNED_CONTEXT&&!qualified_query_answers(s){
+                    // The hypothesis earned a read-only query, not an
+                    // answer. Preserve the checked outcome without running
+                    // abduction or generating text from an unproved premise.
+                    let blocker=json!({"proofStatus":s.answers["status"],"closureComplete":s.answers["closureComplete"],
+                        "needsIndependentEvidence":true,"worldFactsAsserted":false});
+                    reject(s,"contextual-query-no-provable-answer",blocker);
+                }else{s.phase="formulate".into();s.blocker=Value::Null;}
+            }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "explain"=>dialogue::explain(s,grant,cancel)?,
         "formulate"=>{
@@ -758,7 +859,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "utteranceSource":s.source,"earlierSource":correction["source"],"earlierPhrasing":correction["utterance"],
                 "basis":CORRECTION_OFFER});
             discourse["contextCorrectionExample"]=correction;
-        }else if example["basis"]==SYMBOLIC_OFFER&&example["meaning"]["atoms"].as_array().is_some_and(|atoms|atoms.len()>1){
+        }else if example["basis"]==SYMBOLIC_OFFER&&(example["meaning"]["atoms"].as_array().is_some_and(|atoms|atoms.len()>1)||
+            s.interpretations[0]["independentComposition"]=="english-ordered-wh-roles/1"){
             teaching_offer=json!({"schema":"asterion.control.context-teaching-offer/1",
                 "utteranceSource":s.source,"basis":SYMBOLIC_OFFER});
             discourse["contextLearningExample"]=example;
@@ -802,7 +904,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
                 "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
-                "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true})
+                "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true,
+                "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,
+                "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true})
         }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
