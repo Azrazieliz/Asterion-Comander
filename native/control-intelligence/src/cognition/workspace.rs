@@ -221,15 +221,48 @@ fn context_features(s:&Interaction)->Option<Value>{
     if s.language!="auto"&&s.language!=language{return None;}
     Some(json!({"source":source,"focus":s.discourse["focus"],"labels":s.discourse["labels"],"language":language}))
 }
-fn contextual_query_atom(meaning:&Value)->Option<Atom>{
-    if meaning["act"]!="query"{return None;}
-    let [atom]:[Atom;1]=atoms(meaning).ok()?.try_into().ok()?;
-    if atom.arguments.len()!=2||!atom.arguments.iter().all(|arg|
-        arg.as_str().is_some_and(|name|!name.trim().is_empty())||
-        arg.as_object().is_some_and(|obj|obj.len()==1&&arg["var"].as_str().is_some_and(|name|!name.is_empty()))){
-        return None;
+// Connect clauses using exact logical identity. A literal name and a
+// variable that happen to have the same spelling are different terms.
+fn contextual_term(term:&Value)->Option<(bool,&str)>{
+    if let Some(name)=term.as_str().filter(|name|!name.trim().is_empty()){return Some((false,name));}
+    let object=term.as_object()?;
+    if object.len()!=1{return None;}
+    object.get("var")?.as_str().filter(|name|!name.trim().is_empty()).map(|name|(true,name))
+}
+fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
+    if meaning["act"]!="query"||meaning.as_object()?.keys().any(|key|
+        !matches!(key.as_str(),"act"|"atoms"|"composition"|"contextModel")){return None;}
+    let rows=atoms(meaning).ok()?;
+    let mut keys=BTreeSet::new();
+    let mut variables=BTreeSet::new();
+    let mut adjacent=BTreeMap::<(bool,&str),Vec<usize>>::new();
+    for (i,atom) in rows.iter().enumerate(){
+        let [left,right]=atom.arguments.as_slice() else{return None;};
+        let left=contextual_term(left)?;let right=contextual_term(right)?;
+        if left.0{variables.insert(left.1);}
+        if right.0{variables.insert(right.1);}
+        // Multi-clause transfer supports positive conjunction with one
+        // shared answer variable (or entirely grounded terms).
+        if (rows.len()>1&&(atom.negative||variables.len()>1))||
+            atom.predicate.trim().is_empty()||!keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
+            return None;
+        }
+        adjacent.entry(left).or_default().push(i);
+        if left!=right{adjacent.entry(right).or_default().push(i);}
     }
-    Some(atom)
+    // Consume each term's adjacency list once. Do not silently drop a
+    // detached clause, widen to OR, rename variables or reorder evidence.
+    let mut reached=vec![false;rows.len()];*reached.first_mut()?=true;
+    let mut frontier=vec![0];
+    while let Some(i)=frontier.pop(){
+        for value in &rows[i].arguments{
+            for next in adjacent.remove(&contextual_term(value)?).unwrap_or_default(){
+                if !reached[next]{reached[next]=true;frontier.push(next);}
+            }
+        }
+    }
+    if reached.into_iter().any(|connected|!connected){return None;}
+    Some(rows)
 }
 fn context_learning_example(s:&Interaction)->Option<Value>{
     if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
@@ -239,10 +272,10 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
     if reading["surfaceReplayed"]!=true||reading["meaning"]!=s.meaning||
         reading["grammarRevision"]!=s.model["grammar"]["revision"]||
         s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
-    let atom=contextual_query_atom(&s.meaning)?;
+    let rows=contextual_query_atoms(&s.meaning)?;
     let mut context=context_features(s).unwrap_or_else(||json!({"language":s.language}));
     context["evidenceSource"]=json!(s.source);
-    Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":[atom]},
+    Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":rows},
         "modelRevision":s.model["revision"],"language":s.language}))
 }
 fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
@@ -291,7 +324,7 @@ fn contextual_instruction(s:&mut Interaction)->Result<bool,String>{
     }else{
         let example=&s.discourse["contextLearningExample"];
         if example["modelRevision"]!=s.model["revision"]||example["language"].as_str().is_none()||
-            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atom(&example["meaning"]).is_none(){
+            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atoms(&example["meaning"]).is_none(){
             contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);
         }
         let utterance=example["utterance"].as_str().ok_or("E_STATE: missing contextual learning utterance")?;
@@ -304,14 +337,14 @@ fn contextual_infer(s:&mut Interaction)->bool{
     if !registered_utterance(&s.source){return false;}
     let Some(context)=context_features(s)else{return false;};
     let Some(proposed)=s.learning.contextual.infer(&s.text,&context)else{return false;};
-    let Some(atom)=contextual_query_atom(&proposed)else{return false;};
+    let Some(rows)=contextual_query_atoms(&proposed)else{return false;};
     if proposed["composition"]!=LEARNED_CONTEXT||proposed["contextModel"]["readOnly"]!=true||
         proposed["contextModel"]["heldOutQualified"]!=true||
         proposed["contextModel"]["priorSource"]!=context["source"]{return false;}
     // Do not carry output-controlled instructions or authority-bearing fields.
     let Some(language)=context["language"].as_str().filter(|language|*language!="auto")else{return false;};
     if s.language=="auto"{s.language=language.into();}
-    s.meaning=json!({"act":"query","atoms":[atom],"composition":LEARNED_CONTEXT,"contextModel":proposed["contextModel"]});
+    s.meaning=json!({"act":"query","atoms":rows,"composition":LEARNED_CONTEXT,"contextModel":proposed["contextModel"]});
     s.interpretations=json!([{"meaning":s.meaning,"utteranceSource":s.source,"surfaceReplayed":false,
         "interpretationAuthority":"tentative-read-only-proposal"}]);
     s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
