@@ -232,6 +232,16 @@ impl Revision{
         }).collect()
     }
 }
+#[derive(Clone,Serialize,Deserialize,Debug)]
+struct ContradictedPrediction{
+    revision:String,predicate:String,margin8192:i32,
+}
+#[derive(Clone,Serialize,Deserialize,Debug)]
+struct UnresolvedCorrection{
+    expected:String,source:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    contradicted:Option<ContradictedPrediction>,
+}
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 pub(super) struct Learning{
     active:Revision,
@@ -240,6 +250,8 @@ pub(super) struct Learning{
     // These are observations, not active parameters or predictions.
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     deferred:BTreeMap<String,Observation>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    corrections:BTreeMap<String,UnresolvedCorrection>,
     #[serde(default)] pub(super) receipt:Value,
 }
 #[derive(Serialize,Deserialize,Debug)]
@@ -262,10 +274,35 @@ struct Trial{
     evidence_only_passed:Option<bool>,
 }
 impl Learning{
-    pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
+    pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
+        let prediction=self.active.net.predict(word)?;
+        // An unresolved owner correction cannot supply a prediction. It can
+        // invalidate a conflicting result until serving parameters learn it.
+        if self.corrections.get(word).is_some_and(|c|c.expected!=prediction.0){return None;}
+        Some(prediction)
+    }
     pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
         self.previous.iter().chain(std::iter::once(&self.active)).flat_map(|r|r.replay.iter())
             .chain(self.deferred.values()).map(|o|o.source.clone())
+            .chain(self.corrections.values().map(|c|c.source.clone()))
+    }
+    fn retain_unresolved_correction(&mut self,sample:&Observation)->Result<(),String>{
+        let prior=self.active.net.predict(&sample.form).map(|(label,margin)|(label.to_owned(),margin));
+        if prior.as_ref().is_some_and(|(label,_)|label==&sample.label){
+            self.corrections.remove(&sample.form);
+            return Ok(());
+        }
+        // If serving already abstained, no new wrong prediction needs to be
+        // masked. Keep a preexisting conflict pending under the latest evidence.
+        if prior.is_none()&&!self.corrections.contains_key(&sample.form){return Ok(());}
+        let contradicted=if let Some((predicate,margin8192))=prior{
+            let revision=digest("control.local.parameters",&encode(&self.active.net)?)?;
+            Some(ContradictedPrediction{revision,predicate,margin8192})
+        }else{None};
+        self.corrections.insert(sample.form.clone(),UnresolvedCorrection{
+            expected:sample.label.clone(),source:sample.source.clone(),contradicted,
+        });
+        Ok(())
     }
 }
 fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
@@ -276,7 +313,9 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
         let counterpart=observation.probe();
         s.learning.deferred.values().filter(|row|
             row.form!=form&&row.label==label&&row.source!=observation.source&&
-            !known.contains(row.form.as_str())&&(row.form==counterpart||row.probe()==form))
+            (!known.contains(row.form.as_str())||s.learning.corrections.get(row.form.as_str())
+                .is_some_and(|c|c.expected==row.label&&c.source==row.source))&&
+            (row.form==counterpart||row.probe()==form))
             .cloned().collect::<Vec<_>>()
     }else{Vec::new()};
     // Score the authentic, not-yet-trained form against the serving
@@ -290,6 +329,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
         let pin=digest("control.local.parameters",&encode(&active.net)?)?;
         observation.attested_revision=Some(pin.clone());
         s.learning.active.record(observation.clone());
+        s.learning.corrections.remove(form);
         s.learning.receipt=json!({"state":"attested","revision":pin,"source":s.source,
             "explicitCorrection":true,"parametersUpdated":false,
             "observedHeldOutPrediction":true,"independentGeneralizationQualified":false});
@@ -439,8 +479,13 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     if trial.passed{
         s.learning.deferred.remove(&sample.form);
-        for form in &trial.deferred_forms{s.learning.deferred.remove(form);}
+        if trial.explicit{s.learning.corrections.remove(&sample.form);}
+        for form in &trial.deferred_forms{
+            s.learning.deferred.remove(form);
+            s.learning.corrections.remove(form);
+        }
     }else if trial.explicit{
+        s.learning.retain_unresolved_correction(&sample)?;
         // A transfer rejection does not revoke the owner's demonstrated form.
         // Keep only its attributed evidence for a later related observation;
         // never publish the failed parameter candidate into serving state.
@@ -452,6 +497,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "corroboratingPriorForms":trial.deferred_forms.len(),
         "candidateUsesAcquiredFeaturesOnly":trial.candidate.net.evidence_only,
+        "unresolvedCorrection":s.learning.corrections.get(&sample.form),
         "awaitingMoreEvidence":!trial.passed&&trial.explicit&&trial.errors==0,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
