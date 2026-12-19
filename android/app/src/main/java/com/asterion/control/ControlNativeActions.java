@@ -161,12 +161,35 @@ final class ControlNativeActions {
             inputs.put(key,given.get(supplied));
             inputEvidence.remove(key);
         }
+        JSONObject priorBinding=null;
         if(args.length()!=0){
-            JSONArray order=descriptor.optJSONArray("variables");
-            if(order==null&&domain.length()==1)order=domain.names();
-            if(order==null||args.length()!=order.length())return unresolved(result,"Supply named inputs for "+name+" "+domain.toString());
-            for(int i=0;i<args.length();i++){
-                String key=order.getString(i);inputs.put(key,args.get(i));inputEvidence.remove(key);
+            JSONArray order=positionalOrder(descriptor,domain);
+            if(!forSource&&args.length()==1&&resultReference(args.opt(0))){
+                priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
+                Object previousResult=priorBinding==null?null:priorBinding.opt("value");
+                if(previousResult instanceof JSONObject||previousResult instanceof JSONArray){
+                    JSONObject bound=structuredInputs(domain,order,previousResult);
+                    if(bound==null){
+                        String detail="The previous verified result does not match all inputs for "+name+
+                            ". Supply named inputs: "+describeDomain(domain)+".";
+                        return unresolved(result,detail).put("answer",detail);
+                    }
+                    JSONArray sources=priorBinding.getJSONArray("sources");
+                    for(java.util.Iterator<String> it=bound.keys();it.hasNext();){
+                        String key=it.next();inputs.put(key,bound.get(key));inputEvidence.put(key,sources);
+                    }
+                }else if(previousResult==null){
+                    String detail="There is no verified result in this conversation to use as an input.";
+                    return unresolved(result,detail).put("answer",detail);
+                }else if(order!=null&&order.length()==1){
+                    String key=order.getString(0);inputs.put(key,previousResult);
+                    inputEvidence.put(key,priorBinding.getJSONArray("sources"));
+                }else return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
+            }else{
+                if(order==null||args.length()!=order.length())return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
+                for(int i=0;i<args.length();i++){
+                    String key=order.getString(i);inputs.put(key,args.get(i));inputEvidence.remove(key);
+                }
             }
         }
         java.util.SortedSet<String> missing=new java.util.TreeSet<>();
@@ -174,13 +197,15 @@ final class ControlNativeActions {
             String key=it.next();JSONArray bounds=domain.getJSONArray(key);
             if(!inputs.has(key)){missing.add(key);continue;}
             Object value=inputs.opt(key);
-            if(!forSource&&value instanceof JSONObject token&&token.length()==1&&"prior-result".equals(token.opt("kind"))){
-                JSONObject binding=bindPriorResult(snapshot,discourse,project,conversation,transientTurn);
-                if(binding==null){
-                    String detail="There is no verified whole-number result in this conversation to use for "+key+".";
+            if(!forSource&&!inputEvidence.has(key)&&resultReference(value)){
+                if(priorBinding==null)priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
+                Object derived=priorBinding==null?null:priorBinding.opt("value");
+                if(derived instanceof JSONObject fields)derived=fields.opt(key);
+                if(!(derived instanceof Integer||derived instanceof Long)){
+                    String detail="The previous verified result has no whole-number value for "+key+".";
                     return unresolved(result,detail).put("answer",detail);
                 }
-                inputs.put(key,value=binding.get("value"));inputEvidence.put(key,binding.getJSONArray("sources"));
+                inputs.put(key,value=derived);inputEvidence.put(key,priorBinding.getJSONArray("sources"));
             }
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
                 return unresolved(result,"Expected "+key+" in "+bounds.toString());
@@ -235,6 +260,37 @@ final class ControlNativeActions {
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
     }
+    private static boolean resultReference(Object value){
+        return value instanceof JSONObject token&&token.length()==1&&"prior-result".equals(token.opt("kind"));
+    }
+    private static JSONArray positionalOrder(JSONObject descriptor,JSONObject domain){
+        JSONArray order=descriptor.optJSONArray("variables");
+        if(order==null&&domain.length()==1)order=domain.names();
+        if(order==null||order.length()!=domain.length())return null;
+        java.util.Set<String> used=new java.util.HashSet<>();
+        for(int i=0;i<order.length();i++)
+            if(!(order.opt(i) instanceof String key)||!domain.has(key)||!used.add(key))return null;
+        return order;
+    }
+    private static JSONObject structuredInputs(JSONObject domain,JSONArray order,Object value)throws Exception{
+        JSONObject bound=new JSONObject();
+        if(value instanceof JSONObject map){
+            if(map.length()!=domain.length())return null;
+            for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
+                String key=it.next();Object item=map.opt(key);
+                if(!(item instanceof Integer||item instanceof Long))return null;
+                bound.put(key,item);
+            }
+        }else if(value instanceof JSONArray tuple){
+            if(order==null||tuple.length()!=domain.length())return null;
+            for(int i=0;i<tuple.length();i++){
+                Object item=tuple.opt(i);
+                if(!(item instanceof Integer||item instanceof Long))return null;
+                bound.put(order.getString(i),item);
+            }
+        }else return null;
+        return bound;
+    }
     private static boolean activeOperandSkill(JSONObject rows,JSONObject binding,String project,String conversation){
         if(binding==null)return false;
         JSONObject row=rows.optJSONObject(binding.optString("recordId",""));
@@ -270,18 +326,18 @@ final class ControlNativeActions {
         }
         return true;
     }
-    private static JSONObject bindPriorResult(JSONObject snapshot,JSONObject discourse,String project,String conversation,
+    private static JSONObject bindPriorValue(JSONObject snapshot,JSONObject discourse,String project,String conversation,
                                                boolean transientTurn)throws Exception{
         if(discourse==null||!conversation.equals(discourse.opt("lastValueConversation"))||
             !project.equals(discourse.opt("lastValueProject")))return null;
         Object value=discourse.opt("lastValue");
-        if(!(value instanceof Integer||value instanceof Long))return null;
+        if(!(value instanceof Integer||value instanceof Long||value instanceof JSONObject||value instanceof JSONArray))return null;
         JSONObject source=new JSONObject().put("sourceId",discourse.optString("lastValueSource",""))
             .put("conversation",conversation).put("project",project);
         JSONObject prior=discourse.optJSONObject("lastInvocation");
         if(prior!=null){
             Object outcome=prior.opt("result");
-            if(!(outcome instanceof Integer||outcome instanceof Long)||
+            if(!(outcome instanceof Integer||outcome instanceof Long)||!(value instanceof Integer||value instanceof Long)||
                 ((Number)outcome).longValue()!=((Number)value).longValue())return null;
             for(String key:new String[]{"recordId","revision","sourceGeneration","skill_id"})
                 source.put(key,prior.optString(key,""));
