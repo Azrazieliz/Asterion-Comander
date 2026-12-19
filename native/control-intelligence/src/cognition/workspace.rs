@@ -463,6 +463,13 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         json!({"source":s.source,"meaning":s.meaning,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
+    // An ordinary grounded reply updates the entity focus, not the last
+    // observed partner outcome. Retain the host's read-only receipt snapshot;
+    // a later status request must still match a live scoped receipt record.
+    // Do not carry pending invocation inputs onto the new turn.
+    if s.discourse["lastPartnerObservation"].is_object(){
+        discourse["lastPartnerObservation"]=s.discourse["lastPartnerObservation"].clone();
+    }
     Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},

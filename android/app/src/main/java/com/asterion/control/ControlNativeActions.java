@@ -179,15 +179,43 @@ final class ControlNativeActions {
             }
         }else for(AssistantActionRecord record:live)if(id.isEmpty()||id.equals(record.requestId))found=record;
         if(found==null)return unresolved(result,"No matching plugin receipt in this conversation.");
-        if(plan.optBoolean("refresh",false)){
-            JSONObject latest=invoke.call(new JSONObject().put("operation","ecosystem.observe")
-                .put("request_id",found.requestId).put("package",found.appPackage));
-            if(!found.requestId.equals(latest.opt("request_id"))||!found.appPackage.equals(latest.opt("package")))
-                return unresolved(result,"The observed operation did not match the saved receipt.");
-            found=found.observed(latest.optString("status","outcome_unknown")).withData(AssistantPartnerEvidence.capture(found,latest));
+        JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
+        if(discourse==null)context.put("discourse",discourse=new JSONObject());
+        found=withLastObservation(found,discourse.optJSONObject("lastPartnerObservation"));
+        boolean refresh=plan.optBoolean("refresh",false);
+        boolean observed=false;
+        String noUpdate="";
+        if(refresh){
+            JSONObject latest=null;
+            try{
+                latest=invoke.call(new JSONObject().put("operation","ecosystem.observe")
+                    .put("request_id",found.requestId).put("package",found.appPackage));
+            }catch(InterruptedException stopped){throw stopped;}
+            catch(SecurityException unavailable){noUpdate="Control can no longer verify permission to check this request.";}
+            catch(Exception unavailable){noUpdate="The plugin did not confirm a new status.";}
+            if(latest!=null){
+                if(!found.requestId.equals(latest.opt("request_id"))||!found.appPackage.equals(latest.opt("package")))
+                    noUpdate="The observed status did not match the saved receipt.";
+                else if("receipt_authority_changed".equals(latest.opt("status")))
+                    noUpdate="The plugin or its approval changed. Control cannot check this older request.";
+                else if(freshReceipt(found,latest)){
+                    AssistantActionRecord next=found.observed(latest.getString("status"))
+                        .withData(AssistantPartnerEvidence.capture(found,latest));
+                    discourse.put("lastPartnerObservation",new JSONObject().put("requestId",next.requestId)
+                        .put("package",next.appPackage).put("action",next.action).put("status",next.observation)
+                        .put("data",next.data));
+                    found=next;observed=true;
+                }else if("stale_or_conflicting_partner_observation".equals(latest.opt("reason")))
+                    noUpdate="The plugin returned a status that conflicts with the saved receipt.";
+                else noUpdate="The plugin did not confirm a new status.";
+            }
+            if(!observed&&noUpdate.isEmpty())noUpdate="The plugin did not confirm a new status.";
         }
         StringBuilder text=new StringBuilder(found.appPackage).append(" / ").append(found.action)
-            .append("\nSubmission ").append(found.submission).append(" · last observation ").append(found.observation);
+            .append("\nRequest: ").append(found.requestId)
+            .append("\nSubmission: ").append(found.submission).append(" · ")
+            .append(observed?"confirmed status: ":"last known status: ").append(found.observation);
+        if(!noUpdate.isEmpty())text.append("\n").append(noUpdate);
         if(!found.data.isEmpty()){
             JSONObject data=new JSONObject(found.data);
             if("provider_reported_metadata_only".equals(data.opt("scope"))){
@@ -195,13 +223,43 @@ final class ControlNativeActions {
                 appendObservations(text,"",data.getJSONObject("values"));
             }
         }
-        boolean pending=java.util.Set.of("accepted","running","queued","pending").contains(found.observation);
-        if(pending)text.append("\nThe operation is still pending. Check its receipt again without resubmitting.");
-        else if("completed".equals(found.observation))text.append("\nThe provider reports completion. Output verification is separate.");
-        else text.append("\nCompletion is unconfirmed. Check the original operation before retrying.");
+        if("completed".equals(found.observation))text.append("\nThe plugin reports completion. Its output was not independently verified.");
+        else if("failed".equals(found.observation)||"rejected".equals(found.observation)||"cancelled".equals(found.observation))
+            text.append("\nThe plugin reported ").append(found.observation).append(". No successful output was verified.");
+        else if(java.util.Set.of("accepted","running","queued","pending","in_progress","paused","cancel_requested").contains(found.observation))
+            text.append("\nCheck this request again to see if it finished. Do not resubmit it.");
+        else text.append("\nCompletion remains unconfirmed. Check the original request before retrying.");
         result.put("providerRequestId",found.requestId).put("providerObservation",found.observation)
-            .put("worldEffectsExecuted",false).put("outputVerified",false);
+            .put("providerObservationRefreshed",observed).put("worldEffectsExecuted",false).put("outputVerified",false);
+        if(refresh&&!observed)return unresolved(result,noUpdate).put("answer",text.toString())
+            .put("answers",new JSONObject().put("status","provider-observation-unconfirmed"));
         return delivered(result,"provider-observation",text.toString());
+    }
+    private static boolean freshReceipt(AssistantActionRecord saved,JSONObject envelope){
+        JSONObject receipt=envelope.optJSONObject("result");
+        String status=envelope.optString("status","");
+        if(receipt==null||!(receipt.opt("ok") instanceof Boolean)||!receipt.opt("ok").equals(envelope.opt("ok"))||
+            !status.equals(receipt.opt("status"))||!saved.requestId.equals(receipt.opt("request_id"))||
+            (receipt.has("package")&&!saved.appPackage.equals(receipt.opt("package")))||
+            (receipt.has("action")&&!saved.action.equals(receipt.opt("action"))))return false;
+        // An unsuccessful status query is not proof of failure of the original request.
+        return (receipt.optBoolean("ok")||PartnerDispatchPolicy.terminal(status))&&
+            PartnerDispatchPolicy.validReceipt(receipt.optBoolean("ok"),status)&&
+            PartnerDispatchPolicy.canObserve(saved.observation,status);
+    }
+    private static AssistantActionRecord withLastObservation(AssistantActionRecord record,JSONObject cache){
+        if(cache==null||!record.requestId.equals(cache.opt("requestId"))||!record.appPackage.equals(cache.opt("package"))||
+            !record.action.equals(cache.opt("action")))return record;
+        String status=cache.optString("status","");
+        if(!PartnerDispatchPolicy.canObserve(record.observation,status))return record;
+        String data=cache.optString("data","");
+        if(status.equals(record.observation)&&reportedAt(record.data)>=reportedAt(data))return record;
+        return record.observed(status).withData(data);
+    }
+    private static long reportedAt(String data){
+        if(data.isEmpty())return -1;
+        try{return new JSONObject(data).optLong("observed_at_ms",-1);}
+        catch(org.json.JSONException invalid){return -1;}
     }
     private static void appendObservations(StringBuilder out,String prefix,JSONObject values)throws Exception{
         for(java.util.Iterator<String> it=values.keys();it.hasNext();){
