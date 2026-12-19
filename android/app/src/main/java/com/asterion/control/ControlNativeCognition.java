@@ -344,9 +344,37 @@ final class ControlNativeCognition {
         }
         result.put("blocker",blocker);
     }
+    // A terminal native return and its cursor travel together. If the task
+    // journal has not settled that return yet, do not call the completed
+    // operation again (its cursor may already be a later acquisition phase).
+    private static final String NATIVE_RETURN_SCHEMA="asterion.control.typed-native-return/1";
+    private static JSONObject typedReport(JSONObject result,String field,boolean unfinished,
+                                          boolean retained)throws Exception{
+        if(unfinished)result.put("objectiveComplete",false);
+        else if(!result.has("objectiveComplete"))result.put("objectiveComplete",false).put("computationReturned",true);
+        if(!result.optBoolean("objectiveComplete",false))result.put("blocked",true)
+            .put("blockKind",result.optString("blockKind",unfinished?"resource-admission":"independent-evidence-or-competence"));
+        if(unfinished&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile");
+        if(unfinished&&!retained)result.put("blockKind","missing-native-continuation");
+        result.remove(field);
+        return result.put("continuationInTaskCheckpoint",retained).put("hostSchema",SCHEMA);
+    }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
     static JSONObject runComputation(JSONObject original,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         JSONObject envelope=execution.checkpoint(),request=envelope.optJSONObject("nativeComputation");
+        // Capture the stable, host-owned request identity before invoking JNI.
+        // A late owner pause must not prevent the completed return from sealing.
+        String taskRequestDigest=execution.requestSha256();
+        JSONObject pending=envelope.optJSONObject("typedNativeReturn");
+        if(pending!=null){
+            JSONObject report=pending.getJSONObject("report");
+            if(request==null||!NATIVE_RETURN_SCHEMA.equals(pending.opt("schema"))
+                ||!taskRequestDigest.equals(pending.opt("requestSha256"))
+                ||!SCHEMA.equals(report.opt("hostSchema"))||!ControlCognitiveTasks.validCompletionFlags(report))
+                throw new SecurityException("typed_native_return_binding_changed");
+            execution.checkCancelled();
+            return report;
+        }
         if(request==null){
             if(original.has("checkpoint")||original.has("generationCheckpoint")||original.has("rebaseContext")||original.has("nativeLearning")||original.has("discourse"))throw new SecurityException("caller_cannot_supply_authenticated_continuation");
             request=copy(original);}
@@ -379,19 +407,24 @@ final class ControlNativeCognition {
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));
+            if(!unfinished){
+                JSONObject report=typedReport(result,field,false,checkpoint!=null);
+                // Failed/malformed returns still go through normal handler
+                // validation. They are not reusable completion evidence.
+                if((!report.has("ok")||Boolean.TRUE.equals(report.opt("ok")))
+                    &&ControlCognitiveTasks.validCompletionFlags(report)&&!interruptedQuantum(report)){
+                    envelope.put("typedNativeReturn",new JSONObject().put("schema",NATIVE_RETURN_SCHEMA)
+                        .put("requestSha256",taskRequestDigest).put("report",report));
+                }
+                execution.checkpointCompletedQuantum(envelope);
+                return report;
+            }
             execution.checkpointCompletedQuantum(envelope);
             boolean retryInterrupted=unfinished&&"suspended".equals(state)&&next.optJSONObject(field)!=null
                 &&policyBoundary(result)==null&&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
-            if(!unfinished||(!advanced&&!retryInterrupted)){
-                // A suspended native return cannot discharge the objective, even
-                // if a suboperation supplied its own positive completion flag.
-                if(unfinished)result.put("objectiveComplete",false);
-                else if(!result.has("objectiveComplete"))result.put("objectiveComplete",false).put("computationReturned",true);
-                if(!result.optBoolean("objectiveComplete",false))result.put("blocked",true)
-                    .put("blockKind",result.optString("blockKind",unfinished?"resource-admission":"independent-evidence-or-competence"));
-                if(unfinished&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile");
-                if(unfinished&&checkpoint==null&&previous==null)result.put("blockKind","missing-native-continuation");
-                result.remove(field);return result.put("continuationInTaskCheckpoint",checkpoint!=null||(unfinished&&previous!=null)).put("hostSchema",SCHEMA);
+            if(!advanced&&!retryInterrupted){
+                // Positive flags from a suboperation are not objective completion.
+                return typedReport(result,field,true,checkpoint!=null||previous!=null);
             }
             execution.yieldNativeQuantum();
             result.remove(field);

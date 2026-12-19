@@ -362,6 +362,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }
             request.put("hostEvidenceDependencies",closure);requireEvidenceAvailable(request);
             JSONObject next=copy(request).put("checkpoint",copy(checkpoint)),nextEnvelope=copy(envelope).put("nativeComputation",next);
+            nextEnvelope.remove("typedNativeReturn"); // New attributed evidence changes the request.
             long number=Math.addExact(task.optLong("acquisitionTransitions",0),1),now=System.currentTimeMillis();
             JSONObject receipt=new JSONObject().put("schema","asterion.control.acquisition-transition/1").put("number",number)
                 .put("fromPhase",phase).put("action",action).put("nativeCheckpointDigest",checkpoint.optString("digest"))
@@ -660,7 +661,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     // Legacy operations can omit the objective flag. Present flags are never
     // string-coerced, and an explicit block must not also claim completion.
-    private static boolean validCompletionFlags(JSONObject report){
+    static boolean validCompletionFlags(JSONObject report){
         return (!report.has("objectiveComplete")||report.opt("objectiveComplete") instanceof Boolean)
             &&(!report.has("blocked")||report.opt("blocked") instanceof Boolean)
             &&(!Boolean.TRUE.equals(report.opt("blocked"))||Boolean.FALSE.equals(report.opt("objectiveComplete")));
@@ -1386,8 +1387,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     task.put("result",copy(outcome));task.remove("continuationPending");task.remove("cognitiveContinuationPending");
                     // Retire the staging receipt in the same seal as the final
                     // result, not before. A recovery still needs it after a crash.
-                    JSONObject cognition=task.getJSONObject("checkpoint").optJSONObject("nativeCognition");
+                    JSONObject sealedCheckpoint=task.getJSONObject("checkpoint");
+                    JSONObject cognition=sealedCheckpoint.optJSONObject("nativeCognition");
                     if(cognition!=null)cognition.remove("contextPublication");
+                    sealedCheckpoint.remove("typedNativeReturn");
                     boolean incomplete=Boolean.FALSE.equals(outcome.opt("objectiveComplete"));
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
