@@ -211,9 +211,20 @@ final class ControlNativeCognition {
             if(knownRecords.has(id)){records.add(id);collectEvidence(knownRecords.getJSONObject(id).optJSONArray("supports"),pending);}}
         return new JSONObject().put("source_ids",new JSONArray(sources)).put("record_ids",new JSONArray(records));
     }
+    private static JSONObject suspendedConversationReport(JSONObject result,boolean stalled)throws Exception{
+        result.remove("context");result.remove("checkpoint");
+        result.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA).put("objectiveComplete",false);
+        if(stalled)result.put("blocked",true).put("blockKind","resource-admission")
+            .put("reason","A different resource grant is required to advance the retained cursor");
+        JSONObject profile=policyBoundary(result);
+        if(profile!=null)result.put("blocked",true).put("blockKind","native-profile").put("policyBoundary",profile)
+            .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
+        return result;
+    }
     JSONObject run(JSONObject request,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         if(execution==null)throw new IllegalStateException("durable_cognitive_task_required");
         JSONObject envelope=execution.checkpoint(),state=envelope.optJSONObject("nativeCognition");
+        String taskRequestDigest=execution.requestSha256();
         if(state==null){state=prepare(request,kernel);envelope.put("nativeCognition",state);execution.checkpoint(envelope);}
         if(!SCHEMA.equals(state.optString("schema"))||!requestIdentity(request).equals(state.getString("requestIdentity")))
             throw new SecurityException("cognitive_continuation_input_changed");
@@ -233,6 +244,7 @@ final class ControlNativeCognition {
                 if(head==null)throw new SecurityException("cognitive_context_removed");
                 nativeRequest.put("rebaseContext",copy(head.getJSONObject("value")));
                 state.put("priorRecord",head.getString("id"));state.remove("contextRecordId");state.remove("contextPublication");
+                state.remove("suspendedReturn");
                 TreeSet<String> sources=new TreeSet<>();sources.add(state.getString("sourceId"));sources.add(state.getString("deviceSource"));
                 JSONArray dependencies=head.getJSONObject("value").getJSONArray("sourceDependencies");for(int i=0;i<dependencies.length();i++)sources.add(dependencies.getString(i));
                 state.put("sourceDependencies",new JSONArray(sources));
@@ -240,6 +252,16 @@ final class ControlNativeCognition {
                 // deletion must see this active reader, and a durable deletion
                 // fence rejects a snapshot read just before its source vanished.
                 envelope.put("nativeCognition",state);execution.checkpoint(envelope);
+            }else if(state.has("suspendedReturn")){
+                JSONObject retained=state.getJSONObject("suspendedReturn"),report=retained.getJSONObject("report");
+                if(!taskRequestDigest.equals(retained.opt("requestSha256"))||
+                    !state.optString("priorRecord","").equals(retained.opt("priorRecord"))||
+                    !"suspended".equals(report.opt("state"))||!SCHEMA.equals(report.opt("hostSchema"))||
+                    !Boolean.FALSE.equals(report.opt("objectiveComplete"))||!Boolean.TRUE.equals(report.opt("blocked"))||
+                    !Boolean.TRUE.equals(report.opt("continuationInTaskCheckpoint"))||
+                    nativeRequest.optJSONObject("checkpoint")==null)
+                    throw new SecurityException("conversation_stop_receipt_binding_changed");
+                execution.checkCancelled();return report;
             }
             JSONObject result=kernel.call(nativeRequest);JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
@@ -250,6 +272,15 @@ final class ControlNativeCognition {
             boolean unchanged=suspended&&stalled(previous,checkpoint,result);
             state.put("presentation",new JSONObject().put("state",result.optString("state")).put("phase",result.optString("phase"))
                 .put("answer",result.opt("answer")).put("objectiveComplete",result.optBoolean("objectiveComplete",false)).put("progress",progress));
+            // Stop evidence is bound to this exact request/grant and predecessor.
+            // A pause or process death before scheduler settlement must not run
+            // the known denied grant again. A real interruption is still live.
+            JSONObject suspendedReport=null;
+            if(unchanged&&!interruptedQuantum(result)&&(!result.has("ok")||Boolean.TRUE.equals(result.opt("ok")))){
+                suspendedReport=suspendedConversationReport(result,true);
+                state.put("suspendedReturn",new JSONObject().put("requestSha256",taskRequestDigest)
+                    .put("priorRecord",state.optString("priorRecord","")).put("report",suspendedReport));
+            }
             // A completed native quantum is saved even if the host requests a pause
             // while JNI is returning; deletion still forbids resurrecting a cursor.
             envelope.put("nativeCognition",state);execution.checkpointCompletedQuantum(envelope);
@@ -272,13 +303,9 @@ final class ControlNativeCognition {
                         if(committed==null)throw new IllegalStateException("native_context_publication_not_retained");
                         execution.checkCancelled();return committed;
                     }
-                }else result.remove("context");
-                result.remove("checkpoint");result.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
-                if(unchanged&&suspended)result.put("objectiveComplete",false).put("blocked",true).put("blockKind","resource-admission")
-                    .put("reason","A different resource grant is required to advance the retained cursor");
-                if(suspended&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile").put("policyBoundary",policyBoundary(result))
-                    .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
-                return result;
+                }else return suspendedReport==null?suspendedConversationReport(result,unchanged):suspendedReport;
+                result.remove("checkpoint");
+                return result.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
             }
             execution.yieldNativeQuantum();
             result.remove("checkpoint");
