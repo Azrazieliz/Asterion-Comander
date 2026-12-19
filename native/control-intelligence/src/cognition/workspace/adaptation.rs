@@ -9,7 +9,7 @@ const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
 // Bump when update, replay, or assessment semantics change. A terminal fit
 // memo is valid only for the identical native algorithm and evidence.
-const FIT_PROTOCOL:u16=3;
+const FIT_PROTOCOL:u16=4;
 type Row=[i32;WIDTH];
 fn disabled(value:&bool)->bool{!*value}
 #[derive(Clone,Copy)]
@@ -50,6 +50,9 @@ impl Network{
         if self.evidence_only{Projection::Acquired}else{Projection::Legacy}
     }
     fn encode(&self,keys:&[String],projection:Projection)->Option<[f64;WIDTH]>{
+        self.encode_extent(keys,projection,keys.len())
+    }
+    fn encode_extent(&self,keys:&[String],projection:Projection,extent:usize)->Option<[f64;WIDTH]>{
         let mut h=[0.;WIDTH];let mut acquired=false;
         for key in keys{
             let row=if let Some(row)=self.embeddings.get(key){
@@ -61,7 +64,7 @@ impl Network{
         // Even old revisions must abstain if none of their fitted features
         // support this surface. Initial rows are not observations.
         if !acquired&&!matches!(projection,Projection::Learn){return None;}
-        let norm=(keys.len()as f64).sqrt();
+        let norm=(extent as f64).sqrt();
         Some(h.map(|x|(x/norm).tanh()))
     }
     fn score(row:&Row,h:&[f64;WIDTH])->f64{
@@ -88,10 +91,11 @@ impl Network{
         self.fit_status_with(word,target,self.projection())
     }
     fn fit_status_with(&self,word:&str,target:&str,projection:Projection)->(bool,u64){
-        self.fit_features(&features(word),target,projection)
+        let keys=features(word);
+        self.fit_features(&keys,target,projection,keys.len())
     }
-    fn fit_features(&self,keys:&[String],target:&str,projection:Projection)->(bool,u64){
-        let Some(h)=self.encode(keys,projection)else{
+    fn fit_features(&self,keys:&[String],target:&str,projection:Projection,extent:usize)->(bool,u64){
+        let Some(h)=self.encode_extent(keys,projection,extent)else{
             return (false,((MIN_SCORE+MIN_MARGIN)*SCALE).ceil() as u64);
         };
         let mut target_score=0.;let mut rival=0.0_f64;
@@ -103,11 +107,18 @@ impl Network{
         let distance=(MIN_SCORE-target_score).max(0.)+(MIN_MARGIN-margin).max(0.);
         (target_score>=MIN_SCORE&&margin>=MIN_MARGIN,(distance*SCALE).ceil() as u64)
     }
-    fn update(&mut self,word:&str,target:&str,local_first:bool){
+    fn update(&mut self,word:&str,target:&str,local_first:bool,shared_only:bool){
         let keys=features(word);
+        let extent=keys.len();
+        // The final coordinate memorizes the spelling. Keep the serving
+        // normalization even when fitting only the acquired shared pathway.
+        let train=if shared_only&&extent>1{&keys[..extent-1]}else{keys.as_slice()};
+        self.update_features(train,target,local_first,extent);
+    }
+    fn update_features(&mut self,keys:&[String],target:&str,local_first:bool,extent:usize){
         // Learning may initialize newly observed coordinates. Serving does
         // not treat that initialization as evidence for unrelated inputs.
-        let Some(h)=self.encode(&keys,Projection::Learn)else{return;};
+        let Some(h)=self.encode_extent(keys,Projection::Learn,extent)else{return;};
         let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
         let mut back=[0.;WIDTH];
         self.output.entry(target.to_owned()).or_insert([0;WIDTH]);
@@ -150,15 +161,15 @@ impl Network{
             // The fitted output weights still depend on this form's newly
             // acquired coordinates, even if no hidden derivative is needed.
             for key in keys{
-                if !self.embeddings.contains_key(&key){
-                    let row=init(&key);self.embeddings.insert(key,row);
+                if !self.embeddings.contains_key(key){
+                    let row=init(key);self.embeddings.insert(key.clone(),row);
                 }
             }
             return;
         }
-        let rate=0.12/(keys.len()as f64).sqrt();
+        let rate=0.12/(extent as f64).sqrt();
         let mut multiplicity=BTreeMap::<&str,usize>::new();
-        for key in &keys{*multiplicity.entry(key.as_str()).or_default()+=1;}
+        for key in keys{*multiplicity.entry(key.as_str()).or_default()+=1;}
         let mut protected=Vec::new();
         for (key,count) in multiplicity{
             let step=rate*count as f64;
@@ -174,7 +185,7 @@ impl Network{
         // Keep earlier hidden features intact when the output correction and
         // new local coordinates already meet the real recognition gates.
         // Widen on an actual fit error, never on a synthetic transfer result.
-        if !protected.is_empty()&&!self.fit_features(&keys,target,self.projection()).0{
+        if !protected.is_empty()&&!self.fit_features(keys,target,self.projection(),extent).0{
             for (key,step) in protected{
                 if let Some(row)=self.embeddings.get_mut(key){Self::move_embedding(row,&back,step);}
             }
@@ -311,6 +322,10 @@ struct Trial{
     // fitted. Values are correctness under the pre-update serving predictor.
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     transfer_control_baseline:BTreeMap<usize,bool>,
+    #[serde(default,skip_serializing_if="disabled")]
+    shared_first:bool,
+    #[serde(default,skip_serializing_if="disabled")]
+    shared_fit_attempted:bool,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
@@ -453,7 +468,19 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     if candidate.net.output.is_empty(){candidate.net.evidence_only=true;}
     let evidence_only_passed=(!candidate.net.evidence_only).then_some(true);
     let probes=Some(candidate.probe_schedule(&genuine_holdouts));
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline})?);
+    let shared_first={
+        let keys=features(form);
+        let (exact,stem_features)=keys.split_last().ok_or("E_STATE: missing lexical features")?;
+        // An identical stem with a different demonstrated label cannot
+        // disambiguate by shared representation. Check fitting evidence
+        // only; consulting a transfer/attested row here would leak labels.
+        !stem_features.is_empty()&&!stem_features.contains(exact)&&
+            !active.replay.iter().any(|row|row.form==form)&&
+            !candidate.replay.iter().enumerate().any(|(i,row)|
+                row.attested_revision.is_none()&&!genuine_holdouts.contains(&i)&&row.label!=label&&
+                    features(&row.form).split_last().is_some_and(|(_,features)|features==stem_features))
+    };
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline,shared_first,shared_fit_attempted:false})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -557,7 +584,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         trial.fit_deficit=Some(0);trial.preceding_deficit=None;
     }
     if trial.fit_protocol!=FIT_PROTOCOL{
-        let genuine=trial.candidate.genuine_holdouts(&s.learning.active.net);
+        let mut genuine=trial.candidate.genuine_holdouts(&s.learning.active.net);
+        genuine.extend(trial.transfer_control_baseline.keys().copied());
         // Only a first fitting pass strictly before every protected row can
         // establish that an old in-flight candidate did not fit those rows.
         // Rebase that one candidate on serving parameters, not the app state.
@@ -612,7 +640,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             if !correct||trial.cursor+1==count&&trial.rehearsals==0{
                 // Neither synthetic checks nor actual reserved controls
                 // become optimization targets, even on regression.
-                net.update(&sample.form,&sample.label,trial.rehearsals==0);
+                let share=trial.shared_first&&!trial.shared_fit_attempted&&trial.cursor+1==count&&trial.rehearsals==0;
+                net.update(&sample.form,&sample.label,trial.rehearsals==0,share);
+                if share{
+                    trial.shared_fit_attempted=true;
+                    // If the full serving path still rejects the fitting form,
+                    // leave this same cursor ready for exact-form fitting.
+                    // Each update spends a separate work unit and can resume.
+                    if !net.fit_status(&sample.form,&sample.label).0{used+=1;continue;}
+                }
             }
         }
         trial.cursor+=1;used+=1;
@@ -673,6 +709,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "distinctSourceHeldOutForms":trial.genuine_holdouts.len(),
         "attestedControlFailures":trial.control_failures,
+        "sharedSubwordFitAttempted":trial.shared_fit_attempted,
         "deferredFormsReservedForTransfer":trial.transfer_control_baseline.len(),
         "correctBeforeOnReservedDeferredForms":trial.transfer_control_baseline.values().filter(|&&correct|correct).count(),
         "newlyCorrectOnReservedDeferredForms":if trial.passed{
