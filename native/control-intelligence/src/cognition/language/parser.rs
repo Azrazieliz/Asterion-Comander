@@ -467,31 +467,101 @@ fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
     Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len() as u64).saturating_mul(4).saturating_add(256))
 }
 
-/// A successful derivation can contain only acquired lexical forms and rule
-/// literals. A byte absent from every such terminal proves impossibility before
-/// exploring a large ambiguous prefix. Overlapping matches are essential: a
-/// later occurrence can be the one selected by a valid composition.
-fn terminal_gaps(chart:&Chart,cancel:&AtomicBool)->Result<Vec<(usize,usize)>,String>{
-    let mut covered=vec![false;chart.input.len()];
-    let mut mark=|surface:&str|{
-        if surface.is_empty(){return;}
-        let mut origin=0;
-        while origin<chart.input.len(){
-            let Some(relative)=chart.input[origin..].find(surface)else{break;};let start=origin+relative;
-            covered[start..start+surface.len()].fill(true);
-            origin=start+chart.input[start..].chars().next().unwrap().len_utf8();
+// An exact terminal prefix trie avoids scanning the full surface catalogue
+// for each input offset. Zero links denote absence; node zero is the root.
+#[derive(Default)]
+struct TerminalPrefix{
+    first_child:usize,
+    sibling:usize,
+    byte:u8,
+    terminal:bool,
+}
+fn terminal_child(trie:&[TerminalPrefix],parent:usize,byte:u8)->usize{
+    let mut child=trie[parent].first_child;
+    while child!=0&&trie[child].byte!=byte{child=trie[child].sibling;}
+    child
+}
+fn add_terminal(trie:&mut Vec<TerminalPrefix>,surface:&str,limit:usize)->bool{
+    if surface.is_empty(){return true;}
+    let mut parent=0;
+    for byte in surface.bytes(){
+        let mut child=terminal_child(trie,parent,byte);
+        if child==0{
+            if trie.len()>=limit{return false;}
+            child=trie.len();
+            let sibling=trie[parent].first_child;
+            trie.push(TerminalPrefix{byte,sibling,first_child:0,terminal:false});
+            trie[parent].first_child=child;
         }
-    };
-    for choice in &chart.lexicon{cancelled(cancel)?;if !chart.language.is_some_and(|language|choice.language!=language){mark(&choice.text);}}
-    for rule in chart.rules{cancelled(cancel)?;for segment in array(rule,"segments")?{for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
-        if let Some(literal)=atom["text"].as_str(){mark(literal);}
-    }}}
-    let mut gaps=Vec::new();let mut start=None;
-    for(index,character)in chart.input.char_indices(){
-        if !covered[index]&&!character.is_whitespace(){if start.is_none(){start=Some(index);}}
-        else if let Some(first)=start.take(){gaps.push((first,index));}
+        parent=child;
     }
-    if let Some(first)=start{gaps.push((first,chart.input.len()));}Ok(gaps)
+    trie[parent].terminal=true;
+    true
+}
+
+/// Exact byte tiling is necessary but is not grammatical or semantic
+/// coverage. Keep the union for gap diagnostics, but never let overlapping
+/// hits supply evidence for reaching a byte that no concatenation reaches.
+fn terminal_impossibility(chart:&Chart,available:u64,cancel:&AtomicBool)->Result<Option<(Value,u64)>,String>{
+    let input=chart.input;
+    // Allow room for the reachability map, doubled gap-vector capacity, and
+    // small working allocations. Admit trie storage before adding each node.
+    let scratch=(input.len() as u64).saturating_mul(1+2*std::mem::size_of::<(usize,usize)>() as u64)
+        .saturating_add(1024);
+    let per_node=2*std::mem::size_of::<TerminalPrefix>() as u64;
+    let limit=(available.saturating_sub(scratch)/per_node).min(usize::MAX as u64) as usize;
+    if limit==0{return Ok(None);}
+    let mut trie=vec![TerminalPrefix::default()];
+    for choice in &chart.lexicon{
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        if !chart.language.is_some_and(|language|choice.language!=language)&&!add_terminal(&mut trie,&choice.text,limit){return Ok(None);}
+    }
+    for rule in chart.rules{
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        for segment in array(rule,"segments")?{
+            for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
+                if let Some(literal)=atom["text"].as_str(){
+                    if !add_terminal(&mut trie,literal,limit){return Ok(None);}
+                }
+            }
+        }
+    }
+    let mut reachable=vec![false;input.len()+1];reachable[0]=true;
+    let mut farthest=0usize;
+    let mut covered_until=0usize;
+    let mut gaps=Vec::new();
+    let mut gap_start=None;
+    for(offset,character)in input.char_indices(){
+        if cancel.load(Ordering::Acquire){return Ok(None);}
+        let mut node=0;
+        for(relative,&byte)in input.as_bytes()[offset..].iter().enumerate(){
+            node=terminal_child(&trie,node,byte);
+            if node==0{break;}
+            if trie[node].terminal{
+                let end=offset+relative+1;
+                covered_until=covered_until.max(end);
+                if reachable[offset]{
+                    reachable[end]=true;
+                    farthest=farthest.max(end);
+                }
+            }
+        }
+        if reachable[input.len()]{return Ok(None);}
+        if offset>=covered_until&&!character.is_whitespace(){
+            if gap_start.is_none(){gap_start=Some(offset);}
+        }else if let Some(start)=gap_start.take(){gaps.push((start,offset));}
+    }
+    if reachable[input.len()]{return Ok(None);}
+    if let Some(start)=gap_start{gaps.push((start,input.len()));}
+    let proof=if gaps.is_empty(){
+        json!({"kind":"no-complete-acquired-terminal-tiling","matchedPrefixBytes":farthest,
+            "unmatchedSuffix":[farthest,input.len()],"expectedMeaningAccessed":false,
+            "reason":"overlapping terminal occurrences do not form an exact, nonoverlapping path through the input"})
+    }else{
+        json!({"kind":"uncovered-acquired-terminal-bytes","byteSpans":gaps,"matchedPrefixBytes":farthest,
+            "expectedMeaningAccessed":false,"reason":"every complete acquired derivation is composed of exact literal and lexical terminal yields"})
+    };
+    Ok(Some((proof,scratch.saturating_add((trie.len() as u64).saturating_mul(per_node)))))
 }
 
 fn seal(state:&mut Checkpoint)->Result<(),String>{
@@ -585,16 +655,16 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
-    if suspension.is_none()&&work>0&&resident.saturating_add(input.len()as u64)<=memory{
-        let gaps=terminal_gaps(&chart,cancel)?;
-        if !gaps.is_empty(){
-            if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface contains no acquired terminal cover".into());}
+    // The acquired model and input digest are pinned across resumes. Once
+    // chart work has started, repeating this necessary check cannot help it.
+    if suspension.is_none()&&work>0&&state.total_work==0{
+        if let Some((proof,scratch))=terminal_impossibility(&chart,memory.saturating_sub(resident),cancel)?{
+            if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface has no acquired terminal tiling".into());}
             return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
                 "verificationDiagnostic":null,"policyBoundary":null,"completeSearch":chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
-                "completionProof":{"kind":"uncovered-acquired-terminal-bytes","byteSpans":gaps,"expectedMeaningAccessed":false,
-                    "reason":"every possible acquired derivation is a composition of these same literal and lexical terminal yields"},
+                "completionProof":proof,
                 "progress":{"grantWork":1,"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
-                    "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(input.len()as u64)},
+                    "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(scratch)},
                 "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
                 "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
                 "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
