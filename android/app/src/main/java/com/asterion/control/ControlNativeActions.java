@@ -170,7 +170,7 @@ final class ControlNativeActions {
                 if(previousResult instanceof JSONObject||previousResult instanceof JSONArray){
                     JSONObject bound=structuredInputs(domain,order,previousResult);
                     if(bound==null){
-                        String detail="The previous verified result does not match all inputs for "+name+
+                        String detail="The previous verified result does not match the input names or order for "+name+
                             ". Supply named inputs: "+describeDomain(domain)+".";
                         return unresolved(result,detail).put("answer",detail);
                     }
@@ -186,37 +186,42 @@ final class ControlNativeActions {
                     inputEvidence.put(key,priorBinding.getJSONArray("sources"));
                 }else return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
             }else{
-                if(order==null||args.length()!=order.length())return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
+                if(order==null||args.length()>order.length())return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
                 for(int i=0;i<args.length();i++){
                     String key=order.getString(i);inputs.put(key,args.get(i));inputEvidence.remove(key);
                 }
             }
         }
         java.util.SortedSet<String> missing=new java.util.TreeSet<>();
+        java.util.SortedMap<String,String> rejected=new java.util.TreeMap<>();
         for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
             String key=it.next();JSONArray bounds=domain.getJSONArray(key);
             if(!inputs.has(key)){missing.add(key);continue;}
             Object value=inputs.opt(key);
+            if(inputEvidence.has(key)&&!qualifiedOperandSources(snapshot,inputEvidence.optJSONArray(key),project,conversation,transientTurn)){
+                rejectInput(inputs,inputEvidence,missing,rejected,key,"Its previous source is no longer available.");
+                continue;
+            }
             if(!forSource&&!inputEvidence.has(key)&&resultReference(value)){
                 if(priorBinding==null)priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
                 Object derived=priorBinding==null?null:priorBinding.opt("value");
                 if(derived instanceof JSONObject fields)derived=fields.opt(key);
                 if(!(derived instanceof Integer||derived instanceof Long)){
-                    String detail="The previous verified result has no whole-number value for "+key+".";
-                    return unresolved(result,detail).put("answer",detail);
+                    rejectInput(inputs,inputEvidence,missing,rejected,key,"The previous verified result has no whole number for this input.");
+                    continue;
                 }
                 inputs.put(key,value=derived);inputEvidence.put(key,priorBinding.getJSONArray("sources"));
             }
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
-                return unresolved(result,"Expected "+key+" in "+bounds.toString());
+                rejectInput(inputs,inputEvidence,missing,rejected,key,"Enter a whole number from "+bounds.getLong(0)+" to "+bounds.getLong(1)+".");
         }
-        if(!qualifiedInputEvidence(snapshot,inputEvidence,project,conversation,transientTurn)){
-            String detail="A previous input no longer has an available source. Supply the value again.";
-            return unresolved(result,detail).put("answer",detail);
-        }
-        if(!missing.isEmpty()&&!forSource){
-            String detail="To run "+descriptor.getString("skill_id")+", supply "+String.join(", ",missing)+
-                ". Reply in the form: with "+missing.first()+"=<value>.";
+        if(!missing.isEmpty()){
+            StringBuilder instruction=new StringBuilder("To run ").append(descriptor.getString("skill_id"))
+                .append(", supply ").append(String.join(", ",missing)).append(".");
+            for(String key:rejected.keySet())instruction.append("\n").append(key).append(": ").append(rejected.get(key));
+            if(forSource)return unresolved(result,instruction.toString());
+            String next=rejected.isEmpty()?missing.first():rejected.firstKey();
+            String detail=instruction.append("\nReply in the form: with ").append(next).append("=<value>.").toString();
             JSONObject waiting=new JSONObject().put("skill_id",descriptor.getString("skill_id"))
                 .put("project",project).put("conversation_id",conversation).put("recordId",recordId)
                 .put("sourceGeneration",descriptor.getString("source_generation")).put("revision",descriptor.getString("expectedRevision"))
@@ -226,7 +231,9 @@ final class ControlNativeActions {
             linkInputEvidence(context,discourse,inputEvidence);
             return unresolved(result,detail).put("answer",detail).put("answers",new JSONObject().put("status","needs-input"));
         }
-        if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+" "+domain);
+        if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+": "+describeDomain(domain)+".");
+        if(!qualifiedInputEvidence(snapshot,inputEvidence,project,conversation,transientTurn))
+            return unresolved(result,"One or more inputs have lost their verified source. Supply those values again.");
         JSONObject request=new JSONObject(descriptor.toString()).put("inputs",inputs)
             .put("requestId",owner.getString("requestId")).put("memory_bytes",owner.optLong("memory_bytes",32L<<20));
         if(forSource)request.put("includeSourceExpression",true);
@@ -260,6 +267,10 @@ final class ControlNativeActions {
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
     }
+    private static void rejectInput(JSONObject inputs,JSONObject evidence,java.util.Set<String> missing,
+                                    java.util.Map<String,String> rejected,String key,String reason){
+        inputs.remove(key);evidence.remove(key);missing.add(key);rejected.put(key,reason);
+    }
     private static boolean resultReference(Object value){
         return value instanceof JSONObject token&&token.length()==1&&"prior-result".equals(token.opt("kind"));
     }
@@ -275,19 +286,15 @@ final class ControlNativeActions {
     private static JSONObject structuredInputs(JSONObject domain,JSONArray order,Object value)throws Exception{
         JSONObject bound=new JSONObject();
         if(value instanceof JSONObject map){
-            if(map.length()!=domain.length())return null;
-            for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
-                String key=it.next();Object item=map.opt(key);
-                if(!(item instanceof Integer||item instanceof Long))return null;
-                bound.put(key,item);
+            if(map.length()==0||map.length()>domain.length())return null;
+            for(java.util.Iterator<String> it=map.keys();it.hasNext();){
+                String key=it.next();
+                if(!domain.has(key))return null;
+                bound.put(key,map.get(key));
             }
         }else if(value instanceof JSONArray tuple){
-            if(order==null||tuple.length()!=domain.length())return null;
-            for(int i=0;i<tuple.length();i++){
-                Object item=tuple.opt(i);
-                if(!(item instanceof Integer||item instanceof Long))return null;
-                bound.put(order.getString(i),item);
-            }
+            if(order==null||tuple.length()==0||tuple.length()>domain.length())return null;
+            for(int i=0;i<tuple.length();i++)bound.put(order.getString(i),tuple.get(i));
         }else return null;
         return bound;
     }
@@ -317,12 +324,16 @@ final class ControlNativeActions {
     private static boolean qualifiedInputEvidence(JSONObject snapshot,JSONObject evidence,String project,String conversation,
                                                   boolean transientTurn)throws Exception{
         for(java.util.Iterator<String> it=evidence.keys();it.hasNext();){
-            JSONArray sources=evidence.optJSONArray(it.next());
-            if(sources==null||sources.length()==0)return false;
-            for(int i=0;i<sources.length();i++){
-                JSONObject source=sources.optJSONObject(i);
-                if(source==null||!ownedOperandSource(snapshot,source,project,conversation,transientTurn))return false;
-            }
+            if(!qualifiedOperandSources(snapshot,evidence.optJSONArray(it.next()),project,conversation,transientTurn))return false;
+        }
+        return true;
+    }
+    private static boolean qualifiedOperandSources(JSONObject snapshot,JSONArray sources,String project,String conversation,
+                                                   boolean transientTurn)throws Exception{
+        if(sources==null||sources.length()==0)return false;
+        for(int i=0;i<sources.length();i++){
+            JSONObject source=sources.optJSONObject(i);
+            if(source==null||!ownedOperandSource(snapshot,source,project,conversation,transientTurn))return false;
         }
         return true;
     }
