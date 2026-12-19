@@ -120,10 +120,10 @@ public final class ControlCognitivePresentation {
         String state="unresolved",message;
         if(taskState(envelope,"cancelled")||taskState(result,"cancelled")){
             state="cancelled";message="Work was cancelled.";
-        }else if(result.has("contextLearning")){
+        }else if(result.optJSONObject("contextLearning")!=null){
             Reply feedback=contextualLearning(envelope,result,historyOff);
             state=feedback.state();message=feedback.text();
-        }else if(result.has("contextInterpretation")){
+        }else if(result.optJSONObject("contextInterpretation")!=null){
             // The learner proposed a meaning, not a confirmed reading. Do not
             // pass it into completed-turn actions or quote unaudited prose.
             boolean continuing=paused||waiting;
@@ -242,18 +242,22 @@ public final class ControlCognitivePresentation {
                 ||!(receipt.opt("feedbackSource") instanceof String source)||source.isBlank()
                 ||!source.equals(grounding.opt("utteranceSource")))
             return new Reply("I couldn’t confirm what happened to that feedback.","unresolved");
-        boolean stored=!historyOff&&saveAllowed(result)&&saveAllowed(envelope);
+        if(historyOff)return new Reply("This feedback can’t change what I use while history is off.","unresolved");
+        boolean stored=saveAllowed(result)&&saveAllowed(envelope);
+        boolean published=stored&&!result.optString("contextRecordId").isBlank();
         boolean done="done".equals(result.opt("phase"))&&allowsAnswer(envelope)&&allowsAnswer(result)
             &&Boolean.TRUE.equals(result.opt("objectiveComplete"));
         String active=receipt.opt("activeRevision") instanceof String pin?pin:"";
         Object candidate=receipt.opt("candidateRevision");
         switch(receipt.optString("state")){
             case "activated":
-                if(done&&!active.isBlank()&&active.equals(candidate)&&(historyOff||
-                        stored&&!result.optString("contextRecordId").isBlank()))
-                    return new Reply(historyOff?"The checked update is active for this conversation.":
-                        "The checked update is active. It improved on examples kept separate from training.","completed");
+                if(done&&published&&!active.isBlank()&&active.equals(candidate))
+                    return new Reply("The checked update is active for this conversation.","completed");
                 return new Reply("An update passed its checks, but I couldn’t confirm that it’s active.","unresolved");
+            case "rolled-back":
+                if(done&&published&&"rollback-context".equals(receipt.opt("feedbackAction")))
+                    return new Reply("I restored the previous update for this conversation.","completed");
+                return new Reply("I couldn’t confirm that the previous update was restored.","unresolved");
             case "training":
                 boolean saved=stored&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint"));
                 return new Reply("I’m checking a possible update. It isn’t active yet."+
@@ -262,8 +266,15 @@ public final class ControlCognitivePresentation {
                 return new Reply("This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
             case "retained-prior":
                 return new Reply("The possible update didn’t pass its checks. What I already use hasn’t changed.","unresolved");
+            case "requires-retained-conversation":
+                return new Reply("This feedback needs history enabled in the current conversation.","unresolved");
+            case "no-independent-example":
+                return new Reply("I don’t have a recent, independently checked question to learn from.","unresolved");
+            case "example-changed":
+                return new Reply("The example changed. Ask the question again before saving its interpretation.","unresolved");
             case "no-change":
-                return new Reply("That feedback didn’t change what I use.",done?"completed":"unresolved");
+                return new Reply("rollback-context".equals(receipt.opt("feedbackAction"))?
+                    "There’s no earlier update to restore.":"That feedback didn’t change what I use.",done?"completed":"unresolved");
             default:
                 return new Reply("I couldn’t confirm an update from that feedback.","unresolved");
         }
