@@ -17,21 +17,31 @@ enum Slot{Mention(u8),Prior(u8),Variable,Joined}
 enum Predicate{Prior,Literal(String)}
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Clause{predicate:Predicate,arguments:[Slot;2]}
+struct Clause{predicate:Predicate,arguments:[Slot;2],
+    #[serde(default,skip_serializing_if="false_value")] negative:bool}
 // Single uses the exact original object representation (no enum wrapper).
 // A trained graph is one label, not a vote over independently scored atoms.
 #[derive(Clone,Debug,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
 #[serde(untagged)]
 enum Frame{Single(Clause),Graph{graph:Vec<Clause>}}
 fn zero(value:&u8)->bool{*value==0}
+fn false_value(value:&bool)->bool{!*value}
+fn positive_graph(mask:&[u64;4])->bool{*mask==[0;4]}
 #[derive(Clone,Copy,Debug,Serialize,Deserialize)]
 struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:bool,
-    #[serde(default,skip_serializing_if="zero")] joins:u8}
+    #[serde(default,skip_serializing_if="zero")] joins:u8,
+    #[serde(default,skip_serializing_if="positive_graph")] edge_negation:[u64;4]}
+impl Shape{
+    fn negative_at(self,i:usize)->bool{
+        if self.joins==0{return self.negative;}
+        self.edge_negation.get(i/64).is_some_and(|bits|(*bits&(1u64<<(i%64)))!=0)
+    }
+}
 impl Frame{
     fn is_graph(&self)->bool{matches!(self,Self::Graph{..})}
-    fn relation_combination(&self)->Option<Vec<Predicate>>{
+    fn relation_combination(&self)->Option<Vec<(Predicate,bool)>>{
         if !self.is_graph(){return None;}
-        let mut relations=self.clauses().iter().map(|clause|clause.predicate.clone()).collect::<Vec<_>>();
+        let mut relations=self.clauses().iter().map(|clause|(clause.predicate.clone(),clause.negative)).collect::<Vec<_>>();
         relations.sort_unstable();
         Some(relations)
     }
@@ -41,12 +51,14 @@ impl Frame{
     fn supports(&self,shape:Shape)->bool{
         let clauses=self.clauses();
         let joined=self.is_graph();
-        if clauses.len()!=usize::from(shape.joins)+1||joined!=(shape.joins>0)||joined&&shape.negative{return false;}
+        if clauses.len()!=usize::from(shape.joins)+1||joined!=(shape.joins>0){return false;}
         let mut variables=0;
         let mut consumed=BTreeSet::new();
-        for clause in clauses{
+        for (i,clause) in clauses.iter().enumerate(){
+            let negative=shape.negative_at(i);
+            if clause.negative!=(joined&&negative){return false;}
             if clause.predicate==Predicate::Prior&&shape.prior&4==0{return false;}
-            if !shape.negative&&shape.prior_negative&&
+            if !negative&&shape.prior_negative&&
                 (clause.predicate==Predicate::Prior||clause.arguments.iter().any(|slot|matches!(slot,Slot::Prior(_)))){
                 return false; // no inferred polarity reversal in a contextual reading
             }
@@ -100,7 +112,7 @@ impl Prepared{
         if !frame.supports(self.shape){return None;}
         let mut atoms=Vec::new();
         let mut distinct=BTreeSet::new();
-        for clause in frame.clauses(){
+        for (edge,clause) in frame.clauses().iter().enumerate(){
             let predicate=match &clause.predicate{Predicate::Prior=>self.predicate.clone()?,Predicate::Literal(p)=>p.clone()};
             let arguments=clause.arguments.iter().enumerate().map(|(i,slot)|match *slot{
                 Slot::Mention(index)=>self.mentions.get(usize::from(index)).map(|value|json!(value)),
@@ -108,7 +120,7 @@ impl Prepared{
                 Slot::Variable=>Some(json!({"var":if i==0{"subject"}else{"object"}})),
                 Slot::Joined=>Some(json!({"var":"answer"})),
             }).collect::<Option<Vec<_>>>()?;
-            let atom=Atom{predicate,arguments,negative:self.shape.negative};
+            let atom=Atom{predicate,arguments,negative:self.shape.negative_at(edge)};
             atom.validate(false).ok()?;
             if !distinct.insert(atom.key()){return None;}
             atoms.push(atom);
@@ -120,8 +132,8 @@ impl Prepared{
         if atoms.len()!=usize::from(self.shape.joins)+1{return None;}
         let mut clauses=Vec::with_capacity(atoms.len());
         let mut graph_variable:Option<&str>=None;
-        for atom in atoms{
-            if atom.arguments.len()!=2||atom.negative!=self.shape.negative{return None;}
+        for (edge,atom) in atoms.iter().enumerate(){
+            if atom.arguments.len()!=2||atom.negative!=self.shape.negative_at(edge){return None;}
             let mut arguments=[Slot::Variable;2];
             for (i,arg) in atom.arguments.iter().enumerate(){
                 arguments[i]=if let Some(value)=arg.as_str(){
@@ -148,7 +160,7 @@ impl Prepared{
                 !self.predicate_words.contains(&atom.predicate.to_lowercase()){
                 Predicate::Prior
             }else{Predicate::Literal(atom.predicate.clone())};
-            clauses.push(Clause{predicate,arguments});
+            clauses.push(Clause{predicate,arguments,negative:joined&&atom.negative});
         }
         let frame=if joined{Frame::Graph{graph:clauses}}else{Frame::Single(clauses.pop()?)};
         let replay=self.realize(&frame)?;
@@ -159,7 +171,13 @@ impl Prepared{
         // or name strings are retained in the learner.
         let mut key=format!("{}:{}:{}:{}:{}|",self.shape.mentions,self.shape.prior,
             self.shape.variable,self.shape.negative,self.shape.prior_negative);
-        if self.shape.joins>0{key.push_str(&format!("j{}|",self.shape.joins));}
+        if self.shape.joins>0{
+            key.push_str(&format!("j{}|",self.shape.joins));
+            if !positive_graph(&self.shape.edge_negation){
+                for edge in 0..=usize::from(self.shape.joins){key.push(if self.shape.negative_at(edge){'-'}else{'+'});}
+                key.push('|');
+            }
+        }
         for (index,sign) in &self.features{
             use std::fmt::Write as _;
             let _=write!(key,"{index}{sign:+};");
@@ -203,6 +221,43 @@ fn distinct<'a>(mut values:impl Iterator<Item=Option<&'a str>>)->Option<String>{
 fn context_id(context:&Value,key:&str)->Option<String>{
     context[key].as_str().filter(|s|!s.trim().is_empty()).map(str::to_owned)
 }
+fn negative_cue(word:&str)->bool{
+    matches!(word,"not"|"never"|"cannot")||word.ends_with("n't")
+}
+fn local_referent(word:&str)->bool{
+    matches!(word,"<role>"|"who"|"whom"|"what"|"which"|"it"|"they"|"he"|"she"|"i"|"we"|"you")
+}
+fn finite_auxiliary(word:&str)->bool{
+    matches!(word.strip_suffix("n't").unwrap_or(word),
+        "do"|"does"|"did"|"am"|"is"|"are"|"was"|"were"|"have"|"has"|"had"|
+        "can"|"cannot"|"ca"|"could"|"will"|"wo"|"would"|"shall"|"sha"|"should"|"may"|"might"|"must")
+}
+fn edge_signs(masked:&[String])->Option<[u64;4]>{
+    let mut bits=[0;4];
+    let mut earlier_negative=false;
+    for (edge,part) in masked.split(|w|w=="and").enumerate(){
+        if part.is_empty(){return None;}
+        let mut cues=part.iter().enumerate().filter(|(_,token)|negative_cue(token));
+        let cue=cues.next();
+        if cues.next().is_some(){return None;}
+        let finite=part.iter().take(2).enumerate().find(|(i,word)|
+            finite_auxiliary(word)&&(*i==0||local_referent(&part[0]))).map(|(i,_)|i);
+        // Once negation appears, an unmarked following predicate can still
+        // be under its scope. Require a new finite operator rather than
+        // silently interpreting a negated whole as signed individual edges.
+        if earlier_negative&&finite.is_none(){return None;}
+        if let Some((at,word))=cue{
+            let finite=finite?;
+            let attached=at==finite&&(word=="cannot"||word.ends_with("n't"));
+            let separate=word=="not"&&(at==finite+1||
+                at==finite+2&&part.get(finite+1).is_some_and(|token|local_referent(token)));
+            if (!attached&&!separate)||at+1>=part.len(){return None;}
+            *bits.get_mut(edge/64)?|=1u64<<(edge%64);
+            earlier_negative=true;
+        }
+    }
+    Some(bits)
+}
 fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if context["language"].as_str().is_some_and(|language|!matches!(language,"en"|"auto")){return None;}
     let text=text.trim().strip_suffix('?')?.trim_end();
@@ -214,9 +269,7 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     // particular output polarity is never selected by a classifier.
     if words.iter().any(|w|matches!(w.as_str(),"no"|"neither"|"none"|"nobody"|"nothing"|"hardly"|"barely"|"scarcely"|
         "cant"|"dont"|"doesnt"|"didnt"|"wont"|"isnt"|"arent"|"wasnt"|"werent")){return None;}
-    let negatives=words.iter().filter(|w|matches!(w.as_str(),"not"|"never"|"cannot")||w.ends_with("n't")).count();
-    if negatives>1{return None;}
-    let negative=negatives==1;
+    let negatives=words.iter().filter(|w|negative_cue(w)).count();
     let variable=words.iter().any(|w|matches!(w.as_str(),"what"|"which"|"who"|"whom"|"whose"|"where"|"when"|"how"));
     let prior_source=context_id(context,"source");
     let focus=context["focus"].as_array().filter(|v|!v.is_empty()&&prior_source.is_some());
@@ -272,27 +325,27 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     masked.extend_from_slice(&words[at..]);
     roles_at.resize(masked.len(),None);
     let joins=u8::try_from(masked.iter().filter(|w|w.as_str()=="and").count()).ok()?;
-    if joins==0{
-        if span_count>2||span_count!=mentions.len(){return None;}
+    let edge_negation=if joins==0{
+        if span_count>2||span_count!=mentions.len()||negatives>1{return None;}
+        [0;4]
     }else{
-        // A named entity can contain "and" without opening an edge. Count
-        // only after grounding/masking, then reject elliptical empty arms,
-        // polarity scope, and any join that is not the whole typed graph.
-        if negative||masked.split(|w|w.as_str()=="and").any(|part|part.is_empty()){return None;}
-    }
+        // Count and scope only after masking known entity spans.
+        edge_signs(&masked)?
+    };
     let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
         prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
-        variable,negative,prior_negative,joins};
+        variable,negative:joins==0&&negatives==1,prior_negative,joins,edge_negation};
     let mut arms=Vec::new();
     if joins>0{
         let mut start=0;
-        for part in masked.split(|w|w=="and"){
+        for (edge,part) in masked.split(|w|w=="and").enumerate(){
             let end=start+part.len();
             let mut arm_mentions=Vec::new();
             for index in roles_at[start..end].iter().flatten().copied(){
                 if !arm_mentions.contains(&index){arm_mentions.push(index);}
             }
-            let arm_shape=Shape{mentions:u8::try_from(arm_mentions.len()).ok()?,joins:0,..shape};
+            let arm_shape=Shape{mentions:u8::try_from(arm_mentions.len()).ok()?,joins:0,
+                negative:shape.negative_at(edge),edge_negation:[0;4],..shape};
             arms.push(Arm{features:features(part,arm_shape),shape:arm_shape,mentions:arm_mentions});
             start=end+1;
         }
@@ -313,6 +366,9 @@ fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
     add(1,&[shape.prior,shape.mentions,u8::from(shape.variable),u8::from(shape.negative)]);
     if shape.joins>0{
         add(7,&[shape.joins]);
+        if !positive_graph(&shape.edge_negation){
+            for edge in 0..=shape.joins{add(9,&[edge,u8::from(shape.negative_at(usize::from(edge)))]);}
+        }
         let mut edge=0u8;
         for word in words{
             if word=="and"{edge=edge.saturating_add(1);continue;}
@@ -390,15 +446,20 @@ impl Weights{
 }
 
 fn is_factor_example(row:&Example)->bool{
-    !row.shape.negative&&matches!(&row.frame,Frame::Single(Clause{predicate:Predicate::Literal(_),..}))
+    matches!(&row.frame,Frame::Single(Clause{predicate:Predicate::Literal(_),..}))
 }
-fn compose(factors:&Weights,shape:Shape,arms:&[Arm])->Option<Frame>{
-    if shape.joins==0||shape.negative||arms.len()!=usize::from(shape.joins)+1{return None;}
+type Banks<'a>=(Option<&'a Weights>,Option<&'a Weights>);
+fn compose(banks:Banks<'_>,shape:Shape,arms:&[Arm])->Option<Frame>{
+    if shape.joins==0||arms.len()!=usize::from(shape.joins)+1{return None;}
     let mut clauses=Vec::with_capacity(arms.len());
     let mut distinct=BTreeSet::new();
-    for arm in arms{
+    for (edge,arm) in arms.iter().enumerate(){
+        let negative=shape.negative_at(edge);
+        if arm.shape.negative!=negative{return None;}
+        let factors=if negative{banks.1?}else{banks.0?};
         let Frame::Single(mut clause)=factors.select(&arm.features,arm.shape)?.clone()else{return None;};
         if !matches!(&clause.predicate,Predicate::Literal(_)){return None;}
+        clause.negative=negative;
         for slot in &mut clause.arguments{
             *slot=match *slot{
                 Slot::Mention(i)=>Slot::Mention(*arm.mentions.get(usize::from(i))?),
@@ -415,9 +476,9 @@ fn compose(factors:&Weights,shape:Shape,arms:&[Arm])->Option<Frame>{
     // typed graph with the same answer variable and all explicit mentions.
     frame.supports(shape).then_some(frame)
 }
-fn select_query(weights:&Weights,factors:Option<&Weights>,features:&[(u16,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
+fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
     let direct=weights.select(features,shape);
-    let joined=factors.and_then(|rows|compose(rows,shape,arms));
+    let joined=compose(banks,shape,arms);
     match (direct,joined){
         (Some(query),Some(composed)) if query!=&composed=>None,
         (Some(query),_)=>Some((query.clone(),false)),
@@ -429,6 +490,11 @@ fn select_query(weights:&Weights,factors:Option<&Weights>,features:&[(u16,i8)],s
 struct Active{weights:Weights,revision:String,
     #[serde(default,skip_serializing_if="Option::is_none")]
     factors:Option<Weights>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    signed_factors:Option<Weights>,
+}
+impl Active{
+    fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref())}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
 enum Phase{Fit,FitFactors,FitCheck,HeldOut}
@@ -445,6 +511,14 @@ struct Trial{
     factored_assessment:Assessment,
     #[serde(default)]
     novel_compositions:usize,
+    #[serde(default)]
+    signed_factors:Weights,
+    #[serde(default)]
+    signed_assessment:Assessment,
+    #[serde(default)]
+    novel_signed_compositions:usize,
+    #[serde(default,skip_serializing_if="false_value")]
+    fit_signed:bool,
 }
 
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
@@ -502,12 +576,14 @@ impl ContextModel{
         let active=self.active.as_ref()?;
         let prepared=prepare(utterance,context)?;
         if self.challenged.contains(&prepared.pattern()){return None;}
-        let (frame,factored)=select_query(&active.weights,active.factors.as_ref(),&prepared.features,prepared.shape,&prepared.arms)?;
+        let (frame,factored)=select_query(&active.weights,active.banks(),&prepared.features,prepared.shape,&prepared.arms)?;
         let atoms=prepared.realize(&frame)?;
         let atom_count=atoms.len();
+        let scoped_negation=atom_count>1&&atoms.iter().any(|atom|atom.negative);
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
                 "joinedAtoms":atom_count,"factorizedComposition":factored,
+                "coordinatedNegation":scoped_negation,
                 "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
     fn receipt(&self,state:&str,work:u64)->Value{
@@ -520,7 +596,10 @@ impl ContextModel{
             cursor:0,end:self.observations.len(),phase:Phase::Fit,prior_failures:None,fit_failures:0,
             held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new(),
             factors:self.active.as_ref().and_then(|m|m.factors.clone()).unwrap_or_default(),
-            factored_assessment:Assessment::default(),novel_compositions:0});
+            factored_assessment:Assessment::default(),novel_compositions:0,
+            signed_factors:self.active.as_ref().and_then(|m|m.signed_factors.clone()).unwrap_or_default(),
+            signed_assessment:Assessment::default(),novel_signed_compositions:0,
+            fit_signed:self.observations.iter().any(|row|row.split==Split::HeldOut&&!positive_graph(&row.shape.edge_negation))});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -537,7 +616,7 @@ impl ContextModel{
         let atoms:Vec<Atom>=serde_json::from_value(verified["atoms"].clone()).map_err(|e|format!("E_CONTEXT_EVIDENCE: {e}"))?;
         for atom in &atoms{atom.validate(false)?;}
         let frame=prepared.recipe(&atoms)
-            .ok_or("E_CONTEXT_EVIDENCE: require an exact binary query or connected positive join with unambiguous roles")?;
+            .ok_or("E_CONTEXT_EVIDENCE: require an exact binary query or connected join with unambiguous roles and scoped polarity")?;
         let pattern=prepared.pattern();
         // Group the authored utterance and its explicit approval. A prior
         // proof is a consulted input, not a second answer label. It remains
@@ -553,7 +632,9 @@ impl ContextModel{
         if group.windows(2).any(|w|w[0]!=w[1]){return Err("E_CONTEXT_EVIDENCE: example crosses fitting and held-out provenance".into());}
         let last=self.last_split.iter().find(|(known,_)|known==&frame).map(|(_,split)|*split);
         let reserve_composition=last.is_none()&&frame.is_graph()&&frame.clauses().iter().all(|edge|
-            self.fit_frames.iter().any(|known|matches!(known,Frame::Single(clause) if clause.predicate==edge.predicate)));
+            self.observations.iter().any(|known|known.split==Split::Fit&&!self.challenged.contains(&known.pattern)&&
+                known.shape.negative==edge.negative&&
+                matches!(&known.frame,Frame::Single(clause) if clause.predicate==edge.predicate)));
         let split=group.first().copied().unwrap_or_else(||
             if reserve_composition||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){Split::HeldOut}else{Split::Fit});
         if let Some(previous)=self.patterns.get(&pattern){
@@ -607,31 +688,46 @@ impl ContextModel{
             if !self.challenged.contains(&row.pattern){
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
-                    Phase::FitFactors if row.split==Split::Fit&&is_factor_example(row)=>trial.factors.train(row),
+                    Phase::FitFactors if row.split==Split::Fit&&is_factor_example(row)=>{
+                        if !row.shape.negative{trial.factors.train(row);}
+                        else if trial.fit_signed{trial.signed_factors.train(row);}
+                    },
                     Phase::FitCheck if row.split==Split::Fit=>{
                         trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
                         let baseline=self.active.as_ref().and_then(|active|
-                            select_query(&active.weights,active.factors.as_ref(),&row.features,row.shape,&row.arms));
+                            select_query(&active.weights,active.banks(),&row.features,row.shape,&row.arms));
                         let before=baseline.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
                         let direct=trial.weights.select(&row.features,row.shape);
                         if direct==Some(&row.frame)&&row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
-                        let prior_factors=self.active.as_ref().and_then(|active|active.factors.as_ref());
-                        let preserved=select_query(&trial.weights,prior_factors,&row.features,row.shape,&row.arms);
+                        let prior_banks=self.active.as_ref().map(Active::banks).unwrap_or((None,None));
+                        let preserved=select_query(&trial.weights,prior_banks,&row.features,row.shape,&row.arms);
                         let after=preserved.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
                         trial.held_before+=before as usize;
                         trial.held_after+=after as usize;
                         trial.held_regressions+=(before&&!after) as usize;
                         trial.held_wrong+=(preserved.is_some()&&!after) as usize;
-                        let factored=select_query(&trial.weights,Some(&trial.factors),&row.features,row.shape,&row.arms);
+                        let factored=select_query(&trial.weights,(Some(&trial.factors),prior_banks.1),
+                            &row.features,row.shape,&row.arms);
                         trial.factored_assessment.record(&row.frame,before,factored.as_ref().map(|(frame,_)|frame));
-                        if factored.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame)&&
-                            row.frame.relation_combination().is_some_and(|signature|
-                                !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature))){
+                        let signed_graph=!positive_graph(&row.shape.edge_negation);
+                        let signed=if signed_graph&&trial.fit_signed{
+                            select_query(&trial.weights,(Some(&trial.factors),Some(&trial.signed_factors)),
+                                &row.features,row.shape,&row.arms)
+                        }else{factored.clone()};
+                        trial.signed_assessment.record(&row.frame,before,signed.as_ref().map(|(frame,_)|frame));
+                        let unseen=row.frame.relation_combination().is_some_and(|signature|
+                            !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature)));
+                        if unseen{
                             // A reordered or respelled fitted conjunction is
-                            // not evidence of composing a new relationship.
-                            trial.novel_compositions+=1;
+                            // not evidence of composing a new signed graph.
+                            if factored.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
+                                trial.novel_compositions+=1;
+                            }
+                            if signed_graph&&signed.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
+                                trial.novel_signed_compositions+=1;
+                            }
                         }
                     },
                     _=>{},
@@ -656,29 +752,42 @@ impl ContextModel{
                     let graphs_qualified=trial.weights.rows.iter().all(|row|
                         !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
                     let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified;
-                    let factored_qualified=can_promote&&trial.novel_compositions>0&&
+                    let positive_qualified=can_promote&&trial.novel_compositions>0&&
                         trial.factored_assessment.improves(trial.held_before)&&trial.factored_assessment.right>trial.held_after;
+                    let signed_qualified=can_promote&&trial.fit_signed&&trial.novel_signed_compositions>0&&
+                        trial.signed_assessment.improves(trial.held_before)&&trial.signed_assessment.right>
+                            (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
+                    let factored_qualified=positive_qualified||signed_qualified;
                     let qualified=factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
                         trial.held_after>trial.held_before);
                     let factors=if factored_qualified{Some(trial.factors)}else{
                         self.active.as_ref().and_then(|active|active.factors.clone())
                     };
-                    let revision=if let Some(factors)=factors.as_ref(){
+                    let signed_factors=if signed_qualified{Some(trial.signed_factors)}else{
+                        self.active.as_ref().and_then(|active|active.signed_factors.clone())
+                    };
+                    let revision=if let Some(signed)=signed_factors.as_ref(){
+                        digest("control.context-frame.factor-weights/2",&json!({"whole":trial.weights,"factors":factors,"signed":signed}))?
+                    }else if let Some(factors)=factors.as_ref(){
                         digest("control.context-frame.factor-weights/1",&json!({"whole":trial.weights,"factors":factors}))?
                     }else{
                         digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?
                     };
                     if qualified{
-                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),factors});
+                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),factors,signed_factors});
                         self.rollback_ready=true;
                     }
                     let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
                     result["candidateRevision"]=json!(revision);
                     result["fitFailures"]=json!(trial.fit_failures);
                     result["heldOutBefore"]=json!(trial.held_before);
-                    result["heldOutAfter"]=json!(if factored_qualified{trial.factored_assessment.right}else{trial.held_after});
-                    result["heldOutRegressions"]=json!(if factored_qualified{trial.factored_assessment.regressions}else{trial.held_regressions});
-                    result["heldOutWrong"]=json!(if factored_qualified{trial.factored_assessment.wrong}else{trial.held_wrong});
+                    let assessed=if signed_qualified{trial.signed_assessment}else if positive_qualified{trial.factored_assessment}
+                        else{Assessment{right:trial.held_after,regressions:trial.held_regressions,wrong:trial.held_wrong}};
+                    result["heldOutAfter"]=json!(assessed.right);
+                    result["heldOutRegressions"]=json!(assessed.regressions);
+                    result["heldOutWrong"]=json!(assessed.wrong);
+                    result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
+                    result["signedCompositionActivated"]=json!(signed_qualified);
                     result["novelComposedHeldOut"]=json!(trial.novel_compositions);
                     result["factorizedPathActivated"]=json!(factored_qualified);
                     result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
