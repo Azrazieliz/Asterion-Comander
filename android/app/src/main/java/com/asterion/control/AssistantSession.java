@@ -140,6 +140,7 @@ final class AssistantSession {
         String invocation="chat:"+UUID.randomUUID();activeNativeInvocation=invocation;
         status="Running native computation";save(app);changed();
         work.execute(()->{
+            boolean retainedCallStarted=false;
             try{
                 nativeRequests.begin(request);
                 if(image!=null)throw new IllegalStateException("native_visual_understanding_not_acquired");
@@ -156,6 +157,9 @@ final class AssistantSession {
                     .put("text",exact).put("objectiveId",retain?response.nativeTaskId:invocation)
                     .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
                     .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
+                // Submission and observation share one call. Once it starts, a thrown
+                // exception is not evidence that the objective was never registered.
+                retainedCallStarted=retain;
                 JSONObject result=retain?runtime.converse(computation,request::isCancelled):
                     runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
                 JSONObject nextContext=retain?null:result.optJSONObject("context");
@@ -176,15 +180,24 @@ final class AssistantSession {
                     save(app);changed();
                 });
             }catch(Exception|LinkageError failure){
+                final boolean mayHaveTask=retainedCallStarted;
+                final boolean unavailable=missingRetainedTurn(failure);
+                final boolean runtimeMissing=failure instanceof LinkageError||"native_runtime_unavailable".equals(failure.getMessage());
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
-                    target.update(generation,"",request.isCancelled()?"cancelled":"failed");
-                    String reason=failure.getMessage();
-                    status=request.isCancelled()?"Stopped":"native_runtime_unavailable".equals(reason)?
-                        "The native runtime is not packaged in this build. Your message is retained.":image!=null?
-                        "Native visual understanding has not been acquired. Your message is retained.":
-                        "This input could not be executed by the current native competencies. Open Native work for supported problem forms and exact evidence.";
-                    save(app);changed();
+                    boolean stopped=request.isCancelled();
+                    boolean recoverable=mayHaveTask&&!unavailable&&!stopped&&ControlAssistantPreferences.saveHistory(app);
+                    String state=stopped?"cancelled":recoverable?"interrupted":unavailable?"unresolved":"failed";
+                    String notice=stopped?"Reply stopped.":unavailable?"This request is no longer available.":
+                        runtimeMissing?"The native runtime could not load.":
+                        recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
+                        image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
+                    if(conversation!=target||!target.update(generation,notice,state))return;
+                    status=notice;save(app);
+                    // Reattach once by exact ID and conversation. This path never
+                    // calls submit; an uncommitted or revoked task stays unresolved.
+                    if(recoverable&&!runtimeMissing){recoverNativeWork(app);return;}
+                    changed();
                 });
             }finally{nativeRequests.end(request);}
         });
@@ -244,6 +257,11 @@ final class AssistantSession {
             status=saved?"Project revision saved":"Source unchanged";save(app);changed();
         });
     }
+    private static boolean missingRetainedTurn(Throwable failure){
+        String reason=failure.getMessage();
+        return (failure instanceof IllegalArgumentException&&"task_not_found".equals(reason))
+            ||(failure instanceof SecurityException&&"conversation_task_scope_changed".equals(reason));
+    }
     void recoverNativeWork(Context context){
         if(busy()||activeRequest!=null||conversation.messages.isEmpty())return;
         AssistantConversation owner=conversation;AssistantConversation.Message response=owner.messages.get(owner.messages.size()-1);
@@ -259,9 +277,7 @@ final class AssistantSession {
                 if(conversation!=owner||!owner.update(generation,shown.text(),shown.state()))return;
                 status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
         }catch(Exception|LinkageError failure){
-            String reason=failure.getMessage();
-            boolean unavailable=(failure instanceof IllegalArgumentException&&"task_not_found".equals(reason))
-                ||(failure instanceof SecurityException&&"conversation_task_scope_changed".equals(reason));
+            boolean unavailable=missingRetainedTurn(failure);
             boolean runtimeMissing=failure instanceof LinkageError;
             main.post(()->{
                 if(activeRequest!=request)return;activeRequest=null;
