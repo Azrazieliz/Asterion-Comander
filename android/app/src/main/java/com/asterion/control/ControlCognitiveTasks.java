@@ -90,6 +90,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     retiring.add(task.getString("id"));iterator.remove();recovered=true;continue;
                 }
                 if(demoteLegacyCompletion(task))recovered=true;
+                if("blocked".equals(task.opt("status"))&&!task.has("result")&&nativeCheckpointRejection(task,task.optString("blockKind"))){
+                    // Old journals could already be waiting on a rejected cursor
+                    // without any terminal diagnostic for the live surface.
+                    blockInvalid(task,task.optString("blockKind"),System.currentTimeMillis());recovered=true;
+                }
                 if(task.has("retainedInputs")){
                     // A legacy child grant was not an independent grant for
                     // copies of removed source records, even if they had data.
@@ -1040,7 +1045,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();
                 if(!nativeQuantumSaved||!task.optBoolean("replaySafe",false)
                     ||!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task))
-                    throw new IllegalStateException("native_continuation_not_committed");
+                    throw new InvalidContinuation("native_continuation_not_committed");
                 nativeYield=true;
             }
         }
@@ -1101,7 +1106,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 valid(pending(task));validateStored(task,resume);
             }
         }catch(Exception invalid){
-            mutateLocked(()->blockInvalid(task,"reasoning_checkpoint_invalid",now));return false;
+            String kind=invalid instanceof InvalidContinuation?((InvalidContinuation)invalid).kind:
+                task.optString("operation").startsWith("cognition.")?"native_checkpoint_invalid":"reasoning_checkpoint_invalid";
+            mutateLocked(()->blockInvalid(task,kind,now));return false;
         }
         MemoryEstimator estimator=memoryEstimator;
         boolean known=task.optBoolean("memoryKnown",task.optLong("memoryBytes",-1)>=0);
@@ -1289,10 +1296,15 @@ public final class ControlCognitiveTasks implements AutoCloseable {
            ||("resource_grant".equals(slice.opt("stop"))&&Boolean.TRUE.equals(slice.opt("round_incomplete"))));
         return true;
     }
+    private static boolean nativeCheckpointRejection(JSONObject task,String kind){
+        return task.optString("operation").startsWith("cognition.")
+            &&("native_continuation_not_committed".equals(kind)||"native_checkpoint_invalid".equals(kind)
+                ||"reasoning_checkpoint_invalid".equals(kind));
+    }
     private static void blockInvalid(JSONObject task,String kind,long now)throws Exception{
         task.put("status","blocked").put("objectiveComplete",false).put("blockKind",kind).put("reason",kind).put("updatedAt",now);
         task.remove("continuationPending");task.remove("cognitiveContinuationPending");task.remove("completedAt");
-        if("objective_completion_invalid".equals(kind)){
+        if("objective_completion_invalid".equals(kind)||nativeCheckpointRejection(task,kind)){
             // A waiter needs a terminal diagnostic, not another pending slice.
             // Keep historical evidence out of the result fields it consumes.
             JSONObject rejected=new JSONObject().put("ok",false).put("state","blocked").put("blocked",true)
