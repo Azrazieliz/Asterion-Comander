@@ -311,9 +311,15 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
 }
 // Keep only the immediately preceding, actually uninterpreted question.
 fn failed_context_question(s:&Interaction)->Option<Value>{
-    if s.phase!="blocked"||!s.meaning.is_null()||
-        !matches!(s.blocker["kind"].as_str(),Some("missing-predicate"|"linguistic-or-formal-evidence"))||
-        s.interpretations.as_array().is_some_and(|readings|!readings.is_empty())||
+    let no_reading=s.meaning.is_null()&&
+        matches!(s.blocker["kind"].as_str(),Some("missing-predicate"|"linguistic-or-formal-evidence"))&&
+        s.interpretations.as_array().is_none_or(|readings|readings.is_empty());
+    let unproved_candidate=s.meaning["composition"]==LEARNED_CONTEXT&&
+        s.blocker["kind"]=="contextual-query-no-provable-answer"&&
+        matches!(s.answers["status"].as_str(),Some("unknown"|"conditional"));
+    // Retain only the original words and independent context. Neither
+    // failed parsing nor an unproved model candidate supplies a label.
+    if s.phase!="blocked"||!(no_reading||unproved_candidate)||
         !registered_utterance(&s.source)||!matches!(s.language.as_str(),"en"|"auto")||
         !s.text.trim_end().ends_with('?')||s.text.trim_end().contains(['\n','\r']){return None;}
     let context=context_features(s)?;
@@ -566,8 +572,17 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
             let queries=atoms(&s.meaning)?;let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
-            if result["complete"]==true{s.answers=result["answer"].clone();s.pending=None;s.phase="formulate".into();s.blocker=Value::Null;}
-            else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
+            if result["complete"]==true{
+                s.answers=result["answer"].clone();s.pending=None;
+                if s.meaning["composition"]==LEARNED_CONTEXT&&!qualified_query_answers(s){
+                    // The hypothesis earned a read-only query, not an
+                    // answer. Preserve the checked outcome without running
+                    // abduction or generating text from an unproved premise.
+                    let blocker=json!({"proofStatus":s.answers["status"],"closureComplete":s.answers["closureComplete"],
+                        "needsIndependentEvidence":true,"worldFactsAsserted":false});
+                    reject(s,"contextual-query-no-provable-answer",blocker);
+                }else{s.phase="formulate".into();s.blocker=Value::Null;}
+            }else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "explain"=>dialogue::explain(s,grant,cancel)?,
         "formulate"=>{
