@@ -58,6 +58,12 @@ enum Task {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct PreparedForm {
+    id:String,
+    surface:String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Checkpoint {
     schema: String,
@@ -72,6 +78,13 @@ struct Checkpoint {
     total_work: u64,
     verification_cursor: usize,
     verified: BTreeMap<String,Value>,
+    // Optional evidence-preparation cache, pinned by model/input revision and
+    // checkpoint digest. Meaning/evidence are never read from these rows.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    prepared_forms: BTreeMap<String,Vec<PreparedForm>>,
+    // Do not refill and evict on every retry at the same physical grant.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    preparation_evicted_at: Option<u64>,
     state_digest: String,
 }
 
@@ -201,7 +214,15 @@ fn morphology_plan<'a>(morphology:&'a Value,cancel:&AtomicBool)->Result<BTreeMap
     Ok(plan)
 }
 
-fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_resident:u64)->Result<Vec<LexicalChoice>,String>{
+struct LexicalPreparation<'a>{
+    rows:&'a mut BTreeMap<String,Vec<PreparedForm>>,
+    room:u64,
+    added:u64,
+    work:u64,
+    persisted_work:u64,
+}
+
+fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_resident:u64,prepared:&mut LexicalPreparation<'_>)->Result<Vec<LexicalChoice>,String>{
     let mut result=Vec::<LexicalChoice>::new();
     let morphology=&model.grammar["morphology"];
     let plan=morphology_plan(morphology,cancel)?;
@@ -228,7 +249,7 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
         memo_room=memo_room.saturating_sub((shared.len() as u64).saturating_mul(memo_entry));
     }
     let mut memo_bytes=0u64;
-    for lexical in lexemes{
+    for (lexical_index,lexical) in lexemes.iter().enumerate(){
         cancelled(cancel)?;
         let id=text(lexical,"id")?;
         let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
@@ -264,14 +285,28 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
                 continue;
             }
             let start=result.len();
-            let derivation=native("text.apply-morphology",json!({"morphology":morphology,"request":{
-                "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":features}}),request,cancel)?;
-            let alternatives=array(&derivation,"alternatives")?;
+            let prepared_key=format!("{lexical_index}:{bundle}");
+            let local=if prepared.rows.contains_key(&prepared_key){None}else{
+                if prepared.persisted_work>=prepared.work{return Err("E_LANGUAGE_LEXICAL_SLICE: resume prepared forms".into());}
+                let derivation=native("text.apply-morphology",json!({"morphology":morphology,"request":{
+                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":features}}),request,cancel)?;
+                let forms=array(&derivation,"alternatives")?.iter().map(|alternative|Ok(PreparedForm{
+                    id:digest("control-productive-parse-form",alternative)?,surface:text(alternative,"text")?.into(),
+                })).collect::<Result<Vec<_>,String>>()?;
+                let added=bytes(&(&prepared_key,&forms))?;
+                if prepared.added.saturating_add(added)<=prepared.room{
+                    prepared.added=prepared.added.saturating_add(added);
+                    prepared.persisted_work+=1;
+                    prepared.rows.insert(prepared_key.clone(),forms);
+                    None
+                }else{Some(forms)}
+            };
+            let alternatives=local.as_ref().or_else(||prepared.rows.get(&prepared_key))
+                .ok_or("E_LANGUAGE_INVARIANT: productive form preparation")?;
             if !alternatives.is_empty(){
                 let features=feature_values(features)?;
                 for alternative in alternatives{
-                    append_form(&mut result,&digest("control-productive-parse-form",alternative)?,
-                        text(alternative,"text")?,&features,0);
+                    append_form(&mut result,&alternative.id,&alternative.surface,&features,0);
                 }
             }
             if let Some(key)=key{
@@ -655,7 +690,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
     for category in roots{seeded.insert(seed_key(category,0));agenda.push_back(Task::Seed{category:category.clone(),position:0,cursor:0});}
     Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
         seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
-        verification_cursor:0,verified:BTreeMap::new(),state_digest:String::new()})
+        verification_cursor:0,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
 }
 
 fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
@@ -691,6 +726,18 @@ fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index
     visiting.remove(&index);Ok((id,meaning))
 }
 
+fn drop_preparation(state:&mut Checkpoint,resident:&mut u64,cache_bytes:&mut u64,memory:u64)->bool{
+    if state.prepared_forms.is_empty(){return false;}
+    state.prepared_forms.clear();
+    *resident=resident.saturating_sub(*cache_bytes);*cache_bytes=0;
+    if state.preparation_evicted_at.is_none(){*resident=resident.saturating_add(128);}
+    state.preparation_evicted_at=Some(state.preparation_evicted_at.map_or(memory,|previous|previous.max(memory)));
+    true
+}
+fn discard_preparation_if_needed(state:&mut Checkpoint,resident:&mut u64,cache_bytes:&mut u64,memory:u64){
+    if *resident>memory{drop_preparation(state,resident,cache_bytes,memory);}
+}
+
 pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=read_model(request)?;let input=text(request,"text")?;
     let language=request.get("language").and_then(Value::as_str);
@@ -706,30 +753,62 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
     let unsupported=validate_inverse(rules)?;
     let model_resident=bytes(&model)?;
-    let lexicon=lexical_choices(&model,request,cancel,model_resident)?;
-    let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
-    for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
-    for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
-        if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
-    }}
-    let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
-    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
-        indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
-    let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
+    let mut state=checkpoint(request,&input_digest,&model,&roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
-    let mut consumed=0u64;let mut suspension=None;
-    if resident>memory{suspension=Some("memory");}
+    let mut cache_bytes=if state.prepared_forms.is_empty(){0}else{bytes(&state.prepared_forms)?.saturating_sub(bytes(&json!({}))?)};
+    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536))
+        .ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
+    let mut consumed=0u64;let mut suspension=None;let mut verification_error=None;
+    let pending=!state.agenda.is_empty()||state.verification_cursor<state.nodes.len();
+    let chart_untouched=state.nodes.is_empty()&&state.seen_items.is_empty();
+    let mut lexicon=Vec::new();
+    if pending{
+        if resident>memory{suspension=Some("memory");}
+        else if cancel.load(Ordering::Acquire){suspension=Some("cancelled");}
+        else if work==0{suspension=Some("work");}
+        else{
+            let room=if state.preparation_evicted_at.is_some_and(|previous|memory<=previous){0}else{memory.saturating_sub(resident)};
+            let mut prepared=LexicalPreparation{rows:&mut state.prepared_forms,room,added:0,work,persisted_work:0};
+            let result=lexical_choices(&model,request,cancel,model_resident,&mut prepared);
+            resident=resident.saturating_add(prepared.added);
+            cache_bytes=cache_bytes.saturating_add(prepared.added);
+            consumed=prepared.persisted_work;
+            state.total_work=state.total_work.checked_add(consumed).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;
+            match result{
+                Ok(choices)=>lexicon=choices,
+                Err(error) if error.starts_with("E_LANGUAGE_LEXICAL_SLICE")=>{suspension=Some("work");},
+                Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    suspension=Some(if error.starts_with("E_CANCELLED"){"cancelled"}else{"native-lexical-preparation-resource"});
+                    verification_error=Some(error);
+                },
+                Err(error)=>return Err(error),
+            }
+        }
+    }
+    let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
+    if pending&&suspension.is_none(){
+        for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
+        for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
+            if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
+        }}
+    }
+    let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
+    resident=resident.saturating_add(index_bytes);
+    discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
+    if pending&&suspension.is_none()&&resident>memory{suspension=Some("memory");}
+    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+        indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
     // The acquired model and input digest are pinned across resumes. Once
     // chart work has started, repeating this necessary check cannot help it.
-    if suspension.is_none()&&work>0&&state.total_work==0{
+    if pending&&suspension.is_none()&&consumed<work&&chart_untouched{
         if let Some((proof,scratch))=terminal_impossibility(&chart,memory.saturating_sub(resident),cancel)?{
             if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface has no acquired terminal tiling".into());}
             return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
                 "verificationDiagnostic":null,"policyBoundary":null,"completeSearch":chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
                 "completionProof":proof,
-                "progress":{"grantWork":1,"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
+                "progress":{"grantWork":consumed.saturating_add(1),"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
                     "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(scratch)},
                 "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
                 "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
@@ -737,7 +816,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
     }
     let mut join_bytes=0;
-    if chart.indexed_scans&&suspension.is_none()&&work>0&&!state.agenda.is_empty(){
+    if chart.indexed_scans&&suspension.is_none()&&consumed<work&&!state.agenda.is_empty(){
         join_bytes=restore_join(&mut chart,&state,memory.saturating_sub(resident),cancel)?;
         resident=resident.saturating_add(join_bytes);
     }
@@ -771,6 +850,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 chart.indexed_join=false;chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
                 resident=resident.saturating_sub(join_bytes);join_bytes=0;continue;
             }
+            if drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory){continue;}
             suspension=Some("memory");break;
         }
         state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
@@ -793,7 +873,6 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // Replay needs the chart's arenas, not the transient search indexes.
     chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
     resident=resident.saturating_sub(join_bytes);
-    let mut verification_error=None;
     if state.agenda.is_empty() && suspension.is_none(){
         while state.verification_cursor<state.nodes.len(){
             if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
@@ -817,6 +896,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
                 Ok(replay)=>replay,
                 Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    if !error.starts_with("E_CANCELLED")&&drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory){continue;}
                     suspension=Some("native-verification-resource");verification_error=Some(error);break;
                 },Err(error)=>return Err(error),
             };
@@ -827,7 +907,10 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
             if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
                 let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
-                if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
+                if resident.saturating_sub(previous).saturating_add(replacement)>memory{
+                    if !drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory)||
+                        resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
+                }
                 resident=resident.saturating_sub(previous).saturating_add(replacement);state.verified.insert(key,result);
             }
             state.verification_cursor+=1;consumed+=1;state.total_work+=1;
