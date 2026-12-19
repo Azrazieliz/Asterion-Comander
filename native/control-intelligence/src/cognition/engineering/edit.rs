@@ -62,35 +62,182 @@ fn rename(src:&str,old:&str,new:&str,python:bool,cancel:&AtomicBool)->Result<(St
     if count==0{return Err(format!("No code identifier named {old}"));}
     out.push_str(&src[last..]);Ok((out,count))
 }
-fn python_selection(source:&str,requirement:&str)->Result<Option<(String,Value)>,String>{
+// Track logical lines without mistaking docstrings, comments or bracketed
+// expressions for executable statements or function boundaries.
+#[derive(Default)]
+struct PythonLex {
+    quote:Option<(u8,bool)>,
+    delimiters:Vec<u8>,
+    continued:bool,
+}
+impl PythonLex {
+    fn logical_start(&self)->bool{self.quote.is_none()&&self.delimiters.is_empty()&&!self.continued}
+    fn scan(&mut self,line:&str)->Result<(),String>{
+        self.continued=false;
+        let bytes=line.as_bytes();
+        let mut i=0;
+        while i<bytes.len(){
+            let ch=bytes[i];
+            if let Some((quote,triple))=self.quote{
+                if ch==b'\\'{
+                    self.continued=i+1==bytes.len();
+                    i+=2;
+                    continue;
+                }
+                if ch==quote&&(!triple||bytes.get(i..i+3)==Some(&[quote;3][..])){
+                    self.quote=None;
+                    i+=if triple{3}else{1};
+                }else{i+=1;}
+                continue;
+            }
+            match ch{
+                b'#'=>break,
+                b'\\' if i+1==bytes.len()=>{self.continued=true;break;}
+                b'\\'=>return Err("Cannot delimit Python source with an invalid line continuation".into()),
+                b'\''|b'"'=>{
+                    let triple=bytes.get(i..i+3)==Some(&[ch;3][..]);
+                    // Treat a formatted string as opaque within its line. For
+                    // multiline f-strings a nested expression can reuse the
+                    // same delimiters, so the simple quote scanner abstains.
+                    if triple{
+                        let prefix=&bytes[..i];
+                        let start=prefix.iter().rposition(|b|!b.is_ascii_alphanumeric()&&*b!=b'_')
+                            .map_or(0,|p|p+1);
+                        let prefix=&prefix[start..];
+                        if prefix.eq_ignore_ascii_case(b"f")||prefix.eq_ignore_ascii_case(b"fr")
+                            ||prefix.eq_ignore_ascii_case(b"rf"){
+                            return Err("Cannot delimit a triple-quoted formatted string safely".into());
+                        }
+                    }
+                    self.quote=Some((ch,triple));
+                    i+=if triple{3}else{1};
+                    continue;
+                }
+                b'('=>self.delimiters.push(b')'),
+                b'['=>self.delimiters.push(b']'),
+                b'{'=>self.delimiters.push(b'}'),
+                b')'|b']'|b'}'=>if self.delimiters.pop()!=Some(ch){return Err("Unbalanced Python delimiter".into());},
+                _=>{},
+            }
+            i+=1;
+        }
+        if self.quote.is_some_and(|(_,triple)|!triple)&&!self.continued{
+            return Err("Unterminated Python string".into());
+        }
+        Ok(())
+    }
+}
+fn selection_signature(line:&str,name:&str,arg:&str)->Result<bool,String>{
+    let Some(def)=keyword(line,"def")else{
+        if keyword(line,"async").and_then(|r|keyword(r.trim_start(),"def"))
+            .and_then(|r|r.trim_start().split_once('(')).is_some_and(|(found,_)|found.trim()==name){
+            return Err("The selected Python function is asynchronous".into());
+        }
+        return Ok(false);
+    };
+    let def=def.trim_start();
+    let headline=def.split_once('#').map_or(def,|(source,_)|source).trim_end();
+    let Some((decl,body))=headline.split_once('(')else{return Ok(false);};
+    if decl.trim()!=name{return Ok(false);}
+    let Some((param,tail))=body.split_once(')')else{return Err("Expected a complete Python function signature on one line".into());};
+    let (param,annotation)=param.split_once(':').map_or((param,None),|(n,a)|(n,Some(a.trim())));
+    let tail=tail.trim();
+    let typed_return=tail.strip_prefix("->").and_then(|tail|tail.strip_suffix(':')).is_some_and(|t|!t.trim().is_empty());
+    if param.trim()!=arg||annotation.is_some_and(|a|a.is_empty()||a.contains(['=',',']))
+        ||!(tail==":"||typed_return){
+        return Err("Incompatible single-argument Python function signature".into());
+    }
+    Ok(true)
+}
+// An existing plain standalone docstring belongs to the function's public
+// metadata, not to the algorithm being replaced.
+fn plain_docstring_end(source:&str,start:usize)->Option<usize>{
+    let original=&source[start..];
+    let text=if original.starts_with(['r','R','u','U']){&original[1..]}else{original};
+    let bytes=text.as_bytes();
+    let quote=*bytes.first()?;
+    if !matches!(quote,b'\''|b'"'){return None;}
+    let width=if bytes.get(..3)==Some(&[quote;3][..]){3}else{1};
+    let mut i=width;
+    while i<bytes.len(){
+        if bytes[i]==b'\\'{i+=2;continue;}
+        if bytes[i]==b'\n'&&width==1{return None;}
+        if bytes.get(i..i+width)==Some(&[quote;3][..width]){
+            let remainder=&text[i+width..];
+            let line=first_line(remainder);
+            let trivia=line.trim();
+            if !trivia.is_empty()&&!trivia.starts_with('#'){return None;}
+            return Some(source.len()-remainder.len()+line.len()+usize::from(remainder.len()>line.len()));
+        }
+        i+=1;
+    }
+    None
+}
+fn python_suite<'a>(source:&'a str,name:&str,arg:&str,cancel:&AtomicBool)
+    ->Result<(std::ops::Range<usize>,&'a str,&'static str),String>
+{
+    let mut lex=PythonLex::default();
+    let mut offset=0;
+    let mut found=false;
+    let mut active=false;
+    let mut decorated=false;
+    let mut first_statement=true;
+    let mut docstring_end=0;
+    let mut start=None;
+    let mut end=0;
+    let mut indent="";
+    let mut newline="\n";
+    for raw in source.split_inclusive('\n'){
+        checked(cancel)?;
+        let line=raw.trim_end_matches(['\r','\n']);
+        let content=indent_only(line);
+        let prefix=line.len()-content.len();
+        let logical=lex.logical_start();
+        let structural=logical&&!content.is_empty()&&!content.starts_with('#');
+        if structural&&prefix==0{
+            active=false;
+            if selection_signature(content,name,arg)?{
+                if found||decorated{return Err("Ambiguous or decorated Python function".into());}
+                found=true;active=true;
+                newline=if raw.ends_with("\r\n"){"\r\n"}else{"\n"};
+            }
+            decorated=content.starts_with('@');
+        }else if active&&(structural||!logical){
+            if first_statement&&structural{
+                first_statement=false;
+                docstring_end=plain_docstring_end(source,offset+prefix).unwrap_or(0);
+            }
+            if offset>=docstring_end{
+                if start.is_none(){start=Some(offset);indent=&line[..prefix];}
+                end=offset+line.len();
+            }
+        }
+        lex.scan(line)?;
+        offset+=raw.len();
+    }
+    if !lex.logical_start(){return Err("Incomplete Python string, expression or line continuation".into());}
+    if !found{return Err(format!("No matching top-level Python function {name}"));}
+    let start=start.ok_or("The selected Python function has no editable body")?;
+    if indent.is_empty(){return Err("Cannot establish Python suite indentation".into());}
+    Ok((start..end,indent,newline))
+}
+fn python_selection(source:&str,requirement:&str,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
     let Some(result)=selection::synthesize(requirement)else{return Ok(None);};
     let evidence=&result["evidence"];let spec=&evidence["contract"];
     let name=spec["function"].as_str().ok_or("Missing function identity")?;
     let arg=spec["parameter"].as_str().ok_or("Missing parameter identity")?;
-    let signature=format!("def {name}({arg}):");
-    let prefix=format!("def {name}(");
-    let mut start=None;let mut stop=source.len();let mut offset=0;let mut prior="";
-    let mut body=false;
-    for line in source.split_inclusive('\n'){
-        let clean=line.trim_end();
-        if clean.starts_with(&prefix){
-            if start.is_some()||clean!=signature||prior.starts_with('@'){return Err("Ambiguous, decorated or incompatible Python signature".into());}
-            start=Some(offset);
-        }else if start.is_some()&&stop==source.len()&&!clean.is_empty(){
-            if clean.starts_with(char::is_whitespace){body=true;stop=source.len();}
-            else{stop=offset;}
-        }
-        if !clean.is_empty(){prior=clean;}
-        offset+=line.len();
+    let (suite,indent,newline)=python_suite(source,name,arg,cancel)?;
+    let generated=evidence["synthesizedSource"].as_str().ok_or("Missing synthesized implementation")?;
+    let (_,body)=generated.split_once('\n').ok_or("Missing synthesized suite")?;
+    let mut revised=String::with_capacity(source.len());
+    revised.push_str(&source[..suite.start]);
+    for (i,line) in body.lines().enumerate(){
+        if i!=0{revised.push_str(newline);}
+        let body=line.strip_prefix("    ").ok_or("Invalid synthesized suite indentation")?;
+        revised.push_str(indent);
+        revised.push_str(body);
     }
-    let Some(start)=start else{return Err(format!("No matching top-level {signature} in the selected source"));};
-    if !body||source.contains("\"\"\"")||source.contains("'''")||source.contains("\\\n"){
-        return Err("Cannot delimit this Python function safely".into());
-    }
-    let newline=if source.contains("\r\n"){"\r\n"}else{"\n"};
-    let generated=evidence["synthesizedSource"].as_str().ok_or("Missing synthesized implementation")?.replace('\n',newline);
-    let end=source[..stop].trim_end().len();
-    let revised=format!("{}{}{}",&source[..start],generated,&source[end..]);
+    revised.push_str(&source[suite.end..]);
     Ok(Some((revised,json!({"change":"python-selection","function":name,"contract":spec,
         "comparedInputs":evidence["independentlyComparedInputs"],"sourceDecoded":evidence["conditionRoundTripVerified"]}))))
 }
@@ -193,7 +340,7 @@ fn operation(src:&str,file:&str,input:&str,cancel:&AtomicBool)->Result<(String,V
     let python=file.to_ascii_lowercase().ends_with(".py");
     let line=requirement.trim();
     if python{
-        if let Some((source,proof))=python_selection(src,line)?{return Ok((source,proof,consumed));}
+        if let Some((source,proof))=python_selection(src,line,cancel)?{return Ok((source,proof,consumed));}
     }
     let line=line.strip_suffix('.').unwrap_or(line);
     let low=line.to_ascii_lowercase();
