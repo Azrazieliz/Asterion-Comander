@@ -215,7 +215,11 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 if(!executionAvailable&&task.optBoolean("replaySafe",false))
                     mutateLocked(()->task.put("requestedControl","suspend").put("reason","host_suspension_requested"));
                 else{
+                    Execution worker=active.get(id);
                     mutateLocked(()->task.put("requestedControl","").put("reason","running"));
+                    // The native invocation may already have seen the pause
+                    // signal. Only this live attempt can retain that history.
+                    worker.pauseWithdrawn=true;
                     reassessActiveLocked();
                 }
             }
@@ -934,7 +938,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         return request!=null&&(request.optJSONObject("checkpoint")!=null||request.optJSONObject("generationCheckpoint")!=null);
     }
     public final class Execution{
-        private final String id;private final long attempt;private boolean invoked,advanced,nativeQuantumSaved,nativeYield;
+        private final String id;private final long attempt;
+        private boolean invoked,advanced,nativeQuantumSaved,nativeYield,pauseWithdrawn;
         private final Set<String> deletions=new HashSet<>();
         private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
         public String taskId(){return id;}public long attempt(){return attempt;}
@@ -999,6 +1004,14 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     ||!task.optString("operation").startsWith("cognition.")||!hasNativeCursor(task))
                     throw new IllegalStateException("native_continuation_not_committed");
                 nativeYield=true;
+            }
+        }
+        /** A withdrawn owner pause can leave the old native stop signal set.
+         * A saved cursor may start a new scheduler attempt, never reuse that signal. */
+        boolean interruptedPauseMayResume()throws Exception{
+            synchronized(ControlCognitiveTasks.this){
+                checkCancelled();JSONObject task=requireTask(id);requireActive(task,this);
+                return pauseWithdrawn&&nativeQuantumSaved&&task.optBoolean("replaySafe",false)&&hasNativeCursor(task);
             }
         }
         boolean nativeYieldRequested(){return nativeYield;}

@@ -47,7 +47,15 @@ final class ControlNativeCognition {
     private static boolean stalled(JSONObject prior,JSONObject next,JSONObject result)throws Exception{
         JSONObject progress=result.optJSONObject("progress");
         return next==null||(progress!=null&&Boolean.TRUE.equals(progress.opt("zeroProgress")))
-            ||sameCursor(prior,next)||differentGrant(result)||policyBoundary(result)!=null;
+            ||sameCursor(prior,next)||differentGrant(result)||interruptedQuantum(result)||policyBoundary(result)!=null;
+    }
+    private static boolean interruptedQuantum(Object value){
+        if(value instanceof String){String reason=(String)value;
+            return "interrupted".equals(reason)||"cancelled".equals(reason)||reason.startsWith("E_CANCELLED");}
+        if(value instanceof JSONObject){JSONObject object=(JSONObject)value;
+            for(String key:new String[]{"kind","detail","suspension","suspensionReason","reason","blocker","parallelism","verificationDiagnostic"})
+                if(interruptedQuantum(object.opt(key)))return true;}
+        return false;
     }
     private static boolean differentGrant(Object value)throws Exception{
         if(value instanceof String)return java.util.Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
@@ -219,7 +227,9 @@ final class ControlNativeCognition {
             // A completed native quantum is saved even if the host requests a pause
             // while JNI is returning; deletion still forbids resurrecting a cursor.
             envelope.put("nativeCognition",state);execution.checkpointCompletedQuantum(envelope);
-            if(!suspended||unchanged){
+            boolean retryInterrupted=suspended&&unchanged&&policyBoundary(result)==null
+                &&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
+            if(!suspended||(unchanged&&!retryInterrupted)){
                 execution.checkCancelled();if(!sameContext(state,store.metadataSnapshot()))continue;
                 // The task owns partial work. A memory pause must not publish
                 // unproved premises or a candidate as the next turn's context.
@@ -303,7 +313,9 @@ final class ControlNativeCognition {
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));
             execution.checkpointCompletedQuantum(envelope);
-            if(!unfinished||!advanced){
+            boolean retryInterrupted=unfinished&&"suspended".equals(state)&&next.optJSONObject(field)!=null
+                &&policyBoundary(result)==null&&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
+            if(!unfinished||(!advanced&&!retryInterrupted)){
                 // A suspended native return cannot discharge the objective, even
                 // if a suboperation supplied its own positive completion flag.
                 if(unfinished)result.put("objectiveComplete",false);
