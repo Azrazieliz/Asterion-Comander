@@ -187,7 +187,8 @@ final class ControlNativeActions {
         catch(SecurityException unavailable){return unresolved(result,"The requested action is not currently advertised by "+selected+".");}
         String text="Review "+action+" for "+selected+". No action has run.\n\n```asterion_action\n"+proposal+"\n```";
         if(AssistantCapabilities.proposal(text)==null)return unresolved(result,"The action cannot be reviewed as one complete proposal.");
-        result.put("authorizationPending",true).put("providerCompleted",false);
+        result.put("authorizationPending",true).put("providerCompleted",false)
+            .put("partnerPackage",selected).put("partnerAction",action);
         return result.put("answer",text).put("answers",new JSONObject().put("status","reviewable-proposal"));
     }
 }

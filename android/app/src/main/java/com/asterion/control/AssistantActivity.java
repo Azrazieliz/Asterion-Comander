@@ -299,9 +299,25 @@ public final class AssistantActivity extends Activity {
             chatRuntime=ControlCognitionRuntime.get(this);
             chatRuntime.attach();
             session.recoverNativeWork(this);
+            for(AssistantConversation.Message m:session.conversation.messages)if(m.actionRecord!=null)watchPartner(session.conversation,m);
         }catch(IllegalStateException unavailable){
             notice("Native Chat is waiting for private storage. Your saved work is retained.");
         }
+    }
+    private final java.util.Set<String> watchingPartners=new java.util.HashSet<>();
+    private void watchPartner(AssistantConversation owner,AssistantConversation.Message message){
+        AssistantActionRecord record=message.actionRecord;
+        if(chatRuntime==null||record==null||!owner.messages.contains(message)||session.conversation!=owner)return;
+        if(!java.util.Set.of("accepted","running","queued","pending").contains(record.observation)&&
+            !("outcome_unknown".equals(record.observation)&&java.util.Set.of("accepted","running","queued","pending").contains(record.submission)))return;
+        if(!watchingPartners.add(record.requestId))return;
+        audioUi.postDelayed(()->{
+            watchingPartners.remove(record.requestId);
+            if(!alive||chatRuntime==null||session.conversation!=owner||!owner.messages.contains(message))return;
+            if(record==message.actionRecord&&!session.busy()&&dictationAttempt.active()==null&&!textAttachment.pending()&&!answerSpeech.active())
+                session.observePending(this,owner,message);
+            watchPartner(owner,message);
+        },3000);
     }
     private void detachChat(){
         if(chatRuntime!=null){chatRuntime.detach();chatRuntime=null;}
@@ -505,6 +521,7 @@ public final class AssistantActivity extends Activity {
                             secondary.add(new TurnAction("Export saved revision",()->exportProjectRevision(c,m)));
                         }
                         if(m.actionRecord!=null){
+                            watchPartner(c,m);
                             secondary.add(new TurnAction("Check receipt",()->session.recheck(this,c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
                         }else if(!m.visual&&!sourced)try{

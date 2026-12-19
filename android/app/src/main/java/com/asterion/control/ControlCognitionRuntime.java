@@ -504,7 +504,7 @@ public final class ControlCognitionRuntime {
                 if(cancelled.getAsBoolean()&&!stopSent){taskAction(id,"cancel");stopSent=true;continue;}
                 String state=task.optString("status");
                 if("paused".equals(state)&&"host_suspended".equals(task.opt("reason"))&&hostActive.get()){
-                    tasks.setExecutionAvailable(true);continue;
+                    recoverWorkAdmission();continue;
                 }
                 if("completed".equals(state)||("blocked".equals(state)&&(task.has("result")||finalDependencyStop(task)))
                     ||"paused".equals(state)||"cancelled".equals(state)){
@@ -533,6 +533,11 @@ public final class ControlCognitionRuntime {
             java.util.function.BooleanSupplier cancelled=conversationalCancellation.get();if(cancelled!=null&&cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             return authenticatedContinuation?NativeControlKernel.callAuthenticatedContinuation(request):NativeControlKernel.call(request);}
         finally{try{NativeControlKernel.call(new JSONObject().put("operation","foundation.release").put("requestId",id));}catch(Exception activeOwnsItsSignal){}}
+    }
+    void recordChatObservation(String taskId,String conversation,AssistantActionRecord observation)throws Exception{
+        JSONObject data=observation.data.isEmpty()?null:new JSONObject(observation.data);
+        tasks.recordChatObservation(taskId,conversation,observation.appPackage,observation.action,
+            observation.requestId,observation.observation,data,observation.evidence());
     }
     private JSONObject executePartnerTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
         JSONObject checkpoint=execution.checkpoint(),proposal=request.getJSONObject("proposal");String id=checkpoint.optString("partner_request_id","");

@@ -600,6 +600,45 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             &&(!report.has("blocked")||report.opt("blocked") instanceof Boolean)
             &&(!Boolean.TRUE.equals(report.opt("blocked"))||Boolean.FALSE.equals(report.opt("objectiveComplete")));
     }
+    /** Settle only the reviewed Chat proposal. Provider metadata can answer
+     * an observation request. It cannot certify a separate external effect. */
+    void recordChatObservation(String id,String conversation,String pkg,String action,String requestId,
+                               String status,JSONObject data,String summary)throws Exception{
+        synchronized(this){
+            ensureOpen();JSONObject task=tasks.get(id);
+            if(task==null||active.containsKey(id)||task.optBoolean("deletionPending",false)||
+               !ControlNativeCognition.OPERATION.equals(task.opt("operation"))||!"blocked".equals(task.opt("status"))||
+               DELETED_INPUT.equals(task.opt("blockKind"))||!hasConversation(task,conversation))return;
+            JSONObject result=task.optJSONObject("result");
+            if(result==null||!pkg.equals(result.opt("partnerPackage"))||!action.equals(result.opt("partnerAction"))||
+               (!Boolean.TRUE.equals(result.opt("authorizationPending"))&&!requestId.equals(result.opt("providerRequestId")))||
+               (result.has("providerRequestId")&&!requestId.equals(result.opt("providerRequestId"))))return;
+            if("completed".equals(result.opt("providerObservation"))&&!"completed".equals(status))return;
+            requireEvidenceAvailable(result);
+            boolean finished="completed".equals(status);
+            boolean answered=finished&&data!=null&&"provider_reported_metadata_only".equals(data.opt("scope"))
+                &&data.optJSONObject("values")!=null&&data.getJSONObject("values").length()>0;
+            String reason=answered?"observed_provider_metadata":finished?"awaiting_postcondition_evidence":"awaiting_provider_observation";
+            if(status.equals(result.opt("providerObservation"))&&!answered)return;
+            long now=System.currentTimeMillis();
+            mutateLocked(()->{
+                result.put("authorizationPending",false).put("providerRequestId",requestId)
+                    .put("providerObservation",status).put("providerCompleted",finished).put("outputVerified",false)
+                    .put("providerMetadata",data).put("answer",summary)
+                    .put("answers",new JSONObject().put("status","provider-observation"))
+                    .put("objectiveComplete",answered).put("blocked",!answered)
+                    .put("state",answered?"answered":"awaiting-action").put("phase",answered?"done":"awaiting-action");
+                task.put("objectiveComplete",answered).put("updatedAt",now).put("reason",reason);
+                if(answered){
+                    task.put("status","completed").put("completedAt",now);
+                    task.remove("blockKind");result.remove("blockKind");
+                }else{task.put("blockKind",reason);result.put("blockKind",reason);}
+            });
+            scheduleLocked();
+        }
+        changed();
+    }
+
     /** No uncertain external effect is replayed on an unsupported self-report. */
     public JSONObject reconcile(String id,JSONObject receipt,boolean rerunAuthorized)throws Exception{
         ReceiptVerifier verifier;JSONObject owner,snapshot;

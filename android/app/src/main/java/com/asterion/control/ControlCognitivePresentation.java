@@ -130,6 +130,9 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
         }else if("invocation".equals(kind)&&blocker.opt("detail") instanceof String detail){
             message=detail;
+        }else if(taskState(result,"awaiting-action")&&"provider-observation".equals(status)
+                &&result.opt("answer") instanceof String observation&&!observation.isBlank()){
+            message=observation;
         }else if(taskState(result,"awaiting-action")&&"reviewable-proposal".equals(status)
                 &&Boolean.TRUE.equals(result.opt("authorizationPending"))&&Boolean.FALSE.equals(result.opt("providerCompleted"))
                 &&result.opt("answer") instanceof String proposal&&!proposal.isBlank()){

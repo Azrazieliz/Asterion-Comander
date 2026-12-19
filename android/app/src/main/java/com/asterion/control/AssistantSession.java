@@ -274,10 +274,9 @@ final class AssistantSession {
                 invoking=true;
                 JSONObject receipt=AppBridge.invoke(app,request);
                 observed=observed.submitted(receipt.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,receipt));
+                observed=observation(observed,receipt);
                 JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
-                observed=observed.observed(state.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,state));
+                observed=observation(observed,state);
             }catch(Exception failure){
                 if(!invoking)observed=observed.submitted("not_dispatched");
             }
@@ -292,18 +291,58 @@ final class AssistantSession {
             AssistantActionRecord observed=initial;
             try{
                 JSONObject state=AppBridge.operation(app,initial.appPackage,initial.requestId,false);
-                observed=initial.observed(state.optString("status","outcome_unknown"));
-                observed=observed.withData(AssistantPartnerEvidence.capture(observed,state));
-            }catch(Exception failure){observed=initial.observed("outcome_unknown");}
+                observed=observation(initial,state);
+            }catch(Exception failure){observed=initial;}
             finishAction(app,owner,message,observed);
         });
     }
+    private static AssistantActionRecord observation(AssistantActionRecord prior,JSONObject envelope)throws Exception{
+        if(!prior.requestId.equals(envelope.opt("request_id"))||!prior.appPackage.equals(envelope.opt("package"))||
+            (envelope.has("action")&&!prior.action.equals(envelope.opt("action"))))return prior;
+        String status=envelope.optString("status","outcome_unknown");
+        if("completed".equals(prior.observation)&&!"completed".equals(status))return prior;
+        return prior.observed(status).withData(AssistantPartnerEvidence.capture(prior,envelope));
+    }
+    private static boolean publishObservation(Context app,AssistantConversation owner,AssistantConversation.Message message,
+                                              AssistantActionRecord observed){
+        if(message.nativeTaskId.isEmpty()||!ControlAssistantPreferences.saveHistory(app))return true;
+        try{
+            ControlCognitionRuntime.get(app).recordChatObservation(message.nativeTaskId,owner.id,observed);
+            return true;
+        }catch(Exception unavailable){return false;}
+    }
+    /** Refresh a pending operation by ID only. No provider submission, draft
+     * mutation or disruption to a concurrent Chat response. */
+    private final java.util.Set<String> polling=new java.util.HashSet<>();
+    void observePending(Context context,AssistantConversation owner,AssistantConversation.Message message){
+        if(!canOperate(owner,message)||message.actionRecord==null)return;
+        Context app=context.getApplicationContext();AssistantActionRecord prior=message.actionRecord;
+        if(!polling.add(prior.requestId))return;
+        work.execute(()->{
+            try{
+                JSONObject envelope=ControlCognitionRuntime.get(app).execute(new JSONObject()
+                    .put("operation","ecosystem.observe").put("package",prior.appPackage).put("request_id",prior.requestId));
+                AssistantActionRecord observed=observation(prior,envelope);
+                if(observed.observation.equals(prior.observation)&&observed.data.equals(prior.data))return;
+                boolean linked=publishObservation(app,owner,message,observed);
+                main.post(()->{
+                    if(conversation!=owner||!owner.messages.contains(message)||message.actionRecord!=prior||busy())return;
+                    message.actionRecord=observed;owner.revision++;
+                    status=linked?"Plugin observation updated":"Plugin observation is waiting for task storage";
+                    save(app);changed();
+                });
+            }catch(Exception unavailable){/* The original request remains pending. */}
+            finally{main.post(()->polling.remove(prior.requestId));}
+        });
+    }
     private void finishAction(Context app,AssistantConversation owner,AssistantConversation.Message message,AssistantActionRecord observed){
+        boolean linked=publishObservation(app,owner,message,observed);
         main.post(()->{
             actionBusy=false;
             if(conversation!=owner||!owner.messages.contains(message)){status="Operation outcome retained by the existing bridge.";changed();return;}
             message.actionRecord=observed;owner.revision++;
-            status="Provider observation: "+observed.observation+". Output verification remains separate.";
+            status="Provider observation: "+observed.observation+". Output verification remains separate."+
+                (linked?"":" Task storage unavailable. Check the receipt again to synchronize.");
             save(app);changed();
         });
     }
