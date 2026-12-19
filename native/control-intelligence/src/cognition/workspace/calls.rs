@@ -98,7 +98,7 @@ fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
             positional.push(argument(field)?);
         }
     }
-    let previous=if reuse&&positional.is_empty(){prior["inputs"].clone()}else{json!({})};
+    let previous=if reuse{prior["inputs"].clone()}else{json!({})};
     Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"previousInputs":previous,"positional":positional,
         "repeatInvocation":reuse,"expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
 }
@@ -140,7 +140,9 @@ fn parse(s:&Interaction)->Option<Value>{
         }
         _=>{}
     }
-    let prior=&s.discourse["lastInvocation"];
+    // Arithmetic replaces the latest value, not the last qualified skill
+    // target. Old retained contexts have only lastInvocation.
+    let prior=s.discourse.get("lastReusableSkill").filter(|v|v.is_object()).unwrap_or(&s.discourse["lastInvocation"]);
     // A follow-up supplies data, never authority. The host resolves the
     // retained record, scope, revision and generation again before invocation.
     let waiting=&s.discourse["pendingSkillInputs"];
