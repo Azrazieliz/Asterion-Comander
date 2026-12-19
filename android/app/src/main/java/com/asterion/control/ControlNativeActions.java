@@ -192,7 +192,8 @@ final class ControlNativeActions {
             JSONArray order=positionalOrder(descriptor,domain);
             if(!forSource&&args.length()==1&&resultReference(args.opt(0))){
                 priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
-                Object previousResult=priorBinding==null?null:priorBinding.opt("value");
+                Object reference=args.opt(0);
+                Object previousResult=projectPriorValue(priorBinding,reference);
                 if(previousResult instanceof JSONObject||previousResult instanceof JSONArray){
                     JSONObject bound=structuredInputs(domain,order,previousResult);
                     if(bound==null){
@@ -200,16 +201,17 @@ final class ControlNativeActions {
                             ". Supply named inputs: "+describeDomain(domain)+".";
                         return unresolved(result,detail).put("answer",detail);
                     }
-                    JSONArray sources=priorBinding.getJSONArray("sources");
                     for(java.util.Iterator<String> it=bound.keys();it.hasNext();){
-                        String key=it.next();inputs.put(key,bound.get(key));inputEvidence.put(key,sources);
+                        String key=it.next();inputs.put(key,bound.get(key));
+                        String component=previousResult instanceof JSONArray?tupleComponent(order,key):key;
+                        inputEvidence.put(key,projectedEvidence(priorBinding,reference,component));
                     }
                 }else if(previousResult==null){
-                    String detail="There is no verified result in this conversation to use as an input.";
+                    String detail="The requested field is not available in a verified result from this conversation.";
                     return unresolved(result,detail).put("answer",detail);
                 }else if(order!=null&&order.length()==1){
                     String key=order.getString(0);inputs.put(key,previousResult);
-                    inputEvidence.put(key,priorBinding.getJSONArray("sources"));
+                    inputEvidence.put(key,projectedEvidence(priorBinding,reference,null));
                 }else return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
             }else{
                 if(order==null||args.length()>order.length())return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
@@ -230,13 +232,15 @@ final class ControlNativeActions {
             }
             if(!forSource&&!inputEvidence.has(key)&&resultReference(value)){
                 if(priorBinding==null)priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
-                Object derived=priorBinding==null?null:priorBinding.opt("value");
-                if(derived instanceof JSONObject fields)derived=fields.opt(key);
+                Object derived=projectPriorValue(priorBinding,value);
+                String component=null;
+                if(derived instanceof JSONObject fields&&resultPath(value).length()==0){derived=fields.opt(key);component=key;}
                 if(!(derived instanceof Integer||derived instanceof Long)){
-                    rejectInput(inputs,inputEvidence,missing,rejected,key,"The previous verified result has no whole number for this input.");
+                    rejectInput(inputs,inputEvidence,missing,rejected,key,"The previous verified result has no whole number at this input's field.");
                     continue;
                 }
-                inputs.put(key,value=derived);inputEvidence.put(key,priorBinding.getJSONArray("sources"));
+                inputEvidence.put(key,projectedEvidence(priorBinding,value,component));
+                inputs.put(key,value=derived);
             }
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
                 rejectInput(inputs,inputEvidence,missing,rejected,key,"Enter a whole number from "+bounds.getLong(0)+" to "+bounds.getLong(1)+".");
@@ -345,7 +349,51 @@ final class ControlNativeActions {
         inputs.remove(key);evidence.remove(key);missing.add(key);rejected.put(key,reason);
     }
     private static boolean resultReference(Object value){
-        return value instanceof JSONObject token&&token.length()==1&&"prior-result".equals(token.opt("kind"));
+        if(!(value instanceof JSONObject token)||!"prior-result".equals(token.opt("kind")))return false;
+        if(token.length()==1)return true;
+        JSONArray path=token.optJSONArray("path");
+        if(token.length()!=2||path==null||path.length()==0)return false;
+        for(int i=0;i<path.length();i++)
+            if(!(path.opt(i) instanceof String key)||key.isEmpty()||
+                key.codePoints().anyMatch(c->!Character.isLetterOrDigit(c)&&c!='_'&&c!='-'))return false;
+        return true;
+    }
+    private static JSONArray resultPath(Object value){
+        if(value instanceof JSONObject token){
+            JSONArray path=token.optJSONArray("path");if(path!=null)return path;
+        }
+        return new JSONArray();
+    }
+    private static Object projectPriorValue(JSONObject prior,Object reference){
+        if(prior==null)return null;
+        Object current=prior.opt("value");JSONArray path=resultPath(reference);
+        for(int i=0;i<path.length();i++){
+            String key=path.optString(i);
+            if(current instanceof JSONObject record)current=record.opt(key);
+            else if(current instanceof JSONArray list&&key.matches("0|[1-9][0-9]*")){
+                try{current=list.opt(Integer.parseInt(key));}
+                catch(NumberFormatException outsideList){return null;}
+            }else return null;
+            if(current==null||current==JSONObject.NULL)return null;
+        }
+        return current;
+    }
+    private static String tupleComponent(JSONArray order,String key)throws Exception{
+        for(int i=0;i<order.length();i++)if(key.equals(order.getString(i)))return Integer.toString(i);
+        throw new IllegalStateException("verified_tuple_argument_order_changed");
+    }
+    private static JSONArray projectedEvidence(JSONObject binding,Object reference,String component)throws Exception{
+        JSONArray inherited=binding.getJSONArray("sources"),result=new JSONArray(),path=resultPath(reference);
+        JSONObject direct=new JSONObject(inherited.getJSONObject(0).toString());
+        if(component!=null||path.length()>0){
+            JSONArray projection=new JSONArray();
+            for(int i=0;i<path.length();i++)projection.put(path.getString(i));
+            if(component!=null)projection.put(component);
+            direct.put("resultPath",projection);
+        }
+        result.put(direct);
+        for(int i=1;i<inherited.length();i++)result.put(inherited.getJSONObject(i));
+        return result;
     }
     private static JSONArray positionalOrder(JSONObject descriptor,JSONObject domain){
         JSONArray order=descriptor.optJSONArray("variables");

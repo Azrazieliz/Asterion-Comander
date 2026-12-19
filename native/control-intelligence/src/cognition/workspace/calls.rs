@@ -6,12 +6,20 @@ fn identifier(s:&str)->bool{
     !s.is_empty()&&s.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|' '))
 }
 fn argument(value:&str)->Option<Value>{
-    match value.trim().to_ascii_lowercase().as_str(){
-        // The parser recognizes the reference; only the host can bind it to
-        // the prior result and verify the source is still authorized.
-        "it"|"result"|"the result"|"that"=>Some(json!({"kind":"prior-result"})),
-        number=>number.parse::<i64>().ok().map(|value|json!(value)),
+    let value=value.trim();
+    let lower=value.to_ascii_lowercase();
+    // The parser recognizes the reference; only the host can walk the scoped
+    // prior result and check that every contributing source is still authorized.
+    if matches!(lower.as_str(),"it"|"result"|"the result"|"that"){return Some(json!({"kind":"prior-result"}));}
+    if lower.starts_with("result."){
+        let path=value["result.".len()..].split('.').collect::<Vec<_>>();
+        if path.iter().any(|key|key.is_empty()||!key.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'-'))){
+            return None;
+        }
+        // Keep field spelling; native records and lists are traversed by type.
+        return Some(json!({"kind":"prior-result","path":path}));
     }
+    value.parse::<i64>().ok().map(|value|json!(value))
 }
 fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
     if !identifier(name){return None;}
