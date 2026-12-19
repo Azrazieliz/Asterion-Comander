@@ -424,6 +424,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     .put("resourceRenewals",number).put("resourceRenewal",receipt).put("status","queued")
                     .put("reason","physical_grant_renewed").put("requestedControl","").put("updatedAt",now);
                 if(automatic)task.put("automaticResources",diagnosis);else task.remove("automaticResources");
+                checkpoint.remove("typedNativeReturn"); // The prior stop was for a different grant.
                 task.remove("result");task.remove("objectiveComplete");task.remove("blockKind");task.remove("blockedBy");task.remove("controlTooLate");
             });
     }

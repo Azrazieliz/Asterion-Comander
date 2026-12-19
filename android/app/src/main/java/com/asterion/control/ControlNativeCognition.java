@@ -344,9 +344,9 @@ final class ControlNativeCognition {
         }
         result.put("blocker",blocker);
     }
-    // A terminal native return and its cursor travel together. If the task
-    // journal has not settled that return yet, do not call the completed
-    // operation again (its cursor may already be a later acquisition phase).
+    // An adjudicated native return travels with its cursor. If the task
+    // journal has not settled it yet, do not replay a terminal phase or run
+    // the same known insufficient grant again just because the process died.
     private static final String NATIVE_RETURN_SCHEMA="asterion.control.typed-native-return/1";
     private static JSONObject typedReport(JSONObject result,String field,boolean unfinished,
                                           boolean retained)throws Exception{
@@ -406,13 +406,15 @@ final class ControlNativeCognition {
             }
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
+            boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));
-            if(!unfinished){
-                JSONObject report=typedReport(result,field,false,checkpoint!=null);
-                // Failed/malformed returns still go through normal handler
-                // validation. They are not reusable completion evidence.
-                if((!report.has("ok")||Boolean.TRUE.equals(report.opt("ok")))
-                    &&ControlCognitiveTasks.validCompletionFlags(report)&&!interruptedQuantum(report)){
+            if(!unfinished||(!advanced&&!interrupted)){
+                // A denied grant or unavailable profile is settled for this
+                // request, not for the objective. Store its exact blocker
+                // without claiming completion, before acknowledging a pause.
+                JSONObject report=typedReport(result,field,unfinished,checkpoint!=null||(unfinished&&previous!=null));
+                if(!interrupted&&(!report.has("ok")||Boolean.TRUE.equals(report.opt("ok")))
+                    &&ControlCognitiveTasks.validCompletionFlags(report)){
                     envelope.put("typedNativeReturn",new JSONObject().put("schema",NATIVE_RETURN_SCHEMA)
                         .put("requestSha256",taskRequestDigest).put("report",report));
                 }
@@ -420,8 +422,8 @@ final class ControlNativeCognition {
                 return report;
             }
             execution.checkpointCompletedQuantum(envelope);
-            boolean retryInterrupted=unfinished&&"suspended".equals(state)&&next.optJSONObject(field)!=null
-                &&policyBoundary(result)==null&&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
+            boolean retryInterrupted="suspended".equals(state)&&next.optJSONObject(field)!=null
+                &&policyBoundary(result)==null&&interrupted&&execution.interruptedPauseMayResume();
             if(!advanced&&!retryInterrupted){
                 // Positive flags from a suboperation are not objective completion.
                 return typedReport(result,field,true,checkpoint!=null||previous!=null);
