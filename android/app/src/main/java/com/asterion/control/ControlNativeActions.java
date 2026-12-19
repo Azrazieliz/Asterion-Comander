@@ -83,7 +83,7 @@ final class ControlNativeActions {
         if(!included)dependencies.put(recordId);
         JSONObject observed=new JSONObject().put("skill_id",descriptor.getString("skill_id")).put("inputs",inputs)
             .put("revision",output.getString("revision")).put("result",receipt.get("result"));
-        context.put("discourse",discourse.put("lastInvocation",observed).put("record_ids",dependencies));
+        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result")).put("record_ids",dependencies));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
     }

@@ -11,6 +11,7 @@ mod query;
 mod dialogue;
 mod adaptation;
 mod calls;
+mod calculation;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -112,7 +113,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
-    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["act"]=="invoke"||s.phase=="adapt"||matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning")){
+    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning")){
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
         s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse".into();
@@ -207,7 +208,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             else if result["state"]=="unresolved"{
                 s.pending=None;
-                if !calls::interpret(s)&&!dialogue::interpret(s,cancel)?{
+                if let Some(source)=calculation::source(s){
+                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression"});
+                    s.phase="formal".into();s.blocker=Value::Null;
+                }else if !calls::interpret(s)&&!dialogue::interpret(s,cancel)?{
                     s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
                 }
             }
@@ -219,11 +223,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // keyword classifier and no natural-language acquisition claim.
             let limit=grant["executionSteps"].as_u64().or_else(||grant["work"].as_u64()).unwrap_or(10000);
             let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let request=json!({"operation":"foundation.evaluate","source":s.text});
+            let source=s.meaning["source"].as_str().unwrap_or(&s.text).to_owned();
+            let request=json!({"operation":"foundation.evaluate","source":source});
             match crate::foundation::evaluate_chat_source(&request,cancel,limit,memory){
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
-                    s.meaning=json!({"act":"formal-computation","source":s.text,"sourceProfile":result["sourceProfile"]});
+                    s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],"utteranceSource":s.source});
+                    if !s.discourse.is_object(){s.discourse=json!({});}
+                    s.discourse["lastValue"]=result["result"].clone();
+                    s.discourse["lastInvocation"]=Value::Null;
                     s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
                     let text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
                     s.responses.push(json!({"state":"computed","text":text,"formalEvaluation":result,"naturalLanguageAcquired":false}));s.blocker=Value::Null;s.phase="done".into();
