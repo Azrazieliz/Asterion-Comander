@@ -264,24 +264,37 @@ fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
     if reached.into_iter().any(|connected|!connected){return None;}
     Some(rows)
 }
+const SURFACE_REPLAY:&str="native-surface-replay";
+const SYMBOLIC_OFFER:&str="owner-confirmable-symbolic-interpretation";
+const SYMBOLIC_LABEL:&str="owner-confirmed-symbolic-interpretation";
 fn context_learning_example(s:&Interaction)->Option<Value>{
     if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
-        s.meaning["composition"]==LEARNED_CONTEXT{return None;}
+        s.meaning["composition"]==LEARNED_CONTEXT||s.language!="en"||!s.text.trim_end().ends_with('?'){return None;}
     let [reading]=s.interpretations.as_array()?.as_slice() else{return None;};
-    // A verified answer cannot on its own establish a verified interpretation.
-    if reading["surfaceReplayed"]!=true||reading["meaning"]!=s.meaning||
-        reading["grammarRevision"]!=s.model["grammar"]["revision"]||
+    if reading["meaning"]!=s.meaning||
         s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
     let rows=contextual_query_atoms(&s.meaning)?;
-    let mut context=context_features(s).unwrap_or_else(||json!({"language":s.language}));
+    let mut context=context_features(s)?;
+    let basis=if reading["surfaceReplayed"]==true&&reading["grammarRevision"]==s.model["grammar"]["revision"]{
+        SURFACE_REPLAY
+    }else if rows.len()>1&&s.meaning["composition"]=="relational-discourse/1"&&
+        reading["utteranceSource"]==s.source.as_str()&&reading["priorSource"]==context["source"]{
+        // Joined proof verifies the answer, not the wording. Expose the
+        // entire symbolic reading for the owner to confirm on the next turn.
+        // The key allowlist excludes neural candidates and corrected readings.
+        SYMBOLIC_OFFER
+    }else{return None;};
     context["evidenceSource"]=json!(s.source);
     Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":rows},
-        "modelRevision":s.model["revision"],"language":s.language}))
+        "basis":basis,"modelRevision":s.model["revision"],"language":s.language}))
 }
 fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
     receipt["schema"]=json!("asterion.control.context-learning/1");
     receipt["feedbackSource"]=json!(s.source);
     receipt["feedbackAction"]=s.meaning["act"].clone();
+    if let Some(basis)=s.context_learning_receipt["labelBasis"].as_str(){
+        receipt["labelBasis"]=json!(basis);
+    }
     let state=receipt["state"].as_str().unwrap_or("");
     if state=="training"{
         s.phase="context-adapt".into();
@@ -327,8 +340,14 @@ fn contextual_instruction(s:&mut Interaction)->Result<bool,String>{
             example["context"]["evidenceSource"]!=example["source"]||contextual_query_atoms(&example["meaning"]).is_none(){
             contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);
         }
+        let basis=match example["basis"].as_str(){
+            Some(SYMBOLIC_OFFER)=>SYMBOLIC_LABEL,
+            Some(SURFACE_REPLAY)|None=>SURFACE_REPLAY, // Existing examples required surface replay.
+            _=>{contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);},
+        };
         let utterance=example["utterance"].as_str().ok_or("E_STATE: missing contextual learning utterance")?;
-        let receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        let mut receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        if receipt["evidenceAccepted"]==true{receipt["labelBasis"]=json!(basis);}
         contextual_receipt(s,receipt);
     }
     Ok(true)
@@ -659,10 +678,19 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if updates_discourse{
             body.insert("focusLanguage".into(),json!(s.language));
             body.insert("independentFocus".into(),json!(s.answers["closureComplete"]==true&&
+                s.meaning.get("neuralCandidates").is_none()&&s.meaning.get("lexicalCorrection").is_none()&&
+                s.meaning.get("clarifiedBy").is_none()&&
                 matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
         }
     }
-    if let Some(example)=context_learning_example(&s){discourse["contextLearningExample"]=example;}
+    let mut teaching_offer=Value::Null;
+    if let Some(example)=context_learning_example(&s){
+        if example["basis"]==SYMBOLIC_OFFER{
+            teaching_offer=json!({"schema":"asterion.control.context-teaching-offer/1",
+                "utteranceSource":s.source,"basis":SYMBOLIC_OFFER});
+        }
+        discourse["contextLearningExample"]=example;
+    }
     if registered_utterance(&s.source)&&matches!(s.context_learning_receipt["state"].as_str(),
         Some("training"|"activated"|"awaiting-independent-evidence"|"retained-prior"|"rolled-back")){
         if !discourse.is_object(){discourse=json!({});}
@@ -689,7 +717,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
-        "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,
+        "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
         "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s)})
