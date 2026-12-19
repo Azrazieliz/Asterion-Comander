@@ -10,10 +10,12 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 mod query;
 mod dialogue;
 mod adaptation;
+mod context_model;
 mod calls;
 mod calculation;
 
 const SCHEMA:&str="asterion.control.interaction/1";
+const LEARNED_CONTEXT:&str="native-context-model/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -23,6 +25,8 @@ struct Interaction{
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     #[serde(default)] discourse:Value,
     #[serde(default)] learning:adaptation::Learning,
+    #[serde(default,skip_serializing_if="Option::is_none")] context_feedback_parent:Option<String>,
+    #[serde(default,skip_serializing_if="Value::is_null")] context_learning_receipt:Value,
     pending:Option<Value>,meaning:Value,interpretations:Value,answers:Value,
     response_meanings:Vec<Value>,response_index:usize,responses:Vec<Value>,
     plan:Value,#[serde(default)] capability_plans:Value,blocker:Value,turn:u64,total_work:u64,
@@ -39,7 +43,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"adapt"|"context-adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{
@@ -60,10 +64,12 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
+    let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
     let initial=json!({"text":text,"sourceId":source,"language":language,"objectiveId":id,"time":time,"model":model,"knowledge":knowledge,
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
+        context_feedback_parent,context_learning_receipt:Value::Null,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
 }
@@ -86,11 +92,13 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=Value::Null;s.learning=adaptation::Learning::default();
+    s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
+    let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"rollback-context"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
-    else if s.meaning.is_null(){s.phase="parse".into();}else{s.phase="reason".into();}
+    else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse".into();}else{s.phase="reason".into();}
     s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())
 }
 
@@ -113,7 +121,10 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
-    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning")){
+    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
+        s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||
+        matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"rollback-context")){
+        s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
         s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse".into();
@@ -182,10 +193,141 @@ fn chat_surface(model:&Value,raw:&str)->String{
     words.join(" ")+if french{" ?"}else if question{"?"}else{"."}
 }
 
+fn registered_utterance(source:&str)->bool{
+    source.strip_prefix("utterance:").is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))
+}
+fn context_command(text:&str)->Option<&'static str>{
+    // These are explicit consent/undo controls, never patterns for ordinary questions.
+    match text.trim().trim_end_matches(['.','!']).trim_end().to_ascii_lowercase().as_str(){
+        "remember this interpretation"=>Some("teach-context"),
+        "undo contextual learning"=>Some("rollback-context"),
+        _=>None,
+    }
+}
+fn context_feedback_target<'a>(discourse:&'a Value,action:&str)->Option<&'a str>{
+    if action=="teach-context"{discourse["contextLearningExample"]["source"].as_str()}
+    else{discourse["contextLearningControlSource"].as_str()}
+}
+fn qualified_query_answers(s:&Interaction)->bool{
+    s.meaning["act"]=="query"&&s.answers["closureComplete"]==true&&
+        matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))
+}
+fn context_features(s:&Interaction)->Option<Value>{
+    let source=s.discourse["source"].as_str()?;
+    if !registered_utterance(source)||s.discourse["independentFocus"]!=true||
+        s.discourse["focus"].as_array().is_none_or(|focus|focus.is_empty()){return None;}
+    let language=s.discourse["focusLanguage"].as_str().filter(|language|*language!="auto").unwrap_or(&s.language);
+    if s.language!="auto"&&s.language!=language{return None;}
+    Some(json!({"source":source,"focus":s.discourse["focus"],"labels":s.discourse["labels"],"language":language}))
+}
+fn contextual_query_atom(meaning:&Value)->Option<Atom>{
+    if meaning["act"]!="query"{return None;}
+    let [atom]:[Atom;1]=atoms(meaning).ok()?.try_into().ok()?;
+    if atom.arguments.len()!=2||!atom.arguments.iter().all(|arg|
+        arg.as_str().is_some_and(|name|!name.trim().is_empty())||
+        arg.as_object().is_some_and(|obj|obj.len()==1&&arg["var"].as_str().is_some_and(|name|!name.is_empty()))){
+        return None;
+    }
+    Some(atom)
+}
+fn context_learning_example(s:&Interaction)->Option<Value>{
+    if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
+        s.meaning["composition"]==LEARNED_CONTEXT{return None;}
+    let [reading]=s.interpretations.as_array()?.as_slice() else{return None;};
+    // A verified answer cannot on its own establish a verified interpretation.
+    if reading["surfaceReplayed"]!=true||reading["meaning"]!=s.meaning||
+        reading["grammarRevision"]!=s.model["grammar"]["revision"]||
+        s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
+    let atom=contextual_query_atom(&s.meaning)?;
+    let mut context=context_features(s).unwrap_or_else(||json!({"language":s.language}));
+    context["evidenceSource"]=json!(s.source);
+    Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":[atom]},
+        "modelRevision":s.model["revision"],"language":s.language}))
+}
+fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
+    receipt["schema"]=json!("asterion.control.context-learning/1");
+    receipt["feedbackSource"]=json!(s.source);
+    receipt["feedbackAction"]=s.meaning["act"].clone();
+    let state=receipt["state"].as_str().unwrap_or("");
+    if state=="training"{
+        s.phase="context-adapt".into();
+        s.blocker=if receipt["interrupted"]==true{json!({"kind":"interrupted"})}else{Value::Null};
+    }else{
+        let (text,updated)=match state{
+            "activated"=>("I can use that interpretation pattern in this conversation now. I’ll still check any answer against the available evidence.",true),
+            "rolled-back"=>("I restored the previous contextual learning revision.",true),
+            "awaiting-independent-evidence"=>("I kept that example. I need another independently verified example before it changes how I interpret questions.",false),
+            "retained-prior"=>("The candidate didn’t pass its independent check. I kept the prior version.",false),
+            "no-change"=>("The contextual learning model didn’t change.",false),
+            "requires-retained-conversation"=>("Contextual learning needs a conversation with history enabled.",false),
+            "no-independent-example"=>("There’s no recent, independently verified question to learn from.",false),
+            "example-changed"=>("The recent example changed. Ask the question again before saving its interpretation.",false),
+            _=>("I couldn’t use that example for contextual learning.",false),
+        };
+        s.answers=json!({"status":if updated{"learning-updated"}else{"context-learning-not-activated"}});
+        s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;
+    }
+    s.context_learning_receipt=receipt;
+}
+fn contextual_instruction(s:&mut Interaction)->Result<bool,String>{
+    let Some(action)=context_command(&s.text)else{return Ok(false);};
+    s.meaning=json!({"act":action});s.pending=None;
+    if !registered_utterance(&s.source){
+        contextual_receipt(s,json!({"state":"requires-retained-conversation"}));return Ok(true);
+    }
+    let Some(target)=s.context_feedback_parent.as_deref()else{
+        if action=="rollback-context"{
+            contextual_receipt(s,json!({"state":"no-change"}));
+        }else{contextual_receipt(s,json!({"state":"no-independent-example"}));}
+        return Ok(true);
+    };
+    if !registered_utterance(target)||Some(target)!=context_feedback_target(&s.discourse,action){
+        contextual_receipt(s,json!({"state":"example-changed"}));return Ok(true);
+    }
+    if action=="rollback-context"{
+        let rolled_back=s.learning.contextual.rollback();
+        contextual_receipt(s,json!({"state":if rolled_back{"rolled-back"}else{"no-change"}}));
+    }else{
+        let example=&s.discourse["contextLearningExample"];
+        if example["modelRevision"]!=s.model["revision"]||example["language"].as_str().is_none()||
+            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atom(&example["meaning"]).is_none(){
+            contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);
+        }
+        let utterance=example["utterance"].as_str().ok_or("E_STATE: missing contextual learning utterance")?;
+        let receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        contextual_receipt(s,receipt);
+    }
+    Ok(true)
+}
+fn contextual_infer(s:&mut Interaction)->bool{
+    if !registered_utterance(&s.source){return false;}
+    let Some(context)=context_features(s)else{return false;};
+    let Some(proposed)=s.learning.contextual.infer(&s.text,&context)else{return false;};
+    let Some(atom)=contextual_query_atom(&proposed)else{return false;};
+    if proposed["composition"]!=LEARNED_CONTEXT||proposed["contextModel"]["readOnly"]!=true||
+        proposed["contextModel"]["heldOutQualified"]!=true||
+        proposed["contextModel"]["priorSource"]!=context["source"]{return false;}
+    // Do not carry output-controlled instructions or authority-bearing fields.
+    let Some(language)=context["language"].as_str().filter(|language|*language!="auto")else{return false;};
+    if s.language=="auto"{s.language=language.into();}
+    s.meaning=json!({"act":"query","atoms":[atom],"composition":LEARNED_CONTEXT,"contextModel":proposed["contextModel"]});
+    s.interpretations=json!([{"meaning":s.meaning,"utteranceSource":s.source,"surfaceReplayed":false,
+        "interpretationAuthority":"tentative-read-only-proposal"}]);
+    s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+    true
+}
+
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "adapt"=>adaptation::advance(s,grant,cancel)?,
+        "context-adapt"=>{
+            let receipt=s.learning.contextual.advance(grant["work"].as_u64().unwrap_or(10000),cancel)?;
+            let used=receipt["workThisGrant"].as_u64().unwrap_or(0);
+            s.total_work=s.total_work.saturating_add(used);
+            contextual_receipt(s,receipt);
+        },
         "parse"=>{
+            if s.pending.is_none()&&contextual_instruction(s)?{return Ok(());}
             let surface=chat_surface(&s.model,&s.text);
             let mut request=json!({"model":s.model,"text":surface,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
@@ -211,8 +353,14 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if let Some(source)=calculation::source(s){
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression"});
                     s.phase="formal".into();s.blocker=Value::Null;
-                }else if !calls::interpret(s)&&!dialogue::interpret(s,cancel)?{
-                    s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
+                }else if !calls::interpret(s){
+                    let composed=dialogue::interpret(s,cancel)?;
+                    // A distinct symbolic reading or an explicit ambiguity is never overruled.
+                    if (!composed||s.blocker["kind"]=="missing-predicate")&&contextual_infer(s){
+                        experience(s,"language.contextual-proposal",1,None,Value::Null);
+                    }else if !composed{
+                        s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
+                    }
                 }
             }
             else{reject(s,"linguistic-evidence",result);}
@@ -363,7 +511,10 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else{s.pending=None;reject(s,"transition-evidence",gap);}
         },
         "realize"=>{
-            if s.response_index==s.response_meanings.len(){return adaptation::observe(s);}
+            if s.response_index==s.response_meanings.len(){
+                if s.meaning["composition"]==LEARNED_CONTEXT{s.phase="done".into();return Ok(());}
+                return adaptation::observe(s);
+            }
             if s.meaning["composition"]=="relational-discourse/1"{
                 if let Some(clause)=dialogue::render(s){
                     s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;
@@ -465,6 +616,23 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         json!({"source":s.source,"meaning":s.meaning,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
+    if let Some(body)=discourse.as_object_mut(){
+        body.remove("contextLearningExample");
+        if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
+            body.insert("focusLanguage".into(),json!(s.language));
+            body.insert("independentFocus".into(),json!(s.meaning["composition"]!=LEARNED_CONTEXT&&
+                s.answers["closureComplete"]==true&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
+        }
+    }
+    if let Some(example)=context_learning_example(&s){discourse["contextLearningExample"]=example;}
+    if registered_utterance(&s.source)&&matches!(s.context_learning_receipt["state"].as_str(),
+        Some("training"|"activated"|"awaiting-independent-evidence"|"retained-prior"|"rolled-back")){
+        if !discourse.is_object(){discourse=json!({});}
+        discourse["contextLearningControlSource"]=json!(s.source);
+    }else if let Some(control_source)=s.discourse["contextLearningControlSource"].as_str().filter(|id|registered_utterance(id)){
+        if !discourse.is_object(){discourse=json!({});}
+        discourse["contextLearningControlSource"]=json!(control_source);
+    }
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     // An ordinary grounded reply updates the entity focus, not the last
     // observed partner outcome. Retain the host's read-only receipt snapshot;
@@ -483,7 +651,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
-        "adaptation":s.learning.receipt,"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
+        "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,
+        "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
+            json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
+                "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s)})
+        }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
