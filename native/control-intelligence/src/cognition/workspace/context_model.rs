@@ -111,8 +111,35 @@ struct Arm{
     #[serde(default,skip_serializing_if="Option::is_none")]
     dual_subject:Option<Slot>,
 }
+#[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
+enum RoleCue{VariableSubject,VariableObject,Grounded}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct RoleEvidence{
+    cue:RoleCue,features:Vec<(u16,i8)>,
+    // Attributed soundness metadata, never added to lexical input features.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    verified_relation:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    prior_relation:Option<String>,
+}
+impl RoleEvidence{
+    fn matches(&self,frame:&Frame)->bool{
+        let Frame::Single(clause)=frame else{return false;};
+        let arguments=match self.cue{
+            RoleCue::VariableSubject=>[Slot::Variable,Slot::Mention(0)],
+            RoleCue::VariableObject=>[Slot::Mention(0),Slot::Variable],
+            RoleCue::Grounded=>[Slot::Mention(0),Slot::Mention(1)],
+        };
+        clause.arguments==arguments
+    }
+    fn matches_grounded(&self,frame:&Frame)->bool{
+        self.cue==RoleCue::Grounded&&self.matches(frame)&&
+            matches!(frame,Frame::Single(clause) if matches!(&clause.predicate,Predicate::Literal(p)
+                if Some(p.as_str())==self.verified_relation.as_deref()))
+    }
+}
 struct Prepared{
-    features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,
+    features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,role:Option<RoleEvidence>,
     roles:[Option<String>;2],predicate:Option<String>,prior_source:Option<String>,
     predicate_words:BTreeSet<String>,
 }
@@ -293,6 +320,32 @@ fn edge_signs(masked:&[String])->Option<[u64;4]>{
     }
     Some(bits)
 }
+fn grounded_shape()->Shape{
+    Shape{mentions:2,prior:0,variable:false,negative:false,prior_negative:false,joins:0,edge_negation:[0;4],dual:false}
+}
+fn role_evidence(words:&[String],shape:Shape)->Option<RoleEvidence>{
+    if shape.joins!=0||shape.negative||shape.dual{return None;}
+    let words=words.iter().map(String::as_str).collect::<Vec<_>>();
+    // These are typed positive English interrogative profiles, not
+    // sentence/answer examples. Past and modal scope are not representable
+    // by this bare semantic atom, so do not strip their auxiliaries.
+    let (cue,verb)=match words.as_slice(){
+        ["who",verb,"<role>"]|["who","does",verb,"<role>"] if shape.mentions==1&&shape.variable
+            =>(RoleCue::VariableSubject,*verb),
+        ["what"|"whom","do"|"does","<role>",verb] if shape.mentions==1&&shape.variable
+            =>(RoleCue::VariableObject,*verb),
+        ["do"|"does","<role>",verb,"<role>"] if shape.mentions==2&&!shape.variable
+            =>(RoleCue::Grounded,*verb),
+        _=>return None,
+    };
+    if verb.is_empty()||!verb.chars().all(char::is_alphabetic)||interrogative(verb)||negative_cue(verb){
+        return None;
+    }
+    // Only the relation surface enters this projection: no entity name,
+    // answer variable, auxiliary, order, or prior-focus identity is fitted.
+    let features=features(&[verb.to_owned()],grounded_shape());
+    (!features.is_empty()).then_some(RoleEvidence{cue,features,verified_relation:None,prior_relation:None})
+}
 fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if context["language"].as_str().is_some_and(|language|!matches!(language,"en"|"auto")){return None;}
     let text=text.trim().strip_suffix('?')?.trim_end();
@@ -429,9 +482,10 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
             start=end+1;
         }
     }
+    let role=role_evidence(&masked,shape).map(|mut evidence|{evidence.prior_relation=predicate.clone();evidence});
     let predicate_words=masked.iter().cloned().collect();
     let features=features(&masked,shape);
-    (!features.is_empty()).then_some(Prepared{features,shape,mentions,arms,roles,predicate,prior_source,predicate_words})
+    (!features.is_empty()).then_some(Prepared{features,shape,mentions,arms,role,roles,predicate,prior_source,predicate_words})
 }
 fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
     let mut bins=[0i32;WIDTH];
@@ -480,6 +534,8 @@ struct Example{
     pattern:String,frame:Frame,split:Split,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     arms:Vec<Arm>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    role:Option<RoleEvidence>,
 }
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 struct Weights{rows:Vec<WeightRow>}
@@ -506,11 +562,22 @@ impl Weights{
         best
     }
     fn train(&mut self,row:&Example){
-        let (rival,_,_)=self.ranked(&row.features,row.shape,Some(&row.frame));
+        self.train_row(&row.frame,&row.features,row.shape);
+    }
+    fn train_row(&mut self,frame:&Frame,features:&[(u16,i8)],shape:Shape){
+        let (rival,_,_)=self.ranked(features,shape,Some(frame));
         let rival=rival.cloned();
-        if self.select(&row.features,row.shape)==Some(&row.frame){return;}
-        if let Some(rival)=rival{self.write(&rival,&row.features,-1);}
-        self.write(&row.frame,&row.features,1);
+        if self.select(features,shape)==Some(frame){return;}
+        if let Some(rival)=rival{self.write(&rival,features,-1);}
+        self.write(frame,features,1);
+    }
+    fn train_role(&mut self,row:&Example){
+        let Some(role)=row.role.as_ref().filter(|role|role.cue!=RoleCue::Grounded&&role.matches(&row.frame))
+            else{return;};
+        let Some(relation)=role.verified_relation.as_ref()else{return;};
+        let neutral=Frame::Single(Clause{predicate:Predicate::Literal(relation.clone()),
+            arguments:[Slot::Mention(0),Slot::Mention(1)],negative:false});
+        self.train_row(&neutral,&role.features,grounded_shape());
     }
     fn write(&mut self,frame:&Frame,features:&[(u16,i8)],direction:i16){
         let at=match self.rows.binary_search_by(|row|row.frame.cmp(frame)){
@@ -573,6 +640,24 @@ fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shap
         (None,None)=>None,
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Route{Whole,JoinedFactors,GroundedRoles}
+fn decision(weights:&Weights,banks:Banks<'_>,grounding:Option<&Weights>,features:&[(u16,i8)],shape:Shape,
+            arms:&[Arm],role:Option<&RoleEvidence>)->Option<(Frame,Route)>{
+    let normal=select_query(weights,banks,features,shape,arms);
+    let grounded=if shape.joins==0&&!shape.negative&&!shape.dual&&shape.mentions==2&&!shape.variable{
+        role.filter(|e|e.cue==RoleCue::Grounded).and_then(|e|grounding?.select(&e.features,grounded_shape()))
+    }else{None};
+    match (normal,grounded){
+        (Some((known,_)),Some(transferred)) if &known!=transferred&&
+            !matches!((&known,transferred), (Frame::Single(a),Frame::Single(b)) if
+                a.predicate==Predicate::Prior&&a.arguments==b.arguments&&!a.negative&&!b.negative&&
+                matches!(&b.predicate,Predicate::Literal(name) if role.and_then(|e|e.prior_relation.as_deref())==Some(name.as_str())))=>None,
+        (Some((known,joined)),_)=>Some((known,if joined{Route::JoinedFactors}else{Route::Whole})),
+        (None,Some(transferred))=>Some((transferred.clone(),Route::GroundedRoles)),
+        (None,None)=>None,
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Active{weights:Weights,revision:String,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -581,12 +666,14 @@ struct Active{weights:Weights,revision:String,
     signed_factors:Option<Weights>,
     #[serde(default,skip_serializing_if="false_value")]
     dual_factors:bool,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    grounding:Option<Weights>,
 }
 impl Active{
     fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref(),self.dual_factors)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
-enum Phase{Fit,FitFactors,FitCheck,HeldOut}
+enum Phase{Fit,FitFactors,FitGrounding,FitCheck,HeldOut}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
@@ -614,13 +701,25 @@ struct Trial{
     fit_dual:bool,
     #[serde(default)]
     novel_dual_compositions:usize,
+    #[serde(default)]
+    grounding:Weights,
+    #[serde(default)]
+    grounding_assessment:Assessment,
+    #[serde(default)]
+    novel_grounded_roles:usize,
+    #[serde(default,skip_serializing_if="false_value")]
+    fit_grounding:bool,
 }
 
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
 struct Assessment{right:usize,regressions:usize,wrong:usize}
+fn correct(row:&Example,outcome:Option<&(Frame,Route)>)->bool{
+    outcome.is_some_and(|(frame,route)|frame==&row.frame||
+        *route==Route::GroundedRoles&&row.role.as_ref().is_some_and(|role|role.matches_grounded(frame)))
+}
 impl Assessment{
-    fn record(&mut self,expected:&Frame,baseline:bool,proposed:Option<&Frame>){
-        let correct=proposed==Some(expected);
+    fn record(&mut self,expected:&Example,baseline:bool,proposed:Option<&(Frame,Route)>){
+        let correct=correct(expected,proposed);
         self.right+=correct as usize;
         self.regressions+=(baseline&&!correct) as usize;
         self.wrong+=(proposed.is_some()&&!correct) as usize;
@@ -671,13 +770,15 @@ impl ContextModel{
         let active=self.active.as_ref()?;
         let prepared=prepare(utterance,context)?;
         if self.challenged.contains(&prepared.pattern()){return None;}
-        let (frame,factored)=select_query(&active.weights,active.banks(),&prepared.features,prepared.shape,&prepared.arms)?;
+        let (frame,route)=decision(&active.weights,active.banks(),active.grounding.as_ref(),
+            &prepared.features,prepared.shape,&prepared.arms,prepared.role.as_ref())?;
         let atoms=prepared.realize(&frame)?;
         let atom_count=atoms.len();
         let scoped_negation=atom_count>1&&atoms.iter().any(|atom|atom.negative);
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
-                "joinedAtoms":atom_count,"factorizedComposition":factored,
+                "joinedAtoms":atom_count,"factorizedComposition":route==Route::JoinedFactors,
+                "groundedRoleTransfer":route==Route::GroundedRoles,
                 "coordinatedNegation":scoped_negation,"twoAnswerRoles":prepared.shape.dual,
                 "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
@@ -697,7 +798,11 @@ impl ContextModel{
             fit_signed:self.observations.iter().any(|row|row.split==Split::HeldOut&&!positive_graph(&row.shape.edge_negation)),
             qualified_dual_atoms:BTreeSet::new(),
             fit_dual:self.observations.iter().any(|row|row.split==Split::HeldOut&&row.shape.dual&&row.shape.joins>0),
-            novel_dual_compositions:0});
+            novel_dual_compositions:0,
+            grounding:self.active.as_ref().and_then(|m|m.grounding.clone()).unwrap_or_default(),
+            grounding_assessment:Assessment::default(),novel_grounded_roles:0,
+            fit_grounding:self.observations.iter().any(|row|row.split==Split::HeldOut&&
+                row.role.as_ref().is_some_and(|role|role.cue==RoleCue::Grounded))});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -716,6 +821,9 @@ impl ContextModel{
         let frame=prepared.recipe(&atoms)
             .ok_or("E_CONTEXT_EVIDENCE: require an exact binary query or connected join with unambiguous roles and scoped polarity")?;
         let pattern=prepared.pattern();
+        let role=prepared.role.filter(|e|e.matches(&frame)).map(|mut evidence|{
+            evidence.verified_relation=atoms.first().map(|atom|atom.predicate.clone());evidence
+        });
         // Group the authored utterance and its explicit approval. A prior
         // proof is a consulted input, not a second answer label. It remains
         // revocable provenance but does not collapse successive questions
@@ -733,8 +841,14 @@ impl ContextModel{
             self.observations.iter().any(|known|known.split==Split::Fit&&!self.challenged.contains(&known.pattern)&&
                 known.shape.negative==edge.negative&&known.shape.dual==(prepared.shape.dual&&i==0)&&
                 matches!(&known.frame,Frame::Single(clause) if clause.predicate==edge.predicate)));
+        let reserve_grounded=role.as_ref().filter(|e|e.cue==RoleCue::Grounded).is_some_and(|goal|
+            last.is_none()&&self.observations.iter().any(|known|known.split==Split::Fit&&
+                !self.challenged.contains(&known.pattern)&&known.role.as_ref().is_some_and(|row|
+                    row.cue!=RoleCue::Grounded&&row.verified_relation==goal.verified_relation)));
         let split=group.first().copied().unwrap_or_else(||
-            if reserve_composition||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){Split::HeldOut}else{Split::Fit});
+            if reserve_composition||reserve_grounded||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){
+                Split::HeldOut
+            }else{Split::Fit});
         if let Some(previous)=self.patterns.get(&pattern){
             if previous!=&frame{
                 self.challenged.insert(pattern);
@@ -768,7 +882,7 @@ impl ContextModel{
         if let Some(at)=self.last_split.iter().position(|(known,_)|known==&frame){self.last_split[at].1=split;}
         else{self.last_split.push((frame.clone(),split));}
         self.observations.push(Example{sources,shape:prepared.shape,features:prepared.features,
-            pattern,frame,split,arms:prepared.arms});
+            pattern,frame,split,arms:prepared.arms,role});
         self.start_trial();
         let mut receipt=self.receipt(if self.pending.is_some(){"training"}else{"awaiting-independent-evidence"},0);
         receipt["reservedForAssessment"]=json!(split==Split::HeldOut);
@@ -793,45 +907,69 @@ impl ContextModel{
                             }
                         }else if trial.fit_signed{trial.signed_factors.train(row);}
                     },
+                    Phase::FitGrounding if row.split==Split::Fit=>trial.grounding.train_role(row),
                     Phase::FitCheck if row.split==Split::Fit=>{
                         trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
                         let baseline=self.active.as_ref().and_then(|active|
-                            select_query(&active.weights,active.banks(),&row.features,row.shape,&row.arms));
-                        let before=baseline.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
+                            decision(&active.weights,active.banks(),active.grounding.as_ref(),
+                                &row.features,row.shape,&row.arms,row.role.as_ref()));
+                        let before=correct(row,baseline.as_ref());
                         let direct=trial.weights.select(&row.features,row.shape);
                         if direct==Some(&row.frame){
                             if row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
                             else if row.frame.is_dual(){trial.qualified_dual_atoms.insert(row.frame.clone());}
                         }
                         let prior_banks=self.active.as_ref().map(Active::banks).unwrap_or((None,None,false));
+                        let prior_grounding=self.active.as_ref().and_then(|active|active.grounding.as_ref());
                         let proposed_dual=prior_banks.2||trial.fit_dual;
-                        let preserved=select_query(&trial.weights,prior_banks,&row.features,row.shape,&row.arms);
-                        let after=preserved.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
+                        let preserved=decision(&trial.weights,prior_banks,prior_grounding,
+                            &row.features,row.shape,&row.arms,row.role.as_ref());
+                        let after=correct(row,preserved.as_ref());
                         trial.held_before+=before as usize;
                         trial.held_after+=after as usize;
                         trial.held_regressions+=(before&&!after) as usize;
                         trial.held_wrong+=(preserved.is_some()&&!after) as usize;
-                        let factored=select_query(&trial.weights,(Some(&trial.factors),prior_banks.1,proposed_dual),
-                            &row.features,row.shape,&row.arms);
-                        trial.factored_assessment.record(&row.frame,before,factored.as_ref().map(|(frame,_)|frame));
+                        let factored=decision(&trial.weights,(Some(&trial.factors),prior_banks.1,proposed_dual),
+                            prior_grounding,&row.features,row.shape,&row.arms,row.role.as_ref());
+                        trial.factored_assessment.record(row,before,factored.as_ref());
                         let signed_graph=!positive_graph(&row.shape.edge_negation);
                         let signed=if signed_graph&&trial.fit_signed{
-                            select_query(&trial.weights,(Some(&trial.factors),Some(&trial.signed_factors),proposed_dual),
-                                &row.features,row.shape,&row.arms)
+                            decision(&trial.weights,(Some(&trial.factors),Some(&trial.signed_factors),proposed_dual),
+                                prior_grounding,&row.features,row.shape,&row.arms,row.role.as_ref())
                         }else{factored.clone()};
-                        trial.signed_assessment.record(&row.frame,before,signed.as_ref().map(|(frame,_)|frame));
+                        trial.signed_assessment.record(row,before,signed.as_ref());
+                        // Check transfers with the same already-active graph
+                        // banks. Do not mix in an unassessed combination of
+                        // updated graph and updated lexical projections.
+                        let grounded=if trial.fit_grounding&&row.role.as_ref().is_some_and(|e|e.cue==RoleCue::Grounded){
+                            decision(&trial.weights,prior_banks,Some(&trial.grounding),
+                                &row.features,row.shape,&row.arms,row.role.as_ref())
+                        }else{preserved.clone()};
+                        trial.grounding_assessment.record(row,before,grounded.as_ref());
+                        if grounded.as_ref().is_some_and(|(_,route)|*route==Route::GroundedRoles)&&correct(row,grounded.as_ref()){
+                            if let Some(relation)=row.role.as_ref().and_then(|e|e.verified_relation.as_ref()){
+                                if !self.fit_frames.iter().any(|known|matches!(known,Frame::Single(clause)
+                                    if matches!(&clause.predicate,Predicate::Literal(p) if p==relation)&&
+                                        clause.arguments==[Slot::Mention(0),Slot::Mention(1)]))&&
+                                    !self.observations.iter().any(|known|known.split==Split::Fit&&
+                                        known.role.as_ref().is_some_and(|e|e.cue==RoleCue::Grounded&&
+                                            e.verified_relation.as_ref()==Some(relation))){
+                                    trial.novel_grounded_roles+=1;
+                                }
+                            }
+                        }
                         let unseen=row.frame.relation_combination().is_some_and(|signature|
                             !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature)));
                         if unseen{
                             // A reordered or respelled fitted conjunction is
                             // not evidence of composing a new signed graph.
-                            if factored.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
+                            if factored.as_ref().is_some_and(|(frame,route)|*route==Route::JoinedFactors&&frame==&row.frame){
                                 trial.novel_compositions+=1;
                                 if row.shape.dual{trial.novel_dual_compositions+=1;}
                             }
-                            if signed_graph&&signed.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame){
+                            if signed_graph&&signed.as_ref().is_some_and(|(frame,route)|*route==Route::JoinedFactors&&frame==&row.frame){
                                 trial.novel_signed_compositions+=1;
                             }
                         }
@@ -844,7 +982,8 @@ impl ContextModel{
             trial.cursor=0;
             match trial.phase{
                 Phase::Fit=>trial.phase=Phase::FitFactors,
-                Phase::FitFactors=>trial.phase=Phase::FitCheck,
+                Phase::FitFactors=>trial.phase=if trial.fit_grounding{Phase::FitGrounding}else{Phase::FitCheck},
+                Phase::FitGrounding=>trial.phase=Phase::FitCheck,
                 Phase::FitCheck if trial.fit_failures==0=>trial.phase=Phase::HeldOut,
                 Phase::FitCheck if trial.prior_failures.is_none_or(|n|trial.fit_failures<n)=>{
                     trial.prior_failures=Some(trial.fit_failures);
@@ -867,18 +1006,30 @@ impl ContextModel{
                     let signed_qualified=can_promote_factors&&trial.fit_signed&&trial.novel_signed_compositions>0&&
                         trial.signed_assessment.improves(trial.held_before)&&trial.signed_assessment.right>
                             (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
-                    let factored_qualified=positive_qualified||signed_qualified;
-                    let qualified=factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
+                    let best_graph_score=if signed_qualified{trial.signed_assessment.right}
+                        else if positive_qualified{trial.factored_assessment.right}else{trial.held_after};
+                    let grounded_qualified=can_promote&&trial.fit_grounding&&trial.novel_grounded_roles>0&&
+                        trial.grounding_assessment.improves(trial.held_before)&&
+                        trial.grounding_assessment.right>best_graph_score;
+                    let signed_published=signed_qualified&&!grounded_qualified;
+                    let factored_qualified=(positive_qualified||signed_qualified)&&!grounded_qualified;
+                    let qualified=grounded_qualified||factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
                         trial.held_after>trial.held_before);
                     let factors=if factored_qualified{Some(trial.factors)}else{
                         self.active.as_ref().and_then(|active|active.factors.clone())
                     };
-                    let signed_factors=if signed_qualified{Some(trial.signed_factors)}else{
+                    let signed_factors=if signed_published{Some(trial.signed_factors)}else{
                         self.active.as_ref().and_then(|active|active.signed_factors.clone())
                     };
                     let newly_dual=factored_qualified&&!had_dual_factors&&trial.fit_dual&&trial.novel_dual_compositions>0;
                     let dual_factors=had_dual_factors||newly_dual;
-                    let revision=if dual_factors{
+                    let grounding=if grounded_qualified{Some(trial.grounding)}else{
+                        self.active.as_ref().and_then(|active|active.grounding.clone())
+                    };
+                    let revision=if let Some(role_weights)=grounding.as_ref(){
+                        digest("control.context-frame.factor-weights/4",&json!({"whole":trial.weights,"factors":factors,
+                            "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":role_weights}))?
+                    }else if dual_factors{
                         digest("control.context-frame.factor-weights/3",&json!({"whole":trial.weights,"factors":factors,
                             "signed":signed_factors,"twoAnswerRoles":true}))?
                     }else if let Some(signed)=signed_factors.as_ref(){
@@ -890,20 +1041,24 @@ impl ContextModel{
                     };
                     if qualified{
                         self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),
-                            factors,signed_factors,dual_factors});
+                            factors,signed_factors,dual_factors,grounding});
                         self.rollback_ready=true;
                     }
                     let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
                     result["candidateRevision"]=json!(revision);
                     result["fitFailures"]=json!(trial.fit_failures);
                     result["heldOutBefore"]=json!(trial.held_before);
-                    let assessed=if signed_qualified{trial.signed_assessment}else if positive_qualified{trial.factored_assessment}
+                    let assessed=if grounded_qualified{trial.grounding_assessment}
+                        else if signed_published{trial.signed_assessment}
+                        else if factored_qualified{trial.factored_assessment}
                         else{Assessment{right:trial.held_after,regressions:trial.held_regressions,wrong:trial.held_wrong}};
                     result["heldOutAfter"]=json!(assessed.right);
                     result["heldOutRegressions"]=json!(assessed.regressions);
                     result["heldOutWrong"]=json!(assessed.wrong);
                     result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
-                    result["signedCompositionActivated"]=json!(signed_qualified);
+                    result["signedCompositionActivated"]=json!(signed_published);
+                    result["novelGroundedRoleHeldOut"]=json!(trial.novel_grounded_roles);
+                    result["groundedRoleTransferActivated"]=json!(grounded_qualified);
                     result["novelDualComposedHeldOut"]=json!(trial.novel_dual_compositions);
                     result["twoRoleCompositionActivated"]=json!(newly_dual);
                     result["allDualAtomicFramesQualified"]=json!(dual_atoms_qualified);
