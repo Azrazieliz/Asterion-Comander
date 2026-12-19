@@ -166,8 +166,20 @@ public final class ControlCognitivePresentation {
             (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
+            JSONObject meaning=result.optJSONObject("meaning");
+            String answer=result.opt("answer") instanceof String text&&!text.isBlank()?text:null;
+            if(meaning!=null&&"query".equals(meaning.opt("act"))&&!Boolean.TRUE.equals(meaning.opt("explain"))){
+                // Native formulation may flatten and deduplicate each atom in
+                // a join. Use the original proved tuples when that prose can
+                // no longer say which values passed the conditions together.
+                boolean needTuples=needsJoinedRows(answers);
+                if(needTuples||answer==null){
+                    String exact=groundedOutcome(envelope,result,answers,needTuples&&answer!=null);
+                    if(exact!=null)return new Reply(inertAnswer(exact),"completed");
+                }
+            }
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
-                result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(inertAnswer(answer),"completed");
+                answer!=null)return new Reply(inertAnswer(answer),"completed");
             message="No complete answer was established.";
         }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
             message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
@@ -348,15 +360,28 @@ public final class ControlCognitivePresentation {
             if(!"suspended".equals(result.opt("state"))||
                 !java.util.Set.of("formulate","explain","realize","adapt").contains(phase))return null;
         }else if(!"unresolved".equals(result.opt("state")))return null;
+        if(!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
+        return groundedOutcome(envelope,result,answers,false);
+    }
+    private static boolean needsJoinedRows(JSONObject answers){
+        if(!"supported".equals(answers.opt("status")))return false;
+        JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions");
+        if(conjuncts==null||solutions==null)return false;
+        for(int i=0;i<solutions.length();i++){
+            JSONObject row=solutions.optJSONObject(i),bindings=row==null?null:row.optJSONObject("bindings");
+            if(bindings!=null&&(bindings.length()>1||bindings.length()>0&&conjuncts.length()>1))return true;
+        }
+        return false;
+    }
+    private static String groundedOutcome(JSONObject envelope,JSONObject result,JSONObject answers,boolean tuplesOnly){
         if(!INTERACTION.equals(result.opt("schema"))||rejectedProof(envelope)||rejectedProof(result)
-                ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null
-                ||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
+                ||answers==null||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
         JSONObject meaning=result.optJSONObject("meaning");
         if(meaning==null||!"query".equals(meaning.opt("act")))return null;
         JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions"),
             conflicts=answers.optJSONArray("conflicts");
         if(conjuncts==null||conjuncts.length()==0||solutions==null||conflicts==null||conflicts.length()!=0)return null;
-        String verdict=groundedVerdict(answers.optString("status"),conjuncts,solutions);
+        String verdict=tuplesOnly?null:groundedVerdict(answers.optString("status"),conjuncts,solutions);
         if(verdict!=null)return verdict;
         if(!"supported".equals(answers.opt("status"))||solutions.length()==0)return null;
         java.util.LinkedHashSet<String> rows=new java.util.LinkedHashSet<>();
@@ -368,7 +393,7 @@ public final class ControlCognitivePresentation {
             if(bindings==null||bindings.length()==0||evidence==null||evidence.length()!=conjuncts.length())return null;
             for(int j=0;j<evidence.length();j++){
                 JSONObject witness=evidence.optJSONObject(j);
-                if(witness==null||!Boolean.TRUE.equals(witness.opt("supportsRequestedPolarity")))return null;
+                if(!qualifiedWitness(witness,true))return null;
             }
             java.util.TreeMap<String,String> ordered=new java.util.TreeMap<>();
             for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
@@ -429,12 +454,16 @@ public final class ControlCognitivePresentation {
         }
         return true;
     }
-    private static boolean matchesGroundedWitness(JSONObject query,JSONObject witness,boolean supports){
+    private static boolean qualifiedWitness(JSONObject witness,boolean supports){
         if(witness==null||!Boolean.valueOf(supports).equals(witness.opt("supportsRequestedPolarity"))||
             !java.util.Set.of("observed","trusted","acquired","inferred").contains(witness.optString("epistemic")))return false;
         JSONArray sources=witness.optJSONArray("sources");
+        return sources!=null&&sources.length()>0;
+    }
+    private static boolean matchesGroundedWitness(JSONObject query,JSONObject witness,boolean supports){
+        if(!qualifiedWitness(witness,supports))return false;
         JSONObject atom=witness.optJSONObject("atom"),bindings=witness.optJSONObject("bindings");
-        if(sources==null||sources.length()==0||bindings==null||bindings.length()!=0||!scalarAtom(atom)||
+        if(bindings==null||bindings.length()!=0||!scalarAtom(atom)||
             !query.opt("predicate").equals(atom.opt("predicate"))||
             query.opt("negative").equals(atom.opt("negative"))!=supports)return false;
         JSONArray wanted=query.optJSONArray("arguments"),actual=atom.optJSONArray("arguments");
