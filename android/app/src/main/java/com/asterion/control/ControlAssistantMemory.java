@@ -34,7 +34,6 @@ final class ControlAssistantMemory {
     private static final Object LOCK=new Object();
     private static final String KEY="asterion_control_ai_memory_aes_20261126";
     private static final String DB="asterion_control_ai_memories_v1.db";
-    private static final int MAX_RECORDS=4096;
     private ControlAssistantMemory(){}
 
     private static final class Database extends SQLiteOpenHelper {
@@ -108,10 +107,6 @@ final class ControlAssistantMemory {
                     try(Cursor old=db.rawQuery("SELECT id FROM project_source WHERE project=? AND sha256=?",
                         new String[]{project,document.digest})){
                         if(old.moveToFirst()){String id=old.getString(0);db.setTransactionSuccessful();return id;}
-                    }
-                    try(Cursor count=db.rawQuery("SELECT COUNT(*),COALESCE(SUM(bytes),0) FROM project_source",null)){
-                        if(count.moveToFirst()&&(count.getInt(0)>=128||count.getLong(1)+document.bytes>64L*1024*1024))
-                            throw new IllegalStateException("project_source_budget");
                     }
                     SecretKey secret=key();String id=UUID.randomUUID().toString();
                     ContentValues source=new ContentValues();
@@ -410,6 +405,14 @@ final class ControlAssistantMemory {
      * small enough for CursorWindow, binding each to the same nonce and size.
      * Decryption still authenticates the complete message before JSON parsing. */
     private static byte[] readConversationBlob(SQLiteDatabase db,String id,byte[] nonce,int size)throws Exception{
+        return readSealedBlob(db,id,nonce,size,false);
+    }
+    private static String readMemory(SQLiteDatabase db,SecretKey secret,Cursor row)throws Exception{
+        byte[] iv=row.getBlob(3);
+        byte[] payload=readSealedBlob(db,row.getString(0),iv,Math.toIntExact(row.getLong(4)),true);
+        return decrypt(secret,iv,payload);
+    }
+    private static byte[] readSealedBlob(SQLiteDatabase db,String id,byte[] nonce,int size,boolean memory)throws Exception{
         if(size<16||nonce.length!=12)throw new java.security.GeneralSecurityException("invalid_history_row");
         byte[] encrypted=new byte[size];
         StringBuilder iv=new StringBuilder();
@@ -418,7 +421,8 @@ final class ControlAssistantMemory {
         while(offset<size){
             if(Thread.currentThread().isInterrupted())throw new InterruptedException();
             int n=Math.min(128*1024,size-offset);
-            try(Cursor part=db.rawQuery("SELECT substr(payload,?,?) FROM conversation WHERE id=? AND hex(nonce)=? AND length(payload)=CAST(? AS INTEGER)",
+            try(Cursor part=db.rawQuery("SELECT substr(payload,?,?) FROM "+(memory?"memory":"conversation")+
+                    " WHERE id=? AND hex(nonce)=? AND length(payload)=CAST(? AS INTEGER)",
                     new String[]{Integer.toString(offset+1),Integer.toString(n),id,iv.toString(),Integer.toString(size)})){
                 if(!part.moveToFirst())throw new java.security.GeneralSecurityException("history_revision_changed");
                 byte[] chunk=part.getBlob(0);
@@ -679,7 +683,7 @@ final class ControlAssistantMemory {
         if(!explicitlyOwnerApproved)throw new SecurityException("owner_memory_consent_required");
         if(project==null||!project.matches("[A-Za-z0-9_. -]{1,80}")||
                 source==null||source.isBlank()||source.length()>120||
-                content==null||content.isBlank()||content.length()>12000)
+                content==null||content.isBlank())
             throw new IllegalArgumentException("invalid_memory_payload");
         synchronized(LOCK){
             SecretKey secret=key();
@@ -692,10 +696,6 @@ final class ControlAssistantMemory {
             try(SQLiteDatabase db=helper.getWritableDatabase()){
                 db.beginTransaction();
                 try{
-                    try(Cursor count=db.rawQuery("SELECT COUNT(*) FROM memory",null)){
-                        if(count.moveToFirst()&&count.getInt(0)>=MAX_RECORDS)
-                            throw new IllegalStateException("memory_limit_requires_owner_review");
-                    }
                     ContentValues row=new ContentValues();
                     row.put("id",id);row.put("project",project);
                     row.put("origin",source);row.put("nonce",nonce);
@@ -716,10 +716,10 @@ final class ControlAssistantMemory {
             Database helper=new Database(context.getApplicationContext());
             try(SQLiteDatabase db=helper.getReadableDatabase();
                 Cursor cursor=db.rawQuery(
-                    "SELECT id,project,origin,nonce,payload,created_ms FROM memory "+
+                    "SELECT id,project,origin,nonce,length(payload),created_ms FROM memory "+
                     "ORDER BY created_ms DESC LIMIT "+max,null)){
                 while(cursor.moveToNext()){
-                    String plain=decrypt(secret,cursor.getBlob(3),cursor.getBlob(4));
+                    String plain=readMemory(db,secret,cursor);
                     rows.put(new JSONObject().put("id",cursor.getString(0))
                         .put("project",cursor.getString(1)).put("origin",cursor.getString(2))
                         .put("content",plain).put("created_ms",cursor.getLong(5)));
@@ -749,12 +749,11 @@ final class ControlAssistantMemory {
             Database helper=new Database(context.getApplicationContext());
             try(SQLiteDatabase db=helper.getReadableDatabase();
                 Cursor cursor=db.rawQuery(
-                    "SELECT id,project,origin,nonce,payload,created_ms FROM memory "+
+                    "SELECT id,project,origin,nonce,length(payload),created_ms FROM memory "+
                     "WHERE (project=? OR project='General') ORDER BY created_ms DESC",new String[]{selectedProject})){
-                int scanned=0;
                 while(cursor.moveToNext()){
-                    if(++scanned>MAX_RECORDS)throw new IllegalStateException("memory_record_budget_exceeded");
-                    String content=decrypt(secret,cursor.getBlob(3),cursor.getBlob(4));
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                    String content=readMemory(db,secret,cursor);
                     String project=cursor.getString(1);
                     search.add(cursor.getString(0),project,cursor.getString(2),content,
                         cursor.getLong(5),project.equals(selectedProject));
