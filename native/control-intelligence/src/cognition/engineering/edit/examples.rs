@@ -100,22 +100,30 @@ fn divisor(e:&Expr,t:Target)->Result<i64,String>{
         _=>Err("Expected a positive safe constant divisor representable in the target".into()),
     }
 }
-fn emit(e:&Expr,t:Target)->Result<String,String>{
+fn emit(e:&Expr,t:Target,parameters:&[String],cancel:&AtomicBool)->Result<String,String>{
+    checked(cancel)?;
+    let named=|name:&str|parameters.iter().any(|arg|arg==name);
     match e{
         // A long return does not widen Java int operands before arithmetic.
         // Widen at leaves so the emitted intermediates use the verified i64 semantics.
-        Expr::Input{name}=>Ok(if t==Target::Long {format!("((long) {name})")}else{name.clone()}),
+        Expr::Input{name}=>{
+            if !named(name){return Err(format!("Unbound target parameter {name}"));}
+            Ok(if t==Target::Long {format!("((long) {name})")}else{name.clone()})
+        },
         Expr::Const{value}=>literal(*value,t),
         Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
             let op=match e{Expr::Add{..}=>"+",Expr::Sub{..}=>"-",_=>"*"};
-            Ok(format!("({} {op} {})",emit(&args[0],t)?,emit(&args[1],t)?))
+            Ok(format!("({} {op} {})",emit(&args[0],t,parameters,cancel)?,emit(&args[1],t,parameters,cancel)?))
         },
         Expr::IfLt{name,threshold,args}=>{
-            let a=emit(&args[0],t)?;let b=emit(&args[1],t)?;let x=literal(*threshold,t)?;
+            if !named(name){return Err(format!("Unbound target guard parameter {name}"));}
+            let a=emit(&args[0],t,parameters,cancel)?;
+            let b=emit(&args[1],t,parameters,cancel)?;
+            let x=literal(*threshold,t)?;
             Ok(if t==Target::Python{format!("({a} if {name} < {x} else {b})")}else{format!("({name} < {x} ? {a} : {b})")})
         },
         Expr::Quot{args}=>{
-            let n=emit(&args[0],t)?;
+            let n=emit(&args[0],t,parameters,cancel)?;
             let d=literal(divisor(&args[1],t)?,t)?;
             Ok(if t==Target::Python {
                 // Bind the numerator once. No floating conversion or shadowable
@@ -186,7 +194,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         checked(cancel)?;
         if evaluate(&expr,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
     }
-    let mut code=emit(&expr,function.target)?;
+    let mut code=emit(&expr,function.target,&function.arguments,cancel)?;
     if function.placeholder{code=format!("return {code}");}
     let mut next=src.to_owned();next.replace_range(function.span,&code);
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
@@ -212,19 +220,41 @@ pub(super) fn skill_request(src:&str,file:&str,requirement:&str)->Result<Option<
     Ok(Some(json!({"function":name,"skill_id":skill,"parameters":f.arguments})))
 }
 
-// All arithmetic nodes must fit the target representation over the original
-// skill domain, not merely at the sample used for the live invocation.
-fn range(expr:&Expr,domain:&crate::evolution::Domain,t:Target,cancel:&AtomicBool)->Result<[i64;2],String>{
+// All reachable arithmetic nodes must fit the target representation over
+// the declared input domain, not merely at the live invocation's sample.
+// Temporary refinements are local to the branch and restored on failure.
+fn narrowed_range(expr:&Expr,domain:&mut crate::evolution::Domain,name:&str,limits:[i64;2],
+    t:Target,cancel:&AtomicBool)->Result<[i64;2],String>
+{
+    let slot=domain.get_mut(name).ok_or_else(||format!("Unbound skill input {name}"))?;
+    let previous=std::mem::replace(slot,limits);
+    let extent=range(expr,domain,t,cancel);
+    *domain.get_mut(name).ok_or_else(||format!("Lost skill input {name}"))?=previous;
+    extent
+}
+fn bounds(domain:&crate::evolution::Domain,name:&str)->Result<[i64;2],String>{
+    domain.get(name).copied().ok_or_else(||format!("Unbound skill input {name}"))
+}
+fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&AtomicBool)->Result<[i64;2],String>{
     checked(cancel)?;
-    let bounds=|name:&str|domain.get(name).copied().ok_or_else(||format!("Unbound skill input {name}"));
     let [lo,hi]=match expr{
-        Expr::Input{name}=>bounds(name)?,
+        Expr::Input{name}=>bounds(domain,name)?,
         Expr::Const{value}=>[*value,*value],
         Expr::IfLt{name,threshold,args}=>{
-            bounds(name)?;literal(*threshold,t)?;
-            let [a,b]=range(&args[0],domain,t,cancel)?;
-            let [c,d]=range(&args[1],domain,t,cancel)?;
-            [a.min(c),b.max(d)]
+            let [lo,hi]=bounds(domain,name)?;
+            literal(*threshold,t)?;
+            // lo < threshold guarantees threshold - 1 is representable.
+            let left=if lo<*threshold{
+                Some(narrowed_range(&args[0],domain,name,[lo,hi.min(*threshold-1)],t,cancel)?)
+            }else{None};
+            let right=if hi>=*threshold{
+                Some(narrowed_range(&args[1],domain,name,[lo.max(*threshold),hi],t,cancel)?)
+            }else{None};
+            match (left,right){
+                (Some([a,b]),Some([c,d]))=>[a.min(c),b.max(d)],
+                (Some(extent),None)|(None,Some(extent))=>extent,
+                (None,None)=>return Err("Empty skill guard domain".into()),
+            }
         },
         Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
             let [a,b]=range(&args[0],domain,t,cancel)?.map(i128::from);
@@ -253,22 +283,27 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
     let name=plan["function"].as_str().ok_or("Missing function")?;
     let f=locate(src,name,file.to_ascii_lowercase().ends_with(".py"))?;
     let expr:Expr=serde_json::from_value(skill["expression"].clone()).map_err(|e|e.to_string())?;
-    let domain:crate::evolution::Domain=serde_json::from_value(skill["domain"].clone()).map_err(|e|e.to_string())?;
+    let mut domain:crate::evolution::Domain=serde_json::from_value(skill["domain"].clone()).map_err(|e|e.to_string())?;
     if plan["skill_id"]!=skill["skill_id"]||domain.len()!=f.arguments.len()||
         !f.arguments.iter().all(|arg|domain.contains_key(arg)){
         return Err("The skill and target must have matching named inputs".into());
     }
+    let inputs=skill["inputs"].as_object().filter(|o|o.len()==f.arguments.len())
+        .ok_or("Missing exact live skill inputs")?;
     for (name,narrow) in f.arguments.iter().zip(&f.narrow_arguments){
         let [lo,hi]=domain[name];
         if lo>hi{return Err("Invalid skill bounds".into());}
         let input_target=if *narrow{Target::Int}else{f.target};
         literal(lo,input_target)?;
         literal(hi,input_target)?;
+        let value=inputs.get(name).and_then(Value::as_i64).ok_or("Missing typed live skill input")?;
+        if !(lo..=hi).contains(&value){return Err(format!("Live skill input {name} is outside its qualified domain"));}
     }
-    let extent=range(&expr,&domain,f.target,cancel)?;
+    // Even an unreachable arm must be well-bound and legal emitted source.
+    let mut code=emit(&expr,f.target,&f.arguments,cancel)?;
+    let extent=range(&expr,&mut domain,f.target,cancel)?;
     let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
     if evaluate(&expr,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
-    let mut code=emit(&expr,f.target)?;
     if f.placeholder{code=format!("return {code}");}
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
