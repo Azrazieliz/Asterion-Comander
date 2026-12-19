@@ -39,7 +39,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{
@@ -301,7 +301,12 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if result["complete"]==true{s.answers=result["answer"].clone();s.pending=None;s.phase="formulate".into();s.blocker=Value::Null;}
             else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
+        "explain"=>dialogue::explain(s,grant,cancel)?,
         "formulate"=>{
+            if s.meaning["explain"]==true&&s.answers["closureComplete"]==true&&
+                matches!(s.answers["status"].as_str(),Some("supported"|"refuted")){
+                s.phase="explain".into();return Ok(());
+            }
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();return Ok(());}
             let queries=atoms(&s.meaning)?;let mut seen=BTreeSet::new();
             if s.answers["status"]=="supported"{
@@ -446,6 +451,13 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
             for evidence in solution["evidence"].as_array().into_iter().flatten(){
                 let a=&evidence["atom"];if seen.insert(a.to_string()){focus.push(a.clone());}
+            }
+        }
+        if s.answers["status"]=="refuted"{
+            for conjunct in s.answers["conjuncts"].as_array().into_iter().flatten().filter(|v|v["status"]=="refuted"){
+                for evidence in conjunct["negative"].as_array().into_iter().flatten(){
+                    let a=&evidence["atom"];if seen.insert(a.to_string()){focus.push(a.clone());}
+                }
             }
         }
         json!({"source":s.source,"meaning":s.meaning,"focus":focus,"labels":dialogue::labels(&s)})

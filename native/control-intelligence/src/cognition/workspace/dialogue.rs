@@ -233,6 +233,17 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     if let ["tell"|"remind"|"show","me",tail @ ..]=words{
         ask=true;words=tail;
     }
+    if matches!(words,["why"]|["why","is","that"]|["how","do","you","know"]|
+        ["how","do","you","know","that"]|["explain","that"]|["explain","your","answer"]){
+        let Some(focus)=s.discourse["focus"].as_array().filter(|v|!v.is_empty())else{
+            return Err(json!({"kind":"reference-resolution"}));
+        };
+        return Ok(json!({"act":"query","atoms":focus,"explain":true,"composition":"relational-discourse/1"}));
+    }
+    let explain=match words{
+        ["why",tail @ ..]|["explain","why",tail @ ..]=>{words=tail;ask=true;true},
+        _=>false,
+    };
     match words{
         ["whether"|"if",tail @ ..] if ask=>words=tail,
         ["do","you","remember",tail @ ..]=>{ask=true;words=tail;},
@@ -296,6 +307,7 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
         rows.iter().any(|a|a.predicate==p).then(||json!({"form":word,"predicate":p,"margin8192":margin}))
     }).collect::<Vec<_>>();
     if !predictions.is_empty(){meaning["neuralCandidates"]=json!(predictions);}
+    if explain{meaning["explain"]=json!(true);}
     if correction{meaning["supersedesFact"]=json!(replace(s,&rows,old.as_ref())?);}
     Ok(meaning)
 }
@@ -419,7 +431,10 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
 pub(super) fn render(s:&Interaction)->Option<Value>{
     if s.language!="en"||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||s.answers["closureComplete"]!=true{return None;}
     let meaning=&s.response_meanings[s.response_index];
-    let a=&meaning["atoms"][0];
+    let text=sentence(s,&meaning["atoms"][0])?;
+    Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":"verified-relational-clause/1"}))
+}
+fn sentence(s:&Interaction,a:&Value)->Option<String>{
     let subject=a["arguments"][0].as_str()?;
     let object=a["arguments"][1].as_str()?;
     let verb=a["predicate"].as_str()?;
@@ -436,6 +451,70 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
         _=>format!("{verb}s")
     };
     let mut chars=subject.chars();
-    let text=format!("{}{} {surface} {object}.",chars.next()?.to_uppercase(),chars.as_str());
-    Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":"verified-relational-clause/1"}))
+    Some(format!("{}{} {surface} {object}.",chars.next()?.to_uppercase(),chars.as_str()))
+}
+
+// The answer has already gone through independent semantic verification.
+// Follow only witnesses actually used by the completed query. Parent indices
+// precede children, so one reverse scan closes the proof without recursion.
+#[derive(Serialize,Deserialize)]
+struct ProofCursor{
+    witnesses:BTreeSet<String>,pending:BTreeSet<usize>,position:usize,
+    proof:Vec<usize>,numbered:BTreeMap<String,usize>,steps:Vec<Value>,
+}
+fn start_proof(s:&Interaction)->Result<ProofCursor,String>{
+    let roots=if s.answers["status"]=="supported"{
+        s.answers["solutions"].as_array().into_iter().flatten().flat_map(|v|
+            v["evidence"].as_array().into_iter().flatten()).collect::<Vec<_>>()
+    }else{
+        s.answers["conjuncts"].as_array().into_iter().flatten().filter(|v|v["status"]=="refuted")
+            .flat_map(|v|v["negative"].as_array().into_iter().flatten()).collect::<Vec<_>>()
+    };
+    let mut ids=BTreeSet::new();
+    let mut witnesses=BTreeSet::new();
+    for root in roots{
+        if ids.insert(root["atom"].to_string()){witnesses.insert(root["belief"].as_str().ok_or("E_PROOF: witness identity")?.to_owned());}
+    }
+    if witnesses.is_empty(){return Err("E_PROOF: no witnesses".into());}
+    Ok(ProofCursor{witnesses,pending:BTreeSet::new(),position:s.knowledge.beliefs.len(),
+        proof:vec![],numbered:BTreeMap::new(),steps:vec![]})
+}
+pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let mut state=if let Some(cursor)=&s.pending{decode::<ProofCursor>(cursor,"proof cursor")?}else{start_proof(s)?};
+    let mut used=0;
+    while used<grant["work"].as_u64().unwrap_or(1){
+        if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
+        if !state.pending.is_empty()||!state.witnesses.is_empty(){
+            state.position=state.position.checked_sub(1).ok_or("E_PROOF: missing explanation witness")?;
+            used+=1;
+            let index=state.position;
+            let Some(b)=s.knowledge.beliefs.get(index).and_then(Option::as_ref)else{continue;};
+            let root=state.witnesses.remove(b.id.as_str());
+            if !state.pending.remove(&index)&&!root{continue;}
+            state.pending.extend(b.parents.iter().copied());
+            state.proof.push(index);continue;
+        }
+        let Some(index)=state.proof.pop()else{
+            s.responses=state.steps;s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+            experience(s,"semantic.explain",used,Some(true),Value::Null);
+            return Ok(());
+        };
+        used+=1;
+        let b=s.knowledge.beliefs.get(index).and_then(Option::as_ref).ok_or("E_PROOF: missing support")?;
+        let sentence=sentence(s,&json!(b.atom)).ok_or("E_REALIZATION: unsupported premise")?;
+        let n=state.steps.len()+1;
+        let parents=b.parents.iter().map(|p|state.numbered.get(&p.to_string()).copied().ok_or("E_PROOF: missing parent")).collect::<Result<Vec<usize>,_>>()?;
+        let origin=if b.rule.is_some(){
+            let refs=parents.iter().map(usize::to_string).collect::<Vec<_>>().join(" and ");
+            format!("By the rule applied to {refs}")
+        }else if b.sources.iter().all(|id|id.starts_with("utterance:")||id.starts_with("transient:")){
+            "Your earlier statement".into()
+        }else{"Recorded premise".into()};
+        state.steps.push(json!({"text":format!("{n}. {origin} — {sentence}"),"belief":b.id,
+            "parents":parents,"rule":b.rule,"sources":b.sources,"meaning":{"act":"assert","atoms":[b.atom]}}));
+        state.numbered.insert(index.to_string(),n);
+    }
+    s.pending=Some(encode(&state)?);
+    experience(s,"semantic.explain",used,None,Value::Null);
+    Ok(())
 }
