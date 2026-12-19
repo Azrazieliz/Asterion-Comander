@@ -205,7 +205,11 @@ final class ControlNativeCognition {
             // while JNI is returning; deletion still forbids resurrecting a cursor.
             envelope.put("nativeCognition",state);execution.checkpointCompletedQuantum(envelope);
             if(!suspended||unchanged){
-                execution.checkCancelled();if(!sameContext(state,store.metadataSnapshot()))continue;retainContext(state,result);
+                execution.checkCancelled();if(!sameContext(state,store.metadataSnapshot()))continue;
+                // The task owns partial work. A memory pause must not publish
+                // unproved premises or a candidate as the next turn's context.
+                if(!suspended)retainContext(state,result);
+                else result.remove("context");
                 envelope.put("nativeCognition",state);execution.checkpointCompletedQuantum(envelope);
                 result.remove("checkpoint");result.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
                 if(unchanged&&suspended)result.put("objectiveComplete",false).put("blocked",true).put("blockKind","resource-admission")
@@ -276,7 +280,11 @@ final class ControlNativeCognition {
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
             JSONObject progress=result.optJSONObject("progress");boolean stop=differentGrant(result)||policyBoundary(result)!=null||(progress!=null&&progress.optBoolean("zeroProgress",false));
-            if(!"suspended".equals(result.optString("state"))||stop)return result.put("retention","volatile-history-disabled");
+            if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
+            if(stop){
+                result.put("context",context==null?JSONObject.NULL:context);
+                return result.put("retention","volatile-history-disabled");
+            }
             request.put("checkpoint",checkpoint);request.remove("nativeLearning");request.remove("discourse");
             request.remove("knowledge");request.remove("selfModel");
         }

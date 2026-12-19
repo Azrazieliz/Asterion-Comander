@@ -116,6 +116,18 @@ fn evaluate_source(q:&Value)->Result<Value,String>{
 /// Evaluate through the original exact source compiler with the caller's active
 /// cancellation signal. Nested cognitive work must not create another signal.
 pub fn evaluate_source_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let budget=ast::execution_budget::ExecutionBudget::from_request(q.get("executionBudget")).map_err(fail)?;
+    evaluate_with_budget(q,cancel,budget)
+}
+/// The conversation scheduler owns these physical grants. Keep the public
+/// request decoder and the shared runtime's depth and component limits intact.
+pub(crate) fn evaluate_chat_source(q:&Value,cancel:&AtomicBool,steps:u64,memory:u64)->Result<Value,String>{
+    let mut budget=ast::execution_budget::ExecutionBudget::default();
+    budget.max_steps=u32::try_from(steps).unwrap_or(u32::MAX);
+    budget.max_value_bytes=usize::try_from(memory).unwrap_or(usize::MAX);
+    evaluate_with_budget(q,cancel,budget)
+}
+fn evaluate_with_budget(q:&Value,cancel:&AtomicBool,budget:ast::execution_budget::ExecutionBudget)->Result<Value,String>{
     let check=||if cancel.load(Ordering::Acquire){Err("E_CANCELLED: formal source evaluation".to_owned())}else{Ok(())};
     check()?;let source=field(q,"source")?;
     let temp=tempfile::tempdir().map_err(fail)?;let output=temp.path().join("ControlExpression.asterion");
@@ -136,7 +148,6 @@ pub fn evaluate_source_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,Str
     // The existing compiler receives no external package import authority.
     check()?;let revision=ast::compiler::compile(&source,&output,&[]).map_err(fail)?;check()?;let package=ast::Package::open(&output).map_err(fail)?;
     let environment=ast::executor::Environment::new(&package,&[]).map_err(fail)?;
-    let budget=ast::execution_budget::ExecutionBudget::from_request(q.get("executionBudget")).map_err(fail)?;
     check()?;let receipt=environment.run_budget(&entry,&inputs,0,false,cancel,&budget).map_err(fail)?;check()?;
     Ok(json!({"result":receipt["result"],"receipt":receipt,"revision":revision,"sourceProfile":"asterion-2-source-compatibility","wp09Revision":WP09_REVISION}))
 }

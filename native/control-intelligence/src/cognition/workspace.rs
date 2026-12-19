@@ -196,7 +196,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
-            if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
+            if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="understood"{
                 let interpretation=&result["interpretations"][0];
                 if s.language=="auto"{
@@ -217,10 +217,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             // Preserve the actual WP09 source compiler/evaluator. Successful full
             // formal parsing is the only selection criterion; there is no text
             // keyword classifier and no natural-language acquisition claim.
-            let limit=grant["work"].as_u64().unwrap_or(10000).clamp(1,10_000_000);
-            let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20).clamp(1,256<<20);
-            let request=json!({"operation":"foundation.evaluate","source":s.text,"executionBudget":{"maxSteps":limit,"maxValueBytes":memory}});
-            match crate::foundation::evaluate_source_cancelable(&request,cancel){
+            let limit=grant["executionSteps"].as_u64().or_else(||grant["work"].as_u64()).unwrap_or(10000);
+            let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let request=json!({"operation":"foundation.evaluate","source":s.text});
+            match crate::foundation::evaluate_chat_source(&request,cancel,limit,memory){
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
                     s.meaning=json!({"act":"formal-computation","source":s.text,"sourceProfile":result["sourceProfile"]});
@@ -359,7 +359,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if let Some(cp)=&s.pending{request["generationCheckpoint"]=cp.clone();}
             let result=language::realize(&request,cancel)?;
             experience(s,"language.realize",result["progress"]["grantWork"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="realized"),s.response_meanings[s.response_index].clone());
-            if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
+            if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
             else if let Some(clause)=dialogue::render(s){
                 s.responses.push(clause);s.pending=None;s.response_index+=1;s.blocker=Value::Null;
@@ -370,6 +370,34 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         _=>return Err("E_CONTINUATION: unknown cognitive phase".into()),
     }Ok(())
 }
+// Expose the resource that stopped progress to the Android scheduler. A
+// renewable slice has no bearing on the objective's total work or lifetime.
+fn resource_hint(s:&mut Interaction,grant:&Value){
+    let kind=s.blocker["kind"].as_str().or_else(||s.blocker.as_str()).unwrap_or("");
+    let detail=s.blocker["detail"].as_str().unwrap_or("").to_ascii_lowercase();
+    let primitive=matches!(kind,"native-realization-resource"|"native-verification-resource"|"primitive-grant");
+    let formal=kind=="formal-primitive-admission";
+    let memory=matches!(kind,"memory"|"memory-grant")||
+        (primitive||formal||kind=="resource")&&["memory","read bytes","output bytes","value budget","read_bytes","output_bytes"].iter().any(|needle|detail.contains(*needle));
+    let interrupted=kind=="cancelled"||kind=="interrupted"||detail.starts_with("e_cancelled");
+    if interrupted||s.blocker["policyBoundary"]["renewableByPrimitiveGrant"]==false{return;}
+    if memory{
+        let old=grant["memoryBytes"].as_u64().unwrap_or(0);
+        let next=old.saturating_add((old/2).max(1));
+        if !s.blocker.is_object(){s.blocker=json!({"kind":"memory"});}
+        s.blocker["kind"]=json!("memory");
+        if s.blocker["minimumMemoryBytes"].as_u64().unwrap_or(0)<=old{
+            s.blocker["requestedMemoryBytes"]=json!(next.min(i64::MAX as u64));
+        }
+    }else if primitive&&(detail.contains("work")||detail.contains("branch")||detail.contains("budget")){
+        let old=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
+        s.blocker["requestedPrimitiveWork"]=json!(old.saturating_mul(2).min(i64::MAX as u64));
+    }else if formal&&detail.contains("execution budget"){
+        let steps=grant["executionSteps"].as_u64().unwrap_or_else(||grant["work"].as_u64().unwrap_or(1));
+        s.blocker["requestedExecutionSteps"]=json!(steps.saturating_mul(2).min(u32::MAX as u64));
+    }
+}
+
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
@@ -396,6 +424,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // Keep this current boundary and cursor instead of retrying it in the
         // next phase quantum or replacing it with a generic work-grant marker.
         if s.blocker["policyBoundary"]["renewableByPrimitiveGrant"]==false{break;}
+    }
+    if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){
+        resource_hint(&mut s,&grant);
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");

@@ -415,7 +415,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     private static JSONObject resourceBlocker(JSONObject value){
         if(value==null)return null;
-        if(Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource").contains(value.optString("kind")))return value;
+        if(Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","formal-primitive-admission").contains(value.optString("kind")))return value;
         for(String key:new String[]{"blocker","detail","suspension","source","translation"}){
             JSONObject found=resourceBlocker(value.optJSONObject(key));if(found!=null)return found;
         }return null;
@@ -441,7 +441,9 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject result=task.optJSONObject("result"),blocked=resourceBlocker(result);
         if(fixedBoundary(result))return decision.put("state","requires-investigation").put("reason","nonrenewable-native-boundary");
         if(blocked==null)return decision.put("state","requires-investigation").put("reason","no-actionable-native-resource-diagnosis");
-        JSONObject cursor=task.getJSONObject("checkpoint").optJSONObject("nativeComputation");
+        JSONObject envelope=task.getJSONObject("checkpoint"),cursor=envelope.optJSONObject("nativeComputation");
+        JSONObject chat=envelope.optJSONObject("nativeCognition");
+        if(chat!=null)cursor=chat.optJSONObject("nativeRequest");
         JSONObject effective=cursor==null?null:cursor.optJSONObject("grant");
         if(effective==null)effective=task.getJSONObject("request").optJSONObject("grant");
         if(effective==null)effective=new JSONObject();
@@ -453,6 +455,8 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         JSONObject grant=new JSONObject();
         if(wantedMemory>oldMemory)grant.put("memoryBytes",wantedMemory);
         if(wantedWork>oldWork&&!"memory".equals(blocked.optString("kind")))grant.put("primitiveWork",wantedWork);
+        long wantedSteps=resourceHint(blocked,"requestedExecutionSteps");
+        if(wantedSteps>effective.optLong("executionSteps",0))grant.put("executionSteps",wantedSteps);
         if(grant.length()==0)return decision.put("state","requires-investigation").put("reason","native-diagnosis-does-not-increase-required-resources");
         if(wantedMemory>Long.MAX_VALUE/4)return decision.put("state","waiting-physical").put("reason","required-memory-outside-exact-host-representation");
         long proposed=Math.max(reservation,wantedMemory>0?wantedMemory*4:reservation);
