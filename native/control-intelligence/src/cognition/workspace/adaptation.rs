@@ -111,6 +111,31 @@ impl Observation{
 }
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 struct Revision{net:Network,replay:Vec<Observation>}
+impl Revision{
+    fn record(&mut self,observation:Observation){
+        // A generated inflection is not testimony about a different surface.
+        // Only a new attribution for the same form supersedes an observation.
+        self.replay.retain(|row|row.form!=observation.form);
+        self.replay.push(observation);
+    }
+
+    fn probe_schedule(&self)->Vec<Option<String>>{
+        let observed=self.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
+        let generated=self.replay.iter().map(Observation::probe).collect::<Vec<_>>();
+        let mut labels=BTreeMap::<&str,Option<&str>>::new();
+        for (row,form) in self.replay.iter().zip(&generated){
+            // A fit form cannot count as transfer evidence, and incompatible
+            // generated labels cannot veto separately attested meanings.
+            if observed.contains(form.as_str()){continue;}
+            let label=labels.entry(form.as_str()).or_insert(Some(row.label.as_str()));
+            if *label!=Some(row.label.as_str()){*label=None;}
+        }
+        let mut scheduled=BTreeSet::new();
+        generated.iter().map(|form|
+            (labels.get(form.as_str()).is_some_and(Option::is_some)&&scheduled.insert(form.as_str()))
+                .then(||form.clone())).collect()
+    }
+}
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 pub(super) struct Learning{
     active:Revision,
@@ -127,6 +152,8 @@ struct Trial{
     // declare a plateau using a loss measured over only part of its fit set.
     #[serde(default)] fit_deficit:Option<u64>,
     #[serde(default)] preceding_deficit:Option<u64>,
+    // Stored with the cursor, never recomputed between slices of an assessment.
+    #[serde(default)] probes:Option<Vec<Option<String>>>,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
@@ -136,9 +163,9 @@ impl Learning{
 }
 fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
     let mut candidate=s.learning.active.clone();
-    candidate.replay.retain(|row|row.form!=form&&row.probe()!=form);
-    candidate.replay.push(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None})?);
+    candidate.record(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
+    let probes=Some(candidate.probe_schedule());
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -196,12 +223,26 @@ pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
 }
 
 // Training, replay and assessment share the workspace's renewable grant.
-// The serving network changes only after every retained form and its separate
-// inflection pass on the candidate. A failed trial leaves it untouched.
+// The serving network changes only after every retained form and every
+// distinct, compatible transfer probe pass. A failed trial leaves it untouched.
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let mut trial:Trial=decode(s.pending.as_ref().ok_or("E_STATE: missing learning cursor")?,"learning cursor")?;
+    if trial.probes.is_none(){
+        // Older trials could drop observations when a generated probe matched
+        // the correction. Restore that evidence without discarding parameters
+        // already trained. A partial assessment under the old schedule cannot
+        // be used for activation.
+        let observation=trial.candidate.replay.pop().ok_or("E_STATE: missing learning observation")?;
+        trial.candidate.replay=s.learning.active.replay.clone();
+        trial.candidate.record(observation);
+        trial.probes=Some(trial.candidate.probe_schedule());
+        trial.cursor=0;trial.assessing=false;trial.passed=true;
+        trial.errors=0;trial.preceding_errors=None;
+        trial.fit_deficit=Some(0);trial.preceding_deficit=None;
+    }
     let count=trial.candidate.replay.len();
-    if count==0||trial.cursor>=count{return Err("E_STATE: invalid learning cursor".into());}
+    let probes=trial.probes.as_ref().ok_or("E_STATE: missing learning qualification schedule")?;
+    if count==0||trial.cursor>=count||probes.len()!=count{return Err("E_STATE: invalid learning cursor".into());}
     let mut used=0;
     while used<grant["work"].as_u64().unwrap_or(1){
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
@@ -209,7 +250,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let net=&mut trial.candidate.net;
         let (correct,deficit)=net.fit_status(&sample.form,&sample.label);
         if trial.assessing{
-            let transfer=net.predict(&sample.probe()).is_some_and(|(p,_)|p==sample.label);
+            let transfer=probes[trial.cursor].as_deref().is_none_or(|form|
+                net.predict(form).is_some_and(|(p,_)|p==sample.label));
             if !correct{
                 trial.errors+=1;
                 if let Some(total)=trial.fit_deficit.as_mut(){
@@ -243,7 +285,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let sample=trial.candidate.replay.last().unwrap().clone();
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
-        "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":count,"source":s.source,
+        "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":probes.iter().flatten().count(),"source":s.source,
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
@@ -252,14 +294,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if trial.explicit{
         if !trial.passed{reject(s,"learning-assessment",s.learning.receipt.clone());return Ok(());}
-        let gap=s.discourse.as_object_mut().and_then(|d|d.remove("unresolvedRelation"));
-        if let Some(gap)=gap.filter(|g|g["form"]==sample.form){
+        let gap=s.discourse.get("unresolvedRelation").filter(|g|g["form"]==sample.form).cloned();
+        if let Some(gap)=gap{
             // Re-enter the actual semantic and proof path. A learning
             // receipt cannot stand in for the answer to the open question.
             let (label,margin)=s.learning.predict(&sample.form).ok_or("E_STATE: activated form not recognized")?;
             let atom=Atom{predicate:label.to_owned(),arguments:decode(&gap["arguments"],"pending question")?,
                 negative:gap["negative"].as_bool().ok_or("E_TYPE: pending polarity")?};
             atom.validate(false)?;
+            if let Some(d)=s.discourse.as_object_mut(){d.remove("unresolvedRelation");}
             s.meaning=json!({"act":"query","atoms":[atom],"composition":"relational-discourse/1",
                 "lexicalCorrection":{"form":sample.form,"revision":pin,"margin8192":margin,
                     "questionSource":gap["source"],"feedbackSource":s.source}});
