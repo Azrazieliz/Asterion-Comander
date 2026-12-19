@@ -58,7 +58,7 @@ final class ControlNativeCognition {
         return false;
     }
     private static boolean differentGrant(Object value)throws Exception{
-        if(value instanceof String)return java.util.Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
+        if(value instanceof String)return java.util.Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","native-lexical-preparation-resource","cancelled","interrupted").contains(value);
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;
             for(String key:new String[]{"kind","detail","suspension","suspensionReason","reason","blocker"})if(object.has(key)&&differentGrant(object.get(key)))return true;}
         return false;
@@ -321,7 +321,7 @@ final class ControlNativeCognition {
         }
         boolean language="cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation);
         String suspension=result.optString("suspension"),diagnostic=result.optString("verificationDiagnostic");
-        boolean replayResource=language&&("native-verification-resource".equals(suspension)||"native-realization-resource".equals(suspension));
+        boolean replayResource=language&&("native-verification-resource".equals(suspension)||"native-realization-resource".equals(suspension)||"native-lexical-preparation-resource".equals(suspension));
         if(replayResource){
             JSONObject replay=replayGrant(diagnostic,currentMemory);
             if(replay!=null){result.put("blocker",replay);return;}

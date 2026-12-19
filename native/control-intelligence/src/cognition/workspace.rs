@@ -391,7 +391,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
 fn resource_hint(s:&mut Interaction,grant:&Value){
     let kind=s.blocker["kind"].as_str().or_else(||s.blocker.as_str()).unwrap_or("");
     let detail=s.blocker["detail"].as_str().unwrap_or("").to_ascii_lowercase();
-    let primitive=matches!(kind,"native-realization-resource"|"native-verification-resource"|"primitive-grant");
+    let primitive=matches!(kind,"native-realization-resource"|"native-verification-resource"|"native-lexical-preparation-resource"|"primitive-grant");
     let formal=kind=="formal-primitive-admission";
     let memory=matches!(kind,"memory"|"memory-grant")||
         (primitive||formal||kind=="resource")&&["memory","read bytes","output bytes","value budget","read_bytes","output_bytes"].iter().any(|needle|detail.contains(*needle));
