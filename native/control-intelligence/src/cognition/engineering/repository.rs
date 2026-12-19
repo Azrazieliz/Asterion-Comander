@@ -14,6 +14,11 @@ struct Unit {
     constants: BTreeMap<String, Value>,
     symbols: BTreeMap<String, (String, String)>,
     modules: BTreeMap<String, String>,
+    unaliased_modules: BTreeMap<String, BTreeSet<String>>,
+    mutated_namespaces: BTreeSet<String>,
+    declarations: BTreeSet<String>,
+    is_package: bool,
+    passive_package: bool,
 }
 fn identifier(v: &Value) -> Result<String, String> {
     python_source::name(v)
@@ -71,6 +76,37 @@ fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result
         result.push_str(module);
     }
     Ok(result)
+}
+fn attribute_path(mut node: &Value) -> Option<(&str, Vec<&str>)> {
+    let mut parts = Vec::new();
+    while kind(node) == "Attribute" {
+        parts.push(node["attr"].as_str()?);
+        node = &node["value"];
+    }
+    if kind(node) != "Name" || parts.is_empty() { return None; }
+    parts.reverse();
+    Some((node["id"].as_str()?, parts))
+}
+fn collect_namespace_writes(node: &Value, names: &mut BTreeSet<String>) {
+    if matches!(kind(node), "FunctionDef" | "AsyncFunctionDef" | "Lambda") { return; }
+    if matches!(node["ctx"]["_type"].as_str(), Some("Store" | "Del")) {
+        if let Some((root, _)) = attribute_path(node) { names.insert(root.into()); }
+    }
+    match node {
+        Value::Array(values) => for value in values { collect_namespace_writes(value, names); },
+        Value::Object(fields) => for value in fields.values() { collect_namespace_writes(value, names); },
+        _ => {}
+    }
+}
+fn passive_initializer(body: &[Value]) -> bool {
+    body.iter().all(|statement| match kind(statement) {
+        "Pass" => true,
+        "Expr" => kind(&statement["value"]) == "Constant" && statement["value"]["value"].is_string(),
+        "ImportFrom" => statement["level"] == 0 && statement["module"] == "__future__",
+        "Assign" => statement["targets"].as_array().is_some_and(|targets|
+            targets.len() == 1 && kind(&targets[0]) == "Name" && literal(&statement["value"])),
+        _ => false,
+    })
 }
 fn module_bindings(node: &Value, names: &mut Vec<String>) {
     match kind(node) {
@@ -147,6 +183,8 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
     if kind(syntax) != "Module" {
         return Err("E_TYPE: original CPython module syntax required".into());
     }
+    let body = syntax["body"].as_array().ok_or("E_SYNTAX: module body")?;
+    let is_package = path.ends_with("/__init__.py") || path == "__init__.py";
     let mut unit = Unit {
         path,
         source,
@@ -155,14 +193,21 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         constants: BTreeMap::new(),
         symbols: BTreeMap::new(),
         modules: BTreeMap::new(),
+        unaliased_modules: BTreeMap::new(),
+        mutated_namespaces: BTreeSet::new(),
+        declarations: BTreeSet::new(),
+        is_package,
+        passive_package: is_package && passive_initializer(body),
     };
-    let mut declared = BTreeSet::new();
-    for statement in syntax["body"].as_array().ok_or("E_SYNTAX: module body")? {
-        let mut names = Vec::new();
-        module_bindings(statement, &mut names);
-        for name in names {
-            if !declared.insert(name) {
-                return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
+    for statement in body {
+        collect_namespace_writes(statement, &mut unit.mutated_namespaces);
+        if kind(statement) != "Import" {
+            let mut names = Vec::new();
+            module_bindings(statement, &mut names);
+            for name in names {
+                if !unit.declarations.insert(name) {
+                    return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
+                }
             }
         }
         match kind(statement) {
@@ -225,16 +270,20 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
                         .as_str()
                         .filter(|v| module_name(v))
                         .ok_or("E_SYNTAX: imported module name")?;
-                    if alias["asname"].is_null() && target.contains('.') {
-                        continue;
-                    }
-                    let local = if alias["asname"].is_null() {
-                        target.to_owned()
+                    if alias["asname"].is_null() {
+                        // Python binds the first name, not the last dotted
+                        // component. Repeated static imports of siblings bind
+                        // the same package root; a different binding may not.
+                        let root = target.split('.').next().ok_or("E_SYNTAX: module import root")?;
+                        if !unit.declarations.insert(root.into()) && !unit.unaliased_modules.contains_key(root) {
+                            return Err("E_UNSUPPORTED: imported package root has a different binding".into());
+                        }
+                        unit.unaliased_modules.entry(root.into()).or_default().insert(target.into());
                     } else {
-                        identifier(&alias["asname"])?
-                    };
-                    if unit.modules.insert(local, target.into()).is_some() {
-                        return Err("E_UNSUPPORTED: rebound module import".into());
+                        let local = identifier(&alias["asname"])?;
+                        if !unit.declarations.insert(local.clone()) || unit.modules.insert(local, target.into()).is_some() {
+                            return Err("E_UNSUPPORTED: rebound module import".into());
+                        }
                     }
                 }
             }
@@ -245,7 +294,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         .functions
         .keys()
         .chain(unit.constants.keys())
-        .any(|n| unit.symbols.contains_key(n) || unit.modules.contains_key(n))
+        .any(|n| unit.symbols.contains_key(n) || unit.modules.contains_key(n) || unit.unaliased_modules.contains_key(n))
     {
         return Err("E_UNSUPPORTED: source declaration shadows an import; module execution ordering required".into());
     }
@@ -350,7 +399,12 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
                 }
             }
         }
-        "For" | "AugAssign" => add_target(&node["target"], names),
+        "For" | "AsyncFor" | "AugAssign" | "AnnAssign" | "NamedExpr" => add_target(&node["target"], names),
+        "Import" | "ImportFrom" => {
+            let mut bindings = Vec::new();
+            module_bindings(node, &mut bindings);
+            names.extend(bindings);
+        }
         _ => {}
     }
     match node {
@@ -383,11 +437,45 @@ impl<'a> Linker<'a> {
         self.routes.entry((module.into(), symbol.into())).or_insert_with(|| resolved.route.clone());
         Ok(resolved)
     }
-    fn module_attribute(&self, node: &Value, module: &str, locals: &BTreeSet<String>) -> Option<(String, String)> {
-        if kind(node) != "Attribute" || kind(&node["value"]) != "Name" { return None; }
-        let root = node["value"]["id"].as_str()?;
-        if locals.contains(root) { return None; }
-        Some((self.units[module].modules.get(root)?.clone(), node["attr"].as_str()?.to_owned()))
+    fn module_attribute(&mut self, node: &Value, module: &str, locals: &BTreeSet<String>) -> Result<Option<(String, String)>, String> {
+        let Some((root, parts)) = attribute_path(node) else { return Ok(None); };
+        if locals.contains(root) { return Ok(None); }
+        let (symbol, package_path) = parts.split_last().ok_or("E_SYNTAX: module attribute")?;
+        let unit = &self.units[module];
+        let direct = if package_path.is_empty() { unit.modules.get(root).cloned() } else { None };
+        let namespace = || {
+            let path = std::iter::once(root).chain(package_path.iter().copied()).collect::<Vec<_>>().join(".");
+            unit.unaliased_modules.get(root).filter(|imports| imports.contains(&path)).map(|_| path)
+        };
+        let target = if let Some(target) = direct.or_else(namespace) {
+            target
+        } else if package_path.is_empty() {
+            let Some((package, member)) = unit.symbols.get(root) else { return Ok(None); };
+            let candidate = format!("{package}.{member}");
+            if !self.units.contains_key(&candidate) { return Ok(None); }
+            // An explicit from-import can resolve either a package attribute
+            // or a child module. Only use the child when the supplied package
+            // establishes there is no competing initializer binding.
+            let package_source = self.units.get(package).ok_or("E_DEPENDENCY: package initializer is absent")?;
+            if !package_source.passive_package || package_source.declarations.contains(member)
+                || package_source.declarations.contains("__getattr__") {
+                return Err(format!("E_DEPENDENCY: {package}.{member} is not an unambiguous original submodule binding"));
+            }
+            candidate
+        } else { return Ok(None); };
+        if unit.mutated_namespaces.contains(root) {
+            return Err(format!("E_UNSUPPORTED: imported namespace {root} is mutated by the original module"));
+        }
+        // Keep any supplied parent package bytes in the verified closure;
+        // never execute their top-level code or synthesize missing modules.
+        for (index, _) in target.match_indices('.') {
+            let parent = &target[..index];
+            if let Some(source) = self.units.get(parent) {
+                if !source.is_package { return Err(format!("E_DEPENDENCY: {parent} is not an original package")); }
+                self.used_modules.insert(parent.into());
+            }
+        }
+        Ok(Some((target, (*symbol).into())))
     }
     fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
         if !resolved.constant {
@@ -455,7 +543,7 @@ impl<'a> Linker<'a> {
                     None
                 }
             } else {
-                self.module_attribute(&node["func"], module, locals)
+                self.module_attribute(&node["func"], module, locals)?
             };
             if let Some((m, s)) = target {
                 let resolved = self.reference(&m, &s)?;
@@ -470,7 +558,7 @@ impl<'a> Linker<'a> {
             return Ok(());
         }
         if node["ctx"]["_type"] == "Load" {
-            if let Some((module, symbol)) = self.module_attribute(node, module, locals) {
+            if let Some((module, symbol)) = self.module_attribute(node, module, locals)? {
                 let resolved = self.reference(&module, &symbol)?;
                 return self.load_constant(node, &resolved);
             }
@@ -609,7 +697,8 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         if !unit.source.ends_with('\n') {
             joined.push('\n');
         }
-        lines = joined.bytes().filter(|b| *b == b'\n').count() as u64;
+        lines += unit.source.bytes().filter(|b| *b == b'\n').count() as u64
+            + u64::from(!unit.source.ends_with('\n'));
         closure.push(json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}));
     }
     let dependency_routes = linker.routes.values().map(|route| {
