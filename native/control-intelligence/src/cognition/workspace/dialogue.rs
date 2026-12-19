@@ -30,18 +30,38 @@ fn focus(s:&Interaction)->Vec<&Value>{
     let grounded=d["focus"].as_array().filter(|v|!v.is_empty());
     grounded.or_else(||d["meaning"]["atoms"].as_array()).into_iter().flatten().collect()
 }
-fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
-    let chosen=&s.discourse["selectedReference"];
-    if chosen["slot"].as_u64()==Some(slot as u64)&&chosen["value"].is_string(){return Ok(chosen["value"].clone());}
+fn select_referent<'a>(s:&Interaction,slot:usize,candidates:impl Iterator<Item=&'a str>)->Result<Value,Value>{
     let mut seen=BTreeSet::new();
-    let options=focus(s).into_iter().filter_map(|a|a["arguments"][slot].as_str()).filter(|v|seen.insert(*v)).collect::<Vec<_>>();
-    if options.len()==1{return Ok(json!(options.first().unwrap()));}
+    let options=candidates.filter(|value|seen.insert(*value)).collect::<Vec<_>>();
+    let chosen=&s.discourse["selectedReference"];
+    if chosen["kind"]=="reference-resolution"&&chosen["slot"].as_u64()==Some(slot as u64)&&
+        chosen["value"].as_str().is_some_and(|value|options.contains(&value)){
+        return Ok(chosen["value"].clone());
+    }
+    if let [only]=options.as_slice(){return Ok(json!(only));}
     Err(json!({"kind":"reference-resolution","slot":slot,"options":options}))
+}
+fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
+    // Predicate ellipsis repeats a grammatical role; pronouns do not.
+    select_referent(s,slot,focus(s).into_iter().filter_map(|a|a["arguments"][slot].as_str()))
+}
+fn pronoun(s:&Interaction,slot:usize)->Result<Value,Value>{
+    let mentions=focus(s);
+    // Find antecedents by discourse mention, not by the current argument
+    // slot. The speaker and listener are not third-person antecedents.
+    // In the relational subset, a copular complement is a description.
+    let entities=mentions.into_iter().flat_map(|atom|{
+        atom["arguments"].as_array().into_iter().flatten().enumerate()
+            .filter(move |(i,_)|*i==0||atom["predicate"]!="be")
+            .filter_map(|(_,argument)|argument.as_str())
+            .filter(|value|!matches!(*value,"i"|"me"|"we"|"us"|"you"))
+    });
+    select_referent(s,slot,entities)
 }
 fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
     match words{
         []=>Err(Value::Null),
-        ["it"|"they"|"this"|"that"|"those"|"them"]=>referent(s,slot),
+        ["it"|"they"|"this"|"that"|"those"|"them"]=>pronoun(s,slot),
         ["the","former"|"latter"]=>{
             let items=focus(s);
             if items.len()!=2{return Err(json!({"kind":"reference-resolution"}));}
