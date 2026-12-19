@@ -6,26 +6,33 @@ fn identifier(s:&str)->bool{
     !s.is_empty()&&s.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|' '))
 }
 fn argument(value:&str,prior:&Value)->Option<i64>{
-    match value.trim(){
+    match value.trim().to_ascii_lowercase().as_str(){
         "it"|"result"|"the result"|"that"=>prior["result"].as_i64(),
         number=>number.parse().ok(),
     }
 }
 fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
     if !identifier(name){return None;}
-    let mut inputs=if reuse{prior["inputs"].clone()}else{json!({})};
+    // Bind overrides separately so the host can resolve exact case against
+    // the qualified domain before replacing a previous argument.
+    let mut inputs=json!({});
+    if reuse&&(!prior["inputs"].is_object()||!prior["revision"].is_string()){return None;}
     let mut positional=vec![];let mut supplied=BTreeSet::new();
-    for field in args.replace(" and ",",").split(','){
-        let field=field.trim();
-        if let Some((key,value))=field.split_once('=').or_else(||field.split_once(" is ")){
+    let mut fields=args.to_owned();
+    while let Some(at)=fields.to_ascii_lowercase().find(" and "){fields.replace_range(at..at+5,",");}
+    for field in fields.split(','){
+        let field=field.trim();let lower=field.to_ascii_lowercase();
+        let assignment=["="," is "," to ",":"].iter().find_map(|sep|lower.find(*sep)
+            .map(|at|(&field[..at],&field[at+sep.len()..])));
+        if let Some((key,value))=assignment{
             let key=key.trim();
             if !identifier(key)||!supplied.insert(key.to_string()){return None;}
             inputs[key]=json!(argument(value,prior)?);
         }else{positional.push(argument(field,prior)?);}
     }
     if !positional.is_empty()&&!supplied.is_empty(){return None;}
-    if !positional.is_empty(){inputs=json!({});}
-    Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"positional":positional,
+    let previous=if reuse&&positional.is_empty(){prior["inputs"].clone()}else{json!({})};
+    Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"previousInputs":previous,"positional":positional,
         "expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
 }
 fn parse(s:&Interaction)->Option<Value>{
@@ -52,7 +59,9 @@ fn parse(s:&Interaction)->Option<Value>{
     }
     let prior=&s.discourse["lastInvocation"];
     for intro in ["now with ","again with ","repeat with ","and with ","what about ","now use "]{
-        if let Some(args)=body.strip_prefix(intro){return skill(prior["skill_id"].as_str()?,args,prior,true);}
+        if let Some(args)=body.strip_prefix(intro){
+            return skill(prior["skill_id"].as_str()?,&original[original.len()-args.len()..],prior,true);
+        }
     }
     let lead=["run ","apply ","invoke ","use ","call ","execute ","evaluate "].into_iter().find(|p|body.starts_with(*p))?;
     body=body[lead.len()..].trim_start();
@@ -68,8 +77,13 @@ fn parse(s:&Interaction)->Option<Value>{
         return Some(json!({"kind":"signed-action","partner":app,"action":action,"payload":payload}));
     }
     body=body.strip_prefix("skill ").unwrap_or(body);
-    let (name,args)=if let Some(prefix)=body.strip_suffix(')'){prefix.split_once('(')?}
-        else{body.split_once(" with ").or_else(||body.split_once(" on ")).or_else(||body.split_once(" for "))?};
+    let (name,args,end)=if let Some(prefix)=body.strip_suffix(')'){
+        let (name,args)=prefix.split_once('(')?;(name,args,original.len()-1)
+    }else{
+        let (name,args)=[" with "," on "," for "," using "].iter().find_map(|sep|body.split_once(*sep))?;
+        (name,args,original.len())
+    };
+    let args=&original[end-args.len()..end];
     let name=name.trim();
     if matches!(name,"it"|"that"|"the same skill"){skill(prior["skill_id"].as_str()?,args,prior,true)}
     else{skill(name,args,prior,false)}

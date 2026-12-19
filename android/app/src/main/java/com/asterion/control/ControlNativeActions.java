@@ -51,7 +51,21 @@ final class ControlNativeActions {
         }
         if(descriptor==null)return unresolved(result,"No qualified revision of "+name+" is available in this scope.");
         if(ambiguous)return unresolved(result,"Several qualified revisions of "+name+" match. Select a revision in Native work.");
-        JSONObject domain=descriptor.getJSONObject("domain"),inputs=plan.getJSONObject("inputs");
+        JSONObject domain=descriptor.getJSONObject("domain"),given=plan.getJSONObject("inputs");
+        JSONObject previous=plan.optJSONObject("previousInputs");
+        JSONObject inputs=previous==null?new JSONObject():new JSONObject(previous.toString());
+        java.util.Set<String> assigned=new java.util.HashSet<>();
+        for(java.util.Iterator<String> it=given.keys();it.hasNext();){
+            String supplied=it.next(),key=domain.has(supplied)?supplied:null;
+            if(key==null)for(java.util.Iterator<String> dt=domain.keys();dt.hasNext();){
+                String candidate=dt.next();
+                if(!candidate.equalsIgnoreCase(supplied))continue;
+                if(key!=null)return unresolved(result,"Use the exact case of "+supplied+" in "+domain);
+                key=candidate;
+            }
+            if(key==null||!assigned.add(key))return unresolved(result,"Check the name and uniqueness of "+supplied+" in "+domain);
+            inputs.put(key,given.get(supplied));
+        }
         JSONArray args=plan.getJSONArray("positional");
         if(args.length()!=0){
             JSONArray order=descriptor.optJSONArray("variables");
@@ -73,7 +87,10 @@ final class ControlNativeActions {
             ||receipt==null||!(receipt.opt("result") instanceof Integer||receipt.opt("result") instanceof Long))
             return unresolved(result,"Execution did not produce a verified integer for "+name+".");
         JSONObject live=store.metadataSnapshot().getJSONObject("records").optJSONObject(recordId);
-        if(live==null||ControlNativeCognition.qualifiedRetainedInvocation(live)==null)
+        JSONObject current=live==null?null:ControlNativeCognition.qualifiedRetainedInvocation(live);
+        if(current==null||rank(live,current,project,conversation)!=best||
+           !descriptor.getString("expectedRevision").equals(current.opt("expectedRevision"))||
+           !descriptor.getString("source_generation").equals(current.opt("source_generation")))
             return unresolved(result,"The retained mechanism is no longer active.");
         JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
         if(discourse==null)discourse=new JSONObject();
