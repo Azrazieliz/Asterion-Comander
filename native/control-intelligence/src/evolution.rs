@@ -230,6 +230,15 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
         "evolution.optimize" => optimize(q, &mut store, cancel),
         "evolution.rollback" => store.rollback(q["expectedCurrent"].as_str().ok_or("E_CONFLICT: exact current revision required")?),
         "evolution.invoke" => {
+            let revision = store.current()?;
+            // A learned invocation is bound to the exact qualified revision,
+            // not whichever implementation happens to be live after rollback.
+            // Compare and execute under the same exclusive workspace lock.
+            if let Some(expected) = q.get("expectedRevision") {
+                if revision.is_empty() || expected.as_str() != Some(revision.as_str()) {
+                    return Err("E_CONFLICT: requested executable revision is no longer active".into());
+                }
+            }
             let record = store.current_record()?;
             let expr: Expr = serde_json::from_value(record["expression"].clone()).map_err(|e| e.to_string())?;
             let domain: Domain = serde_json::from_value(record["domain"].clone()).map_err(|e| e.to_string())?;
@@ -240,7 +249,7 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
             let receipt = run_candidate(&package, &q["inputs"], &execution_budget(q)?, cancel)?;
             let expected = verifier::evaluate(&expr, &q["inputs"], &mut meter)?;
             if receipt["result"].as_i64() != expected.to_i64() { return Err("E_VERIFICATION: retained program disagrees with host arithmetic".into()); }
-            Ok(json!({"revision": store.current()?, "receipt": receipt, "verified": true,
+            Ok(json!({"revision": revision, "receipt": receipt, "verified": true,
                 "scope": "qualified bounded arithmetic executable", "generalIntelligenceQualified": false}))
         }
         _ => Err(format!("E_UNSUPPORTED: evolution operation {op}")),
@@ -488,24 +497,34 @@ fn optimize(q: &Value, store: &mut store::Store, cancel: &AtomicBool) -> Result<
         store.checkpoint(&checkpoint_body("candidate-experiment",&reports,&best_revision,best_steps,"",meter.spent))?;
     }
     let improved = best_steps < baseline_steps;
+    let mut promotion_receipt = None;
     let after = if improved {
+        let promotion = store.stage_promotion(&baseline_revision,&best_revision)?;
         let record = json!({"schema":"asterion.control.executable-revision/1","parent":baseline_revision,
             "expression":best,"domain":domain,"source":source(&best,&domain),"packageRevision":best_pin,
             "verifierRevision":verifier::revision(),"retainedInputs":retained,
             "evidence":{"kind":"exact-equivalence-safe-domain-and-actual-native-execution","cases":retained.len(),
                 "baselineRuntimeSteps":baseline_steps,"runtimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,"trials":reports},
+            "promotionReceipt":promotion,
             "scope":"bounded safe-int executable with optional checked guards and polynomial or constant-divisor quotient leaves","heldoutEvidence":heldout,"generalIntelligenceQualified":false});
         let revision = store.retain(&record, &best_path)?;
         meter.charge(1)?;
+        if !retained_target.is_empty() && retained_target!=revision {
+            return Err("E_CONFLICT: prepared promotion no longer has the same evidence-bound target".into());
+        }
         store.checkpoint(&checkpoint_body("promotion-ready",&reports,&best_revision,best_steps,&revision,meter.spent))?;
-        if store.current()?!=revision{store.activate(&baseline_revision, &revision, "verified-source-optimization")?;}
+        promotion_receipt=Some(promotion);
         revision
     } else { baseline_revision.clone() };
     let experiment = store.experiment(&json!({"schema":"asterion.control.source-experiment/1","baseline":baseline_revision,
         "current":after,"baselineRuntimeSteps":baseline_steps,"candidateRuntimeSteps":best_steps,"improved":improved,
-        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision(),"heldoutEvidence":heldout}))?;
+        "independentInputs":retained,"trials":reports,"verifierRevision":verifier::revision(),
+        "heldoutEvidence":heldout,"promotionReceipt":promotion_receipt}))?;
+    // A restart after activation must be able to recover the immutable
+    // evidence even when the final convenience checkpoint was not saved.
+    if improved && store.current()?!=after{store.activate(&baseline_revision,&after,"verified-source-optimization")?;}
     let result = json!({"scope":"native executable source evolution","baseline":baseline_revision,"current":after,"improved":improved,
-        "experiment":experiment,"heldoutEvidence":heldout,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
+        "experiment":experiment,"promotionReceipt":promotion_receipt,"heldoutEvidence":heldout,"artifact":store.artifact()?,"resumedCheckpoint":resumed.is_some(),"memoryAdmission":memory_admission,
         "deficiency":{"kind":"redundant executable computation","baselineAstNodes":baseline.nodes(),"baselineRuntimeSteps":baseline_steps},
         "candidateAstNodes":best.nodes(),"candidateRuntimeSteps":best_steps,"savedRuntimeSteps":baseline_steps-best_steps,
         "independentChecks":{"verifierRevision":verifier::revision(),"exactProgramEquivalence":true,

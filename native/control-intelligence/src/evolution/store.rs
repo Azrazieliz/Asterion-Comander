@@ -129,6 +129,9 @@ impl Store {
         let generated=source(&expression,&domain);
         if record["source"]!=generated || record["sourceSha256"]!=hash(generated.as_bytes()){return Err("E_INTEGRITY: retained source and executable syntax disagree".into());}
         self.open_package(&record)?;
+        if !record["promotionReceipt"].is_null() {
+            self.verify_promotion(&record)?;
+        }
         if !record["heldoutEvidence"].is_null() {
             super::challenge::verify_binding(self,&record)
                 .map_err(|e|format!("E_REQUALIFY: prior held-out evidence not intact: {e}"))?;
@@ -194,9 +197,57 @@ impl Store {
         self.record(&revision)?;
         Ok(revision)
     }
+    // Bind the proof and both measurements to exact candidate bytes and
+    // the same independent inputs, not merely to a lower step count.
+    fn promotion_subject(record:&Value)->Result<Value,String>{
+        let evidence=&record["evidence"];
+        let rows=record["retainedInputs"].as_array().filter(|rows|!rows.is_empty())
+            .ok_or("E_EVIDENCE: optimization has no independent inputs")?;
+        let baseline=evidence["baselineRuntimeSteps"].as_u64().ok_or("E_EVIDENCE: missing baseline measurement")?;
+        let candidate=evidence["runtimeSteps"].as_u64().ok_or("E_EVIDENCE: missing candidate measurement")?;
+        if candidate>=baseline || evidence["cases"]!=json!(rows.len()) {
+            return Err("E_EVIDENCE: candidate did not improve on the same input cohort".into());
+        }
+        Ok(json!({"parent":record["parent"],"sourceSha256":record["sourceSha256"],
+            "packageSha256":record["packageSha256"],"packageRevision":record["packageRevision"],
+            "domain":record["domain"],"verifierRevision":record["verifierRevision"],
+            "cohortSha256":hash(&encoded(&record["retainedInputs"])?),"cases":rows.len(),
+            "baselineRuntimeSteps":baseline,"candidateRuntimeSteps":candidate,
+            "heldoutEvidence":record["heldoutEvidence"]}))
+    }
+    fn check_promotion_proof(proof:&Value,domain:&Value)->Result<(),String>{
+        if proof["equal"]!=true || proof["allIntermediatesSafeOnDomain"]!=true || proof["qualifiedDomain"]!=*domain {
+            return Err("E_EVIDENCE: promotion requires exact equivalence and safe intermediates on the retained domain".into());
+        }
+        Ok(())
+    }
+    pub(super) fn stage_promotion(&self,parent:&str,staged:&str)->Result<String,String>{
+        let record=self.record(staged)?;
+        if record["parent"]!=parent || record["evidence"]["kind"]!="verified-nonactive-candidate" {
+            return Err("E_EVIDENCE: promotion target is not a verified nonactive candidate of this baseline".into());
+        }
+        let proof=&record["evidence"]["proof"];
+        Self::check_promotion_proof(proof,&record["domain"])?;
+        self.experiment(&json!({"schema":"asterion.control.source-promotion-receipt/1",
+            "stagedRevision":staged,"subject":Self::promotion_subject(&record)?,"proof":proof}))
+    }
+    fn verify_promotion(&self,record:&Value)->Result<(),String>{
+        let pin=record["promotionReceipt"].as_str().ok_or("E_INTEGRITY: promotion receipt identity")?;
+        let receipt=self.experiment_read(pin)?;
+        if receipt["schema"]!="asterion.control.source-promotion-receipt/1"
+            || !receipt["stagedRevision"].as_str().is_some_and(valid_pin)
+            || receipt["subject"]!=Self::promotion_subject(record)? {
+            return Err("E_INTEGRITY: promotion receipt is not bound to retained source and measurements".into());
+        }
+        Self::check_promotion_proof(&receipt["proof"],&record["domain"])
+    }
     pub fn activate(&mut self,expected:&str,revision:&str,reason:&str)->Result<(),String>{
         if self.state.current!=expected{return Err("E_CONFLICT: evolution source pointer changed".into());}
-        self.record(revision)?;
+        let record=self.record(revision)?;
+        if reason=="verified-source-optimization"
+            && (record["parent"]!=expected || !record["promotionReceipt"].as_str().is_some_and(valid_pin)){
+            return Err("E_EVIDENCE: optimization requires an immutable promotion receipt and the exact active baseline".into());
+        }
         let mut next=self.state.clone();
         next.previous=next.current.clone();
         next.current=revision.to_owned();
