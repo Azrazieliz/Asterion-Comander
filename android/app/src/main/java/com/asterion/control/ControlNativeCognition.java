@@ -238,6 +238,37 @@ final class ControlNativeCognition {
             return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
         }
     }
+    /** Older typed language and planning returns report a native memory stop
+     * as a string or under a child result. Normalize those exact contracts
+     * into the same diagnosis used for durable physical admission. A new
+     * grant remains a proposal; only the scheduler can admit it. */
+    private static void normalizeTypedMemoryStop(String operation,JSONObject result,long currentMemory)throws Exception{
+        if(!"suspended".equals(result.opt("state"))||!result.isNull("blocker")||policyBoundary(result)!=null)return;
+        if("cognition.plan.search".equals(operation)){
+            JSONObject parallelism=result.optJSONObject("parallelism");
+            JSONObject nested=parallelism==null?null:parallelism.optJSONObject("blocker");
+            if(nested!=null&&"memory".equals(nested.opt("kind"))){
+                result.put("blocker",copy(nested));return;
+            }
+        }
+        boolean languageMemory=("cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation))
+            &&"memory".equals(result.opt("suspension"));
+        boolean plannerMemory=("cognition.plan.search".equals(operation)||"cognition.plan.learn".equals(operation))
+            &&"memory-grant".equals(result.opt("reason"));
+        if(!languageMemory&&!plannerMemory)return;
+        JSONObject blocker=new JSONObject().put("kind","memory");
+        JSONObject progress=result.optJSONObject("progress");
+        long resident=languageMemory&&progress!=null?progress.optLong("residentEstimateBytes",0):0;
+        if(resident>currentMemory)blocker.put("minimumMemoryBytes",resident).put("requestBasis","native resident estimate");
+        else if(currentMemory>0){
+            // The producer did not report the staged allocation's exact extent.
+            // Increase the physical grant, not the lifetime work allowance.
+            long increase=Math.max(1,currentMemory/2);
+            if(currentMemory<=Long.MAX_VALUE-increase)
+                blocker.put("requestedMemoryBytes",currentMemory+increase).put("requestBasis","adaptive growth after explicit native memory refusal");
+        }
+        result.put("blocker",blocker);
+    }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
     static JSONObject runComputation(JSONObject original,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         JSONObject envelope=execution.checkpoint(),request=envelope.optJSONObject("nativeComputation");
@@ -254,6 +285,7 @@ final class ControlNativeCognition {
         while(true){
             execution.checkCancelled();JSONObject result=kernel.call(request);
             String operation=request.getString("operation"),state=result.optString("state","");
+            normalizeTypedMemoryStop(operation,result,grant.getLong("memoryBytes"));
             boolean unfinished="suspended".equals(state)||(!result.optBoolean("complete",true)&&state.isEmpty());
             String field="cognition.language.realize".equals(operation)?"generationCheckpoint":"checkpoint";
             JSONObject checkpoint=result.optJSONObject(field);JSONObject next=copy(request);
