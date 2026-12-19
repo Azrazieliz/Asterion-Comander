@@ -249,16 +249,35 @@ final class AssistantSession {
         AssistantConversation owner=conversation;AssistantConversation.Message response=owner.messages.get(owner.messages.size()-1);
         if(response.nativeTaskId.isEmpty()||!java.util.Set.of("interrupted","suspended").contains(response.state))return;
         Context app=context.getApplicationContext();InferenceGate.Request request=new InferenceGate.Request();activeRequest=request;
+        String taskId=response.nativeTaskId,previousText=response.text;
         response.state="running";long generation=++owner.revision;status="Resuming retained native work";changed();
         work.execute(()->{try{
-            JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(response.nativeTaskId,owner.id,request::isCancelled);
+            JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(taskId,owner.id,request::isCancelled);
             ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
             main.post(()->{if(activeRequest!=request)return;activeRequest=null;
                 ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
-                owner.update(generation,shown.text(),shown.state());
+                if(conversation!=owner||!owner.update(generation,shown.text(),shown.state()))return;
                 status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
-        }catch(Exception failure){main.post(()->{if(activeRequest!=request)return;activeRequest=null;
-                owner.update(generation,"",request.isCancelled()?"cancelled":"interrupted");status="The retained work is unavailable or was revoked. No completed answer was established.";save(app);changed();});}});
+        }catch(Exception|LinkageError failure){
+            String reason=failure.getMessage();
+            boolean unavailable=(failure instanceof IllegalArgumentException&&"task_not_found".equals(reason))
+                ||(failure instanceof SecurityException&&"conversation_task_scope_changed".equals(reason));
+            boolean runtimeMissing=failure instanceof LinkageError;
+            main.post(()->{
+                if(activeRequest!=request)return;activeRequest=null;
+                boolean stopped=request.isCancelled();
+                String state=stopped?"cancelled":unavailable?"unresolved":"interrupted";
+                String notice=stopped?"Stopped":unavailable?"The saved task can no longer be reopened.":
+                    runtimeMissing?"The native runtime could not load.":"Couldn’t reconnect to the saved task.";
+                // A missing task may have never committed, or have been removed.
+                // Keep the owner's message, but never silently submit it again.
+                String text=stopped?"Reply stopped.":unavailable?
+                    notice+" Your original message is still here. Send it again to start a new request.":
+                    previousText.isBlank()?notice:previousText;
+                if(conversation!=owner||!owner.update(generation,text,state))return;
+                status=notice;save(app);changed();
+            });
+        }});
     }
     private boolean canOperate(AssistantConversation owner,AssistantConversation.Message message){
         int index=owner.messages.indexOf(message);
