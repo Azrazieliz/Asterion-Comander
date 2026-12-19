@@ -211,6 +211,130 @@ fn emit(e:&Expr,t:Target,parameters:&[String],cancel:&AtomicBool)->Result<String
         },
     }
 }
+// Read the actual Python/Java expression back before treating an edit as
+// verified. This decoder has no dependency on the emitter's formatting or
+// expression construction and is deliberately limited to the admitted subset.
+struct Emitted<'a>{rest:&'a str,target:Target,cancel:&'a AtomicBool}
+impl<'a> Emitted<'a>{
+    fn token(&mut self,mark:&str)->bool{
+        if let Some(after)=self.rest.trim_start().strip_prefix(mark){
+            self.rest=after;true
+        }else{false}
+    }
+    fn require(&mut self,mark:&str)->Option<()>{self.token(mark).then_some(())}
+    fn word(&mut self)->Option<&'a str>{
+        let text=self.rest.trim_start();
+        let start=*text.as_bytes().first()?;
+        if !start.is_ascii_alphabetic()&&start!=b'_'{return None;}
+        let width=text.bytes().take_while(|b|b.is_ascii_alphanumeric()||*b==b'_').count();
+        let (word,rest)=text.split_at(width);
+        self.rest=rest;
+        Some(word)
+    }
+    fn expect_word(&mut self,expected:&str)->bool{
+        let before=self.rest;
+        if self.word()==Some(expected){true}else{self.rest=before;false}
+    }
+    fn name(&mut self)->Option<String>{
+        self.word().filter(|name|binding(name)).map(str::to_owned)
+    }
+    fn integer(&mut self)->Option<i64>{
+        let text=self.rest.trim_start();
+        let sign=usize::from(text.starts_with('-'));
+        let digits=text[sign..].bytes().take_while(u8::is_ascii_digit).count();
+        if digits==0{return None;}
+        let (number,after)=text.split_at(sign+digits);
+        let after=if self.target==Target::Long{after.strip_prefix('L')?}else{after};
+        if after.starts_with(|c:char|c.is_ascii_alphanumeric()||c=='_'){return None;}
+        let number=number.parse().ok()?;
+        if self.target==Target::Int&&i32::try_from(number).is_err(){return None;}
+        self.rest=after;
+        Some(number)
+    }
+    fn python_quotient(&mut self)->Option<Expr>{
+        let bound=self.name()?;
+        self.require(":")?;self.require("-")?;self.require("(")?;self.require("-")?;
+        self.expect_word(&bound).then_some(())?;
+        self.require("//")?;
+        let divisor=self.integer()?;
+        if divisor<=0{return None;}
+        self.require(")")?;
+        self.expect_word("if").then_some(())?;
+        self.expect_word(&bound).then_some(())?;
+        self.require("<")?;
+        if self.integer()?!=0{return None;}
+        self.expect_word("else").then_some(())?;
+        self.expect_word(&bound).then_some(())?;
+        self.require("//")?;
+        if self.integer()?!=divisor{return None;}
+        self.require(")")?;self.require("(")?;
+        let value=self.expression()?;
+        self.require(")")?;
+        Some(Expr::Quot{args:[Box::new(value),Box::new(Expr::Const{value:divisor})]})
+    }
+    fn expression(&mut self)->Option<Expr>{
+        checked(self.cancel).ok()?;
+        if !self.token("("){
+            if let Some(value)=self.integer(){return Some(Expr::Const{value});}
+            if self.target==Target::Long{return None;} // Java long inputs must be explicitly widened.
+            return Some(Expr::Input{name:self.name()?});
+        }
+        let start=self.rest;
+        if self.target==Target::Python&&self.expect_word("lambda"){return self.python_quotient();}
+        if self.target==Target::Long{
+            if self.token("(")&&self.expect_word("long")&&self.token(")"){
+                let name=self.name()?;
+                self.require(")")?;
+                return Some(Expr::Input{name});
+            }
+            self.rest=start;
+        }
+        if self.target!=Target::Python{
+            if let Some(name)=self.name(){
+                if self.token("<"){
+                    let threshold=self.integer()?;
+                    self.require("?")?;
+                    let yes=self.expression()?;
+                    self.require(":")?;
+                    let no=self.expression()?;
+                    self.require(")")?;
+                    return Some(Expr::IfLt{name,threshold,args:[Box::new(yes),Box::new(no)]});
+                }
+            }
+            self.rest=start;
+        }
+        let left=self.expression()?;
+        if self.target==Target::Python&&self.expect_word("if"){
+            let name=self.name()?;
+            self.require("<")?;
+            let threshold=self.integer()?;
+            self.expect_word("else").then_some(())?;
+            let right=self.expression()?;
+            self.require(")")?;
+            return Some(Expr::IfLt{name,threshold,args:[Box::new(left),Box::new(right)]});
+        }
+        let op=["+","-","*","/"].into_iter().find(|mark|self.token(mark))?;
+        let right=self.expression()?;
+        self.require(")")?;
+        let args=[Box::new(left),Box::new(right)];
+        match op{
+            "+"=>Some(Expr::Add{args}),
+            "-"=>Some(Expr::Sub{args}),
+            "*"=>Some(Expr::Mul{args}),
+            "/" if self.target!=Target::Python=>Some(Expr::Quot{args}),
+            _=>None,
+        }
+    }
+}
+fn checked_emission(expr:&Expr,func:&Function,cancel:&AtomicBool)->Result<(String,Expr),String>{
+    let source=emit(expr,func.target,&func.arguments,cancel)?;
+    let mut reader=Emitted{rest:&source,target:func.target,cancel};
+    let read=reader.expression();
+    checked(cancel)?;
+    let read=read.filter(|value|value==expr&&reader.rest.trim().is_empty())
+        .ok_or("Emitted source does not preserve the qualified arithmetic expression")?;
+    Ok((source,read))
+}
 fn evaluate(e:&Expr,inputs:&Value,t:Target)->Option<i64>{
     let n=match e{
         Expr::Input{name}=>inputs.get(name.as_str())?.as_i64()?,
@@ -266,14 +390,15 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         return Err(result["reason"].as_str().unwrap_or("The fitted expression failed independent validation").into());
     }
     let expr:Expr=serde_json::from_value(result["expression"].clone()).map_err(|e|e.to_string())?;
+    let (emitted,decoded)=checked_emission(&expr,&function,cancel)?;
     for case in fit.iter().chain(&held){
         checked(cancel)?;
-        if evaluate(&expr,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
+        if evaluate(&decoded,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
     }
-    let code=function.replacement(emit(&expr,function.target,&function.arguments,cancel)?);
+    let code=function.replacement(emitted);
     let mut next=src.to_owned();next.replace_range(function.span,&code);
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
-        "nativeRevision":result["package_revision"],"targetExecuted":false,"wholeDomainProof":false}))))
+        "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,"wholeDomainProof":false}))))
 }
 
 // Resolve the selected signature before asking the host for any executable.
@@ -405,13 +530,13 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
         if !(lo..=hi).contains(&value){return Err(format!("Live skill input {name} is outside its qualified domain"));}
     }
     // Even an unreachable arm must be well-bound and legal emitted source.
-    let code=emit(&expr,f.target,&f.arguments,cancel)?;
-    let extent=range(&expr,&mut domain,f.target,cancel)?;
+    let (code,decoded)=checked_emission(&expr,&f,cancel)?;
+    let extent=range(&decoded,&mut domain,f.target,cancel)?;
     let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
-    if evaluate(&expr,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
+    if evaluate(&decoded,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
     let (code,guarded)=guard_retained(&f,src,code,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
         "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false,
-        "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return"})))
+        "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return","expressionRoundTripVerified":true})))
 }

@@ -137,6 +137,8 @@ struct Chart<'a> {
     roots: Vec<String>,
     lexicon: Vec<LexicalChoice>,
     unsupported: Vec<String>,
+    active_rules:Vec<usize>,
+    lexical_categories:BTreeSet<String>,
     rule_index:BTreeMap<String,Vec<usize>>,
     lexical_index:BTreeMap<(String,u8),Vec<usize>>,
     indexed_scans:bool,
@@ -317,26 +319,85 @@ fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_
     }
     Ok(result)
 }
-fn validate_inverse(rules:&[Value])->Result<Vec<String>,String>{
-    // A nonconsuming unary cycle has infinitely many semantic derivations at
-    // the same input span. Report it as an actual grammar blocker rather than
-    // dropping interpretations at an arbitrary depth.
-    let mut unary=BTreeMap::<String,Vec<String>>::new();let mut unsupported=Vec::new();
-    for rule in rules {
+fn seed_bindings(rule:&Value,requested:&Features)->Option<Features>{
+    let mut bindings=Features::new();
+    for pattern in [&rule["requires"],&rule["exports"]]{
+        for(key,wanted)in requested{
+            if let Some(value)=pattern.get(key).and_then(Value::as_str){
+                if let Some(variable)=value.strip_prefix('$'){
+                    if bindings.get(variable).is_some_and(|old|old!=wanted){return None;}
+                    bindings.insert(variable.into(),wanted.clone());
+                }else if value!=wanted{return None;}
+            }
+        }
+    }
+    Some(bindings)
+}
+
+struct RootProfile {
+    by_category:BTreeMap<String,Vec<usize>>,
+    active_rules:Vec<usize>,
+    lexical_categories:BTreeSet<String>,
+}
+fn root_profile(model:&LanguageModel,rules:&[Value],roots:&[String],requested:&Features)->Result<RootProfile,String>{
+    let mut by_category=BTreeMap::<String,Vec<usize>>::new();
+    for(index,rule)in rules.iter().enumerate(){
+        if model.rule_meanings.get(text(rule,"id")?).is_some_and(|recipes|!recipes.is_empty())&&seed_bindings(rule,requested).is_some(){
+            by_category.entry(text(rule,"category")?.into()).or_default().push(index);
+        }
+    }
+    // Static overapproximation: feature-compatible productions reachable
+    // through declared child categories. Keep unsupported reachable rules
+    // here so an incomplete inverse still cannot claim complete search.
+    let mut entered=BTreeSet::<String>::new();
+    let mut pending=roots.to_vec();let mut active_rules=Vec::new();let mut lexical_categories=BTreeSet::new();
+    while let Some(category)=pending.pop(){
+        if !entered.insert(category.clone()){continue;}
+        let Some(indices)=by_category.get(&category)else{continue;};
+        let mut has_lexical=false;
+        for &index in indices{
+            active_rules.push(index);
+            let rule=&rules[index];
+            for child in array(rule,"children")?{pending.push(text(child,"category")?.into());}
+            has_lexical|=array(rule,"segments")?.iter().filter_map(Value::as_array).flatten().any(|a|a["lexical"]==true);
+        }
+        if has_lexical{lexical_categories.insert(category);}
+    }
+    by_category.retain(|category,_|entered.contains(category));
+    active_rules.sort_unstable();
+    Ok(RootProfile{by_category,active_rules,lexical_categories})
+}
+
+fn validate_inverse(rules:&[Value],active:&[usize])->Result<Vec<String>,String>{
+    // Only a cycle reachable under this request can block its inverse.
+    let mut unary=BTreeMap::<&str,Vec<&str>>::new();let mut indegree=BTreeMap::<&str,usize>::new();
+    let mut unsupported=Vec::new();
+    for &index in active {
+        let rule=&rules[index];
         if !inverse_supported(rule)?{unsupported.push(text(rule,"id")?.into());continue;}
         let consuming=array(rule,"segments")?.iter().filter_map(Value::as_array).flatten().any(|a|a["lexical"]==true||a["text"].as_str().is_some_and(|s|!s.is_empty()));
         let children=array(rule,"children")?;
         if !consuming && children.is_empty(){return Err("E_LANGUAGE_GRAMMAR: empty ungrounded production has no finite inverse evidence".into());}
         if !consuming&&children.len()==1 {
-            unary.entry(text(rule,"category")?.into()).or_default().push(text(&children[0],"category")?.into());
+            let category=text(rule,"category")?;let child=text(&children[0],"category")?;
+            unary.entry(category).or_default().push(child);
+            indegree.entry(category).or_insert(0);
+            *indegree.entry(child).or_default()+=1;
         }
     }
-    for start in unary.keys(){
-        let mut pending=unary[start].clone();let mut seen=BTreeSet::new();
-        while let Some(node)=pending.pop(){
-            if &node==start{return Err("E_LANGUAGE_GRAMMAR: nonconsuming recursive semantic cycle; revise acquired grammar or provide disambiguating evidence".into());}
-            if seen.insert(node.clone()){if let Some(next)=unary.get(&node){pending.extend(next.iter().cloned());}}
+    let mut ready=indegree.iter().filter_map(|(&category,&incoming)|(incoming==0).then_some(category)).collect::<Vec<_>>();
+    let mut visited=0;
+    while let Some(category)=ready.pop(){
+        visited+=1;
+        if let Some(children)=unary.get(category){
+            for &child in children{
+                let incoming=indegree.get_mut(child).ok_or("E_LANGUAGE_INVARIANT: unary dependency")?;
+                *incoming-=1;if *incoming==0{ready.push(child);}
+            }
         }
+    }
+    if visited!=indegree.len(){
+        return Err("E_LANGUAGE_GRAMMAR: nonconsuming recursive semantic cycle; revise acquired grammar or provide disambiguating evidence".into());
     }
     Ok(unsupported)
 }
@@ -377,17 +438,9 @@ fn missing_variable(rule:&Value,bindings:&Features,grammar:&Value)->Result<Optio
 
 fn seed_rule(chart:&Chart<'_>,state:&Checkpoint,out:&mut Effects,category:&str,position:usize,index:usize)->Result<(),String>{
             let rule=chart.rules.get(index).ok_or("E_LANGUAGE_CHECKPOINT: seed rule")?;
-            if rule["category"]!=category||!inverse_supported(rule)?||!chart.model.rule_meanings.contains_key(text(rule,"id")?){return Ok(());}
-            let mut bindings=Features::new();
-            for pattern in [&rule["requires"],&rule["exports"]] {
-                for(key,wanted)in &chart.requested_features{
-                    if let Some(value)=pattern.get(key).and_then(Value::as_str){
-                        if let Some(variable)=value.strip_prefix('$'){
-                            if bindings.get(variable).is_some_and(|old|old!=wanted){return Ok(());}bindings.insert(variable.into(),wanted.clone());
-                        }else if value!=wanted{return Ok(());}
-                    }
-                }
-            }
+            if rule["category"]!=category||!inverse_supported(rule)?||
+                chart.model.rule_meanings.get(text(rule,"id")?).is_none_or(|recipes|recipes.is_empty()){return Ok(());}
+            let Some(bindings)=seed_bindings(rule,&chart.requested_features)else{return Ok(());};
             enqueue(out,state,Item{rule:index,origin:position,position,dot:0,bindings,children:BTreeMap::new(),segments:Vec::new(),segment_origin:None,
                 lexeme:None,form:None,lexical_meaning:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
 }
@@ -614,9 +667,11 @@ fn terminal_impossibility(chart:&Chart,available:u64,cancel:&AtomicBool)->Result
     let mut trie=vec![TerminalPrefix::default()];
     for choice in &chart.lexicon{
         if cancel.load(Ordering::Acquire){return Ok(None);}
-        if !chart.language.is_some_and(|language|choice.language!=language)&&!add_terminal(&mut trie,&choice.text,limit){return Ok(None);}
+        if chart.lexical_categories.contains(&choice.category)&&!chart.language.is_some_and(|language|choice.language!=language)&&
+            !add_terminal(&mut trie,&choice.text,limit){return Ok(None);}
     }
-    for rule in chart.rules{
+    for &index in &chart.active_rules{
+        let rule=&chart.rules[index];
         if cancel.load(Ordering::Acquire){return Ok(None);}
         for segment in array(rule,"segments")?{
             for atom in segment.as_array().ok_or("E_LANGUAGE_MODEL: terminal yield")?{
@@ -655,11 +710,11 @@ fn terminal_impossibility(chart:&Chart,available:u64,cancel:&AtomicBool)->Result
     if let Some(start)=gap_start{gaps.push((start,input.len()));}
     let proof=if gaps.is_empty(){
         json!({"kind":"no-complete-acquired-terminal-tiling","matchedPrefixBytes":farthest,
-            "unmatchedSuffix":[farthest,input.len()],"expectedMeaningAccessed":false,
+            "unmatchedSuffix":[farthest,input.len()],"expectedMeaningAccessed":false,"coverageScope":"requested-root-reachable-productions",
             "reason":"overlapping terminal occurrences do not form an exact, nonoverlapping path through the input"})
     }else{
         json!({"kind":"uncovered-acquired-terminal-bytes","byteSpans":gaps,"matchedPrefixBytes":farthest,
-            "expectedMeaningAccessed":false,"reason":"every complete acquired derivation is composed of exact literal and lexical terminal yields"})
+            "expectedMeaningAccessed":false,"coverageScope":"requested-root-reachable-productions","reason":"every complete acquired derivation is composed of exact literal and lexical terminal yields"})
     };
     Ok(Some((proof,scratch.saturating_add((trie.len() as u64).saturating_mul(per_node)))))
 }
@@ -751,13 +806,17 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if model.grammar["featureDomains"].get("language").is_some(){requested_features.insert("language".into(),language.into());}
     }
     let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
-    let unsupported=validate_inverse(rules)?;
+    let RootProfile{by_category:rule_index,active_rules,lexical_categories}=root_profile(&model,rules,&roots,&requested_features)?;
+    let unsupported=validate_inverse(rules,&active_rules)?;
+    let scope_bytes=(active_rules.capacity() as u64).saturating_mul(8)
+        .saturating_add(lexical_categories.iter().map(|name|name.len() as u64+128).sum::<u64>())
+        .saturating_add(rule_index.iter().map(|(name,indices)|name.len() as u64+indices.capacity() as u64*8+128).sum::<u64>());
     let model_resident=bytes(&model)?;
     let mut state=checkpoint(request,&input_digest,&model,&roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut cache_bytes=if state.prepared_forms.is_empty(){0}else{bytes(&state.prepared_forms)?.saturating_sub(bytes(&json!({}))?)};
-    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536))
+    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536+scope_bytes))
         .ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
     let mut consumed=0u64;let mut suspension=None;let mut verification_error=None;
@@ -787,18 +846,17 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             }
         }
     }
-    let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
+    let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
     if pending&&suspension.is_none(){
-        for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
-        for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
+        for(index,choice)in lexicon.iter().enumerate(){if lexical_categories.contains(&choice.category)&&!language.is_some_and(|lang|lang!=choice.language){
             if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
         }}
     }
-    let index_bytes=rule_index.values().map(|v|v.capacity()as u64*8+128).sum::<u64>()+lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
+    let index_bytes=lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
     resident=resident.saturating_add(index_bytes);
     discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
     if pending&&suspension.is_none()&&resident>memory{suspension=Some("memory");}
-    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,rule_index,lexical_index,
+    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,active_rules,lexical_categories,rule_index,lexical_index,
         indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
     // The acquired model and input digest are pinned across resumes. Once
     // chart work has started, repeating this necessary check cannot help it.

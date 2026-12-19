@@ -7,6 +7,9 @@ const WIDTH:usize=32;
 const SCALE:f64=8192.;
 const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
+// Bump when update, replay, or assessment semantics change. A terminal fit
+// memo is valid only for the identical native algorithm and evidence.
+const FIT_PROTOCOL:u16=1;
 type Row=[i32;WIDTH];
 fn disabled(value:&bool)->bool{!*value}
 #[derive(Clone,Copy)]
@@ -242,6 +245,10 @@ struct UnresolvedCorrection{
     #[serde(default,skip_serializing_if="Option::is_none")]
     contradicted:Option<ContradictedPrediction>,
 }
+#[derive(Clone,Serialize,Deserialize,Debug)]
+struct RejectedFit{
+    input:String,source:String,receipt:Value,
+}
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 pub(super) struct Learning{
     active:Revision,
@@ -252,6 +259,8 @@ pub(super) struct Learning{
     deferred:BTreeMap<String,Observation>,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     corrections:BTreeMap<String,UnresolvedCorrection>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    rejected:BTreeMap<String,RejectedFit>,
     #[serde(default)] pub(super) receipt:Value,
 }
 #[derive(Serialize,Deserialize,Debug)]
@@ -272,6 +281,7 @@ struct Trial{
     // verify the stricter projection in the same resumable assessment pass.
     #[serde(default,skip_serializing_if="Option::is_none")]
     evidence_only_passed:Option<bool>,
+    #[serde(default)] fit_protocol:u16,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
@@ -285,6 +295,16 @@ impl Learning{
         self.previous.iter().chain(std::iter::once(&self.active)).flat_map(|r|r.replay.iter())
             .chain(self.deferred.values()).map(|o|o.source.clone())
             .chain(self.corrections.values().map(|c|c.source.clone()))
+            .chain(self.rejected.values().map(|fit|fit.source.clone()))
+    }
+    fn fit_input(&self,replay:&[Observation])->Result<String,String>{
+        // Source IDs are tracked separately as provenance. Changing only the
+        // attribution of the same form/label does not change a fit. Changed
+        // form order, attestation status or parameters do.
+        let rows=replay.iter().map(|row|{
+            (row.form.as_str(),row.label.as_str(),row.attested_revision.is_some())
+        }).collect::<Vec<_>>();
+        digest("control.local.fit.input",&json!({"protocol":FIT_PROTOCOL,"parameters":self.active.net,"replay":rows}))
     }
     fn retain_unresolved_correction(&mut self,sample:&Observation)->Result<(),String>{
         let prior=self.active.net.predict(&sample.form).map(|(label,margin)|(label.to_owned(),margin));
@@ -318,6 +338,18 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
             (row.form==counterpart||row.probe()==form))
             .cloned().collect::<Vec<_>>()
     }else{Vec::new()};
+    if explicit&&corroborated.is_empty()
+        &&active.replay.iter().any(|row|row.form==form&&row.label==label)
+        &&active.net.predict(form).is_some_and(|(p,_)|p==label){
+        let pin=digest("control.local.parameters",&encode(&active.net)?)?;
+        s.learning.corrections.remove(form);
+        s.learning.deferred.remove(form);
+        s.learning.rejected.remove(form);
+        s.learning.receipt=json!({"state":"already-confirmed","revision":pin,
+            "source":s.source,"explicitCorrection":true,"parametersUpdated":false});
+        s.pending=None;
+        return conclude_explicit(s,&observation,&pin);
+    }
     // Score the authentic, not-yet-trained form against the serving
     // parameters before mutating a candidate. Honest confirmation of an
     // existing generalization adds real evidence without repeating fitting.
@@ -330,6 +362,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
         observation.attested_revision=Some(pin.clone());
         s.learning.active.record(observation.clone());
         s.learning.corrections.remove(form);
+        s.learning.rejected.clear();
         s.learning.receipt=json!({"state":"attested","revision":pin,"source":s.source,
             "explicitCorrection":true,"parametersUpdated":false,
             "observedHeldOutPrediction":true,"independentGeneralizationQualified":false});
@@ -339,11 +372,26 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     let mut candidate=active.clone();
     let deferred_forms=corroborated.iter().map(|row|row.form.clone()).collect();
     for row in corroborated{candidate.record(row);}
-    candidate.record(observation);
+    candidate.record(observation.clone());
+    if explicit{
+        if let Some(rejected)=s.learning.rejected.get(form){
+            if rejected.input==s.learning.fit_input(&candidate.replay)?{
+                let mut receipt=rejected.receipt.clone();
+                s.learning.retain_unresolved_correction(&observation)?;
+                receipt["reusedFitRejection"]=json!(true);
+                receipt["feedbackSource"]=json!(s.source);
+                receipt["unresolvedCorrection"]=json!(s.learning.corrections.get(form));
+                s.learning.receipt=receipt;
+                s.pending=None;
+                reject(s,"learning-assessment",s.learning.receipt.clone());
+                return Ok(());
+            }
+        }
+    }
     if candidate.net.output.is_empty(){candidate.net.evidence_only=true;}
     let evidence_only_passed=(!candidate.net.evidence_only).then_some(true);
     let probes=Some(candidate.probe_schedule());
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -503,6 +551,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     s.pending=None;
     if trial.passed{
         s.learning.previous=Some(std::mem::replace(&mut s.learning.active,trial.candidate));
+        s.learning.rejected.clear();
+    }else if trial.explicit&&trial.fit_protocol==FIT_PROTOCOL{
+        let input=s.learning.fit_input(&trial.candidate.replay)?;
+        s.learning.rejected.insert(sample.form.clone(),RejectedFit{
+            input,source:sample.source.clone(),receipt:s.learning.receipt.clone(),
+        });
     }
     if trial.explicit{
         if !trial.passed{reject(s,"learning-assessment",s.learning.receipt.clone());return Ok(());}
