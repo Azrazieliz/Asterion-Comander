@@ -274,6 +274,7 @@ pub(super) struct ContextModel{
     scope:Option<String>,
     observations:Vec<Example>,
     provenance:BTreeMap<String,Split>,
+    consulted_context:BTreeSet<String>,
     admitted:BTreeSet<String>,
     challenged:BTreeSet<String>,
     patterns:BTreeMap<String,Frame>,
@@ -288,7 +289,9 @@ pub(super) struct ContextModel{
 }
 impl ContextModel{
     pub(super) fn is_empty(&self)->bool{self.observations.is_empty()&&self.challenged.is_empty()&&self.active.is_none()}
-    pub(super) fn sources(&self)->impl Iterator<Item=String>+'_ {self.provenance.keys().cloned()}
+    pub(super) fn sources(&self)->impl Iterator<Item=String>+'_ {
+        self.provenance.keys().chain(self.consulted_context.iter().filter(|id|!self.provenance.contains_key(*id))).cloned()
+    }
     fn scope_of(context:&Value)->Option<String>{
         ["scope","conversation","conversationId"].iter().find_map(|k|context_id(context,k))
     }
@@ -342,9 +345,12 @@ impl ContextModel{
         atom.validate(false)?;
         let frame=prepared.recipe(&atom).ok_or("E_CONTEXT_EVIDENCE: query roles or polarity are not unambiguous in the supplied context")?;
         let pattern=prepared.pattern();
-        let mut sources=BTreeSet::from([evidence.clone(),source.to_owned()]);
-        if let Some(prior)=prepared.prior_source.as_ref(){sources.insert(prior.clone());}
-        let group=sources.iter().filter_map(|id|self.provenance.get(id).copied()).collect::<Vec<_>>();
+        // Group the authored utterance and its explicit approval. A prior
+        // proof is a consulted input, not a second answer label. It remains
+        // revocable provenance but does not collapse successive questions
+        // on the same permitted subject into one ineligible data split.
+        let authored=BTreeSet::from([evidence.clone(),source.to_owned()]);
+        let group=authored.iter().filter_map(|id|self.provenance.get(id).copied()).collect::<Vec<_>>();
         if group.windows(2).any(|w|w[0]!=w[1]){return Err("E_CONTEXT_EVIDENCE: example crosses fitting and held-out provenance".into());}
         let last=self.last_split.iter().find(|(known,_)|known==&frame).map(|(_,split)|*split);
         let split=group.first().copied().unwrap_or_else(||
@@ -354,7 +360,8 @@ impl ContextModel{
                 self.challenged.insert(pattern);
                 self.pending=None;
                 self.trained_through=self.observations.len();
-                for id in sources{self.provenance.insert(id,split);}
+                for id in authored{self.provenance.insert(id,split);}
+                if let Some(prior)=prepared.prior_source{self.consulted_context.insert(prior);}
                 self.admitted.insert(evidence);
                 let mut receipt=self.receipt("no-change",0);
                 receipt["reason"]=json!("conflicting-role-evidence");
@@ -366,7 +373,12 @@ impl ContextModel{
         // The caller already isolates each conversation. Do not retag an
         // existing unpinned corpus under a new caller-supplied identifier.
         if self.admitted.is_empty(){self.scope=Self::scope_of(context);}
-        for id in &sources{self.provenance.insert(id.clone(),split);}
+        for id in &authored{self.provenance.insert(id.clone(),split);}
+        let mut sources=authored;
+        if let Some(prior)=prepared.prior_source{
+            self.consulted_context.insert(prior.clone());
+            sources.insert(prior);
+        }
         self.admitted.insert(evidence);
         self.patterns.insert(pattern.clone(),frame.clone());
         match split{
