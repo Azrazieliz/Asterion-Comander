@@ -10,7 +10,7 @@ enum Target{Python,Int,Long}
 #[derive(Clone,Copy)]
 enum ReturnForm{Expression,Statement,Placeholder}
 struct Function{
-    arguments:Vec<String>, narrow_arguments:Vec<bool>, locals:Vec<Local>,
+    arguments:Vec<String>, narrow_arguments:Vec<bool>, locals:Vec<Local>, early:Vec<EarlyReturn>,
     span:Range<usize>, target:Target, form:ReturnForm,
 }
 impl Function{
@@ -97,6 +97,58 @@ fn initializer(tokens:&[&str],scope:&BTreeMap<String,Target>,python:bool,cancel:
     if parse.at!=tokens.len(){return Err("Unsupported operations in a local initializer".into());}
     Ok(value)
 }
+#[derive(Clone,Copy)]
+enum Comparison{Lt,Le,Gt,Ge,Eq,Ne}
+impl Comparison{
+    fn parse(token:&str)->Option<Self>{
+        Some(match token{"<"=>Self::Lt,"<="=>Self::Le,">"=>Self::Gt,">="=>Self::Ge,
+            "=="=>Self::Eq,"!="=>Self::Ne,_=>return None})
+    }
+    fn matches(self,a:i64,b:i64)->bool{
+        match self{Self::Lt=>a<b,Self::Le=>a<=b,Self::Gt=>a>b,Self::Ge=>a>=b,Self::Eq=>a==b,Self::Ne=>a!=b}
+    }
+}
+struct EarlyReturn{left:Initializer,comparison:Comparison,right:Initializer,value:Initializer}
+fn early_return(condition:&[&str],result:&[&str],scope:&BTreeMap<String,Target>,target:Target,
+    cancel:&AtomicBool)->Result<EarlyReturn,String>
+{
+    let mut condition=condition;
+    // Peel complete enclosing parentheses only; grouped operands are kept.
+    while condition.first()==Some(&"(")&&condition.last()==Some(&")"){
+        let mut depth=0isize;
+        let outside=condition[..condition.len()-1].iter().any(|token|{
+            match *token{"("=>depth+=1,")"=>depth-=1,_=>{}}
+            depth<=0
+        });
+        if outside{break;}
+        condition=&condition[1..condition.len()-1];
+    }
+    let mut splits=condition.iter().enumerate().filter_map(|(i,token)|Comparison::parse(token).map(|op|(i,op)));
+    let (at,comparison)=splits.next().ok_or("Expected one integer comparison in the early return")?;
+    if splits.next().is_some(){return Err("Compound early conditions are not qualified".into());}
+    let python=target==Target::Python;
+    let left=initializer(&condition[..at],scope,python,cancel)?;
+    let right=initializer(&condition[at+1..],scope,python,cancel)?;
+    let value=initializer(result,scope,python,cancel)?;
+    if target==Target::Int&&value.width==Target::Long{return Err("Early Java return would narrow a long".into());}
+    Ok(EarlyReturn{left,comparison,right,value})
+}
+fn python_scalar_tokens<'a>(source:&'a str,cancel:&AtomicBool)->Result<Vec<&'a str>,String>{
+    let mut rest=source.trim_start();
+    let mut tokens=Vec::new();
+    while !rest.is_empty(){
+        checked(cancel)?;
+        let head=rest.as_bytes()[0];
+        let size=if head.is_ascii_alphanumeric()||head==b'_'{
+            rest.bytes().take_while(|b|b.is_ascii_alphanumeric()||*b==b'_').count()
+        }else if matches!(head,b'<'|b'>'|b'='|b'!'){
+            1+usize::from(rest.as_bytes().get(1)==Some(&b'='))
+        }else if matches!(head,b'+'|b'-'|b'*'|b'('|b')'){1}
+        else{return Err("Unsupported token in a Python integer expression".into());};
+        let (word,tail)=rest.split_at(size);tokens.push(word);rest=tail.trim_start();
+    }
+    Ok(tokens)
+}
 fn python_local(statement:&str,scope:&mut BTreeMap<String,Target>,cancel:&AtomicBool)->Result<Local,String>{
     let (left,expression)=statement.split_once('=').ok_or("Only scalar local assignments may precede the Python return")?;
     let (name,annotation)=left.split_once(':').map_or((left,None),|(n,a)|(n,Some(a.trim())));
@@ -104,22 +156,17 @@ fn python_local(statement:&str,scope:&mut BTreeMap<String,Target>,cancel:&Atomic
     if !binding(name)||scope.contains_key(name)||annotation.is_some_and(|t|t!="int"){
         return Err("Expected a new, distinct Python integer local".into());
     }
-    let mut rest=expression.trim_start();
-    let mut tokens=Vec::new();
-    while !rest.is_empty(){
-        checked(cancel)?;
-        let head=rest.as_bytes()[0];
-        let size=if head.is_ascii_alphanumeric()||head==b'_'{
-            rest.bytes().take_while(|b|b.is_ascii_alphanumeric()||*b==b'_').count()
-        }else if matches!(head,b'+'|b'-'|b'*'|b'('|b')'){1}
-        else{return Err("Unsupported token in a Python local initializer".into());};
-        let (word,tail)=rest.split_at(size);tokens.push(word);rest=tail.trim_start();
-    }
+    let tokens=python_scalar_tokens(expression,cancel)?;
     let initializer=initializer(&tokens,scope,true,cancel)?;
     scope.insert(name.to_owned(),Target::Python);
     Ok(Local{name:name.to_owned(),initializer})
 }
-struct PythonStatement{span:Range<usize>,text:String,inner_comment:bool}
+struct PythonStatement<'a>{span:Range<usize>,indent:&'a str,text:String,inner_comment:bool}
+fn python_return(text:&str)->Option<&str>{
+    if let Some(value)=keyword(text,"return").filter(|_|text.starts_with("return")){
+        Some(value.trim_start())
+    }else{text.strip_prefix("return").filter(|tail|tail.starts_with('('))}
+}
 fn python_signature(line:&str,name:&str)->Result<Option<(Vec<String>,PythonSuiteStart)>,String>{
     let Some(after_def)=keyword(line,"def")else{
         if keyword(line,"async").and_then(|r|keyword(r.trim_start(),"def"))
@@ -164,7 +211,7 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
     let mut lex=PythonLex::default();
     let mut offset=suite.start;
     let mut statements=Vec::new();
-    let mut current:Option<PythonStatement>=None;
+    let mut current:Option<PythonStatement<'_>>=None;
     for raw in src[suite.clone()].split_inclusive('\n'){
         checked(cancel)?;
         let line=raw.trim_end_matches(['\r','\n']);
@@ -177,9 +224,8 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
             }
             if lex.logical_start(){
                 let prefix=&code[..code.len()-content.len()];
-                if prefix!=indent{return Err("Expected straight-line Python indentation".into());}
                 let at=offset+prefix.len();
-                current=Some(PythonStatement{span:at..at,text:String::new(),inner_comment:false});
+                current=Some(PythonStatement{span:at..at,indent:prefix,text:String::new(),inner_comment:false});
             }
             let statement=current.as_mut().ok_or("Missing Python statement start")?;
             if !statement.text.is_empty(){statement.text.push(' ');}
@@ -199,8 +245,28 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
     let selected=statements.pop().ok_or("Missing Python return statement")?;
     if selected.inner_comment{return Err("Cannot preserve a comment inside the replaced Python return".into());}
     let mut scope=arguments.iter().map(|name|(name.clone(),Target::Python)).collect::<BTreeMap<_,_>>();
-    let mut locals=Vec::new();
-    for statement in statements{locals.push(python_local(&statement.text,&mut scope,cancel)?);}
+    if selected.indent!=indent{return Err("Expected an editable Python fallthrough return".into());}
+    let mut locals=Vec::new();let mut early=Vec::new();
+    let mut statements=statements.iter();
+    while let Some(statement)=statements.next(){
+        if statement.indent!=indent{return Err("Unsupported nesting before the Python fallthrough return".into());}
+        if let Some(after_if)=keyword(&statement.text,"if").filter(|_|statement.text.starts_with("if")){
+            let (condition,inline)=after_if.split_once(':').ok_or("Missing early Python branch delimiter")?;
+            let result=if inline.trim().is_empty(){
+                let next=statements.next().ok_or("Missing early Python branch return")?;
+                if next.indent==indent||!next.indent.starts_with(indent){
+                    return Err("Expected one indented early Python return".into());
+                }
+                next.text.as_str()
+            }else{inline.trim()};
+            let result=python_return(result).ok_or("Expected a single, scalar early Python return")?;
+            early.push(early_return(&python_scalar_tokens(condition,cancel)?,&python_scalar_tokens(result,cancel)?,
+                &scope,Target::Python,cancel)?);
+        }else{
+            if !early.is_empty(){return Err("Only additional early returns may precede the fallthrough".into());}
+            locals.push(python_local(&statement.text,&mut scope,cancel)?);
+        }
+    }
     let Range{start,end}=selected.span;
     let statement=&src[start..end];
     let (begin,form)=if statement=="pass"{(start,ReturnForm::Placeholder)}
@@ -209,7 +275,7 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
         }else if statement.strip_prefix("return").is_some_and(|s|s.starts_with('(')){
             (start,ReturnForm::Statement)
         }else{return Err("Expected a final Python return or pass".into());};
-    Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,locals,
+    Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,locals,early,
         span:begin..end,target:Target::Python,form})
 }
 #[derive(Clone,Copy)]
@@ -294,6 +360,44 @@ fn java_local(tokens:&[JavaToken<'_>],scope:&mut BTreeMap<String,Target>,cancel:
     scope.insert(name.text.to_owned(),width);
     Ok(Local{name:name.text.to_owned(),initializer})
 }
+fn java_scalar_tokens<'a>(src:&'a str,tokens:&[JavaToken<'a>],cancel:&AtomicBool)->Result<Vec<&'a str>,String>{
+    let mut out=Vec::new();let mut at=0;
+    while let Some(first)=tokens.get(at){
+        checked(cancel)?;
+        if let Some(second)=tokens.get(at+1).filter(|s|first.end==s.start){
+            if first.text==second.text&&matches!(first.text,"+"|"-"){
+                return Err("Mutating Java expressions are not qualified".into());
+            }
+            if second.text=="="&&matches!(first.text,"<"|">"|"!"|"="){
+                out.push(&src[first.start..second.end]);at+=2;continue;
+            }
+        }
+        out.push(first.text);at+=1;
+    }
+    Ok(out)
+}
+fn java_early<'a>(src:&'a str,body:&[JavaToken<'a>],at:usize,scope:&BTreeMap<String,Target>,
+    target:Target,cancel:&AtomicBool)->Result<(EarlyReturn,usize),String>
+{
+    if body.get(at+1).map(|token|token.text)!=Some("("){
+        return Err("Expected a parenthesized Java early condition".into());
+    }
+    let close=java_close(body,at+1,cancel)?;
+    let start=close+1;
+    let (branch,next)=if body.get(start).map(|token|token.text)==Some("{"){
+        let end=java_close(body,start,cancel)?;
+        (&body[start+1..end],end+1)
+    }else{
+        let end=body[start..].iter().position(|t|t.text==";").ok_or("Incomplete early Java return")?+start;
+        (&body[start..=end],end+1)
+    };
+    if branch.len()<3||branch[0].text!="return"||branch[branch.len()-1].text!=";"{
+        return Err("Expected one scalar return in the early Java branch".into());
+    }
+    let guard=early_return(&java_scalar_tokens(src,&body[at+2..close],cancel)?,
+        &java_scalar_tokens(src,&branch[1..branch.len()-1],cancel)?,scope,target,cancel)?;
+    Ok((guard,next))
+}
 fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
     let scan=java_scan(src,cancel)?;
     let tokens=&scan.tokens;
@@ -341,12 +445,22 @@ fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
         }
         let mut scope=arguments.iter().zip(&narrow_arguments).map(|(name,narrow)|
             (name.clone(),if *narrow{Target::Int}else{Target::Long})).collect::<BTreeMap<_,_>>();
-        let mut statements=body[..body.len()-1].split(|token|token.text==";").collect::<Vec<_>>();
-        let selected=statements.pop().ok_or("Missing Java return")?;
-        if selected.len()<2||selected[0].text!="return"{return Err("Expected a final scalar Java return".into());}
-        let mut locals=Vec::new();
-        for statement in statements{checked(cancel)?;locals.push(java_local(statement,&mut scope,cancel)?);}
-        let expression=&selected[1..];
+        let mut locals=Vec::new();let mut early=Vec::new();let mut at=0;
+        loop{
+            checked(cancel)?;
+            let token=body.get(at).ok_or("Missing Java fallthrough return")?;
+            match token.text{
+                "if"=>{let (guard,next)=java_early(src,body,at,&scope,target,cancel)?;early.push(guard);at=next;},
+                "return"=>break,
+                _ if early.is_empty()=>{
+                    let end=body[at..].iter().position(|t|t.text==";").ok_or("Incomplete Java local")?+at;
+                    locals.push(java_local(&body[at..end],&mut scope,cancel)?);at=end+1;
+                },
+                _=>return Err("Unsupported Java statement after an early return".into()),
+            }
+        }
+        let expression=&body[at+1..body.len()-1];
+        if expression.is_empty(){return Err("Expected a final scalar Java return".into());}
         // Reject competing statements; delimiters inside literals are already
         // opaque and cannot masquerade as source punctuation.
         if expression.iter().any(|tok|matches!(tok.text,";"|"{"|"}")){
@@ -357,7 +471,7 @@ fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
         if scan.comments.iter().any(|comment|comment.start<end&&begin<comment.end){
             return Err("Cannot preserve a comment inside the replaced Java expression".into());
         }
-        found=Some(Function{arguments,narrow_arguments,locals,span:begin..end,target,form:ReturnForm::Expression});
+        found=Some(Function{arguments,narrow_arguments,locals,early,span:begin..end,target,form:ReturnForm::Expression});
     }
     found.ok_or_else(||format!("No matching Java method {name} in the selected file"))
 }
@@ -586,9 +700,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         // The fitted patch may operate over the bounds of observed *inputs*.
         // Validation outcomes are never used to fit it or expand those bounds.
         for (name,&value) in function.arguments.iter().zip(&values){
-            let bounds=domain.entry(name.clone()).or_insert([value,value]);
-            bounds[0]=bounds[0].min(value);
-            bounds[1]=bounds[1].max(value);
+            observe_extent(&mut domain,name,value);
         }
         let inputs=function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>();
         let row=json!({"inputs":inputs,"output":y});
@@ -596,6 +708,22 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     }
     if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
     let locals=local_extents(&function,&domain,cancel)?;
+    let (fit,protected_fit)=final_return_rows(&function,fit,cancel)?;
+    let (held,protected_held)=final_return_rows(&function,held,cancel)?;
+    if fit.is_empty()||held.is_empty(){
+        return Err("Supply fitting and independent validation inputs that both reach the final return".into());
+    }
+    if protected_fit>0||protected_held>0{
+        // Observations answered by an unchanged branch do not widen the
+        // operating interval or support claims about the replacement.
+        domain.clear();
+        for row in fit.iter().chain(&held){
+            for name in &function.arguments{
+                let value=row["inputs"][name.as_str()].as_i64().ok_or("Missing fallthrough observation input")?;
+                observe_extent(&mut domain,name,value);
+            }
+        }
+    }
     let request=json!({"operation":"reasoning.synthesize","variables":function.arguments,"examples":fit,"validation":held,
         "memory_bytes":q["memory_bytes"]});
     let result=crate::reasoning::execute_cancelable(&request,cancel)?;
@@ -616,6 +744,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
         "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,
         "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,"preservedLocals":locals,
+        "protectedReturnCount":function.early.len(),"protectedFitCases":protected_fit,"protectedValidationCases":protected_held,
         "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return",
         "wholeDomainProof":false}))))
 }
@@ -682,19 +811,63 @@ struct TargetRange<'a>{extent:[i64;2],affine:Option<Affine<'a>>}
 impl<'a> TargetRange<'a>{
     fn widened(self)->([i128;2],Option<Affine<'a>>){(self.extent.map(i128::from),self.affine)}
 }
+fn initializer_extent(value:&Initializer,scoped:&mut crate::evolution::Domain,cancel:&AtomicBool)->Result<[i64;2],String>{
+    for subtree in &value.promoted_int{range(subtree,scoped,Target::Int,cancel)?;}
+    range(&value.expression,scoped,value.width,cancel)
+}
 fn local_extents(function:&Function,domain:&crate::evolution::Domain,cancel:&AtomicBool)->Result<Vec<Value>,String>{
     let mut scoped=domain.clone();let mut proof=Vec::new();
     for local in &function.locals{
         checked(cancel)?;
         let value=&local.initializer;
-        for subtree in &value.promoted_int{
-            range(subtree,&mut scoped,Target::Int,cancel)?;
-        }
-        let extent=range(&value.expression,&mut scoped,value.width,cancel)?;
+        let extent=initializer_extent(value,&mut scoped,cancel)?;
         scoped.insert(local.name.clone(),extent);
         proof.push(json!({"local":local.name,"extent":extent,"checkedPromotedIntSubexpressions":value.promoted_int.len()}));
     }
+    for guard in &function.early{
+        initializer_extent(&guard.left,&mut scoped,cancel)?;
+        initializer_extent(&guard.right,&mut scoped,cancel)?;
+    }
     Ok(proof)
+}
+fn initializer_at(value:&Initializer,scoped:&Value)->Result<i64,String>{
+    for subtree in &value.promoted_int{
+        if evaluate(subtree,scoped,Target::Int).is_none(){return Err("Early branch has an overflowing Java int intermediate".into());}
+    }
+    evaluate(&value.expression,scoped,value.width).ok_or("Cannot evaluate protected branch on this observation".into())
+}
+fn early_outcome(function:&Function,inputs:&Value,cancel:&AtomicBool)->Result<Option<i64>,String>{
+    if function.early.is_empty(){return Ok(None);}
+    let mut scoped=inputs.clone();
+    for local in &function.locals{
+        checked(cancel)?;
+        let value=initializer_at(&local.initializer,&scoped)?;
+        scoped[local.name.as_str()]=json!(value);
+    }
+    for guard in &function.early{
+        checked(cancel)?;
+        if guard.comparison.matches(initializer_at(&guard.left,&scoped)?,initializer_at(&guard.right,&scoped)?){
+            return initializer_at(&guard.value,&scoped).map(Some);
+        }
+    }
+    Ok(None)
+}
+fn final_return_rows(function:&Function,rows:Vec<Value>,cancel:&AtomicBool)->Result<(Vec<Value>,usize),String>{
+    if function.early.is_empty(){return Ok((rows,0));}
+    let mut kept=Vec::new();let mut protected=0;
+    for row in rows{
+        if let Some(value)=early_outcome(function,&row["inputs"],cancel)?{
+            if row["output"].as_i64()!=Some(value){
+                return Err("An observation disagrees with a protected early return; the fallthrough edit cannot repair it".into());
+            }
+            protected+=1;
+        }else{kept.push(row);}
+    }
+    Ok((kept,protected))
+}
+fn observe_extent(domain:&mut crate::evolution::Domain,name:&str,value:i64){
+    let bounds=domain.entry(name.to_owned()).or_insert([value,value]);
+    bounds[0]=bounds[0].min(value);bounds[1]=bounds[1].max(value);
 }
 fn narrowed_range<'a>(expr:&'a Expr,domain:&mut crate::evolution::Domain,name:&str,limits:[i64;2],
     t:Target,cancel:&AtomicBool)->Result<TargetRange<'a>,String>
@@ -832,6 +1005,9 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
         if !(lo..=hi).contains(&value){return Err(format!("Live skill input {name} is outside its qualified domain"));}
     }
     let locals=local_extents(&f,&domain,cancel)?;
+    if early_outcome(&f,&skill["inputs"],cancel)?.is_some(){
+        return Err("The live skill inputs reach an unchanged early return, not the selected fallthrough".into());
+    }
     // Even an unreachable arm must be well-bound and legal emitted source.
     let (code,decoded)=checked_emission(&expr,&f,cancel)?;
     let extent=range(&decoded,&mut domain,f.target,cancel)?;
@@ -840,6 +1016,7 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
     let (code,guarded)=guarded_replacement(&f,src,code,&domain,cancel)?;
     let mut next=src.to_owned();next.replace_range(f.span,&code);
     Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
-        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"preservedLocals":locals,"targetExecuted":false,
+        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"preservedLocals":locals,
+        "protectedReturnCount":f.early.len(),"targetExecuted":false,
         "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return","expressionRoundTripVerified":true})))
 }
