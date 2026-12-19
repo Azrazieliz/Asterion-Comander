@@ -11,7 +11,10 @@ final class ControlNativeActions {
     private ControlNativeActions(){}
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
                              ControlNativeCognition.Kernel invoke,java.util.List<AssistantActionRecord> live)throws Exception{
-        if(!"awaiting-action".equals(result.optString("state")))return result;
+        if(!"awaiting-action".equals(result.optString("state"))){
+            bindFormalResultScope(owner,result);
+            return result;
+        }
         JSONObject meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan");
         if(meaning==null||!"invoke".equals(meaning.opt("act"))||plan==null)return result;
         switch(plan.getString("kind")){
@@ -21,6 +24,19 @@ final class ControlNativeActions {
             case "retained-skill":return skill(store,owner,plan,result,invoke,false);
             default:return result;
         }
+    }
+    private static void bindFormalResultScope(JSONObject owner,JSONObject result)throws Exception{
+        JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding"),
+            context=result.optJSONObject("context"),answers=result.optJSONObject("answers");
+        if(!"answered".equals(result.opt("state"))||!result.optBoolean("objectiveComplete")||meaning==null||
+            !"formal-computation".equals(meaning.opt("act"))||answers==null||!"formal-computed".equals(answers.opt("status"))||
+            grounding==null||context==null)return;
+        JSONObject discourse=context.optJSONObject("discourse");
+        String source=grounding.optString("utteranceSource","");
+        if(discourse==null||source.isEmpty()||!source.equals(discourse.opt("lastValueSource")))return;
+        discourse.put("lastValueConversation",owner.getString("conversation_id"))
+            .put("lastValueProject",owner.optString("project","General"));
+        discourse.remove("pendingSkillInputs");
     }
     private static JSONObject unresolved(JSONObject result,String why)throws Exception{
         return result.put("state","unresolved").put("phase","blocked").put("blocked",true)
@@ -50,7 +66,8 @@ final class ControlNativeActions {
                                     JSONObject result,ControlNativeCognition.Kernel invoke,boolean forSource)throws Exception{
         String name=plan.getString("skill_id"),project=owner.optString("project","General");
         String conversation=owner.getString("conversation_id");
-        JSONObject rows=store.metadataSnapshot().getJSONObject("records");
+        JSONObject snapshot=store.metadataSnapshot();
+        JSONObject rows=snapshot.getJSONObject("records");
         JSONObject descriptor=null;
         JSONObject context=forSource?null:result.getJSONObject("context");
         JSONObject discourse=context==null?null:context.optJSONObject("discourse");
@@ -58,11 +75,17 @@ final class ControlNativeActions {
         // Resolve authority from the live store on
         // every turn; a saved signature is not permission to execute a skill.
         JSONObject pending=discourse==null?null:discourse.optJSONObject("pendingSkillInputs");
+        JSONObject prior=discourse==null?null:discourse.optJSONObject("lastInvocation");
         boolean continuing=Boolean.TRUE.equals(plan.opt("completePendingInputs"));
+        boolean repeating=Boolean.TRUE.equals(plan.opt("repeatInvocation"));
         if(discourse!=null&&!continuing)discourse.remove("pendingSkillInputs");
         if(continuing&&(pending==null||!name.equals(pending.opt("skill_id"))||
                 !project.equals(pending.opt("project"))||!conversation.equals(pending.opt("conversation_id"))))
             return unresolved(result,"The requested skill inputs are no longer pending.");
+        if(repeating&&!activeOperandSkill(rows,prior,project,conversation)){
+            String detail="The previous skill revision is no longer available for reuse. Name the skill to make a new request.";
+            return unresolved(result,detail).put("answer",detail);
+        }
         String revisionPrefix=plan.optString("revisionPrefix","");
         if(!revisionPrefix.isEmpty()&&!revisionPrefix.matches("[a-f0-9]{12,64}"))
             return unresolved(result,"Use a revision ID from the available skill list.");
@@ -75,6 +98,7 @@ final class ControlNativeActions {
             int rank=rank(row,candidate,project,conversation);
             if(candidate==null||!name.equalsIgnoreCase(candidate.optString("skill_id")))continue;
             if(rank==0)continue;
+            if(repeating&&!id.equals(prior.opt("recordId")))continue;
             if(continuing&&(!id.equals(pending.opt("recordId"))||
                 !candidate.getString("expectedRevision").equals(pending.opt("revision"))||
                 !candidate.getString("source_generation").equals(pending.opt("sourceGeneration"))))continue;
@@ -114,8 +138,16 @@ final class ControlNativeActions {
             plan.put("inputs",sample).put("positional",new JSONArray());
         }
         JSONObject given=plan.getJSONObject("inputs");
-        JSONObject previous=continuing?pending.getJSONObject("inputs"):plan.optJSONObject("previousInputs");
+        JSONArray args=plan.getJSONArray("positional");
+        JSONObject previous=continuing?pending.getJSONObject("inputs"):
+            repeating&&args.length()==0?prior.getJSONObject("inputs"):null;
+        JSONObject previousEvidence=continuing?pending.optJSONObject("inputEvidence"):
+            repeating&&args.length()==0?prior.optJSONObject("inputEvidence"):null;
         JSONObject inputs=previous==null?new JSONObject():new JSONObject(previous.toString());
+        JSONObject inputEvidence=previousEvidence==null?new JSONObject():new JSONObject(previousEvidence.toString());
+        JSONObject grounding=result.optJSONObject("grounding");
+        String utterance=grounding==null?"":grounding.optString("utteranceSource","");
+        boolean transientTurn=utterance.startsWith("transient:");
         java.util.Set<String> assigned=new java.util.HashSet<>();
         for(java.util.Iterator<String> it=given.keys();it.hasNext();){
             String supplied=it.next(),key=domain.has(supplied)?supplied:null;
@@ -127,21 +159,35 @@ final class ControlNativeActions {
             }
             if(key==null||!assigned.add(key))return unresolved(result,"Check the name and uniqueness of "+supplied+" in "+domain);
             inputs.put(key,given.get(supplied));
+            inputEvidence.remove(key);
         }
-        JSONArray args=plan.getJSONArray("positional");
         if(args.length()!=0){
             JSONArray order=descriptor.optJSONArray("variables");
             if(order==null&&domain.length()==1)order=domain.names();
             if(order==null||args.length()!=order.length())return unresolved(result,"Supply named inputs for "+name+" "+domain.toString());
-            for(int i=0;i<args.length();i++)inputs.put(order.getString(i),args.get(i));
+            for(int i=0;i<args.length();i++){
+                String key=order.getString(i);inputs.put(key,args.get(i));inputEvidence.remove(key);
+            }
         }
         java.util.SortedSet<String> missing=new java.util.TreeSet<>();
         for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
             String key=it.next();JSONArray bounds=domain.getJSONArray(key);
             if(!inputs.has(key)){missing.add(key);continue;}
             Object value=inputs.opt(key);
+            if(!forSource&&value instanceof JSONObject token&&token.length()==1&&"prior-result".equals(token.opt("kind"))){
+                JSONObject binding=bindPriorResult(snapshot,discourse,project,conversation,transientTurn);
+                if(binding==null){
+                    String detail="There is no verified whole-number result in this conversation to use for "+key+".";
+                    return unresolved(result,detail).put("answer",detail);
+                }
+                inputs.put(key,value=binding.get("value"));inputEvidence.put(key,binding.getJSONArray("sources"));
+            }
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
                 return unresolved(result,"Expected "+key+" in "+bounds.toString());
+        }
+        if(!qualifiedInputEvidence(snapshot,inputEvidence,project,conversation,transientTurn)){
+            String detail="A previous input no longer has an available source. Supply the value again.";
+            return unresolved(result,detail).put("answer",detail);
         }
         if(!missing.isEmpty()&&!forSource){
             String detail="To run "+descriptor.getString("skill_id")+", supply "+String.join(", ",missing)+
@@ -149,9 +195,10 @@ final class ControlNativeActions {
             JSONObject waiting=new JSONObject().put("skill_id",descriptor.getString("skill_id"))
                 .put("project",project).put("conversation_id",conversation).put("recordId",recordId)
                 .put("sourceGeneration",descriptor.getString("source_generation")).put("revision",descriptor.getString("expectedRevision"))
-                .put("inputs",inputs).put("missing",new JSONArray(missing));
+                .put("inputs",inputs).put("inputEvidence",inputEvidence).put("missing",new JSONArray(missing));
             discourse.put("pendingSkillInputs",waiting);
             linkSkillEvidence(discourse,recordId);
+            linkInputEvidence(context,discourse,inputEvidence);
             return unresolved(result,detail).put("answer",detail).put("answers",new JSONObject().put("status","needs-input"));
         }
         if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+" "+domain);
@@ -162,22 +209,112 @@ final class ControlNativeActions {
         if(!Boolean.TRUE.equals(output.opt("verified"))||!descriptor.getString("expectedRevision").equals(output.opt("revision"))
             ||receipt==null||!(receipt.opt("result") instanceof Integer||receipt.opt("result") instanceof Long))
             return unresolved(result,"Execution did not produce a verified integer for "+name+".");
-        JSONObject live=store.metadataSnapshot().getJSONObject("records").optJSONObject(recordId);
+        JSONObject latest=store.metadataSnapshot();
+        JSONObject live=latest.getJSONObject("records").optJSONObject(recordId);
         JSONObject current=live==null?null:ControlNativeCognition.qualifiedRetainedInvocation(live);
         if(current==null||rank(live,current,project,conversation)!=best||
            !descriptor.getString("expectedRevision").equals(current.opt("expectedRevision"))||
            !descriptor.getString("source_generation").equals(current.opt("source_generation")))
             return unresolved(result,"The retained mechanism is no longer active.");
+        if(!qualifiedInputEvidence(latest,inputEvidence,project,conversation,transientTurn)){
+            String detail="A previous input lost its source during execution. The result was not retained.";
+            return unresolved(result,detail).put("answer",detail);
+        }
         if(forSource)return new JSONObject().put("skill_id",name).put("domain",domain)
             .put("revision",output.getString("revision")).put("expression",output.getJSONObject("sourceExpression"))
             .put("inputs",inputs).put("result",receipt.get("result"));
         discourse.remove("pendingSkillInputs");
         linkSkillEvidence(discourse,recordId);
+        linkInputEvidence(context,discourse,inputEvidence);
         JSONObject observed=new JSONObject().put("skill_id",descriptor.getString("skill_id")).put("inputs",inputs)
-            .put("revision",output.getString("revision")).put("result",receipt.get("result"));
-        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result")));
+            .put("revision",output.getString("revision")).put("result",receipt.get("result"))
+            .put("recordId",recordId).put("sourceGeneration",descriptor.getString("source_generation"))
+            .put("inputEvidence",inputEvidence);
+        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result"))
+            .put("lastValueSource",utterance).put("lastValueConversation",conversation).put("lastValueProject",project));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
+    }
+    private static boolean activeOperandSkill(JSONObject rows,JSONObject binding,String project,String conversation){
+        if(binding==null)return false;
+        JSONObject row=rows.optJSONObject(binding.optString("recordId",""));
+        JSONObject candidate=row==null?null:ControlNativeCognition.qualifiedRetainedInvocation(row);
+        return rank(row,candidate,project,conversation)>0&&candidate.optString("expectedRevision","").equals(binding.opt("revision"))&&
+            candidate.optString("source_generation","").equals(binding.opt("sourceGeneration"))&&
+            candidate.optString("skill_id","").equals(binding.opt("skill_id"));
+    }
+    private static boolean ownedOperandSource(JSONObject snapshot,JSONObject source,String project,String conversation,
+                                               boolean transientTurn)throws Exception{
+        if(!conversation.equals(source.opt("conversation"))||!project.equals(source.opt("project")))return false;
+        String id=source.optString("sourceId","");
+        if(transientTurn){
+            // Only the app's live history-disabled context carries these sources.
+            if(!id.matches("transient:[a-f0-9]{64}"))return false;
+        }else{
+            if(!id.matches("utterance:[a-f0-9]{64}"))return false;
+            JSONObject registered=snapshot.getJSONObject("sources").optJSONObject(id);
+            if(registered==null||!"conversation".equals(registered.opt("kind"))||
+                !project.equals(registered.opt("project"))||!conversation.equals(registered.opt("conversation_id")))return false;
+        }
+        return !source.has("recordId")||activeOperandSkill(snapshot.getJSONObject("records"),source,project,conversation);
+    }
+    private static boolean qualifiedInputEvidence(JSONObject snapshot,JSONObject evidence,String project,String conversation,
+                                                  boolean transientTurn)throws Exception{
+        for(java.util.Iterator<String> it=evidence.keys();it.hasNext();){
+            JSONArray sources=evidence.optJSONArray(it.next());
+            if(sources==null||sources.length()==0)return false;
+            for(int i=0;i<sources.length();i++){
+                JSONObject source=sources.optJSONObject(i);
+                if(source==null||!ownedOperandSource(snapshot,source,project,conversation,transientTurn))return false;
+            }
+        }
+        return true;
+    }
+    private static JSONObject bindPriorResult(JSONObject snapshot,JSONObject discourse,String project,String conversation,
+                                               boolean transientTurn)throws Exception{
+        if(discourse==null||!conversation.equals(discourse.opt("lastValueConversation"))||
+            !project.equals(discourse.opt("lastValueProject")))return null;
+        Object value=discourse.opt("lastValue");
+        if(!(value instanceof Integer||value instanceof Long))return null;
+        JSONObject source=new JSONObject().put("sourceId",discourse.optString("lastValueSource",""))
+            .put("conversation",conversation).put("project",project);
+        JSONObject prior=discourse.optJSONObject("lastInvocation");
+        if(prior!=null){
+            Object outcome=prior.opt("result");
+            if(!(outcome instanceof Integer||outcome instanceof Long)||
+                ((Number)outcome).longValue()!=((Number)value).longValue())return null;
+            for(String key:new String[]{"recordId","revision","sourceGeneration","skill_id"})
+                source.put(key,prior.optString(key,""));
+        }
+        if(!ownedOperandSource(snapshot,source,project,conversation,transientTurn))return null;
+        JSONArray sources=new JSONArray().put(source);
+        JSONObject inherited=prior==null?null:prior.optJSONObject("inputEvidence");
+        if(inherited!=null){
+            if(!qualifiedInputEvidence(snapshot,inherited,project,conversation,transientTurn))return null;
+            java.util.Set<String> seen=new java.util.HashSet<>();seen.add(source.toString());
+            for(java.util.Iterator<String> it=inherited.keys();it.hasNext();){
+                JSONArray items=inherited.getJSONArray(it.next());
+                for(int i=0;i<items.length();i++){
+                    JSONObject item=items.getJSONObject(i);
+                    if(seen.add(item.toString()))sources.put(item);
+                }
+            }
+        }
+        return new JSONObject().put("value",value).put("sources",sources);
+    }
+    private static void linkInputEvidence(JSONObject context,JSONObject discourse,JSONObject evidence)throws Exception{
+        JSONArray dependencies=context.getJSONArray("sourceDependencies");
+        java.util.Set<String> linked=new java.util.HashSet<>();
+        for(int i=0;i<dependencies.length();i++)linked.add(dependencies.getString(i));
+        for(java.util.Iterator<String> it=evidence.keys();it.hasNext();){
+            JSONArray sources=evidence.getJSONArray(it.next());
+            for(int i=0;i<sources.length();i++){
+                JSONObject source=sources.getJSONObject(i);
+                String id=source.getString("sourceId");
+                if(linked.add(id))dependencies.put(id);
+                if(source.has("recordId"))linkSkillEvidence(discourse,source.getString("recordId"));
+            }
+        }
     }
     private static java.util.List<String> distinctPrefixes(java.util.SortedSet<String> revisions,java.util.SortedSet<String> eligible){
         java.util.ArrayList<String> ids=new java.util.ArrayList<>();
@@ -221,6 +358,10 @@ final class ControlNativeActions {
         JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
         if(discourse==null)context.put("discourse",discourse=new JSONObject());
         found=withLastObservation(found,discourse.optJSONObject("lastPartnerObservation"));
+        // Partner status and projected metadata are not independently verified
+        // scalar outputs. Do not bind a subsequent result reference to an older calculation.
+        discourse.remove("lastValue");discourse.remove("lastValueSource");
+        discourse.remove("lastValueConversation");discourse.remove("lastValueProject");
         boolean refresh=plan.optBoolean("refresh",false);
         boolean observed=false;
         String noUpdate="";
