@@ -259,9 +259,10 @@ fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
         let left=contextual_term(left)?;let right=contextual_term(right)?;
         if left.0{variables.insert(left.1);}
         if right.0{variables.insert(right.1);}
-        // Multi-clause transfer supports positive conjunction with one
-        // shared answer variable (or entirely grounded terms).
-        if (rows.len()>1&&(atom.negative||variables.len()>1))||
+        // Keep one shared answer variable (or entirely grounded terms).
+        // Each atom carries its own polarity: an independent label may have
+        // mixed polarity, but a proposal needs the scoped model receipt below.
+        if (rows.len()>1&&variables.len()>1)||
             atom.predicate.trim().is_empty()||!keys.insert((atom.predicate.as_str(),atom.negative,left,right)){
             return None;
         }
@@ -417,9 +418,12 @@ fn contextual_infer(s:&mut Interaction)->bool{
     let Some(context)=context_features(s)else{return false;};
     let Some(proposed)=s.learning.contextual.infer(&s.text,&context)else{return false;};
     let Some(rows)=contextual_query_atoms(&proposed)else{return false;};
-    if proposed["composition"]!=LEARNED_CONTEXT||proposed["contextModel"]["readOnly"]!=true||
-        proposed["contextModel"]["heldOutQualified"]!=true||
-        proposed["contextModel"]["priorSource"]!=context["source"]{return false;}
+    let coordinated_negation=rows.len()>1&&rows.iter().any(|atom|atom.negative);
+    let provenance=&proposed["contextModel"];
+    if proposed["composition"]!=LEARNED_CONTEXT||provenance["readOnly"]!=true||
+        provenance["heldOutQualified"]!=true||provenance["priorSource"]!=context["source"]||
+        provenance["joinedAtoms"].as_u64()!=u64::try_from(rows.len()).ok()||
+        (coordinated_negation&&provenance["coordinatedNegation"]!=true){return false;}
     // Do not carry output-controlled instructions or authority-bearing fields.
     let Some(language)=context["language"].as_str().filter(|language|*language!="auto")else{return false;};
     if s.language=="auto"{s.language=language.into();}
@@ -628,7 +632,9 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if s.meaning["composition"]==LEARNED_CONTEXT{s.phase="done".into();return Ok(());}
                 return adaptation::observe(s);
             }
-            if s.meaning["composition"]=="relational-discourse/1"{
+            if matches!(s.meaning["composition"].as_str(),Some("relational-discourse/1"|LEARNED_CONTEXT)){
+                // The English renderer consumes only verified answer atoms,
+                // never a guessed predicate or binding from the proposal.
                 if let Some(clause)=dialogue::render(s){
                     s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;
                     experience(s,"semantic.realize",1,Some(true),Value::Null);
@@ -794,7 +800,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "contextCorrectionOffer":correction_offer,
         "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
-                "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s)})
+                "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s),
+                "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
+                "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true})
         }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
