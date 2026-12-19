@@ -5,10 +5,12 @@ use super::*;
 fn identifier(s:&str)->bool{
     !s.is_empty()&&s.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|' '))
 }
-fn argument(value:&str,prior:&Value)->Option<i64>{
+fn argument(value:&str)->Option<Value>{
     match value.trim().to_ascii_lowercase().as_str(){
-        "it"|"result"|"the result"|"that"=>prior["result"].as_i64(),
-        number=>number.parse().ok(),
+        // The parser recognizes the reference; only the host can bind it to
+        // the prior result and verify the source is still authorized.
+        "it"|"result"|"the result"|"that"=>Some(json!({"kind":"prior-result"})),
+        number=>number.parse::<i64>().ok().map(|value|json!(value)),
     }
 }
 fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
@@ -28,13 +30,13 @@ fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
         if let Some((key,value))=assignment{
             let key=key.trim();
             if !identifier(key)||!supplied.insert(key.to_string()){return None;}
-            inputs[key]=json!(argument(value,prior)?);
-        }else{positional.push(argument(field,prior)?);}
+            inputs[key]=argument(value)?;
+        }else{positional.push(argument(field)?);}
     }
     if !positional.is_empty()&&!supplied.is_empty(){return None;}
     let previous=if reuse&&positional.is_empty(){prior["inputs"].clone()}else{json!({})};
     Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"previousInputs":previous,"positional":positional,
-        "expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
+        "repeatInvocation":reuse,"expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
 }
 fn partner_observation(parts:&[&str])->Option<Value>{
     let (verb,tail)=parts.split_first()?;

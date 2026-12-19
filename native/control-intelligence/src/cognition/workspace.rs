@@ -231,6 +231,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],"utteranceSource":s.source});
                     if !s.discourse.is_object(){s.discourse=json!({});}
                     s.discourse["lastValue"]=result["result"].clone();
+                    // Only the completed native evaluation binds this value to
+                    // an attributed turn for a later scoped skill invocation.
+                    s.discourse["lastValueSource"]=json!(s.source);
                     s.discourse["lastInvocation"]=Value::Null;
                     s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
                     let text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
