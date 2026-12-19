@@ -75,14 +75,19 @@ final class ControlNativeActions {
         // Resolve authority from the live store on
         // every turn; a saved signature is not permission to execute a skill.
         JSONObject pending=discourse==null?null:discourse.optJSONObject("pendingSkillInputs");
-        JSONObject prior=discourse==null?null:discourse.optJSONObject("lastInvocation");
+        JSONObject reusable=discourse==null?null:discourse.optJSONObject("lastReusableSkill");
+        JSONObject prior=reusable!=null?reusable:discourse==null?null:discourse.optJSONObject("lastInvocation");
+        JSONObject grounding=result.optJSONObject("grounding");
+        String utterance=grounding==null?"":grounding.optString("utteranceSource","");
+        boolean transientTurn=utterance.startsWith("transient:");
         boolean continuing=Boolean.TRUE.equals(plan.opt("completePendingInputs"));
         boolean repeating=Boolean.TRUE.equals(plan.opt("repeatInvocation"));
         if(discourse!=null&&!continuing)discourse.remove("pendingSkillInputs");
         if(continuing&&(pending==null||!name.equals(pending.opt("skill_id"))||
                 !project.equals(pending.opt("project"))||!conversation.equals(pending.opt("conversation_id"))))
             return unresolved(result,"The requested skill inputs are no longer pending.");
-        if(repeating&&!activeOperandSkill(rows,prior,project,conversation)){
+        if(repeating&&(!activeOperandSkill(rows,prior,project,conversation)||
+                (reusable!=null&&!ownedOperandSource(snapshot,reusable,project,conversation,transientTurn)))){
             String detail="The previous skill revision is no longer available for reuse. Name the skill to make a new request.";
             return unresolved(result,detail).put("answer",detail);
         }
@@ -165,15 +170,10 @@ final class ControlNativeActions {
         }
         JSONObject given=plan.getJSONObject("inputs");
         JSONArray args=plan.getJSONArray("positional");
-        JSONObject previous=continuing?pending.getJSONObject("inputs"):
-            repeating&&args.length()==0?prior.getJSONObject("inputs"):null;
-        JSONObject previousEvidence=continuing?pending.optJSONObject("inputEvidence"):
-            repeating&&args.length()==0?prior.optJSONObject("inputEvidence"):null;
+        JSONObject previous=continuing?pending.getJSONObject("inputs"):repeating?prior.getJSONObject("inputs"):null;
+        JSONObject previousEvidence=continuing?pending.optJSONObject("inputEvidence"):repeating?prior.optJSONObject("inputEvidence"):null;
         JSONObject inputs=previous==null?new JSONObject():new JSONObject(previous.toString());
         JSONObject inputEvidence=previousEvidence==null?new JSONObject():new JSONObject(previousEvidence.toString());
-        JSONObject grounding=result.optJSONObject("grounding");
-        String utterance=grounding==null?"":grounding.optString("utteranceSource","");
-        boolean transientTurn=utterance.startsWith("transient:");
         java.util.Set<String> assigned=new java.util.HashSet<>();
         for(java.util.Iterator<String> it=given.keys();it.hasNext();){
             String supplied=it.next(),key=domain.has(supplied)?supplied:null;
@@ -203,7 +203,7 @@ final class ControlNativeActions {
                         return unresolved(result,detail).put("answer",detail);
                     }
                     for(java.util.Iterator<String> it=bound.keys();it.hasNext();){
-                        String key=it.next();inputs.put(key,bound.get(key));
+                        String key=it.next();assigned.add(key);inputs.put(key,bound.get(key));
                         String component=previousResult instanceof JSONArray?tupleComponent(order,key):key;
                         inputEvidence.put(key,projectedEvidence(priorBinding,reference,component));
                     }
@@ -211,7 +211,7 @@ final class ControlNativeActions {
                     String detail="The requested field is not available in a verified result from this conversation.";
                     return unresolved(result,detail).put("answer",detail);
                 }else if(order!=null&&order.length()>0){
-                    String key=order.getString(0);inputs.put(key,previousResult);
+                    String key=order.getString(0);assigned.add(key);inputs.put(key,previousResult);
                     inputEvidence.put(key,projectedEvidence(priorBinding,reference,null));
                 }else return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
             }else{
@@ -224,6 +224,17 @@ final class ControlNativeActions {
                     }
                     inputs.put(key,args.get(i));inputEvidence.remove(key);
                 }
+            }
+        }
+        if(repeating&&reusable!=null&&previous!=null){
+            // A carried literal is also evidence. Attach its original turn
+            // once so another repeat does not grow the same lineage.
+            JSONObject origin=new JSONObject();
+            for(String field:new String[]{"sourceId","conversation","project","recordId","revision","sourceGeneration","skill_id"})
+                origin.put(field,reusable.get(field));
+            for(java.util.Iterator<String> it=previous.keys();it.hasNext();){
+                String key=it.next();
+                if(!assigned.contains(key)&&!inputEvidence.has(key))inputEvidence.put(key,new JSONArray().put(origin));
             }
         }
         java.util.SortedSet<String> missing=new java.util.TreeSet<>();
@@ -333,8 +344,12 @@ final class ControlNativeActions {
             .put("revision",output.getString("revision")).put("result",receipt.get("result"))
             .put("recordId",recordId).put("sourceGeneration",descriptor.getString("source_generation"))
             .put("inputEvidence",inputEvidence);
-        context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result"))
-            .put("lastValueSource",utterance).put("lastValueConversation",conversation).put("lastValueProject",project));
+        JSONObject reusableInvocation=new JSONObject(observed.toString());
+        reusableInvocation.remove("result");
+        reusableInvocation.put("sourceId",utterance).put("conversation",conversation).put("project",project);
+        context.put("discourse",discourse.put("lastInvocation",observed).put("lastReusableSkill",reusableInvocation)
+            .put("lastValue",receipt.get("result")).put("lastValueSource",utterance)
+            .put("lastValueConversation",conversation).put("lastValueProject",project));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
     }
