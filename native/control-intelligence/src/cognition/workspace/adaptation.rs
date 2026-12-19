@@ -9,7 +9,7 @@ const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
 // Bump when update, replay, or assessment semantics change. A terminal fit
 // memo is valid only for the identical native algorithm and evidence.
-const FIT_PROTOCOL:u16=4;
+const FIT_PROTOCOL:u16=5;
 type Row=[i32;WIDTH];
 fn disabled(value:&bool)->bool{!*value}
 #[derive(Clone,Copy)]
@@ -45,6 +45,11 @@ fn init(id:&str)->Row{
 }
 fn scalar(n:i32)->f64{n as f64/SCALE}
 fn quantize(n:f64)->i32{(n*SCALE).round()as i32}
+fn restore_rows(rows:&mut BTreeMap<String,Row>,before:BTreeMap<String,Option<Row>>){
+    for (key,row) in before{
+        if let Some(row)=row{rows.insert(key,row);}else{rows.remove(&key);}
+    }
+}
 impl Network{
     fn projection(&self)->Projection{
         if self.evidence_only{Projection::Acquired}else{Projection::Legacy}
@@ -107,21 +112,40 @@ impl Network{
         let distance=(MIN_SCORE-target_score).max(0.)+(MIN_MARGIN-margin).max(0.);
         (target_score>=MIN_SCORE&&margin>=MIN_MARGIN,(distance*SCALE).ceil() as u64)
     }
-    fn update(&mut self,word:&str,target:&str,local_first:bool,shared_only:bool){
+    fn update(&mut self,word:&str,target:&str,local_first:bool,shared_only:bool)->bool{
         let keys=features(word);
         let extent=keys.len();
-        // The final coordinate memorizes the spelling. Keep the serving
-        // normalization even when fitting only the acquired shared pathway.
-        let train=if shared_only&&extent>1{&keys[..extent-1]}else{keys.as_slice()};
-        self.update_features(train,target,local_first,extent);
+        if shared_only&&extent>1{
+            // The final coordinate memorizes the spelling. Fit without it
+            // under the full serving normalization. If the fitting form
+            // remains wrong, return the touched rows to their exact pre-fit
+            // state before later attempting exact-form fitting.
+            let shared=&keys[..extent-1];
+            let before_hidden=shared.iter().map(|key|(key.clone(),self.embeddings.get(key).copied()))
+                .collect::<BTreeMap<_,_>>();
+            let mut before_output=BTreeMap::new();
+            self.update_features(shared,target,local_first,extent,Some(&mut before_output));
+            let accepted=self.fit_features(&keys,target,self.projection(),extent).0;
+            if !accepted{
+                restore_rows(&mut self.embeddings,before_hidden);
+                restore_rows(&mut self.output,before_output);
+            }
+            return accepted;
+        }
+        self.update_features(&keys,target,local_first,extent,None);
+        true
     }
-    fn update_features(&mut self,keys:&[String],target:&str,local_first:bool,extent:usize){
+    fn update_features(&mut self,keys:&[String],target:&str,local_first:bool,extent:usize,
+                       mut before_output:Option<&mut BTreeMap<String,Option<Row>>>){
         // Learning may initialize newly observed coordinates. Serving does
         // not treat that initialization as evidence for unrelated inputs.
         let Some(h)=self.encode_extent(keys,Projection::Learn,extent)else{return;};
         let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
         let mut back=[0.;WIDTH];
-        self.output.entry(target.to_owned()).or_insert([0;WIDTH]);
+        if !self.output.contains_key(target){
+            if let Some(before)=before_output.as_deref_mut(){before.insert(target.to_owned(),None);}
+            self.output.insert(target.to_owned(),[0;WIDTH]);
+        }
         // Project current scores onto the target floor and the classifier's
         // separation constraints. A rival that is already separated does not
         // receive a negative gradient just because its score is positive.
@@ -150,6 +174,7 @@ impl Network{
         for ((label,row),score) in self.output.iter_mut().zip(scores){
             let residual=if label==target{projected-score}else{(rival_ceiling-score).min(0.0)};
             if residual==0.0{continue;}
+            if let Some(before)=before_output.as_deref_mut(){before.entry(label.clone()).or_insert(Some(*row));}
             for j in 0..WIDTH{
                 // Both derivatives must refer to the network that produced score.
                 let weight=scalar(row[j]);
@@ -326,6 +351,12 @@ struct Trial{
     shared_first:bool,
     #[serde(default,skip_serializing_if="disabled")]
     shared_fit_attempted:bool,
+    #[serde(default,skip_serializing_if="disabled")]
+    shared_fit_reverted:bool,
+    // Resumed legacy candidates may be assessed, but their failed fits
+    // are not memoized as if freshly run under the current optimizer.
+    #[serde(default,skip_serializing_if="disabled")]
+    may_memoize_fit:bool,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
@@ -480,7 +511,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
                 row.attested_revision.is_none()&&!genuine_holdouts.contains(&i)&&row.label!=label&&
                     features(&row.form).split_last().is_some_and(|(_,features)|features==stem_features))
     };
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline,shared_first,shared_fit_attempted:false})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed,fit_protocol:FIT_PROTOCOL,genuine_holdouts,control_failures:0,transfer_control_baseline,shared_first,shared_fit_attempted:false,shared_fit_reverted:false,may_memoize_fit:true})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -570,6 +601,11 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let old_fit_reached_control=trial.fit_protocol<2&&trial.candidate.replay.iter()
         .enumerate().any(|(i,row)|row.attested_revision.is_some()&&
             (trial.assessing||trial.rehearsals>0||i<trial.cursor));
+    // V4 could suspend after a failed shared update and before exact
+    // fallback, with the failed update still in the candidate. Only that
+    // partial trial needs rebasing so V5 can rebuild it transactionally.
+    let old_failed_shared_pending=trial.fit_protocol==4&&trial.shared_fit_attempted
+        &&!trial.assessing&&trial.rehearsals==0&&trial.cursor.checked_add(1)==Some(trial.candidate.replay.len());
     if trial.probes.is_none(){
         // Older trials could drop observations when a generated probe matched
         // the correction. Restore that evidence without discarding parameters
@@ -589,9 +625,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // Only a first fitting pass strictly before every protected row can
         // establish that an old in-flight candidate did not fit those rows.
         // Rebase that one candidate on serving parameters, not the app state.
-        if old_fit_reached_control{
+        if old_fit_reached_control||old_failed_shared_pending{
             trial.candidate.net=s.learning.active.net.clone();
             trial.cursor=0;trial.assessing=false;trial.rehearsals=0;
+            trial.shared_fit_attempted=false;trial.shared_fit_reverted=false;
         }else if trial.assessing{trial.cursor=0;}
         if trial.candidate.net.output.is_empty(){trial.candidate.net.evidence_only=true;}
         trial.evidence_only_passed=(!trial.candidate.net.evidence_only).then_some(true);
@@ -641,13 +678,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 // Neither synthetic checks nor actual reserved controls
                 // become optimization targets, even on regression.
                 let share=trial.shared_first&&!trial.shared_fit_attempted&&trial.cursor+1==count&&trial.rehearsals==0;
-                net.update(&sample.form,&sample.label,trial.rehearsals==0,share);
+                let shared_fit_passed=net.update(&sample.form,&sample.label,trial.rehearsals==0,share);
                 if share{
                     trial.shared_fit_attempted=true;
-                    // If the full serving path still rejects the fitting form,
-                    // leave this same cursor ready for exact-form fitting.
-                    // Each update spends a separate work unit and can resume.
-                    if !net.fit_status(&sample.form,&sample.label).0{used+=1;continue;}
+                    // A reverted fit leaves the same cursor ready for the
+                    // separately metered and resumable exact-form update.
+                    if !shared_fit_passed{trial.shared_fit_reverted=true;used+=1;continue;}
                 }
             }
         }
@@ -710,6 +746,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         "distinctSourceHeldOutForms":trial.genuine_holdouts.len(),
         "attestedControlFailures":trial.control_failures,
         "sharedSubwordFitAttempted":trial.shared_fit_attempted,
+        "sharedSubwordFitReverted":trial.shared_fit_reverted,
         "deferredFormsReservedForTransfer":trial.transfer_control_baseline.len(),
         "correctBeforeOnReservedDeferredForms":trial.transfer_control_baseline.values().filter(|&&correct|correct).count(),
         "newlyCorrectOnReservedDeferredForms":if trial.passed{
@@ -723,7 +760,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     s.pending=None;
     if trial.passed{
         s.learning.previous=Some(std::mem::replace(&mut s.learning.active,trial.candidate));
-    }else if trial.explicit&&trial.fit_protocol==FIT_PROTOCOL{
+    }else if trial.explicit&&trial.may_memoize_fit{
         let input=s.learning.fit_input(&trial.candidate.replay,&trial.genuine_holdouts)?;
         s.learning.rejected.insert(sample.form.clone(),RejectedFit{
             input,source:sample.source.clone(),receipt:s.learning.receipt.clone(),
