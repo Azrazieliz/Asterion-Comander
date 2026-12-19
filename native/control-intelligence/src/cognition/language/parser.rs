@@ -29,7 +29,11 @@ struct Node {
     category: String,
     start: usize,
     end: usize,
+    // Only exports participate in the parent's unification. Local rule
+    // requirements must nevertheless be attached to the exact replay node.
     features: Features,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    replay_requirements: Features,
     meaning: Value,
     rule: usize,
     recipe: usize,
@@ -619,10 +623,17 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let Some(correspondence)=correspondences.get(*cursor)else{return Ok(out);};
             out.tasks.push(Task::Finish{item:item.clone(),cursor:cursor+1});
             let features=resolve_features(&rule["exports"],&item.bindings)?.ok_or("E_LANGUAGE_CHECKPOINT: unbound completed features")?;
-            if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(out);}
-            let Some(required)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
-            if required.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
-            if chart.requested_features.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            let Some(mut replay_requirements)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
+            if replay_requirements.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            replay_requirements.retain(|key,_|!features.contains_key(key));
+            if replay_requirements.iter().any(|(key,value)|!chart.model.grammar["featureDomains"].get(key)
+                .and_then(Value::as_array).is_some_and(|domain|domain.iter().any(|candidate|candidate==value.as_str()))){return Ok(out);}
+            let complete_features=(!replay_requirements.is_empty()).then(||{
+                let mut complete=features.clone();complete.extend(replay_requirements.clone());complete
+            });
+            let proof_features=complete_features.as_ref().unwrap_or(&features);
+            if correspondence.features.iter().any(|(key,value)|proof_features.get(key)!=Some(value)){return Ok(out);}
+            if chart.requested_features.iter().any(|(key,value)|proof_features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
             if array(rule,"children")?.len()!=item.children.len(){return Ok(out);}
             for(role,index)in &item.children{
                 let child=state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: segmented meaning dependency")?;
@@ -632,7 +643,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let child_meanings=item.children.iter().map(|(role,index)|{
                 Ok((role.clone(),state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: meaning dependency")?.meaning.clone()))
             }).collect::<Result<BTreeMap<_,_>,String>>()?;
-            if !ordering::allows(chart.model,text(rule,"category")?,&features,&correspondence.value,&child_meanings){return Ok(out);}
+            if !ordering::allows(chart.model,text(rule,"category")?,proof_features,&correspondence.value,&child_meanings){return Ok(out);}
             let meaning=instantiate(&correspondence.value,&child_meanings,item.lexical_meaning.as_ref())?;
             let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
@@ -647,14 +658,16 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
                 // Semantic identity is sufficient for chart joins, not for
                 // independent native replay or choosing the cheaper proof.
                 // Keep one copy of each concrete root witness in arrival order.
-                let witness=digest("control-language-chart-root-witness",&json!({
+                let mut identity=json!({
                     "state":key,"rule":item.rule,"recipe":cursor,"children":item.children,"lexeme":item.lexeme,
                     "form":item.form,"lexicalMeaning":item.lexical_meaning,"evidence":evidence,"cost":item.cost,
-                }))?;
+                });
+                if !replay_requirements.is_empty(){identity["requires"]=json!(replay_requirements);}
+                let witness=digest("control-language-chart-root-witness",&identity)?;
                 if state.node_keys.contains(&witness){return Ok(out);}
                 Some(witness)
             }else{None};
-            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,meaning,rule:item.rule,recipe:*cursor,
+            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,replay_requirements,meaning,rule:item.rule,recipe:*cursor,
                 root_witness_only:represented,children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),
                 lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
             if !represented{out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});}
@@ -847,7 +860,278 @@ fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index
     let meaning=instantiate(&correspondence.value,&meanings,node.lexical_meaning.as_ref())?;
     if meaning!=node.meaning{return Err("E_LANGUAGE_CHECKPOINT: semantic replay mismatch".into());}
     let id=format!("node-{}",out.len());
-    let mut features=node.features.clone();features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
+    let mut features=node.features.clone();
+    for(key,value)in &node.replay_requirements{
+        if !rule["requires"].get(key).and_then(Value::as_str).is_some_and(|pattern|pattern.starts_with('
+    out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
+        "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
+    visiting.remove(&index);Ok((id,meaning))
+}
+
+fn replay_root(node:&Node,input_len:usize,roots:&[String])->bool{
+    node.start==0&&node.end==input_len&&node.segments.is_empty()&&roots.contains(&node.category)
+}
+fn drop_verification_index(state:&mut Checkpoint,resident:&mut u64,index_bytes:&mut u64)->bool{
+    if *index_bytes==0{return false;}
+    state.verification_roots=None;
+    *resident=resident.saturating_sub(*index_bytes);*index_bytes=0;
+    true
+}
+fn drop_preparation(state:&mut Checkpoint,resident:&mut u64,cache_bytes:&mut u64,memory:u64)->bool{
+    if state.prepared_forms.is_empty(){return false;}
+    state.prepared_forms.clear();
+    *resident=resident.saturating_sub(*cache_bytes);*cache_bytes=0;
+    if state.preparation_evicted_at.is_none(){*resident=resident.saturating_add(128);}
+    state.preparation_evicted_at=Some(state.preparation_evicted_at.map_or(memory,|previous|previous.max(memory)));
+    true
+}
+fn discard_preparation_if_needed(state:&mut Checkpoint,resident:&mut u64,cache_bytes:&mut u64,memory:u64){
+    if *resident>memory{drop_preparation(state,resident,cache_bytes,memory);}
+}
+
+pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let input=text(request,"text")?;
+    let language=request.get("language").and_then(Value::as_str);
+    let rules=array(&model.grammar,"rules")?;
+    let roots=if let Some(values)=request.get("rootCategories"){
+        values.as_array().ok_or("E_LANGUAGE_INPUT: rootCategories")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_INPUT: root category".into())).collect::<Result<Vec<_>,String>>()?
+    }else{model.root_categories.clone()};
+    if roots.is_empty(){return Err("E_LANGUAGE_MODEL: no acquired root categories".into());}
+    let mut requested_features=request.get("features").map(feature_values).transpose()?.unwrap_or_default();
+    if let Some(language)=language{
+        if model.grammar["featureDomains"].get("language").is_some(){requested_features.insert("language".into(),language.into());}
+    }
+    let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
+    let RootProfile{by_category:rule_index,active_rules,lexical_categories}=root_profile(&model,rules,&roots,&requested_features)?;
+    let unsupported=validate_inverse(rules,&active_rules)?;
+    let scope_bytes=(active_rules.capacity() as u64).saturating_mul(8)
+        .saturating_add(lexical_categories.iter().map(|name|name.len() as u64+128).sum::<u64>())
+        .saturating_add(rule_index.iter().map(|(name,indices)|name.len() as u64+indices.capacity() as u64*8+128).sum::<u64>());
+    let model_resident=bytes(&model)?;
+    let mut state=checkpoint(request,&input_digest,&model,&roots)?;
+    let work=request["grant"]["work"].as_u64().unwrap_or(100000);
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut cache_bytes=if state.prepared_forms.is_empty(){0}else{bytes(&state.prepared_forms)?.saturating_sub(bytes(&json!({}))?)};
+    let mut verification_index_bytes=state.verification_roots.as_ref().map(bytes).transpose()?.unwrap_or(0)
+        .saturating_sub(bytes(&Vec::<usize>::new())?);
+    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536+scope_bytes))
+        .ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
+    if resident>memory{drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes);}
+    let mut consumed=0u64;let mut suspension=None;let mut verification_error=None;
+    let pending=!state.agenda.is_empty()||state.verification_cursor<state.nodes.len();
+    let chart_untouched=state.nodes.is_empty()&&state.seen_items.is_empty();
+    let mut lexicon=Vec::new();
+    if pending{
+        if resident>memory{suspension=Some("memory");}
+        else if cancel.load(Ordering::Acquire){suspension=Some("cancelled");}
+        else if work==0{suspension=Some("work");}
+        else{
+            let room=if state.preparation_evicted_at.is_some_and(|previous|memory<=previous){0}else{memory.saturating_sub(resident)};
+            let mut prepared=LexicalPreparation{rows:&mut state.prepared_forms,room,added:0,work,persisted_work:0};
+            let result=lexical_choices(&model,request,cancel,model_resident,&mut prepared);
+            resident=resident.saturating_add(prepared.added);
+            cache_bytes=cache_bytes.saturating_add(prepared.added);
+            consumed=prepared.persisted_work;
+            state.total_work=state.total_work.checked_add(consumed).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;
+            match result{
+                Ok(choices)=>lexicon=choices,
+                Err(error) if error.starts_with("E_LANGUAGE_LEXICAL_SLICE")=>{suspension=Some("work");},
+                Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    suspension=Some(if error.starts_with("E_CANCELLED"){"cancelled"}else{"native-lexical-preparation-resource"});
+                    verification_error=Some(error);
+                },
+                Err(error)=>return Err(error),
+            }
+        }
+    }
+    let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
+    if !state.agenda.is_empty()&&suspension.is_none(){
+        for(index,choice)in lexicon.iter().enumerate(){if lexical_categories.contains(&choice.category)&&!language.is_some_and(|lang|lang!=choice.language){
+            if let Some(first)=choice.text.as_bytes().first(){lexical_index.entry((choice.category.clone(),*first)).or_default().push(index);}
+        }}
+    }
+    let index_bytes=lexical_index.values().map(|v|v.capacity()as u64*8+160).sum::<u64>();
+    resident=resident.saturating_add(index_bytes);
+    discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
+    if resident>memory{drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes);}
+    if pending&&suspension.is_none()&&resident>memory{suspension=Some("memory");}
+    let mut chart=Chart{model:&model,rules,input,language,requested_features,roots,lexicon,unsupported,active_rules,lexical_categories,rule_index,lexical_index,
+        indexed_scans:request["referenceLinearScans"]!=true,indexed_join:false,completions:JoinIndex::default(),waiting:JoinIndex::default()};
+    // The acquired model and input digest are pinned across resumes. Once
+    // chart work has started, repeating this necessary check cannot help it.
+    if pending&&suspension.is_none()&&consumed<work&&chart_untouched{
+        if let Some((proof,scratch))=terminal_impossibility(&chart,memory.saturating_sub(resident),cancel)?{
+            if !state.verified.is_empty(){return Err("E_LANGUAGE_INVARIANT: verified surface has no acquired terminal tiling".into());}
+            return Ok(json!({"state":if chart.unsupported.is_empty(){"unresolved"}else{"incomplete-profile"},"interpretations":[],"checkpoint":null,"suspension":null,
+                "verificationDiagnostic":null,"policyBoundary":null,"completeSearch":chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+                "completionProof":proof,
+                "progress":{"grantWork":consumed.saturating_add(1),"totalWork":state.total_work.saturating_add(1),"chartEntries":state.nodes.len(),"pendingTransitions":0,
+                    "verificationCursor":state.verification_cursor,"residentEstimateBytes":resident.saturating_add(scratch)},
+                "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+                "scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+                "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}));
+        }
+    }
+    let mut join_bytes=0;
+    if chart.indexed_scans&&suspension.is_none()&&consumed<work&&!state.agenda.is_empty(){
+        join_bytes=restore_join(&mut chart,&state,memory.saturating_sub(resident),cancel)?;
+        resident=resident.saturating_add(join_bytes);
+    }
+    let started_with_join=chart.indexed_join;
+    while suspension.is_none()&&!state.agenda.is_empty(){
+        if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+        if consumed>=work{suspension=Some("work");break;}
+        let task=state.agenda.front().unwrap();
+        let effects=step(&chart,&state,task)?;
+        let mut added=0u64;
+        for task in &effects.tasks{added=added.saturating_add(bytes(task)?);}
+        for key in effects.seen.iter().chain(&effects.seeds){added=added.saturating_add(bytes(key)?);}
+        if let Some(node)=&effects.node{
+            // The tuple includes the optional digest string; reserve the
+            // additional ordered-set entry that will retain it.
+            added=added.saturating_add(bytes(node)?);
+            if node.1.is_some(){added=added.saturating_add(128);}
+        }
+        if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
+        let new_replay_root=state.verification_roots.is_some()&&effects.node.as_ref()
+            .is_some_and(|(_,_,node)|replay_root(node,input.len(),&chart.roots));
+        // Reserve capacity and serialized decimal ID overhead before append.
+        let verification_added=if new_replay_root{128}else{0};
+        added=added.saturating_add(verification_added);
+        let waiter_category=if chart.indexed_join{
+            effects.waiter.as_ref().map(|waiter|waiting_category(chart.rules,waiter)).transpose()?
+        }else{None};
+        let mut join_added=0u64;
+        if chart.indexed_join{
+            if let Some((_,_,node))=&effects.node{
+                if !node.root_witness_only{
+                    join_added=join_added.saturating_add(chart.completions.admission(&node.category,completion_start(node)));
+                }
+            }
+            if let (Some(waiter),Some(category))=(&effects.waiter,waiter_category){
+                join_added=join_added.saturating_add(chart.waiting.admission(category,waiter.position));
+            }
+        }
+        let next=resident.saturating_sub(bytes(task)?).saturating_add(added).saturating_add(join_added);
+        if next>memory{
+            if chart.indexed_join{
+                // Cache pressure must not suspend an otherwise admissible task.
+                chart.indexed_join=false;chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
+                resident=resident.saturating_sub(join_bytes);join_bytes=0;continue;
+            }
+            if drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory){continue;}
+            if drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes)||new_replay_root{
+                // An initially empty optional index also need not block the first root.
+                state.verification_roots=None;continue;
+            }
+            suspension=Some("memory");break;
+        }
+        state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
+        if let Some((key,witness,node))=effects.node{
+            let id=state.nodes.len();
+            if chart.indexed_join&&!node.root_witness_only{chart.completions.append(&node.category,completion_start(&node),id);}
+            if new_replay_root{
+                state.verification_roots.as_mut().ok_or("E_LANGUAGE_INVARIANT: root index admission")?.push(id);
+                verification_index_bytes=verification_index_bytes.saturating_add(verification_added);
+            }
+            state.node_keys.insert(key);
+            if let Some(witness)=witness{state.node_keys.insert(witness);}
+            state.nodes.push(node);
+        }
+        if let Some(waiter)=effects.waiter{
+            if let Some(category)=waiter_category{chart.waiting.append(category,waiter.position,state.waiters.len());}
+            state.waiters.push(waiter);
+        }
+        join_bytes=join_bytes.saturating_add(join_added);
+        state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: progress counter overflow")?;consumed+=1;resident=next;
+    }
+    let completion_strategy=match (started_with_join,chart.indexed_join){
+        (true,true)=>"arrival-ordered-category-offset-buckets",
+        (true,false)=>"indexed-then-linear",
+        _=>"linear-reference",
+    };
+    // Replay needs the chart's arenas, not the transient search indexes.
+    chart.completions=JoinIndex::default();chart.waiting=JoinIndex::default();
+    resident=resident.saturating_sub(join_bytes);
+    if state.agenda.is_empty() && suspension.is_none(){
+        // Search-only structures are not needed by native proof replay.
+        chart.rule_index.clear();chart.lexical_index.clear();chart.active_rules=Vec::new();chart.lexical_categories.clear();
+        resident=resident.saturating_sub(scope_bytes.saturating_add(index_bytes));
+        while state.verification_cursor<state.nodes.len(){
+            if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
+            if let Some(roots)=state.verification_roots.as_ref().filter(|_|chart.indexed_scans){
+                let next=roots.partition_point(|id|*id<state.verification_cursor);
+                if let Some(&id)=roots.get(next){
+                    if !state.nodes.get(id).is_some_and(|node|replay_root(node,input.len(),&chart.roots)){
+                        return Err("E_LANGUAGE_CHECKPOINT: invalid verification root".into());
+                    }
+                    state.verification_cursor=id;
+                }else{state.verification_cursor=state.nodes.len();break;}
+            }
+            if consumed>=work{suspension=Some("work");break;}
+            let index=state.verification_cursor;let node=&state.nodes[index];
+            if !replay_root(node,input.len(),&chart.roots){
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
+            let mut tree_nodes=Vec::new();let(root,meaning)=reconstruct(&model,&chart.lexicon,&state.nodes,index,&mut tree_nodes,&mut BTreeSet::new())?;
+            // Reconstruction above independently checks the exact resolved
+            // meaning against this derivation. An already replayed equal or
+            // cheaper proof of that very meaning cannot be improved by this
+            // root, and cannot hide a separate interpretation.
+            let key=digest("control-language-meaning",&meaning)?;
+            if state.verified.get(&key).is_some_and(|proof|
+                proof["meaning"]==meaning&&proof["surfaceReplayed"]==true&&proof["grammarRevision"]==model.grammar["revision"]&&
+                proof["cost"].as_u64().is_some_and(|cost|cost<=node.cost)){
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
+            let tree=json!({"root":root,"nodes":tree_nodes});
+            let replay=match native_realize(&model,tree.clone(),request,cancel,resident,memory){
+                Ok(replay)=>replay,
+                Err(error) if ["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))=>{
+                    if !error.starts_with("E_CANCELLED"){
+                        let released=drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory);
+                        if drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes)||released{continue;}
+                    }
+                    suspension=Some("native-verification-resource");verification_error=Some(error);break;
+                },Err(error)=>return Err(error),
+            };
+            if replay["state"]!="realized"||replay["text"]!=input||replay["meaning"]!=meaning{
+                state.verification_cursor+=1;consumed+=1;state.total_work+=1;continue;
+            }
+            let result=json!({"meaning":meaning,"tree":tree,"evidence":node.evidence,"cost":node.cost,
+                "surfaceReplayed":true,"grammarRevision":model.grammar["revision"],"lexicalFormReplay":replay["lexicalFormReplay"],"proofGrammarView":replay["proofGrammarView"],"nativeAdmission":replay["controlPhysicalAdmission"],"epistemic":"interpreted-source-assertion-not-world-fact"});
+            if state.verified.get(&key).is_none_or(|old|old["cost"].as_u64().unwrap_or(u64::MAX)>node.cost){
+                let replacement=bytes(&result)?;let previous=state.verified.get(&key).map(bytes).transpose()?.unwrap_or(0);
+                if resident.saturating_sub(previous).saturating_add(replacement)>memory{
+                    drop_preparation(&mut state,&mut resident,&mut cache_bytes,memory);
+                    drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes);
+                    if resident.saturating_sub(previous).saturating_add(replacement)>memory{suspension=Some("memory");break;}
+                }
+                resident=resident.saturating_sub(previous).saturating_add(replacement);state.verified.insert(key,result);
+            }
+            state.verification_cursor+=1;consumed+=1;state.total_work+=1;
+        }
+    }
+    let complete=state.agenda.is_empty()&&state.verification_cursor>=state.nodes.len();
+    let count=state.verified.len();
+    let status=if !complete{"suspended"}else if !chart.unsupported.is_empty(){"incomplete-profile"}else{match count{0=>"unresolved",1=>"understood",_=>"ambiguous"}};
+    let checkpoint_value=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
+    Ok(json!({"state":status,"interpretations":state.verified.values().collect::<Vec<_>>(),"checkpoint":checkpoint_value,
+        "suspension":suspension,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),"completeSearch":complete&&chart.unsupported.is_empty(),"unsupportedDiscontinuousRules":chart.unsupported,
+        "inverseProfile":"ordered-linear-multisegment; discontinuous child identity retained","scanStrategy":if chart.indexed_scans{"exact-category-and-surface-index"}else{"linear-reference"},
+        "completionScanStrategy":completion_strategy,
+        "progress":{"grantWork":consumed,"totalWork":state.total_work,"chartEntries":state.nodes.len(),"pendingTransitions":state.agenda.len(),"verificationCursor":state.verification_cursor,"residentEstimateBytes":resident},
+        "inputDigest":input_digest,"modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
+        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+}
+)||pattern==value.as_str())
+            ||features.get(key).is_some_and(|existing|existing!=value){
+            return Err("E_LANGUAGE_CHECKPOINT: local feature contradicts the selected production".into());
+        }
+        features.insert(key.clone(),value.clone());
+    }
+    features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
         "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
     visiting.remove(&index);Ok((id,meaning))
