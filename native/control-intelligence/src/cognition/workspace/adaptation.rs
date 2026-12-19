@@ -85,7 +85,10 @@ impl Network{
         self.fit_status_with(word,target,self.projection())
     }
     fn fit_status_with(&self,word:&str,target:&str,projection:Projection)->(bool,u64){
-        let Some(h)=self.encode(&features(word),projection)else{
+        self.fit_features(&features(word),target,projection)
+    }
+    fn fit_features(&self,keys:&[String],target:&str,projection:Projection)->(bool,u64){
+        let Some(h)=self.encode(keys,projection)else{
             return (false,((MIN_SCORE+MIN_MARGIN)*SCALE).ceil() as u64);
         };
         let mut target_score=0.;let mut rival=0.0_f64;
@@ -97,7 +100,7 @@ impl Network{
         let distance=(MIN_SCORE-target_score).max(0.)+(MIN_MARGIN-margin).max(0.);
         (target_score>=MIN_SCORE&&margin>=MIN_MARGIN,(distance*SCALE).ceil() as u64)
     }
-    fn update(&mut self,word:&str,target:&str){
+    fn update(&mut self,word:&str,target:&str,local_first:bool){
         let keys=features(word);
         // Learning may initialize newly observed coordinates. Serving does
         // not treat that initialization as evidence for unrelated inputs.
@@ -140,10 +143,45 @@ impl Network{
                 row[j]=quantize(weight+residual*h[j]/norm);
             }
         }
+        if back.iter().all(|&x|x==0.0){
+            // The fitted output weights still depend on this form's newly
+            // acquired coordinates, even if no hidden derivative is needed.
+            for key in keys{
+                if !self.embeddings.contains_key(&key){
+                    let row=init(&key);self.embeddings.insert(key,row);
+                }
+            }
+            return;
+        }
         let rate=0.12/(keys.len()as f64).sqrt();
-        for key in keys{
-            let row=self.embeddings.entry(key.clone()).or_insert_with(||init(&key));
-            for j in 0..WIDTH{row[j]=quantize(scalar(row[j])+rate*back[j]);}
+        let mut multiplicity=BTreeMap::<&str,usize>::new();
+        for key in &keys{*multiplicity.entry(key.as_str()).or_default()+=1;}
+        let mut protected=Vec::new();
+        for (key,count) in multiplicity{
+            let step=rate*count as f64;
+            if let Some(row)=self.embeddings.get_mut(key){
+                if local_first{protected.push((key,step));}
+                else{Self::move_embedding(row,&back,step);}
+            }else{
+                let mut row=init(key);
+                Self::move_embedding(&mut row,&back,step);
+                self.embeddings.insert(key.to_owned(),row);
+            }
+        }
+        // Keep earlier hidden features intact when the output correction and
+        // new local coordinates already meet the real recognition gates.
+        // Widen on an actual fit error, never on a synthetic transfer result.
+        if !protected.is_empty()&&!self.fit_features(&keys,target,self.projection()).0{
+            for (key,step) in protected{
+                if let Some(row)=self.embeddings.get_mut(key){Self::move_embedding(row,&back,step);}
+            }
+        }
+    }
+    fn move_embedding(row:&mut Row,back:&[f64;WIDTH],rate:f64){
+        // Repeated subwords contribute multiplicity to the derivative, not
+        // multiple separately rounded parameter writes.
+        for (weight,&gradient) in row.iter_mut().zip(back){
+            *weight=quantize(scalar(*weight)+rate*gradient);
         }
     }
 }
@@ -366,7 +404,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 trial.evidence_only_passed=Some(acquired_fit&&acquired_transfer);
             }
         }else if !correct||trial.cursor+1==count&&trial.rehearsals==0{
-            net.update(&sample.form,&sample.label);
+            // A rehearsal only follows an error on actual retained forms.
+            net.update(&sample.form,&sample.label,trial.rehearsals==0);
         }
         trial.cursor+=1;used+=1;
         if trial.cursor==count{
