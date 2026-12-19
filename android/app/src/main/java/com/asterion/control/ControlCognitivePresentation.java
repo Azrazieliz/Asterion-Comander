@@ -128,6 +128,17 @@ public final class ControlCognitivePresentation {
             else message="The answer is not complete yet.";
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
+        }else if("provider-observation-unconfirmed".equals(status)&&"invocation".equals(kind)
+                &&INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))
+                &&Boolean.FALSE.equals(result.opt("objectiveComplete"))
+                &&Boolean.FALSE.equals(result.opt("providerObservationRefreshed"))
+                &&Boolean.FALSE.equals(result.opt("worldEffectsExecuted"))
+                &&Boolean.FALSE.equals(result.opt("outputVerified"))
+                &&result.opt("providerRequestId") instanceof String requestId&&!requestId.isBlank()
+                &&result.opt("answer") instanceof String lastObservation&&!lastObservation.isBlank()){
+            // A failed refresh still has the last matched receipt and the safe next
+            // action. Show it as last known, without completing the refresh.
+            message=lastObservation;
         }else if("invocation".equals(kind)&&blocker.opt("detail") instanceof String detail){
             message=detail;
         }else if(taskState(result,"awaiting-action")&&"provider-observation".equals(status)
