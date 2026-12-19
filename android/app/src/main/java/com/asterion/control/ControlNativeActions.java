@@ -187,12 +187,12 @@ final class ControlNativeActions {
             inputs.put(key,given.get(supplied));
             inputEvidence.remove(key);
         }
-        JSONObject priorBinding=null;
+        JSONObject priorBinding=null;boolean priorChecked=false;
         if(args.length()!=0){
             JSONArray order=positionalOrder(descriptor,domain);
             if(continuing)order=pendingOrder(order,domain,pending);
             if(!forSource&&!continuing&&given.length()==0&&args.length()==1&&resultReference(args.opt(0))){
-                priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
+                priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);priorChecked=true;
                 Object reference=args.opt(0);
                 Object previousResult=projectPriorValue(priorBinding,reference);
                 if(previousResult instanceof JSONObject||previousResult instanceof JSONArray){
@@ -236,17 +236,25 @@ final class ControlNativeActions {
                 rejectInput(inputs,inputEvidence,missing,rejected,key,"Its previous source is no longer available.");
                 continue;
             }
-            if(!forSource&&!inputEvidence.has(key)&&resultReference(value)){
-                if(priorBinding==null)priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
-                Object derived=projectPriorValue(priorBinding,value);
-                String component=null;
-                if(derived instanceof JSONObject fields&&resultPath(value).length()==0){derived=fields.opt(key);component=key;}
-                if(!(derived instanceof Integer||derived instanceof Long)){
-                    rejectInput(inputs,inputEvidence,missing,rejected,key,"The previous verified result has no whole number at this input's field.");
-                    continue;
+            if(!forSource&&!inputEvidence.has(key)){
+                boolean reference=resultReference(value);
+                JSONArray expression=integerExpression(value);
+                if(!priorChecked&&(reference||hasResultOperand(expression))){
+                    priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);priorChecked=true;
                 }
-                inputEvidence.put(key,projectedEvidence(priorBinding,value,component));
-                inputs.put(key,value=derived);
+                if(reference||expression!=null){
+                    try{
+                        ResolvedOperand resolved=reference?resultOperand(priorBinding,value,key):calculateOperand(priorBinding,expression,key);
+                        if(resolved.evidence().length()>0)inputEvidence.put(key,resolved.evidence());
+                        inputs.put(key,value=resolved.value());
+                    }catch(ArithmeticException overflow){
+                        rejectInput(inputs,inputEvidence,missing,rejected,key,"The calculation is outside the supported whole-number range.");
+                        continue;
+                    }catch(IllegalArgumentException unavailable){
+                        rejectInput(inputs,inputEvidence,missing,rejected,key,unavailable.getMessage());
+                        continue;
+                    }
+                }
             }
             if(!(value instanceof Integer||value instanceof Long)||inputs.getLong(key)<bounds.getLong(0)||inputs.getLong(key)>bounds.getLong(1))
                 rejectInput(inputs,inputEvidence,missing,rejected,key,"Enter a whole number from "+bounds.getLong(0)+" to "+bounds.getLong(1)+".");
@@ -403,6 +411,60 @@ final class ControlNativeActions {
             if(current==null||current==JSONObject.NULL)return null;
         }
         return current;
+    }
+    private record ResolvedOperand(long value,JSONArray evidence){}
+    private static JSONArray integerExpression(Object value){
+        if(!(value instanceof JSONObject token)||token.length()!=2||!"integer-expression".equals(token.opt("kind")))return null;
+        return token.optJSONArray("postfix");
+    }
+    private static boolean hasResultOperand(JSONArray expression){
+        if(expression!=null)for(int i=0;i<expression.length();i++)if(resultReference(expression.opt(i)))return true;
+        return false;
+    }
+    private static ResolvedOperand resultOperand(JSONObject binding,Object reference,String key)throws Exception{
+        Object derived=projectPriorValue(binding,reference);
+        String component=null;
+        if(derived instanceof JSONObject fields&&resultPath(reference).length()==0){derived=fields.opt(key);component=key;}
+        if(!(derived instanceof Integer||derived instanceof Long))
+            throw new IllegalArgumentException("The previous verified result has no whole number at this input's field.");
+        return new ResolvedOperand(((Number)derived).longValue(),projectedEvidence(binding,reference,component));
+    }
+    private static ResolvedOperand calculateOperand(JSONObject binding,JSONArray expression,String key)throws Exception{
+        java.util.ArrayDeque<Long> stack=new java.util.ArrayDeque<>();
+        java.util.Map<String,Long> projected=new java.util.HashMap<>();
+        java.util.Map<String,JSONObject> evidence=new java.util.LinkedHashMap<>();
+        for(int i=0;i<expression.length();i++){
+            Object token=expression.get(i);
+            if(token instanceof Integer||token instanceof Long)stack.push(((Number)token).longValue());
+            else if(resultReference(token)){
+                String pin=token.toString();
+                Long previous=projected.get(pin);
+                if(previous==null){
+                    ResolvedOperand operand=resultOperand(binding,token,key);previous=operand.value();
+                    projected.put(pin,previous);
+                    for(int j=0;j<operand.evidence().length();j++){
+                        JSONObject source=operand.evidence().getJSONObject(j);
+                        evidence.putIfAbsent(source.toString(),source);
+                    }
+                }
+                stack.push(previous);
+            }else if(token instanceof String op){
+                if("neg".equals(op)&&!stack.isEmpty())stack.push(Math.negateExact(stack.pop()));
+                else if(stack.size()>=2){
+                    long right=stack.pop(),left=stack.pop();
+                    switch(op){
+                        case "add":stack.push(Math.addExact(left,right));break;
+                        case "sub":stack.push(Math.subtractExact(left,right));break;
+                        case "mul":stack.push(Math.multiplyExact(left,right));break;
+                        default:throw new IllegalArgumentException("Supply a complete whole-number calculation.");
+                    }
+                }else throw new IllegalArgumentException("Supply a complete whole-number calculation.");
+            }else throw new IllegalArgumentException("Supply a complete whole-number calculation.");
+        }
+        if(stack.size()!=1)throw new IllegalArgumentException("Supply a complete whole-number calculation.");
+        JSONArray sources=new JSONArray();
+        for(JSONObject source:evidence.values())sources.put(source);
+        return new ResolvedOperand(stack.pop(),sources);
     }
     private static String tupleComponent(JSONArray order,String key)throws Exception{
         for(int i=0;i<order.length();i++)if(key.equals(order.getString(i)))return Integer.toString(i);
