@@ -215,7 +215,6 @@ public final class AssistantActivity extends Activity {
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         composer.setBackgroundColor(Color.TRANSPARENT);composer.setMinHeight(dp(48));
         composer.setSaveEnabled(false); // Android instance state must not contain plaintext draft text.
-        composer.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(AssistantConversation.MAX_DRAFT_CHARS)});
         composer.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence value,int start,int count,int after){}
             public void onTextChanged(CharSequence value,int start,int before,int count){
@@ -529,9 +528,6 @@ public final class AssistantActivity extends Activity {
     }
     private void submitSelection(AssistantConversation owner,AssistantConversation.Message message,String selection){
         if(session.conversation!=owner||!owner.messages.contains(message)||!message.state.equals("completed")||!idle())return;
-        try{
-            if(selection.length()>OnDeviceModelProfile.read(this).inputChars){notice("Selections exceed the current model input budget.");return;}
-        }catch(Exception invalid){notice("The installed model configuration could not be read.");return;}
         session.send(this,selection);
     }
     private AssistantInterfaceView.Host interfaceHost(AssistantConversation owner,AssistantConversation.Message message){
@@ -1457,7 +1453,7 @@ public final class AssistantActivity extends Activity {
         if(result==AssistantTextAttachment.Finish.DISCARDED){notice("Attachment not added because the draft context changed.");return;}
         if(decoded==null){notice("Choose a readable UTF-8 text file up to 16 KB.");return;}
         String addition="\n\nAttached text:\n"+decoded;
-        if(composer.length()+addition.length()>AssistantConversation.MAX_DRAFT_CHARS){
+        if((long)composer.length()+addition.length()>AssistantConversation.MAX_DRAFT_CHARS){
             notice("The complete attachment does not fit in this draft. Shorten it or select a smaller file.");return;
         }
         composer.append(addition);

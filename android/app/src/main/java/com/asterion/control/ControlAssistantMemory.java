@@ -391,7 +391,6 @@ final class ControlAssistantMemory {
             }
             byte[] plain=record.toString().getBytes(StandardCharsets.UTF_8);
             try{
-                if(plain.length>1_000_000)throw new IllegalStateException("conversation_storage_budget_exceeded");
                 Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.ENCRYPT_MODE,key());
                 cipher.updateAAD(conversation.id.getBytes(StandardCharsets.UTF_8));
@@ -407,16 +406,39 @@ final class ControlAssistantMemory {
             }finally{java.util.Arrays.fill(plain,(byte)0);}
         }
     }
+    /** Ciphertext stays in the original atomic, authenticated row. Read pieces
+     * small enough for CursorWindow, binding each to the same nonce and size.
+     * Decryption still authenticates the complete message before JSON parsing. */
+    private static byte[] readConversationBlob(SQLiteDatabase db,String id,byte[] nonce,int size)throws Exception{
+        if(size<16||nonce.length!=12)throw new java.security.GeneralSecurityException("invalid_history_row");
+        byte[] encrypted=new byte[size];
+        StringBuilder iv=new StringBuilder();
+        for(byte b:nonce)iv.append(String.format(Locale.ROOT,"%02X",b&255));
+        int offset=0;
+        while(offset<size){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+            int n=Math.min(128*1024,size-offset);
+            try(Cursor part=db.rawQuery("SELECT substr(payload,?,?) FROM conversation WHERE id=? AND hex(nonce)=? AND length(payload)=CAST(? AS INTEGER)",
+                    new String[]{Integer.toString(offset+1),Integer.toString(n),id,iv.toString(),Integer.toString(size)})){
+                if(!part.moveToFirst())throw new java.security.GeneralSecurityException("history_revision_changed");
+                byte[] chunk=part.getBlob(0);
+                if(chunk.length!=n)throw new java.security.GeneralSecurityException("incomplete_history_row");
+                System.arraycopy(chunk,0,encrypted,offset,n);
+            }
+            offset+=n;
+        }
+        return encrypted;
+    }
     static AssistantConversation loadConversation(Context context,String id)throws Exception{
         synchronized(LOCK){
             Database helper=new Database(context.getApplicationContext());
             try(SQLiteDatabase db=helper.getReadableDatabase();Cursor cursor=db.rawQuery(
-                "SELECT nonce,payload FROM conversation WHERE id=?",new String[]{id})){
+                "SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{id})){
                 if(!cursor.moveToFirst())throw new IllegalArgumentException("conversation_missing");
                 Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,cursor.getBlob(0)));
                 cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
-                byte[] plain=cipher.doFinal(cursor.getBlob(1));
+                byte[] plain=cipher.doFinal(readConversationBlob(db,id,cursor.getBlob(0),cursor.getInt(1)));
                 JSONObject saved;
                 try{saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));}
                 finally{java.util.Arrays.fill(plain,(byte)0);}
@@ -475,8 +497,7 @@ final class ControlAssistantMemory {
         JSONArray result=new JSONArray();
         Database helper=new Database(context.getApplicationContext());
         String projection="SELECT id,updated_ms,length(payload),"+
-            "CASE WHEN length(nonce)=12 THEN nonce END,"+
-            "CASE WHEN length(payload) BETWEEN 16 AND 1000016 THEN payload END FROM conversation ";
+            "CASE WHEN length(nonce)=12 THEN nonce END FROM conversation ";
         String where=after==null?"":"WHERE updated_ms<? OR (updated_ms=? AND id>?) ";
         String[] params=after==null?null:new String[]{
             Long.toString(after.updatedMs()),Long.toString(after.updatedMs()),after.id()};
@@ -490,13 +511,13 @@ final class ControlAssistantMemory {
                 examined++;
                 String id=c.getString(0);
                 last=new HistoryCursor(c.getLong(1),id);
-                if(size<16||size>1_000_016||c.isNull(3)){unreadable++;continue;}
+                if(size<16||c.isNull(3)){unreadable++;continue;}
                 bytes+=size;
                 try{
                     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                     cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,c.getBlob(3)));
                     cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
-                    byte[] plain=cipher.doFinal(c.getBlob(4));
+                    byte[] plain=cipher.doFinal(readConversationBlob(db,id,c.getBlob(3),size));
                     try{
                         JSONObject saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));
                         String title=saved.getString("title"),project=saved.getString("project");
@@ -528,10 +549,10 @@ final class ControlAssistantMemory {
             SecretKey secret=key();
             Database helper=new Database(c.getApplicationContext());
             try(SQLiteDatabase db=helper.getReadableDatabase();Cursor cursor=db.rawQuery(
-                "SELECT id,nonce,payload,updated_ms,length(payload) FROM conversation ORDER BY updated_ms DESC,id",null)){
+                "SELECT id,nonce,updated_ms,length(payload) FROM conversation ORDER BY updated_ms DESC,id",null)){
                 while(cursor.moveToNext()){
                     if(request.isCancelled())throw new InterruptedException("user_cancelled");
-                    long length=cursor.getLong(4);
+                    long length=cursor.getLong(3);
                     if(scanned>=1024||bytes+length>32L*1024*1024||android.os.SystemClock.elapsedRealtime()>deadline){
                         partial=true;break;
                     }
@@ -541,7 +562,7 @@ final class ControlAssistantMemory {
                         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                         cipher.init(Cipher.DECRYPT_MODE,secret,new GCMParameterSpec(128,cursor.getBlob(1)));
                         cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
-                        byte[] plain=cipher.doFinal(cursor.getBlob(2));
+                        byte[] plain=cipher.doFinal(readConversationBlob(db,id,cursor.getBlob(1),(int)length));
                         JSONObject saved;
                         try{saved=new JSONObject(new String(plain,StandardCharsets.UTF_8));}
                         finally{java.util.Arrays.fill(plain,(byte)0);}
@@ -556,7 +577,7 @@ final class ControlAssistantMemory {
                             if(!"completed".equals(message.getString("state"))||
                                (!role.equals("user")&&!role.equals("assistant"))||!seen.add(mid))continue;
                             search.add(id+"/"+mid,project,"Historical "+role+" message; conversation "+id,
-                                message.getString("text"),cursor.getLong(3),true);
+                                message.getString("text"),cursor.getLong(2),true);
                         }
                         if(partial)break;
                     }catch(InterruptedException cancelled){throw cancelled;}

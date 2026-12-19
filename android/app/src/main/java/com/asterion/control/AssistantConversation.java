@@ -37,7 +37,7 @@ final class AssistantConversation {
         if(running())throw new IllegalStateException("conversation_busy");
         pendingSourceId=id;pendingSourceName=name;revision++;
     }
-    static final int MAX_DRAFT_CHARS=98_304; // Maximum admitted signed profile input, not a model change.
+    static final int MAX_DRAFT_CHARS=Integer.MAX_VALUE; // Java string indexing boundary.
     private String draft="";
     private long draftVersion=0;
     private boolean draftDirty=false;
@@ -46,7 +46,7 @@ final class AssistantConversation {
     boolean unsavedDraftChange(){return draftDirty;}
     boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null;}
     void replaceDraft(String value){
-        if(value==null||value.length()>MAX_DRAFT_CHARS)throw new IllegalArgumentException("draft_size");
+        if(value==null)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
     }
     void restoreDraft(String value){replaceDraft(value);draftDirty=false;}
