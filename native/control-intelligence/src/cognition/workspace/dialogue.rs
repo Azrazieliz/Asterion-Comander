@@ -1,0 +1,249 @@
+//! Compose relational discourse over the same Atom, query and proof model.
+//! Expressions outside this grammar remain unresolved. No effects are granted.
+use super::*;
+
+fn relation(word:&str)->Option<&'static str>{
+    match word{
+        "is"|"am"|"are"|"be"=>Some("be"),
+        "has"|"have"=>Some("have"),
+        "use"|"uses"|"utilize"|"utilizes"|"utilise"|"utilises"=>Some("use"),
+        "own"|"owns"=>Some("own"),
+        "read"|"reads"=>Some("read"),
+        "store"|"stores"=>Some("store"),
+        "preserve"|"preserves"=>Some("preserve"),
+        "like"|"likes"=>Some("like"),
+        "prefer"|"prefers"=>Some("prefer"),
+        "need"|"needs"|"require"|"requires"=>Some("need"),
+        "want"|"wants"=>Some("want"),
+        "support"|"supports"=>Some("support"),
+        "contain"|"contains"|"include"|"includes"=>Some("contain"),
+        "run"|"runs"=>Some("run"),
+        "work"|"works"=>Some("work"),
+        "live"|"lives"=>Some("live"),
+        "cost"|"costs"=>Some("cost"),
+        "keep"|"keeps"=>Some("keep"),
+        _=>None,
+    }
+}
+fn focus(s:&Interaction)->Vec<&Value>{
+    let d=&s.discourse;
+    let grounded=d["focus"].as_array().filter(|v|!v.is_empty());
+    grounded.or_else(||d["meaning"]["atoms"].as_array()).into_iter().flatten().collect()
+}
+fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
+    let options=focus(s).iter().filter_map(|a|a["arguments"][slot].as_str()).collect::<BTreeSet<_>>();
+    if options.len()==1{return Ok(json!(options.first().unwrap()));}
+    Err(json!({"kind":"reference-resolution","slot":slot,"options":options}))
+}
+fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
+    match words{
+        []=>Err(Value::Null),
+        ["it"|"they"|"this"|"that"|"those"|"them"]=>referent(s,slot),
+        ["the","former"|"latter"]=>{
+            let items=focus(s);
+            if items.len()!=2{return Err(json!({"kind":"reference-resolution"}));}
+            let v=&items[usize::from(words[1]=="latter")]["arguments"][slot];
+            if v.is_string(){Ok(v.clone())}else{Err(Value::Null)}
+        },
+        _=>{
+            if words.iter().any(|w|matches!(*w,"not"|"or"|"nor"|"except"|"unless"|"if"|"without"|"but"|"never"|"?"|"do"|"does"|"can"|"could"|"may"|"would"|"should"|"must"|"will"|"might"|"don't"|"doesn't"|"can't"|"it's"|"only"|"either")
+                || w.contains([',',';','!','?','"'])||w.ends_with("n't")){return Err(Value::Null);}
+            let label=words.join(" ");
+            if !label.chars().any(char::is_alphanumeric){return Err(Value::Null);}
+            Ok(json!(label))
+        }
+    }
+}
+fn binary(predicate:&str,left:Value,right:Value,negative:bool)->Atom{
+    Atom{predicate:predicate.to_owned(),arguments:vec![left,right],negative}
+}
+fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>{
+    if rows.len()!=1{return Err(json!({"kind":"correction-target"}));}
+    let row=&rows[0];
+    let candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate==row.predicate
+        &&f.atom.arguments.len()==2&&f.atom.arguments[0]==row.arguments[0]
+        &&f.sources.len()==1&&["utterance:","transient:"].iter().any(|prefix|s.source.starts_with(*prefix)&&f.sources[0].starts_with(*prefix))
+        &&old.is_none_or(|o|f.atom.arguments[1]==*o)).collect::<Vec<_>>();
+    let previous=focus(s);
+    let preferred=candidates.iter().filter(|f|previous.iter().any(|a|**a==json!(f.atom))).collect::<Vec<_>>();
+    if preferred.len()==1{return Ok(preferred[0].id.clone());}
+    if candidates.len()==1{return Ok(candidates[0].id.clone());}
+    Err(json!({"kind":"correction-target","options":candidates.iter().map(|f|&f.atom.arguments[1]).collect::<Vec<_>>()}))
+}
+fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->Result<(Atom,bool),Value>{
+    let variable=json!({"var":"subject"});
+    let mut ask=question;
+    let mut neg=false;
+    let mut subject=None;
+    let mut object=None;
+    let mut predicate=None;
+    match words{
+        ["who"|"what","does"|"do",tail @ ..]=>{
+            ask=true;object=Some(json!({"var":"object"}));words=tail;
+        },
+        ["what"|"who"|"where","is"|"are",tail @ ..]=>{
+            ask=true;subject=Some(term(s,tail,0)?);object=Some(json!({"var":"object"}));
+            predicate=Some("be");words=&[];
+        },
+        ["who"|"what",tail @ ..]=>{ask=true;subject=Some(variable);words=tail;},
+        ["is"|"are",tail @ ..]=>{
+            ask=true;predicate=Some("be");
+            let mut candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate=="be")
+                .filter_map(|f|f.atom.arguments.first()?.as_str())
+                .map(|name|name.split_whitespace().collect::<Vec<_>>())
+                .filter(|name|tail.starts_with(name)&&tail.len()>name.len())
+                .map(|name|name.len()).collect::<BTreeSet<_>>();
+            if candidates.len()>1{return Err(json!({"kind":"reference-resolution"}));}
+            let n=candidates.pop_first().unwrap_or(1);
+            if n>=tail.len(){return Err(Value::Null);}
+            subject=Some(term(s,&tail[..n],0)?);words=&tail[n..];
+        },
+        ["do"|"does",tail @ ..]=>{ask=true;words=tail;},
+        ["doesn't"|"don't",tail @ ..] if prior.is_none()=>{ask=true;neg=true;words=tail;},
+        _=>{}
+    }
+    if predicate.is_none(){
+        let position=words.iter().position(|w|relation(w).is_some());
+        if let Some(i)=position{
+            let mut before=&words[..i];
+            if let [head @ ..,"not"|"don't"|"doesn't"]=before{neg=true;before=head;}
+            if let [head @ ..,"does"|"do"]=before{before=head;}
+            if !before.is_empty(){
+                if subject.is_some(){return Err(Value::Null);}
+                subject=Some(term(s,before,0)?);
+            }
+            predicate=relation(words[i]);words=&words[i+1..];
+        }else if let Some(previous)=prior{
+            predicate=Some(previous.predicate.as_str());
+            neg=previous.negative&&!matches!(words.first(),Some(&"not"));
+        }
+    }
+    let Some(pred)=predicate else{return Err(Value::Null);};
+    if let ["not",tail @ ..]=words{
+        if neg{return Err(Value::Null);}
+        neg=true;words=tail;
+    }
+    let left=subject.or_else(||prior.map(|a|a.arguments[0].clone())).ok_or(Value::Null)?;
+    let right=match object{
+        Some(value) if words.is_empty()=>value,
+        Some(_)=>return Err(Value::Null),
+        None=>{
+            if words.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
+            term(s,words,1)?
+        }
+    };
+    Ok((binary(pred,left,right,neg),ask))
+}
+
+fn compose(s:&Interaction)->Result<Value,Value>{
+    let raw=s.text.trim();
+    let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
+    if lower.contains(['?','!','\n','\r'])||lower.contains(". "){return Err(Value::Null);}
+    let mut input=lower.split_whitespace().collect::<Vec<_>>();
+    if input.first()==Some(&"please"){input.remove(0);}
+    let mut words=input.as_slice();
+    let mut ask=raw.ends_with('?');
+    let correction=matches!(words,["actually"|"actually,"|"correction:"|"no,"|"rather,"|"i",..] if
+        words[0]!="i"||words.get(1)==Some(&"meant"));
+    if correction{words=&words[if words[0]=="i"{2}else{1}..];}
+    if let ["can"|"could"|"would","you",tail @ ..]=words{
+        ask=true;words=tail;
+    }
+    if let ["tell"|"remind","me",tail @ ..]=words{
+        ask=true;words=tail;
+    }
+    match words{
+        ["whether"|"if",tail @ ..] if ask=>words=tail,
+        ["remember"|"note","that",tail @ ..]|["remember"|"note",tail @ ..] if !ask=>words=tail,
+        ["is","it","true","that",tail @ ..]=>{words=tail;ask=true;},
+        _=>{}
+    }
+    let previous=&s.discourse["meaning"]["atoms"];
+    let mut rows:Vec<Atom>=vec![];
+    let mut old=None;
+    match words{
+        ["and"|"what"|"how","about",tail @ ..]|["and",tail @ ..] if !correction=>{
+            let mut last:Vec<Atom>=serde_json::from_value(previous.clone()).map_err(|_|json!({"kind":"reference-resolution"}))?;
+            let Some(first)=last.first()else{return Err(Value::Null);};
+            if last.iter().any(|a|a.arguments.len()!=2||a.arguments[0]!=first.arguments[0]){return Err(json!({"kind":"reference-resolution"}));}
+            let slot=if first.arguments[0].is_object(){1}else{0};
+            let replacement=term(s,tail,slot)?;
+            for row in &mut last{row.arguments[slot]=replacement.clone();}
+            rows=last;ask=true;
+        },
+        _ if correction&&!words.iter().any(|w|relation(w).is_some())=>{
+            let former=focus(s);
+            if former.len()!=1{return Err(json!({"kind":"correction-target"}));}
+            let mut a:Atom=serde_json::from_value(former[0].clone()).map_err(|_|Value::Null)?;
+            if a.arguments.len()!=2{return Err(Value::Null);}
+            old=Some(a.arguments[1].clone());
+            let replacement=words.strip_suffix(&["instead"]).unwrap_or(words);
+            let replacement=if let Some(i)=replacement.windows(2).position(|w|w==["instead","of"]){
+                old=Some(term(s,&replacement[i+2..],1)?);&replacement[..i]
+            }else{replacement};
+            a.arguments[1]=term(s,replacement,1)?;rows.push(a);
+        },
+        _=>{
+            for part in words.split(|w|matches!(*w,"and"|"but")){
+                if part.is_empty(){return Err(Value::Null);}
+                let (a,q)=clause(s,part,rows.last(),ask)?;
+                if !rows.is_empty()&&q!=ask{return Err(Value::Null);}
+                ask=q;rows.push(a);
+            }
+        }
+    }
+    if rows.is_empty()||correction&&ask{return Err(Value::Null);}
+    for a in &rows{a.validate(!ask).map_err(|_|Value::Null)?;}
+    let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":rows,"composition":"relational-discourse/1"});
+    if correction{meaning["supersedesFact"]=json!(replace(s,&rows,old.as_ref())?);}
+    Ok(meaning)
+}
+
+pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
+    if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
+    match compose(s){
+        Ok(meaning)=>{
+            s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":s.discourse["source"]}]);
+            s.meaning=meaning;s.language="en".into();s.phase="interpret".into();s.blocker=Value::Null;
+            experience(s,"semantic.discourse",1,Some(true),Value::Null);
+        },
+        Err(detail) if !detail.is_null()=>reject(s,"reference-resolution",detail),
+        Err(_)=>return Ok(false),
+    }
+    Ok(true)
+}
+
+// Retract exactly the selected base. Recompute the closure so no inference
+// retains its proof via the replaced premise or loses a sibling premise.
+pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
+    if let Some(id)=s.meaning["supersedesFact"].as_str(){
+        let mut bases=s.knowledge.bases.clone();
+        let Some(i)=bases.iter().position(|f|f.id==id)else{return Err("E_REVISION: correction target changed".into());};
+        bases.remove(i);bases.extend(add);
+        s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
+        s.revision_receipt=json!({"supersededFact":id,"replacementSource":s.source});
+    }else{s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),add,vec![])?;}
+    Ok(())
+}
+
+pub(super) fn render(s:&Interaction)->Option<Value>{
+    if s.language!="en"||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||s.answers["closureComplete"]!=true{return None;}
+    let meaning=&s.response_meanings[s.response_index];
+    let a=&meaning["atoms"][0];
+    let subject=a["arguments"][0].as_str()?;
+    let object=a["arguments"][1].as_str()?;
+    let verb=a["predicate"].as_str()?;
+    if relation(verb)!=Some(verb)||a["arguments"].as_array()?.len()!=2{return None;}
+    let negative=a["negative"].as_bool()?;
+    let plural=matches!(subject,"i"|"we"|"they"|"you");
+    let surface=match verb{
+        "be"=>format!("{}{}",match subject{"i"=>"am",_ if plural=>"are",_=>"is"},if negative{" not"}else{""}),
+        _ if negative=>format!("{} not {verb}",if plural{"do"}else{"does"}),
+        _ if plural=>verb.into(),
+        "have"=>"has".into(),
+        _=>format!("{verb}s")
+    };
+    let mut chars=subject.chars();
+    let text=format!("{}{} {surface} {object}.",chars.next()?.to_uppercase(),chars.as_str());
+    Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":"verified-relational-clause/1"}))
+}

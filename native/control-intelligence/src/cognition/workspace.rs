@@ -8,6 +8,7 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
 mod query;
+mod dialogue;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -104,6 +105,12 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     let previous=s.knowledge.revision.clone();let phase=s.phase.clone();s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
     s.discourse=context["discourse"].clone();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
+    // A deictic reading and its correction target are valid for one head.
+    if s.meaning["composition"]=="relational-discourse/1"{
+        s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
+        s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
+        s.blocker=Value::Null;s.phase="parse".into();
+    }
     let parsed=!s.meaning.is_null();
     if parsed&&s.meaning["act"]!="formal-computation"{
         s.pending=None;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;
@@ -191,7 +198,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 }
                 s.meaning=interpretation["meaning"].clone();s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
             }
-            else if result["state"]=="unresolved"{s.pending=None;s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});}
+            else if result["state"]=="unresolved"{
+                s.pending=None;
+                if !dialogue::interpret(s,cancel)?{
+                    s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
+                }
+            }
             else{reject(s,"linguistic-evidence",result);}
         },
         "formal"=>{
@@ -230,7 +242,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         let id=digest("control.utterance.fact",&json!({"source":s.source,"atom":atom}))?;
                         if !s.knowledge.bases.iter().any(|f|f.id==id){facts.push(Fact{id,atom,epistemic:Epistemic::Trusted,sources:vec![s.source.clone()],valid:Interval::default()});}
                     }
-                    s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),facts,vec![])?;s.phase="reason".into();
+                    dialogue::revise(s,facts)?;s.phase="reason".into();
                 },
                 "rule"=>{
                     let r=Rule{id:digest("control.utterance.rule",&json!({"source":s.source,"meaning":s.meaning}))?,
@@ -329,12 +341,22 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "realize"=>{
             if s.response_index==s.response_meanings.len(){s.phase="done".into();return Ok(());}
+            if s.meaning["composition"]=="relational-discourse/1"{
+                if let Some(clause)=dialogue::render(s){
+                    s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;
+                    experience(s,"semantic.realize",1,Some(true),Value::Null);
+                    return Ok(());
+                }
+            }
             let mut request=json!({"model":s.model,"meaning":s.response_meanings[s.response_index],"language":s.language,"grant":grant});
             if let Some(cp)=&s.pending{request["generationCheckpoint"]=cp.clone();}
             let result=language::realize(&request,cancel)?;
             experience(s,"language.realize",result["progress"]["grantWork"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="realized"),s.response_meanings[s.response_index].clone());
             if result["state"]=="suspended"{s.pending=Some(result["generationCheckpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="realized"{s.responses.push(result);s.pending=None;s.response_index+=1;s.blocker=Value::Null;}
+            else if let Some(clause)=dialogue::render(s){
+                s.responses.push(clause);s.pending=None;s.response_index+=1;s.blocker=Value::Null;
+            }
             else{reject(s,"expressive-knowledge",json!({"communicativeState":s.response_meanings[s.response_index],"generation":result}));}
         },
         "done"|"blocked"|"awaiting-action"|"deleted"=>{},

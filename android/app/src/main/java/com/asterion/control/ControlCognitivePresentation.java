@@ -144,6 +144,16 @@ public final class ControlCognitivePresentation {
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status))&&
                 result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
             message="No complete answer was established.";
+        }else if("reference-resolution".equals(kind)){
+            JSONObject detail=blocker.optJSONObject("detail");
+            JSONArray options=detail==null?null:detail.optJSONArray("options");
+            boolean correction=detail!=null&&"correction-target".equals(detail.optString("kind"));
+            message=correction?"Which earlier statement should change?":"Which subject or object do you mean?";
+            if(options!=null&&options.length()>0){
+                java.util.StringJoiner choices=new java.util.StringJoiner(", ");
+                for(int i=0;i<options.length();i++)choices.add(options.optString(i));
+                message+=" "+choices.toString();
+            }
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             message=detail!=null&&"ambiguous".equals(detail.opt("state"))
