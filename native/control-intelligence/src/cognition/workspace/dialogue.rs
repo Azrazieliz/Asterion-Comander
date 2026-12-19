@@ -49,7 +49,7 @@ fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
             if v.is_string(){Ok(v.clone())}else{Err(Value::Null)}
         },
         _=>{
-            if words.iter().any(|w|matches!(*w,"not"|"or"|"nor"|"except"|"unless"|"if"|"without"|"but"|"never"|"?"|"do"|"does"|"can"|"could"|"may"|"would"|"should"|"must"|"will"|"might"|"don't"|"doesn't"|"can't"|"it's"|"only"|"either")
+            if words.iter().any(|w|matches!(*w,"and"|"then"|"not"|"or"|"nor"|"except"|"unless"|"if"|"without"|"but"|"never"|"?"|"do"|"does"|"can"|"could"|"may"|"would"|"should"|"must"|"will"|"might"|"don't"|"doesn't"|"can't"|"it's"|"only"|"either")
                 || w.contains([',',';','!','?','"'])||w.ends_with("n't")){return Err(Value::Null);}
             let label=words.join(" ");
             if !label.chars().any(char::is_alphanumeric){return Err(Value::Null);}
@@ -81,7 +81,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
     let mut neg=false;
     let mut subject=None;
     let mut object=None;
-    let mut predicate=None;
+    let mut predicate:Option<&str>=None;
     match words{
         ["who"|"what","does"|"do",tail @ ..]=>{
             ask=true;object=Some(json!({"var":"object"}));words=tail;
@@ -91,7 +91,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
             predicate=Some("be");words=&[];
         },
         ["who"|"what",tail @ ..]=>{ask=true;subject=Some(variable);words=tail;},
-        [aux @ ("is"|"are"|"am"|"isn't"|"aren't"),tail @ ..]=>{
+        [aux @ ("is"|"are"|"am"|"isn't"|"aren't"),tail @ ..] if prior.is_none()=>{
             ask=true;predicate=Some("be");neg=aux.ends_with("n't");
             let mut candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate=="be")
                 .filter_map(|f|f.atom.arguments.first()?.as_str())
@@ -103,7 +103,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
             if n>=tail.len(){return Err(Value::Null);}
             subject=Some(term(s,&tail[..n],0)?);words=&tail[n..];
         },
-        ["do"|"does",tail @ ..]=>{ask=true;words=tail;},
+        ["do"|"does",tail @ ..] if prior.is_none()=>{ask=true;words=tail;},
         ["doesn't"|"don't",tail @ ..] if prior.is_none()=>{ask=true;neg=true;words=tail;},
         _=>{}
     }
@@ -130,7 +130,8 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
                 if subject.is_some(){return Err(Value::Null);}
                 subject=Some(term(s,before,0)?);
             }
-            predicate=relation(words[i]).or(predicate);words=&words[i+1..];
+            if predicate.is_none(){predicate=relation(words[i]);}
+            words=&words[i+1..];
         }else if let Some(previous)=prior{
             predicate=Some(previous.predicate.as_str());
             neg=previous.negative&&!matches!(words.first(),Some(&"not"));
@@ -156,6 +157,46 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
     Ok((binary(pred,left,right,neg),ask))
 }
 
+// Bind the subject of an explicit conditional once. Pronouns in its
+// conclusion refer to this local binder, not a subject from an older turn.
+fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
+    let mut parts=words.split(|w|*w=="then");
+    let left=parts.next().ok_or(Value::Null)?;
+    let right=parts.next().ok_or(Value::Null)?;
+    if parts.next().is_some()||left.is_empty()||right.is_empty(){return Err(Value::Null);}
+    let mut left=left.to_vec();
+    let end=left.last_mut().ok_or(Value::Null)?;
+    *end=(*end).trim_end_matches(',');
+    let mut premises:Vec<Atom>=vec![];
+    for mut part in left.split(|w|*w=="and"){
+        let prior=premises.last();
+        if prior.is_some(){
+            if let ["they"|"it",tail @ ..]=part{part=tail;}
+        }
+        if !part.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
+        let (mut atom,question)=clause(s,part,prior,false)?;
+        if question{return Err(Value::Null);}
+        if let Some(first)=premises.first(){
+            if atom.arguments[0]!=first.arguments[0]{return Err(Value::Null);}
+        }else if matches!(atom.arguments[0].as_str(),Some("someone"|"somebody"|"something"|"anyone"|"anything")){
+            atom.arguments[0]=json!({"var":"subject"});
+        }
+        atom.validate(false).map_err(|_|Value::Null)?;
+        premises.push(atom);
+    }
+    let head=premises.first().ok_or(Value::Null)?;
+    let tail=match right{
+        ["they"|"it"|"that",rest @ ..]=>rest,
+        _ if head.arguments[0].is_string()=>right,
+        _=>return Err(Value::Null),
+    };
+    if !tail.iter().any(|w|relation(w).is_some())||tail.iter().any(|w|matches!(*w,"and"|"or"|"but")){return Err(Value::Null);}
+    let (conclusion,question)=clause(s,tail,Some(head),false)?;
+    if question||conclusion.arguments[0]!=head.arguments[0]{return Err(Value::Null);}
+    conclusion.validate(false).map_err(|_|Value::Null)?;
+    Ok(json!({"act":"rule","premises":premises,"conclusion":conclusion,"composition":"relational-discourse/1"}))
+}
+
 fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
@@ -179,7 +220,13 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     let mut ask=raw.ends_with('?');
     let correction=matches!(words,["actually"|"actually,"|"correction:"|"no,"|"rather,"|"i",..] if
         words[0]!="i"||words.get(1)==Some(&"meant"));
-    if correction{words=&words[if words[0]=="i"{2}else{1}..];}
+    if correction{
+        if words[0]!="i"{words=&words[1..];}
+        if let ["i","meant"|"mean",tail @ ..]=words{words=tail;}
+    }
+    if !ask&&!correction{
+        if let ["if"|"whenever",tail @ ..]=words{return conditional(s,tail);}
+    }
     if let ["can"|"could"|"would","you",tail @ ..]=words{
         ask=true;words=tail;
     }
@@ -192,6 +239,17 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
         ["remember"|"note","that",tail @ ..]|["remember"|"note",tail @ ..] if !ask=>words=tail,
         ["is","it","true","that",tail @ ..]=>{words=tail;ask=true;},
         _=>{}
+    }
+    // Embedded object questions omit the auxiliary. Expand only if
+    // there is a subject and an unambiguous final predicate slot.
+    let mut expanded=Vec::new();
+    if let [wh @ ("what"|"who"),middle @ ..,last]=words{
+        if !middle.is_empty()&&(relation(last).is_some()||s.learning.predict(last).is_some())&&
+            !middle.iter().any(|w|relation(w).is_some()||matches!(*w,"does"|"do"|"doesn't"|"don't"|"and"|"or")) {
+            expanded.extend([*wh,"does"]);
+            expanded.extend_from_slice(middle);
+            expanded.push(*last);words=&expanded;
+        }
     }
     let previous=&s.discourse["meaning"]["atoms"];
     let mut rows:Vec<Atom>=vec![];
@@ -213,10 +271,13 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
             if a.arguments.len()!=2{return Err(Value::Null);}
             old=Some(a.arguments[1].clone());
             let replacement=words.strip_suffix(&["instead"]).unwrap_or(words);
-            let replacement=if let Some(i)=replacement.windows(2).position(|w|w==["instead","of"]){
-                old=Some(term(s,&replacement[i+2..],1)?);&replacement[..i]
-            }else{replacement};
-            a.arguments[1]=term(s,replacement,1)?;rows.push(a);
+            let mut replacement=if let Some(i)=replacement.windows(2).position(|w|w==["instead","of"]||w==["rather","than"]){
+                old=Some(term(s,&replacement[i+2..],1)?);replacement[..i].to_vec()
+            }else if let Some(i)=replacement.iter().position(|w|*w=="not").filter(|i|*i>0){
+                old=Some(term(s,&replacement[i+1..],1)?);replacement[..i].to_vec()
+            }else{replacement.to_vec()};
+            if let Some(end)=replacement.last_mut(){*end=(*end).trim_end_matches(',');}
+            a.arguments[1]=term(s,&replacement,1)?;rows.push(a);
         },
         _=>{
             for part in words.split(|w|matches!(*w,"and"|"but")){
@@ -285,6 +346,7 @@ fn addressed(s:&Interaction,name:&str)->String{
     let rest=text.split_once(' ').map(|(_,tail)|tail);
     match name.split_whitespace().next().unwrap_or(""){
         "i"|"me"=>"you".to_owned(),
+        "you"=>"I".to_owned(),
         "my"=>rest.map(|r|format!("your {r}")).unwrap_or(text),
         "your"=>rest.map(|r|format!("my {r}")).unwrap_or(text),
         _=>text,
@@ -364,10 +426,10 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
     if relation(verb)!=Some(verb)||a["arguments"].as_array()?.len()!=2{return None;}
     let negative=a["negative"].as_bool()?;
     let subject=addressed(s,subject);
-    let object=addressed(s,object);
-    let plural=matches!(subject.as_str(),"i"|"we"|"they"|"you");
+    let object=if object=="you"{"me".to_owned()}else{addressed(s,object)};
+    let plural=matches!(subject.as_str(),"I"|"i"|"we"|"they"|"you");
     let surface=match verb{
-        "be"=>format!("{}{}",match subject.as_str(){"i"=>"am",_ if plural=>"are",_=>"is"},if negative{" not"}else{""}),
+        "be"=>format!("{}{}",match subject.as_str(){"i"|"I"=>"am",_ if plural=>"are",_=>"is"},if negative{" not"}else{""}),
         _ if negative=>format!("{} not {verb}",if plural{"do"}else{"does"}),
         _ if plural=>verb.into(),
         "have"=>"has".into(),
