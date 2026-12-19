@@ -20,7 +20,7 @@ struct Unit {
     declaration_sites: BTreeMap<String, usize>,
     unaliased_import_sites: BTreeMap<String, usize>,
     is_package: bool,
-    passive_package: bool,
+    static_package_names: bool,
 }
 fn identifier(v: &Value) -> Result<String, String> {
     python_source::name(v)
@@ -100,11 +100,13 @@ fn collect_namespace_writes(node: &Value, names: &mut BTreeSet<String>) {
         _ => {}
     }
 }
-fn passive_initializer(body: &[Value]) -> bool {
+fn static_package_bindings(body: &[Value]) -> bool {
     body.iter().all(|statement| match kind(statement) {
         "Pass" => true,
         "Expr" => kind(&statement["value"]) == "Constant" && statement["value"]["value"].is_string(),
-        "ImportFrom" => statement["level"] == 0 && statement["module"] == "__future__",
+        // The parser below admits only explicit, original import bindings.
+        // We link syntax, not the side effects of loading an imported unit.
+        "Import" | "ImportFrom" => true,
         "Assign" => statement["targets"].as_array().is_some_and(|targets|
             targets.len() == 1 && kind(&targets[0]) == "Name" && literal(&statement["value"])),
         _ => false,
@@ -201,7 +203,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         declaration_sites: BTreeMap::new(),
         unaliased_import_sites: BTreeMap::new(),
         is_package,
-        passive_package: is_package && passive_initializer(body),
+        static_package_names: is_package && static_package_bindings(body),
     };
     for (site, statement) in body.iter().enumerate() {
         collect_namespace_writes(statement, &mut unit.mutated_namespaces);
@@ -445,6 +447,47 @@ impl<'a> Linker<'a> {
         self.routes.entry((module.into(), symbol.into())).or_insert_with(|| resolved.route.clone());
         Ok(resolved)
     }
+    fn exported_module(&self, original_module: &str, original_name: &str) -> Result<Option<(String, BTreeSet<String>)>, String> {
+        let (mut module, mut name) = (original_module.to_owned(), original_name.to_owned());
+        let mut visited = BTreeSet::new();
+        let mut evidence = BTreeSet::new();
+        loop {
+            if !visited.insert((module.clone(), name.clone())) {
+                return Err("E_DEPENDENCY: cyclic original module re-export".into());
+            }
+            let child = format!("{module}.{name}");
+            let Some(unit) = self.units.get(&module) else {
+                if self.units.contains_key(&child) { return Err(format!("E_DEPENDENCY: package initializer {module} is absent")); }
+                return Ok(None);
+            };
+            evidence.insert(module.clone());
+            if unit.mutated_namespaces.contains(&name) {
+                return Err(format!("E_UNSUPPORTED: exported namespace {module}.{name} is mutated"));
+            }
+            if let Some(target) = unit.modules.get(&name) { return Ok(Some((target.clone(), evidence))); }
+            if unit.unaliased_modules.contains_key(&name) {
+                // Even a dotted import binds the top-level module object.
+                return Ok(Some((name, evidence)));
+            }
+            let mut loading_original_child = false;
+            if let Some((target, exported)) = unit.symbols.get(&name) {
+                // In the package's own 'from . import child', the assignment
+                // has not happened yet. With no competing declaration, this
+                // resolves the package's exact child rather than a self-cycle.
+                loading_original_child = target == &module && exported == &name;
+                if !loading_original_child {
+                    (module, name) = (target.clone(), exported.clone());
+                    continue;
+                }
+            }
+            if unit.declarations.contains(&name) && !loading_original_child { return Ok(None); }
+            if !self.units.contains_key(&child) { return Ok(None); }
+            if !unit.static_package_names || unit.declarations.contains("__getattr__") {
+                return Err(format!("E_DEPENDENCY: {child} is not an unambiguous original submodule binding"));
+            }
+            return Ok(Some((child, evidence)));
+        }
+    }
     fn module_attribute(&mut self, node: &Value, module: &str, locals: &BTreeSet<String>) -> Result<Option<(String, String)>, String> {
         let Some((root, parts)) = attribute_path(node) else { return Ok(None); };
         if locals.contains(root) { return Ok(None); }
@@ -455,25 +498,17 @@ impl<'a> Linker<'a> {
             let path = std::iter::once(root).chain(package_path.iter().copied()).collect::<Vec<_>>().join(".");
             unit.unaliased_modules.get(root).filter(|imports| imports.contains(&path)).map(|_| path)
         };
-        let target = if let Some(target) = direct.or_else(namespace) {
-            target
+        let (target, exporting_units) = if let Some(target) = direct.or_else(namespace) {
+            (target, BTreeSet::new())
         } else if package_path.is_empty() {
             let Some((package, member)) = unit.symbols.get(root) else { return Ok(None); };
-            let candidate = format!("{package}.{member}");
-            if !self.units.contains_key(&candidate) { return Ok(None); }
-            // An explicit from-import can resolve either a package attribute
-            // or a child module. Only use the child when the supplied package
-            // establishes there is no competing initializer binding.
-            let package_source = self.units.get(package).ok_or("E_DEPENDENCY: package initializer is absent")?;
-            if !package_source.passive_package || package_source.declarations.contains(member)
-                || package_source.declarations.contains("__getattr__") {
-                return Err(format!("E_DEPENDENCY: {package}.{member} is not an unambiguous original submodule binding"));
-            }
-            candidate
+            let Some(resolved) = self.exported_module(package, member)? else { return Ok(None); };
+            resolved
         } else { return Ok(None); };
         if unit.mutated_namespaces.contains(root) {
             return Err(format!("E_UNSUPPORTED: imported namespace {root} is mutated by the original module"));
         }
+        self.used_modules.extend(exporting_units);
         // Keep any supplied parent package bytes in the verified closure;
         // never execute their top-level code or synthesize missing modules.
         for (index, _) in target.match_indices('.') {
