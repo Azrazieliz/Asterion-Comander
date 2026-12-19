@@ -34,6 +34,21 @@ final class ControlNativeCognition {
         StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();
     }
     private static JSONObject copy(JSONObject value)throws Exception{return new JSONObject(value.toString());}
+    // Object serialization order is not computational progress. Native kernels
+    // with an authenticated cursor expose its digest; other typed cursors use
+    // the same order-independent identity used by the durable task store.
+    private static boolean sameCursor(JSONObject prior,JSONObject next)throws Exception{
+        if(prior==null||next==null)return false;
+        Object digest=prior.opt("digest");
+        if(digest instanceof String&&!((String)digest).isEmpty()&&next.opt("digest") instanceof String)
+            return digest.equals(next.get("digest"));
+        return ControlCognitiveTasks.requestSha256(prior).equals(ControlCognitiveTasks.requestSha256(next));
+    }
+    private static boolean stalled(JSONObject prior,JSONObject next,JSONObject result)throws Exception{
+        JSONObject progress=result.optJSONObject("progress");
+        return next==null||(progress!=null&&Boolean.TRUE.equals(progress.opt("zeroProgress")))
+            ||sameCursor(prior,next)||differentGrant(result)||policyBoundary(result)!=null;
+    }
     private static boolean differentGrant(Object value)throws Exception{
         if(value instanceof String)return java.util.Set.of("memory","primitive-grant","native-verification-resource","native-realization-resource","cancelled","interrupted").contains(value);
         if(value instanceof JSONObject){JSONObject object=(JSONObject)value;
@@ -194,11 +209,11 @@ final class ControlNativeCognition {
             }
             JSONObject result=kernel.call(nativeRequest);JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
-            String previous=nativeRequest.optJSONObject("checkpoint")==null?"":nativeRequest.getJSONObject("checkpoint").optString("digest");
+            JSONObject previous=nativeRequest.optJSONObject("checkpoint");
             nativeRequest.put("checkpoint",checkpoint);state.put("nativeRequest",nativeRequest);
             nativeRequest.remove("rebaseContext");nativeRequest.remove("knowledge");nativeRequest.remove("selfModel");nativeRequest.remove("discourse");nativeRequest.remove("nativeLearning");nativeRequest.remove("model");
             JSONObject progress=result.optJSONObject("progress");boolean suspended="suspended".equals(result.optString("state"));
-            boolean unchanged=previous.equals(checkpoint.optString("digest"))||(progress!=null&&progress.optBoolean("zeroProgress",false))||differentGrant(result)||policyBoundary(result)!=null;
+            boolean unchanged=suspended&&stalled(previous,checkpoint,result);
             state.put("presentation",new JSONObject().put("state",result.optString("state")).put("phase",result.optString("phase"))
                 .put("answer",result.opt("answer")).put("objectiveComplete",result.optBoolean("objectiveComplete",false)).put("progress",progress));
             // A completed native quantum is saved even if the host requests a pause
@@ -252,15 +267,20 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.acquire.scientific_models"))next.put("operation","cognition.science.resume");
                 if(operation.equals("cognition.acquire.reuse"))next.put("operation","cognition.engineering.acquire");
             }
-            boolean advanced=checkpoint!=null&&!differentGrant(result)&&policyBoundary(result)==null&&!String.valueOf(request.opt(field)).equals(checkpoint.toString());
+            JSONObject previous=request.optJSONObject(field);
+            boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             envelope.put("nativeComputation",next).put("nativeProgress",result.opt("progress"));
             execution.checkpointCompletedQuantum(envelope);
             if(!unfinished||!advanced){
-                if(!result.has("objectiveComplete"))result.put("objectiveComplete",false).put("computationReturned",true);
+                // A suspended native return cannot discharge the objective, even
+                // if a suboperation supplied its own positive completion flag.
+                if(unfinished)result.put("objectiveComplete",false);
+                else if(!result.has("objectiveComplete"))result.put("objectiveComplete",false).put("computationReturned",true);
                 if(!result.optBoolean("objectiveComplete",false))result.put("blocked",true)
                     .put("blockKind",result.optString("blockKind",unfinished?"resource-admission":"independent-evidence-or-competence"));
                 if(unfinished&&policyBoundary(result)!=null)result.put("blocked",true).put("blockKind","native-profile");
-                result.remove(field);return result.put("continuationInTaskCheckpoint",checkpoint!=null).put("hostSchema",SCHEMA);
+                if(unfinished&&checkpoint==null&&previous==null)result.put("blockKind","missing-native-continuation");
+                result.remove(field);return result.put("continuationInTaskCheckpoint",checkpoint!=null||(unfinished&&previous!=null)).put("hostSchema",SCHEMA);
             }
             execution.yieldNativeQuantum();
             result.remove(field);
@@ -287,21 +307,23 @@ final class ControlNativeCognition {
         while(true){
             if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");
             JSONObject result=kernel.call(request);JSONObject checkpoint=result.getJSONObject("checkpoint");
-            JSONObject progress=result.optJSONObject("progress");boolean stop=differentGrant(result)||policyBoundary(result)!=null||(progress!=null&&progress.optBoolean("zeroProgress",false));
             if(!"suspended".equals(result.optString("state")))return result.put("retention","volatile-history-disabled");
+            boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);
             if(stop&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){
                 JSONObject renewal=admission.renew(grant,reservation,result.getJSONObject("blocker"));
                 if(renewal!=null){
                     JSONObject changes=renewal.getJSONObject("grant");
+                    String previousGrant=ControlCognitiveTasks.requestSha256(grant);long previousReservation=reservation;
                     for(java.util.Iterator<String> it=changes.keys();it.hasNext();){
                         String key=it.next();grant.put(key,changes.get(key));
                     }
                     reservation=renewal.getLong("memoryBytes");
-                    request.put("memory_bytes",reservation);stop=false;
+                    request.put("memory_bytes",reservation);
+                    stop=previousReservation==reservation&&previousGrant.equals(ControlCognitiveTasks.requestSha256(grant));
                 }
             }
             if(stop){
-                result.put("context",context==null?JSONObject.NULL:context);
+                result.put("objectiveComplete",false).put("blocked",true).put("context",context==null?JSONObject.NULL:context);
                 return result.put("retention","volatile-history-disabled");
             }
             request.put("checkpoint",checkpoint);request.remove("nativeLearning");request.remove("discourse");

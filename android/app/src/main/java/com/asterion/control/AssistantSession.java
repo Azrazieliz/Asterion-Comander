@@ -22,6 +22,7 @@ final class AssistantSession {
     private final InferenceGate nativeRequests=new InferenceGate(()->{},()->{});
     private volatile String activeNativeInvocation="";
     private boolean actionBusy;
+    // Main-thread owned. The worker receives only the last delivered turn's context.
     private JSONObject transientCognition;
     private String transientConversation="";
     private InferenceGate.Request modelImportRequest;
@@ -130,6 +131,12 @@ final class AssistantSession {
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
         String project=target.project;
+        String scope=target.id+"/"+project;
+        if(retain||!scope.equals(transientConversation)){
+            transientCognition=null;
+            transientConversation=retain?"":scope;
+        }
+        final JSONObject previousContext=transientCognition;
         String invocation="chat:"+UUID.randomUUID();activeNativeInvocation=invocation;
         status="Running native computation";save(app);changed();
         work.execute(()->{
@@ -154,16 +161,21 @@ final class AssistantSession {
                 JSONObject result;
                 if(operation.equals(ControlNativeCognition.OPERATION)){
                     if(!computation.has("objectiveId"))computation.put("objectiveId",invocation);
-                    if(retain){transientCognition=null;transientConversation="";result=runtime.converse(computation,request::isCancelled);}
-                    else{String scope=target.id+"/"+project;
-                        if(!scope.equals(transientConversation)){transientCognition=null;transientConversation=scope;}
-                        result=runtime.converseTransient(computation,transientCognition,request::isCancelled,liveReceipts);transientCognition=result.optJSONObject("context");}
+                    result=retain?runtime.converse(computation,request::isCancelled):
+                        runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
                 }else result=runtime.executeCancellable(computation,request::isCancelled);
+                JSONObject nextContext=!retain&&operation.equals(ControlNativeCognition.OPERATION)?result.optJSONObject("context"):null;
                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(operation,result);request.recordFinishReason("end_of_generation");
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
-                    target.update(generation,shown.text(),shown.state());
+                    boolean delivered=target.update(generation,shown.text(),shown.state());
+                    // Stop can win after native return but before this callback. Do not remember
+                    // a turn that the owner never received, or discard history on a contextless reply.
+                    if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)
+                            &&!"cancelled".equals(shown.state())&&nextContext!=null
+                            &&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null)
+                        transientCognition=nextContext;
                     status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Native response completed":
                         retain?"Response incomplete":"Native response incomplete; history is disabled";
                     save(app);changed();

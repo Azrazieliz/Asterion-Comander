@@ -20,7 +20,8 @@ fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
     let mut positional=vec![];let mut supplied=BTreeSet::new();
     let mut fields=args.to_owned();
     while let Some(at)=fields.to_ascii_lowercase().find(" and "){fields.replace_range(at..at+5,",");}
-    for field in fields.split(','){
+    if fields.ends_with(','){return None;}
+    for field in fields.split_terminator(','){
         let field=field.trim();let lower=field.to_ascii_lowercase();
         let assignment=["="," is "," to ",":"].iter().find_map(|sep|lower.find(*sep)
             .map(|at|(&field[..at],&field[at+sep.len()..])));
@@ -58,6 +59,29 @@ fn parse(s:&Interaction)->Option<Value>{
         _=>{}
     }
     let prior=&s.discourse["lastInvocation"];
+    // A follow-up supplies data, never authority. The host resolves the
+    // retained record, scope, revision and generation again before invocation.
+    let waiting=&s.discourse["pendingSkillInputs"];
+    if let Some(name)=waiting["skill_id"].as_str(){
+        for intro in ["with ","now with ","use inputs ","supply "]{
+            if let Some(args)=body.strip_prefix(intro){
+                let args=&original[original.len()-args.len()..];
+                if args.trim().is_empty(){return None;}
+                let mut plan=skill(name,args,prior,false)?;
+                if let Some(values)=plan["positional"].as_array().filter(|v|!v.is_empty()){
+                    let missing=waiting["missing"].as_array()?;
+                    // Never guess the ordering of two unnamed fields.
+                    if values.len()!=1||missing.len()!=1{return None;}
+                    let mut named=json!({});
+                    named[missing[0].as_str()?]=values[0].clone();
+                    plan["inputs"]=named;plan["positional"]=json!([]);
+                }
+                plan["completePendingInputs"]=json!(true);
+                plan["expectedRevision"]=waiting["revision"].clone();
+                return Some(plan);
+            }
+        }
+    }
     for intro in ["now with ","again with ","repeat with ","and with ","what about ","now use "]{
         if let Some(args)=body.strip_prefix(intro){
             return skill(prior["skill_id"].as_str()?,&original[original.len()-args.len()..],prior,true);
@@ -76,12 +100,16 @@ fn parse(s:&Interaction)->Option<Value>{
         if !identifier(app)||!identifier(action)||action.contains(' '){return None;}
         return Some(json!({"kind":"signed-action","partner":app,"action":action,"payload":payload}));
     }
+    let explicit_skill=body.starts_with("skill ");
     body=body.strip_prefix("skill ").unwrap_or(body);
     let (name,args,end)=if let Some(prefix)=body.strip_suffix(')'){
         let (name,args)=prefix.split_once('(')?;(name,args,original.len()-1)
     }else{
-        let (name,args)=[" with "," on "," for "," using "].iter().find_map(|sep|body.split_once(*sep))?;
-        (name,args,original.len())
+        match [" with "," on "," for "," using "].iter().find_map(|sep|body.split_once(*sep)){
+            Some((name,args))=>(name,args,original.len()),
+            None if explicit_skill=>(body,"",original.len()),
+            None=>return None,
+        }
     };
     let args=&original[end-args.len()..end];
     let name=name.trim();
