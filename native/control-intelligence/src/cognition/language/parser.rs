@@ -33,6 +33,10 @@ struct Node {
     meaning: Value,
     rule: usize,
     recipe: usize,
+    // Alternate exact evidence for a full-input root with the same chart
+    // state. Do not feed it back into chart joins.
+    #[serde(default,skip_serializing_if="is_false")]
+    root_witness_only:bool,
     children: BTreeMap<String, usize>,
     lexeme: Option<String>,
     form: Option<String>,
@@ -42,6 +46,8 @@ struct Node {
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     segments: Vec<(usize,usize)>,
 }
+
+fn is_false(value:&bool)->bool{!*value}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Task {
@@ -156,7 +162,7 @@ struct Effects {
     tasks: Vec<Task>,
     seen: Vec<String>,
     seeds: Vec<String>,
-    node: Option<(String,Node)>,
+    node: Option<(String,Option<String>,Node)>,
     waiter: Option<Item>,
 }
 
@@ -412,7 +418,7 @@ fn advance_child(chart:&Chart<'_>,state:&Checkpoint,item:&Item,node:&Node,index:
     let requirement=array(rule,"children")?.iter().find(|r|r["role"]==role).ok_or("E_LANGUAGE_MODEL: undeclared semantic role")?;
     let segment=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: exact child segment")? as usize;
     let Some((start,end))=node_segment(node,segment)else{return Ok(None);};
-    if start!=item.position||end<=start||requirement["category"]!=node.category{return Ok(None);}
+    if node.root_witness_only||start!=item.position||end<=start||requirement["category"]!=node.category{return Ok(None);}
     if end>chart.input.len(){return Err("E_LANGUAGE_CHECKPOINT: child span outside original input".into());}
     if item.children.get(role).is_some_and(|previous|*previous!=index){return Ok(None);}
     let mut next=item.clone();
@@ -628,11 +634,27 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
             if !segments.is_empty(){identity["segments"]=json!(segments);}
             let key=digest("control-language-chart-node",&identity)?;
-            if state.node_keys.contains(&key){return Ok(out);}
+            let represented=state.node_keys.contains(&key);
+            let root=state.schema=="asterion.control.language.parse/3"&&segments.is_empty()&&item.origin==0
+                &&item.position==chart.input.len()&&chart.roots.iter().any(|category|rule["category"]==category.as_str());
+            if represented&&!root{return Ok(out);}
             let mut evidence=item.evidence.clone();evidence.extend(correspondence.sources.iter().cloned());evidence.sort();evidence.dedup();
+            let witness=if root{
+                // Semantic identity is sufficient for chart joins, not for
+                // independent native replay or choosing the cheaper proof.
+                // Keep one copy of each concrete root witness in arrival order.
+                let witness=digest("control-language-chart-root-witness",&json!({
+                    "state":key,"rule":item.rule,"recipe":cursor,"children":item.children,"lexeme":item.lexeme,
+                    "form":item.form,"lexicalMeaning":item.lexical_meaning,"evidence":evidence,"cost":item.cost,
+                }))?;
+                if state.node_keys.contains(&witness){return Ok(out);}
+                Some(witness)
+            }else{None};
             let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,meaning,rule:item.rule,recipe:*cursor,
-                children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
-            out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});out.node=Some((key,node));
+                root_witness_only:represented,children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),
+                lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
+            if !represented{out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});}
+            out.node=Some((key,witness,node));
         },
     }
     Ok(out)
@@ -644,6 +666,7 @@ fn restore_join(chart:&mut Chart<'_>,state:&Checkpoint,available:u64,cancel:&Ato
     let mut waiting=JoinIndex::default();
     for(id,node)in state.nodes.iter().enumerate(){
         if cancel.load(Ordering::Acquire){return Ok(0);}
+        if node.root_witness_only{continue;}
         let start=completion_start(node);
         admitted=admitted.saturating_add(completions.admission(&node.category,start));
         if admitted>available{return Ok(0);}
@@ -770,7 +793,10 @@ fn seal(state:&mut Checkpoint)->Result<(),String>{
 fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[String])->Result<Checkpoint,String>{
     if let Some(value)=request.get("checkpoint"){
         let mut state:Checkpoint=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_CHECKPOINT: {e}"))?;
-        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
+        // Older slices keep their existing equivalence policy: they may
+        // have already discarded root alternatives. Do not relabel or
+        // restart their arena midway through a task.
+        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2"|"asterion.control.language.parse/3")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
         let expected=state.state_digest.clone();seal(&mut state)?;
         if expected!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted serialized computation".into());}
         if state.schema=="asterion.control.language.parse/1"{
@@ -787,7 +813,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
     }
     let mut agenda=VecDeque::new();let mut seeded=BTreeSet::new();
     for category in roots{seeded.insert(seed_key(category,0));agenda.push_back(Task::Seed{category:category.clone(),position:0,cursor:0});}
-    Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
+    Ok(Checkpoint{schema:"asterion.control.language.parse/3".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
         seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
         verification_cursor:0,verification_roots:(request["referenceLinearScans"]!=true).then(Vec::new),
         verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
@@ -948,7 +974,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);}
         if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
         let new_replay_root=state.verification_roots.is_some()&&effects.node.as_ref()
-            .is_some_and(|(_,node)|replay_root(node,input.len(),&chart.roots));
+            .is_some_and(|(_,_,node)|replay_root(node,input.len(),&chart.roots));
         // Reserve capacity and serialized decimal ID overhead before append.
         let verification_added=if new_replay_root{128}else{0};
         added=added.saturating_add(verification_added);
@@ -957,8 +983,10 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }else{None};
         let mut join_added=0u64;
         if chart.indexed_join{
-            if let Some((_,node))=&effects.node{
-                join_added=join_added.saturating_add(chart.completions.admission(&node.category,completion_start(node)));
+            if let Some((_,_,node))=&effects.node{
+                if !node.root_witness_only{
+                    join_added=join_added.saturating_add(chart.completions.admission(&node.category,completion_start(node)));
+                }
             }
             if let (Some(waiter),Some(category))=(&effects.waiter,waiter_category){
                 join_added=join_added.saturating_add(chart.waiting.admission(category,waiter.position));
@@ -979,14 +1007,16 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             suspension=Some("memory");break;
         }
         state.agenda.pop_front();state.agenda.extend(effects.tasks);state.seen_items.extend(effects.seen);state.seeded.extend(effects.seeds);
-        if let Some((key,node))=effects.node{
+        if let Some((key,witness,node))=effects.node{
             let id=state.nodes.len();
-            if chart.indexed_join{chart.completions.append(&node.category,completion_start(&node),id);}
+            if chart.indexed_join&&!node.root_witness_only{chart.completions.append(&node.category,completion_start(&node),id);}
             if new_replay_root{
                 state.verification_roots.as_mut().ok_or("E_LANGUAGE_INVARIANT: root index admission")?.push(id);
                 verification_index_bytes=verification_index_bytes.saturating_add(verification_added);
             }
-            state.node_keys.insert(key);state.nodes.push(node);
+            state.node_keys.insert(key);
+            if let Some(witness)=witness{state.node_keys.insert(witness);}
+            state.nodes.push(node);
         }
         if let Some(waiter)=effects.waiter{
             if let Some(category)=waiter_category{chart.waiting.append(category,waiter.position,state.waiters.len());}
