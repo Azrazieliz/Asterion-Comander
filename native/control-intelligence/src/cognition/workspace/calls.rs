@@ -36,6 +36,26 @@ fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
     Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"previousInputs":previous,"positional":positional,
         "expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
 }
+fn partner_observation(parts:&[&str])->Option<Value>{
+    let (verb,tail)=parts.split_first()?;
+    if !matches!(*verb,"check"|"show"|"review"|"interpret"){return None;}
+    let tail=if *verb=="check"{tail.strip_prefix(&["on"]).unwrap_or(tail)}else{tail};
+    let tail=tail.strip_prefix(&["the"]).unwrap_or(tail);
+    let ["plugin"|"partner","receipt"|"result"|"status",rest @ ..]=tail else{return None;};
+    let has_id=!rest.is_empty();
+    let rest=rest.strip_prefix(&["for"]).unwrap_or(rest);
+    let rest=rest.strip_prefix(&["request"]).unwrap_or(rest);
+    let id=match rest{
+        [] if !has_id=>None,
+        [id]=>{
+            let suffix=id.strip_prefix("assistant-")?;
+            if suffix.len()!=36||!suffix.bytes().all(|c|c.is_ascii_hexdigit()||c==b'-'){return None;}
+            Some(*id)
+        }
+        _=>return None,
+    };
+    Some(json!({"kind":"partner-observation","request_id":id,"refresh":*verb=="check"}))
+}
 fn parse(s:&Interaction)->Option<Value>{
     let original=s.text.trim().trim_end_matches(['.','?','!']).trim();
     let lower=original.to_ascii_lowercase();
@@ -44,14 +64,10 @@ fn parse(s:&Interaction)->Option<Value>{
         if let Some(rest)=body.strip_prefix(lead){body=rest.trim_start();}
     }
     let parts=body.split_whitespace().collect::<Vec<_>>();
+    if let Some(plan)=partner_observation(&parts){return Some(plan);}
     match parts.as_slice(){
         ["show"|"list","the","skills"|"plugins"]|["show"|"list","skills"|"plugins"]=>{
             return Some(json!({"kind":"catalog","resource":parts.last()?}));
-        }
-        ["check"|"show"|"review"|"interpret","plugin"|"partner","receipt"|"result"|"status",rest @ ..]=>{
-            if rest.len()>1{return None;}
-            return Some(json!({"kind":"partner-observation","request_id":rest.first(),
-                "refresh":parts[0]=="check"}));
         }
         ["what","did","the","plugin"|"partner","return"]|["what","was","the","plugin","result"]=>{
             return Some(json!({"kind":"partner-observation","refresh":false}));
