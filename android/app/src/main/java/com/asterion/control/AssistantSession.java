@@ -123,11 +123,11 @@ final class AssistantSession {
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
-        boolean natural=source.sourceId.isEmpty()&&image==null&&!admittedPrompt.strip().startsWith("{");
+        boolean conversationTurn=source.sourceId.isEmpty()&&image==null;
         boolean retain=ControlAssistantPreferences.saveHistory(app);
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
-        if(natural&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
+        if(conversationTurn&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
         InferenceGate.Request request=new InferenceGate.Request();
         activeRequest=request;
         String project=target.project;
@@ -150,22 +150,17 @@ final class AssistantSession {
                     editProject(app,target,generation,source,response,exact,invocation,request,runtime);
                     return;
                 }
-                JSONObject computation=exact.startsWith("{")?new JSONObject(exact):new JSONObject()
-                    .put("operation",ControlNativeCognition.OPERATION).put("text",exact)
-                    .put("objectiveId",retain?response.nativeTaskId:invocation).put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0]);
-                computation.put("project",project).put("conversation_id",target.id).put("requestId",invocation);
-                String operation=computation.optString("operation",computation.optString("op",""));
-                if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.evaluate")||operation.equals("foundation.inspect")||
-                     operation.equals("foundation.program.execute")||operation.equals("memory.recall")))
-                    throw new SecurityException("Use the native workspace to review this operation");
-                JSONObject result;
-                if(operation.equals(ControlNativeCognition.OPERATION)){
-                    if(!computation.has("objectiveId"))computation.put("objectiveId",invocation);
-                    result=retain?runtime.converse(computation,request::isCancelled):
-                        runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
-                }else result=runtime.executeCancellable(computation,request::isCancelled);
-                JSONObject nextContext=!retain&&operation.equals(ControlNativeCognition.OPERATION)?result.optJSONObject("context"):null;
-                ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(operation,result);request.recordFinishReason("end_of_generation");
+                // The composer and voice submit text, including pasted JSON or code.
+                // Exact typed native requests have their own explicit entry point.
+                JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
+                    .put("text",exact).put("objectiveId",retain?response.nativeTaskId:invocation)
+                    .put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0])
+                    .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
+                JSONObject result=retain?runtime.converse(computation,request::isCancelled):
+                    runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
+                JSONObject nextContext=retain?null:result.optJSONObject("context");
+                ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                request.recordFinishReason("end_of_generation");
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
