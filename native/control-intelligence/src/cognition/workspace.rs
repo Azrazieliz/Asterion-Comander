@@ -601,7 +601,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"learning-updated"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
-    let mut discourse=if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
+    // A verified answer to a proposed query establishes the answer, not the
+    // proposed interpretation. Future references keep the independent focus.
+    let updates_discourse=s.phase=="done"&&s.meaning["composition"]!=LEARNED_CONTEXT&&
+        matches!(s.meaning["act"].as_str(),Some("assert"|"query"));
+    let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
             for evidence in solution["evidence"].as_array().into_iter().flatten(){
@@ -619,10 +623,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }else{s.discourse.clone()};
     if let Some(body)=discourse.as_object_mut(){
         body.remove("contextLearningExample");
-        if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
+        if updates_discourse{
             body.insert("focusLanguage".into(),json!(s.language));
-            body.insert("independentFocus".into(),json!(s.meaning["composition"]!=LEARNED_CONTEXT&&
-                s.answers["closureComplete"]==true&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
+            body.insert("independentFocus".into(),json!(s.answers["closureComplete"]==true&&
+                matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))));
         }
     }
     if let Some(example)=context_learning_example(&s){discourse["contextLearningExample"]=example;}
