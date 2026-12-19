@@ -3,7 +3,7 @@
 //! stub. A checked straight-line prelude is retained; only the final return is changed.
 use super::*;
 use crate::evolution::Expr;
-use std::ops::Range;
+use std::{collections::BTreeSet,ops::Range};
 
 #[derive(Clone,Copy,PartialEq)]
 enum Target{Python,Int,Long}
@@ -706,7 +706,6 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
     let mut function=locate(src,name,extension.ends_with(".py"),cancel)?;
     let mut fit=vec![];let mut held=vec![];let mut validation=false;
-    let mut domain=crate::evolution::Domain::new();
     for line in lines{
         checked(cancel)?;
         if matches!(line.trim_end_matches(':').to_ascii_lowercase().as_str(),"validation"|"check"|"validate"){
@@ -722,68 +721,96 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         if function.target==Target::Int&&i32::try_from(y).is_err(){
             return Err("Observation is outside the declared Java int return domain".into());
         }
-        // The fitted patch may operate over the bounds of observed *inputs*.
-        // Validation outcomes are never used to fit it or expand those bounds.
-        for (name,&value) in function.arguments.iter().zip(&values){
-            observe_extent(&mut domain,name,value);
-        }
         let inputs=function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>();
         let row=json!({"inputs":inputs,"output":y});
         if validation{held.push(row);}else{fit.push(row);}
     }
     if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
-    let locals=local_extents(&function,&domain,cancel)?;
     let fit_routes=route_observations(&function,&fit,cancel)?;
-    let branch=select_repair(&fit,&fit_routes)?;
+    let (selected,mut prior_final)=choose_arms(&function,src,&fit,&fit_routes,cancel)?;
+    // Freeze the selected arms before even routing held-out examples.
     let held_routes=route_observations(&function,&held,cancel)?;
-    let prior_final=if branch.is_some()&&fit_routes.iter().chain(&held_routes).any(Option::is_none){
-        Some(fallthrough_initializer(&function,src,cancel)?)
-    }else{None};
-    let (fit,protected_fit)=selected_return_rows(&function,fit,fit_routes,branch,prior_final.as_ref(),cancel)?;
-    let (held,protected_held)=selected_return_rows(&function,held,held_routes,branch,prior_final.as_ref(),cancel)?;
-    if fit.is_empty()||held.is_empty(){
-        return Err("Supply fitting and independent validation inputs that both reach the selected return".into());
+    if !selected.contains(&None)&&prior_final.is_none()&&held_routes.iter().any(Option::is_none){
+        prior_final=Some(fallthrough_initializer(&function,src,cancel)?);
     }
-    if let Some(index)=branch{
-        let site=function.early.get(index).and_then(|guard|guard.site.as_ref())
-            .ok_or("Cannot replace the selected early return without changing unsupported source")?;
-        function.span=site.range.clone();function.form=site.form;
+    let (mut fit,protected_fit)=partition_rows(&function,fit,fit_routes,&selected,prior_final.as_ref(),cancel)?;
+    let (mut held,protected_held)=partition_rows(&function,held,held_routes,&selected,prior_final.as_ref(),cancel)?;
+    let fallthrough=ReturnSite{range:function.span.clone(),form:function.form};
+    let mut plan=Vec::new();
+    // Reject missing evidence or inaccessible spans before doing any fitting.
+    for arm in selected{
+        let site=if let Some(index)=arm{
+            function.early.get(index).and_then(|guard|guard.site.as_ref())
+                .ok_or("Cannot replace the selected early return without changing unsupported source")?
+        }else{&fallthrough};
+        let fit=fit.remove(&arm).ok_or("Supply fitting inputs for each selected return")?;
+        let held=held.remove(&arm).ok_or("Supply independent validation inputs for each selected return")?;
+        plan.push((site.range.clone(),site.form,arm,fit,held));
     }
-    if protected_fit>0||protected_held>0{
-        // Observations answered by an unchanged branch do not widen the
-        // operating interval or support claims about the replacement.
-        domain.clear();
-        for row in fit.iter().chain(&held){
-            for name in &function.arguments{
-                let value=row["inputs"][name.as_str()].as_i64().ok_or("Missing fallthrough observation input")?;
-                observe_extent(&mut domain,name,value);
-            }
+    plan.sort_by_key(|(span,_,_,_,_)|span.start);
+    if plan.windows(2).any(|p|p[0].0.end>p[1].0.start){
+        return Err("E_INVARIANT: overlapping source return edits".into());
+    }
+    let mut proposals=Vec::new();
+    for (span,form,arm,fit,held) in plan{
+        checked(cancel)?;
+        function.span=span.clone();function.form=form;
+        let (source,proof)=fit_return(q,src,&function,arm,&fit,&held,cancel)?;
+        proposals.push((span,source,proof));
+    }
+    // All expressions have compiled/qualified in the existing native
+    // induction path. Only now form one replacement source revision.
+    let mut next=src.to_owned();
+    for (span,replacement,_) in proposals.iter().rev(){
+        checked(cancel)?;next.replace_range(span.start..span.end,replacement);
+    }
+    let changed=proposals.len();
+    let mut edits=proposals.into_iter().map(|(_,_,proof)|proof).collect::<Vec<_>>();
+    let mut proof=if changed==1{
+        let mut leaf=edits.pop().ok_or("E_INVARIANT: absent single edit receipt")?;
+        leaf["change"]=json!("expression-repair");leaf
+    }else{json!({"change":"multi-return-expression-repair","edits":edits})};
+    proof["function"]=json!(name);proof["atomic"]=json!(true);
+    proof["protectedReturnCount"]=json!((function.early.len()+1).saturating_sub(changed));
+    proof["protectedFitCases"]=json!(protected_fit);proof["protectedValidationCases"]=json!(protected_held);
+    proof["targetExecuted"]=json!(false);proof["wholeDomainProof"]=json!(false);
+    Ok(Some((next,proof)))
+}
+fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],held:&[Value],
+    cancel:&AtomicBool)->Result<(String,Value),String>
+{
+    let mut domain=crate::evolution::Domain::new();
+    // This branch's rectangle cannot be expanded by observations routed to
+    // other returns. Outputs are never used to define these bounds.
+    for row in fit.iter().chain(held){
+        checked(cancel)?;
+        for name in &function.arguments{
+            let value=row["inputs"][name.as_str()].as_i64().ok_or("Missing branch observation input")?;
+            observe_extent(&mut domain,name,value);
         }
     }
+    let locals=local_extents(function,&domain,cancel)?;
     let request=json!({"operation":"reasoning.synthesize","variables":function.arguments,"examples":fit,"validation":held,
         "memory_bytes":q["memory_bytes"]});
     let result=crate::reasoning::execute_cancelable(&request,cancel)?;
     if result["verification"]["validation_passed"]!=true||result["verification"]["validation_excluded_from_fit"]!=true{
-        return Err(result["reason"].as_str().unwrap_or("The fitted expression failed independent validation").into());
+        return Err(result["reason"].as_str().unwrap_or("A fitted return failed independent validation").into());
     }
     let expr:Expr=serde_json::from_value(result["expression"].clone()).map_err(|e|e.to_string())?;
-    let (emitted,decoded)=checked_emission(&expr,&function,cancel)?;
-    for case in fit.iter().chain(&held){
+    let (emitted,decoded)=checked_emission(&expr,function,cancel)?;
+    for case in fit.iter().chain(held){
         checked(cancel)?;
-        if evaluate(&decoded,&case["inputs"],function.target)!=case["output"].as_i64(){return Err("Target integer semantics differ on a supplied case".into());}
+        if evaluate(&decoded,&case["inputs"],function.target)!=case["output"].as_i64(){
+            return Err("Target integer semantics differ on a supplied case".into());
+        }
     }
-    // A passing sample does not rule out target overflow in the gaps or
-    // justify replacing the previous algorithm outside the observed bounds.
     let extent=range(&decoded,&mut domain,function.target,cancel)?;
-    let (code,guarded)=guarded_replacement(&function,src,emitted,&domain,cancel)?;
-    let mut next=src.to_owned();next.replace_range(function.span,&code);
-    Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
-        "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"targetExecuted":false,
-        "inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,"preservedLocals":locals,
-        "protectedReturnCount":function.early.len(),"protectedFitCases":protected_fit,"protectedValidationCases":protected_held,
-        "editedReturn":if let Some(index)=branch{json!({"kind":"early","ordinal":index+1})}else{json!({"kind":"fallthrough"})},
-        "domainGuardEmitted":guarded,"outsideDomainBehavior":"preserves-prior-return",
-        "wholeDomainProof":false}))))
+    let (code,guarded)=guarded_replacement(function,src,emitted,&domain,cancel)?;
+    let target=if let Some(index)=arm{json!({"kind":"early","ordinal":index+1})}else{json!({"kind":"fallthrough"})};
+    Ok((code,json!({"fit":fit.len(),"validation":held.len(),"nativeRevision":result["package_revision"],
+        "expressionRoundTripVerified":true,"inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,
+        "preservedLocals":locals,"editedReturn":target,"domainGuardEmitted":guarded,
+        "outsideDomainBehavior":"preserves-prior-return"})))
 }
 
 // Resolve the selected signature before asking the host for any executable.
@@ -915,39 +942,52 @@ fn route_observations(function:&Function,rows:&[Value],cancel:&AtomicBool)->Resu
         checked(cancel)?;early_outcome(function,&row["inputs"],cancel)
     }).collect()
 }
-fn select_repair(rows:&[Value],routes:&[Route])->Result<Option<usize>,String>{
-    // Choose only from fitting evidence; held-out outputs must not select or
-    // change the edited branch. An unchanged fallthrough is the default.
-    let mut selected=None;
-    for (row,route) in rows.iter().zip(routes){
+// None is the final return. Some(i) is the original zero-based early branch.
+type ReturnArm=Option<usize>;
+type ArmRows=BTreeMap<ReturnArm,Vec<Value>>;
+fn choose_arms(function:&Function,source:&str,fit:&[Value],routes:&[Route],cancel:&AtomicBool)
+    ->Result<(BTreeSet<ReturnArm>,Option<Initializer>),String>
+{
+    let mut arms=BTreeSet::new();
+    for (row,route) in fit.iter().zip(routes){
         if let Some((branch,value))=*route{
-            if row["output"].as_i64()!=Some(value){
-                if selected.is_some_and(|prior|prior!=branch){
-                    return Err("The repair would have to change more than one early return".into());
-                }
-                selected=Some(branch);
-            }
+            if row["output"].as_i64()!=Some(value){arms.insert(Some(branch));}
         }
     }
-    Ok(selected)
+    // Preserve the established fallthrough-only path when no early mismatch
+    // was supplied. With early mismatches, inspect other fit paths separately.
+    if arms.is_empty(){arms.insert(None);return Ok((arms,None));}
+    let mut original=None;
+    for (row,route) in fit.iter().zip(routes){
+        checked(cancel)?;
+        if route.is_some(){continue;}
+        if original.is_none(){original=Some(fallthrough_initializer(function,source,cancel)?);}
+        let prior=original.as_ref().ok_or("Missing original fallthrough")?;
+        if row["output"].as_i64()!=Some(initializer_at(prior,&scoped_inputs(function,&row["inputs"],cancel)?)?){
+            arms.insert(None);
+        }
+    }
+    Ok((arms,original))
 }
-fn selected_return_rows(function:&Function,rows:Vec<Value>,routes:Vec<Route>,selected:Option<usize>,
-    prior_final:Option<&Initializer>,cancel:&AtomicBool)->Result<(Vec<Value>,usize),String>
+fn partition_rows(function:&Function,rows:Vec<Value>,routes:Vec<Route>,selected:&BTreeSet<ReturnArm>,
+    prior_final:Option<&Initializer>,cancel:&AtomicBool)->Result<(ArmRows,usize),String>
 {
-    let mut kept=Vec::new();let mut protected=0;
+    if rows.len()!=routes.len(){return Err("E_INVARIANT: incomplete source routes".into());}
+    let mut groups=ArmRows::new();let mut protected=0;
     for (row,route) in rows.into_iter().zip(routes){
         checked(cancel)?;
-        if route.map(|(branch,_)|branch)==selected{kept.push(row);continue;}
+        let arm=route.map(|(branch,_)|branch);
+        if selected.contains(&arm){groups.entry(arm).or_default().push(row);continue;}
         let value=if let Some((_,value))=route{value}else{
             let original=prior_final.ok_or("Cannot qualify an observation against the original fallthrough")?;
             initializer_at(original,&scoped_inputs(function,&row["inputs"],cancel)?)?
         };
         if row["output"].as_i64()!=Some(value){
-            return Err("An observation disagrees with a preserved return; no single branch edit is qualified".into());
+            return Err("An observation disagrees with a preserved return; held-out evidence cannot add a repair path".into());
         }
         protected+=1;
     }
-    Ok((kept,protected))
+    Ok((groups,protected))
 }
 fn observe_extent(domain:&mut crate::evolution::Domain,name:&str,value:i64){
     let bounds=domain.entry(name.to_owned()).or_insert([value,value]);
