@@ -424,7 +424,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     .put("resourceRenewals",number).put("resourceRenewal",receipt).put("status","queued")
                     .put("reason","physical_grant_renewed").put("requestedControl","").put("updatedAt",now);
                 if(automatic)task.put("automaticResources",diagnosis);else task.remove("automaticResources");
-                checkpoint.remove("typedNativeReturn"); // The prior stop was for a different grant.
+                // A suspended result is evidence about the previous grant, never the new one.
+                checkpoint.remove("typedNativeReturn");
+                JSONObject conversation=checkpoint.optJSONObject("nativeCognition");
+                if(conversation!=null)conversation.remove("suspendedReturn");
                 task.remove("result");task.remove("objectiveComplete");task.remove("blockKind");task.remove("blockedBy");task.remove("controlTooLate");
             });
     }
@@ -1390,7 +1393,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     // result, not before. A recovery still needs it after a crash.
                     JSONObject sealedCheckpoint=task.getJSONObject("checkpoint");
                     JSONObject cognition=sealedCheckpoint.optJSONObject("nativeCognition");
-                    if(cognition!=null)cognition.remove("contextPublication");
+                    if(cognition!=null){
+                        cognition.remove("contextPublication");
+                        cognition.remove("suspendedReturn");
+                    }
                     sealedCheckpoint.remove("typedNativeReturn");
                     boolean incomplete=Boolean.FALSE.equals(outcome.opt("objectiveComplete"));
                     if(incomplete){
