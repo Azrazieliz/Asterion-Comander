@@ -839,8 +839,8 @@ public final class ControlCognitionActivity extends Activity {
             JSONArray conflicts=memory.optJSONArray("conflicts");if(conflicts!=null&&conflicts.length()>0){gap(c,10);c.addView(text("Conflicting evidence is retained for review",13,DesignSystem.WARNING,false));}
             gap(c,10);HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout actions=DesignSystem.horizontal(this);addAction(actions,"Sources & details",()->memoryDetails(title,memory));
             related.attach(i,c,actions,entry);
-            JSONObject invocation=memory.optJSONObject("value");
-            if(invocation!=null&&"evolution.invoke".equals(invocation.optString("operation")))addAction(actions,"Use mechanism",()->useMechanism(invocation));
+            JSONObject invocation=ControlNativeCognition.qualifiedRetainedInvocation(memory);
+            if(invocation!=null)addAction(actions,"Use mechanism",()->useMechanism(invocation));
             if(!memory.optString("id").isBlank())addAction(actions,"Forget",()->new AlertDialog.Builder(this).setTitle("Forget this knowledge?").setMessage(heading.forgetMessage())
                 .setNegativeButton("Keep",null).setPositiveButton("Forget",(d,w)->perform(()->runtime.execute(new JSONObject().put("operation","memory.forget").put("id",memory.optString("id"))),result->{memoryMatches=null;toast("Knowledge forgotten");refresh();})).show());
             // TalkBack can traverse actions independently of their cards. Name

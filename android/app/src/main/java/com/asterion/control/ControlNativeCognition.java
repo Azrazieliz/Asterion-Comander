@@ -14,8 +14,20 @@ final class ControlNativeCognition {
     interface Kernel { JSONObject call(JSONObject request)throws Exception; }
     private final ControlCognitiveStore store;
     ControlNativeCognition(ControlCognitiveStore store){this.store=store;}
+    static final String RETAINED_EXECUTABLE="native_executable_invocation";
+    static final String EXECUTABLE_QUALIFICATION="asterion.control.verified-invocation/1";
+    static JSONObject qualifiedRetainedInvocation(JSONObject row){
+        if(!RETAINED_EXECUTABLE.equals(row.opt("predicate"))||!row.optBoolean("active",true))return null;
+        JSONObject invocation=row.optJSONObject("value");
+        if(invocation==null||!"evolution.invoke".equals(invocation.opt("operation"))
+            ||!EXECUTABLE_QUALIFICATION.equals(invocation.opt("qualificationSchema"))
+            ||!(invocation.opt("expectedRevision") instanceof String pin)||!pin.matches("[0-9a-f]{64}")
+            ||invocation.optJSONObject("domain")==null)return null;
+        return invocation;
+    }
     static void requirePublicRecord(JSONObject row){
         if(CONTEXT.equals(row.optString("predicate")))throw new SecurityException("native_semantic_context_is_host_owned");
+        if(RETAINED_EXECUTABLE.equals(row.optString("predicate")))throw new SecurityException("native_executable_invocation_is_host_owned");
     }
     private static String hash(String value)throws Exception{
         byte[] bytes=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

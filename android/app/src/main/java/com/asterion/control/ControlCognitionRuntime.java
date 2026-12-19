@@ -631,17 +631,38 @@ public final class ControlCognitionRuntime {
         cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism")).put("predicate","native_executable_source")
             .put("sourceSpan",new JSONObject().put("source_id",retained.getString("id")).put("start",0).put("end",source.length())).put("epistemic","observation").put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
         JSONObject invocation=null;
-        if(evolution!=null){
+        String executable=qualifiedExecutableRevision(evolution,request.optJSONObject("domain"));
+        if(!executable.isEmpty()){
             invocation=new JSONObject().put("operation","evolution.invoke").put("skill_id",request.optString("skill_id","primary"))
-                .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"));
+                .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"))
+                .put("expectedRevision",executable).put("qualificationSchema",ControlNativeCognition.EXECUTABLE_QUALIFICATION);
             if(!conversation.isEmpty())invocation.put("conversation_id",conversation);
             cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism"))
-                .put("predicate","native_executable_invocation").put("value",invocation).put("epistemic","observation")
+                .put("predicate",ControlNativeCognition.RETAINED_EXECUTABLE).put("value",invocation).put("epistemic","observation")
                 .put("source_ids",new JSONArray().put(retained.getString("id"))),scope);
         }
-        return new JSONObject().put("status",evolution==null?"validated_source_only":"validated_scoped_mechanism").put("competence_acquired",evolution!=null).put("synthesis",synthesis)
+        return new JSONObject().put("status",invocation!=null?"validated_scoped_mechanism":
+                evolution==null?"validated_source_only":"retained_evolution_unqualified")
+            .put("competence_acquired",invocation!=null).put("synthesis",synthesis)
             .put("evolution",evolution==null?JSONObject.NULL:evolution).put("knowledge_receipt",receipt).put("invocation",invocation==null?JSONObject.NULL:invocation)
             .put("scope","Example-constrained integer expression; passed withheld observations. General language, engineering and generalization remain unqualified.");
+    }
+    private static String qualifiedExecutableRevision(JSONObject receipt,JSONObject domain)throws Exception{
+        if(receipt==null||domain==null||Boolean.FALSE.equals(receipt.opt("ok")))return "";
+        JSONObject artifact=receipt.optJSONObject("artifact");
+        Object current=receipt.opt("current");
+        if(!(current instanceof String revision)||!revision.matches("[0-9a-f]{64}")||artifact==null
+            ||!"asterion-native-executable".equals(artifact.opt("kind"))||!"ControlCandidate/apply".equals(artifact.opt("entrypoint"))
+            ||!revision.equals(artifact.opt("revision"))||!(artifact.opt("sha256") instanceof String digest)||!digest.matches("[0-9a-f]{64}")
+            ||artifact.optJSONObject("domain")==null||!canonical(domain).equals(canonical(artifact.getJSONObject("domain"))))return "";
+        if(Boolean.TRUE.equals(receipt.opt("reused"))){
+            return Boolean.TRUE.equals(receipt.opt("verified"))&&Boolean.TRUE.equals(receipt.opt("equivalent"))
+                &&Boolean.TRUE.equals(receipt.opt("exactDomainVerified"))&&Boolean.TRUE.equals(receipt.opt("packageIntegrityVerified"))
+                &&revision.equals(receipt.opt("verifiedRevision"))&&receipt.optLong("checkedInputs",0)>0?revision:"";
+        }
+        JSONObject checks=receipt.optJSONObject("independentChecks");
+        return checks!=null&&Boolean.TRUE.equals(checks.opt("exactProgramEquivalence"))
+            &&Boolean.TRUE.equals(checks.opt("safeIntermediateDomain"))&&checks.optLong("retainedAndBoundaryCases",0)>0?revision:"";
     }
     private void recordExperience(String operation,JSONObject result,JSONObject request,long elapsed,boolean completed){
         try{String project=request.optString("project","General"),conversation=request.optString("conversation_id",request.optString("conversationId",""));
