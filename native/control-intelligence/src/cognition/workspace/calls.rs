@@ -39,9 +39,13 @@ fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
             let key=key.trim();
             if !identifier(key)||!supplied.insert(key.to_string()){return None;}
             inputs[key]=argument(value)?;
-        }else{positional.push(argument(field)?);}
+        }else{
+            // Positional prefix followed by named bindings. The host owns the
+            // qualified signature and detects aliasing after exact-case lookup.
+            if !supplied.is_empty(){return None;}
+            positional.push(argument(field)?);
+        }
     }
-    if !positional.is_empty()&&!supplied.is_empty(){return None;}
     let previous=if reuse&&positional.is_empty(){prior["inputs"].clone()}else{json!({})};
     Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"previousInputs":previous,"positional":positional,
         "repeatInvocation":reuse,"expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
@@ -94,14 +98,8 @@ fn parse(s:&Interaction)->Option<Value>{
                 let args=&original[original.len()-args.len()..];
                 if args.trim().is_empty(){return None;}
                 let mut plan=skill(name,args,prior,false)?;
-                if let Some(values)=plan["positional"].as_array().filter(|v|!v.is_empty()){
-                    let missing=waiting["missing"].as_array()?;
-                    // Never guess the ordering of two unnamed fields.
-                    if values.len()!=1||missing.len()!=1{return None;}
-                    let mut named=json!({});
-                    named[missing[0].as_str()?]=values[0].clone();
-                    plan["inputs"]=named;plan["positional"]=json!([]);
-                }
+                // The live host resolves positions only against still-missing
+                // slots of this exact qualified signature, never JSON key order.
                 plan["completePendingInputs"]=json!(true);
                 plan["expectedRevision"]=waiting["revision"].clone();
                 return Some(plan);

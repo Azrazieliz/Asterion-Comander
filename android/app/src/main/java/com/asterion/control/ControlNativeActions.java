@@ -190,7 +190,8 @@ final class ControlNativeActions {
         JSONObject priorBinding=null;
         if(args.length()!=0){
             JSONArray order=positionalOrder(descriptor,domain);
-            if(!forSource&&args.length()==1&&resultReference(args.opt(0))){
+            if(continuing)order=pendingOrder(order,domain,pending);
+            if(!forSource&&!continuing&&given.length()==0&&args.length()==1&&resultReference(args.opt(0))){
                 priorBinding=bindPriorValue(snapshot,discourse,project,conversation,transientTurn);
                 Object reference=args.opt(0);
                 Object previousResult=projectPriorValue(priorBinding,reference);
@@ -209,14 +210,19 @@ final class ControlNativeActions {
                 }else if(previousResult==null){
                     String detail="The requested field is not available in a verified result from this conversation.";
                     return unresolved(result,detail).put("answer",detail);
-                }else if(order!=null&&order.length()==1){
+                }else if(order!=null&&order.length()>0){
                     String key=order.getString(0);inputs.put(key,previousResult);
                     inputEvidence.put(key,projectedEvidence(priorBinding,reference,null));
                 }else return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
             }else{
                 if(order==null||args.length()>order.length())return unresolved(result,"Supply named inputs for "+name+": "+describeDomain(domain)+".");
                 for(int i=0;i<args.length();i++){
-                    String key=order.getString(i);inputs.put(key,args.get(i));inputEvidence.remove(key);
+                    String key=order.getString(i);
+                    if(!assigned.add(key)){
+                        String detail="Input "+key+" was supplied both by position and by name. No skill was run.";
+                        return unresolved(result,detail).put("answer",detail);
+                    }
+                    inputs.put(key,args.get(i));inputEvidence.remove(key);
                 }
             }
         }
@@ -251,11 +257,18 @@ final class ControlNativeActions {
             for(String key:rejected.keySet())instruction.append("\n").append(key).append(": ").append(rejected.get(key));
             if(forSource)return unresolved(result,instruction.toString());
             String next=rejected.isEmpty()?missing.first():rejected.firstKey();
-            String detail=instruction.append("\nReply in the form: with ").append(next).append("=<value>.").toString();
             JSONObject waiting=new JSONObject().put("skill_id",descriptor.getString("skill_id"))
                 .put("project",project).put("conversation_id",conversation).put("recordId",recordId)
                 .put("sourceGeneration",descriptor.getString("source_generation")).put("revision",descriptor.getString("expectedRevision"))
                 .put("inputs",inputs).put("inputEvidence",inputEvidence).put("missing",new JSONArray(missing));
+            instruction.append("\nReply in the form: with ").append(next).append("=<value>.");
+            JSONArray gaps=pendingOrder(positionalOrder(descriptor,domain),domain,waiting);
+            if(gaps!=null&&gaps.length()>1){
+                java.util.List<String> sequence=new java.util.ArrayList<>();
+                for(int i=0;i<gaps.length();i++)sequence.add(gaps.getString(i));
+                instruction.append(" For positional values, use this order: ").append(String.join(", ",sequence)).append(".");
+            }
+            String detail=instruction.toString();
             discourse.put("pendingSkillInputs",waiting);
             linkSkillEvidence(discourse,recordId);
             linkInputEvidence(context,discourse,inputEvidence);
@@ -403,6 +416,21 @@ final class ControlNativeActions {
         for(int i=0;i<order.length();i++)
             if(!(order.opt(i) instanceof String key)||!domain.has(key)||!used.add(key))return null;
         return order;
+    }
+    /** Fill gaps in the qualified declaration order, never in the stored
+     * display order (the prompt sorts its missing keys alphabetically). */
+    private static JSONArray pendingOrder(JSONArray order,JSONObject domain,JSONObject pending)throws Exception{
+        JSONArray missing=pending.optJSONArray("missing");
+        if(missing==null||missing.length()==0)return null;
+        java.util.Set<String> gaps=new java.util.HashSet<>();
+        for(int i=0;i<missing.length();i++){
+            if(!(missing.opt(i) instanceof String key)||!domain.has(key)||!gaps.add(key))return null;
+        }
+        if(gaps.size()==1)return new JSONArray().put(missing.getString(0));
+        if(order==null)return null;
+        JSONArray filtered=new JSONArray();
+        for(int i=0;i<order.length();i++)if(gaps.contains(order.getString(i)))filtered.put(order.getString(i));
+        return filtered.length()==gaps.size()?filtered:null;
     }
     private static JSONObject structuredInputs(JSONObject domain,JSONArray order,Object value)throws Exception{
         JSONObject bound=new JSONObject();
