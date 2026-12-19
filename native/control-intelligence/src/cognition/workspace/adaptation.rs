@@ -259,10 +259,22 @@ struct UnresolvedCorrection{
 struct RejectedFit{
     input:String,source:String,receipt:Value,
 }
+// The last-known-good state includes the evidence masks, not just weights.
+// Own only entries removed by promotion; entries untouched by promotion stay
+// in the live maps. Feedback received after promotion has priority on undo.
+#[derive(Clone,Default,Serialize,Deserialize,Debug)]
+struct RollbackEvidence{
+    deferred:BTreeMap<String,Observation>,
+    corrections:BTreeMap<String,UnresolvedCorrection>,
+    rejected:BTreeMap<String,RejectedFit>,
+    later_feedback:BTreeMap<String,Observation>,
+}
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 pub(super) struct Learning{
     active:Revision,
     previous:Option<Revision>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    rollback_evidence:Option<RollbackEvidence>,
     // Only explicit feedback with a fitted form may wait for more evidence.
     // These are observations, not active parameters or predictions.
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
@@ -308,6 +320,10 @@ impl Learning{
             .chain(self.deferred.values()).map(|o|o.source.clone())
             .chain(self.corrections.values().map(|c|c.source.clone()))
             .chain(self.rejected.values().map(|fit|fit.source.clone()))
+            .chain(self.rollback_evidence.iter().flat_map(|undo|
+                undo.deferred.values().chain(undo.later_feedback.values()).map(|o|o.source.clone())
+                .chain(undo.corrections.values().map(|c|c.source.clone()))
+                .chain(undo.rejected.values().map(|fit|fit.source.clone()))))
     }
     fn fit_input(&self,replay:&[Observation],genuine:&BTreeSet<usize>)->Result<String,String>{
         // Source IDs are tracked separately as provenance. Changing only the
@@ -340,6 +356,11 @@ impl Learning{
 fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
     let active=&s.learning.active;
     let mut observation=Observation{form:form.into(),label:label.into(),source:s.source.clone(),attested_revision:None};
+    if explicit&&s.learning.previous.is_some(){
+        let undo=s.learning.rollback_evidence.get_or_insert_with(RollbackEvidence::default);
+        undo.deferred.remove(form);undo.corrections.remove(form);undo.rejected.remove(form);
+        undo.later_feedback.insert(form.into(),observation.clone());
+    }
     let corroborated=if explicit&&!s.learning.deferred.is_empty(){
         let known=active.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
         let counterpart=observation.probe();
@@ -435,6 +456,28 @@ pub(super) fn instruction(s:&mut Interaction)->Result<bool,String>{
             let Some(previous)=s.learning.previous.take()else{reject(s,"no-learning-predecessor",Value::Null);return Ok(true);};
             s.learning.active=previous;
             let pin=digest("control.local.parameters",&encode(&s.learning.active.net)?)?;
+            if let Some(undo)=s.learning.rollback_evidence.take(){
+                for (key,row) in undo.deferred{s.learning.deferred.entry(key).or_insert(row);}
+                for (key,row) in undo.corrections{s.learning.corrections.entry(key).or_insert(row);}
+                // A failed-fit memo is still gated by the full fit input.
+                for (key,row) in undo.rejected{s.learning.rejected.entry(key).or_insert(row);}
+                // Roll back parameters, not the owner's subsequent feedback.
+                // Recheck the restored predictor rather than reviving a margin
+                // measured against the discarded network. Never fit on undo.
+                for (form,row) in undo.later_feedback{
+                    let predicted=s.learning.active.net.predict(&form);
+                    if predicted.is_some_and(|(label,_)|label==row.label){
+                        s.learning.corrections.remove(&form);
+                    }else{
+                        let contradicted=predicted.map(|(label,margin8192)|ContradictedPrediction{
+                            revision:pin.clone(),predicate:label.to_owned(),margin8192,
+                        });
+                        s.learning.corrections.insert(form,UnresolvedCorrection{
+                            expected:row.label,source:row.source,contradicted,
+                        });
+                    }
+                }
+            }
             s.learning.receipt=json!({"state":"rolled-back","revision":pin});
             s.meaning=json!({"act":"rollback-learning"});
             s.answers=json!({"status":"learning-updated","revision":pin});
@@ -572,12 +615,15 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     if trial.passed{
-        s.learning.deferred.remove(&sample.form);
-        if trial.explicit{s.learning.corrections.remove(&sample.form);}
-        for form in &trial.deferred_forms{
-            s.learning.deferred.remove(form);
-            s.learning.corrections.remove(form);
+        let mut undo=RollbackEvidence::default();
+        for form in std::iter::once(&sample.form).chain(trial.deferred_forms.iter()){
+            if let Some(row)=s.learning.deferred.remove(form){undo.deferred.insert(form.clone(),row);}
+            if trial.explicit{
+                if let Some(row)=s.learning.corrections.remove(form){undo.corrections.insert(form.clone(),row);}
+            }
         }
+        undo.rejected=std::mem::take(&mut s.learning.rejected);
+        s.learning.rollback_evidence=Some(undo);
     }else if trial.explicit{
         s.learning.retain_unresolved_correction(&sample)?;
         // A transfer rejection does not revoke the owner's demonstrated form.
@@ -599,7 +645,6 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     s.pending=None;
     if trial.passed{
         s.learning.previous=Some(std::mem::replace(&mut s.learning.active,trial.candidate));
-        s.learning.rejected.clear();
     }else if trial.explicit&&trial.fit_protocol==FIT_PROTOCOL{
         let input=s.learning.fit_input(&trial.candidate.replay,&trial.genuine_holdouts)?;
         s.learning.rejected.insert(sample.form.clone(),RejectedFit{
