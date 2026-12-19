@@ -1,0 +1,67 @@
+//! Parse complete call expressions. Only the host has a skill catalog,
+//! authority over providers, or permission to attach observed receipts.
+use super::*;
+
+fn identifier(s:&str)->bool{
+    !s.is_empty()&&s.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|' '))
+}
+fn argument(value:&str,prior:&Value)->Option<i64>{
+    match value.trim(){
+        "it"|"result"|"the result"|"that"=>prior["result"].as_i64(),
+        number=>number.parse().ok(),
+    }
+}
+fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
+    if !identifier(name){return None;}
+    let mut inputs=if reuse{prior["inputs"].clone()}else{json!({})};
+    let mut positional=vec![];let mut supplied=BTreeSet::new();
+    for field in args.replace(" and ",",").split(','){
+        let field=field.trim();
+        if let Some((key,value))=field.split_once('=').or_else(||field.split_once(" is ")){
+            let key=key.trim();
+            if !identifier(key)||!supplied.insert(key.to_string()){return None;}
+            inputs[key]=json!(argument(value,prior)?);
+        }else{positional.push(argument(field,prior)?);}
+    }
+    if !positional.is_empty()&&!supplied.is_empty(){return None;}
+    if !positional.is_empty(){inputs=json!({});}
+    Some(json!({"kind":"retained-skill","skill_id":name,"inputs":inputs,"positional":positional,
+        "expectedRevision":if reuse{prior["revision"].clone()}else{Value::Null}}))
+}
+fn parse(s:&Interaction)->Option<Value>{
+    let original=s.text.trim().trim_end_matches(['.','?','!']).trim();
+    let lower=original.to_ascii_lowercase();
+    let mut body=lower.as_str();
+    for lead in ["could you ","can you ","would you ","please "]{
+        if let Some(rest)=body.strip_prefix(lead){body=rest.trim_start();}
+    }
+    let prior=&s.discourse["lastInvocation"];
+    for intro in ["now with ","again with ","repeat with ","and with ","what about ","now use "]{
+        if let Some(args)=body.strip_prefix(intro){return skill(prior["skill_id"].as_str()?,args,prior,true);}
+    }
+    let lead=["run ","apply ","invoke ","use ","call ","execute ","evaluate "].into_iter().find(|p|body.starts_with(*p))?;
+    body=body[lead.len()..].trim_start();
+    if let Some(plugin)=body.strip_prefix("plugin "){
+        let (target,payload)=if let Some(index)=plugin.find('{'){
+            let start=lower.len()-plugin.len()+index;
+            let value:Value=serde_json::from_str(&original[start..]).ok()?;
+            if !value.is_object(){return None;}
+            (plugin[..index].trim_end().trim_end_matches(" with"),value)
+        }else{(plugin,json!({}))};
+        let (app,action)=target.rsplit_once(' ')?;
+        if !identifier(app)||!identifier(action)||action.contains(' '){return None;}
+        return Some(json!({"kind":"signed-action","partner":app,"action":action,"payload":payload}));
+    }
+    body=body.strip_prefix("skill ").unwrap_or(body);
+    let (name,args)=if let Some(prefix)=body.strip_suffix(')'){prefix.split_once('(')?}
+        else{body.split_once(" with ").or_else(||body.split_once(" on ")).or_else(||body.split_once(" for "))?};
+    let name=name.trim();
+    if matches!(name,"it"|"that"|"the same skill"){skill(prior["skill_id"].as_str()?,args,prior,true)}
+    else{skill(name,args,prior,false)}
+}
+pub(super) fn interpret(s:&mut Interaction)->bool{
+    let Some(plan)=parse(s)else{return false;};
+    s.meaning=json!({"act":"invoke","arguments":plan,"utteranceSource":s.source});
+    s.interpretations=json!([{"meaning":s.meaning}]);s.plan=plan;s.phase="awaiting-action".into();
+    s.blocker=Value::Null;true
+}

@@ -99,7 +99,7 @@ public final class ControlCognitionRuntime {
         try{
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
-                operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,this::cognitiveQuantum):
+                operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
@@ -448,12 +448,17 @@ public final class ControlCognitionRuntime {
         execution.checkpoint(progress.put("continuation",next));
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
+    private JSONObject conversationQuantum(JSONObject owner,JSONObject request)throws Exception{
+        JSONObject result=cognitiveQuantum(request);
+        if(!"cognition.interact".equals(request.opt("operation")))return result;
+        return ControlNativeActions.finish(app,cognition,owner,result,this::execute);
+    }
     private JSONObject cognitiveQuantum(JSONObject request)throws Exception{
         updateDeviceHealth();return nativeCall(request,true);
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,this::cognitiveQuantum,cancelled);}
+        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum),cancelled);}
         finally{conversationalCancellation.remove();}
     }
     /** Natural text owns a durable task. UI detachment does not discard its cursor. */
@@ -635,7 +640,8 @@ public final class ControlCognitionRuntime {
         if(!executable.isEmpty()){
             invocation=new JSONObject().put("operation","evolution.invoke").put("skill_id",request.optString("skill_id","primary"))
                 .put("project",project).put("source_generation",checkpoint.getString("source_generation")).put("domain",request.getJSONObject("domain"))
-                .put("expectedRevision",executable).put("qualificationSchema",ControlNativeCognition.EXECUTABLE_QUALIFICATION);
+                .put("expectedRevision",executable).put("qualificationSchema",ControlNativeCognition.EXECUTABLE_QUALIFICATION)
+                .put("variables",request.optJSONArray("variables"));
             if(!conversation.isEmpty())invocation.put("conversation_id",conversation);
             cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",request.optString("skill_id","Constructed mechanism"))
                 .put("predicate",ControlNativeCognition.RETAINED_EXECUTABLE).put("value",invocation).put("epistemic","observation")
@@ -672,7 +678,9 @@ public final class ControlCognitionRuntime {
             JSONArray evidence=new JSONArray(),recordEvidence=new JSONArray();String nativeContext="";
             if(operation.equals(ControlNativeCognition.OPERATION)){
                 JSONObject context=result.optJSONObject("context");
-                if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");}
+                if(context!=null){evidence=new JSONArray(context.getJSONArray("sourceDependencies").toString());nativeContext=result.optString("contextRecordId","");
+                    JSONObject discourse=context.optJSONObject("discourse");
+                    if(discourse!=null&&discourse.optJSONArray("record_ids")!=null)recordEvidence=discourse.getJSONArray("record_ids");}
                 else{String utterance=ControlNativeCognition.sourceIdentity(request);if(cognition.sourceSnapshot(utterance)!=null)evidence.put(utterance);}
             }else if(operation.startsWith("cognition.")){
                 ControlCognitiveTasks.Execution running=currentExecution.get();

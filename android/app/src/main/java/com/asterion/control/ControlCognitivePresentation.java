@@ -128,6 +128,12 @@ public final class ControlCognitivePresentation {
             else message="The answer is not complete yet.";
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
+        }else if("invocation".equals(kind)&&blocker.opt("detail") instanceof String detail){
+            message=detail;
+        }else if(taskState(result,"awaiting-action")&&"reviewable-proposal".equals(status)
+                &&Boolean.TRUE.equals(result.opt("authorizationPending"))&&Boolean.FALSE.equals(result.opt("providerCompleted"))
+                &&result.opt("answer") instanceof String proposal&&!proposal.isBlank()){
+            return new Reply(proposal,"completed");
         }else if(taskState(result,"awaiting-action")){
             message="A plan is ready. It still needs authorized execution and an observed outcome.";
         }else if(conflict){
@@ -141,7 +147,7 @@ public final class ControlCognitivePresentation {
             (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
-            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status))&&
+            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
             message="No complete answer was established.";
         }else if("learning-assessment".equals(kind)){

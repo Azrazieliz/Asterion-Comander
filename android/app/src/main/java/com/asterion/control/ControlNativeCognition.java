@@ -124,7 +124,13 @@ final class ControlNativeCognition {
         state.put("contextRecordId",id);result.put("contextRecordId",id);
         JSONObject records=snapshot.getJSONObject("records");if(records.has(id))return; // restart after committed context, before task receipt
         JSONArray supersedes=new JSONArray();String prior=state.optString("priorRecord","");if(!prior.isEmpty()&&records.has(prior))supersedes.put(prior);
-        store.apply("memory.put",new JSONObject().put("id",id).put("project",state.getString("project"))
+        JSONObject discourse=context.optJSONObject("discourse");
+        JSONArray skills=discourse==null?null:discourse.optJSONArray("record_ids");
+        if(skills!=null)for(int i=0;i<skills.length();i++){
+            JSONObject row=records.optJSONObject(skills.getString(i));
+            if(row==null||qualifiedRetainedInvocation(row)==null)throw new SecurityException("skill_evidence_revoked");
+        }
+        store.apply("memory.put",new JSONObject().put("id",id).put("record_ids",skills).put("project",state.getString("project"))
             .put("native_origin",SCHEMA)
             .put("subject",state.getString("conversation")).put("predicate",CONTEXT).put("value",context)
             .put("epistemic","inference").put("source_ids",new JSONArray(sources))

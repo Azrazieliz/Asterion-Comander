@@ -10,6 +10,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 mod query;
 mod dialogue;
 mod adaptation;
+mod calls;
 
 const SCHEMA:&str="asterion.control.interaction/1";
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -111,10 +112,10 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
-    if s.meaning["composition"]=="relational-discourse/1"||s.phase=="adapt"||matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning")){
+    if s.meaning["composition"]=="relational-discourse/1"||s.meaning["act"]=="invoke"||s.phase=="adapt"||matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning")){
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
-        s.blocker=Value::Null;s.phase="parse".into();
+        s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse".into();
     }
     let parsed=!s.meaning.is_null();
     if parsed&&s.meaning["act"]!="formal-computation"{
@@ -206,7 +207,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             else if result["state"]=="unresolved"{
                 s.pending=None;
-                if !dialogue::interpret(s,cancel)?{
+                if !calls::interpret(s)&&!dialogue::interpret(s,cancel)?{
                     s.phase="formal".into();s.blocker=json!({"kind":"linguistic-evidence","detail":result});
                 }
             }
@@ -401,7 +402,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"learning-updated"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
-    let discourse=if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
+    let mut discourse=if s.phase=="done"&&matches!(s.meaning["act"].as_str(),Some("assert"|"query")){
         let mut focus=BTreeMap::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
             for evidence in solution["evidence"].as_array().into_iter().flatten(){
@@ -410,6 +411,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         json!({"source":s.source,"meaning":s.meaning,"focus":focus.into_values().collect::<Vec<_>>()})
     }else{s.discourse.clone()};
+    if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
