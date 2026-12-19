@@ -186,10 +186,47 @@ public final class ControlCognitivePresentation {
                 ?"I found more than one interpretation. Please rephrase the request."
                 :"I couldn’t interpret that request. Please rephrase it.";
         }else if("expressive-knowledge".equals(kind)){
-            message="I couldn’t put the result into a complete answer.";
+            String matches=groundedMatches(result,answers);
+            message=matches==null?"I couldn’t put the result into a complete answer.":
+                "The available evidence supports these matches. I couldn’t turn them into a full reply.\n"+matches;
         }else message="No complete answer was established.";
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    /** Expose exact joined query bindings when only expression failed. Neither
+     * an interpretation, a partly realized clause, nor a conditional match is a result. */
+    private static String groundedMatches(JSONObject result,JSONObject answers){
+        if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))
+                ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null
+                ||!"supported".equals(answers.opt("status"))||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
+        JSONObject meaning=result.optJSONObject("meaning");
+        if(meaning==null||!"query".equals(meaning.opt("act")))return null;
+        JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions"),
+            conflicts=answers.optJSONArray("conflicts");
+        if(conjuncts==null||conjuncts.length()==0||solutions==null||solutions.length()==0
+                ||conflicts==null||conflicts.length()!=0)return null;
+        java.util.LinkedHashSet<String> rows=new java.util.LinkedHashSet<>();
+        for(int i=0;i<solutions.length();i++){
+            JSONObject solution=solutions.optJSONObject(i);
+            if(solution==null)return null;
+            JSONObject bindings=solution.optJSONObject("bindings");
+            JSONArray evidence=solution.optJSONArray("evidence");
+            if(bindings==null||bindings.length()==0||evidence==null||evidence.length()!=conjuncts.length())return null;
+            for(int j=0;j<evidence.length();j++){
+                JSONObject witness=evidence.optJSONObject(j);
+                if(witness==null||!Boolean.TRUE.equals(witness.opt("supportsRequestedPolarity")))return null;
+            }
+            java.util.TreeMap<String,String> ordered=new java.util.TreeMap<>();
+            for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
+                String key=keys.next();Object value=bindings.opt(key);
+                if(!(value instanceof String||value instanceof Number||value instanceof Boolean))return null;
+                ordered.put(key,term(value.toString()));
+            }
+            java.util.StringJoiner row=new java.util.StringJoiner(" · ");
+            ordered.forEach((key,value)->row.add(ordered.size()==1?value:term(key)+": "+value));
+            rows.add("• "+row);
+        }
+        return String.join("\n",rows);
     }
     private static boolean rejectedProof(JSONObject receipt){
         return receipt!=null&&(Boolean.FALSE.equals(receipt.opt("objectiveComplete"))||GROUNDED.equals(receipt.opt("schema")))

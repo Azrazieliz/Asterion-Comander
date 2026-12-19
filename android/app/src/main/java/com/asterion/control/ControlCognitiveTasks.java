@@ -1274,6 +1274,10 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                     blockInvalid(task,((InvalidContinuation)error).kind,now);
                 }else if(error==null){
                     task.put("result",copy(outcome));task.remove("continuationPending");task.remove("cognitiveContinuationPending");
+                    // Retire the staging receipt in the same seal as the final
+                    // result, not before. A recovery still needs it after a crash.
+                    JSONObject cognition=task.getJSONObject("checkpoint").optJSONObject("nativeCognition");
+                    if(cognition!=null)cognition.remove("contextPublication");
                     boolean incomplete=Boolean.FALSE.equals(outcome.opt("objectiveComplete"));
                     if(incomplete){
                         String kind=outcome.optString("blockKind","objective_incomplete");
