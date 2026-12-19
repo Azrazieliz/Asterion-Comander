@@ -449,6 +449,44 @@ fn seed_rule(chart:&Chart<'_>,state:&Checkpoint,out:&mut Effects,category:&str,p
                 lexeme:None,form:None,lexical_meaning:None,evidence:Vec::new(),cost:rule["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: grammar cost")?})
 }
 
+// Return (viable next segment start, next absolute gap cursor). Skip only
+// positions which the very first consuming atom is guaranteed to reject.
+// A saved linear gap cursor has the same meaning after switching strategies.
+fn gap_choice(chart:&Chart<'_>,state:&Checkpoint,item:&Item,cursor:usize)->Result<(Option<usize>,Option<usize>),String>{
+    let tail=chart.input.get(cursor..).ok_or("E_LANGUAGE_CHECKPOINT: segmented source character boundary")?;
+    let Some(first)=tail.chars().next() else{return Ok((None,None));};
+    if chart.indexed_scans{
+        let rule=chart.rules.get(item.rule).ok_or("E_LANGUAGE_CHECKPOINT: gap production")?;
+        let next=array(rule,"segments")?.get(item.segments.len()+1).and_then(Value::as_array)
+            .ok_or("E_LANGUAGE_CHECKPOINT: gap yield segment")?;
+        if let Some(atom)=next.iter().find(|atom|atom["text"].as_str()!=Some("")){
+            if let Some(literal)=atom["text"].as_str(){
+                if literal.len()>tail.len(){return Ok((None,None));}
+                // Finish at most this many source starts per transition; retain
+                // the trailing overlap so a literal crossing the window is found.
+                let mut limit=tail.len().min(4096);
+                while !tail.is_char_boundary(limit){limit-=1;}
+                let mut end=limit.saturating_add(literal.len()-1).min(tail.len());
+                while !tail.is_char_boundary(end){end-=1;}
+                if let Some(offset)=tail[..end].find(literal).filter(|at|*at<limit){
+                    let at=cursor+offset;
+                    let width=literal.chars().next().ok_or("E_LANGUAGE_MODEL: empty gap anchor")?.len_utf8();
+                    return Ok((Some(at),Some(at+width).filter(|next|*next<chart.input.len())));
+                }
+                return Ok((None,(limit<tail.len()).then_some(cursor+limit)));
+            }
+            if let Some(&child)=atom["child"].as_str().and_then(|role|item.children.get(role)){
+                let node=state.nodes.get(child).ok_or("E_LANGUAGE_CHECKPOINT: selected segmented child")?;
+                let segment=atom["segment"].as_u64().ok_or("E_LANGUAGE_MODEL: exact child segment")? as usize;
+                let start=node_segment(node,segment).filter(|&(start,end)|start>=cursor&&end>start&&end<=chart.input.len())
+                    .map(|(start,_)|start);
+                return Ok((start,None));
+            }
+        }
+    }
+    Ok((Some(cursor),Some(cursor+first.len_utf8())))
+}
+
 fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
     let mut out=Effects::default();
     match task {
@@ -511,10 +549,12 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
         },
         Task::Gap{item,cursor}=>{
             if *cursor>=chart.input.len(){return Ok(out);}
-            let following=chart.input.get(*cursor..).and_then(|tail|tail.chars().next()).ok_or("E_LANGUAGE_CHECKPOINT: segmented source character boundary")?;
-            out.tasks.push(Task::Gap{item:item.clone(),cursor:*cursor+following.len_utf8()});
-            let mut next=item.clone();next.segments.push((item.segment_origin.unwrap_or(item.origin),item.position));
-            next.position=*cursor;next.segment_origin=Some(*cursor);next.dot=0;enqueue(&mut out,state,next)?;
+            let (start,following)=gap_choice(chart,state,item,*cursor)?;
+            if let Some(next)=following{out.tasks.push(Task::Gap{item:item.clone(),cursor:next});}
+            if let Some(start)=start{
+                let mut next=item.clone();next.segments.push((item.segment_origin.unwrap_or(item.origin),item.position));
+                next.position=start;next.segment_origin=Some(start);next.dot=0;enqueue(&mut out,state,next)?;
+            }
         },
         Task::Lexical{item,cursor}=>{
             let rule=&chart.rules[item.rule];
