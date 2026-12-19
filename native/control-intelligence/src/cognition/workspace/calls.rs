@@ -129,8 +129,14 @@ fn parse(s:&Interaction)->Option<Value>{
     };
     let args=&original[end-args.len()..end];
     let name=name.trim();
-    if matches!(name,"it"|"that"|"the same skill"){skill(prior["skill_id"].as_str()?,args,prior,true)}
-    else{skill(name,args,prior,false)}
+    if matches!(name,"it"|"that"|"the same skill"){return skill(prior["skill_id"].as_str()?,args,prior,true);}
+    if let Some((name,revision))=name.rsplit_once(" at revision "){
+        let revision=revision.trim();
+        if !(12..=64).contains(&revision.len())||!revision.bytes().all(|c|c.is_ascii_hexdigit()){return None;}
+        let mut plan=skill(name.trim(),args,prior,false)?;
+        plan["revisionPrefix"]=json!(revision);
+        Some(plan)
+    }else{skill(name,args,prior,false)}
 }
 pub(super) fn interpret(s:&mut Interaction)->bool{
     let Some(plan)=parse(s)else{return false;};

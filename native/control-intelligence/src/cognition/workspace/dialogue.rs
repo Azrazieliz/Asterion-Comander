@@ -95,6 +95,38 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
     if candidates.len()==1{return Ok(candidates[0].id.clone());}
     Err(json!({"kind":"correction-target","options":candidates.iter().map(|f|&f.atom.arguments[1]).collect::<Vec<_>>()}))
 }
+// Do-support questions leave exactly one argument open. The verb's
+// position relative to the overt argument determines which role is open;
+// auxiliary spelling only determines polarity, never the missing role.
+fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<Atom,Value>{
+    let has_known_verb=words.iter().any(|w|relation(w).is_some());
+    let predicate=|form:&str|->Option<&str>{
+        if let Some(known)=relation(form){return Some(known);}
+        if has_known_verb||!form.chars().all(char::is_alphabetic)||matches!(form,"not"|"do"|"does"){return None;}
+        s.learning.predict(form).map(|(label,_)|label)
+    };
+    let subject_form=words.strip_prefix(&["not"]).unwrap_or(words);
+    let subject_negative=subject_form.len()!=words.len();
+    let subject_gap=subject_form.split_first().and_then(|(verb,object)|{
+        if object.is_empty()||object.iter().any(|w|relation(w).is_some())||(contracted_negative&&subject_negative){return None;}
+        let verb=predicate(verb)?;
+        let candidate=term(s,object,1).map(|object|binary(verb,json!({"var":"subject"}),object,contracted_negative||subject_negative));
+        (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
+    });
+    let object_gap=words.split_last().and_then(|(verb,before)|{
+        let subject=before.strip_suffix(&["not"]).unwrap_or(before);
+        let object_negative=subject.len()!=before.len();
+        if subject.is_empty()||subject.iter().any(|w|relation(w).is_some())||(contracted_negative&&object_negative){return None;}
+        let verb=predicate(verb)?;
+        let candidate=term(s,subject,0).map(|subject|binary(verb,subject,json!({"var":"object"}),contracted_negative||object_negative));
+        (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
+    });
+    match (subject_gap,object_gap){
+        (Some(answer),None)|(None,Some(answer))=>answer,
+        (Some(_),Some(_))=>Err(json!({"kind":"argument-role-ambiguity"})),
+        (None,None)=>Err(Value::Null),
+    }
+}
 fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,carried_subject:Option<Value>)->Result<(Atom,bool),Value>{
     let variable=json!({"var":"subject"});
     let mut ask=question;
@@ -103,8 +135,8 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
     let mut object=None;
     let mut predicate:Option<&str>=None;
     match words{
-        ["who"|"what","does"|"do",tail @ ..]=>{
-            ask=true;object=Some(json!({"var":"object"}));words=tail;
+        ["who"|"what",aux @ ("do"|"does"|"don't"|"doesn't"),tail @ ..]=>{
+            return do_question(s,tail,aux.ends_with("n't")).map(|atom|(atom,true));
         },
         ["what"|"who"|"where","is"|"are"|"am",tail @ ..]=>{
             ask=true;subject=Some(term(s,tail,0)?);object=Some(json!({"var":"object"}));
@@ -412,16 +444,19 @@ fn addressed(s:&Interaction,name:&str)->String{
 // An inverted object question gives a definite predicate slot. Preserve
 // its typed arguments only when no acquired or learned verb filled that slot.
 fn missing_relation(s:&Interaction)->Option<Value>{
-    let lower=s.text.trim().trim_end_matches(['?','.']).to_lowercase();
+    let lower=s.text.trim().trim_end_matches(['?','.']).to_lowercase().replace('’',"'");
     let words=lower.split_whitespace().collect::<Vec<_>>();
-    let ["what","do"|"does",tail @ ..]=words.as_slice()else{return None;};
+    let ["what"|"who",aux @ ("do"|"does"|"don't"|"doesn't"),tail @ ..]=words.as_slice()else{return None;};
     let (form,before)=tail.split_last()?;
     if before.is_empty()||!form.chars().all(char::is_alphabetic)||relation(form).is_some()||
         matches!(*form,"and"|"or"|"not"|"about"|"that"|"mean"|"do")||
         before.iter().any(|w|relation(w).is_some()||matches!(*w,"and"|"or"|"but")){return None;}
     let subject=before.strip_suffix(&["not"]).unwrap_or(before);
+    let contracted=aux.ends_with("n't");
+    let explicit=subject.len()!=before.len();
+    if contracted&&explicit{return None;}
     let entity=term(s,subject,0).ok()?;
-    Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":subject.len()!=before.len(),"source":s.source}))
+    Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":contracted||explicit,"source":s.source}))
 }
 
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
@@ -448,7 +483,8 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
                 if !s.discourse.is_object(){s.discourse=json!({});}
                 s.discourse["clarification"]=json!({"text":text,"source":s.source,"detail":detail});
             }
-            reject(s,"reference-resolution",detail);
+            let kind=if detail["kind"]=="argument-role-ambiguity"{"linguistic-ambiguity"}else{"reference-resolution"};
+            reject(s,kind,detail);
         },
         Err(_)=>{
             let Some(gap)=missing_relation(s)else{return Ok(false);};

@@ -63,25 +63,44 @@ final class ControlNativeActions {
         if(continuing&&(pending==null||!name.equals(pending.opt("skill_id"))||
                 !project.equals(pending.opt("project"))||!conversation.equals(pending.opt("conversation_id"))))
             return unresolved(result,"The requested skill inputs are no longer pending.");
+        String revisionPrefix=plan.optString("revisionPrefix","");
+        if(!revisionPrefix.isEmpty()&&!revisionPrefix.matches("[a-f0-9]{12,64}"))
+            return unresolved(result,"Use a revision ID from the available skill list.");
         String recordId="";int best=0;boolean ambiguous=false;
+        java.util.SortedSet<String> topRevisions=new java.util.TreeSet<>();
+        java.util.SortedSet<String> visibleRevisions=new java.util.TreeSet<>();
         for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
             String id=it.next();JSONObject row=rows.getJSONObject(id);
             JSONObject candidate=ControlNativeCognition.qualifiedRetainedInvocation(row);
             int rank=rank(row,candidate,project,conversation);
             if(candidate==null||!name.equalsIgnoreCase(candidate.optString("skill_id")))continue;
-            if(rank==0||rank<best)continue;
+            if(rank==0)continue;
             if(continuing&&(!id.equals(pending.opt("recordId"))||
                 !candidate.getString("expectedRevision").equals(pending.opt("revision"))||
                 !candidate.getString("source_generation").equals(pending.opt("sourceGeneration"))))continue;
-            if(!plan.isNull("expectedRevision")&&!plan.getString("expectedRevision").equals(candidate.opt("expectedRevision")))continue;
-            if(best==rank){ambiguous=true;continue;}
+            String revision=candidate.getString("expectedRevision");
+            if(!plan.isNull("expectedRevision")&&!plan.getString("expectedRevision").equals(revision))continue;
+            if(!revisionPrefix.isEmpty()&&!revision.startsWith(revisionPrefix))continue;
+            visibleRevisions.add(revision);
+            if(rank<best)continue;
+            if(best==rank){topRevisions.add(revision);ambiguous=true;continue;}
             best=rank;descriptor=candidate;recordId=id;ambiguous=false;
+            topRevisions.clear();topRevisions.add(revision);
         }
         if(descriptor==null){
             if(continuing)discourse.remove("pendingSkillInputs");
             return unresolved(result,"No qualified revision of "+name+" is available in this scope.");
         }
-        if(ambiguous)return unresolved(result,"Several qualified revisions of "+name+" match. Select a revision in Native work.");
+        boolean prefixAmbiguous=!revisionPrefix.isEmpty()&&visibleRevisions.size()>1;
+        if(prefixAmbiguous||ambiguous){
+            java.util.SortedSet<String> choices=prefixAmbiguous?visibleRevisions:topRevisions;
+            String detail=choices.size()==1?
+                "More than one active record advertises the same revision of "+name+". No skill was run.":
+                "Choose a revision of "+name+": "+String.join(", ",distinctPrefixes(choices,visibleRevisions))+
+                ". Use: run skill "+name+" at revision <ID>.";
+            return unresolved(result,detail).put("answer",detail)
+                .put("answers",new JSONObject().put("status","needs-skill-revision"));
+        }
         JSONObject domain=descriptor.getJSONObject("domain");
         if(forSource){
             JSONArray parameters=plan.getJSONArray("parameters");
@@ -159,6 +178,26 @@ final class ControlNativeActions {
         context.put("discourse",discourse.put("lastInvocation",observed).put("lastValue",receipt.get("result")));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
+    }
+    private static java.util.List<String> distinctPrefixes(java.util.SortedSet<String> revisions,java.util.SortedSet<String> eligible){
+        java.util.ArrayList<String> ids=new java.util.ArrayList<>();
+        for(String revision:revisions){
+            int length=12;
+            for(String other:eligible){
+                if(revision.equals(other))continue;
+                while(length<revision.length()&&other.startsWith(revision.substring(0,length)))length++;
+            }
+            ids.add(revision.substring(0,length));
+        }
+        return ids;
+    }
+    private static String describeDomain(JSONObject domain){
+        java.util.SortedSet<String> inputs=new java.util.TreeSet<>();
+        for(java.util.Iterator<String> it=domain.keys();it.hasNext();){
+            String key=it.next();JSONArray bounds=domain.optJSONArray(key);
+            inputs.add(bounds==null||bounds.length()!=2?key:key+" ("+bounds.opt(0)+" to "+bounds.opt(1)+")");
+        }
+        return inputs.isEmpty()?"no inputs":String.join(", ",inputs);
     }
     private static void linkSkillEvidence(JSONObject discourse,String recordId)throws Exception{
         JSONArray ids=discourse.optJSONArray("record_ids");
@@ -285,7 +324,8 @@ final class ControlNativeActions {
             for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
                 JSONObject row=rows.getJSONObject(it.next()),descriptor=ControlNativeCognition.qualifiedRetainedInvocation(row);
                 if(rank(row,descriptor,owner.optString("project","General"),owner.getString("conversation_id"))>0)
-                    lines.add(descriptor.getString("skill_id")+" · "+descriptor.getJSONObject("domain"));
+                    lines.add(descriptor.getString("skill_id")+" · "+describeDomain(descriptor.getJSONObject("domain"))+
+                        " · revision "+descriptor.getString("expectedRevision"));
             }
         }else{
             JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
