@@ -106,59 +106,133 @@ fn locate_python(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>
     Ok(Function{narrow_arguments:vec![false;arguments.len()],arguments,
         span:begin..end,target:Target::Python,form})
 }
-fn java_signature<'a>(line:&'a str,name:&str)->Option<(Target,&'a str,&'a str)>{
-    let (head,rest)=line.split_once('(')?;
-    let (parameters,tail)=rest.split_once(')')?;
-    let mut prefix=head.split_whitespace().collect::<Vec<_>>();
-    if prefix.pop()!=Some(name){return None;}
-    let ty=match prefix.pop()?{"int"=>Target::Int,"long"=>Target::Long,_=>return None};
-    if prefix.iter().any(|w|!matches!(*w,"private"|"public"|"protected"|"final"|"static"|"synchronized")){return None;}
-    Some((ty,parameters,tail.trim_start().strip_prefix('{')?.trim_start()))
+#[derive(Clone,Copy)]
+struct JavaToken<'a>{text:&'a str,start:usize,end:usize}
+struct JavaScan<'a>{tokens:Vec<JavaToken<'a>>,comments:Vec<Range<usize>>}
+fn java_identifier(ch:char)->bool{ch.is_alphanumeric()||matches!(ch,'_'|'$')}
+fn java_scan<'a>(source:&'a str,cancel:&AtomicBool)->Result<JavaScan<'a>,String>{
+    // Java expands these before lexical analysis, even within comments.
+    // Abstain rather than accidentally selecting a different source scope.
+    if source.as_bytes().windows(2).any(|w|w==b"\\u"){
+        return Err("Cannot delimit Java Unicode escapes exactly".into());
+    }
+    let bytes=source.as_bytes();
+    let mut at=0;
+    let mut tokens=Vec::new();
+    let mut comments=Vec::new();
+    while at<bytes.len(){
+        checked(cancel)?;
+        let start=at;
+        let rest=&source[at..];
+        if rest.starts_with("//"){
+            at+=rest.find(['\r','\n']).unwrap_or(rest.len());
+            comments.push(start..at);
+            continue;
+        }
+        if let Some(comment)=rest.strip_prefix("/*"){
+            at+=comment.find("*/").ok_or("Unterminated Java block comment")?+4;
+            comments.push(start..at);
+            continue;
+        }
+        let ch=rest.chars().next().ok_or("Missing Java source character")?;
+        if ch.is_whitespace(){at+=ch.len_utf8();continue;}
+        if matches!(ch,'\''|'"'){
+            let delimiter=if rest.starts_with("\"\"\""){&bytes[at..at+3]}else{&bytes[at..at+1]};
+            at+=delimiter.len();
+            loop{
+                checked(cancel)?;
+                if at>=bytes.len(){return Err("Unterminated Java literal".into());}
+                if bytes[at..].starts_with(delimiter){at+=delimiter.len();break;}
+                if bytes[at]==b'\\'{at+=2;continue;}
+                if delimiter.len()==1&&matches!(bytes[at],b'\r'|b'\n'){return Err("Unterminated Java literal".into());}
+                at+=1;
+            }
+        }else if java_identifier(ch){
+            at+=rest.find(|c|!java_identifier(c)).unwrap_or(rest.len());
+        }else{
+            at+=ch.len_utf8();
+        }
+        tokens.push(JavaToken{text:&source[start..at],start,end:at});
+    }
+    Ok(JavaScan{tokens,comments})
+}
+fn java_close(tokens:&[JavaToken<'_>],open:usize,cancel:&AtomicBool)->Result<usize,String>{
+    let mut delimiters=Vec::new();
+    for (i,tok) in tokens.iter().enumerate().skip(open){
+        checked(cancel)?;
+        match tok.text{
+            "("=>delimiters.push(")"),"["=>delimiters.push("]"),"{"=>delimiters.push("}"),
+            ")"|"]"|"}"=>{
+                if delimiters.pop()!=Some(tok.text){return Err("Unbalanced Java source delimiters".into());}
+                if delimiters.is_empty(){return Ok(i);}
+            }
+            _=>{},
+        }
+    }
+    Err("Incomplete Java source construct".into())
+}
+fn locate_java(src:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
+    let scan=java_scan(src,cancel)?;
+    let tokens=&scan.tokens;
+    let mut found=None;
+    for (i,word) in tokens.iter().enumerate(){
+        checked(cancel)?;
+        if word.text!=name||tokens.get(i+1).map(|t|t.text)!=Some("("){continue;}
+        let target=match i.checked_sub(1).and_then(|j|tokens.get(j)).map(|previous|previous.text){
+            Some("int")=>Target::Int,Some("long")=>Target::Long,_=>continue,
+        };
+        if found.is_some(){return Err(format!("Multiple Java methods match {name}"));}
+        let params_end=java_close(tokens,i+1,cancel)?;
+        let mut arguments=Vec::new();
+        let mut narrow_arguments=Vec::new();
+        let params=&tokens[i+2..params_end];
+        if !params.is_empty(){
+            for field in params.split(|t|t.text==","){
+                let (ty,parameter)=match field{
+                    [ty,parameter]=>(ty.text,parameter.text),
+                    [modifier,ty,parameter] if modifier.text=="final"=>(ty.text,parameter.text),
+                    _=>return Err("Expected simple scalar Java parameters".into()),
+                };
+                if !(ty=="int"||ty=="long"&&target==Target::Long)||!binding(parameter)
+                    ||arguments.iter().any(|a:&String|a.as_str()==parameter){
+                    return Err("Expected distinct integer inputs without narrowing the return type".into());
+                }
+                arguments.push(parameter.to_owned());
+                narrow_arguments.push(ty=="int");
+            }
+        }
+        let mut body_open=params_end+1;
+        if tokens.get(body_open).map(|t|t.text)==Some("throws"){
+            body_open+=1;
+            while tokens.get(body_open).is_some_and(|t|
+                matches!(t.text,"."|",")||t.text.chars().next().is_some_and(java_identifier)
+            ){body_open+=1;}
+        }
+        if tokens.get(body_open).map(|t|t.text)!=Some("{"){
+            return Err("Expected a complete selected Java method body".into());
+        }
+        let body_end=java_close(tokens,body_open,cancel)?;
+        let body=&tokens[body_open+1..body_end];
+        if body.len()<3||body[0].text!="return"||body[body.len()-1].text!=";"{
+            return Err("Expected a single Java return statement".into());
+        }
+        let expression=&body[1..body.len()-1];
+        // Reject competing statements; delimiters inside literals are already
+        // opaque and cannot masquerade as source punctuation.
+        if expression.iter().any(|tok|matches!(tok.text,";"|"{"|"}")){
+            return Err("Expected a single editable Java scalar expression".into());
+        }
+        let begin=expression[0].start;
+        let end=expression[expression.len()-1].end;
+        if scan.comments.iter().any(|comment|comment.start<end&&begin<comment.end){
+            return Err("Cannot preserve a comment inside the replaced Java expression".into());
+        }
+        found=Some(Function{arguments,narrow_arguments,span:begin..end,target,form:ReturnForm::Expression});
+    }
+    found.ok_or_else(||format!("No matching Java method {name} in the selected file"))
 }
 fn locate(src:&str,name:&str,python:bool,cancel:&AtomicBool)->Result<Function,String>{
-    if python{return locate_python(src,name,cancel);}
-    if src.contains("\"\"\""){
-        return Err("Cannot delimit a function inside multiline literals".into());
-    }
-    let mut found=None;
-    let mut offset=0;
-    for raw in src.split_inclusive('\n'){
-        let line=raw.trim_end();let start=offset;offset+=raw.len();
-        checked(cancel)?;
-        let Some((target,params,tail))=java_signature(line,name)else{continue;};
-        if src[..start].rfind("/*")>src[..start].rfind("*/"){continue;}
-        if found.is_some(){return Err(format!("Multiple functions match {name}"));}
-        let mut arguments:Vec<String>=vec![];
-        let mut narrow_arguments=vec![];
-        for p in params.split(','){
-            let p=p.trim();
-            let mut words=p.split_whitespace();
-            let mut ty=words.next().ok_or("Missing parameter type")?;
-            if ty=="final"{ty=words.next().ok_or("Missing parameter type")?;}
-            let variable=words.next().ok_or("Missing parameter name")?;
-            if words.next().is_some()||!(ty=="int"||ty=="long"&&target==Target::Long){
-                return Err("Expected scalar integer inputs without narrowing the return type".into());
-            }
-            let narrow=ty=="int";
-            if !binding(variable)||arguments.iter().any(|v|v.as_str()==variable){return Err("Expected simple distinct parameter names".into());}
-            arguments.push(variable.to_owned());
-            narrow_arguments.push(narrow);
-        }
-        let body=if tail.is_empty(){src[offset..].trim_start()}
-            else{&src[start+line.len()-tail.len()..]};
-        let body_start=src.len()-body.len();
-        let line_body=body.lines().next().ok_or("Missing function body")?;
-        let end=line_body.find(';').ok_or("Expected a complete return statement")?;
-        if !body[end+1..].trim_start().starts_with('}'){return Err("Expected a single Java return".into());}
-        let statement=line_body[..end].trim_end();
-        if end==0||statement.contains([';','\\','"', '\'', '{','}'])||statement.contains("/*")||statement.contains("//"){
-            return Err("Not a single editable scalar statement".into());
-        }
-        if !statement.starts_with("return "){return Err("Expected a single Java return".into());}
-        let begin=body_start+"return ".len();
-        found=Some(Function{arguments,narrow_arguments,span:begin..body_start+statement.len(),target,form:ReturnForm::Expression});
-    }
-    found.ok_or_else(||format!("No matching function {name} in the selected file"))
+    if python{locate_python(src,name,cancel)}else{locate_java(src,name,cancel)}
 }
 fn literal(n:i64,t:Target)->Result<String,String>{
     match t{
