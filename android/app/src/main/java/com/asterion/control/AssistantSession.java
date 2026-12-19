@@ -182,14 +182,16 @@ final class AssistantSession {
             }catch(Exception|LinkageError failure){
                 final boolean mayHaveTask=retainedCallStarted;
                 final boolean unavailable=missingRetainedTurn(failure);
+                final boolean terminalFailure=terminalNativeFailure(failure);
                 final boolean runtimeMissing=failure instanceof LinkageError||"native_runtime_unavailable".equals(failure.getMessage());
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     boolean stopped=request.isCancelled();
-                    boolean recoverable=mayHaveTask&&!unavailable&&!stopped&&ControlAssistantPreferences.saveHistory(app);
+                    boolean recoverable=mayHaveTask&&!unavailable&&!terminalFailure&&!stopped&&ControlAssistantPreferences.saveHistory(app);
                     String state=stopped?"cancelled":recoverable?"interrupted":unavailable?"unresolved":"failed";
                     String notice=stopped?"Reply stopped.":unavailable?"This request is no longer available.":
                         runtimeMissing?"The native runtime could not load.":
+                        terminalFailure?"This request ended before a reply was ready.":
                         recoverable?"I couldn’t retrieve the reply. The original request hasn't been sent again.":
                         image!=null?"I couldn’t interpret the image.":"I couldn’t finish this request.";
                     if(conversation!=target||!target.update(generation,notice,state))return;
@@ -223,27 +225,7 @@ final class AssistantSession {
             if(!base.digest.equals(edit.getString("baseRevision"))||!revised.digest.equals(edit.getString("revision")))
                 throw new SecurityException("source_edit_revision_mismatch");
             revision=ControlAssistantMemory.retainEdit(app,project,source.sourceId,original,revised,request::isCancelled);
-            org.json.JSONArray changes=edit.getJSONArray("changes");
-            StringBuilder details=new StringBuilder("Saved ").append(base.name).append(" as a new project revision ")
-                .append(revised.digest,0,12).append(". The original remains available.");
-            for(int i=0;i<changes.length();i++){
-                JSONObject change=changes.getJSONObject(i);
-                switch(change.getString("change")){
-                    case "rename":details.append("\n").append(change.getString("from")).append(" → ").append(change.getString("to"))
-                        .append(" · ").append(change.getInt("tokens")).append(" code tokens");break;
-                    case "replace":details.append("\nReplaced ").append(change.getInt("spans")).append(" source spans");break;
-                    case "skill-reuse":details.append("\nImplemented ").append(change.getString("function"))
-                        .append(" using ").append(change.getString("skill")).append(" @ ")
-                        .append(change.getString("skillRevision"),0,12)
-                        .append("\nChecked numeric range for ").append(change.getJSONObject("domain"));break;
-                    case "expression-repair":details.append("\nRepaired ").append(change.getString("function"))
-                        .append(" · ").append(change.getInt("fit")).append(" examples and ")
-                        .append(change.getInt("validation")).append(" separate validation cases");break;
-                    case "python-selection":details.append("\nImplemented ").append(change.getString("function"))
-                        .append(" · ").append(change.getInt("comparedInputs")).append(" native comparisons");break;
-                }
-            }
-            report=details.append("\nSaved bytes verified. Project code was not executed.").toString();
+            report=savedEditReport(base,revised,edit);
         }else report="No revision saved. "+(edit.has("failedRequirement")?"Line "+edit.getInt("failedRequirement")+" · ":"")
             +edit.optString("detail","The requested edit is unresolved.");
         String id=revision;
@@ -256,6 +238,44 @@ final class AssistantSession {
             }
             status=saved?"Project revision saved":"Source unchanged";save(app);changed();
         });
+    }
+    // Change details are presentation; the immutable revision checks and the
+    // storage commit above remain mandatory even when a new native version adds
+    // or omits optional display data. Never report a saved edit as failed.
+    private static String savedEditReport(ProjectSourceText base,ProjectSourceText revised,JSONObject edit){
+        StringBuilder details=new StringBuilder("Saved ").append(base.name).append(" as a new project revision ")
+            .append(revised.digest,0,12).append(". The original remains available.");
+        org.json.JSONArray changes=edit.optJSONArray("changes");
+        if(changes!=null)for(int i=0;i<changes.length();i++){
+            JSONObject row=changes.optJSONObject(i);
+            if(row==null)continue;
+            String name=row.opt("function") instanceof String n?n:"";
+            switch(row.optString("change")){
+                case "rename":
+                    if(row.opt("from") instanceof String from&&row.opt("to") instanceof String to)
+                        details.append("\nRenamed ").append(from).append(" to ").append(to).append('.');
+                    break;
+                case "replace":
+                    if(row.opt("spans") instanceof Number spans)
+                        details.append("\nSource replacements: ").append(spans).append('.');
+                    break;
+                case "skill-reuse":
+                    if(!name.isBlank()&&row.opt("skill") instanceof String skill)
+                        details.append("\nImplemented ").append(name).append(" using ").append(skill).append('.');
+                    break;
+                case "expression-repair":
+                    if(!name.isBlank())details.append("\nRepaired ").append(name).append('.');
+                    break;
+                case "python-selection":
+                    if(!name.isBlank())details.append("\nImplemented ").append(name).append('.');
+                    break;
+            }
+        }
+        return details.append("\nSaved bytes verified. Project code was not executed.").toString();
+    }
+    private static boolean terminalNativeFailure(Throwable failure){
+        String reason=failure.getMessage();
+        return failure instanceof IllegalStateException&&reason!=null&&reason.startsWith("native_cognitive_task_failed:");
     }
     private static boolean missingRetainedTurn(Throwable failure){
         String reason=failure.getMessage();
@@ -278,18 +298,21 @@ final class AssistantSession {
                 status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
         }catch(Exception|LinkageError failure){
             boolean unavailable=missingRetainedTurn(failure);
+            boolean terminalFailure=terminalNativeFailure(failure);
             boolean runtimeMissing=failure instanceof LinkageError;
             main.post(()->{
                 if(activeRequest!=request)return;activeRequest=null;
                 boolean stopped=request.isCancelled();
-                String state=stopped?"cancelled":unavailable?"unresolved":"interrupted";
-                String notice=stopped?"Stopped":unavailable?"The saved task can no longer be reopened.":
-                    runtimeMissing?"The native runtime could not load.":"Couldn’t reconnect to the saved task.";
-                // A missing task may have never committed, or have been removed.
-                // Keep the owner's message, but never silently submit it again.
+                String state=stopped?"cancelled":unavailable?"unresolved":terminalFailure?"failed":"interrupted";
+                String notice=stopped?"Stopped":unavailable?"The saved request can no longer be reopened.":
+                    terminalFailure?"The saved request ended before a reply was ready.":
+                    runtimeMissing?"The native runtime could not load.":"Couldn’t reconnect to the saved request.";
+                // Loss of the saved request or a terminal failure is not a
+                // temporary observation error. Preserve the message and any
+                // evidence already displayed; do not retry an ended task.
                 String text=stopped?"Reply stopped.":unavailable?
                     notice+" Your original message is still here. Send it again to start a new request.":
-                    previousText.isBlank()?notice:previousText;
+                    previousText.isBlank()?notice:terminalFailure?previousText+"\n"+notice:previousText;
                 if(conversation!=owner||!owner.update(generation,text,state))return;
                 status=notice;save(app);changed();
             });
