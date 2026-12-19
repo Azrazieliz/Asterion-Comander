@@ -93,6 +93,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
+    s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"rollback-context"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
