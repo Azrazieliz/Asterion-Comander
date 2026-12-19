@@ -82,6 +82,15 @@ fn literal(n:i64,t:Target)->Result<String,String>{
         _=>Ok(n.to_string())
     }
 }
+// Match the native verified quotient contract, not floating-point division
+// or Python's floor division for negative numerators.
+fn divisor(e:&Expr,t:Target)->Result<i64,String>{
+    match e {
+        Expr::Const{value} if *value>0 && *value<=crate::evolution::SAFE
+            && (t!=Target::Int || i32::try_from(*value).is_ok()) => Ok(*value),
+        _=>Err("Expected a positive safe constant divisor representable in the target".into()),
+    }
+}
 fn emit(e:&Expr,t:Target)->Result<String,String>{
     match e{
         Expr::Input{name}=>Ok(name.clone()),
@@ -94,7 +103,17 @@ fn emit(e:&Expr,t:Target)->Result<String,String>{
             let a=emit(&args[0],t)?;let b=emit(&args[1],t)?;let x=literal(*threshold,t)?;
             Ok(if t==Target::Python{format!("({a} if {name} < {x} else {b})")}else{format!("({name} < {x} ? {a} : {b})")})
         },
-        Expr::Quot{..}=>Err("The fitted expression needs division semantics outside this emitter".into()),
+        Expr::Quot{args}=>{
+            let n=emit(&args[0],t)?;
+            let d=literal(divisor(&args[1],t)?,t)?;
+            Ok(if t==Target::Python {
+                // Bind the numerator once. No floating conversion or shadowable
+                // builtin; the original operand is outside the lambda's scope.
+                format!("(lambda n: -(-n // {d}) if n < 0 else n // {d})({n})")
+            }else{
+                format!("({n} / {d})")
+            })
+        },
     }
 }
 fn evaluate(e:&Expr,inputs:&Value,t:Target)->Option<i64>{
@@ -105,7 +124,7 @@ fn evaluate(e:&Expr,inputs:&Value,t:Target)->Option<i64>{
         Expr::Sub{args}=>evaluate(&args[0],inputs,t)?.checked_sub(evaluate(&args[1],inputs,t)?)?,
         Expr::Mul{args}=>evaluate(&args[0],inputs,t)?.checked_mul(evaluate(&args[1],inputs,t)?)?,
         Expr::IfLt{name,threshold,args}=>evaluate(&args[usize::from(inputs.get(name.as_str())?.as_i64()? >= *threshold)],inputs,t)?,
-        Expr::Quot{..}=>return None,
+        Expr::Quot{args}=>evaluate(&args[0],inputs,t)?.checked_div(divisor(&args[1],t).ok()?)?,
     };
     (t!=Target::Int||i32::try_from(n).is_ok()).then_some(n)
 }
@@ -205,7 +224,13 @@ fn range(expr:&Expr,domain:&crate::evolution::Domain,t:Target,cancel:&AtomicBool
             [i64::try_from(result[0]).map_err(|_|"Potential integer underflow")?,
              i64::try_from(result[1]).map_err(|_|"Potential integer overflow")?]
         },
-        Expr::Quot{..}=>return Err("Target division semantics are unresolved".into()),
+        Expr::Quot{args}=>{
+            let d=divisor(&args[1],t)?;
+            // A positive divisor makes truncation monotone, including across zero.
+            // Check every numerator intermediate against the target before division.
+            let [a,b]=range(&args[0],domain,t,cancel)?;
+            [a/d,b/d]
+        },
     };
     literal(lo,t)?;literal(hi,t)?;
     Ok([lo,hi])

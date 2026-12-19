@@ -75,11 +75,11 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
     if candidates.len()==1{return Ok(candidates[0].id.clone());}
     Err(json!({"kind":"correction-target","options":candidates.iter().map(|f|&f.atom.arguments[1]).collect::<Vec<_>>()}))
 }
-fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->Result<(Atom,bool),Value>{
+fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,carried_subject:Option<Value>)->Result<(Atom,bool),Value>{
     let variable=json!({"var":"subject"});
     let mut ask=question;
     let mut neg=false;
-    let mut subject=None;
+    let mut subject=carried_subject;
     let mut object=None;
     let mut predicate:Option<&str>=None;
     match words{
@@ -174,7 +174,7 @@ fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
             if let ["they"|"it",tail @ ..]=part{part=tail;}
         }
         if !part.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
-        let (mut atom,question)=clause(s,part,prior,false)?;
+        let (mut atom,question)=clause(s,part,prior,false,None)?;
         if question{return Err(Value::Null);}
         if let Some(first)=premises.first(){
             if atom.arguments[0]!=first.arguments[0]{return Err(Value::Null);}
@@ -191,7 +191,7 @@ fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
         _=>return Err(Value::Null),
     };
     if !tail.iter().any(|w|relation(w).is_some())||tail.iter().any(|w|matches!(*w,"and"|"or"|"but")){return Err(Value::Null);}
-    let (conclusion,question)=clause(s,tail,Some(head),false)?;
+    let (conclusion,question)=clause(s,tail,Some(head),false,None)?;
     if question||conclusion.arguments[0]!=head.arguments[0]{return Err(Value::Null);}
     conclusion.validate(false).map_err(|_|Value::Null)?;
     Ok(json!({"act":"rule","premises":premises,"conclusion":conclusion,"composition":"relational-discourse/1"}))
@@ -217,7 +217,32 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     }
     if input.first()==Some(&"please"){input.remove(0);}
     let mut words=input.as_slice();
-    let mut ask=raw.ends_with('?');
+    // "And" may introduce a new full clause, not just an entity replacing
+    // an argument of the preceding question. Route overt clauses through
+    // the same grammar as standalone turns; never store the clause as a
+    // single entity label. Keep noun-phrase follow-ups on the ellipsis path.
+    let mut carried_subject=None;
+    if let ["and",tail @ ..]=words{
+        let introduced=matches!(tail.first().copied(),Some("who"|"what"|"where"|"why"|"is"|"am"|"are"|"isn't"|"aren't"|"do"|"does"|"don't"|"doesn't"))||matches!(tail,["how","do",..]|["can"|"could"|"would","you",..]|["tell"|"remind"|"show","me",..]);
+        let explicit_predicate=tail.iter().enumerate().any(|(i,w)|i>0&&i+1<tail.len()
+            &&(relation(w).is_some()||s.learning.predict(w).is_some()));
+        let known_phrase=||s.knowledge.bases.iter().flat_map(|f|&f.atom.arguments)
+            .filter_map(Value::as_str).any(|e|e.split_whitespace().eq(tail.iter().copied()));
+        if !matches!(tail,["about",..]){
+            if introduced{
+                words=tail;
+            }else if tail.len()>1&&
+                tail.first().is_some_and(|w|relation(w).is_some()||s.learning.predict(w).is_some())&&!known_phrase(){
+                // Inherit only a unique grounded subject, never a previous
+                // object's binding or the polarity of the previous clause.
+                carried_subject=Some(referent(s,0)?);
+                words=tail;
+            }else if explicit_predicate&&!known_phrase(){
+                words=tail;
+            }
+        }
+    }
+    let mut ask=raw.ends_with('?')||(carried_subject.is_some()&&s.discourse["meaning"]["act"]=="query");
     let correction=matches!(words,["actually"|"actually,"|"correction:"|"no,"|"rather,"|"i",..] if
         words[0]!="i"||words.get(1)==Some(&"meant"));
     if correction{
@@ -293,7 +318,7 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
         _=>{
             for part in words.split(|w|matches!(*w,"and"|"but")){
                 if part.is_empty(){return Err(Value::Null);}
-                let (a,q)=clause(s,part,rows.last(),ask)?;
+                let (a,q)=clause(s,part,rows.last(),ask,carried_subject.take())?;
                 if !rows.is_empty()&&q!=ask{return Err(Value::Null);}
                 ask=q;rows.push(a);
             }
