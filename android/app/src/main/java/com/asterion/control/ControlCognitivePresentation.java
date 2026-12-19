@@ -364,7 +364,7 @@ public final class ControlCognitivePresentation {
         return groundedOutcome(envelope,result,answers,false);
     }
     private static boolean needsJoinedRows(JSONObject answers){
-        if(!"supported".equals(answers.opt("status")))return false;
+        if(answers==null||!"supported".equals(answers.opt("status")))return false;
         JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions");
         if(conjuncts==null||solutions==null)return false;
         for(int i=0;i<solutions.length();i++){
