@@ -125,12 +125,57 @@ fn experience(s:&mut Interaction,mechanism:&str,work:u64,resolved:Option<bool>,g
 }
 fn reject(s:&mut Interaction,kind:&str,detail:Value){s.phase="blocked".into();s.blocker=json!({"kind":kind,"detail":detail});}
 
+// Only normalize the conversational surface. Keep the original text for
+// evidence, input binding and formal evaluation. The chart must still replay
+// the complete normalized utterance against the acquired grammar.
+fn chat_surface(model:&Value,raw:&str)->String{
+    if !model["sourceWorks"].as_array().is_some_and(|works|works.iter().any(|w|
+        w.as_str().is_some_and(|id|id.starts_with("control-linguistic-bootstrap:")))){
+        return raw.to_owned();
+    }
+    let body=raw.trim().trim_end_matches(['.','?','!']).trim_end();
+    if body.is_empty()||body.contains(['.','?','!','\n']){return raw.to_owned();}
+    let mut spellings=BTreeMap::<String,BTreeSet<&str>>::new();
+    for entry in model["grammar"]["lexemes"].as_array().into_iter().flatten(){
+        for form in entry["forms"].as_array().into_iter().flatten(){
+            if let Some(word)=form["text"].as_str(){
+                spellings.entry(word.to_lowercase()).or_default().insert(word);
+            }
+        }
+    }
+    let mut words=Vec::new();
+    for token in body.split_whitespace(){
+        let key=token.to_lowercase().replace('’',"'");
+        match key.as_str(){
+            "doesn't" if !words.is_empty()=>{words.extend(["does".to_string(),"not".to_string()]);continue;},
+            "does"|"what"|"est-ce"|"quels" if words.is_empty()=>{
+                let mut first=key;first[..1].make_ascii_uppercase();words.push(first);continue;
+            },
+            "does"|"not"|"que"|"objets"|"ne"|"pas"=>{words.push(key);continue;},
+            _=>{}
+        }
+        let Some(forms)=spellings.get(&key)else{words.push(token.to_string());continue;};
+        let preferred=forms.iter().copied().filter(|w|forms.len()==1||
+            w.chars().next().is_some_and(|c|c.is_uppercase()==words.is_empty())).collect::<Vec<_>>();
+        words.push(if preferred.len()==1{preferred[0]}else{token}.to_owned());
+    }
+    let french=matches!(words[0].as_str(),"Est-ce"|"Quels");
+    let question=french||matches!(words[0].as_str(),"Does"|"What")||raw.trim_end().ends_with('?');
+    words.join(" ")+if french{" ?"}else if question{"?"}else{"."}
+}
+
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "parse"=>{
-            let mut request=json!({"model":s.model,"text":s.text,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
+            let surface=chat_surface(&s.model,&s.text);
+            let mut request=json!({"model":s.model,"text":surface,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::parse(&request,cancel)?;s.interpretations=result["interpretations"].clone();
+            if surface!=s.text{
+                for reading in s.interpretations.as_array_mut().into_iter().flatten(){
+                    reading["normalizedSurface"]=json!(surface);
+                }
+            }
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});}
