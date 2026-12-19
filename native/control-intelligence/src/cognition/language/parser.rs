@@ -87,6 +87,10 @@ struct Checkpoint {
     // memory-pressure linear verification, never an empty proof frontier.
     #[serde(default,skip_serializing_if="Option::is_none")]
     verification_roots: Option<Vec<usize>>,
+    // Older slices may already have discarded root alternatives. Keep
+    // their established arena and equivalence policy instead of restarting.
+    #[serde(default,skip_serializing_if="is_false")]
+    distinct_root_witnesses:bool,
     verified: BTreeMap<String,Value>,
     // Optional evidence-preparation cache, pinned by model/input revision and
     // checkpoint digest. Meaning/evidence are never read from these rows.
@@ -635,7 +639,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             if !segments.is_empty(){identity["segments"]=json!(segments);}
             let key=digest("control-language-chart-node",&identity)?;
             let represented=state.node_keys.contains(&key);
-            let root=state.schema=="asterion.control.language.parse/3"&&segments.is_empty()&&item.origin==0
+            let root=state.distinct_root_witnesses&&segments.is_empty()&&item.origin==0
                 &&item.position==chart.input.len()&&chart.roots.iter().any(|category|rule["category"]==category.as_str());
             if represented&&!root{return Ok(out);}
             let mut evidence=item.evidence.clone();evidence.extend(correspondence.sources.iter().cloned());evidence.sort();evidence.dedup();
@@ -793,10 +797,7 @@ fn seal(state:&mut Checkpoint)->Result<(),String>{
 fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[String])->Result<Checkpoint,String>{
     if let Some(value)=request.get("checkpoint"){
         let mut state:Checkpoint=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_CHECKPOINT: {e}"))?;
-        // Older slices keep their existing equivalence policy: they may
-        // have already discarded root alternatives. Do not relabel or
-        // restart their arena midway through a task.
-        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2"|"asterion.control.language.parse/3")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
+        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
         let expected=state.state_digest.clone();seal(&mut state)?;
         if expected!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted serialized computation".into());}
         if state.schema=="asterion.control.language.parse/1"{
@@ -813,10 +814,10 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
     }
     let mut agenda=VecDeque::new();let mut seeded=BTreeSet::new();
     for category in roots{seeded.insert(seed_key(category,0));agenda.push_back(Task::Seed{category:category.clone(),position:0,cursor:0});}
-    Ok(Checkpoint{schema:"asterion.control.language.parse/3".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
+    Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
         seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
         verification_cursor:0,verification_roots:(request["referenceLinearScans"]!=true).then(Vec::new),
-        verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
+        distinct_root_witnesses:true,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
 }
 
 fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
@@ -971,7 +972,12 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let mut added=0u64;
         for task in &effects.tasks{added=added.saturating_add(bytes(task)?);}
         for key in effects.seen.iter().chain(&effects.seeds){added=added.saturating_add(bytes(key)?);}
-        if let Some(node)=&effects.node{added=added.saturating_add(bytes(node)?);}
+        if let Some(node)=&effects.node{
+            // The tuple includes the optional digest string; reserve the
+            // additional ordered-set entry that will retain it.
+            added=added.saturating_add(bytes(node)?);
+            if node.1.is_some(){added=added.saturating_add(128);}
+        }
         if let Some(waiter)=&effects.waiter{added=added.saturating_add(bytes(waiter)?);}
         let new_replay_root=state.verification_roots.is_some()&&effects.node.as_ref()
             .is_some_and(|(_,_,node)|replay_root(node,input.len(),&chart.roots));
