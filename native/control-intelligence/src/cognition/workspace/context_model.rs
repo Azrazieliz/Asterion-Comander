@@ -398,7 +398,14 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
                 }
                 dual_subject=Some(if part[0]=="<role>"{
                     Slot::Mention(roles_at[start]?)
-                }else{Slot::Joined});
+                }else if !local_referent(&part[0])&&
+                    (finite_auxiliary(&part[0])||super::dialogue::relation(&part[0]).is_some()){
+                    Slot::Joined
+                }else{
+                    // An unrecognized lead can be an overt subject, not a
+                    // predicate. Do not assign it to the shared first role.
+                    return None;
+                });
                 // 'it' is unambiguous only as this arm's terminal object,
                 // when no other explicit entity could be its antecedent.
                 if part.iter().any(|w|matches!(w.as_str(),"that"|"they"|"them"|"he"|"she"|"this"|"those")){
