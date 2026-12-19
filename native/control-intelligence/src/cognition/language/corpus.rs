@@ -66,17 +66,33 @@ pub(super) fn import(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     Ok(json!({"state":"imported","observations":observations,"documents":documents,"unresolvedAlignments":rejected,"rawTextUnderstood":false,"worldFactsAsserted":false,"semantics":"compositional source dependency structures; grounded world interpretation requires additional evidence"}))
 }
-pub(super) fn acquire(request:&Value,cancel:&AtomicBool)->Result<Value,String>{let imported=import(request,cancel)?;let mut request=request.clone();request["observations"]=imported["observations"].clone();let acquired=super::acquire(&request,cancel)?;Ok(json!({"state":acquired["state"],"model":acquired["model"],"acquisition":acquired,"corpusDocuments":imported["documents"],"unresolvedAlignments":imported["unresolvedAlignments"],"rawTextUnderstood":false,"worldFactsAsserted":false,"generalLanguageQualified":false}))}
+pub(super) fn acquire(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let mut imported=import(request,cancel)?;
+    // The pinned originals have already been checked. The fitter consumes
+    // aligned observations, not a second copy of the input document bodies.
+    let mut fitting=serde_json::Map::new();
+    for (key,value) in request.as_object().ok_or("E_LANGUAGE_INPUT: corpus request")?{
+        if key!="documents"&&key!="observations"{fitting.insert(key.clone(),value.clone());}
+    }
+    fitting.insert("observations".into(),imported["observations"].take());
+    let acquired=super::acquire(&Value::Object(fitting),cancel)?;
+    Ok(json!({"state":acquired["state"],"model":acquired["model"],"acquisition":acquired,
+        "corpusDocuments":imported["documents"],"unresolvedAlignments":imported["unresolvedAlignments"],
+        "rawTextUnderstood":false,"worldFactsAsserted":false,"generalLanguageQualified":false}))
+}
 
 pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let imported=import(request,cancel)?;let mut observations=Vec::new();
-    for sentence in array(&imported,"observations")?{
-        let chars=text(sentence,"text")?.chars().collect::<Vec<_>>();
+    let mut imported=import(request,cancel)?;let mut observations=Vec::new();
+    let sentences=imported["observations"].take();
+    let Value::Array(sentences)=sentences else{return Err("E_LANGUAGE_ALIGNMENT: corpus observations".into());};
+    for sentence in sentences{
+        cancelled(cancel)?;
+        let chars=text(&sentence,"text")?.chars().collect::<Vec<_>>();
         for node in array(&sentence["tree"],"nodes")?{
             if node["lexeme"].is_null(){continue;}let span=node["lexicalSpan"].as_array().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical span")?;
             let start=span[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical start")? as usize;let end=span[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical end")? as usize;
             let surface=chars.get(start..end).ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical extent")?.iter().collect::<String>();
-            observations.push(json!({"id":format!("{}:{}",text(sentence,"id")?,text(node,"id")?),"sourceWork":sentence["sourceWork"],"sourceRoots":sentence["sourceRoots"],"partition":sentence["partition"],
+            observations.push(json!({"id":format!("{}:{}",text(&sentence,"id")?,text(node,"id")?),"sourceWork":sentence["sourceWork"],"sourceRoots":sentence["sourceRoots"],"partition":sentence["partition"],
                 "lemma":node["lemma"],"surface":surface,"language":sentence["language"],"category":node["category"],"features":node["lexicalFeatures"]}));
         }
     }
