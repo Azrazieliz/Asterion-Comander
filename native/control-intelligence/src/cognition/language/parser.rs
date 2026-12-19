@@ -29,7 +29,11 @@ struct Node {
     category: String,
     start: usize,
     end: usize,
+    // Only exports participate in the parent's unification. Local rule
+    // requirements must nevertheless be attached to the exact replay node.
     features: Features,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    replay_requirements: Features,
     meaning: Value,
     rule: usize,
     recipe: usize,
@@ -619,10 +623,17 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let Some(correspondence)=correspondences.get(*cursor)else{return Ok(out);};
             out.tasks.push(Task::Finish{item:item.clone(),cursor:cursor+1});
             let features=resolve_features(&rule["exports"],&item.bindings)?.ok_or("E_LANGUAGE_CHECKPOINT: unbound completed features")?;
-            if correspondence.features.iter().any(|(key,value)|features.get(key)!=Some(value)){return Ok(out);}
-            let Some(required)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
-            if required.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
-            if chart.requested_features.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            let Some(mut replay_requirements)=resolve_features(&rule["requires"],&item.bindings)?else{return Ok(out);};
+            if replay_requirements.iter().any(|(key,value)|features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
+            replay_requirements.retain(|key,_|!features.contains_key(key));
+            if replay_requirements.iter().any(|(key,value)|!chart.model.grammar["featureDomains"].get(key)
+                .and_then(Value::as_array).is_some_and(|domain|domain.iter().any(|candidate|candidate==value.as_str()))){return Ok(out);}
+            let complete_features=(!replay_requirements.is_empty()).then(||{
+                let mut complete=features.clone();complete.extend(replay_requirements.clone());complete
+            });
+            let proof_features=complete_features.as_ref().unwrap_or(&features);
+            if correspondence.features.iter().any(|(key,value)|proof_features.get(key)!=Some(value)){return Ok(out);}
+            if chart.requested_features.iter().any(|(key,value)|proof_features.get(key).is_some_and(|v|v!=value)){return Ok(out);}
             if array(rule,"children")?.len()!=item.children.len(){return Ok(out);}
             for(role,index)in &item.children{
                 let child=state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: segmented meaning dependency")?;
@@ -632,7 +643,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let child_meanings=item.children.iter().map(|(role,index)|{
                 Ok((role.clone(),state.nodes.get(*index).ok_or("E_LANGUAGE_CHECKPOINT: meaning dependency")?.meaning.clone()))
             }).collect::<Result<BTreeMap<_,_>,String>>()?;
-            if !ordering::allows(chart.model,text(rule,"category")?,&features,&correspondence.value,&child_meanings){return Ok(out);}
+            if !ordering::allows(chart.model,text(rule,"category")?,proof_features,&correspondence.value,&child_meanings){return Ok(out);}
             let meaning=instantiate(&correspondence.value,&child_meanings,item.lexical_meaning.as_ref())?;
             let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
@@ -647,14 +658,16 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
                 // Semantic identity is sufficient for chart joins, not for
                 // independent native replay or choosing the cheaper proof.
                 // Keep one copy of each concrete root witness in arrival order.
-                let witness=digest("control-language-chart-root-witness",&json!({
+                let mut identity=json!({
                     "state":key,"rule":item.rule,"recipe":cursor,"children":item.children,"lexeme":item.lexeme,
                     "form":item.form,"lexicalMeaning":item.lexical_meaning,"evidence":evidence,"cost":item.cost,
-                }))?;
+                });
+                if !replay_requirements.is_empty(){identity["requires"]=json!(replay_requirements);}
+                let witness=digest("control-language-chart-root-witness",&identity)?;
                 if state.node_keys.contains(&witness){return Ok(out);}
                 Some(witness)
             }else{None};
-            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,meaning,rule:item.rule,recipe:*cursor,
+            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,replay_requirements,meaning,rule:item.rule,recipe:*cursor,
                 root_witness_only:represented,children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),
                 lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
             if !represented{out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});}
@@ -847,7 +860,15 @@ fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index
     let meaning=instantiate(&correspondence.value,&meanings,node.lexical_meaning.as_ref())?;
     if meaning!=node.meaning{return Err("E_LANGUAGE_CHECKPOINT: semantic replay mismatch".into());}
     let id=format!("node-{}",out.len());
-    let mut features=node.features.clone();features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
+    let mut features=node.features.clone();
+    for(key,value)in &node.replay_requirements{
+        if !rule["requires"].get(key).and_then(Value::as_str).is_some_and(|pattern|pattern.starts_with("$")||pattern==value.as_str())
+            ||features.get(key).is_some_and(|existing|existing!=value){
+            return Err("E_LANGUAGE_CHECKPOINT: local feature contradicts the selected production".into());
+        }
+        features.insert(key.clone(),value.clone());
+    }
+    features.insert(SEMANTIC_CORRESPONDENCE.into(),text(rule,"id")?.into());
     out.push(json!({"id":id,"category":node.category,"features":features,"children":edges,"lexeme":node.lexeme,"event":null,
         "controlRecipe":node.recipe,"controlLexicalMeaning":node.lexical_meaning,"controlLexicalForm":selected_form}));
     visiting.remove(&index);Ok((id,meaning))
