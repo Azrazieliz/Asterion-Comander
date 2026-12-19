@@ -435,6 +435,16 @@ fn contextual_infer(s:&mut Interaction)->bool{
         .filter_map(contextual_term).filter(|(variable,_)|*variable).map(|(_,name)|name)
         .collect::<BTreeSet<_>>().len()==2;
     let provenance=&proposed["contextModel"];
+    let role_transfer=provenance["groundedRoleTransfer"]==true;
+    if role_transfer{
+        let grounded=|arg:&Value|{
+            let Some(id)=arg.as_str()else{return false;};
+            context["labels"].get(id).is_some_and(Value::is_string)||
+                context["focus"].as_array().into_iter().flatten().any(|atom|
+                    atom["arguments"].as_array().is_some_and(|args|args.contains(arg)))
+        };
+        if rows.len()!=1||!rows[0].arguments.iter().all(grounded){return false;}
+    }
     if proposed["composition"]!=LEARNED_CONTEXT||provenance["readOnly"]!=true||
         provenance["heldOutQualified"]!=true||provenance["priorSource"]!=context["source"]||
         provenance["joinedAtoms"].as_u64()!=u64::try_from(rows.len()).ok()||
@@ -450,16 +460,26 @@ fn contextual_infer(s:&mut Interaction)->bool{
     true
 }
 
+fn known_query_terms(s:&Interaction)->impl Iterator<Item=&str>+'_{
+    let facts=s.knowledge.bases.iter().filter(move |fact|!fact.epistemic.conditional()&&fact.valid.contains(s.time))
+        .flat_map(|fact|fact.atom.arguments.iter()).filter_map(Value::as_str);
+    let focus=s.discourse["focus"].as_array().filter(|_|s.discourse["independentFocus"]==true)
+        .into_iter().flatten().flat_map(|atom|atom["arguments"].as_array().into_iter().flatten()).filter_map(Value::as_str);
+    facts.chain(focus)
+}
+fn named_query_candidates(s:&Interaction,words:&[&str])->BTreeSet<String>{
+    let name=words.join(" ");
+    let mut resolved=known_query_terms(s).filter(|label|label.to_lowercase()==name).map(str::to_owned).collect::<BTreeSet<_>>();
+    if s.discourse["independentFocus"]==true{
+        for (canonical,label) in s.discourse["labels"].as_object().into_iter().flatten(){
+            if label.as_str().is_some_and(|label|label.to_lowercase()==name){resolved.insert(canonical.clone());}
+        }
+    }
+    resolved
+}
 fn independently_named_term(s:&Interaction,words:&[&str])->Option<Value>{
     if words.is_empty(){return None;}
-    let name=words.join(" ");
-    let mut resolved=BTreeSet::<String>::new();
-    for label in s.knowledge.bases.iter().flat_map(|fact|fact.atom.arguments.iter()).filter_map(Value::as_str){
-        if label.to_lowercase()==name{resolved.insert(label.to_owned());}
-    }
-    for (canonical,label) in s.discourse["labels"].as_object().into_iter().flatten(){
-        if label.as_str().is_some_and(|label|label.to_lowercase()==name){resolved.insert(canonical.clone());}
-    }
+    let mut resolved=named_query_candidates(s,words);
     if resolved.len()!=1{return None;}
     resolved.pop_first().map(Value::String)
 }
@@ -906,7 +926,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 "joinedAtoms":s.meaning["contextModel"]["joinedAtoms"],
                 "coordinatedNegation":s.meaning["contextModel"]["coordinatedNegation"]==true,
                 "twoAnswerRoles":s.meaning["contextModel"]["twoAnswerRoles"]==true,
-                "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true})
+                "factorizedComposition":s.meaning["contextModel"]["factorizedComposition"]==true,
+                "groundedRoleTransfer":s.meaning["contextModel"]["groundedRoleTransfer"]==true})
         }else{Value::Null},"context":{"knowledge":s.knowledge,"nativeLearning":s.learning,"discourse":discourse,"selfModel":s.experiences,"modelRevision":s.model["revision"],"sourceDependencies":sources},
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
