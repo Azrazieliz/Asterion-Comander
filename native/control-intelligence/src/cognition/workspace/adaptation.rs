@@ -8,10 +8,15 @@ const SCALE:f64=8192.;
 const MIN_SCORE:f64=0.62;
 const MIN_MARGIN:f64=0.28;
 type Row=[i32;WIDTH];
+fn disabled(value:&bool)->bool{!*value}
+#[derive(Clone,Copy)]
+enum Projection{Learn,Legacy,Acquired}
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 struct Network{
     embeddings:BTreeMap<String,Row>,
     output:BTreeMap<String,Row>,
+    #[serde(default,skip_serializing_if="disabled")]
+    evidence_only:bool,
 }
 fn feature_id(bytes:&[u8])->u32{
     bytes.iter().fold(2166136261u32,|h,b|(h^u32::from(*b)).wrapping_mul(16777619))
@@ -38,21 +43,33 @@ fn init(id:&str)->Row{
 fn scalar(n:i32)->f64{n as f64/SCALE}
 fn quantize(n:f64)->i32{(n*SCALE).round()as i32}
 impl Network{
-    fn encode(&self,keys:&[String])->[f64;WIDTH]{
-        let mut h=[0.;WIDTH];
+    fn projection(&self)->Projection{
+        if self.evidence_only{Projection::Acquired}else{Projection::Legacy}
+    }
+    fn encode(&self,keys:&[String],projection:Projection)->Option<[f64;WIDTH]>{
+        let mut h=[0.;WIDTH];let mut acquired=false;
         for key in keys{
-            let row=self.embeddings.get(key).copied().unwrap_or_else(||init(key));
+            let row=if let Some(row)=self.embeddings.get(key){
+                acquired=true;*row
+            }else if matches!(projection,Projection::Acquired){continue;}
+            else{init(key)};
             for (dst,x) in h.iter_mut().zip(row){*dst+=scalar(x);}
         }
+        // Even old revisions must abstain if none of their fitted features
+        // support this surface. Initial rows are not observations.
+        if !acquired&&!matches!(projection,Projection::Learn){return None;}
         let norm=(keys.len()as f64).sqrt();
-        h.map(|x|(x/norm).tanh())
+        Some(h.map(|x|(x/norm).tanh()))
     }
     fn score(row:&Row,h:&[f64;WIDTH])->f64{
         row.iter().zip(h).map(|(&w,&x)|scalar(w)*x).sum()
     }
     fn predict(&self,word:&str)->Option<(&str,i32)>{
+        self.predict_with(word,self.projection())
+    }
+    fn predict_with(&self,word:&str,projection:Projection)->Option<(&str,i32)>{
         if self.output.is_empty(){return None;}
-        let h=self.encode(&features(word));let mut best=("",0.);let mut second=0.0_f64;
+        let h=self.encode(&features(word),projection)?;let mut best=("",0.);let mut second=0.0_f64;
         for (name,row) in &self.output{
             let score=Self::score(row,&h);
             if score>best.1{second=best.1;best=(name.as_str(),score);}
@@ -65,7 +82,12 @@ impl Network{
     // Quantization makes a genuinely improving plateau distinguishable from a
     // cycle without introducing a lifetime epoch budget. Only fit forms call this.
     fn fit_status(&self,word:&str,target:&str)->(bool,u64){
-        let h=self.encode(&features(word));
+        self.fit_status_with(word,target,self.projection())
+    }
+    fn fit_status_with(&self,word:&str,target:&str,projection:Projection)->(bool,u64){
+        let Some(h)=self.encode(&features(word),projection)else{
+            return (false,((MIN_SCORE+MIN_MARGIN)*SCALE).ceil() as u64);
+        };
         let mut target_score=0.;let mut rival=0.0_f64;
         for (name,row) in &self.output{
             let score=Self::score(row,&h);
@@ -76,7 +98,10 @@ impl Network{
         (target_score>=MIN_SCORE&&margin>=MIN_MARGIN,(distance*SCALE).ceil() as u64)
     }
     fn update(&mut self,word:&str,target:&str){
-        let keys=features(word);let h=self.encode(&keys);
+        let keys=features(word);
+        // Learning may initialize newly observed coordinates. Serving does
+        // not treat that initialization as evidence for unrelated inputs.
+        let Some(h)=self.encode(&keys,Projection::Learn)else{return;};
         let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
         let mut back=[0.;WIDTH];
         self.output.entry(target.to_owned()).or_insert([0;WIDTH]);
@@ -160,6 +185,10 @@ struct Trial{
     #[serde(default)] probes:Option<Vec<Option<String>>>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     deferred_forms:Vec<String>,
+    // Old checkpoints can finish with their existing projection. New trials
+    // verify the stricter projection in the same resumable assessment pass.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    evidence_only_passed:Option<bool>,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
@@ -185,8 +214,10 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
         }
     }
     candidate.record(observation);
+    if candidate.net.output.is_empty(){candidate.net.evidence_only=true;}
+    let evidence_only_passed=(!candidate.net.evidence_only).then_some(true);
     let probes=Some(candidate.probe_schedule());
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms,evidence_only_passed})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -280,6 +311,12 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                 }
             }
             trial.passed&=correct&&transfer;
+            if trial.evidence_only_passed==Some(true){
+                let acquired_fit=net.fit_status_with(&sample.form,&sample.label,Projection::Acquired).0;
+                let acquired_transfer=probes[trial.cursor].as_deref().is_none_or(|form|
+                    net.predict_with(form,Projection::Acquired).is_some_and(|(p,_)|p==sample.label));
+                trial.evidence_only_passed=Some(acquired_fit&&acquired_transfer);
+            }
         }else if !correct||trial.cursor+1==count&&trial.rehearsals==0{
             net.update(&sample.form,&sample.label);
         }
@@ -294,16 +331,24 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
                     trial.errors>prior||(trial.errors==prior&&trial.fit_deficit.zip(trial.preceding_deficit)
                         .is_some_and(|(now,before)|now>=before))
                 });
-                if trial.errors==0||stalled{break;}
+                if trial.evidence_only_passed==Some(true)||trial.errors==0||stalled{break;}
                 trial.preceding_errors=Some(trial.errors);trial.preceding_deficit=trial.fit_deficit;
                 trial.errors=0;trial.fit_deficit=Some(0);trial.rehearsals+=1;
                 trial.passed=true;trial.cursor=0;trial.assessing=false;
+                if trial.evidence_only_passed.is_some(){trial.evidence_only_passed=Some(true);}
             }else{trial.cursor=0;trial.assessing=true;}
         }
     }
     experience(s,"learning.adaptation",used,None,Value::Null);
     if trial.cursor!=count{s.pending=Some(encode(&trial)?);return Ok(());}
     let sample=trial.candidate.replay.last().unwrap().clone();
+    if trial.evidence_only_passed==Some(true){
+        // Upgrade only after every retained form and compatible transfer
+        // check passed under the same projection that will serve the model.
+        trial.candidate.net.evidence_only=true;
+        trial.passed=true;
+        trial.errors=0;trial.fit_deficit=Some(0);
+    }
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     if trial.passed{
         s.learning.deferred.remove(&sample.form);
@@ -319,6 +364,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":probes.iter().flatten().count(),"source":s.source,
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
         "corroboratingPriorForms":trial.deferred_forms.len(),
+        "candidateUsesAcquiredFeaturesOnly":trial.candidate.net.evidence_only,
         "awaitingMoreEvidence":!trial.passed&&trial.explicit&&trial.errors==0,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
