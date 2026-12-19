@@ -5,8 +5,7 @@ use super::*;
 fn identifier(s:&str)->bool{
     !s.is_empty()&&s.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|' '))
 }
-fn argument(value:&str)->Option<Value>{
-    let value=value.trim();
+fn reference(value:&str)->Option<Value>{
     let lower=value.to_ascii_lowercase();
     // The parser recognizes the reference; only the host can walk the scoped
     // prior result and check that every contributing source is still authorized.
@@ -19,7 +18,60 @@ fn argument(value:&str)->Option<Value>{
         // Keep field spelling; native records and lists are traversed by type.
         return Some(json!({"kind":"prior-result","path":path}));
     }
-    value.parse::<i64>().ok().map(|value|json!(value))
+    None
+}
+fn argument(value:&str)->Option<Value>{
+    let value=value.trim();
+    reference(value).or_else(||value.parse::<i64>().ok().map(|n|json!(n))).or_else(||numeric_argument(value))
+}
+/// An operand expression is pure data. It carries no source text or operation
+/// name that the host could execute; the host checks each scalar and operator.
+fn numeric_argument(value:&str)->Option<Value>{
+    let mut chars=value.char_indices().peekable();
+    let mut output=Vec::new();
+    let mut operators:Vec<(u8,&str)>=Vec::new();
+    let mut expect=true;
+    while let Some((at,ch))=chars.next(){
+        if ch.is_whitespace(){continue;}
+        match ch{
+            '(' if expect=>operators.push((0,"(")),
+            ')' if !expect=>{
+                loop{
+                    let (_,op)=operators.pop()?;
+                    if op=="("{break;}
+                    output.push(json!(op));
+                }
+            }
+            c if expect&&(c.is_ascii_digit()||matches!(c,'-'|'+')&&chars.peek().is_some_and(|(_,digit)|digit.is_ascii_digit()))=>{
+                while chars.peek().is_some_and(|(_,digit)|digit.is_ascii_digit()){chars.next();}
+                let end=chars.peek().map_or(value.len(),|(i,_)|*i);
+                output.push(json!(value[at..end].parse::<i64>().ok()?));expect=false;
+            }
+            '-' if expect=>operators.push((3,"neg")),
+            '+' if expect=>{},
+            c @ ('+'|'-'|'*') if !expect=>{
+                let (priority,op)=match c{'+'=>(1,"add"),'-'=>(1,"sub"),_=>(2,"mul")};
+                while operators.last().is_some_and(|(p,_)|*p>=priority){output.push(json!(operators.pop()?.1));}
+                operators.push((priority,op));expect=true;
+            }
+            c if expect&&c.is_alphabetic()=>{
+                // Hyphens are legal in dotted field names; use a separating
+                // space for a subtraction following such a field.
+                let dotted=value[at..].get(..7).is_some_and(|prefix|prefix.eq_ignore_ascii_case("result."));
+                while chars.peek().is_some_and(|(_,c)|c.is_alphanumeric()||*c=='_'||dotted&&matches!(*c,'.'|'-')){chars.next();}
+                let end=chars.peek().map_or(value.len(),|(i,_)|*i);
+                output.push(reference(&value[at..end])?);expect=false;
+            }
+            _=>return None,
+        }
+    }
+    if expect{return None;}
+    while let Some((_,op))=operators.pop(){
+        if op=="("{return None;}
+        output.push(json!(op));
+    }
+    if output.len()==1{return output.pop();}
+    Some(json!({"kind":"integer-expression","postfix":output}))
 }
 fn skill(name:&str,args:&str,prior:&Value,reuse:bool)->Option<Value>{
     if !identifier(name){return None;}
@@ -128,16 +180,21 @@ fn parse(s:&Interaction)->Option<Value>{
     }
     let explicit_skill=body.starts_with("skill ");
     body=body.strip_prefix("skill ").unwrap_or(body);
-    let (name,args,end)=if let Some(prefix)=body.strip_suffix(')'){
-        let (name,args)=prefix.split_once('(')?;(name,args,original.len()-1)
-    }else{
-        match [" with "," on "," for "," using "].iter().find_map(|sep|body.split_once(*sep)){
-            Some((name,args))=>(name,args,original.len()),
-            None if explicit_skill=>(body,"",original.len()),
-            None=>return None,
-        }
-    };
-    let args=&original[end-args.len()..end];
+    let direct=body.strip_suffix(')').and_then(|prefix|prefix.split_once('('));
+    let separated=[" with "," on "," for "," using "].iter().find_map(|sep|body.split_once(*sep));
+    // A group can also be the last operand in a separated call. Prefer a
+    // valid separated argument list when the separator precedes that group.
+    if let Some((name,args))=separated.filter(|(name,_)|!name.contains('(')){
+        if let Some(plan)=skill_target(name,&original[original.len()-args.len()..],prior){return Some(plan);}
+    }
+    if let Some((name,args))=direct{
+        let end=original.len()-1;
+        return skill_target(name,&original[end-args.len()..end],prior);
+    }
+    if separated.is_none()&&explicit_skill{return skill_target(body,"",prior);}
+    None
+}
+fn skill_target(name:&str,args:&str,prior:&Value)->Option<Value>{
     let name=name.trim();
     if matches!(name,"it"|"that"|"the same skill"){return skill(prior["skill_id"].as_str()?,args,prior,true);}
     if let Some((name,revision))=name.rsplit_once(" at revision "){
