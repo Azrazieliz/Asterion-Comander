@@ -17,6 +17,8 @@ struct Unit {
     unaliased_modules: BTreeMap<String, BTreeSet<String>>,
     mutated_namespaces: BTreeSet<String>,
     declarations: BTreeSet<String>,
+    declaration_sites: BTreeMap<String, usize>,
+    unaliased_import_sites: BTreeMap<String, usize>,
     is_package: bool,
     passive_package: bool,
 }
@@ -196,18 +198,21 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         unaliased_modules: BTreeMap::new(),
         mutated_namespaces: BTreeSet::new(),
         declarations: BTreeSet::new(),
+        declaration_sites: BTreeMap::new(),
+        unaliased_import_sites: BTreeMap::new(),
         is_package,
         passive_package: is_package && passive_initializer(body),
     };
-    for statement in body {
+    for (site, statement) in body.iter().enumerate() {
         collect_namespace_writes(statement, &mut unit.mutated_namespaces);
         if kind(statement) != "Import" {
             let mut names = Vec::new();
             module_bindings(statement, &mut names);
             for name in names {
-                if !unit.declarations.insert(name) {
+                if !unit.declarations.insert(name.clone()) {
                     return Err("E_UNSUPPORTED: repeated or shadowed module binding requires temporal initialization semantics".into());
                 }
+                unit.declaration_sites.insert(name, site);
             }
         }
         match kind(statement) {
@@ -279,11 +284,14 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
                             return Err("E_UNSUPPORTED: imported package root has a different binding".into());
                         }
                         unit.unaliased_modules.entry(root.into()).or_default().insert(target.into());
+                        unit.declaration_sites.entry(root.into()).or_insert(site);
+                        unit.unaliased_import_sites.entry(target.into()).or_insert(site);
                     } else {
                         let local = identifier(&alias["asname"])?;
-                        if !unit.declarations.insert(local.clone()) || unit.modules.insert(local, target.into()).is_some() {
+                        if !unit.declarations.insert(local.clone()) || unit.modules.insert(local.clone(), target.into()).is_some() {
                             return Err("E_UNSUPPORTED: rebound module import".into());
                         }
+                        unit.declaration_sites.insert(local, site);
                     }
                 }
             }
@@ -476,6 +484,49 @@ impl<'a> Linker<'a> {
             }
         }
         Ok(Some((target, (*symbol).into())))
+    }
+    fn definition_time_default(&mut self, node: &mut Value, module: &str, before: usize, depth: usize) -> Result<(), String> {
+        if depth > 256 { return Err("E_RESOURCE: repository default nesting".into()); }
+        if kind(node) == "Tuple" {
+            for item in node["elts"].as_array_mut().ok_or("E_SYNTAX: repository default tuple")? {
+                self.definition_time_default(item, module, before, depth + 1)?;
+            }
+            return Ok(());
+        }
+        let target = if kind(node) == "Name" && node["ctx"]["_type"] == "Load" {
+            let name = node["id"].as_str().ok_or("E_SYNTAX: definition-time source name")?;
+            let unit = &self.units[module];
+            if !unit.constants.contains_key(name) && !unit.symbols.contains_key(name) { return Ok(()); }
+            Some((name.to_owned(), module.to_owned(), name.to_owned()))
+        } else if kind(node) == "Attribute" && node["ctx"]["_type"] == "Load" {
+            let Some((root, _)) = attribute_path(node) else { return Ok(()); };
+            let Some((target, symbol)) = self.module_attribute(node, module, &BTreeSet::new())? else { return Ok(()); };
+            Some((root.to_owned(), target, symbol))
+        } else { return Ok(()); };
+        let Some((binding, target_module, symbol)) = target else { return Ok(()); };
+        let unit = &self.units[module];
+        let site = if unit.unaliased_modules.contains_key(&binding) {
+            unit.unaliased_import_sites.get(&target_module)
+        } else { unit.declaration_sites.get(&binding) };
+        if !site.is_some_and(|site| *site < before) {
+            return Err(format!("E_DEPENDENCY: source binding {module}.{binding} is not available at function definition"));
+        }
+        let resolved = self.reference(&target_module, &symbol)?;
+        if resolved.route.iter().any(|(m, name)| m == module
+            && !self.units[module].declaration_sites.get(name).is_some_and(|site| *site < before)) {
+            return Err(format!("E_DEPENDENCY: alias for {module}.{binding} reaches a binding declared after the function"));
+        }
+        fn immutable(node: &Value) -> bool {
+            match kind(node) {
+                "Constant" => node.get("value").is_some_and(|value| !value.is_object() && !value.is_array()),
+                "Tuple" => node["elts"].as_array().is_some_and(|items| items.iter().all(immutable)),
+                _ => false,
+            }
+        }
+        if !resolved.constant || !immutable(&self.units[&resolved.module].constants[&resolved.symbol]) {
+            return Err(format!("E_UNSUPPORTED: default {module}.{binding} needs nonliteral or shared mutable initialization"));
+        }
+        self.load_constant(node, &resolved)
     }
     fn load_constant(&self, node: &mut Value, resolved: &ResolvedSymbol) -> Result<(), String> {
         if !resolved.constant {
@@ -678,6 +729,15 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
             .get(&symbol)
             .ok_or("E_DEPENDENCY: reached source function absent")?
             .clone();
+        // Default arguments are created in the defining module before
+        // formal parameters or caller locals exist. Lower only source-pinned
+        // immutable values; the shared Python signature binder owns call arity.
+        let definition_site = units[&module].declaration_sites[&symbol];
+        for field in ["defaults", "kw_defaults"] {
+            if let Some(defaults) = function["args"][field].as_array_mut() {
+                for value in defaults { linker.definition_time_default(value, &module, definition_site, 0)?; }
+            }
+        }
         let mut locals = BTreeSet::new();
         collect_locals(&function, &mut locals, true);
         linker.rewrite(&mut function["body"], &module, &locals, 0)?;
