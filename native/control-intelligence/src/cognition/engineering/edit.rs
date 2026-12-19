@@ -132,7 +132,17 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let base=asterion_store::persistence::hash(original.as_bytes());
     if q["baseRevision"]!=base{return Err("E_REVISION: project source changed".into());}
     let mut current=original.to_string();let mut operations=vec![];
-    match examples::repair(q,original,file,requirements,cancel){
+    let repair=match examples::skill_request(original,file,requirements){
+        Ok(Some(plan))=>{
+            let Some(skill)=q.get("resolvedProjectSkill")else{
+                return Ok(json!({"state":"requires-skill","objectiveComplete":false,"baseRevision":base,"plan":plan}));
+            };
+            examples::reuse(original,file,&plan,skill,cancel).map(Some)
+        },
+        Ok(None)=>examples::repair(q,original,file,requirements,cancel),
+        Err(error)=>Err(error),
+    };
+    match repair{
         Ok(Some((next,proof)))=>{operations.push(proof);current=next;},
         Ok(None)=>{},
         Err(detail)=>{checked(cancel)?;return Ok(json!({"state":"unresolved","objectiveComplete":false,

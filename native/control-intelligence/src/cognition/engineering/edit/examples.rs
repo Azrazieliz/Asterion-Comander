@@ -159,3 +159,76 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     Ok(Some((next,json!({"change":"expression-repair","function":name,"fit":fit.len(),"validation":held.len(),
         "nativeRevision":result["package_revision"],"targetExecuted":false,"wholeDomainProof":false}))))
 }
+
+// Resolve the selected signature before asking the host for any executable.
+// No path, package, expression or permission comes from text in the project.
+pub(super) fn skill_request(src:&str,file:&str,requirement:&str)->Result<Option<Value>,String>{
+    let line=requirement.trim().trim_end_matches('.').trim();
+    if line.contains(['\n','\r']){return Ok(None);}
+    let lower=line.to_ascii_lowercase();
+    let Some(verb)=["implement ","repair ","fix ","update "].into_iter().find(|v|lower.starts_with(*v))else{return Ok(None);};
+    let Some((at,sep))=[" using skill "," with skill "," using the skill "].into_iter()
+        .find_map(|sep|lower.find(sep).map(|pos|(pos,sep)))else{return Ok(None);};
+    let name=line.get(verb.len()..at).ok_or("Missing function name")?.trim();
+    let name=unquote(name.strip_prefix("method ").or_else(||name.strip_prefix("function ")).unwrap_or(name));
+    let skill=unquote(&line[at+sep.len()..]);
+    if !binding(name)||skill.is_empty(){return Err("Specify a function and retained skill".into());}
+    let extension=file.to_ascii_lowercase();
+    if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected Python or Java source".into());}
+    let f=locate(src,name,extension.ends_with(".py"))?;
+    Ok(Some(json!({"function":name,"skill_id":skill,"parameters":f.arguments})))
+}
+
+// All arithmetic nodes must fit the target representation over the original
+// skill domain, not merely at the sample used for the live invocation.
+fn range(expr:&Expr,domain:&crate::evolution::Domain,t:Target,cancel:&AtomicBool)->Result<[i64;2],String>{
+    checked(cancel)?;
+    let bounds=|name:&str|domain.get(name).copied().ok_or_else(||format!("Unbound skill input {name}"));
+    let [lo,hi]=match expr{
+        Expr::Input{name}=>bounds(name)?,
+        Expr::Const{value}=>[*value,*value],
+        Expr::IfLt{name,threshold,args}=>{
+            bounds(name)?;literal(*threshold,t)?;
+            let [a,b]=range(&args[0],domain,t,cancel)?;
+            let [c,d]=range(&args[1],domain,t,cancel)?;
+            [a.min(c),b.max(d)]
+        },
+        Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
+            let [a,b]=range(&args[0],domain,t,cancel)?.map(i128::from);
+            let [c,d]=range(&args[1],domain,t,cancel)?.map(i128::from);
+            let result=match expr{
+                Expr::Add{..}=>[a+c,b+d],
+                Expr::Sub{..}=>[a-d,b-c],
+                _=>{let products=[a*c,a*d,b*c,b*d];
+                    [*products.iter().min().unwrap(),*products.iter().max().unwrap()]}
+            };
+            [i64::try_from(result[0]).map_err(|_|"Potential integer underflow")?,
+             i64::try_from(result[1]).map_err(|_|"Potential integer overflow")?]
+        },
+        Expr::Quot{..}=>return Err("Target division semantics are unresolved".into()),
+    };
+    literal(lo,t)?;literal(hi,t)?;
+    Ok([lo,hi])
+}
+pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
+    let name=plan["function"].as_str().ok_or("Missing function")?;
+    let f=locate(src,name,file.to_ascii_lowercase().ends_with(".py"))?;
+    let expr:Expr=serde_json::from_value(skill["expression"].clone()).map_err(|e|e.to_string())?;
+    let domain:crate::evolution::Domain=serde_json::from_value(skill["domain"].clone()).map_err(|e|e.to_string())?;
+    if plan["skill_id"]!=skill["skill_id"]||domain.len()!=f.arguments.len()||
+        !f.arguments.iter().all(|arg|domain.contains_key(arg)){
+        return Err("The skill and target must have matching named inputs".into());
+    }
+    for [lo,hi] in domain.values(){
+        if lo>hi{return Err("Invalid skill bounds".into());}
+        literal(*lo,f.target)?;literal(*hi,f.target)?;
+    }
+    let extent=range(&expr,&domain,f.target,cancel)?;
+    let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
+    if evaluate(&expr,&skill["inputs"],f.target)!=Some(observed){return Err("Target semantics disagree with the live skill".into());}
+    let mut code=emit(&expr,f.target)?;
+    if f.placeholder{code=format!("return {code}");}
+    let mut next=src.to_owned();next.replace_range(f.span,&code);
+    Ok((next,json!({"change":"skill-reuse","function":name,"skill":skill["skill_id"],
+        "skillRevision":skill["revision"],"domain":domain,"outputExtent":extent,"targetExecuted":false})))
+}

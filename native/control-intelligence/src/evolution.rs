@@ -249,8 +249,15 @@ pub fn execute_cancel(q: &Value, cancel: &AtomicBool) -> Result<Value, String> {
             let receipt = run_candidate(&package, &q["inputs"], &execution_budget(q)?, cancel)?;
             let expected = verifier::evaluate(&expr, &q["inputs"], &mut meter)?;
             if receipt["result"].as_i64() != expected.to_i64() { return Err("E_VERIFICATION: retained program disagrees with host arithmetic".into()); }
-            Ok(json!({"revision": revision, "receipt": receipt, "verified": true,
-                "scope": "qualified bounded arithmetic executable", "generalIntelligenceQualified": false}))
+            let mut answer=json!({"revision": revision, "receipt": receipt, "verified": true,
+                "scope": "qualified bounded arithmetic executable", "generalIntelligenceQualified": false});
+            if q["includeSourceExpression"]==true{
+                if q["expectedRevision"]!=revision||q["domain"]!=record["domain"]{
+                    return Err("E_CONFLICT: exact active source and domain required for reuse".into());
+                }
+                answer["sourceExpression"]=record["expression"].clone();
+            }
+            Ok(answer)
         }
         _ => Err(format!("E_UNSUPPORTED: evolution operation {op}")),
     }

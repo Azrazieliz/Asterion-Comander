@@ -540,7 +540,12 @@ public final class ControlCognitionRuntime {
         }finally{removeObserver(changed);}
     }
     public JSONObject executeCancellable(JSONObject request,java.util.function.BooleanSupplier cancelled)throws Exception{
-        conversationalCancellation.set(cancelled);try{return execute(request);}finally{conversationalCancellation.remove();}
+        conversationalCancellation.set(cancelled);
+        try{
+            if("cognition.engineering.edit".equals(operation(request)))
+                return ControlNativeActions.editSelectedSource(cognition,request,this::execute);
+            return execute(request);
+        }finally{conversationalCancellation.remove();}
     }
     void cancelInvocation(String id){signalNative(id);}
     private JSONObject nativeCall(JSONObject request)throws Exception{

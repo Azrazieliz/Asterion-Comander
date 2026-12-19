@@ -18,7 +18,7 @@ final class ControlNativeActions {
             case "signed-action":return proposal(app,plan,result,invoke);
             case "partner-observation":return observed(app,owner,plan,result,invoke,live);
             case "catalog":return catalog(store,owner,plan,result,invoke);
-            case "retained-skill":return skill(store,owner,plan,result,invoke);
+            case "retained-skill":return skill(store,owner,plan,result,invoke,false);
             default:return result;
         }
     }
@@ -32,8 +32,22 @@ final class ControlNativeActions {
             .put("blockKind",JSONObject.NULL).put("objectiveComplete",true)
             .put("answers",new JSONObject().put("status",status)).put("answer",text);
     }
+    static JSONObject editSelectedSource(ControlCognitiveStore store,JSONObject owner,ControlNativeCognition.Kernel invoke)throws Exception{
+        if(owner.has("resolvedProjectSkill"))throw new SecurityException("host_selected_skill_required");
+        JSONObject inspected=invoke.call(owner);
+        if(!"requires-skill".equals(inspected.opt("state")))return inspected;
+        if(!owner.getString("baseRevision").equals(inspected.opt("baseRevision")))throw new SecurityException("project_revision_changed");
+        JSONObject plan=inspected.getJSONObject("plan");
+        JSONObject binding=skill(store,owner,plan,new JSONObject(),invoke,true);
+        if(binding.optJSONObject("expression")==null){
+            JSONObject blocker=binding.optJSONObject("blocker");
+            return new JSONObject().put("state","unresolved").put("objectiveComplete",false)
+                .put("detail",blocker==null?"Skill source unavailable":blocker.optString("detail"));
+        }
+        return invoke.call(new JSONObject(owner.toString()).put("resolvedProjectSkill",binding));
+    }
     private static JSONObject skill(ControlCognitiveStore store,JSONObject owner,JSONObject plan,
-                                    JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
+                                    JSONObject result,ControlNativeCognition.Kernel invoke,boolean forSource)throws Exception{
         String name=plan.getString("skill_id"),project=owner.optString("project","General");
         String conversation=owner.getString("conversation_id");
         JSONObject rows=store.metadataSnapshot().getJSONObject("records");
@@ -51,7 +65,19 @@ final class ControlNativeActions {
         }
         if(descriptor==null)return unresolved(result,"No qualified revision of "+name+" is available in this scope.");
         if(ambiguous)return unresolved(result,"Several qualified revisions of "+name+" match. Select a revision in Native work.");
-        JSONObject domain=descriptor.getJSONObject("domain"),given=plan.getJSONObject("inputs");
+        JSONObject domain=descriptor.getJSONObject("domain");
+        if(forSource){
+            JSONArray parameters=plan.getJSONArray("parameters");
+            if(parameters.length()!=domain.length())return unresolved(result,"The selected signature differs from "+domain);
+            JSONObject sample=new JSONObject();
+            for(int i=0;i<parameters.length();i++){
+                String key=parameters.getString(i);
+                if(!domain.has(key))return unresolved(result,"The selected parameters must match "+domain);
+                sample.put(key,domain.getJSONArray(key).getLong(0));
+            }
+            plan.put("inputs",sample).put("positional",new JSONArray());
+        }
+        JSONObject given=plan.getJSONObject("inputs");
         JSONObject previous=plan.optJSONObject("previousInputs");
         JSONObject inputs=previous==null?new JSONObject():new JSONObject(previous.toString());
         java.util.Set<String> assigned=new java.util.HashSet<>();
@@ -82,6 +108,7 @@ final class ControlNativeActions {
         }
         JSONObject request=new JSONObject(descriptor.toString()).put("inputs",inputs)
             .put("requestId",owner.getString("requestId")).put("memory_bytes",owner.optLong("memory_bytes",32L<<20));
+        if(forSource)request.put("includeSourceExpression",true);
         JSONObject output=invoke.call(request),receipt=output.optJSONObject("receipt");
         if(!Boolean.TRUE.equals(output.opt("verified"))||!descriptor.getString("expectedRevision").equals(output.opt("revision"))
             ||receipt==null||!(receipt.opt("result") instanceof Integer||receipt.opt("result") instanceof Long))
@@ -92,6 +119,9 @@ final class ControlNativeActions {
            !descriptor.getString("expectedRevision").equals(current.opt("expectedRevision"))||
            !descriptor.getString("source_generation").equals(current.opt("source_generation")))
             return unresolved(result,"The retained mechanism is no longer active.");
+        if(forSource)return new JSONObject().put("skill_id",name).put("domain",domain)
+            .put("revision",output.getString("revision")).put("expression",output.getJSONObject("sourceExpression"))
+            .put("inputs",inputs).put("result",receipt.get("result"));
         JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
         if(discourse==null)discourse=new JSONObject();
         JSONArray dependencies=discourse.optJSONArray("record_ids");
