@@ -185,38 +185,103 @@ fn node_segment(node:&Node,index:usize)->Option<(usize,usize)>{
     if node.segments.is_empty(){(index==0).then_some((node.start,node.end))}else{node.segments.get(index).copied()}
 }
 
-fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<LexicalChoice>,String>{
-    let mut result=Vec::new();
-    for lexical in array(&model.grammar,"lexemes")? {
+// Keep original rule arrival order within each language/category. A saved
+// lexical cursor must see the same acquired forms, even when work is renewed.
+fn morphology_plan<'a>(morphology:&'a Value,cancel:&AtomicBool)->Result<BTreeMap<(&'a str,&'a str),Vec<(usize,&'a Value)>>,String>{
+    let mut plan=BTreeMap::<_,Vec<_>>::new();
+    if morphology["schema"]!="asterion.morphology/1"{return Ok(plan);}
+    let mut seen=BTreeSet::new();
+    for(index,rule)in array(morphology,"rules")?.iter().enumerate(){
+        cancelled(cancel)?;
+        let (Some(category),Some(language))=(rule["category"].as_str(),rule["language"].as_str())else{continue;};
+        let features=&rule["features"];
+        let key=digest("language-morphological-features",features)?;
+        if seen.insert((category,language,key)){plan.entry((category,language)).or_default().push((index,features));}
+    }
+    Ok(plan)
+}
+
+fn lexical_choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool,model_resident:u64)->Result<Vec<LexicalChoice>,String>{
+    let mut result=Vec::<LexicalChoice>::new();
+    let morphology=&model.grammar["morphology"];
+    let plan=morphology_plan(morphology,cancel)?;
+    // A native morphology request is uniquely identified by this model and
+    // (category, language, lemma, feature bundle). Cache only offsets into
+    // the already retained choices, not a second copy of native outputs.
+    let mut memo=BTreeMap::<(&str,&str,&str,usize),(usize,usize,usize)>::new();
+    let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    let mut memo_room=memory.saturating_sub(model_resident).saturating_sub(65536);
+    let memo_entry=256u64; // conservative ordered-map key and range allowance
+    let lexemes=array(&model.grammar,"lexemes")?;
+    let mut shared=BTreeSet::new();
+    if !plan.is_empty()&&(lexemes.len() as u64).saturating_mul(memo_entry)<=memo_room{
+        let mut seen=BTreeSet::new();
+        for lexical in lexemes{
+            cancelled(cancel)?;
+            let (Some(category),Some(language),Some(lemma),Some(id))=(lexical["category"].as_str(),
+                lexical["language"].as_str(),lexical["lemma"].as_str(),lexical["id"].as_str())else{continue;};
+            if plan.contains_key(&(category,language))&&model.lexical_meanings.get(id).is_some_and(|meanings|!meanings.is_empty()){
+                let key=(category,language,lemma);
+                if !seen.insert(key){shared.insert(key);}
+            }
+        }
+        memo_room=memo_room.saturating_sub((shared.len() as u64).saturating_mul(memo_entry));
+    }
+    let mut memo_bytes=0u64;
+    for lexical in lexemes{
         cancelled(cancel)?;
         let id=text(lexical,"id")?;
         let Some(meanings)=model.lexical_meanings.get(id)else{continue;};
-        let mut forms=array(lexical,"forms")?.clone();
-        if model.grammar["morphology"]["schema"]=="asterion.morphology/1" {
-            let mut used=BTreeSet::new();
-            for rule in array(&model.grammar["morphology"],"rules")? {
-                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
-                let key=digest("language-morphological-features",&rule["features"])?;
-                if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
-                let derivation=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
-                    "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":rule["features"]}}),request,cancel)?;
-                for alternative in array(&derivation,"alternatives")? {
-                    forms.push(json!({"id":digest("control-productive-parse-form",alternative)?,"features":rule["features"],"text":alternative["text"],"cost":0}));
+        if meanings.is_empty(){continue;}
+        let category=text(lexical,"category")?;
+        let language=text(lexical,"language")?;
+        let forms=array(lexical,"forms")?;
+        let append_form=|result:&mut Vec<LexicalChoice>,form:&str,surface:&str,features:&Features,cost:u64|{
+            for meaning in meanings{
+                result.push(LexicalChoice{category:category.into(),language:language.into(),
+                    lexeme:id.into(),form:form.into(),text:surface.into(),features:features.clone(),
+                    meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost});
+            }
+        };
+        for form in forms{
+            append_form(&mut result,text(form,"id")?,text(form,"text")?,&feature_values(&form["features"])?,
+                form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?);
+        }
+        let Some(bundles)=plan.get(&(category,language))else{continue;};
+        for &(bundle,features) in bundles{
+            cancelled(cancel)?;
+            // Attested and exceptional forms continue to override productive
+            // forms for this full feature bundle in this exact paradigm.
+            if forms.iter().any(|form|&form["features"]==features){continue;}
+            let key=lexical["lemma"].as_str().filter(|lemma|shared.contains(&(category,language,*lemma)))
+                .map(|lemma|(category,language,lemma,bundle));
+            if let Some((start,end,stride))=key.and_then(|key|memo.get(&key)).copied(){
+                for index in (start..end).step_by(stride){
+                    let template=result.get(index).ok_or("E_LANGUAGE_INVARIANT: productive form reuse cursor")?;
+                    let (form,surface,features)=(template.form.clone(),template.text.clone(),template.features.clone());
+                    append_form(&mut result,&form,&surface,&features,0);
+                }
+                continue;
+            }
+            let start=result.len();
+            let derivation=native("text.apply-morphology",json!({"morphology":morphology,"request":{
+                "lemma":lexical["lemma"],"category":lexical["category"],"language":lexical["language"],"features":features}}),request,cancel)?;
+            let alternatives=array(&derivation,"alternatives")?;
+            if !alternatives.is_empty(){
+                let features=feature_values(features)?;
+                for alternative in alternatives{
+                    append_form(&mut result,&digest("control-productive-parse-form",alternative)?,
+                        text(alternative,"text")?,&features,0);
                 }
             }
-        }
-        for form in forms {
-            let surface=text(&form,"text")?;
-            for meaning in meanings {
-                result.push(LexicalChoice{category:text(lexical,"category")?.into(),language:text(lexical,"language")?.into(),
-                    lexeme:id.into(),form:text(&form,"id")?.into(),text:surface.into(),features:feature_values(&form["features"])?,
-                    meaning:meaning.value.clone(),evidence:meaning.sources.clone(),cost:form["cost"].as_u64().ok_or("E_LANGUAGE_MODEL: lexical cost")?});
+            if let Some(key)=key{
+                let next=memo_bytes.saturating_add(memo_entry);
+                if next<=memo_room{memo.insert(key,(start,result.len(),meanings.len()));memo_bytes=next;}
             }
         }
     }
     Ok(result)
 }
-
 fn validate_inverse(rules:&[Value])->Result<Vec<String>,String>{
     // A nonconsuming unary cycle has infinitely many semantic derivations at
     // the same input span. Report it as an actual grammar blocker rather than
@@ -640,7 +705,8 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
     let unsupported=validate_inverse(rules)?;
-    let lexicon=lexical_choices(&model,request,cancel)?;
+    let model_resident=bytes(&model)?;
+    let lexicon=lexical_choices(&model,request,cancel,model_resident)?;
     let mut rule_index=BTreeMap::<String,Vec<usize>>::new();let mut lexical_index=BTreeMap::<(String,u8),Vec<usize>>::new();
     for(index,rule)in rules.iter().enumerate(){rule_index.entry(text(rule,"category")?.into()).or_default().push(index);}
     for(index,choice)in lexicon.iter().enumerate(){if !language.is_some_and(|lang|lang!=choice.language){
@@ -652,7 +718,7 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut state=checkpoint(request,&input_digest,&model,&chart.roots)?;
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let mut resident=bytes(&state)?.checked_add(bytes(&model)?).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
+    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536+index_bytes)).ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     let mut consumed=0u64;let mut suspension=None;
     if resident>memory{suspension=Some("memory");}
     // The acquired model and input digest are pinned across resumes. Once
