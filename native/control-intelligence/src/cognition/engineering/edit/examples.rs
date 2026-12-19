@@ -8,7 +8,7 @@ use std::ops::Range;
 #[derive(Clone,Copy,PartialEq)]
 enum Target{Python,Int,Long}
 struct Function{
-    arguments:Vec<String>, span:Range<usize>, target:Target, placeholder:bool,
+    arguments:Vec<String>, narrow_arguments:Vec<bool>, span:Range<usize>, target:Target, placeholder:bool,
 }
 fn signature<'a>(line:&'a str,name:&str,python:bool)->Option<(Target,&'a str,&'a str)>{
     let (head,rest)=line.split_once('(')?;
@@ -36,15 +36,24 @@ fn locate(src:&str,name:&str,python:bool)->Result<Function,String>{
         if found.is_some(){return Err(format!("Multiple functions match {name}"));}
         if !python&&src[..start].rfind("/*")>src[..start].rfind("*/"){continue;}
         let mut arguments:Vec<String>=vec![];
+        let mut narrow_arguments=vec![];
         for p in params.split(','){
             let p=p.trim();
-            let variable=match target{
-                Target::Python=>p.strip_suffix(": int").unwrap_or(p),
-                Target::Int=>p.strip_prefix("int ").ok_or("Expected integer parameters")?.trim(),
-                Target::Long=>p.strip_prefix("long ").ok_or("Expected long parameters")?.trim(),
+            let (variable,narrow)=if target==Target::Python {
+                (p.strip_suffix(": int").unwrap_or(p),false)
+            }else{
+                let mut words=p.split_whitespace();
+                let mut ty=words.next().ok_or("Missing parameter type")?;
+                if ty=="final"{ty=words.next().ok_or("Missing parameter type")?;}
+                let variable=words.next().ok_or("Missing parameter name")?;
+                if words.next().is_some()||!(ty=="int"||ty=="long"&&target==Target::Long){
+                    return Err("Expected scalar integer inputs without narrowing the return type".into());
+                }
+                (variable,ty=="int")
             };
             if !binding(variable)||arguments.iter().any(|v|v.as_str()==variable){return Err("Expected simple distinct parameter names".into());}
             arguments.push(variable.to_owned());
+            narrow_arguments.push(narrow);
         }
         let body=if tail.is_empty(){
             let rest=&src[offset..];let statement=rest.trim_start();
@@ -71,7 +80,7 @@ fn locate(src:&str,name:&str,python:bool)->Result<Function,String>{
         let placeholder=python&&statement=="pass";
         if !placeholder&&!statement.starts_with("return "){return Err("Expected a single return or pass".into());}
         let begin=body_start+if placeholder{0}else{"return ".len()};
-        found=Some(Function{arguments,span:begin..body_start+statement.len(),target,placeholder});
+        found=Some(Function{arguments,narrow_arguments,span:begin..body_start+statement.len(),target,placeholder});
     }
     found.ok_or_else(||format!("No matching function {name} in the selected file"))
 }
@@ -93,7 +102,9 @@ fn divisor(e:&Expr,t:Target)->Result<i64,String>{
 }
 fn emit(e:&Expr,t:Target)->Result<String,String>{
     match e{
-        Expr::Input{name}=>Ok(name.clone()),
+        // A long return does not widen Java int operands before arithmetic.
+        // Widen at leaves so the emitted intermediates use the verified i64 semantics.
+        Expr::Input{name}=>Ok(if t==Target::Long {format!("((long) {name})")}else{name.clone()}),
         Expr::Const{value}=>literal(*value,t),
         Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
             let op=match e{Expr::Add{..}=>"+",Expr::Sub{..}=>"-",_=>"*"};
@@ -153,8 +164,11 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
         let values=given.split(',').map(number).collect::<Result<Vec<_>,_>>()?;
         if values.len()!=function.arguments.len(){return Err("Input arity differs from the selected signature".into());}
         let y=number(expected)?;
-        if function.target==Target::Int&&values.iter().chain(std::iter::once(&y)).any(|n|i32::try_from(*n).is_err()){
-            return Err("Observation is outside the Java int domain".into());
+        if values.iter().zip(&function.narrow_arguments).any(|(n,narrow)|*narrow&&i32::try_from(*n).is_err()){
+            return Err("Observation is outside the declared Java int input domain".into());
+        }
+        if function.target==Target::Int&&i32::try_from(y).is_err(){
+            return Err("Observation is outside the declared Java int return domain".into());
         }
         let inputs=function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>();
         let row=json!({"inputs":inputs,"output":y});
@@ -244,9 +258,12 @@ pub(super) fn reuse(src:&str,file:&str,plan:&Value,skill:&Value,cancel:&AtomicBo
         !f.arguments.iter().all(|arg|domain.contains_key(arg)){
         return Err("The skill and target must have matching named inputs".into());
     }
-    for [lo,hi] in domain.values(){
+    for (name,narrow) in f.arguments.iter().zip(&f.narrow_arguments){
+        let [lo,hi]=domain[name];
         if lo>hi{return Err("Invalid skill bounds".into());}
-        literal(*lo,f.target)?;literal(*hi,f.target)?;
+        let input_target=if *narrow{Target::Int}else{f.target};
+        literal(lo,input_target)?;
+        literal(hi,input_target)?;
     }
     let extent=range(&expr,&domain,f.target,cancel)?;
     let observed=skill["result"].as_i64().ok_or("Missing execution result")?;
