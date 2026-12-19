@@ -511,12 +511,52 @@ pub(super) fn skill_request(src:&str,file:&str,requirement:&str,cancel:&AtomicBo
 // All reachable arithmetic nodes must fit the target representation over
 // the declared input domain, not merely at the live invocation's sample.
 // Temporary refinements are local to the branch and restored on failure.
-fn narrowed_range(expr:&Expr,domain:&mut crate::evolution::Domain,name:&str,limits:[i64;2],
-    t:Target,cancel:&AtomicBool)->Result<[i64;2],String>
+#[derive(PartialEq,Eq)]
+struct Affine<'a>{constant:i128,terms:BTreeMap<&'a str,i128>}
+impl<'a> Affine<'a>{
+    fn constant(value:i64)->Self{Self{constant:i128::from(value),terms:BTreeMap::new()}}
+    fn input(name:&'a str)->Self{Self{constant:0,terms:BTreeMap::from([(name,1)])}}
+    fn combine(mut self,other:Self,sign:i128)->Option<Self>{
+        self.constant=self.constant.checked_add(other.constant.checked_mul(sign)?)?;
+        for (name,coefficient) in other.terms{
+            let term=self.terms.entry(name).or_insert(0);
+            *term=term.checked_add(coefficient.checked_mul(sign)?)?;
+        }
+        self.terms.retain(|_,term|*term!=0);
+        Some(self)
+    }
+    fn scaled(mut self,factor:i128)->Option<Self>{
+        self.constant=self.constant.checked_mul(factor)?;
+        for term in self.terms.values_mut(){*term=term.checked_mul(factor)?;}
+        self.terms.retain(|_,term|*term!=0);
+        Some(self)
+    }
+    fn quotient(mut self,divisor:i128)->Option<Self>{
+        if self.constant%divisor!=0||self.terms.values().any(|term|*term%divisor!=0){return None;}
+        self.constant/=divisor;
+        for term in self.terms.values_mut(){*term/=divisor;}
+        Some(self)
+    }
+    fn extent(&self,domain:&crate::evolution::Domain)->Option<[i128;2]>{
+        let (mut lo,mut hi)=(self.constant,self.constant);
+        for (&name,&coefficient) in &self.terms{
+            let [a,b]=domain.get(name)?.map(i128::from);
+            let u=coefficient.checked_mul(a)?;let v=coefficient.checked_mul(b)?;
+            lo=lo.checked_add(u.min(v))?;hi=hi.checked_add(u.max(v))?;
+        }
+        Some([lo,hi])
+    }
+}
+struct TargetRange<'a>{extent:[i64;2],affine:Option<Affine<'a>>}
+impl<'a> TargetRange<'a>{
+    fn widened(self)->([i128;2],Option<Affine<'a>>){(self.extent.map(i128::from),self.affine)}
+}
+fn narrowed_range<'a>(expr:&'a Expr,domain:&mut crate::evolution::Domain,name:&str,limits:[i64;2],
+    t:Target,cancel:&AtomicBool)->Result<TargetRange<'a>,String>
 {
     let slot=domain.get_mut(name).ok_or_else(||format!("Unbound skill input {name}"))?;
     let previous=std::mem::replace(slot,limits);
-    let extent=range(expr,domain,t,cancel);
+    let extent=analyzed_range(expr,domain,t,cancel);
     *domain.get_mut(name).ok_or_else(||format!("Lost skill input {name}"))?=previous;
     extent
 }
@@ -524,10 +564,15 @@ fn bounds(domain:&crate::evolution::Domain,name:&str)->Result<[i64;2],String>{
     domain.get(name).copied().ok_or_else(||format!("Unbound skill input {name}"))
 }
 fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&AtomicBool)->Result<[i64;2],String>{
+    Ok(analyzed_range(expr,domain,t,cancel)?.extent)
+}
+fn analyzed_range<'a>(expr:&'a Expr,domain:&mut crate::evolution::Domain,t:Target,
+    cancel:&AtomicBool)->Result<TargetRange<'a>,String>
+{
     checked(cancel)?;
-    let [lo,hi]=match expr{
-        Expr::Input{name}=>bounds(domain,name)?,
-        Expr::Const{value}=>[*value,*value],
+    let (interval,mut affine)=match expr{
+        Expr::Input{name}=>(bounds(domain,name)?.map(i128::from),Some(Affine::input(name))),
+        Expr::Const{value}=>([i128::from(*value);2],Some(Affine::constant(*value))),
         Expr::IfLt{name,threshold,args}=>{
             let [lo,hi]=bounds(domain,name)?;
             literal(*threshold,t)?;
@@ -539,33 +584,57 @@ fn range(expr:&Expr,domain:&mut crate::evolution::Domain,t:Target,cancel:&Atomic
                 Some(narrowed_range(&args[1],domain,name,[lo.max(*threshold),hi],t,cancel)?)
             }else{None};
             match (left,right){
-                (Some([a,b]),Some([c,d]))=>[a.min(c),b.max(d)],
-                (Some(extent),None)|(None,Some(extent))=>extent,
+                (Some(left),Some(right))=>{
+                    let [a,b]=left.extent;let [c,d]=right.extent;
+                    let affine=if left.affine==right.affine{left.affine}else{None};
+                    ([i128::from(a.min(c)),i128::from(b.max(d))],affine)
+                },
+                (Some(value),None)|(None,Some(value))=>value.widened(),
                 (None,None)=>return Err("Empty skill guard domain".into()),
             }
         },
         Expr::Add{args}|Expr::Sub{args}|Expr::Mul{args}=>{
-            let [a,b]=range(&args[0],domain,t,cancel)?.map(i128::from);
-            let [c,d]=range(&args[1],domain,t,cancel)?.map(i128::from);
-            let result=match expr{
-                Expr::Add{..}=>[a+c,b+d],
-                Expr::Sub{..}=>[a-d,b-c],
-                _=>{let products=[a*c,a*d,b*c,b*d];
-                    [*products.iter().min().unwrap(),*products.iter().max().unwrap()]}
-            };
-            [i64::try_from(result[0]).map_err(|_|"Potential integer underflow")?,
-             i64::try_from(result[1]).map_err(|_|"Potential integer overflow")?]
+            // Every operand is checked first. Cancellation such as x-x
+            // never excuses an overflow in an intermediate operand.
+            let ([a,b],left)=analyzed_range(&args[0],domain,t,cancel)?.widened();
+            let ([c,d],right)=analyzed_range(&args[1],domain,t,cancel)?.widened();
+            match expr{
+                Expr::Add{..}=> ([a+c,b+d],left.zip(right).and_then(|(l,r)|l.combine(r,1))),
+                Expr::Sub{..}=> ([a-d,b-c],left.zip(right).and_then(|(l,r)|l.combine(r,-1))),
+                _ if left.is_some()&&left==right=>{
+                    // Identical affine operands are one value, not two
+                    // independent ranges. Their product is a square.
+                    let lo=if a<=0&&0<=b{0}else{(a*a).min(b*b)};
+                    ([lo,(a*a).max(b*b)],None)
+                },
+                _=>{
+                    let products=[a*c,a*d,b*c,b*d];
+                    let affine=if a==b{right.and_then(|r|r.scaled(a))}
+                        else if c==d{left.and_then(|l|l.scaled(c))}else{None};
+                    ([*products.iter().min().unwrap(),*products.iter().max().unwrap()],affine)
+                },
+            }
         },
         Expr::Quot{args}=>{
-            let d=divisor(&args[1],t)?;
-            // A positive divisor makes truncation monotone, including across zero.
-            // Check every numerator intermediate against the target before division.
-            let [a,b]=range(&args[0],domain,t,cancel)?;
-            [a/d,b/d]
+            let d=i128::from(divisor(&args[1],t)?);
+            // Positive integer truncation is monotone. Keep a linear form
+            // only if division is exact for every integer assignment.
+            let ([a,b],affine)=analyzed_range(&args[0],domain,t,cancel)?.widened();
+            ([a/d,b/d],affine.and_then(|form|form.quotient(d)))
         },
     };
+    // Two independent sound enclosures may be intersected. If i128 cannot
+    // represent an affine coefficient/sum, retain the interval proof alone.
+    let [mut lo,mut hi]=interval;
+    if let Some([a,b])=affine.as_ref().and_then(|form|form.extent(domain)){
+        lo=lo.max(a);hi=hi.min(b);
+    }
+    if lo>hi{return Err("Inconsistent target arithmetic bounds".into());}
+    let lo=i64::try_from(lo).map_err(|_|"Potential integer underflow")?;
+    let hi=i64::try_from(hi).map_err(|_|"Potential integer overflow")?;
     literal(lo,t)?;literal(hi,t)?;
-    Ok([lo,hi])
+    if lo==hi{affine=Some(Affine::constant(lo));}
+    Ok(TargetRange{extent:[lo,hi],affine})
 }
 // Restrict a replacement to its admitted input bounds and keep the original
 // value computation elsewhere. This guard doesn't prove the candidate's
