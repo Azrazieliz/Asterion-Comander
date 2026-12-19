@@ -140,6 +140,10 @@ impl Revision{
 pub(super) struct Learning{
     active:Revision,
     previous:Option<Revision>,
+    // Only explicit feedback with a fitted form may wait for more evidence.
+    // These are observations, not active parameters or predictions.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    deferred:BTreeMap<String,Observation>,
     #[serde(default)] pub(super) receipt:Value,
 }
 #[derive(Serialize,Deserialize,Debug)]
@@ -154,18 +158,35 @@ struct Trial{
     #[serde(default)] preceding_deficit:Option<u64>,
     // Stored with the cursor, never recomputed between slices of an assessment.
     #[serde(default)] probes:Option<Vec<Option<String>>>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    deferred_forms:Vec<String>,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
     pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
-        self.previous.iter().chain(std::iter::once(&self.active)).flat_map(|r|r.replay.iter().map(|o|o.source.clone()))
+        self.previous.iter().chain(std::iter::once(&self.active)).flat_map(|r|r.replay.iter())
+            .chain(self.deferred.values()).map(|o|o.source.clone())
     }
 }
 fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
     let mut candidate=s.learning.active.clone();
-    candidate.record(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
+    let observation=Observation{form:form.into(),label:label.into(),source:s.source.clone()};
+    let mut deferred_forms=Vec::new();
+    if explicit&&!s.learning.deferred.is_empty(){
+        let known=candidate.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
+        let counterpart=observation.probe();
+        let corroborated=s.learning.deferred.values().filter(|row|
+            row.form!=form&&row.label==label&&row.source!=observation.source&&
+            !known.contains(row.form.as_str())&&(row.form==counterpart||row.probe()==form))
+            .cloned().collect::<Vec<_>>();
+        for row in corroborated{
+            deferred_forms.push(row.form.clone());
+            candidate.record(row);
+        }
+    }
+    candidate.record(observation);
     let probes=Some(candidate.probe_schedule());
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0,fit_deficit:Some(0),preceding_deficit:None,probes,deferred_forms})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -284,9 +305,21 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if trial.cursor!=count{s.pending=Some(encode(&trial)?);return Ok(());}
     let sample=trial.candidate.replay.last().unwrap().clone();
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
+    if trial.passed{
+        s.learning.deferred.remove(&sample.form);
+        for form in &trial.deferred_forms{s.learning.deferred.remove(form);}
+    }else if trial.explicit{
+        // A transfer rejection does not revoke the owner's demonstrated form.
+        // Keep only its attributed evidence for a later related observation;
+        // never publish the failed parameter candidate into serving state.
+        if trial.errors==0{s.learning.deferred.insert(sample.form.clone(),sample.clone());}
+        else{s.learning.deferred.remove(&sample.form);}
+    }
     s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
         "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":probes.iter().flatten().count(),"source":s.source,
         "fitErrors":trial.errors,"fitDeficit8192":trial.fit_deficit,
+        "corroboratingPriorForms":trial.deferred_forms.len(),
+        "awaitingMoreEvidence":!trial.passed&&trial.explicit&&trial.errors==0,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
     if trial.passed{
