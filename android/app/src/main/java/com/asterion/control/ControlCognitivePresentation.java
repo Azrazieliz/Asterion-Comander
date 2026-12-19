@@ -185,11 +185,18 @@ public final class ControlCognitivePresentation {
                 for(int i=0;i<options.length();i++)choices.add(options.optString(i));
                 message+=" "+choices.toString();
             }
+        }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
+                &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
+            message="I couldn’t tell which part of the relationship you’re asking about. Please name who or what you mean, and what you want to find out.";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
-            message=detail!=null&&"ambiguous".equals(detail.opt("state"))
-                ?"I found more than one interpretation. Please rephrase the request."
-                :"I couldn’t interpret that request. Please rephrase it.";
+            JSONObject linguistic=detail==null?null:detail.optJSONObject("linguistic");
+            if(linguistic!=null)detail=linguistic.optJSONObject("detail");
+            if(detail!=null&&"ambiguous".equals(detail.opt("state"))){
+                String readings=distinctReadings(result,detail);
+                message=readings==null?"I found more than one interpretation. Please rephrase the request.":
+                    "I found different readings. Restate the request using the relationship and names you mean.\n"+readings;
+            }else message="I couldn’t interpret that request. Please rephrase it.";
         }else if("expressive-knowledge".equals(kind)){
             String matches=groundedMatches(result,answers);
             message=matches==null?"I couldn’t put the result into a complete answer.":
@@ -204,6 +211,52 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    /** Contrast only semantic readings that the completed parser replayed.
+     * Nothing here selects a reading or treats its fields as facts. */
+    private static String distinctReadings(JSONObject result,JSONObject detail){
+        if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))
+                ||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
+        JSONArray interpretations=detail.optJSONArray("interpretations");
+        if(interpretations==null||interpretations.length()<2)return null;
+        java.util.LinkedHashSet<String> readings=new java.util.LinkedHashSet<>();
+        for(int i=0;i<interpretations.length();i++){
+            JSONObject row=interpretations.optJSONObject(i);
+            if(row==null||!Boolean.TRUE.equals(row.opt("surfaceReplayed")))return null;
+            JSONObject meaning=row.optJSONObject("meaning");
+            if(meaning==null)return null;
+            String purpose=switch(meaning.optString("act")){
+                case "assert"->"Statement";
+                case "query"->"Question";
+                case "goal"->"Requested outcome";
+                default->null;
+            };
+            JSONArray atoms=meaning.optJSONArray("atoms");
+            if(purpose==null||atoms==null||atoms.length()==0)return null;
+            java.util.StringJoiner claims=new java.util.StringJoiner("; ");
+            for(int j=0;j<atoms.length();j++){
+                JSONObject claim=atoms.optJSONObject(j);
+                if(claim==null||!(claim.opt("predicate") instanceof String predicate)||predicate.isBlank())return null;
+                JSONArray roles=claim.optJSONArray("arguments");
+                if(roles==null||roles.length()==0)return null;
+                java.util.StringJoiner fields=new java.util.StringJoiner(" · ");
+                for(int k=0;k<roles.length();k++){
+                    String role=readingTerm(roles.opt(k));
+                    if(role==null)return null;
+                    fields.add(k==0?"Subject: "+role:k==1?"Object: "+role:"Additional term: "+role);
+                }
+                claims.add(fields+" · "+(claim.optBoolean("negative")?"Does not apply: ":"Relationship: ")+term(predicate));
+            }
+            if(!readings.add("• "+purpose+" — "+claims))return null;
+        }
+        return String.join("\n",readings);
+    }
+    private static String readingTerm(Object value){
+        if(value instanceof String literal&&!literal.isBlank())return term(literal);
+        if(value instanceof Number||value instanceof Boolean)return value.toString();
+        if(value instanceof JSONObject variable&&variable.length()==1
+                &&variable.opt("var") instanceof String name&&!name.isBlank())return "unknown "+term(name);
+        return null;
     }
     private static JSONObject currentExplicitLearning(JSONObject result,boolean historyOff){
         if(!INTERACTION.equals(result.opt("schema")))return null;
