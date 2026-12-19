@@ -135,6 +135,16 @@ final class ControlAssistantMemory {
             }finally{helper.close();}
         }
     }
+    static String retainEdit(Context c,String project,String id,String original,ProjectSourceText revised,
+                             java.util.function.BooleanSupplier cancelled)throws Exception{
+        synchronized(LOCK){
+            if(!original.equals(readProjectSource(c,project,id)))throw new SecurityException("source_edit_base_changed");
+            if(cancelled.getAsBoolean())throw new InterruptedException("source_edit_cancelled");
+            String saved=importProjectSource(c,project,revised);
+            if(!revised.text.equals(readProjectSource(c,project,saved)))throw new IllegalStateException("source_edit_readback_failed");
+            return saved;
+        }
+    }
     static JSONArray projectSources(Context c,String project)throws Exception{
         synchronized(LOCK){
             Database helper=new Database(c.getApplicationContext());JSONArray out=new JSONArray();SecretKey secret=key();

@@ -94,12 +94,8 @@ final class AssistantSession {
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
         if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;
-        // The worker cannot bind these sources. Refuse before beginDraft consumes
-        // the attachment and text or commits a failed turn to encrypted history.
-        if(!owner.pendingSourceId.isEmpty()||owner.researchSelection!=null){
-            status=owner.researchSelection!=null?
-                "Not sent. Chat can’t analyze selected captures yet. Your draft was kept.":
-                "Not sent. Chat can’t use the attached document yet. Your draft was kept.";
+        if(owner.researchSelection!=null){
+            status="Not sent. Chat can’t analyze selected captures yet. Your draft was kept.";
             changed();
             return false;
         }
@@ -125,7 +121,8 @@ final class AssistantSession {
         String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
-        boolean natural=image==null&&!admittedPrompt.strip().startsWith("{");
+        AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
+        boolean natural=source.sourceId.isEmpty()&&image==null&&!admittedPrompt.strip().startsWith("{");
         boolean retain=ControlAssistantPreferences.saveHistory(app);
         if(natural&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
         InferenceGate.Request request=new InferenceGate.Request();
@@ -139,6 +136,11 @@ final class AssistantSession {
                 if(image!=null)throw new IllegalStateException("native_visual_understanding_not_acquired");
                 ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
                 String exact=admittedPrompt.strip();
+                if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");
+                if(!source.sourceId.isEmpty()){
+                    editProject(app,target,generation,source,response,exact,invocation,request,runtime);
+                    return;
+                }
                 JSONObject computation=exact.startsWith("{")?new JSONObject(exact):new JSONObject()
                     .put("operation",ControlNativeCognition.OPERATION).put("text",exact)
                     .put("objectiveId",retain?response.nativeTaskId:invocation).put("language",responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0]);
@@ -147,8 +149,6 @@ final class AssistantSession {
                 if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.evaluate")||operation.equals("foundation.inspect")||
                      operation.equals("foundation.program.execute")||operation.equals("memory.recall")))
                     throw new SecurityException("Use the native workspace to review this operation");
-                if(!target.messages.get(target.messages.size()-2).sourceId.isEmpty()||target.researchSelection!=null)
-                    throw new IllegalStateException("Native source binding requires an explicit acquired source operation");
                 JSONObject result;
                 if(operation.equals(ControlNativeCognition.OPERATION)){
                     if(!computation.has("objectiveId"))computation.put("objectiveId",invocation);
@@ -179,6 +179,53 @@ final class AssistantSession {
             }finally{nativeRequests.end(request);}
         });
         return true;
+    }
+    /** Read one immutable project revision, then send bytes and requirements
+     * only to native engineering. Source text never supplies host commands. */
+    private void editProject(Context app,AssistantConversation target,long generation,
+                             AssistantConversation.Message source,AssistantConversation.Message response,
+                             String requirement,String invocation,InferenceGate.Request request,
+                             ControlCognitionRuntime runtime)throws Exception{
+        String project=source.sourceProject;
+        if(!target.project.equals(project))throw new SecurityException("selected_document_scope");
+        String original=ControlAssistantMemory.readProjectSource(app,project,source.sourceId);
+        ProjectSourceText base=new ProjectSourceText(source.sourceName,original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        JSONObject edit=runtime.executeCancellable(new JSONObject().put("operation","cognition.engineering.edit")
+            .put("source",original).put("filename",base.name).put("baseRevision",base.digest)
+            .put("requirements",requirement).put("requestId",invocation).put("project",project)
+            .put("conversation_id",target.id),request::isCancelled);
+        String revision="",report;
+        if("edited".equals(edit.opt("state"))&&Boolean.TRUE.equals(edit.opt("objectiveComplete"))){
+            ProjectSourceText revised=new ProjectSourceText(base.name,edit.getString("source").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if(!base.digest.equals(edit.getString("baseRevision"))||!revised.digest.equals(edit.getString("revision")))
+                throw new SecurityException("source_edit_revision_mismatch");
+            revision=ControlAssistantMemory.retainEdit(app,project,source.sourceId,original,revised,request::isCancelled);
+            org.json.JSONArray changes=edit.getJSONArray("changes");
+            StringBuilder details=new StringBuilder("Saved ").append(base.name).append(" as a new project revision ")
+                .append(revised.digest,0,12).append(". The original remains available.");
+            for(int i=0;i<changes.length();i++){
+                JSONObject change=changes.getJSONObject(i);
+                switch(change.getString("change")){
+                    case "rename":details.append("\n").append(change.getString("from")).append(" → ").append(change.getString("to"))
+                        .append(" · ").append(change.getInt("tokens")).append(" code tokens");break;
+                    case "replace":details.append("\nReplaced ").append(change.getInt("spans")).append(" source spans");break;
+                    case "python-selection":details.append("\nImplemented ").append(change.getString("function"))
+                        .append(" · ").append(change.getInt("comparedInputs")).append(" native comparisons");break;
+                }
+            }
+            report=details.append("\nSaved bytes verified. Project code was not executed.").toString();
+        }else report="No revision saved. "+(edit.has("failedRequirement")?"Line "+edit.getInt("failedRequirement")+" · ":"")
+            +edit.optString("detail","The requested edit is unresolved.");
+        String id=revision;
+        main.post(()->{
+            if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+            boolean saved=!id.isEmpty();
+            String state=saved?"completed":request.isCancelled()?"cancelled":"unresolved";
+            if(target.update(generation,report,state)&&saved){
+                response.sourceId=id;response.sourceProject=project;response.sourceName=base.name;
+            }
+            status=saved?"Project revision saved":"Source unchanged";save(app);changed();
+        });
     }
     void recoverNativeWork(Context context){
         if(busy()||activeRequest!=null||conversation.messages.isEmpty())return;

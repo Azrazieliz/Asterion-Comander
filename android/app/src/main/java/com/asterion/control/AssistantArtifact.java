@@ -37,6 +37,11 @@ final class AssistantArtifact {
         if(bytes.length==0||bytes.length>262144)return null;
         return new AssistantArtifact("asterion."+ext,mime,bytes);
     }
+    static AssistantArtifact projectFile(String name,String source){
+        String filename=new java.io.File(name.replace((char)92,'/')).getName();
+        if(filename.isBlank()||filename.equals(".")||filename.equals(".."))throw new IllegalArgumentException("source_name");
+        return new AssistantArtifact(filename,"text/plain",source.getBytes(StandardCharsets.UTF_8));
+    }
     byte[] data(){return bytes.clone();}
     int size(){return bytes.length;}
     boolean verified(byte[] actual){return actual!=null&&MessageDigest.isEqual(bytes,actual);}

@@ -481,6 +481,13 @@ public final class AssistantActivity extends Activity {
                                 }));
                             }else secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
+                        if(sourced&&m.state.equals("completed")&&!m.sourceId.isEmpty()&&m.sourceProject.equals(c.project)){
+                            secondary.add(new TurnAction("Edit saved revision",()->{
+                                if(!idle()||session.conversation!=c||!c.project.equals(m.sourceProject)||c.researchSelection!=null||!c.pendingSourceId.isEmpty())return;
+                                c.selectSource(m.sourceId,m.sourceName);session.save(this);render();composer.requestFocus();
+                            }));
+                            secondary.add(new TurnAction("Export saved revision",()->exportProjectRevision(c,m)));
+                        }
                         if(m.actionRecord!=null){
                             secondary.add(new TurnAction("Check receipt",()->session.recheck(this,c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
@@ -1196,6 +1203,18 @@ public final class AssistantActivity extends Activity {
             receipt="An earlier export was interrupted. Check the selected file before exporting again; no retry was attempted.";
         if(!receipt.contentEquals(artifactStatus.getText()))artifactStatus.setText(receipt);
         artifactStatus.setVisibility(receipt.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    private void exportProjectRevision(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||!owner.project.equals(message.sourceProject))return;
+        session.artifactExportWork.execute(()->{
+            try{
+                String content=ControlAssistantMemory.readProjectSource(getApplicationContext(),message.sourceProject,message.sourceId);
+                AssistantArtifact artifact=AssistantArtifact.projectFile(message.sourceName,content);
+                runOnUiThread(()->{
+                    if(owner.project.equals(message.sourceProject)&&owner.messages.contains(message))exportArtifact(owner,message,artifact);
+                });
+            }catch(Exception unavailable){runOnUiThread(()->notice("The selected revision is no longer available."));}
+        });
     }
     private void exportArtifact(AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
         if(!idle()||session.conversation!=owner)return;
