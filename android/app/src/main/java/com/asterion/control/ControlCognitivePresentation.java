@@ -122,16 +122,16 @@ public final class ControlCognitivePresentation {
             state="cancelled";message="Work was cancelled.";
         }else if(paused||waiting||profile){
             state="suspended";
-            String established=groundedMatches(result,answers,true);
+            String established=groundedPreview(envelope,result,answers,true);
             if(paused)message="Work is paused.";
             else if(profile)message=established==null?"The acquired language structures do not cover this request yet.":
-                "I found matches, but the available language can’t yet express the full reply.";
+                "The available language can’t yet express the full reply.";
             else if("resource-admission".equals(block)||"resource-admission".equals(kind))
                 message="Work is waiting for resources.";
             else message="The answer is not complete yet.";
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
-            if(established!=null)message+="\nMatches already supported by the available evidence:\n"+established;
+            if(established!=null)message+="\n"+established;
         }else if("provider-observation-unconfirmed".equals(status)&&"invocation".equals(kind)
                 &&INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))
                 &&Boolean.FALSE.equals(result.opt("objectiveComplete"))
@@ -200,9 +200,9 @@ public final class ControlCognitivePresentation {
                     "I found different readings. Restate the request using the relationship and names you mean.\n"+readings;
             }else message="I couldn’t interpret that request. Please rephrase it.";
         }else if("expressive-knowledge".equals(kind)){
-            String matches=groundedMatches(result,answers,false);
-            message=matches==null?"I couldn’t put the result into a complete answer.":
-                "The available evidence supports these matches. I couldn’t turn them into a full reply.\n"+matches;
+            String established=groundedPreview(envelope,result,answers,false);
+            message=established==null?"I couldn’t put the result into a complete answer.":
+                established+"\nI couldn’t express the full reply.";
         }else message="No complete answer was established.";
         if("unresolved".equals(state)&&currentLearning!=null&&"activated".equals(currentLearning.opt("state"))){
             JSONObject meaning=result.optJSONObject("meaning");
@@ -338,9 +338,9 @@ public final class ControlCognitivePresentation {
                 ||!source.equals(grounding.opt("utteranceSource")))return null;
         return receipt;
     }
-    /** Expose exact joined query bindings when expression failed or a later
-     * stage was interrupted. Never read hypotheses, parser candidates or partial prose. */
-    private static String groundedMatches(JSONObject result,JSONObject answers,boolean suspended){
+    /** Preserve established query results when expression is unfinished.
+     * Never substitute hypotheses, parser candidates or partial prose. */
+    private static String groundedPreview(JSONObject envelope,JSONObject result,JSONObject answers,boolean suspended){
         if(suspended){
             // Only these stages are reached after semantic closure and binding
             // verification. A cursor in parse/reason/answer has no preview.
@@ -348,15 +348,17 @@ public final class ControlCognitivePresentation {
             if(!"suspended".equals(result.opt("state"))||
                 !java.util.Set.of("formulate","explain","realize","adapt").contains(phase))return null;
         }else if(!"unresolved".equals(result.opt("state")))return null;
-        if(!INTERACTION.equals(result.opt("schema"))
+        if(!INTERACTION.equals(result.opt("schema"))||rejectedProof(envelope)||rejectedProof(result)
                 ||!Boolean.FALSE.equals(result.opt("objectiveComplete"))||answers==null
-                ||!"supported".equals(answers.opt("status"))||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
+                ||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
         JSONObject meaning=result.optJSONObject("meaning");
         if(meaning==null||!"query".equals(meaning.opt("act")))return null;
         JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions"),
             conflicts=answers.optJSONArray("conflicts");
-        if(conjuncts==null||conjuncts.length()==0||solutions==null||solutions.length()==0
-                ||conflicts==null||conflicts.length()!=0)return null;
+        if(conjuncts==null||conjuncts.length()==0||solutions==null||conflicts==null||conflicts.length()!=0)return null;
+        String verdict=groundedVerdict(answers.optString("status"),conjuncts,solutions);
+        if(verdict!=null)return verdict;
+        if(!"supported".equals(answers.opt("status"))||solutions.length()==0)return null;
         java.util.LinkedHashSet<String> rows=new java.util.LinkedHashSet<>();
         for(int i=0;i<solutions.length();i++){
             JSONObject solution=solutions.optJSONObject(i);
@@ -378,7 +380,67 @@ public final class ControlCognitivePresentation {
             ordered.forEach((key,value)->row.add(ordered.size()==1?value:term(key)+": "+value));
             rows.add("• "+row);
         }
-        return String.join("\n",rows);
+        return "Matches already supported by the available evidence:\n"+String.join("\n",rows);
+    }
+    // A fully specified question can have a proved outcome without any returned
+    // variables. Explicit opposite evidence is required for a negative result;
+    // a missing match is never taken to mean false.
+    private static String groundedVerdict(String status,JSONArray conjuncts,JSONArray solutions){
+        boolean supports="supported".equals(status),refutes="refuted".equals(status);
+        if(!(supports||refutes))return null;
+        boolean contradicted=false;
+        for(int i=0;i<conjuncts.length();i++){
+            JSONObject row=conjuncts.optJSONObject(i),query=row==null?null:row.optJSONObject("query");
+            if(!scalarAtom(query)||"inconsistent".equals(row.opt("status")))return null;
+            if(refutes&&"refuted".equals(row.opt("status"))){
+                JSONArray negative=row.optJSONArray("negative"),positive=row.optJSONArray("positive");
+                if(negative==null||positive==null||positive.length()!=0)return null;
+                for(int j=0;j<negative.length();j++)
+                    if(matchesGroundedWitness(query,negative.optJSONObject(j),false))contradicted=true;
+            }
+        }
+        if(refutes)return contradicted&&solutions.length()==0?
+            (conjuncts.length()==1?"The available evidence contradicts what you asked.":
+                "The available evidence contradicts at least one of the conditions you asked about."):null;
+        for(int i=0;i<solutions.length();i++){
+            JSONObject solution=solutions.optJSONObject(i);
+            JSONArray evidence=solution==null?null:solution.optJSONArray("evidence");
+            JSONObject bindings=solution==null?null:solution.optJSONObject("bindings");
+            if(evidence==null||evidence.length()!=conjuncts.length()||bindings==null||bindings.length()!=0)continue;
+            boolean exact=true;
+            for(int j=0;j<evidence.length();j++){
+                JSONObject row=conjuncts.optJSONObject(j);
+                if(!"supported".equals(row.opt("status"))||
+                    !matchesGroundedWitness(row.optJSONObject("query"),evidence.optJSONObject(j),true)){exact=false;break;}
+            }
+            if(exact)return conjuncts.length()==1?"The available evidence supports what you asked.":
+                "The available evidence supports all of the conditions you asked about.";
+        }
+        return null;
+    }
+    private static boolean scalarAtom(JSONObject atom){
+        if(atom==null||!(atom.opt("negative") instanceof Boolean)||!(atom.opt("predicate") instanceof String predicate)
+                ||predicate.isBlank())return false;
+        JSONArray arguments=atom.optJSONArray("arguments");
+        if(arguments==null)return false;
+        for(int i=0;i<arguments.length();i++){
+            Object argument=arguments.opt(i);
+            if(!(argument instanceof String||argument instanceof Number||argument instanceof Boolean))return false;
+        }
+        return true;
+    }
+    private static boolean matchesGroundedWitness(JSONObject query,JSONObject witness,boolean supports){
+        if(witness==null||!Boolean.valueOf(supports).equals(witness.opt("supportsRequestedPolarity"))||
+            !java.util.Set.of("observed","trusted","acquired","inferred").contains(witness.optString("epistemic")))return false;
+        JSONArray sources=witness.optJSONArray("sources");
+        JSONObject atom=witness.optJSONObject("atom"),bindings=witness.optJSONObject("bindings");
+        if(sources==null||sources.length()==0||bindings==null||bindings.length()!=0||!scalarAtom(atom)||
+            !query.opt("predicate").equals(atom.opt("predicate"))||
+            query.opt("negative").equals(atom.opt("negative"))!=supports)return false;
+        JSONArray wanted=query.optJSONArray("arguments"),actual=atom.optJSONArray("arguments");
+        if(wanted.length()!=actual.length())return false;
+        for(int i=0;i<wanted.length();i++)if(!wanted.opt(i).equals(actual.opt(i)))return false;
+        return true;
     }
     private static boolean rejectedProof(JSONObject receipt){
         return receipt!=null&&(Boolean.FALSE.equals(receipt.opt("objectiveComplete"))||GROUNDED.equals(receipt.opt("schema")))
