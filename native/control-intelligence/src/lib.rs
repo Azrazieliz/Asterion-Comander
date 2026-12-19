@@ -19,7 +19,7 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         if let Some(op) = request.get("op").cloned() { request["operation"] = op; }
     }
     let operation = request["operation"].as_str().ok_or("E_TYPE: operation required")?;
-    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","generationCheckpoint","rebaseContext"].iter().any(|key|request.get(*key).is_some()){
+    if operation.starts_with("cognition.")&&!host_continuation&&["checkpoint","generationCheckpoint","rebaseContext","nativeLearning","discourse"].iter().any(|key|request.get(*key).is_some()){
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
     match operation.split('.').next().unwrap_or("") {

@@ -1,0 +1,204 @@
+//! Local two-layer predicate encoder. Inputs are subword features, not turn
+//! identities. Both layers receive error gradients. Only quantized integers
+//! cross JSON/JNI so a resumed checkpoint has exactly the same parameters.
+use super::*;
+
+const WIDTH:usize=32;
+const SCALE:f64=8192.;
+type Row=[i32;WIDTH];
+#[derive(Clone,Default,Serialize,Deserialize,Debug)]
+struct Network{
+    embeddings:BTreeMap<String,Row>,
+    output:BTreeMap<String,Row>,
+}
+fn feature_id(bytes:&[u8])->u32{
+    bytes.iter().fold(2166136261u32,|h,b|(h^u32::from(*b)).wrapping_mul(16777619))
+}
+fn features(word:&str)->Vec<String>{
+    // Strong shared stem, weaker surface affixes. Different contexts can
+    // reuse the same learned relation without storing the surrounding text.
+    let stem=word.strip_suffix("ies").map(|x|format!("{x}y")).unwrap_or_else(||
+        word.strip_suffix('s').filter(|_|!word.ends_with("ss")).unwrap_or(word).to_owned());
+    let marked=format!("^{stem}$");
+    let mut keys=vec![];
+    for size in 2..=4{
+        for piece in marked.as_bytes().windows(size){keys.push(feature_id(piece).to_string());}
+    }
+    keys.push(feature_id(word.as_bytes()).to_string());keys
+}
+fn init(id:&str)->Row{
+    let mut seed=feature_id(id.as_bytes());
+    std::array::from_fn(|_|{
+        seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;
+        (seed%8193)as i32-4096
+    })
+}
+fn scalar(n:i32)->f64{n as f64/SCALE}
+fn quantize(n:f64)->i32{(n*SCALE).round()as i32}
+impl Network{
+    fn encode(&self,keys:&[String])->[f64;WIDTH]{
+        let mut h=[0.;WIDTH];
+        for key in keys{
+            let row=self.embeddings.get(key).copied().unwrap_or_else(||init(key));
+            for (dst,x) in h.iter_mut().zip(row){*dst+=scalar(x);}
+        }
+        let norm=(keys.len()as f64).sqrt();
+        h.map(|x|(x/norm).tanh())
+    }
+    fn score(row:&Row,h:&[f64;WIDTH])->f64{
+        row.iter().zip(h).map(|(&w,&x)|scalar(w)*x).sum()
+    }
+    fn predict(&self,word:&str)->Option<(&str,i32)>{
+        if self.output.is_empty(){return None;}
+        let h=self.encode(&features(word));let mut best=("",0.);let mut second=0.0_f64;
+        for (name,row) in &self.output{
+            let score=Self::score(row,&h);
+            if score>best.1{second=best.1;best=(name.as_str(),score);}
+            else{second=second.max(score);}
+        }
+        let margin=best.1-second;
+        (best.1>=0.62&&margin>=0.28).then_some((best.0,quantize(margin)))
+    }
+    fn update(&mut self,word:&str,target:&str){
+        let keys=features(word);let h=self.encode(&keys);
+        let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
+        let mut back=[0.;WIDTH];
+        self.output.entry(target.to_owned()).or_insert([0;WIDTH]);
+        for (label,row) in &mut self.output{
+            let score=Self::score(row,&h);
+            let residual=if label==target{1.0-score}else{-score.max(0.)};
+            for j in 0..WIDTH{
+                row[j]=quantize(scalar(row[j])+residual*h[j]/norm);
+                back[j]+=residual*scalar(row[j])*(1.-h[j]*h[j]);
+            }
+        }
+        let rate=0.12/(keys.len()as f64).sqrt();
+        for key in keys{
+            let row=self.embeddings.entry(key.clone()).or_insert_with(||init(&key));
+            for j in 0..WIDTH{row[j]=quantize(scalar(row[j])+rate*back[j]);}
+        }
+    }
+}
+
+#[derive(Clone,Serialize,Deserialize,Debug)]
+struct Observation{form:String,label:String,source:String}
+impl Observation{
+    fn probe(&self)->String{
+        let w=&self.form;
+        if let Some(b)=w.strip_suffix("ies"){format!("{b}y")}
+        else if let Some(b)=w.strip_suffix('s').filter(|_|!w.ends_with("ss")){b.into()}
+        else if let Some(b)=w.strip_suffix('y'){format!("{b}ies")}
+        else{format!("{w}s")}
+    }
+}
+#[derive(Clone,Default,Serialize,Deserialize,Debug)]
+struct Revision{net:Network,replay:Vec<Observation>}
+#[derive(Clone,Default,Serialize,Deserialize,Debug)]
+pub(super) struct Learning{
+    active:Revision,
+    previous:Option<Revision>,
+    #[serde(default)] pub(super) receipt:Value,
+}
+#[derive(Serialize,Deserialize,Debug)]
+struct Trial{
+    candidate:Revision, explicit:bool, cursor:usize, assessing:bool, passed:bool,
+}
+impl Learning{
+    pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
+    pub(super) fn sources(&self)->impl Iterator<Item=String>+'_{
+        self.previous.iter().chain(std::iter::once(&self.active)).flat_map(|r|r.replay.iter().map(|o|o.source.clone()))
+    }
+}
+fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
+    let mut candidate=s.learning.active.clone();
+    candidate.replay.retain(|row|row.form!=form&&row.probe()!=form);
+    candidate.replay.push(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true})?);
+    s.phase="adapt".into();s.blocker=Value::Null;
+    Ok(())
+}
+
+pub(super) fn instruction(s:&mut Interaction)->Result<bool,String>{
+    let lower=s.text.trim().trim_end_matches(['.','!']).to_lowercase();
+    let tokens=lower.split_whitespace().collect::<Vec<_>>();
+    match tokens.as_slice(){
+        ["by",form,"i","mean",label]|[form,"means",label]|["when","i","say",form,"i","mean",label]=>{
+            let Some(relation)=dialogue::relation(label)else{return Ok(false);};
+            let form=form.trim_matches([',','"','\'']);
+            if !form.chars().all(char::is_alphabetic)||form.is_empty()||dialogue::relation(form).is_some(){return Ok(false);}
+            s.meaning=json!({"act":"teach-relation","form":form,"predicate":relation});
+            begin(s,form,relation,true)?;
+        },
+        ["undo"|"rollback","learning"]|["undo"|"revert","the","last","learning","update"]=>{
+            let Some(previous)=s.learning.previous.take()else{reject(s,"no-learning-predecessor",Value::Null);return Ok(true);};
+            s.learning.active=previous;
+            let pin=digest("control.local.parameters",&encode(&s.learning.active.net)?)?;
+            s.learning.receipt=json!({"state":"rolled-back","revision":pin});
+            s.meaning=json!({"act":"rollback-learning"});
+            s.answers=json!({"status":"learning-updated","revision":pin});
+            s.responses.push(json!({"text":format!("Restored {} learned relation forms.",s.learning.active.replay.len())}));
+            s.phase="done".into();
+        },
+        _=>return Ok(false)
+    }
+    Ok(true)
+}
+
+// Automatic supervision requires a proved answer and an independently
+// recognized lexical form. Never use a prediction as its own target.
+pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
+    s.phase="done".into();
+    if s.language!="en"||s.answers["closureComplete"]!=true||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||
+        s.meaning["atoms"].as_array().is_none_or(|a|a.len()!=1){return Ok(());}
+    let Some(label)=s.meaning["atoms"][0]["predicate"].as_str().map(str::to_owned)else{return Ok(());};
+    if matches!(label.as_str(),"be"|"have"){return Ok(());}
+    let text=s.text.trim().trim_end_matches(['.','?','!']).to_lowercase();
+    let mut matches=text.split_whitespace().filter(|w|dialogue::relation(w)==Some(label.as_str()));
+    let Some(form)=matches.next()else{return Ok(());};
+    if matches.next().is_some()||s.learning.predict(form).is_some_and(|(p,_)|p==label){return Ok(());}
+    begin(s,form,&label,false)
+}
+
+// Training, replay and assessment share the workspace's renewable grant.
+// The serving network changes only after every retained form and its separate
+// inflection pass on the candidate. A failed trial leaves it untouched.
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+    let mut trial:Trial=decode(s.pending.as_ref().ok_or("E_STATE: missing learning cursor")?,"learning cursor")?;
+    let count=trial.candidate.replay.len();
+    if count==0||trial.cursor>=count{return Err("E_STATE: invalid learning cursor".into());}
+    let mut used=0;
+    while used<grant["work"].as_u64().unwrap_or(1){
+        if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
+        let sample=&trial.candidate.replay[trial.cursor];
+        let net=&mut trial.candidate.net;
+        let correct=net.predict(&sample.form).is_some_and(|(p,_)|p==sample.label);
+        if trial.assessing{
+            let transfer=net.predict(&sample.probe()).is_some_and(|(p,_)|p==sample.label);
+            trial.passed&=correct&&transfer;
+        }else if !correct||trial.cursor+1==count{
+            net.update(&sample.form,&sample.label);
+        }
+        trial.cursor+=1;used+=1;
+        if trial.cursor==count{
+            if trial.assessing{break;}
+            trial.cursor=0;trial.assessing=true;
+        }
+    }
+    experience(s,"learning.adaptation",used,None,Value::Null);
+    if trial.cursor!=count{s.pending=Some(encode(&trial)?);return Ok(());}
+    let sample=trial.candidate.replay.last().unwrap().clone();
+    let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
+    s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
+        "candidateRevision":pin,"checkedForms":count,"inflectionProbes":count,"source":s.source,
+        "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
+    s.pending=None;
+    if trial.passed{
+        s.learning.previous=Some(std::mem::replace(&mut s.learning.active,trial.candidate));
+    }
+    if trial.explicit{
+        if !trial.passed{reject(s,"learning-assessment",s.learning.receipt.clone());return Ok(());}
+        s.answers=json!({"status":"learning-updated","revision":pin});
+        s.responses.push(json!({"text":format!("{} → {} ({} forms checked)",sample.form,sample.label,count)}));
+    }
+    s.phase="done".into();Ok(())
+}

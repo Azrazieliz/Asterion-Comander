@@ -2,7 +2,7 @@
 //! Expressions outside this grammar remain unresolved. No effects are granted.
 use super::*;
 
-fn relation(word:&str)->Option<&'static str>{
+pub(super) fn relation(word:&str)->Option<&'static str>{
     match word{
         "is"|"am"|"are"|"be"=>Some("be"),
         "has"|"have"=>Some("have"),
@@ -103,7 +103,20 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
         _=>{}
     }
     if predicate.is_none(){
-        let position=words.iter().position(|w|relation(w).is_some());
+        let mut position=words.iter().position(|w|relation(w).is_some());
+        // A novel predicate may fill a grammatical verb slot. Do not let a
+        // similarity score reinterpret a known verb, auxiliary or negation.
+        if position.is_none(){
+            for (i,w) in words.iter().enumerate(){
+                if (i==0&&subject.is_none()&&prior.is_none())||
+                    (i+1==words.len()&&object.is_none())||
+                    matches!(*w,"not"|"do"|"does"|"don't"|"doesn't"|"it"|"they"|"this"|"that"|"the"|"my"|"a"|"an"|"no"|"or"){continue;}
+                if let Some((label,_))=s.learning.predict(w){
+                    if position.is_some(){return Err(json!({"kind":"reference-resolution"}));}
+                    predicate=Some(label);position=Some(i);
+                }
+            }
+        }
         if let Some(i)=position{
             let mut before=&words[..i];
             if let [head @ ..,"not"|"don't"|"doesn't"]=before{neg=true;before=head;}
@@ -112,7 +125,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
                 if subject.is_some(){return Err(Value::Null);}
                 subject=Some(term(s,before,0)?);
             }
-            predicate=relation(words[i]);words=&words[i+1..];
+            predicate=relation(words[i]).or(predicate);words=&words[i+1..];
         }else if let Some(previous)=prior{
             predicate=Some(previous.predicate.as_str());
             neg=previous.negative&&!matches!(words.first(),Some(&"not"));
@@ -124,6 +137,9 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool)->R
         neg=true;words=tail;
     }
     let left=subject.or_else(||prior.map(|a|a.arguments[0].clone())).ok_or(Value::Null)?;
+    if object.is_none()&&words.is_empty()&&ask{
+        object=prior.and_then(|a|a.arguments.get(1)).filter(|v|v.is_object()).cloned();
+    }
     let right=match object{
         Some(value) if words.is_empty()=>value,
         Some(_)=>return Err(Value::Null),
@@ -195,12 +211,18 @@ fn compose(s:&Interaction)->Result<Value,Value>{
     if rows.is_empty()||correction&&ask{return Err(Value::Null);}
     for a in &rows{a.validate(!ask).map_err(|_|Value::Null)?;}
     let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":rows,"composition":"relational-discourse/1"});
+    let predictions=input.iter().filter(|w|relation(w).is_none()).filter_map(|word|{
+        let (p,margin)=s.learning.predict(word)?;
+        rows.iter().any(|a|a.predicate==p).then(||json!({"form":word,"predicate":p,"margin8192":margin}))
+    }).collect::<Vec<_>>();
+    if !predictions.is_empty(){meaning["neuralCandidates"]=json!(predictions);}
     if correction{meaning["supersedesFact"]=json!(replace(s,&rows,old.as_ref())?);}
     Ok(meaning)
 }
 
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
+    if adaptation::instruction(s)?{return Ok(true);}
     match compose(s){
         Ok(meaning)=>{
             s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":s.discourse["source"]}]);

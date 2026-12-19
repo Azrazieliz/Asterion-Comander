@@ -141,9 +141,13 @@ public final class ControlCognitivePresentation {
             (result==envelope||Boolean.TRUE.equals(envelope.opt("ok"))||"completed".equals(envelope.opt("status")))){
             if("attributed-rule-retained".equals(status))
                 return new Reply("This rule is attributed to its source, not independently verified.","completed");
-            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status))&&
+            if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status))&&
                 result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
             message="No complete answer was established.";
+        }else if("learning-assessment".equals(kind)){
+            message="The update failed its retention or inflection checks. The previous parameters are still active.";
+        }else if("no-learning-predecessor".equals(kind)){
+            message="There is no earlier learning revision in this conversation.";
         }else if("reference-resolution".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             JSONArray options=detail==null?null:detail.optJSONArray("options");
