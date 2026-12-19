@@ -254,8 +254,9 @@ public final class ControlCognitivePresentation {
         String earlier=earlierPhrasing(correction,source);
         boolean teach=teaching!=null&&"asterion.control.context-teaching-offer/1".equals(teaching.opt("schema"))&&
             "owner-confirmable-symbolic-interpretation".equals(teaching.opt("basis"))&&
-            source.equals(teaching.opt("utteranceSource"))&&atoms.length()>1&&
-            "relational-discourse/1".equals(meaning.opt("composition"));
+            source.equals(teaching.opt("utteranceSource"))&&
+            "relational-discourse/1".equals(meaning.opt("composition"))&&
+            (atoms.length()>1||stockOrderedTwoRoleOffer(result,atoms,source));
         if(earlier==null&&!teach)return new Reply(shown,"completed");
         InterpretedQuestion reading=interpretedQuestion(meaning);
         if(reading==null||groundedOutcome(envelope,result,answers,false,reading)==null)
@@ -268,6 +269,23 @@ public final class ControlCognitivePresentation {
             shown+="\nIf you meant the same thing then, reply “remember the earlier phrasing” to add it as a learning example.";
         }else shown+="\nIf that’s what you meant, reply “remember this interpretation” to add it as a learning example.";
         return new Reply(inertAnswer(shown),"completed");
+    }
+    // The independently composed English single-relation question can bind
+    // both roles. Do not blanket-enable single-condition teaching: the native
+    // reading must expressly attest to that topology for this utterance.
+    private static boolean stockOrderedTwoRoleOffer(JSONObject result,JSONArray atoms,String source){
+        JSONArray interpretations=result.optJSONArray("interpretations");
+        if(atoms.length()!=1||interpretations==null||interpretations.length()!=1)return false;
+        JSONObject reading=interpretations.optJSONObject(0),atom=atoms.optJSONObject(0);
+        if(reading==null||atom==null||!"english-ordered-wh-roles/1".equals(reading.opt("independentComposition"))||
+                !Boolean.FALSE.equals(reading.opt("surfaceReplayed"))||!source.equals(reading.opt("utteranceSource")))return false;
+        JSONObject meaning=reading.optJSONObject("meaning");
+        JSONArray interpreted=meaning==null?null:meaning.optJSONArray("atoms"),args=queryArguments(atom);
+        if(meaning==null||!"query".equals(meaning.opt("act"))||!"relational-discourse/1".equals(meaning.opt("composition"))||
+                interpreted==null||interpreted.length()!=1||args==null||args.length()!=2||
+                !matchesInterpretedAtom(atom,interpreted.optJSONObject(0),null))return false;
+        String subject=queryVariable(args.opt(0)),object=queryVariable(args.opt(1));
+        return "answer".equals(subject)&&"answer2".equals(object)||"answer2".equals(subject)&&"answer".equals(object);
     }
     private static String earlierPhrasing(JSONObject correction,String source){
         if(correction==null||!"asterion.control.context-correction-offer/1".equals(correction.opt("schema"))||
