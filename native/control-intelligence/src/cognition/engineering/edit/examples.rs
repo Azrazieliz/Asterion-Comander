@@ -731,7 +731,7 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     // Freeze the selected arms before even routing held-out examples.
     let held_routes=route_observations(&function,&held,cancel)?;
     if !selected.contains(&None)&&prior_final.is_none()&&held_routes.iter().any(Option::is_none){
-        prior_final=Some(fallthrough_initializer(&function,src,cancel)?);
+        prior_final=Some(prior_return_initializer(&function,src,cancel)?);
     }
     let (mut fit,protected_fit)=partition_rows(&function,fit,fit_routes,&selected,prior_final.as_ref(),cancel)?;
     let (mut held,protected_held)=partition_rows(&function,held,held_routes,&selected,prior_final.as_ref(),cancel)?;
@@ -780,17 +780,26 @@ fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],he
     cancel:&AtomicBool)->Result<(String,Value),String>
 {
     let mut domain=crate::evolution::Domain::new();
-    // This branch's rectangle cannot be expanded by observations routed to
-    // other returns. Outputs are never used to define these bounds.
-    for row in fit.iter().chain(held){
+    // Freeze deployment bounds from fitting inputs alone. Validation input
+    // coordinates are not evidence for widening the replacement's scope.
+    for row in fit{
         checked(cancel)?;
         for name in &function.arguments{
             let value=row["inputs"][name.as_str()].as_i64().ok_or("Missing branch observation input")?;
             observe_extent(&mut domain,name,value);
         }
     }
+    let mut candidate_held=Vec::new();let mut original_held=0;
+    for row in held{
+        checked(cancel)?;
+        if input_within(&domain,&row["inputs"])?{candidate_held.push(row);}
+        else{original_held+=1;}
+    }
+    if candidate_held.is_empty(){
+        return Err("Supply independent validation inside the fitting bounds; fallback-only examples cannot qualify a replacement".into());
+    }
     let locals=local_extents(function,&domain,cancel)?;
-    let request=json!({"operation":"reasoning.synthesize","variables":function.arguments,"examples":fit,"validation":held,
+    let request=json!({"operation":"reasoning.synthesize","variables":function.arguments,"examples":fit,"validation":candidate_held,
         "memory_bytes":q["memory_bytes"]});
     let result=crate::reasoning::execute_cancelable(&request,cancel)?;
     if result["verification"]["validation_passed"]!=true||result["verification"]["validation_excluded_from_fit"]!=true{
@@ -798,17 +807,35 @@ fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],he
     }
     let expr:Expr=serde_json::from_value(result["expression"].clone()).map_err(|e|e.to_string())?;
     let (emitted,decoded)=checked_emission(&expr,function,cancel)?;
-    for case in fit.iter().chain(held){
-        checked(cancel)?;
-        if evaluate(&decoded,&case["inputs"],function.target)!=case["output"].as_i64(){
-            return Err("Target integer semantics differ on a supplied case".into());
-        }
-    }
     let extent=range(&decoded,&mut domain,function.target,cancel)?;
     let (code,guarded)=guarded_replacement(function,src,emitted,&domain,cancel)?;
+    let (actual,admitted)=read_guarded_replacement(function,src,&code,guarded,cancel)
+        .ok_or("Cannot independently read the emitted return guard and fallback")?;
+    if decoded!=actual||domain!=admitted{
+        return Err("Emitted source does not preserve the qualified arithmetic and input bounds".into());
+    }
+    let mut fallback=None;
+    for case in fit.iter().chain(held){
+        checked(cancel)?;
+        let inputs=&case["inputs"];
+        let value=if input_within(&admitted,inputs)?{
+            evaluate(&actual,inputs,function.target).ok_or("Emitted arithmetic failed on a candidate observation")?
+        }else{
+            if fallback.is_none(){
+                fallback=Some(prior_return_initializer(function,src,cancel)
+                    .map_err(|detail|format!("Cannot verify an outside-bound observation against the preserved source: {detail}"))?);
+            }
+            let prior=fallback.as_ref().ok_or("Missing proved original return")?;
+            initializer_at(prior,&scoped_inputs(function,inputs,cancel)?)?
+        };
+        if case["output"].as_i64()!=Some(value){
+            return Err("Emitted guarded return disagrees with a supplied observation".into());
+        }
+    }
     let target=if let Some(index)=arm{json!({"kind":"early","ordinal":index+1})}else{json!({"kind":"fallthrough"})};
-    Ok((code,json!({"fit":fit.len(),"validation":held.len(),"nativeRevision":result["package_revision"],
-        "expressionRoundTripVerified":true,"inputBoundsFromObservations":domain,"targetArithmeticExtent":extent,
+    Ok((code,json!({"fit":fit.len(),"validation":candidate_held.len(),"preservedFallbackCases":original_held,
+        "nativeRevision":result["package_revision"],"expressionRoundTripVerified":true,"guardRoundTripVerified":true,
+        "inputBoundsFromObservations":domain,"inputBoundsFromFitOnly":true,"targetArithmeticExtent":extent,
         "preservedLocals":locals,"editedReturn":target,"domainGuardEmitted":guarded,
         "outsideDomainBehavior":"preserves-prior-return"})))
 }
@@ -920,7 +947,7 @@ fn early_outcome(function:&Function,inputs:&Value,cancel:&AtomicBool)->Result<Op
     }
     Ok(None)
 }
-fn fallthrough_initializer(function:&Function,source:&str,cancel:&AtomicBool)->Result<Initializer,String>{
+fn prior_return_initializer(function:&Function,source:&str,cancel:&AtomicBool)->Result<Initializer,String>{
     let target=function.target;
     let mut scope=function.arguments.iter().zip(&function.narrow_arguments).map(|(name,narrow)|{
         (name.clone(),if target==Target::Python{Target::Python}else if *narrow{Target::Int}else{Target::Long})
@@ -932,7 +959,7 @@ fn fallthrough_initializer(function:&Function,source:&str,cancel:&AtomicBool)->R
     }else{
         let scanned=java_scan(prior,cancel)?;
         let value=initializer(&java_scalar_tokens(prior,&scanned.tokens,cancel)?,&scope,false,cancel)?;
-        if target==Target::Int&&value.width==Target::Long{return Err("Unqualified narrowing in original Java fallthrough".into());}
+        if target==Target::Int&&value.width==Target::Long{return Err("Unqualified narrowing in original Java return".into());}
         Ok(value)
     }
 }
@@ -961,7 +988,7 @@ fn choose_arms(function:&Function,source:&str,fit:&[Value],routes:&[Route],cance
     for (row,route) in fit.iter().zip(routes){
         checked(cancel)?;
         if route.is_some(){continue;}
-        if original.is_none(){original=Some(fallthrough_initializer(function,source,cancel)?);}
+        if original.is_none(){original=Some(prior_return_initializer(function,source,cancel)?);}
         let prior=original.as_ref().ok_or("Missing original fallthrough")?;
         if row["output"].as_i64()!=Some(initializer_at(prior,&scoped_inputs(function,&row["inputs"],cancel)?)?){
             arms.insert(None);
@@ -1081,6 +1108,97 @@ fn analyzed_range<'a>(expr:&'a Expr,domain:&mut crate::evolution::Domain,t:Targe
 // Restrict a replacement to its admitted input bounds and keep the original
 // value computation elsewhere. This guard doesn't prove the candidate's
 // expected result on every input inside those bounds.
+fn java_input_extent(narrow:bool)->[i64;2]{
+    if narrow{[i64::from(i32::MIN),i64::from(i32::MAX)]}else{[i64::MIN,i64::MAX]}
+}
+fn input_within(domain:&crate::evolution::Domain,inputs:&Value)->Result<bool,String>{
+    for (name,[lo,hi]) in domain{
+        let value=inputs.get(name.as_str()).and_then(Value::as_i64).ok_or("Missing source repair input")?;
+        if !(*lo..=*hi).contains(&value){return Ok(false);}
+    }
+    Ok(true)
+}
+fn python_emitted_bounds(reader:&mut Emitted<'_>)->Option<crate::evolution::Domain>{
+    let mut domain=crate::evolution::Domain::new();
+    loop{
+        reader.require("(")?;
+        reader.require("(0).__class__.__class__(")?;
+        let name=reader.name()?;
+        reader.require(")")?;
+        reader.expect_word("is").then_some(())?;
+        reader.require("(0).__class__")?;
+        reader.expect_word("and").then_some(())?;
+        let lo=reader.integer()?;
+        reader.require("<=")?;
+        reader.expect_word(&name).then_some(())?;
+        reader.require("<=")?;
+        let hi=reader.integer()?;
+        reader.require(")")?;
+        if lo>hi||domain.insert(name,[lo,hi]).is_some(){return None;}
+        if reader.expect_word("else"){return Some(domain);}
+        reader.expect_word("and").then_some(())?;
+    }
+}
+fn java_emitted_bounds(reader:&mut Emitted<'_>,function:&Function)->Option<crate::evolution::Domain>{
+    let mut domain=function.arguments.iter().zip(&function.narrow_arguments)
+        .map(|(name,narrow)|(name.clone(),java_input_extent(*narrow))).collect::<crate::evolution::Domain>();
+    let mut seen=BTreeSet::new();
+    loop{
+        let (name,index,bound)=if let Some(lo)=reader.integer(){
+            reader.require("<=")?;(reader.name()?,0,lo)
+        }else{
+            let name=reader.name()?;
+            reader.require("<=")?;(name,1,reader.integer()?)
+        };
+        let interval=domain.get_mut(&name)?;
+        // A missing comparison means the declared Java type limit. Explicit
+        // comparisons may not widen either limit or duplicate one another.
+        if !(interval[0]..=interval[1]).contains(&bound)||!seen.insert((name,index)){return None;}
+        interval[index]=bound;
+        if reader.token(")"){return Some(domain);}
+        reader.require("&&")?;
+    }
+}
+// Read the actual emitted envelope independently of the guard writer. The
+// branch-specific candidate, observed bounds, and fallback bytes all matter.
+fn read_guarded_replacement(function:&Function,source:&str,replacement:&str,guarded:bool,
+    cancel:&AtomicBool)->Option<(Expr,crate::evolution::Domain)>
+{
+    let rest=match function.form{
+        ReturnForm::Expression=>replacement,
+        _=>replacement.strip_prefix("return ")?,
+    };
+    let mut reader=Emitted{rest,target:function.target,cancel};
+    if !guarded{
+        let expr=reader.expression()?;
+        if !reader.rest.trim().is_empty(){return None;}
+        let declared=if function.target==Target::Python{
+            if !function.arguments.is_empty(){return None;}
+            crate::evolution::Domain::new()
+        }else{
+            function.arguments.iter().zip(&function.narrow_arguments)
+                .map(|(name,narrow)|(name.clone(),java_input_extent(*narrow))).collect()
+        };
+        return Some((expr,declared));
+    }
+    reader.require("(")?;reader.require("(")?;
+    let (expr,admitted)=if function.target==Target::Python{
+        let expr=reader.expression()?;
+        reader.require(")")?;
+        reader.expect_word("if").then_some(())?;
+        (expr,python_emitted_bounds(&mut reader)?)
+    }else{
+        let admitted=java_emitted_bounds(&mut reader,function)?;
+        reader.require("?")?;reader.require("(")?;
+        let expr=reader.expression()?;
+        reader.require(")")?;reader.require(":")?;
+        (expr,admitted)
+    };
+    reader.require("(")?;
+    let fallback=reader.rest.strip_suffix("))")?;
+    if function.prior_value(source).ok()!=Some(fallback){return None;}
+    Some((expr,admitted))
+}
 fn guarded_replacement(function:&Function,source:&str,code:String,domain:&crate::evolution::Domain,
     cancel:&AtomicBool)->Result<(String,bool),String>
 {
