@@ -275,8 +275,13 @@ final class ControlNativeActions {
             return unresolved(result,detail).put("answer",detail).put("answers",new JSONObject().put("status","needs-input"));
         }
         if(inputs.length()!=domain.length())return unresolved(result,"Required inputs for "+name+": "+describeDomain(domain)+".");
-        if(!qualifiedInputEvidence(snapshot,inputEvidence,project,conversation,transientTurn))
-            return unresolved(result,"One or more inputs have lost their verified source. Supply those values again.");
+        OperandStatus operands=verifyInputEvidence(owner,snapshot,inputEvidence,project,conversation,transientTurn,invoke);
+        if(operands!=OperandStatus.VERIFIED){
+            String detail=operands==OperandStatus.UNAVAILABLE?
+                "Control couldn’t check a previous input’s skill revision. No skill was run; try again.":
+                "A previous input’s verified source is no longer active. Supply that value again.";
+            return unresolved(result,detail).put("answer",detail);
+        }
         JSONObject request=new JSONObject(descriptor.toString()).put("inputs",inputs)
             .put("requestId",owner.getString("requestId")).put("memory_bytes",owner.optLong("memory_bytes",32L<<20));
         if(forSource)request.put("includeSourceExpression",true);
@@ -301,8 +306,13 @@ final class ControlNativeActions {
            !descriptor.getString("expectedRevision").equals(current.opt("expectedRevision"))||
            !descriptor.getString("source_generation").equals(current.opt("source_generation")))
             return unresolved(result,"The retained mechanism is no longer active.");
-        if(!qualifiedInputEvidence(latest,inputEvidence,project,conversation,transientTurn)){
-            String detail="A previous input lost its source during execution. The result was not retained.";
+        // A producer can be superseded during execution even when the
+        // remembered evidence record has not changed. Do not retain that result.
+        OperandStatus retained=verifyInputEvidence(owner,latest,inputEvidence,project,conversation,transientTurn,invoke);
+        if(retained!=OperandStatus.VERIFIED){
+            String detail=retained==OperandStatus.UNAVAILABLE?
+                "Control couldn’t recheck a previous input’s skill revision. The result was not retained.":
+                "A previous input lost its verified source during execution. The result was not retained.";
             return unresolved(result,detail).put("answer",detail);
         }
         if(forSource)return new JSONObject().put("skill_id",name).put("domain",domain)
@@ -340,11 +350,14 @@ final class ControlNativeActions {
         catch(Exception unavailable){return null;}
     }
     private static boolean confirmedActive(SkillChoice choice,JSONObject inspected)throws Exception{
-        if(!choice.revision().equals(inspected.opt("current"))||inspected.optBoolean("requalificationRequired"))return false;
+        return confirmedActive(choice.descriptor(),choice.revision(),inspected);
+    }
+    private static boolean confirmedActive(JSONObject descriptor,String revision,JSONObject inspected)throws Exception{
+        if(!revision.equals(inspected.opt("current"))||inspected.optBoolean("requalificationRequired"))return false;
         JSONObject artifact=inspected.optJSONObject("artifact");
         if(artifact==null||!"asterion-native-executable".equals(artifact.opt("kind"))||
-            !"ControlCandidate/apply".equals(artifact.opt("entrypoint"))||!choice.revision().equals(artifact.opt("revision")))return false;
-        JSONObject wanted=choice.descriptor().getJSONObject("domain"),live=artifact.optJSONObject("domain");
+            !"ControlCandidate/apply".equals(artifact.opt("entrypoint"))||!revision.equals(artifact.opt("revision")))return false;
+        JSONObject wanted=descriptor.getJSONObject("domain"),live=artifact.optJSONObject("domain");
         if(live==null||wanted.length()!=live.length())return false;
         for(java.util.Iterator<String> it=wanted.keys();it.hasNext();){
             String input=it.next();JSONArray before=wanted.optJSONArray(input),now=live.optJSONArray(input);
@@ -448,12 +461,49 @@ final class ControlNativeActions {
         return bound;
     }
     private static boolean activeOperandSkill(JSONObject rows,JSONObject binding,String project,String conversation){
-        if(binding==null)return false;
+        return retainedOperandSkill(rows,binding,project,conversation)!=null;
+    }
+    private static JSONObject retainedOperandSkill(JSONObject rows,JSONObject binding,String project,String conversation){
+        if(binding==null)return null;
         JSONObject row=rows.optJSONObject(binding.optString("recordId",""));
         JSONObject candidate=row==null?null:ControlNativeCognition.qualifiedRetainedInvocation(row);
         return rank(row,candidate,project,conversation)>0&&candidate.optString("expectedRevision","").equals(binding.opt("revision"))&&
             candidate.optString("source_generation","").equals(binding.opt("sourceGeneration"))&&
-            candidate.optString("skill_id","").equals(binding.opt("skill_id"));
+            candidate.optString("skill_id","").equals(binding.opt("skill_id"))?candidate:null;
+    }
+    private enum OperandStatus{VERIFIED,INACTIVE,UNAVAILABLE}
+    private static OperandStatus verifyInputEvidence(JSONObject owner,JSONObject snapshot,JSONObject evidence,
+                                                    String project,String conversation,boolean transientTurn,
+                                                    ControlNativeCognition.Kernel invoke)throws Exception{
+        if(!qualifiedInputEvidence(snapshot,evidence,project,conversation,transientTurn))return OperandStatus.INACTIVE;
+        JSONObject rows=snapshot.getJSONObject("records");
+        // Resolve scope from the registered qualification, never a path or
+        // workspace suggested by the current utterance or a result field.
+        java.util.Map<SkillWorkspace,JSONObject> probes=new java.util.HashMap<>();
+        java.util.Set<String> confirmed=new java.util.HashSet<>();
+        for(java.util.Iterator<String> it=evidence.keys();it.hasNext();){
+            JSONArray sources=evidence.getJSONArray(it.next());
+            for(int i=0;i<sources.length();i++){
+                JSONObject source=sources.getJSONObject(i);
+                if(!source.has("recordId"))continue; // Attributed formal result, not a skill.
+                String id=source.getString("recordId");
+                if(!confirmed.add(id))continue;
+                JSONObject descriptor=retainedOperandSkill(rows,source,project,conversation);
+                if(descriptor==null)return OperandStatus.INACTIVE;
+                SkillWorkspace scope=SkillWorkspace.of(descriptor);
+                if(!probes.containsKey(scope))probes.put(scope,inspectSkill(owner,scope,invoke));
+                JSONObject observed=probes.get(scope);
+                if(observed==null)return OperandStatus.UNAVAILABLE;
+                String revision=descriptor.getString("expectedRevision");
+                if(!confirmedActive(descriptor,revision,observed)){
+                    // A matching pointer without a usable artifact is not a
+                    // verified producer, but may be a temporary read failure.
+                    return revision.equals(observed.opt("current"))&&!observed.optBoolean("requalificationRequired")?
+                        OperandStatus.UNAVAILABLE:OperandStatus.INACTIVE;
+                }
+            }
+        }
+        return OperandStatus.VERIFIED;
     }
     private static boolean ownedOperandSource(JSONObject snapshot,JSONObject source,String project,String conversation,
                                                boolean transientTurn)throws Exception{
