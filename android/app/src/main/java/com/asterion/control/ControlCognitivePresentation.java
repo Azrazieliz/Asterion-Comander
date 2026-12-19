@@ -290,11 +290,11 @@ public final class ControlCognitivePresentation {
                 ||!source.equals(grounding.opt("utteranceSource"))||!"query".equals(meaning.opt("act")))
             return "I couldn’t establish an interpretation of this request.";
         StringBuilder text=new StringBuilder("I’m not certain I understood the question.");
-        String interpreted=interpretedQuestion(meaning);
-        if(interpreted!=null)text.append("\nI read it as asking ").append(interpreted).append('.');
-        String outcome=Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
-            groundedOutcome(envelope,result,answers,false):null;
-        if(outcome!=null)text.append("\nIf that’s what you meant:\n").append(outcome);
+        InterpretedQuestion interpreted=interpretedQuestion(meaning);
+        if(interpreted!=null)text.append("\n").append(interpreted.text());
+        String outcome=interpreted!=null&&Boolean.TRUE.equals(marker.opt("symbolicallyVerified"))?
+            groundedOutcome(envelope,result,answers,false,interpreted):null;
+        if(outcome!=null)text.append("\n\nIf that’s what you meant, ").append(outcome);
         else if(continuing)text.append("\nI haven’t verified an answer yet.");
         else if(answers!=null&&"inconsistent".equals(answers.opt("status")))
             text.append("\nThe evidence conflicts under that reading.");
@@ -305,34 +305,77 @@ public final class ControlCognitivePresentation {
         if(!continuing)text.append("\nIf I misread it, rephrase the part I got wrong.");
         return inertAnswer(text.toString());
     }
-    private static String interpretedQuestion(JSONObject meaning){
+    private record InterpretedQuestion(String text,java.util.LinkedHashMap<String,Integer> values){}
+    private static JSONArray queryArguments(JSONObject atom){
+        JSONArray args=atom.optJSONArray("arguments");
+        return args==null?atom.optJSONArray("args"):args;
+    }
+    private static String queryVariable(Object value){
+        return value instanceof JSONObject variable&&variable.length()==1&&
+            variable.opt("var") instanceof String name&&!name.isBlank()?name:null;
+    }
+    private static boolean queryLiteral(Object value){
+        return value instanceof String text&&!text.isBlank()||value instanceof Boolean||value instanceof Number;
+    }
+    private static String valueLabel(int number){return "value "+number;}
+    private static InterpretedQuestion interpretedQuestion(JSONObject meaning){
         JSONArray atoms=meaning.optJSONArray("atoms");
         if(atoms==null||atoms.length()==0)return null;
-        java.util.StringJoiner claims=new java.util.StringJoiner(" and ");
+        java.util.LinkedHashMap<String,Integer> values=new java.util.LinkedHashMap<>();
         for(int i=0;i<atoms.length();i++){
             JSONObject atom=atoms.optJSONObject(i);
-            if(atom==null||!(atom.opt("predicate") instanceof String relation)||relation.isBlank())return null;
-            JSONArray args=atom.optJSONArray("arguments");
-            if(args==null)args=atom.optJSONArray("args");
+            if(atom==null||!(atom.opt("predicate") instanceof String relation)||relation.isBlank()||
+                !(atom.opt("negative") instanceof Boolean))return null;
+            JSONArray args=queryArguments(atom);
             if(args==null)return null;
-            java.util.StringJoiner parties=new java.util.StringJoiner(" and ");
-            boolean questionWord=false;
             for(int j=0;j<args.length();j++){
                 Object value=args.opt(j);
-                if(value instanceof JSONObject variable&&variable.length()==1&&variable.opt("var") instanceof String){
-                    parties.add("an unknown value");questionWord=true;
-                }else if(value instanceof String literal&&!literal.isBlank())parties.add(term(literal));
-                else if(value instanceof Boolean||value instanceof Number)parties.add(value.toString());
-                else return null;
+                String variable=queryVariable(value);
+                if(variable!=null)values.putIfAbsent(variable,values.size()+1);
+                else if(!queryLiteral(value))return null;
             }
-            String claim=questionWord?"which values satisfy ":"whether ";
-            claim+="“"+term(relation)+"”";
-            if(!questionWord)claim+=atom.optBoolean("negative")?" does not hold":" holds";
-            else if(atom.optBoolean("negative"))claim+=" in the negative";
-            if(parties.length()>0)claim+=" for "+parties;
-            claims.add(claim);
         }
-        return claims.toString();
+        StringBuilder text=new StringBuilder(values.isEmpty()?
+            "I read it as asking whether these conditions hold:":
+            values.size()==1?"I read it as looking for one value that meets these conditions:":
+            "I read it as looking for values that meet these conditions together:");
+        for(int i=0;i<atoms.length();i++){
+            JSONObject atom=atoms.optJSONObject(i);
+            JSONArray args=queryArguments(atom);
+            java.util.StringJoiner parties=new java.util.StringJoiner(", ");
+            for(int j=0;j<args.length();j++){
+                Object value=args.opt(j);
+                String variable=queryVariable(value);
+                if(variable!=null)parties.add(values.size()==1?"the value":valueLabel(values.get(variable)));
+                else parties.add(value instanceof String literal?"“"+term(literal)+"”":value.toString());
+            }
+            text.append("\n• “").append(term(atom.optString("predicate"))).append("”")
+                .append(atom.optBoolean("negative")?" does not hold":" holds");
+            if(parties.length()>0)text.append(" for ").append(parties);
+            text.append('.');
+        }
+        return new InterpretedQuestion(text.toString(),values);
+    }
+    // A native candidate can only show a conditional result for the same
+    // directed conditions and shared values the reader sees above.
+    private static boolean matchesInterpretedAtom(JSONObject shown,JSONObject actual,JSONObject binding){
+        if(shown==null||actual==null||!java.util.Objects.equals(shown.opt("predicate"),actual.opt("predicate"))||
+                !java.util.Objects.equals(shown.opt("negative"),actual.opt("negative")))return false;
+        JSONArray wanted=queryArguments(shown),found=queryArguments(actual);
+        if(wanted==null||found==null||wanted.length()!=found.length())return false;
+        for(int i=0;i<wanted.length();i++){
+            Object term=wanted.opt(i),reported=found.opt(i);
+            String variable=queryVariable(term);
+            if(variable==null){
+                if(!queryLiteral(term)||!term.equals(reported))return false;
+            }else if(binding==null){
+                if(!variable.equals(queryVariable(reported)))return false;
+            }else{
+                Object bound=binding.opt(variable);
+                if(!queryLiteral(bound)||!bound.equals(reported))return false;
+            }
+        }
+        return true;
     }
     private static String reviewableProposal(JSONObject result,JSONObject answers){
         if(!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))
@@ -482,6 +525,10 @@ public final class ControlCognitivePresentation {
         return false;
     }
     private static String groundedOutcome(JSONObject envelope,JSONObject result,JSONObject answers,boolean tuplesOnly){
+        return groundedOutcome(envelope,result,answers,tuplesOnly,null);
+    }
+    private static String groundedOutcome(JSONObject envelope,JSONObject result,JSONObject answers,boolean tuplesOnly,
+                                          InterpretedQuestion reading){
         if(!INTERACTION.equals(result.opt("schema"))||rejectedProof(envelope)||rejectedProof(result)
                 ||answers==null||!Boolean.TRUE.equals(answers.opt("closureComplete")))return null;
         JSONObject meaning=result.optJSONObject("meaning");
@@ -489,8 +536,20 @@ public final class ControlCognitivePresentation {
         JSONArray conjuncts=answers.optJSONArray("conjuncts"),solutions=answers.optJSONArray("solutions"),
             conflicts=answers.optJSONArray("conflicts");
         if(conjuncts==null||conjuncts.length()==0||solutions==null||conflicts==null||conflicts.length()!=0)return null;
+        JSONArray shown=reading==null?null:meaning.optJSONArray("atoms");
+        if(reading!=null){
+            if(shown==null||shown.length()!=conjuncts.length())return null;
+            for(int i=0;i<shown.length();i++){
+                JSONObject row=conjuncts.optJSONObject(i);
+                if(row==null||!matchesInterpretedAtom(shown.optJSONObject(i),row.optJSONObject("query"),null))return null;
+            }
+        }
         String verdict=tuplesOnly?null:groundedVerdict(answers.optString("status"),conjuncts,solutions);
-        if(verdict!=null)return verdict;
+        if(verdict!=null){
+            if(reading==null)return verdict;
+            if("supported".equals(answers.opt("status")))return "the evidence supports "+(conjuncts.length()==1?"that condition.":"all of those conditions.");
+            return "the evidence contradicts "+(conjuncts.length()==1?"that condition.":"at least one of those conditions.");
+        }
         if(!"supported".equals(answers.opt("status"))||solutions.length()==0)return null;
         java.util.LinkedHashSet<String> rows=new java.util.LinkedHashSet<>();
         for(int i=0;i<solutions.length();i++){
@@ -501,7 +560,21 @@ public final class ControlCognitivePresentation {
             if(bindings==null||bindings.length()==0||evidence==null||evidence.length()!=conjuncts.length())return null;
             for(int j=0;j<evidence.length();j++){
                 JSONObject witness=evidence.optJSONObject(j);
-                if(!qualifiedWitness(witness,true))return null;
+                if(!qualifiedWitness(witness,true)||
+                    reading!=null&&!matchesInterpretedAtom(shown.optJSONObject(j),witness.optJSONObject("atom"),bindings))return null;
+            }
+            if(reading!=null){
+                // Use the same labels and order as the interpreted question,
+                // never the internal variable IDs from the learner.
+                if(bindings.length()!=reading.values().size())return null;
+                java.util.StringJoiner row=new java.util.StringJoiner(" · ");
+                for(var slot:reading.values().entrySet()){
+                    Object value=bindings.opt(slot.getKey());
+                    if(!queryLiteral(value))return null;
+                    row.add((bindings.length()==1?"":valueLabel(slot.getValue())+": ")+term(value.toString()));
+                }
+                rows.add("• "+row);
+                continue;
             }
             java.util.TreeMap<String,String> ordered=new java.util.TreeMap<>();
             for(java.util.Iterator<String> keys=bindings.keys();keys.hasNext();){
@@ -513,7 +586,8 @@ public final class ControlCognitivePresentation {
             ordered.forEach((key,value)->row.add(ordered.size()==1?value:term(key)+": "+value));
             rows.add("• "+row);
         }
-        return "Matches already supported by the available evidence:\n"+String.join("\n",rows);
+        return (reading==null?"Matches already supported by the available evidence:\n":
+            "these matches are supported by the evidence:\n")+String.join("\n",rows);
     }
     // A fully specified question can have a proved outcome without any returned
     // variables. Explicit opposite evidence is required for a negative result;
