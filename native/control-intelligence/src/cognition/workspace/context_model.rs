@@ -29,6 +29,12 @@ struct Shape{mentions:u8,prior:u8,variable:bool,negative:bool,prior_negative:boo
     #[serde(default,skip_serializing_if="zero")] joins:u8}
 impl Frame{
     fn is_graph(&self)->bool{matches!(self,Self::Graph{..})}
+    fn relation_combination(&self)->Option<Vec<Predicate>>{
+        if !self.is_graph(){return None;}
+        let mut relations=self.clauses().iter().map(|clause|clause.predicate.clone()).collect::<Vec<_>>();
+        relations.sort_unstable();
+        Some(relations)
+    }
     fn clauses(&self)->&[Clause]{
         match self{Self::Single(clause)=>std::slice::from_ref(clause),Self::Graph{graph}=>graph}
     }
@@ -77,8 +83,15 @@ fn connected<'a,T:Ord+'a>(edges:impl Iterator<Item=&'a [T;2]>)->bool{
     true
 }
 
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Arm{
+    features:Vec<(u16,i8)>,shape:Shape,
+    // Source entity occurrences mapped from this arm's naming order to the
+    // whole question's scope. Neither order carries the entity's name.
+    mentions:Vec<u8>,
+}
 struct Prepared{
-    features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,
+    features:Vec<(u16,i8)>,shape:Shape,mentions:Vec<String>,arms:Vec<Arm>,
     roles:[Option<String>;2],predicate:Option<String>,prior_source:Option<String>,
     predicate_words:BTreeSet<String>,
 }
@@ -247,13 +260,17 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     let predicate=focus.and_then(|rows|distinct(rows.iter().map(|atom|atom["predicate"].as_str())));
     let prior_negative=focus.is_some_and(|rows|rows.iter().any(|a|a["negative"]==true));
     let mut masked=Vec::<String>::new();
+    let mut roles_at=Vec::<Option<u8>>::new();
     let mut at=0;
-    for (start,end,_) in spans{
+    for (start,end,name) in spans{
         masked.extend_from_slice(&words[at..start]);
+        roles_at.resize(masked.len(),None);
         masked.push("<role>".into());
+        roles_at.push(Some(u8::try_from(mentions.iter().position(|term|term==&name)?).ok()?));
         at=end;
     }
     masked.extend_from_slice(&words[at..]);
+    roles_at.resize(masked.len(),None);
     let joins=u8::try_from(masked.iter().filter(|w|w.as_str()=="and").count()).ok()?;
     if joins==0{
         if span_count>2||span_count!=mentions.len(){return None;}
@@ -266,9 +283,23 @@ fn prepare(text:&str,context:&Value)->Option<Prepared>{
     let shape=Shape{mentions:u8::try_from(mentions.len()).ok()?,
         prior:u8::from(roles[0].is_some())|(u8::from(roles[1].is_some())<<1)|(u8::from(predicate.is_some())<<2),
         variable,negative,prior_negative,joins};
+    let mut arms=Vec::new();
+    if joins>0{
+        let mut start=0;
+        for part in masked.split(|w|w=="and"){
+            let end=start+part.len();
+            let mut arm_mentions=Vec::new();
+            for index in roles_at[start..end].iter().flatten().copied(){
+                if !arm_mentions.contains(&index){arm_mentions.push(index);}
+            }
+            let arm_shape=Shape{mentions:u8::try_from(arm_mentions.len()).ok()?,joins:0,..shape};
+            arms.push(Arm{features:features(part,arm_shape),shape:arm_shape,mentions:arm_mentions});
+            start=end+1;
+        }
+    }
     let predicate_words=masked.iter().cloned().collect();
     let features=features(&masked,shape);
-    (!features.is_empty()).then_some(Prepared{features,shape,mentions,roles,predicate,prior_source,predicate_words})
+    (!features.is_empty()).then_some(Prepared{features,shape,mentions,arms,roles,predicate,prior_source,predicate_words})
 }
 fn features(words:&[String],shape:Shape)->Vec<(u16,i8)>{
     let mut bins=[0i32;WIDTH];
@@ -311,6 +342,8 @@ enum Split{Fit,HeldOut}
 struct Example{
     sources:BTreeSet<String>,shape:Shape,features:Vec<(u16,i8)>,
     pattern:String,frame:Frame,split:Split,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    arms:Vec<Arm>,
 }
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 struct Weights{rows:Vec<WeightRow>}
@@ -356,10 +389,49 @@ impl Weights{
     }
 }
 
+fn is_factor_example(row:&Example)->bool{
+    !row.shape.negative&&matches!(&row.frame,Frame::Single(Clause{predicate:Predicate::Literal(_),..}))
+}
+fn compose(factors:&Weights,shape:Shape,arms:&[Arm])->Option<Frame>{
+    if shape.joins==0||shape.negative||arms.len()!=usize::from(shape.joins)+1{return None;}
+    let mut clauses=Vec::with_capacity(arms.len());
+    let mut distinct=BTreeSet::new();
+    for arm in arms{
+        let Frame::Single(mut clause)=factors.select(&arm.features,arm.shape)?.clone()else{return None;};
+        if !matches!(&clause.predicate,Predicate::Literal(_)){return None;}
+        for slot in &mut clause.arguments{
+            *slot=match *slot{
+                Slot::Mention(i)=>Slot::Mention(*arm.mentions.get(usize::from(i))?),
+                Slot::Variable=>Slot::Joined,
+                prior @ Slot::Prior(_)=>prior,
+                Slot::Joined=>return None,
+            };
+        }
+        if !distinct.insert(clause.clone()){return None;}
+        clauses.push(clause);
+    }
+    let frame=Frame::Graph{graph:clauses};
+    // This verifies the actual join: every edge must belong to one connected
+    // typed graph with the same answer variable and all explicit mentions.
+    frame.supports(shape).then_some(frame)
+}
+fn select_query(weights:&Weights,factors:Option<&Weights>,features:&[(u16,i8)],shape:Shape,arms:&[Arm])->Option<(Frame,bool)>{
+    let direct=weights.select(features,shape);
+    let joined=factors.and_then(|rows|compose(rows,shape,arms));
+    match (direct,joined){
+        (Some(query),Some(composed)) if query!=&composed=>None,
+        (Some(query),_)=>Some((query.clone(),false)),
+        (None,Some(composed))=>Some((composed,true)),
+        (None,None)=>None,
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-struct Active{weights:Weights,revision:String}
+struct Active{weights:Weights,revision:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    factors:Option<Weights>,
+}
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
-enum Phase{Fit,FitCheck,HeldOut}
+enum Phase{Fit,FitFactors,FitCheck,HeldOut}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
@@ -367,8 +439,27 @@ struct Trial{
     held_before:usize,held_after:usize,held_regressions:usize,held_wrong:usize,
     #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
     qualified_graphs:BTreeSet<Frame>,
+    #[serde(default)]
+    factors:Weights,
+    #[serde(default)]
+    factored_assessment:Assessment,
+    #[serde(default)]
+    novel_compositions:usize,
 }
 
+#[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
+struct Assessment{right:usize,regressions:usize,wrong:usize}
+impl Assessment{
+    fn record(&mut self,expected:&Frame,baseline:bool,proposed:Option<&Frame>){
+        let correct=proposed==Some(expected);
+        self.right+=correct as usize;
+        self.regressions+=(baseline&&!correct) as usize;
+        self.wrong+=(proposed.is_some()&&!correct) as usize;
+    }
+    fn improves(self,before:usize)->bool{
+        self.regressions==0&&self.wrong==0&&self.right>before
+    }
+}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 pub(super) struct ContextModel{
     scope:Option<String>,
@@ -411,12 +502,13 @@ impl ContextModel{
         let active=self.active.as_ref()?;
         let prepared=prepare(utterance,context)?;
         if self.challenged.contains(&prepared.pattern()){return None;}
-        let frame=active.weights.select(&prepared.features,prepared.shape)?;
-        let atoms=prepared.realize(frame)?;
+        let (frame,factored)=select_query(&active.weights,active.factors.as_ref(),&prepared.features,prepared.shape,&prepared.arms)?;
+        let atoms=prepared.realize(&frame)?;
         let atom_count=atoms.len();
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
-                "joinedAtoms":atom_count,"readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
+                "joinedAtoms":atom_count,"factorizedComposition":factored,
+                "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
     fn receipt(&self,state:&str,work:u64)->Value{
         json!({"state":state,"workThisGrant":work,"readOnly":true,"activeRevision":self.active.as_ref().map(|m|&m.revision),
@@ -426,7 +518,9 @@ impl ContextModel{
         if self.pending.is_some()||self.held_frames.is_empty()||self.trained_through==self.observations.len(){return;}
         self.pending=Some(Trial{weights:self.active.as_ref().map(|m|m.weights.clone()).unwrap_or_default(),
             cursor:0,end:self.observations.len(),phase:Phase::Fit,prior_failures:None,fit_failures:0,
-            held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new()});
+            held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new(),
+            factors:self.active.as_ref().and_then(|m|m.factors.clone()).unwrap_or_default(),
+            factored_assessment:Assessment::default(),novel_compositions:0});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -449,12 +543,19 @@ impl ContextModel{
         // proof is a consulted input, not a second answer label. It remains
         // revocable provenance but does not collapse successive questions
         // on the same permitted subject into one ineligible data split.
-        let authored=BTreeSet::from([evidence.clone(),source.to_owned()]);
+        let mut authored=BTreeSet::from([evidence.clone(),source.to_owned()]);
+        if let Some(verification)=context_id(context,"verificationSource"){
+            if !authored.insert(verification){
+                return Err("E_CONTEXT_EVIDENCE: rephrasing verification must have a separate source".into());
+            }
+        }
         let group=authored.iter().filter_map(|id|self.provenance.get(id).copied()).collect::<Vec<_>>();
         if group.windows(2).any(|w|w[0]!=w[1]){return Err("E_CONTEXT_EVIDENCE: example crosses fitting and held-out provenance".into());}
         let last=self.last_split.iter().find(|(known,_)|known==&frame).map(|(_,split)|*split);
+        let reserve_composition=last.is_none()&&frame.is_graph()&&frame.clauses().iter().all(|edge|
+            self.fit_frames.iter().any(|known|matches!(known,Frame::Single(clause) if clause.predicate==edge.predicate)));
         let split=group.first().copied().unwrap_or_else(||
-            if self.fit_frames.contains(&frame)&&last==Some(Split::Fit){Split::HeldOut}else{Split::Fit});
+            if reserve_composition||self.fit_frames.contains(&frame)&&last==Some(Split::Fit){Split::HeldOut}else{Split::Fit});
         if let Some(previous)=self.patterns.get(&pattern){
             if previous!=&frame{
                 self.challenged.insert(pattern);
@@ -487,7 +588,8 @@ impl ContextModel{
         }
         if let Some(at)=self.last_split.iter().position(|(known,_)|known==&frame){self.last_split[at].1=split;}
         else{self.last_split.push((frame.clone(),split));}
-        self.observations.push(Example{sources,shape:prepared.shape,features:prepared.features,pattern,frame,split});
+        self.observations.push(Example{sources,shape:prepared.shape,features:prepared.features,
+            pattern,frame,split,arms:prepared.arms});
         self.start_trial();
         let mut receipt=self.receipt(if self.pending.is_some(){"training"}else{"awaiting-independent-evidence"},0);
         receipt["reservedForAssessment"]=json!(split==Split::HeldOut);
@@ -505,19 +607,32 @@ impl ContextModel{
             if !self.challenged.contains(&row.pattern){
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
+                    Phase::FitFactors if row.split==Split::Fit&&is_factor_example(row)=>trial.factors.train(row),
                     Phase::FitCheck if row.split==Split::Fit=>{
                         trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
-                        let baseline=self.active.as_ref().and_then(|a|a.weights.select(&row.features,row.shape));
-                        let candidate=trial.weights.select(&row.features,row.shape);
-                        let before=baseline==Some(&row.frame);
-                        let after=candidate==Some(&row.frame);
+                        let baseline=self.active.as_ref().and_then(|active|
+                            select_query(&active.weights,active.factors.as_ref(),&row.features,row.shape,&row.arms));
+                        let before=baseline.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
+                        let direct=trial.weights.select(&row.features,row.shape);
+                        if direct==Some(&row.frame)&&row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
+                        let prior_factors=self.active.as_ref().and_then(|active|active.factors.as_ref());
+                        let preserved=select_query(&trial.weights,prior_factors,&row.features,row.shape,&row.arms);
+                        let after=preserved.as_ref().is_some_and(|(frame,_)|frame==&row.frame);
                         trial.held_before+=before as usize;
                         trial.held_after+=after as usize;
                         trial.held_regressions+=(before&&!after) as usize;
-                        trial.held_wrong+=(candidate.is_some()&&!after) as usize;
-                        if after&&row.frame.is_graph(){trial.qualified_graphs.insert(row.frame.clone());}
+                        trial.held_wrong+=(preserved.is_some()&&!after) as usize;
+                        let factored=select_query(&trial.weights,Some(&trial.factors),&row.features,row.shape,&row.arms);
+                        trial.factored_assessment.record(&row.frame,before,factored.as_ref().map(|(frame,_)|frame));
+                        if factored.as_ref().is_some_and(|(frame,composed)|*composed&&frame==&row.frame)&&
+                            row.frame.relation_combination().is_some_and(|signature|
+                                !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature))){
+                            // A reordered or respelled fitted conjunction is
+                            // not evidence of composing a new relationship.
+                            trial.novel_compositions+=1;
+                        }
                     },
                     _=>{},
                 }
@@ -526,7 +641,8 @@ impl ContextModel{
             if trial.cursor<trial.end{continue;}
             trial.cursor=0;
             match trial.phase{
-                Phase::Fit=>trial.phase=Phase::FitCheck,
+                Phase::Fit=>trial.phase=Phase::FitFactors,
+                Phase::FitFactors=>trial.phase=Phase::FitCheck,
                 Phase::FitCheck if trial.fit_failures==0=>trial.phase=Phase::HeldOut,
                 Phase::FitCheck if trial.prior_failures.is_none_or(|n|trial.fit_failures<n)=>{
                     trial.prior_failures=Some(trial.fit_failures);
@@ -539,20 +655,32 @@ impl ContextModel{
                     // activate an unqualified whole-graph class next to it.
                     let graphs_qualified=trial.weights.rows.iter().all(|row|
                         !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
-                    let qualified=trial.phase==Phase::HeldOut&&trial.held_regressions==0&&trial.held_wrong==0&&
-                        trial.held_after>trial.held_before&&graphs_qualified;
-                    let revision=digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?;
+                    let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified;
+                    let factored_qualified=can_promote&&trial.novel_compositions>0&&
+                        trial.factored_assessment.improves(trial.held_before)&&trial.factored_assessment.right>trial.held_after;
+                    let qualified=factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
+                        trial.held_after>trial.held_before);
+                    let factors=if factored_qualified{Some(trial.factors)}else{
+                        self.active.as_ref().and_then(|active|active.factors.clone())
+                    };
+                    let revision=if let Some(factors)=factors.as_ref(){
+                        digest("control.context-frame.factor-weights/1",&json!({"whole":trial.weights,"factors":factors}))?
+                    }else{
+                        digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?
+                    };
                     if qualified{
-                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone()});
+                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),factors});
                         self.rollback_ready=true;
                     }
                     let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
                     result["candidateRevision"]=json!(revision);
                     result["fitFailures"]=json!(trial.fit_failures);
                     result["heldOutBefore"]=json!(trial.held_before);
-                    result["heldOutAfter"]=json!(trial.held_after);
-                    result["heldOutRegressions"]=json!(trial.held_regressions);
-                    result["heldOutWrong"]=json!(trial.held_wrong);
+                    result["heldOutAfter"]=json!(if factored_qualified{trial.factored_assessment.right}else{trial.held_after});
+                    result["heldOutRegressions"]=json!(if factored_qualified{trial.factored_assessment.regressions}else{trial.held_regressions});
+                    result["heldOutWrong"]=json!(if factored_qualified{trial.factored_assessment.wrong}else{trial.held_wrong});
+                    result["novelComposedHeldOut"]=json!(trial.novel_compositions);
+                    result["factorizedPathActivated"]=json!(factored_qualified);
                     result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
                     result["allJoinedFramesQualified"]=json!(graphs_qualified);
                     return Ok(result);
