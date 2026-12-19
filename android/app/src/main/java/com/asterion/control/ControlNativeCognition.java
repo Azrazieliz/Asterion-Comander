@@ -285,11 +285,32 @@ final class ControlNativeCognition {
             return result.put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
         }
     }
+    private static final java.util.regex.Pattern NATIVE_QUERY_RESOURCE=java.util.regex.Pattern.compile(
+        "E_RESOURCE_EXHAUSTED: native query budget \\(work: used ([0-9]+), requested ([0-9]+), limit ([0-9]+); "
+        +"read bytes: used ([0-9]+), requested ([0-9]+), limit ([0-9]+)\\)");
+    private static JSONObject replayGrant(String diagnostic,long currentMemory)throws Exception{
+        java.util.regex.Matcher numbers=NATIVE_QUERY_RESOURCE.matcher(diagnostic);
+        if(!numbers.matches())return null;
+        try{
+            long work=Math.addExact(Long.parseLong(numbers.group(1)),Long.parseLong(numbers.group(2)));
+            long workLimit=Long.parseLong(numbers.group(3));
+            long read=Math.addExact(Long.parseLong(numbers.group(4)),Long.parseLong(numbers.group(5)));
+            long readLimit=Long.parseLong(numbers.group(6));
+            if(work<=workLimit&&read<=readLimit)return null;
+            JSONObject blocker=new JSONObject().put("kind",work>workLimit?"primitive-grant":"memory")
+                .put("requestBasis","exact native replay work and read shortfall");
+            if(work>workLimit)blocker.put("requestedPrimitiveWork",work);
+            // WP09's replay reads only from the grant remaining after retained
+            // chart/generation state. Increase the grant by the denied delta.
+            if(read>readLimit)blocker.put("minimumMemoryBytes",Math.addExact(currentMemory,read-readLimit));
+            return blocker;
+        }catch(ArithmeticException|NumberFormatException unrepresentable){return null;}
+    }
     /** Older typed language and planning returns report a native memory stop
      * as a string or under a child result. Normalize those exact contracts
      * into the same diagnosis used for durable physical admission. A new
      * grant remains a proposal; only the scheduler can admit it. */
-    private static void normalizeTypedMemoryStop(String operation,JSONObject result,long currentMemory)throws Exception{
+    private static void normalizeTypedResourceStop(String operation,JSONObject result,long currentMemory)throws Exception{
         if(!"suspended".equals(result.opt("state"))||!result.isNull("blocker")||policyBoundary(result)!=null)return;
         if("cognition.plan.search".equals(operation)){
             JSONObject parallelism=result.optJSONObject("parallelism");
@@ -298,8 +319,15 @@ final class ControlNativeCognition {
                 result.put("blocker",copy(nested));return;
             }
         }
-        boolean languageMemory=("cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation))
-            &&"memory".equals(result.opt("suspension"));
+        boolean language="cognition.language.parse".equals(operation)||"cognition.language.realize".equals(operation);
+        String suspension=result.optString("suspension"),diagnostic=result.optString("verificationDiagnostic");
+        boolean replayResource=language&&("native-verification-resource".equals(suspension)||"native-realization-resource".equals(suspension));
+        if(replayResource){
+            JSONObject replay=replayGrant(diagnostic,currentMemory);
+            if(replay!=null){result.put("blocker",replay);return;}
+        }
+        boolean languageMemory=language&&("memory".equals(suspension)||(replayResource
+            &&"E_RESOURCE_EXHAUSTED: retained language state leaves no native workspace".equals(diagnostic)));
         boolean plannerMemory=("cognition.plan.search".equals(operation)||"cognition.plan.learn".equals(operation))
             &&"memory-grant".equals(result.opt("reason"));
         if(!languageMemory&&!plannerMemory)return;
@@ -324,15 +352,17 @@ final class ControlNativeCognition {
             request=copy(original);}
         request.put("requestId",original.getString("requestId"));
         long reservation=original.optLong("memory_bytes",32L<<20);
-        JSONObject grant=request.optJSONObject("grant");grant=grant==null?new JSONObject():copy(grant);
-        JSONObject renewed=original.optJSONObject("grant");if(renewed!=null)for(java.util.Iterator<String> it=renewed.keys();it.hasNext();){String key=it.next();grant.put(key,renewed.get(key));}
+        // The serialized cursor's grant describes the previous quantum, not
+        // the authority for this one. Derive defaults from the newly admitted
+        // host reservation while retaining explicit grants on the task itself.
+        JSONObject grant=original.optJSONObject("grant");grant=grant==null?new JSONObject():copy(grant);
         grant.put("memoryBytes",Math.min(grant.optLong("memoryBytes",reservation/4),reservation/4));
         request.put("grant",grant).put("memory_bytes",reservation).put("memoryBytes",grant.getLong("memoryBytes"));
         if(grant.has("work")&&(request.getString("operation").startsWith("cognition.semantic.")||request.getString("operation").startsWith("cognition.plan.")))request.put("workGrant",grant.getLong("work"));
         while(true){
             execution.checkCancelled();JSONObject result=kernel.call(request);
             String operation=request.getString("operation"),state=result.optString("state","");
-            normalizeTypedMemoryStop(operation,result,grant.getLong("memoryBytes"));
+            normalizeTypedResourceStop(operation,result,grant.getLong("memoryBytes"));
             boolean unfinished="suspended".equals(state)||(!result.optBoolean("complete",true)&&state.isEmpty());
             String field="cognition.language.realize".equals(operation)?"generationCheckpoint":"checkpoint";
             JSONObject checkpoint=result.optJSONObject(field);JSONObject next=copy(request);
