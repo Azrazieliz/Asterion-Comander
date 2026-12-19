@@ -105,9 +105,34 @@ impl Network{
         let norm=h.iter().map(|x|x*x).sum::<f64>()+0.001;
         let mut back=[0.;WIDTH];
         self.output.entry(target.to_owned()).or_insert([0;WIDTH]);
-        for (label,row) in &mut self.output{
+        // Project current scores onto the target floor and the classifier's
+        // separation constraints. A rival that is already separated does not
+        // receive a negative gradient just because its score is positive.
+        // Leave headroom for rounding both rows after the fixed-input update.
+        let margin=MIN_MARGIN+(1.0+h.iter().map(|x|x.abs()).sum::<f64>())/SCALE;
+        let mut target_score=0.0_f64;
+        let mut barriers=Vec::new();
+        let scores=self.output.iter().map(|(label,row)|{
             let score=Self::score(row,&h);
-            let residual=if label==target{1.0-score}else{-score.max(0.)};
+            if label==target{target_score=score;}else{barriers.push(score+margin);}
+            score
+        }).collect::<Vec<_>>();
+        // For a fixed target score z, each rival's closest feasible score is
+        // min(old, z - margin). The least-squares target is the mean of its
+        // old score and the active rival barriers, clamped to the target floor.
+        let mut projected=target_score.max(1.0);
+        barriers.retain(|barrier|*barrier>projected);
+        barriers.sort_unstable_by(|a,b|b.total_cmp(a));
+        let mut sum=target_score;
+        for (index,barrier) in barriers.into_iter().enumerate(){
+            if barrier<=projected{break;}
+            sum+=barrier;
+            projected=(sum/(index as f64+2.0)).max(1.0);
+        }
+        let rival_ceiling=projected-margin;
+        for ((label,row),score) in self.output.iter_mut().zip(scores){
+            let residual=if label==target{projected-score}else{(rival_ceiling-score).min(0.0)};
+            if residual==0.0{continue;}
             for j in 0..WIDTH{
                 // Both derivatives must refer to the network that produced score.
                 let weight=scalar(row[j]);

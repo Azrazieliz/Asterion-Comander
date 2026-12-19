@@ -971,6 +971,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             }
         }
         public void checkpoint(JSONObject value)throws Exception{
+            boolean written=false;
             synchronized(ControlCognitiveTasks.this){JSONObject task=requireTask(id);requireActive(task,this);checkCancelled();JSONObject detached=value==null?new JSONObject():copy(value);
                 requireEvidenceAvailable(detached);
                 JSONObject prior=continuation(task),next=detached.optJSONObject("continuation");
@@ -979,12 +980,26 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 if(fresh){
                     valid(!advanced);validateAdvance(task,prior,next,attempt);
                 }
-                mutateLocked(()->{
-                    task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis());
-                    if(fresh)task.put("continuationPending",true).put("objectiveComplete",false);
-                });
-                if(fresh)advanced=true;
-            }changed();checkCancelled();
+                JSONObject saved=task.getJSONObject("checkpoint");
+                String operation=task.optString("operation");
+                boolean duplicateStart=false;
+                if(task.optBoolean("replaySafe",false)&&operation.startsWith("cognition.")
+                    &&operation.equals(detached.opt("operation"))&&detached.has("last_started_at_ms")
+                    &&saved.optLong("last_started_at_ms",-1)==task.getLong("startedAt")){
+                    // The dispatch already sealed the exact attempt and start
+                    // time. Rewriting that timestamp is not quantum progress.
+                    detached.put("last_started_at_ms",task.getLong("startedAt"));
+                    duplicateStart=!fresh&&same(saved,detached);
+                }
+                if(!duplicateStart){
+                    mutateLocked(()->{
+                        task.put("checkpoint",detached).put("updatedAt",System.currentTimeMillis());
+                        if(fresh)task.put("continuationPending",true).put("objectiveComplete",false);
+                    });
+                    if(fresh)advanced=true;
+                    written=true;
+                }
+            }if(written)changed();checkCancelled();
         }
         public boolean cancelled(){
             synchronized(ControlCognitiveTasks.this){
@@ -1172,8 +1187,12 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             String id=task.getString("id");long attempt=task.optLong("attempts",0)+1;Execution execution=new Execution(id,attempt);
             mutateLocked(()->{
                 grantTurn(eligible,task,now);
+                long startedAt=System.currentTimeMillis();
                 task.put("status","running").put("reason","running").put("attempts",attempt).put("requestedControl","")
-                    .put("startedAt",System.currentTimeMillis()).put("updatedAt",System.currentTimeMillis()).put("effort",admission.effort);
+                    .put("startedAt",startedAt).put("updatedAt",startedAt).put("effort",admission.effort);
+                String operation=task.optString("operation");
+                if(task.optBoolean("replaySafe",false)&&operation.startsWith("cognition."))
+                    task.getJSONObject("checkpoint").put("operation",operation).put("last_started_at_ms",startedAt);
                 task.remove("blockKind");task.remove("suspensionReason");
             });
             active.put(id,execution);
