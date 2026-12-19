@@ -148,7 +148,7 @@ final class AssistantSession {
                 String exact=admittedPrompt.strip();
                 if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");
                 if(!source.sourceId.isEmpty()){
-                    editProject(app,target,generation,source,response,exact,invocation,request,runtime);
+                    editProject(app,target,generation,source,response,exact,invocation,request,runtime,consumeDraft);
                     return;
                 }
                 // The composer and voice submit text, including pasted JSON or code.
@@ -210,33 +210,71 @@ final class AssistantSession {
     private void editProject(Context app,AssistantConversation target,long generation,
                              AssistantConversation.Message source,AssistantConversation.Message response,
                              String requirement,String invocation,InferenceGate.Request request,
-                             ControlCognitionRuntime runtime)throws Exception{
-        String project=source.sourceProject;
+                             ControlCognitionRuntime runtime,boolean manualSend)throws Exception{
+        String project=source.sourceProject,selectedId=source.sourceId,name=source.sourceName;
         if(!target.project.equals(project))throw new SecurityException("selected_document_scope");
-        String original=ControlAssistantMemory.readProjectSource(app,project,source.sourceId);
-        ProjectSourceText base=new ProjectSourceText(source.sourceName,original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        JSONObject edit=runtime.executeCancellable(new JSONObject().put("operation","cognition.engineering.edit")
-            .put("source",original).put("filename",base.name).put("baseRevision",base.digest)
-            .put("requirements",requirement).put("requestId",invocation).put("project",project)
-            .put("conversation_id",target.id),request::isCancelled);
+        String original;
+        try{original=ControlAssistantMemory.readProjectSource(app,project,selectedId);}
+        catch(IllegalArgumentException absent){
+            if(!"source_missing".equals(absent.getMessage()))throw absent;
+            finishProjectEdit(app,target,generation,response,request,project,selectedId,name,"",
+                "The selected revision is no longer available. No edit was made.",false);
+            return;
+        }
+        ProjectSourceText base=new ProjectSourceText(name,original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String revision="",report;
-        if("edited".equals(edit.opt("state"))&&Boolean.TRUE.equals(edit.opt("objectiveComplete"))){
-            ProjectSourceText revised=new ProjectSourceText(base.name,edit.getString("source").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if(!base.digest.equals(edit.getString("baseRevision"))||!revised.digest.equals(edit.getString("revision")))
-                throw new SecurityException("source_edit_revision_mismatch");
-            revision=ControlAssistantMemory.retainEdit(app,project,source.sourceId,original,revised,request::isCancelled);
-            report=savedEditReport(base,revised,edit);
-        }else report="No revision saved. "+(edit.has("failedRequirement")?"Line "+edit.getInt("failedRequirement")+" · ":"")
-            +edit.optString("detail","The requested edit is unresolved.");
-        String id=revision;
+        try{
+            JSONObject edit=runtime.executeCancellable(new JSONObject().put("operation","cognition.engineering.edit")
+                .put("source",original).put("filename",base.name).put("baseRevision",base.digest)
+                .put("requirements",requirement).put("requestId",invocation).put("project",project)
+                .put("conversation_id",target.id),request::isCancelled);
+            if("edited".equals(edit.opt("state"))&&Boolean.TRUE.equals(edit.opt("objectiveComplete"))){
+                ProjectSourceText revised=new ProjectSourceText(base.name,edit.getString("source").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if(!base.digest.equals(edit.getString("baseRevision"))||!revised.digest.equals(edit.getString("revision")))
+                    throw new SecurityException("source_edit_revision_mismatch");
+                revision=ControlAssistantMemory.retainEdit(app,project,selectedId,original,revised,request::isCancelled);
+                report=savedEditReport(base,revised,edit);
+            }else report="No revision saved. "+(edit.opt("failedRequirement") instanceof Number line?"Line "+line+" · ":"")
+                +edit.optString("detail","The requested edit is unresolved.");
+        }catch(InterruptedException stopped){
+            if(!request.isCancelled())throw stopped;
+            report="Edit stopped. No revision saved.";
+        }catch(IllegalArgumentException absent){
+            if(!"source_missing".equals(absent.getMessage()))throw absent;
+            report="The selected revision is no longer available. No new revision was verified.";
+        }
+        // A failed manual edit may be corrected against the exact same
+        // immutable input. Never search by filename, select a different/latest
+        // asset, or restore a deleted source. Do not retain successful sources
+        // implicitly: the existing Edit saved revision action selects the
+        // committed result by exact ID when the owner wants to keep editing.
+        boolean restore=manualSend&&revision.isEmpty()&&sameEditSource(app,project,selectedId,original);
+        finishProjectEdit(app,target,generation,response,request,project,selectedId,base.name,revision,report,restore);
+    }
+    private static boolean sameEditSource(Context app,String project,String id,String original){
+        try{return original.equals(ControlAssistantMemory.readProjectSource(app,project,id));}
+        catch(Exception unavailable){return false;}
+    }
+    private void finishProjectEdit(Context app,AssistantConversation target,long generation,AssistantConversation.Message response,
+                                   InferenceGate.Request request,String project,String selectedId,String name,String revision,
+                                   String report,boolean restore){
         main.post(()->{
             if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
-            boolean saved=!id.isEmpty();
-            String state=saved?"completed":request.isCancelled()?"cancelled":"unresolved";
-            if(target.update(generation,report,state)&&saved){
-                response.sourceId=id;response.sourceProject=project;response.sourceName=base.name;
-            }
-            status=saved?"Project revision saved":"Source unchanged";save(app);changed();
+            if(conversation!=target||!project.equals(target.project)||target.messages.isEmpty()||
+                    target.messages.get(target.messages.size()-1)!=response)return;
+            boolean saved=!revision.isEmpty(),stopped=request.isCancelled();
+            boolean reattach=!saved&&restore&&target.pendingSourceId.isEmpty()&&target.researchSelection==null;
+            String detail=report;
+            if(saved){
+                if(stopped)detail+="\nStop did not prevent the save.";
+                detail+="\nChoose Edit saved revision to keep editing this version.";
+            }else if(reattach)detail+="\nThe same revision is still attached. You can revise the request or remove the attachment.";
+            if(!target.update(generation,detail,saved?"completed":stopped?"cancelled":"unresolved"))return;
+            if(saved){
+                response.sourceId=revision;response.sourceProject=project;response.sourceName=name;
+            }else if(reattach)target.selectSource(selectedId,name);
+            status=saved?"Project revision saved":stopped?"Edit stopped":"No new revision verified";
+            save(app);changed();
         });
     }
     // Change details are presentation; the immutable revision checks and the
