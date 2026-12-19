@@ -290,6 +290,21 @@ fn addressed(s:&Interaction,name:&str)->String{
         _=>text,
     }
 }
+// An inverted object question gives a definite predicate slot. Preserve
+// its typed arguments only when no acquired or learned verb filled that slot.
+fn missing_relation(s:&Interaction)->Option<Value>{
+    let lower=s.text.trim().trim_end_matches(['?','.']).to_lowercase();
+    let words=lower.split_whitespace().collect::<Vec<_>>();
+    let ["what","do"|"does",tail @ ..]=words.as_slice()else{return None;};
+    let (form,before)=tail.split_last()?;
+    if before.is_empty()||!form.chars().all(char::is_alphabetic)||relation(form).is_some()||
+        matches!(*form,"and"|"or"|"not"|"about"|"that"|"mean"|"do")||
+        before.iter().any(|w|relation(w).is_some()||matches!(*w,"and"|"or"|"but")){return None;}
+    let subject=before.strip_suffix(&["not"]).unwrap_or(before);
+    let entity=term(s,subject,0).ok()?;
+    Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":subject.len()!=before.len(),"source":s.source}))
+}
+
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
@@ -300,7 +315,7 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
     }
     let composed=compose(s,&text);
     if let Some(object)=s.discourse.as_object_mut(){
-        object.remove("selectedReference");object.remove("clarification");
+        object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }
     match composed{
         Ok(mut meaning)=>{
@@ -316,7 +331,12 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
             }
             reject(s,"reference-resolution",detail);
         },
-        Err(_)=>return Ok(false),
+        Err(_)=>{
+            let Some(gap)=missing_relation(s)else{return Ok(false);};
+            if !s.discourse.is_object(){s.discourse=json!({});}
+            s.discourse["unresolvedRelation"]=gap.clone();
+            reject(s,"missing-predicate",gap);
+        },
     }
     Ok(true)
 }

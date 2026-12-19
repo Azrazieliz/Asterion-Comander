@@ -102,6 +102,9 @@ pub(super) struct Learning{
 #[derive(Serialize,Deserialize,Debug)]
 struct Trial{
     candidate:Revision, explicit:bool, cursor:usize, assessing:bool, passed:bool,
+    #[serde(default)] errors:usize,
+    #[serde(default)] preceding_errors:Option<usize>,
+    #[serde(default)] rehearsals:usize,
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{self.active.net.predict(word)}
@@ -113,7 +116,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     let mut candidate=s.learning.active.clone();
     candidate.replay.retain(|row|row.form!=form&&row.probe()!=form);
     candidate.replay.push(Observation{form:form.into(),label:label.into(),source:s.source.clone()});
-    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true})?);
+    s.pending=Some(encode(&Trial{candidate,explicit,cursor:0,assessing:false,passed:true,errors:0,preceding_errors:None,rehearsals:0})?);
     s.phase="adapt".into();s.blocker=Value::Null;
     Ok(())
 }
@@ -121,6 +124,17 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
 pub(super) fn instruction(s:&mut Interaction)->Result<bool,String>{
     let lower=s.text.trim().trim_end_matches(['.','!']).to_lowercase();
     let tokens=lower.split_whitespace().collect::<Vec<_>>();
+    if let Some(form)=s.discourse["unresolvedRelation"]["form"].as_str().map(str::to_owned){
+        let response=match tokens.as_slice(){
+            [word]|["i","meant",word]|["i","mean",word]|["it","means",word]|["to",word]=>dialogue::relation(word),
+            _=>None,
+        };
+        if let Some(relation)=response{
+            s.meaning=json!({"act":"teach-relation","form":form,"predicate":relation});
+            begin(s,&form,relation,true)?;
+            return Ok(true);
+        }
+    }
     match tokens.as_slice(){
         ["by",form,"i","mean",label]|[form,"means",label]|["when","i","say",form,"i","mean",label]=>{
             let Some(relation)=dialogue::relation(label)else{return Ok(false);};
@@ -148,7 +162,7 @@ pub(super) fn instruction(s:&mut Interaction)->Result<bool,String>{
 // recognized lexical form. Never use a prediction as its own target.
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
     s.phase="done".into();
-    if s.language!="en"||s.answers["closureComplete"]!=true||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||
+    if s.meaning.get("lexicalCorrection").is_some()||s.language!="en"||s.answers["closureComplete"]!=true||!matches!(s.answers["status"].as_str(),Some("supported"|"refuted"))||
         s.meaning["atoms"].as_array().is_none_or(|a|a.len()!=1){return Ok(());}
     let Some(label)=s.meaning["atoms"][0]["predicate"].as_str().map(str::to_owned)else{return Ok(());};
     if matches!(label.as_str(),"be"|"have"){return Ok(());}
@@ -174,14 +188,20 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let correct=net.predict(&sample.form).is_some_and(|(p,_)|p==sample.label);
         if trial.assessing{
             let transfer=net.predict(&sample.probe()).is_some_and(|(p,_)|p==sample.label);
+            if !correct{trial.errors+=1;}
             trial.passed&=correct&&transfer;
-        }else if !correct||trial.cursor+1==count{
+        }else if !correct||trial.cursor+1==count&&trial.rehearsals==0{
             net.update(&sample.form,&sample.label);
         }
         trial.cursor+=1;used+=1;
         if trial.cursor==count{
-            if trial.assessing{break;}
-            trial.cursor=0;trial.assessing=true;
+            if trial.assessing{
+                // Rehearse misclassified original forms only while that loss
+                // strictly falls. Never fit the separate inflection probes.
+                if trial.errors==0||trial.preceding_errors.is_some_and(|prior|trial.errors>=prior){break;}
+                trial.preceding_errors=Some(trial.errors);trial.errors=0;trial.rehearsals+=1;
+                trial.passed=true;trial.cursor=0;trial.assessing=false;
+            }else{trial.cursor=0;trial.assessing=true;}
         }
     }
     experience(s,"learning.adaptation",used,None,Value::Null);
@@ -189,7 +209,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let sample=trial.candidate.replay.last().unwrap().clone();
     let pin=digest("control.local.parameters",&encode(&trial.candidate.net)?)?;
     s.learning.receipt=json!({"state":if trial.passed{"activated"}else{"retained-prior"},
-        "candidateRevision":pin,"checkedForms":count,"inflectionProbes":count,"source":s.source,
+        "candidateRevision":pin,"rehearsals":trial.rehearsals,"checkedForms":count,"inflectionProbes":count,"source":s.source,
         "explicitCorrection":trial.explicit,"independentGeneralizationQualified":false});
     s.pending=None;
     if trial.passed{
@@ -197,6 +217,20 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if trial.explicit{
         if !trial.passed{reject(s,"learning-assessment",s.learning.receipt.clone());return Ok(());}
+        let gap=s.discourse.as_object_mut().and_then(|d|d.remove("unresolvedRelation"));
+        if let Some(gap)=gap.filter(|g|g["form"]==sample.form){
+            // Re-enter the actual semantic and proof path. A learning
+            // receipt cannot stand in for the answer to the open question.
+            let (label,margin)=s.learning.predict(&sample.form).ok_or("E_STATE: activated form not recognized")?;
+            let atom=Atom{predicate:label.to_owned(),arguments:decode(&gap["arguments"],"pending question")?,
+                negative:gap["negative"].as_bool().ok_or("E_TYPE: pending polarity")?};
+            atom.validate(false)?;
+            s.meaning=json!({"act":"query","atoms":[atom],"composition":"relational-discourse/1",
+                "lexicalCorrection":{"form":sample.form,"revision":pin,"margin8192":margin,
+                    "questionSource":gap["source"],"feedbackSource":s.source}});
+            s.interpretations=json!([{"meaning":s.meaning}]);
+            s.language="en".into();s.phase="interpret".into();return Ok(());
+        }
         s.answers=json!({"status":"learning-updated","revision":pin});
         s.responses.push(json!({"text":format!("{} → {} ({} forms checked)",sample.form,sample.label,count)}));
     }

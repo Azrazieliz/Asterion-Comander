@@ -150,6 +150,8 @@ public final class ControlCognitivePresentation {
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 result.opt("answer") instanceof String answer&&!answer.isBlank())return new Reply(answer,"completed");
             message="No complete answer was established.";
+        }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
+            message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
         }else if("learning-assessment".equals(kind)){
             message="The update failed its retention or inflection checks. The previous parameters are still active.";
         }else if("no-learning-predecessor".equals(kind)){
