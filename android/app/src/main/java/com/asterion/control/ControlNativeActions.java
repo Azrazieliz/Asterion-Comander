@@ -346,24 +346,46 @@ final class ControlNativeActions {
                                        ControlNativeCognition.Kernel invoke,java.util.List<AssistantActionRecord> live)throws Exception{
         String id=plan.optString("request_id","");
         if(plan.isNull("request_id"))id="";
-        AssistantActionRecord found=null;
+        java.util.LinkedHashMap<String,AssistantActionRecord> receipts=new java.util.LinkedHashMap<>();
+        java.util.Set<String> conflicts=new java.util.HashSet<>();
         if(live==null){
             AssistantConversation chat=ControlAssistantMemory.loadConversation(app,owner.getString("conversation_id"));
             if(!chat.project.equals(owner.optString("project","General")))return unresolved(result,"Conversation project changed.");
-            for(AssistantConversation.Message m:chat.messages){
-                if(m.actionRecord!=null&&(id.isEmpty()||id.equals(m.actionRecord.requestId)))found=m.actionRecord;
-            }
-        }else for(AssistantActionRecord record:live)if(id.isEmpty()||id.equals(record.requestId))found=record;
-        if(found==null)return unresolved(result,"No matching plugin receipt in this conversation.");
+            for(AssistantConversation.Message m:chat.messages)registerPartnerReceipt(receipts,conflicts,m.actionRecord);
+        }else for(AssistantActionRecord record:live)registerPartnerReceipt(receipts,conflicts,record);
         JSONObject context=result.getJSONObject("context"),discourse=context.optJSONObject("discourse");
         if(discourse==null)context.put("discourse",discourse=new JSONObject());
-        found=withLastObservation(found,discourse.optJSONObject("lastPartnerObservation"));
+        JSONObject previous=discourse.optJSONObject("partnerObservations"),focus=discourse.optJSONObject("lastPartnerObservation");
+        JSONObject observations=new JSONObject();
+        String newest="";
+        for(AssistantActionRecord receipt:receipts.values()){
+            newest=receipt.requestId;
+            JSONObject saved=previous==null?null:previous.optJSONObject(receipt.requestId);
+            if(!matchesPartnerReceipt(receipt,saved)&&matchesPartnerReceipt(receipt,focus))saved=focus;
+            if(matchesPartnerReceipt(receipt,saved))observations.put(receipt.requestId,saved);
+        }
+        // Keep only observations belonging to receipts this host can still find in
+        // this conversation. The cache is evidence and cannot authorize a query.
+        if(observations.length()>0)discourse.put("partnerObservations",observations);
+        else discourse.remove("partnerObservations");
+        if(focus!=null&&!receipts.containsKey(focus.optString("requestId",""))){
+            discourse.remove("lastPartnerObservation");focus=null;
+        }
+        if(id.isEmpty()){
+            // Follow up the last observed request unless a newer operation arrived.
+            String focused=focus!=null&&!focus.optBoolean("authorityUnavailable")&&newest.equals(focus.opt("newestRequestAtSelection"))?
+                focus.optString("requestId",""):"";
+            id=receipts.containsKey(focused)?focused:newest;
+        }
+        AssistantActionRecord found=receipts.get(id);
+        if(found==null)return unresolved(result,"No matching plugin receipt in this conversation.");
+        found=withLastObservation(found,observations.optJSONObject(id));
         // Partner status and projected metadata are not independently verified
         // scalar outputs. Do not bind a subsequent result reference to an older calculation.
         discourse.remove("lastValue");discourse.remove("lastValueSource");
         discourse.remove("lastValueConversation");discourse.remove("lastValueProject");
         boolean refresh=plan.optBoolean("refresh",false);
-        boolean observed=false;
+        boolean observed=false,authorityUnavailable=false;
         String noUpdate="";
         if(refresh){
             JSONObject latest=null;
@@ -371,19 +393,21 @@ final class ControlNativeActions {
                 latest=invoke.call(new JSONObject().put("operation","ecosystem.observe")
                     .put("request_id",found.requestId).put("package",found.appPackage));
             }catch(InterruptedException stopped){throw stopped;}
-            catch(SecurityException unavailable){noUpdate="Control can no longer verify permission to check this request.";}
+            catch(SecurityException unavailable){
+                authorityUnavailable=true;noUpdate="Control can no longer verify permission to check this request.";
+            }
             catch(Exception unavailable){noUpdate="The plugin did not confirm a new status.";}
             if(latest!=null){
                 if(!found.requestId.equals(latest.opt("request_id"))||!found.appPackage.equals(latest.opt("package")))
                     noUpdate="The observed status did not match the saved receipt.";
-                else if("receipt_authority_changed".equals(latest.opt("status")))
-                    noUpdate="The plugin or its approval changed. Control cannot check this older request.";
+                else if("receipt_authority_changed".equals(latest.opt("status"))){
+                    authorityUnavailable=true;noUpdate="The plugin or its approval changed. Control cannot check this older request.";
+                }
                 else if(freshReceipt(found,latest)){
                     AssistantActionRecord next=found.observed(latest.getString("status"))
                         .withData(AssistantPartnerEvidence.capture(found,latest));
-                    discourse.put("lastPartnerObservation",new JSONObject().put("requestId",next.requestId)
-                        .put("package",next.appPackage).put("action",next.action).put("status",next.observation)
-                        .put("data",next.data));
+                    observations.put(next.requestId,partnerObservation(next));
+                    discourse.put("partnerObservations",observations);
                     found=next;observed=true;
                 }else if("stale_or_conflicting_partner_observation".equals(latest.opt("reason")))
                     noUpdate="The plugin returned a status that conflicts with the saved receipt.";
@@ -391,17 +415,23 @@ final class ControlNativeActions {
             }
             if(!observed&&noUpdate.isEmpty())noUpdate="The plugin did not confirm a new status.";
         }
+        if(authorityUnavailable){
+            observations.remove(found.requestId);
+            if(observations.length()==0)discourse.remove("partnerObservations");
+            found=new AssistantActionRecord(found.requestId,found.appPackage,found.action,found.submission,found.observation);
+        }
+        discourse.put("lastPartnerObservation",partnerObservation(found).put("newestRequestAtSelection",newest)
+            .put("authorityUnavailable",authorityUnavailable));
+        JSONObject receipt=presentedReceipt(found,observed,authorityUnavailable);
         StringBuilder text=new StringBuilder(found.appPackage).append(" / ").append(found.action)
             .append("\nRequest: ").append(found.requestId)
             .append("\nSubmission: ").append(found.submission).append(" · ")
             .append(observed?"confirmed status: ":"last known status: ").append(found.observation);
         if(!noUpdate.isEmpty())text.append("\n").append(noUpdate);
-        if(!found.data.isEmpty()){
-            JSONObject data=new JSONObject(found.data);
-            if("provider_reported_metadata_only".equals(data.opt("scope"))){
-                text.append("\nReported values at ").append(java.time.Instant.ofEpochMilli(data.getLong("observed_at_ms")));
-                appendObservations(text,"",data.getJSONObject("values"));
-            }
+        JSONObject values=receipt.optJSONObject("providerReportedValues");
+        if(values!=null){
+            text.append("\nReported values at ").append(java.time.Instant.ofEpochMilli(receipt.getLong("valuesObservedAtMs")));
+            appendObservations(text,"",values);
         }
         if("completed".equals(found.observation))text.append("\nThe plugin reports completion. Its output was not independently verified.");
         else if("failed".equals(found.observation)||"rejected".equals(found.observation)||"cancelled".equals(found.observation))
@@ -411,9 +441,65 @@ final class ControlNativeActions {
         else text.append("\nCompletion remains unconfirmed. Check the original request before retrying.");
         result.put("providerRequestId",found.requestId).put("providerObservation",found.observation)
             .put("providerObservationRefreshed",observed).put("worldEffectsExecuted",false).put("outputVerified",false);
-        if(refresh&&!observed)return unresolved(result,noUpdate).put("answer",text.toString())
-            .put("answers",new JSONObject().put("status","provider-observation-unconfirmed"));
-        return delivered(result,"provider-observation",text.toString());
+        JSONObject answer=refresh&&!observed?unresolved(result,noUpdate).put("answer",text.toString())
+            .put("answers",new JSONObject().put("status","provider-observation-unconfirmed")):
+            delivered(result,"provider-observation",text.toString());
+        answer.getJSONObject("answers").put("receipt",receipt);
+        return answer;
+    }
+    private static void registerPartnerReceipt(java.util.LinkedHashMap<String,AssistantActionRecord> receipts,
+                                               java.util.Set<String> conflicts,AssistantActionRecord record){
+        if(record==null||conflicts.contains(record.requestId))return;
+        AssistantActionRecord old=receipts.get(record.requestId);
+        if(old==null){receipts.put(record.requestId,record);return;}
+        if(!record.appPackage.equals(old.appPackage)||!record.action.equals(old.action)){
+            receipts.remove(record.requestId);conflicts.add(record.requestId);return;
+        }
+        if(!"outcome_unknown".equals(record.observation)&&PartnerDispatchPolicy.canObserve(old.observation,record.observation)){
+            if(old.observation.equals(record.observation)&&reportedAt(old.data)>reportedAt(record.data))
+                record=record.withData(old.data);
+            receipts.put(record.requestId,record);
+        }
+    }
+    private static boolean matchesPartnerReceipt(AssistantActionRecord record,JSONObject cache){
+        return cache!=null&&!cache.optBoolean("authorityUnavailable")&&record.requestId.equals(cache.opt("requestId"))&&
+            record.appPackage.equals(cache.opt("package"))&&record.action.equals(cache.opt("action"));
+    }
+    private static JSONObject partnerObservation(AssistantActionRecord record)throws Exception{
+        return new JSONObject().put("requestId",record.requestId).put("package",record.appPackage)
+            .put("action",record.action).put("status",record.observation).put("data",record.data);
+    }
+    private static JSONObject presentedReceipt(AssistantActionRecord record,boolean refreshed,boolean authorityUnavailable)throws Exception{
+        JSONObject view=new JSONObject().put("requestId",record.requestId).put("package",record.appPackage)
+            .put("action",record.action).put("submission",record.submission).put("status",record.observation)
+            .put("statusSource",refreshed?"fresh_signed_receipt":"retained_operation_receipt")
+            .put("authorityUnavailable",authorityUnavailable)
+            .put("operationTerminal",PartnerDispatchPolicy.terminal(record.observation))
+            .put("outputIndependentlyVerified",false);
+        if(!authorityUnavailable&&!record.data.isEmpty()){
+            JSONObject data=new JSONObject(record.data);
+            if("provider_reported_metadata_only".equals(data.opt("scope"))&&data.optLong("observed_at_ms",-1)>0){
+                JSONObject values=typedProviderValues(data.optJSONObject("values"),0);
+                if(values.length()>0)view.put("valuesScope","provider_reported_metadata_only")
+                    .put("valuesObservedAtMs",data.getLong("observed_at_ms")).put("providerReportedValues",values);
+            }
+        }
+        return view;
+    }
+    private static JSONObject typedProviderValues(JSONObject source,int depth)throws Exception{
+        JSONObject values=new JSONObject();
+        if(source==null||depth>3)return values;
+        for(java.util.Iterator<String> it=source.keys();it.hasNext();){
+            String key=it.next();Object item=source.get(key);
+            if(!key.matches("[A-Za-z0-9_]+"))continue;
+            if(item instanceof JSONObject nested){
+                JSONObject child=typedProviderValues(nested,depth+1);
+                if(child.length()>0)values.put(key,child);
+            }else if(item instanceof Boolean)values.put(key,item);
+            else if(item instanceof Number number&&Double.isFinite(number.doubleValue())&&number.doubleValue()>=0)
+                values.put(key,item);
+        }
+        return values;
     }
     private static boolean freshReceipt(AssistantActionRecord saved,JSONObject envelope){
         JSONObject receipt=envelope.optJSONObject("result");
@@ -428,10 +514,9 @@ final class ControlNativeActions {
             PartnerDispatchPolicy.canObserve(saved.observation,status);
     }
     private static AssistantActionRecord withLastObservation(AssistantActionRecord record,JSONObject cache){
-        if(cache==null||!record.requestId.equals(cache.opt("requestId"))||!record.appPackage.equals(cache.opt("package"))||
-            !record.action.equals(cache.opt("action")))return record;
+        if(!matchesPartnerReceipt(record,cache))return record;
         String status=cache.optString("status","");
-        if(!PartnerDispatchPolicy.canObserve(record.observation,status))return record;
+        if("outcome_unknown".equals(status)||!PartnerDispatchPolicy.canObserve(record.observation,status))return record;
         String data=cache.optString("data","");
         if(status.equals(record.observation)&&reportedAt(record.data)>=reportedAt(data))return record;
         return record.observed(status).withData(data);

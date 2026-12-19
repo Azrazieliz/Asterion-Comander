@@ -473,6 +473,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if s.discourse["lastPartnerObservation"].is_object(){
         discourse["lastPartnerObservation"]=s.discourse["lastPartnerObservation"].clone();
     }
+    if s.discourse["partnerObservations"].is_object(){
+        // Values are receipt snapshots, not queued actions. The host revalidates
+        // each observed request against the live scoped receipt before use.
+        discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
+    }
     Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},

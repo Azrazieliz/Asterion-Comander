@@ -7,19 +7,15 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Selector { First, Last }
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Join { All, Any }
-impl Join {
-    fn separator(self)->&'static str { match self { Self::All=>" and ", Self::Any=>" or " } }
-}
 #[derive(Clone, Copy)]
 enum Atom { Eq(i64), Ne(i64), Lt(i64), Le(i64), Gt(i64), Ge(i64), Mod { divisor: i64, remainder: i64 }, Between(i64,i64) }
 struct Contract<'a> {
     name: &'a str,
     argument: &'a str,
     selector: Selector,
-    atoms: Vec<Atom>,
-    join: Join,
+    // Disjunction of ordered conjunctions. A leading predicate on the
+    // selected integer applies to every alternative in its relative clause.
+    groups: Vec<Vec<Atom>>,
     otherwise: Option<i64>,
 }
 
@@ -139,39 +135,47 @@ fn contract(text:&str)->Option<Contract<'_>>{
     let argument=c.ident()?;
     if !c.mark(b')')||(!c.words(&["that","returns","the"])&&!c.words(&["that","selects","the"])){return None;}
     let selector=if c.words(&["first"]){Selector::First}else if c.words(&["last"]){Selector::Last}else{return None};
-    let mut atoms=Vec::new();
-    if c.words(&["even"]){atoms.push(Atom::parity(0));}
-    else if c.words(&["odd"]){atoms.push(Atom::parity(1));}
+    let base=if c.words(&["even"]){Some(Atom::parity(0))}
+        else if c.words(&["odd"]){Some(Atom::parity(1))}else{None};
     if !c.words(&["integer","in"]){return None}
     if c.ident()?!=argument {return None;}
-    let mut join=Join::All;
+    let mut clauses=Vec::new();
     if c.words(&["that","is"]){
         let requires_alternative=c.words(&["either"]);
-        let prefixed=!atoms.is_empty();
-        if requires_alternative&&prefixed{return None;}
-        atoms.push(Atom::parse(&mut c)?);
-        let mut alternative=c;
-        let alternate=if !prefixed&&alternative.words(&["or"]){
-            alternative.words(&["is"]);
-            Atom::parse(&mut alternative)
-        }else{None};
-        if let Some(other)=alternate{
-            atoms.push(other);c=alternative;join=Join::Any;
-        }else if requires_alternative{return None;}
-        else if c.words(&["and"]){c.words(&["is"]); atoms.push(Atom::parse(&mut c)?);}
+        let mut current:Vec<_>=base.into_iter().collect();
+        current.push(Atom::parse(&mut c)?);
+        loop {
+            let mut probe=c;
+            if probe.words(&["and"]){
+                probe.words(&["is"]);
+                current.push(Atom::parse(&mut probe)?);
+            }else if probe.words(&["or"]){
+                probe.words(&["is"]);
+                // "or" also starts the existing fallback. Do not consume
+                // the connector unless a complete next predicate follows.
+                let Some(next)=Atom::parse(&mut probe)else{break;};
+                clauses.push(current);
+                current=base.into_iter().chain(std::iter::once(next)).collect();
+            }else{break;}
+            c=probe;
+        }
+        if requires_alternative&&clauses.is_empty(){return None;}
+        clauses.push(current);
+    }else{
+        clauses.push(vec![base?]);
     }
-    if atoms.is_empty(){return None;}
+    let single=if clauses.len()==1{clauses[0].as_slice()}else{&[]};
     c.mark(b',');
     if !c.words(&["or"]){return None;}
     let otherwise=if c.words(&["none"]){None}else{Some(c.integer()?)};
     if !c.words(&["if","nothing","matches"])&&!c.words(&["if","none","match"])&&!c.words(&["if","no","match"])&&
         !c.words(&["if","there","is","no","match"])&&!c.words(&["if","there","are","no","matches"])&&
         !c.words(&["if","there","are","no","matching","integers"])&&
-        !(matches!(atoms.as_slice(),[Atom::Mod{divisor:2,remainder:0}])&&c.words(&["if","there","are","no","even","integers"]))&&
-        !(matches!(atoms.as_slice(),[Atom::Mod{divisor:2,remainder:1}])&&c.words(&["if","there","are","no","odd","integers"])){return None;}
+        !(matches!(single,[Atom::Mod{divisor:2,remainder:0}])&&c.words(&["if","there","are","no","even","integers"]))&&
+        !(matches!(single,[Atom::Mod{divisor:2,remainder:1}])&&c.words(&["if","there","are","no","odd","integers"])){return None;}
     let _=c.mark(b'.')||c.mark(b'!')||c.mark(b'?');
     if !c.done(){return None;}
-    Some(Contract{name,argument,selector,atoms,join,otherwise})
+    Some(Contract{name,argument,selector,groups:clauses,otherwise})
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
@@ -191,10 +195,10 @@ fn fresh(base:&str, forbidden:&[&str])->String{
 fn render(c:&Contract<'_>,strategy:Strategy)->String{
     let item=fresh("_item",&[c.name,c.argument]);
     let result=fresh("_result",&[c.name,c.argument,&item]);
-    let cond=c.atoms.iter().map(|a|{
-        let atom=a.expression(&item);
-        if c.join==Join::Any&&matches!(a,Atom::Between(..)){format!("({atom})")}else{atom}
-    }).collect::<Vec<_>>().join(c.join.separator());
+    let cond=c.groups.iter().map(|group|{
+        let clause=group.iter().map(|a|a.expression(&item)).collect::<Vec<_>>().join(" and ");
+        if c.groups.len()>1&&clause.contains(" and "){format!("({clause})")}else{clause}
+    }).collect::<Vec<_>>().join(" or ");
     let fallback=c.otherwise.map_or_else(||"None".into(),|x|x.to_string());
     let f=c.name;let xs=c.argument;
     match strategy{
@@ -231,13 +235,10 @@ fn comparison<'a>(item:&str,text:&'a str)->Option<Compare<'a>>{
 fn fallback(source:&str)->Option<Option<i64>>{
     if source=="None"{Some(None)}else{source.parse().ok().map(Some)}
 }
-struct Decoded<'a>{name:&'a str,argument:&'a str,strategy:Strategy,join:Join,conditions:Vec<Vec<Compare<'a>>>,otherwise:Option<i64>}
+struct Decoded<'a>{name:&'a str,argument:&'a str,strategy:Strategy,conditions:Vec<Vec<Compare<'a>>>,otherwise:Option<i64>}
 impl Decoded<'_>{
     fn replay(&self,items:&[i64])->Option<i64>{
-        let accepts=|n:i64|{
-            if self.join==Join::Any{self.conditions.iter().any(|group|group.iter().all(|c|c.replay(n)))}
-            else{self.conditions.iter().all(|group|group.iter().all(|c|c.replay(n)))}
-        };
+        let accepts=|n:i64|self.conditions.iter().any(|group|group.iter().all(|c|c.replay(n)));
         let mut result=self.otherwise;
         if self.strategy==Strategy::ReverseReturn {
             for n in items.iter().rev().copied(){if accepts(n){return Some(n);}}
@@ -268,9 +269,9 @@ fn decode(source:&str)->Option<Decoded<'_>>{
     let (item,iterable)=loop_line.strip_prefix("    for ")?.strip_suffix(':')?.split_once(" in ")?;
     if item==argument||!spelling(name)||!spelling(argument)||!spelling(item){return None;}
     let condition=test_line.strip_prefix("        if ")?.strip_suffix(':')?;
-    let join=if condition.contains(" or "){Join::Any}else{Join::All};
+    let multiple=condition.contains(" or ");
     let conditions=condition.split(" or ").map(|group|{
-        let terms=if join==Join::Any {
+        let terms=if multiple {
             if group.contains(" and "){group.strip_prefix('(')?.strip_suffix(')')?}
             else{group}
         }else{group};
@@ -288,14 +289,12 @@ fn decode(source:&str)->Option<Decoded<'_>>{
             else if iterable.strip_suffix("[::-1]")==Some(argument){Strategy::ReverseReturn}else{return None;};
         (s,fallback(tail)?)
     };
-    Some(Decoded{name,argument,strategy,join,conditions,otherwise})
+    Some(Decoded{name,argument,strategy,conditions,otherwise})
 }
 
 fn oracle(spec:&Contract<'_>,items:&[i64])->Option<i64>{
-    let mut matching=items.iter().enumerate().filter(|(_,n)|match spec.join {
-        Join::Any=>spec.atoms.iter().any(|a|a.specification(**n)),
-        Join::All=>spec.atoms.iter().all(|a|a.specification(**n)),
-    });
+    let mut matching=items.iter().enumerate().filter(|(_,n)|
+        spec.groups.iter().any(|group|group.iter().all(|a|a.specification(**n))));
     let chosen=match spec.selector {Selector::First=>matching.next(),Selector::Last=>matching.next_back()};
     chosen.map(|(i,_)|items[i]).or(spec.otherwise)
 }
@@ -320,10 +319,12 @@ fn exact_conditions(atoms:&[Atom],conditions:&[Compare<'_>])->bool{
 }
 fn probe_domain(spec:&Contract<'_>)->BTreeSet<i64>{
     let mut domain=BTreeSet::from([i64::MIN,-3,-2,-1,0,1,2,3,i64::MAX]);
-    for a in &spec.atoms { a.boundaries(&mut domain); }
+    for a in spec.groups.iter().flatten(){a.boundaries(&mut domain);}
     let boundaries:Vec<_>=domain.iter().copied().collect();
-    for a in &spec.atoms{
+    let mut congruences=BTreeSet::new();
+    for a in spec.groups.iter().flatten(){
         if let Atom::Mod{divisor,remainder}=*a{
+            if !congruences.insert((divisor,remainder)){continue;}
             for &near in &boundaries{
                 let shift=(remainder-near.rem_euclid(divisor)).rem_euclid(divisor);
                 for step in [shift,shift-divisor]{
@@ -340,10 +341,13 @@ fn probe_work(spec:&Contract<'_>,domain:&BTreeSet<i64>)->u64{
     // Every directed single/pair/zero-anchored triple is visited once.
     // Charge a conservative per-probe cost for both independent machines,
     // worst-case clause traversal, and preparation of each strategy's source.
-    let arity=spec.atoms.len() as u64;
-    let per_probe=16+12*arity;
-    let initialization=64+64*arity+12*(spec.name.len() as u64+spec.argument.len() as u64);
-    candidates*((n*n+3*n)*per_probe+initialization)
+    let arity=spec.groups.iter().fold(0u64,|sum,group|sum.saturating_add(group.len() as u64));
+    let per_probe=16u64.saturating_add(12u64.saturating_mul(arity));
+    let initialization=64u64.saturating_add(64u64.saturating_mul(arity))
+        .saturating_add(12u64.saturating_mul((spec.name.len() as u64).saturating_add(spec.argument.len() as u64)));
+    n.saturating_mul(n).saturating_add(3u64.saturating_mul(n))
+        .saturating_add(1).saturating_mul(per_probe).saturating_add(initialization)
+        .saturating_mul(candidates)
 }
 pub(super) fn cost(text:&str)->Option<u64>{
     let spec=contract(text)?;
@@ -352,11 +356,8 @@ pub(super) fn cost(text:&str)->Option<u64>{
 fn verify(spec:&Contract<'_>,source:&str,chosen:Strategy,domain:&BTreeSet<i64>)->Option<usize>{
     let p=decode(source)?;
     if p.name!=spec.name||p.argument!=spec.argument||p.strategy!=chosen||!p.strategy.supports(spec.selector)||p.otherwise!=spec.otherwise
-        ||p.join!=spec.join{return None;}
-    if spec.join==Join::Any{
-        if spec.atoms.len()!=p.conditions.len()||!spec.atoms.iter().zip(&p.conditions)
-            .all(|(atom,group)|exact_conditions(std::slice::from_ref(atom),group)){return None;}
-    }else if p.conditions.len()!=1||!exact_conditions(&spec.atoms,&p.conditions[0]){return None;}
+        ||spec.groups.len()!=p.conditions.len(){return None;}
+    if !spec.groups.iter().zip(&p.conditions).all(|(atoms,decoded)|exact_conditions(atoms,decoded)){return None;}
     let mut checked=0;
     let mut check=|values:&[i64]|{
         checked+=1;
@@ -390,8 +391,14 @@ pub(super) fn synthesize(text:&str)->Option<Value>{
     };
     let start=text.len()-text.trim_start().len();
     let mut contract=json!({"function":spec.name,"parameter":spec.argument,"input":"integer-list","selector":selector,"otherwise":spec.otherwise});
-    let key=if spec.join==Join::Any{"anyPredicates"}else{"allPredicates"};
-    contract[key]=json!(spec.atoms.iter().map(|a|a.describe()).collect::<Vec<_>>());
+    if spec.groups.len()==1{
+        contract["allPredicates"]=json!(spec.groups[0].iter().map(|a|a.describe()).collect::<Vec<_>>());
+    }else if spec.groups.iter().all(|group|group.len()==1){
+        contract["anyPredicates"]=json!(spec.groups.iter().map(|group|group[0].describe()).collect::<Vec<_>>());
+    }else{
+        contract["predicateGroups"]=json!(spec.groups.iter().map(|group|
+            group.iter().map(|a|a.describe()).collect::<Vec<_>>()).collect::<Vec<_>>());
+    }
     Some(json!({
         "operation":"python.selection.synthesize",
         "scope":"original Python source for one pure first/last integer-list selection contract",
