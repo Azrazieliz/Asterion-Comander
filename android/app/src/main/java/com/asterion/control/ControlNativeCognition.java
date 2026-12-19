@@ -134,18 +134,18 @@ final class ControlNativeCognition {
         JSONObject head=contextHead(state,snapshot);String current=head==null?"":head.getString("id");
         return current.equals(state.optString("priorRecord",""))||(!current.isEmpty()&&current.equals(state.optString("contextRecordId","")));
     }
-    private void retainContext(JSONObject state,JSONObject result)throws Exception{
-        JSONObject context=result.optJSONObject("context");if(context==null)return;
+    private JSONObject prepareContextPublication(JSONObject state,JSONObject result,JSONObject snapshot)throws Exception{
+        JSONObject context=result.optJSONObject("context");if(context==null)return null;
         TreeSet<String> sources=new TreeSet<>();JSONArray original=state.getJSONArray("sourceDependencies"),derived=context.getJSONArray("sourceDependencies");
         TreeSet<String> grammarSources=new TreeSet<>();JSONArray grammar=state.getJSONArray("grammarSources");for(int i=0;i<grammar.length();i++)grammarSources.add(grammar.getString(i));
         context.put("nativeSourceDependencies",new JSONArray(derived.toString()));
         context.put("predecessorContextRecord",state.optString("priorRecord",""));
         for(int i=0;i<original.length();i++)sources.add(original.getString(i));for(int i=0;i<derived.length();i++)sources.add(grammarSources.contains(derived.getString(i))?state.getString("deviceSource"):derived.getString(i));
         context.put("sourceDependencies",new JSONArray(sources));state.put("sourceDependencies",new JSONArray(sources));
-        JSONObject snapshot=store.metadataSnapshot();validateSources(state,snapshot);
+        validateSources(state,snapshot);
         String id="native-context:"+state.getString("requestIdentity")+":"+hash(context.toString());
         state.put("contextRecordId",id);result.put("contextRecordId",id);
-        JSONObject records=snapshot.getJSONObject("records");if(records.has(id))return; // restart after committed context, before task receipt
+        JSONObject records=snapshot.getJSONObject("records");
         JSONArray supersedes=new JSONArray();String prior=state.optString("priorRecord","");if(!prior.isEmpty()&&records.has(prior))supersedes.put(prior);
         JSONObject discourse=context.optJSONObject("discourse");
         JSONArray skills=discourse==null?null:discourse.optJSONArray("record_ids");
@@ -153,11 +153,35 @@ final class ControlNativeCognition {
             JSONObject row=records.optJSONObject(skills.getString(i));
             if(row==null||qualifiedRetainedInvocation(row)==null)throw new SecurityException("skill_evidence_revoked");
         }
-        store.apply("memory.put",new JSONObject().put("id",id).put("record_ids",skills).put("project",state.getString("project"))
+        // Persist the precise terminal receipt before publishing its context.
+        // Do not store a second copy of learned parameters or the native cursor.
+        JSONObject receipt=new JSONObject();
+        for(java.util.Iterator<String> it=result.keys();it.hasNext();){String field=it.next();
+            if(!"context".equals(field)&&!"checkpoint".equals(field))receipt.put(field,result.get(field));}
+        receipt.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
+        state.put("contextPublication",new JSONObject().put("receipt",receipt)
+            .put("valueSha256",ControlCognitiveTasks.requestSha256(context)).put("record_ids",skills));
+        return new JSONObject().put("id",id).put("record_ids",skills).put("project",state.getString("project"))
             .put("native_origin",SCHEMA)
             .put("subject",state.getString("conversation")).put("predicate",CONTEXT).put("value",context)
-            .put("epistemic","inference").put("source_ids",new JSONArray(sources))
-            .put("supersedes",supersedes),"conversation:"+state.getString("conversation"));
+            .put("epistemic","inference").put("source_ids",new JSONArray(sources)).put("supersedes",supersedes);
+    }
+    private JSONObject recoverPublishedContext(JSONObject state,JSONObject snapshot)throws Exception{
+        JSONObject publication=state.optJSONObject("contextPublication");if(publication==null)return null;
+        JSONObject receipt=publication.getJSONObject("receipt");
+        String id=state.getString("contextRecordId"),conversation=state.getString("conversation");
+        JSONObject row=snapshot.getJSONObject("records").optJSONObject(id);if(row==null)return null;
+        JSONObject context=row.getJSONObject("value");
+        if(!id.equals(receipt.opt("contextRecordId"))||!SCHEMA.equals(row.opt("native_origin"))
+            ||!"memory".equals(row.opt("category"))||!CONTEXT.equals(row.opt("predicate"))
+            ||!conversation.equals(row.opt("subject"))||!("conversation:"+conversation).equals(row.opt("scope"))
+            ||!state.getString("project").equals(row.opt("project"))
+            ||!publication.getString("valueSha256").equals(ControlCognitiveTasks.requestSha256(context)))
+            throw new SecurityException("native_context_publication_changed");
+        validateSources(state,snapshot);
+        // A later turn may have superseded the record; that does not make the
+        // earlier publication uncommitted or authorize replaying its learning.
+        return copy(receipt).put("context",context);
     }
     static JSONArray dependentRecords(JSONObject snapshot,String root)throws Exception{
         java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();ids.add(root);JSONObject rows=snapshot.getJSONObject("records");boolean more;
@@ -202,11 +226,13 @@ final class ControlNativeCognition {
         nativeRequest.put("grant",grant).put("memory_bytes",reservation).put("requestId",request.getString("requestId"));
         while(true){
             execution.checkCancelled();JSONObject observed=store.metadataSnapshot();validateSources(state,observed);
+            JSONObject recovered=recoverPublishedContext(state,observed);
+            if(recovered!=null){execution.checkCancelled();return recovered;}
             if(!sameContext(state,observed)){
                 JSONObject head=contextHead(state,observed);
                 if(head==null)throw new SecurityException("cognitive_context_removed");
                 nativeRequest.put("rebaseContext",copy(head.getJSONObject("value")));
-                state.put("priorRecord",head.getString("id"));state.remove("contextRecordId");
+                state.put("priorRecord",head.getString("id"));state.remove("contextRecordId");state.remove("contextPublication");
                 TreeSet<String> sources=new TreeSet<>();sources.add(state.getString("sourceId"));sources.add(state.getString("deviceSource"));
                 JSONArray dependencies=head.getJSONObject("value").getJSONArray("sourceDependencies");for(int i=0;i<dependencies.length();i++)sources.add(dependencies.getString(i));
                 state.put("sourceDependencies",new JSONArray(sources));
@@ -230,12 +256,23 @@ final class ControlNativeCognition {
             boolean retryInterrupted=suspended&&unchanged&&policyBoundary(result)==null
                 &&interruptedQuantum(result)&&execution.interruptedPauseMayResume();
             if(!suspended||(unchanged&&!retryInterrupted)){
-                execution.checkCancelled();if(!sameContext(state,store.metadataSnapshot()))continue;
-                // The task owns partial work. A memory pause must not publish
-                // unproved premises or a candidate as the next turn's context.
-                if(!suspended)retainContext(state,result);
-                else result.remove("context");
-                envelope.put("nativeCognition",state);execution.checkpointCompletedQuantum(envelope);
+                execution.checkCancelled();JSONObject snapshot=store.metadataSnapshot();
+                if(!sameContext(state,snapshot))continue;
+                // A suspended turn owns its partial work but cannot publish it
+                // as the next turn's context or active learned parameters.
+                if(!suspended){
+                    JSONObject publication=prepareContextPublication(state,result,snapshot);
+                    if(publication!=null){
+                        execution.checkpointCompletedQuantum(envelope);
+                        JSONObject committed=recoverPublishedContext(state,snapshot);
+                        if(committed==null){
+                            store.apply("memory.put",publication,"conversation:"+state.getString("conversation"));
+                            committed=recoverPublishedContext(state,store.metadataSnapshot());
+                        }
+                        if(committed==null)throw new IllegalStateException("native_context_publication_not_retained");
+                        execution.checkCancelled();return committed;
+                    }
+                }else result.remove("context");
                 result.remove("checkpoint");result.put("continuationInTaskCheckpoint",true).put("hostSchema",SCHEMA);
                 if(unchanged&&suspended)result.put("objectiveComplete",false).put("blocked",true).put("blockKind","resource-admission")
                     .put("reason","A different resource grant is required to advance the retained cursor");
