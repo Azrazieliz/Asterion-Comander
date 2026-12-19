@@ -124,7 +124,11 @@ impl Network{
 }
 
 #[derive(Clone,Serialize,Deserialize,Debug)]
-struct Observation{form:String,label:String,source:String}
+struct Observation{
+    form:String,label:String,source:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    attested_revision:Option<String>,
+}
 impl Observation{
     fn probe(&self)->String{
         let w=&self.form;
@@ -146,9 +150,11 @@ impl Revision{
 
     fn probe_schedule(&self)->Vec<Option<String>>{
         let observed=self.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
-        let generated=self.replay.iter().map(Observation::probe).collect::<Vec<_>>();
+        let generated=self.replay.iter().map(|row|
+            row.attested_revision.is_none().then(||row.probe())).collect::<Vec<_>>();
         let mut labels=BTreeMap::<&str,Option<&str>>::new();
         for (row,form) in self.replay.iter().zip(&generated){
+            let Some(form)=form else{continue;};
             // A fit form cannot count as transfer evidence, and incompatible
             // generated labels cannot veto separately attested meanings.
             if observed.contains(form.as_str()){continue;}
@@ -156,9 +162,11 @@ impl Revision{
             if *label!=Some(row.label.as_str()){*label=None;}
         }
         let mut scheduled=BTreeSet::new();
-        generated.iter().map(|form|
+        generated.iter().map(|form|{
+            let form=form.as_ref()?;
             (labels.get(form.as_str()).is_some_and(Option::is_some)&&scheduled.insert(form.as_str()))
-                .then(||form.clone())).collect()
+                .then(||form.clone())
+        }).collect()
     }
 }
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
@@ -198,21 +206,36 @@ impl Learning{
     }
 }
 fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),String>{
-    let mut candidate=s.learning.active.clone();
-    let observation=Observation{form:form.into(),label:label.into(),source:s.source.clone()};
-    let mut deferred_forms=Vec::new();
-    if explicit&&!s.learning.deferred.is_empty(){
-        let known=candidate.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
+    let active=&s.learning.active;
+    let mut observation=Observation{form:form.into(),label:label.into(),source:s.source.clone(),attested_revision:None};
+    let corroborated=if explicit&&!s.learning.deferred.is_empty(){
+        let known=active.replay.iter().map(|row|row.form.as_str()).collect::<BTreeSet<_>>();
         let counterpart=observation.probe();
-        let corroborated=s.learning.deferred.values().filter(|row|
+        s.learning.deferred.values().filter(|row|
             row.form!=form&&row.label==label&&row.source!=observation.source&&
             !known.contains(row.form.as_str())&&(row.form==counterpart||row.probe()==form))
-            .cloned().collect::<Vec<_>>();
-        for row in corroborated{
-            deferred_forms.push(row.form.clone());
-            candidate.record(row);
-        }
+            .cloned().collect::<Vec<_>>()
+    }else{Vec::new()};
+    // Score the authentic, not-yet-trained form against the serving
+    // parameters before mutating a candidate. Honest confirmation of an
+    // existing generalization adds real evidence without repeating fitting.
+    if explicit&&corroborated.is_empty()&&active.net.evidence_only
+        &&!s.learning.deferred.contains_key(form)
+        &&!active.replay.iter().any(|row|row.form==form||row.source==observation.source)
+        &&!active.net.embeddings.contains_key(&feature_id(form.as_bytes()).to_string())
+        &&active.net.predict(form).is_some_and(|(p,_)|p==label){
+        let pin=digest("control.local.parameters",&encode(&active.net)?)?;
+        observation.attested_revision=Some(pin.clone());
+        s.learning.active.record(observation.clone());
+        s.learning.receipt=json!({"state":"attested","revision":pin,"source":s.source,
+            "explicitCorrection":true,"parametersUpdated":false,
+            "observedHeldOutPrediction":true,"independentGeneralizationQualified":false});
+        s.pending=None;
+        return conclude_explicit(s,&observation,&pin);
     }
+    let mut candidate=active.clone();
+    let deferred_forms=corroborated.iter().map(|row|row.form.clone()).collect();
+    for row in corroborated{candidate.record(row);}
     candidate.record(observation);
     if candidate.net.output.is_empty(){candidate.net.evidence_only=true;}
     let evidence_only_passed=(!candidate.net.evidence_only).then_some(true);
@@ -373,23 +396,28 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if trial.explicit{
         if !trial.passed{reject(s,"learning-assessment",s.learning.receipt.clone());return Ok(());}
-        let gap=s.discourse.get("unresolvedRelation").filter(|g|g["form"]==sample.form).cloned();
-        if let Some(gap)=gap{
-            // Re-enter the actual semantic and proof path. A learning
-            // receipt cannot stand in for the answer to the open question.
-            let (label,margin)=s.learning.predict(&sample.form).ok_or("E_STATE: activated form not recognized")?;
-            let atom=Atom{predicate:label.to_owned(),arguments:decode(&gap["arguments"],"pending question")?,
-                negative:gap["negative"].as_bool().ok_or("E_TYPE: pending polarity")?};
-            atom.validate(false)?;
-            if let Some(d)=s.discourse.as_object_mut(){d.remove("unresolvedRelation");}
-            s.meaning=json!({"act":"query","atoms":[atom],"composition":"relational-discourse/1",
-                "lexicalCorrection":{"form":sample.form,"revision":pin,"margin8192":margin,
-                    "questionSource":gap["source"],"feedbackSource":s.source}});
-            s.interpretations=json!([{"meaning":s.meaning}]);
-            s.language="en".into();s.phase="interpret".into();return Ok(());
-        }
-        s.answers=json!({"status":"learning-updated","revision":pin});
-        s.responses.push(json!({"text":format!("{} → {} ({} forms checked)",sample.form,sample.label,count)}));
+        return conclude_explicit(s,&sample,&pin);
     }
+    s.phase="done".into();Ok(())
+}
+
+fn conclude_explicit(s:&mut Interaction,sample:&Observation,pin:&str)->Result<(),String>{
+    let gap=s.discourse.get("unresolvedRelation").filter(|g|g["form"]==sample.form).cloned();
+    if let Some(gap)=gap{
+        // Re-enter the actual semantic and proof path. A learning receipt
+        // cannot stand in for the answer to the open question.
+        let (label,margin)=s.learning.predict(&sample.form).ok_or("E_STATE: confirmed form not recognized")?;
+        let atom=Atom{predicate:label.to_owned(),arguments:decode(&gap["arguments"],"pending question")?,
+            negative:gap["negative"].as_bool().ok_or("E_TYPE: pending polarity")?};
+        atom.validate(false)?;
+        if let Some(d)=s.discourse.as_object_mut(){d.remove("unresolvedRelation");}
+        s.meaning=json!({"act":"query","atoms":[atom],"composition":"relational-discourse/1",
+            "lexicalCorrection":{"form":sample.form,"revision":pin,"margin8192":margin,
+                "questionSource":gap["source"],"feedbackSource":s.source}});
+        s.interpretations=json!([{"meaning":s.meaning}]);
+        s.language="en".into();s.phase="interpret".into();return Ok(());
+    }
+    s.answers=json!({"status":"learning-updated","revision":pin});
+    s.responses.push(json!({"text":format!("{} → {}",sample.form,sample.label)}));
     s.phase="done".into();Ok(())
 }
