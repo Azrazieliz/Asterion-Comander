@@ -89,9 +89,7 @@ final class ControlNativeActions {
         String revisionPrefix=plan.optString("revisionPrefix","");
         if(!revisionPrefix.isEmpty()&&!revisionPrefix.matches("[a-f0-9]{12,64}"))
             return unresolved(result,"Use a revision ID from the available skill list.");
-        String recordId="";int best=0;boolean ambiguous=false;
-        java.util.SortedSet<String> topRevisions=new java.util.TreeSet<>();
-        java.util.SortedSet<String> visibleRevisions=new java.util.TreeSet<>();
+        java.util.ArrayList<SkillChoice> eligible=new java.util.ArrayList<>();
         for(java.util.Iterator<String> it=rows.keys();it.hasNext();){
             String id=it.next();JSONObject row=rows.getJSONObject(id);
             JSONObject candidate=ControlNativeCognition.qualifiedRetainedInvocation(row);
@@ -105,11 +103,39 @@ final class ControlNativeActions {
             String revision=candidate.getString("expectedRevision");
             if(!plan.isNull("expectedRevision")&&!plan.getString("expectedRevision").equals(revision))continue;
             if(!revisionPrefix.isEmpty()&&!revision.startsWith(revisionPrefix))continue;
-            visibleRevisions.add(revision);
-            if(rank<best)continue;
-            if(best==rank){topRevisions.add(revision);ambiguous=true;continue;}
-            best=rank;descriptor=candidate;recordId=id;ambiguous=false;
-            topRevisions.clear();topRevisions.add(revision);
+            eligible.add(new SkillChoice(id,candidate,rank,revision));
+        }
+        if(eligible.size()>1){
+            // Memory attests qualification, but only the owning native workspace
+            // knows which revision is active. Probe each authorized generation at
+            // most once; never convert an unavailable answer into a selection.
+            java.util.Map<SkillWorkspace,JSONObject> probes=new java.util.HashMap<>();
+            java.util.ArrayList<SkillChoice> active=new java.util.ArrayList<>();
+            int unknownRank=0,activeRank=0;
+            for(SkillChoice choice:eligible){
+                SkillWorkspace scope=SkillWorkspace.of(choice.descriptor());
+                if(!probes.containsKey(scope))probes.put(scope,inspectSkill(owner,scope,invoke));
+                JSONObject observed=probes.get(scope);
+                if(observed==null){unknownRank=Math.max(unknownRank,choice.rank());continue;}
+                if(confirmedActive(choice,observed)){active.add(choice);activeRank=Math.max(activeRank,choice.rank());}
+                else if(choice.revision().equals(observed.opt("current"))&&!observed.optBoolean("requalificationRequired"))
+                    unknownRank=Math.max(unknownRank,choice.rank());
+            }
+            if(unknownRank>0&&(unknownRank>=activeRank||!revisionPrefix.isEmpty())){
+                String detail="Control cannot verify every matching revision of "+name+" right now. No skill was run.";
+                return unresolved(result,detail).put("answer",detail);
+            }
+            eligible=active;
+        }
+        String recordId="";int best=0;boolean ambiguous=false;
+        java.util.SortedSet<String> topRevisions=new java.util.TreeSet<>();
+        java.util.SortedSet<String> visibleRevisions=new java.util.TreeSet<>();
+        for(SkillChoice choice:eligible){
+            visibleRevisions.add(choice.revision());
+            if(choice.rank()<best)continue;
+            if(best==choice.rank()){topRevisions.add(choice.revision());ambiguous=true;continue;}
+            best=choice.rank();descriptor=choice.descriptor();recordId=choice.recordId();ambiguous=false;
+            topRevisions.clear();topRevisions.add(choice.revision());
         }
         if(descriptor==null){
             if(continuing)discourse.remove("pendingSkillInputs");
@@ -237,7 +263,17 @@ final class ControlNativeActions {
         JSONObject request=new JSONObject(descriptor.toString()).put("inputs",inputs)
             .put("requestId",owner.getString("requestId")).put("memory_bytes",owner.optLong("memory_bytes",32L<<20));
         if(forSource)request.put("includeSourceExpression",true);
-        JSONObject output=invoke.call(request),receipt=output.optJSONObject("receipt");
+        JSONObject output;
+        try{output=invoke.call(request);}
+        catch(IllegalStateException unavailable){
+            String reason=unavailable.getMessage();
+            if(reason==null||!(reason.startsWith("E_CONFLICT: requested executable revision is no longer active")||
+                reason.startsWith("E_REQUALIFY:")))throw unavailable;
+            if(discourse!=null)discourse.remove("pendingSkillInputs");
+            String detail="The selected revision of "+name+" is no longer active or needs requalification. No alternate revision was run.";
+            return unresolved(result,detail).put("answer",detail);
+        }
+        JSONObject receipt=output.optJSONObject("receipt");
         if(!Boolean.TRUE.equals(output.opt("verified"))||!descriptor.getString("expectedRevision").equals(output.opt("revision"))
             ||receipt==null||!(receipt.opt("result") instanceof Integer||receipt.opt("result") instanceof Long))
             return unresolved(result,"Execution did not produce a verified integer for "+name+".");
@@ -266,6 +302,43 @@ final class ControlNativeActions {
             .put("lastValueSource",utterance).put("lastValueConversation",conversation).put("lastValueProject",project));
         result.put("verified",true).put("invocation",observed).put("receipt",receipt);
         return delivered(result,"verified-execution",descriptor.getString("skill_id")+" = "+receipt.get("result"));
+    }
+    private record SkillChoice(String recordId,JSONObject descriptor,int rank,String revision){}
+    private record SkillWorkspace(String project,String conversation,String skill,String generation){
+        static SkillWorkspace of(JSONObject descriptor){
+            return new SkillWorkspace(descriptor.optString("project","General"),descriptor.optString("conversation_id",""),
+                descriptor.optString("skill_id","primary"),descriptor.optString("source_generation","initial"));
+        }
+    }
+    private static JSONObject inspectSkill(JSONObject owner,SkillWorkspace workspace,ControlNativeCognition.Kernel invoke)throws Exception{
+        JSONObject request=new JSONObject().put("operation","evolution.inspect").put("project",workspace.project())
+            .put("skill_id",workspace.skill()).put("source_generation",workspace.generation())
+            .put("requestId",owner.optString("requestId",""));
+        if(!workspace.conversation().isEmpty())request.put("conversation_id",workspace.conversation());
+        try{
+            JSONObject response=invoke.call(request);
+            if(response==null||!(response.opt("current") instanceof String pin)||(!pin.isEmpty()&&!pin.matches("[a-f0-9]{64}")))return null;
+            return response;
+        }catch(InterruptedException stopped){throw stopped;}
+        catch(Exception unavailable){return null;}
+    }
+    private static boolean confirmedActive(SkillChoice choice,JSONObject inspected)throws Exception{
+        if(!choice.revision().equals(inspected.opt("current"))||inspected.optBoolean("requalificationRequired"))return false;
+        JSONObject artifact=inspected.optJSONObject("artifact");
+        if(artifact==null||!"asterion-native-executable".equals(artifact.opt("kind"))||
+            !"ControlCandidate/apply".equals(artifact.opt("entrypoint"))||!choice.revision().equals(artifact.opt("revision")))return false;
+        JSONObject wanted=choice.descriptor().getJSONObject("domain"),live=artifact.optJSONObject("domain");
+        if(live==null||wanted.length()!=live.length())return false;
+        for(java.util.Iterator<String> it=wanted.keys();it.hasNext();){
+            String input=it.next();JSONArray before=wanted.optJSONArray(input),now=live.optJSONArray(input);
+            if(before==null||before.length()!=2||now==null||now.length()!=2)return false;
+            for(int i=0;i<2;i++){
+                Object expected=before.opt(i),actual=now.opt(i);
+                if(!(expected instanceof Integer||expected instanceof Long)||!(actual instanceof Integer||actual instanceof Long)||
+                    ((Number)expected).longValue()!=((Number)actual).longValue())return false;
+            }
+        }
+        return true;
     }
     private static void rejectInput(JSONObject inputs,JSONObject evidence,java.util.Set<String> missing,
                                     java.util.Map<String,String> rejected,String key,String reason){
