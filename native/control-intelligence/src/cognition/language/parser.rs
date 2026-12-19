@@ -34,6 +34,8 @@ struct Node {
     features: Features,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     replay_requirements: Features,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    local_proof_pin:Option<String>,
     meaning: Value,
     rule: usize,
     recipe: usize,
@@ -95,6 +97,9 @@ struct Checkpoint {
     // their established arena and equivalence policy instead of restarting.
     #[serde(default,skip_serializing_if="is_false")]
     distinct_root_witnesses:bool,
+    // Preserve the key policy for a previously interrupted arena.
+    #[serde(default,skip_serializing_if="is_false")]
+    propagate_local_proofs:bool,
     verified: BTreeMap<String,Value>,
     // Optional evidence-preparation cache, pinned by model/input revision and
     // checkpoint digest. Meaning/evidence are never read from these rows.
@@ -648,6 +653,25 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
             let mut segments=item.segments.clone();if !segments.is_empty(){segments.push((item.segment_origin.unwrap_or(item.origin),item.position));}
             let mut identity=json!({"category":rule["category"],"start":item.origin,"end":item.position,"features":features,"meaning":meaning});
             if !segments.is_empty(){identity["segments"]=json!(segments);}
+            let local_proof_pin=if state.propagate_local_proofs{
+                let inherited=item.children.iter().filter_map(|(role,index)|state.nodes.get(*index)
+                    .and_then(|node|node.local_proof_pin.as_ref()).map(|pin|(role,pin))).collect::<BTreeMap<_,_>>();
+                if replay_requirements.is_empty()&&inherited.is_empty(){None}else{
+                    // Two compatible children may be interchangeable for a
+                    // parent feature check, yet differ in independently
+                    // replayed local requirements. Carry that distinction
+                    // through wrappers, including wrappers without a local
+                    // requirement of their own.
+                    let local=if replay_requirements.is_empty(){Value::Null}else{json!({
+                        "requires":replay_requirements,"children":item.children,"lexeme":item.lexeme,
+                        "form":item.form,"lexicalMeaning":item.lexical_meaning,
+                    })};
+                    Some(digest("control-language-local-proof",&json!({
+                        "production":item.rule,"recipe":cursor,"local":local,"childProofs":inherited,"cost":item.cost,
+                    }))?)
+                }
+            }else{None};
+            if let Some(pin)=&local_proof_pin{identity["localProof"]=json!(pin);}
             let key=digest("control-language-chart-node",&identity)?;
             let represented=state.node_keys.contains(&key);
             let root=state.distinct_root_witnesses&&segments.is_empty()&&item.origin==0
@@ -667,7 +691,7 @@ fn step(chart:&Chart<'_>,state:&Checkpoint,task:&Task)->Result<Effects,String>{
                 if state.node_keys.contains(&witness){return Ok(out);}
                 Some(witness)
             }else{None};
-            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,replay_requirements,meaning,rule:item.rule,recipe:*cursor,
+            let node=Node{category:text(rule,"category")?.into(),start:item.origin,end:item.position,features,replay_requirements,local_proof_pin,meaning,rule:item.rule,recipe:*cursor,
                 root_witness_only:represented,children:item.children.clone(),lexeme:item.lexeme.clone(),form:item.form.clone(),
                 lexical_meaning:item.lexical_meaning.clone(),evidence,cost:item.cost,segments};
             if !represented{out.tasks.push(Task::Wake{node:state.nodes.len(),cursor:0,extent:state.waiters.len()});}
@@ -830,7 +854,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
     Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
         seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
         verification_cursor:0,verification_roots:(request["referenceLinearScans"]!=true).then(Vec::new),
-        distinct_root_witnesses:true,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
+        distinct_root_witnesses:true,propagate_local_proofs:true,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
 }
 
 fn reconstruct(model:&LanguageModel,lexicon:&[LexicalChoice],nodes:&[Node],index:usize,out:&mut Vec<Value>,visiting:&mut BTreeSet<usize>)->Result<(String,Value),String>{
