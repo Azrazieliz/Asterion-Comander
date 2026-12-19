@@ -77,6 +77,14 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
+    // A next-turn correction offer is private evidence, not a trained
+    // equivalence. Track each consulted source while the offer is retained.
+    for entry in ["contextFailedQuestion","contextCorrectionExample"]{
+        let record=&s.discourse[entry];
+        for id in [&record["source"],&record["verificationSource"],&record["context"]["source"]]{
+            if let Some(id)=id.as_str().filter(|id|registered_utterance(id)){sources.insert(id.to_owned());}
+        }
+    }
     if !s.source.is_empty(){sources.insert(s.source.clone());}
     for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
     for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
@@ -95,7 +103,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("teach-context"|"rollback-context"));
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
@@ -119,12 +127,17 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     let operators=if let Some(value)=context.get("operators"){let values:Vec<planning::Operator>=decode(value,"latest acquired transitions")?;for op in &values{planning::validate_operator(op)?;}values}else{s.operators.clone()};
     let previous=s.knowledge.revision.clone();let phase=s.phase.clone();s.knowledge=knowledge;s.operators=operators;s.experiences=experiences;
     s.discourse=context["discourse"].clone();
+    if let Some(discourse)=s.discourse.as_object_mut(){
+        // A rebase cannot replace an explicit earlier-phrase candidate with
+        // a different failed turn from the newly published context.
+        discourse.remove("contextFailedQuestion");discourse.remove("contextCorrectionExample");
+    }
     s.learning=context.get("nativeLearning").map(|v|decode(v,"rebased parameters")).transpose()?.unwrap_or_default();
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
         s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||
-        matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"rollback-context")){
+        matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
@@ -201,13 +214,18 @@ fn context_command(text:&str)->Option<&'static str>{
     // These are explicit consent/undo controls, never patterns for ordinary questions.
     match text.trim().trim_end_matches(['.','!']).trim_end().to_ascii_lowercase().as_str(){
         "remember this interpretation"=>Some("teach-context"),
+        "remember the earlier phrasing"=>Some("teach-context-correction"),
         "undo contextual learning"=>Some("rollback-context"),
         _=>None,
     }
 }
 fn context_feedback_target<'a>(discourse:&'a Value,action:&str)->Option<&'a str>{
-    if action=="teach-context"{discourse["contextLearningExample"]["source"].as_str()}
-    else{discourse["contextLearningControlSource"].as_str()}
+    match action{
+        "teach-context"=>discourse["contextLearningExample"]["source"].as_str(),
+        // The proof turn identifies exactly one paired earlier phrase.
+        "teach-context-correction"=>discourse["contextCorrectionExample"]["verificationSource"].as_str(),
+        _=>discourse["contextLearningControlSource"].as_str(),
+    }
 }
 fn qualified_query_answers(s:&Interaction)->bool{
     s.meaning["act"]=="query"&&s.answers["closureComplete"]==true&&
@@ -267,6 +285,8 @@ fn contextual_query_atoms(meaning:&Value)->Option<Vec<Atom>>{
 const SURFACE_REPLAY:&str="native-surface-replay";
 const SYMBOLIC_OFFER:&str="owner-confirmable-symbolic-interpretation";
 const SYMBOLIC_LABEL:&str="owner-confirmed-symbolic-interpretation";
+const CORRECTION_OFFER:&str="owner-confirmable-phrasing-correction";
+const CORRECTION_LABEL:&str="owner-confirmed-phrasing-correction";
 fn context_learning_example(s:&Interaction)->Option<Value>{
     if !registered_utterance(&s.source)||!qualified_query_answers(s)||s.phase!="done"||
         s.meaning["composition"]==LEARNED_CONTEXT||s.language!="en"||!s.text.trim_end().ends_with('?'){return None;}
@@ -277,7 +297,7 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
     let mut context=context_features(s)?;
     let basis=if reading["surfaceReplayed"]==true&&reading["grammarRevision"]==s.model["grammar"]["revision"]{
         SURFACE_REPLAY
-    }else if rows.len()>1&&s.meaning["composition"]=="relational-discourse/1"&&
+    }else if s.meaning["composition"]=="relational-discourse/1"&&
         reading["utteranceSource"]==s.source.as_str()&&reading["priorSource"]==context["source"]{
         // Joined proof verifies the answer, not the wording. Expose the
         // entire symbolic reading for the owner to confirm on the next turn.
@@ -287,6 +307,35 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
     context["evidenceSource"]=json!(s.source);
     Some(json!({"source":s.source,"utterance":s.text,"context":context,"meaning":{"act":"query","atoms":rows},
         "basis":basis,"modelRevision":s.model["revision"],"language":s.language}))
+}
+// Keep only the immediately preceding, actually uninterpreted question.
+fn failed_context_question(s:&Interaction)->Option<Value>{
+    if s.phase!="blocked"||!s.meaning.is_null()||
+        !matches!(s.blocker["kind"].as_str(),Some("missing-predicate"|"linguistic-or-formal-evidence"))||
+        s.interpretations.as_array().is_some_and(|readings|!readings.is_empty())||
+        !registered_utterance(&s.source)||!matches!(s.language.as_str(),"en"|"auto")||
+        !s.text.trim_end().ends_with('?')||s.text.trim_end().contains(['\n','\r']){return None;}
+    let context=context_features(s)?;
+    if context["language"]!="en"{return None;}
+    Some(json!({"source":s.source,"utterance":s.text,"context":context,"modelRevision":s.model["revision"],"language":"en"}))
+}
+fn context_correction_example(s:&Interaction,verified:&Value)->Option<Value>{
+    let earlier=&s.discourse["contextFailedQuestion"];
+    let earlier_source=earlier["source"].as_str()?;
+    if !registered_utterance(earlier_source)||earlier_source==s.source||earlier["modelRevision"]!=verified["modelRevision"]||
+        earlier["language"]!=verified["language"]||earlier["context"]["source"]!=verified["context"]["source"]{
+        return None;
+    }
+    let utterance=earlier["utterance"].as_str()?;
+    if utterance.trim()==s.text.trim(){return None;}
+    let mut context=earlier["context"].clone();
+    context["evidenceSource"]=json!(earlier_source);
+    context["verificationSource"]=json!(s.source);
+    // This pairs two attributed inputs for the owner to compare. It does
+    // not assert that they are paraphrases or bind the first as a fact.
+    Some(json!({"source":earlier_source,"verificationSource":s.source,"utterance":utterance,
+        "context":context,"meaning":verified["meaning"],"basis":CORRECTION_OFFER,
+        "modelRevision":s.model["revision"],"language":s.language}))
 }
 fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
     receipt["schema"]=json!("asterion.control.context-learning/1");
@@ -309,6 +358,7 @@ fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
             "requires-retained-conversation"=>("Contextual learning needs a conversation with history enabled.",false),
             "no-independent-example"=>("There’s no recent, independently verified question to learn from.",false),
             "example-changed"=>("The recent example changed. Ask the question again before saving its interpretation.",false),
+            "correction-not-groundable"=>("I couldn’t match the earlier question’s roles or polarity to that interpretation. The model hasn’t changed.",false),
             _=>("I couldn’t use that example for contextual learning.",false),
         };
         s.answers=json!({"status":if updated{"learning-updated"}else{"context-learning-not-activated"}});
@@ -335,18 +385,28 @@ fn contextual_instruction(s:&mut Interaction)->Result<bool,String>{
         let rolled_back=s.learning.contextual.rollback();
         contextual_receipt(s,json!({"state":if rolled_back{"rolled-back"}else{"no-change"}}));
     }else{
-        let example=&s.discourse["contextLearningExample"];
+        let correction=action=="teach-context-correction";
+        let example=&s.discourse[if correction{"contextCorrectionExample"}else{"contextLearningExample"}];
         if example["modelRevision"]!=s.model["revision"]||example["language"].as_str().is_none()||
-            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atoms(&example["meaning"]).is_none(){
+            example["context"]["evidenceSource"]!=example["source"]||contextual_query_atoms(&example["meaning"]).is_none()||
+            (correction&&(example["verificationSource"]!=target||example["context"]["verificationSource"]!=target||
+                example["source"]==target||example["source"].as_str().is_none_or(|id|!registered_utterance(id)))){
             contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);
         }
-        let basis=match example["basis"].as_str(){
-            Some(SYMBOLIC_OFFER)=>SYMBOLIC_LABEL,
-            Some(SURFACE_REPLAY)|None=>SURFACE_REPLAY, // Existing examples required surface replay.
+        let basis=match (correction,example["basis"].as_str()){
+            (true,Some(CORRECTION_OFFER))=>CORRECTION_LABEL,
+            (false,Some(SYMBOLIC_OFFER))=>SYMBOLIC_LABEL,
+            (false,Some(SURFACE_REPLAY)|None)=>SURFACE_REPLAY, // Existing examples required surface replay.
             _=>{contextual_receipt(s,json!({"state":"no-independent-example"}));return Ok(true);},
         };
         let utterance=example["utterance"].as_str().ok_or("E_STATE: missing contextual learning utterance")?;
-        let mut receipt=s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source)?;
+        let mut receipt=match s.learning.contextual.learn(utterance,&example["context"],&example["meaning"],&s.source){
+            Err(error) if correction&&error.starts_with("E_CONTEXT_EVIDENCE:")=>{
+                contextual_receipt(s,json!({"state":"correction-not-groundable"}));
+                return Ok(true);
+            },
+            outcome=>outcome?,
+        };
         if receipt["evidenceAccepted"]==true{receipt["labelBasis"]=json!(basis);}
         contextual_receipt(s,receipt);
     }
@@ -675,6 +735,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }else{s.discourse.clone()};
     if let Some(body)=discourse.as_object_mut(){
         body.remove("contextLearningExample");
+        body.remove("contextFailedQuestion");body.remove("contextCorrectionExample");
         if updates_discourse{
             body.insert("focusLanguage".into(),json!(s.language));
             body.insert("independentFocus".into(),json!(s.answers["closureComplete"]==true&&
@@ -684,12 +745,24 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
     }
     let mut teaching_offer=Value::Null;
+    let mut correction_offer=Value::Null;
     if let Some(example)=context_learning_example(&s){
-        if example["basis"]==SYMBOLIC_OFFER{
+        if let Some(correction)=context_correction_example(&s,&example){
+            correction_offer=json!({"schema":"asterion.control.context-correction-offer/1",
+                "utteranceSource":s.source,"earlierSource":correction["source"],"earlierPhrasing":correction["utterance"],
+                "basis":CORRECTION_OFFER});
+            discourse["contextCorrectionExample"]=correction;
+        }else if example["basis"]==SYMBOLIC_OFFER&&example["meaning"]["atoms"].as_array().is_some_and(|atoms|atoms.len()>1){
             teaching_offer=json!({"schema":"asterion.control.context-teaching-offer/1",
                 "utteranceSource":s.source,"basis":SYMBOLIC_OFFER});
+            discourse["contextLearningExample"]=example;
+        }else if example["basis"]==SURFACE_REPLAY{
+            discourse["contextLearningExample"]=example;
         }
-        discourse["contextLearningExample"]=example;
+    }
+    if let Some(failed)=failed_context_question(&s){
+        if !discourse.is_object(){discourse=json!({});}
+        discourse["contextFailedQuestion"]=failed;
     }
     if registered_utterance(&s.source)&&matches!(s.context_learning_receipt["state"].as_str(),
         Some("training"|"activated"|"awaiting-independent-evidence"|"retained-prior"|"rolled-back")){
@@ -718,6 +791,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
         "interpretations":s.interpretations,"answers":s.answers,"plan":s.plan,"capabilityPlans":s.capability_plans,"blocker":s.blocker,"revisionReceipt":s.revision_receipt,
         "adaptation":s.learning.receipt,"contextLearning":s.context_learning_receipt,"contextTeachingOffer":teaching_offer,
+        "contextCorrectionOffer":correction_offer,
         "contextInterpretation":if s.meaning["composition"]==LEARNED_CONTEXT{
             json!({"schema":"asterion.control.context-interpretation/1","state":"inferred-read-only",
                 "utteranceSource":s.source,"symbolicallyVerified":qualified_query_answers(&s)})
