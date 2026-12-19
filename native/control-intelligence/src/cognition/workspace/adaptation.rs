@@ -310,6 +310,10 @@ struct RollbackEvidence{
 pub(super) struct Learning{
     active:Revision,
     previous:Option<Revision>,
+    // Learned turn semantics share the authenticated per-conversation
+    // context, revocation path and native checkpoint with lexical learning.
+    #[serde(default,skip_serializing_if="super::context_model::ContextModel::is_empty")]
+    pub(super) contextual:super::context_model::ContextModel,
     #[serde(default,skip_serializing_if="Option::is_none")]
     rollback_evidence:Option<RollbackEvidence>,
     // Only explicit feedback with a fitted form may wait for more evidence.
@@ -371,6 +375,7 @@ impl Learning{
             .chain(self.deferred.values()).map(|o|o.source.clone())
             .chain(self.corrections.values().map(|c|c.source.clone()))
             .chain(self.rejected.values().map(|fit|fit.source.clone()))
+            .chain(self.contextual.sources())
             .chain(self.rollback_evidence.iter().flat_map(|undo|
                 undo.deferred.values().chain(undo.later_feedback.values()).map(|o|o.source.clone())
                 .chain(undo.corrections.values().map(|c|c.source.clone()))
