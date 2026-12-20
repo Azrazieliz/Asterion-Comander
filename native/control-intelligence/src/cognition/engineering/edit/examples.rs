@@ -697,7 +697,7 @@ fn number(s:&str)->Result<i64,String>{s.trim().parse().map_err(|_|"Expected exac
 struct EvidenceRow{inputs:BTreeMap<String,i64>,output:i64}
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RepairEvidence{schema:String,function:String,fit:Vec<EvidenceRow>,validation:Vec<EvidenceRow>}
+struct RepairEvidence{schema:String,function:String,fit:Vec<EvidenceRow>,#[serde(default)] validation:Vec<EvidenceRow>}
 fn target_function(src:&str,file:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
     if !binding(name){return Err("Expected the name of a function in this file".into());}
     let extension=file.to_ascii_lowercase();
@@ -778,7 +778,8 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
 fn repair_observations(q:&Value,src:&str,name:&str,mut function:Function,fit:Vec<Value>,held:Vec<Value>,
     cancel:&AtomicBool)->Result<Option<(String,Value)>,String>
 {
-    if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
+    if fit.is_empty(){return Err("Supply construction examples first".into());}
+    let fit_observation_count=fit.len();
     let fit_routes=route_observations(&function,&fit,cancel)?;
     let (selected,mut prior_final)=choose_arms(&function,src,&fit,&fit_routes,cancel)?;
     // Freeze the selected arms before even routing held-out examples.
@@ -789,26 +790,36 @@ fn repair_observations(q:&Value,src:&str,name:&str,mut function:Function,fit:Vec
     let (mut fit,protected_fit)=partition_rows(&function,fit,fit_routes,&selected,prior_final.as_ref(),cancel)?;
     let (mut held,protected_held)=partition_rows(&function,held,held_routes,&selected,prior_final.as_ref(),cancel)?;
     let fallthrough=ReturnSite{range:function.span.clone(),form:function.form};
-    let mut plan=Vec::new();
-    // Reject missing evidence or inaccessible spans before doing any fitting.
+    let mut plan=Vec::new();let mut needs=Vec::new();
+    // Identify each exact return and its independent validation requirements
+    // before constructing any program or editing any source.
     for arm in selected{
         let site=if let Some(index)=arm{
             function.early.get(index).and_then(|guard|guard.site.as_ref())
                 .ok_or("Cannot replace the selected early return without changing unsupported source")?
         }else{&fallthrough};
         let fit=fit.remove(&arm).ok_or("Supply fitting inputs for each selected return")?;
-        let held=held.remove(&arm).ok_or("Supply independent validation inputs for each selected return")?;
-        plan.push((site.range.clone(),site.form,arm,fit,held));
+        let held=held.remove(&arm).unwrap_or_default();
+        let bounds=fitting_bounds(&function,&fit,cancel)?;
+        if let Some(need)=validation_need(&function,arm,&fit,&held,&bounds,cancel)?{needs.push(need);}
+        plan.push((site.range.clone(),site.form,arm,fit,held,bounds));
     }
-    plan.sort_by_key(|(span,_,_,_,_)|span.start);
+    if !needs.is_empty(){
+        return Ok(Some((src.to_owned(),json!({"repairEvidenceNeeded":{
+            "schema":"asterion.control.source-repair-evidence-needed/1","phase":"validation",
+            "kind":"held-out-in-bounds","fitObservationCount":fit_observation_count,"returnArms":needs,
+            "function":name,"candidateConstructed":false,"sourceChanged":false
+        }}))));
+    }
+    plan.sort_by_key(|(span,_,_,_,_,_)|span.start);
     if plan.windows(2).any(|p|p[0].0.end>p[1].0.start){
         return Err("E_INVARIANT: overlapping source return edits".into());
     }
     let mut proposals=Vec::new();
-    for (span,form,arm,fit,held) in plan{
+    for (span,form,arm,fit,held,bounds) in plan{
         checked(cancel)?;
         function.span=span.clone();function.form=form;
-        let (source,proof)=fit_return(q,src,&function,arm,&fit,&held,cancel)?;
+        let (source,proof)=fit_return(q,src,&function,arm,&fit,&held,bounds,cancel)?;
         proposals.push((span,source,proof));
     }
     // All expressions have compiled/qualified in the existing native
@@ -829,9 +840,7 @@ fn repair_observations(q:&Value,src:&str,name:&str,mut function:Function,fit:Vec
     proof["targetExecuted"]=json!(false);proof["wholeDomainProof"]=json!(false);
     Ok(Some((next,proof)))
 }
-fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],held:&[Value],
-    cancel:&AtomicBool)->Result<(String,Value),String>
-{
+fn fitting_bounds(function:&Function,fit:&[Value],cancel:&AtomicBool)->Result<crate::evolution::Domain,String>{
     let mut domain=crate::evolution::Domain::new();
     // Freeze deployment bounds from fitting inputs alone. Validation input
     // coordinates are not evidence for widening the replacement's scope.
@@ -842,6 +851,50 @@ fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],he
             observe_extent(&mut domain,name,value);
         }
     }
+    Ok(domain)
+}
+fn input_coordinates(function:&Function,row:&Value)->Result<Vec<i64>,String>{
+    function.arguments.iter().map(|name|row["inputs"][name.as_str()].as_i64()
+        .ok_or("Missing branch observation input".to_owned())).collect()
+}
+fn validation_need(function:&Function,arm:ReturnArm,fit:&[Value],held:&[Value],
+    bounds:&crate::evolution::Domain,cancel:&AtomicBool)->Result<Option<Value>,String>
+{
+    let mut seen=BTreeMap::new();
+    for row in fit{
+        checked(cancel)?;
+        let key=input_coordinates(function,row)?;
+        let output=row["output"].as_i64().ok_or("Missing fitting output")?;
+        if seen.insert(key,output).is_some_and(|prior|prior!=output){
+            return Err("Fitting observations disagree for the same input".into());
+        }
+    }
+    let mut covered=0usize;
+    for row in held{
+        checked(cancel)?;
+        if !input_within(bounds,&row["inputs"])?{continue;}
+        let key=input_coordinates(function,row)?;
+        if let Some(previous)=seen.get(&key){
+            if row["output"].as_i64()!=Some(*previous){
+                return Err("Fitting and validation disagree for the same input".into());
+            }
+        }else{covered+=1;}
+    }
+    if covered>0{return Ok(None);}
+    local_extents(function,bounds,cancel)?;
+    // No enumeration. Once the integer rectangle exceeds the number of
+    // fitted tuples, its exact size no longer matters for this receipt.
+    let occupied=seen.len() as u128;
+    let available=bounds.values().fold(1u128,|count,[lo,hi]|count
+        .saturating_mul((i128::from(*hi)-i128::from(*lo)+1) as u128).min(occupied+1));
+    let target=if let Some(index)=arm{json!({"kind":"early","ordinal":index+1})}else{json!({"kind":"fallthrough"})};
+    Ok(Some(json!({"return":target,"inputBoundsFromFit":bounds,"fitCount":fit.len(),
+        "distinctFitInputs":seen.len(),"heldCount":held.len(),"candidateValidationCount":0,
+        "needsWiderFit":available<=occupied})))
+}
+fn fit_return(q:&Value,src:&str,function:&Function,arm:ReturnArm,fit:&[Value],held:&[Value],
+    mut domain:crate::evolution::Domain,cancel:&AtomicBool)->Result<(String,Value),String>
+{
     let mut candidate_held=Vec::new();let mut original_held=0;
     for row in held{
         checked(cancel)?;
