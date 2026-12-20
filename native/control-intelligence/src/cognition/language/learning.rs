@@ -8,6 +8,10 @@ use super::*;
 struct State {
     schema:String,input_digest:String,phase:String,
     source_cursor:usize,byte_offset:usize,sentence_ordinal:usize,document_open:bool,
+    // Source policy is pinned with the cursor, not inferred from the
+    // currently installed code when an older exact import resumes.
+    #[serde(default,skip_serializing_if="is_false")]
+    english_relational_default:bool,
     observations:Vec<Value>,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
     acquisition:Option<Value>,selection_cursor:usize,selection_checkpoint:Option<Value>,selection:Vec<Value>,
     source_observations:usize,induction_attempts:u64,total_work:u64,state_digest:String,
@@ -18,6 +22,7 @@ struct State {
     #[serde(default)] committed_induction_steps:u64,
     #[serde(default)] native_admission:Value,
 }
+fn is_false(value:&bool)->bool{!*value}
 fn bytes<T:Serialize>(value:&T)->Result<u64,String>{Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))}
 fn seal(state:&mut State)->Result<(),String>{state.state_digest.clear();state.state_digest=digest("control-language-learning-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
 fn charge(state:&mut State,consumed:&mut u64,work:u64)->Result<(),String>{state.total_work=state.total_work.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning progress overflow")?;*consumed=consumed.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning grant overflow")?;Ok(())}
@@ -38,6 +43,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
         let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
     }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
+        english_relational_default:documents.is_some(),
         observations:Vec::new(),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
         source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new(),grammar_fit:None,meaning_fit:None,native_fit:None,native_work:0,committed_induction_steps:0,native_admission:Value::Null}};
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -59,16 +65,19 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     let actual=asterion_store::persistence::hash(original.as_bytes());
                     if text(source,"sourceSha256")?!=actual{return Err("E_LANGUAGE_EVIDENCE: original corpus bytes differ from pinned source digest".into());}
                     if !matches!(text(source,"partition")?,"fit"|"selection"){return Err("E_LANGUAGE_EVIDENCE: original corpus partition".into());}
-                    let record=json!({"id":source["id"],"sourceSha256":actual,"sourceWork":source["sourceWork"],"partition":source["partition"],"acceptedSentences":0,"rejectedSentences":0});
+                    let mut record=json!({"id":source["id"],"sourceSha256":actual,"sourceWork":source["sourceWork"],"partition":source["partition"],"acceptedSentences":0,"rejectedSentences":0});
+                    if state.english_relational_default&&source["language"]=="en"{
+                        record["constructionProfile"]=json!(corpus::construction_profile(source,true));
+                    }
                     let extra=bytes(&record)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
                     state.source_documents.push(record);state.document_open=true;resident+=extra;charge(&mut state,&mut consumed,1)?;continue;
                 }
                 if state.byte_offset>=original.len(){state.source_cursor+=1;state.byte_offset=0;state.sentence_ordinal=0;state.document_open=false;charge(&mut state,&mut consumed,1)?;continue;}
                 let remaining=original.get(state.byte_offset..).ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: source character boundary")?;
-                let delimiter=remaining.find("\n\n");let length=delimiter.unwrap_or(remaining.len());let block=&remaining[..length];
-                let next=state.byte_offset+length+if delimiter.is_some(){2}else{0};
+                let (block,length)=corpus::source_block(remaining,source,state.english_relational_default);
+                let next=state.byte_offset+length;
                 if block.trim().is_empty(){state.byte_offset=next;charge(&mut state,&mut consumed,1)?;continue;}
-                let imported=corpus::sentence(block,source,state.sentence_ordinal);
+                let imported=corpus::sentence(block,source,state.sentence_ordinal,state.english_relational_default);
                 let entry=match imported{Ok(row)=>Ok(row),Err(reason)=>Err(json!({"document":source["id"],"sentenceOrdinal":state.sentence_ordinal,"reason":reason,
                     "originalBlockSha256":asterion_store::persistence::hash(block.as_bytes()),"retainedSourceSha256":source["sourceSha256"]}))};
                 let extra=bytes(match &entry{Ok(row)|Err(row)=>row})?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
