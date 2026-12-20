@@ -415,19 +415,29 @@ fn operation(src:&str,file:&str,input:&str,cancel:&AtomicBool)->Result<(String,V
 pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let original=q["source"].as_str().ok_or("E_INPUT: project source")?;
     let file=q["filename"].as_str().ok_or("E_INPUT: source filename")?;
-    let requirements=q["requirements"].as_str().ok_or("E_INPUT: source requirements")?;
+    let structured=q.get("sourceRepair");
+    let requirements=q.get("requirements").map(|value|value.as_str().ok_or("E_INPUT: source requirements")).transpose()?;
+    if structured.is_some()&&(requirements.is_some()||q.get("resolvedProjectSkill").is_some()){
+        return Err("E_INPUT: choose exactly one typed source repair or textual edit request".into());
+    }
+    if structured.is_none()&&requirements.is_none(){return Err("E_INPUT: source requirements".into());}
     let base=asterion_store::persistence::hash(original.as_bytes());
     if q["baseRevision"]!=base{return Err("E_REVISION: project source changed".into());}
     let mut current=original.to_string();let mut operations=vec![];
-    let repair=match examples::skill_request(original,file,requirements,cancel){
-        Ok(Some(plan))=>{
-            let Some(skill)=q.get("resolvedProjectSkill")else{
-                return Ok(json!({"state":"requires-skill","objectiveComplete":false,"baseRevision":base,"plan":plan}));
-            };
-            examples::reuse(original,file,&plan,skill,cancel).map(Some)
-        },
-        Ok(None)=>examples::repair(q,original,file,requirements,cancel),
-        Err(error)=>Err(error),
+    let repair=if let Some(evidence)=structured{
+        examples::structured_repair(q,original,file,evidence,cancel)
+    }else{
+        let requirements=requirements.ok_or("E_INPUT: missing textual requirements")?;
+        match examples::skill_request(original,file,requirements,cancel){
+            Ok(Some(plan))=>{
+                let Some(skill)=q.get("resolvedProjectSkill")else{
+                    return Ok(json!({"state":"requires-skill","objectiveComplete":false,"baseRevision":base,"plan":plan}));
+                };
+                examples::reuse(original,file,&plan,skill,cancel).map(Some)
+            },
+            Ok(None)=>examples::repair(q,original,file,requirements,cancel),
+            Err(error)=>Err(error),
+        }
     };
     match repair{
         Ok(Some((next,proof)))=>{operations.push(proof);current=next;},
@@ -436,7 +446,7 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "detail":detail,"baseRevision":base}));}
     }
     if operations.is_empty(){
-        let mut remaining=requirements;
+        let mut remaining=requirements.ok_or("E_INVARIANT: structured repair produced no operation")?;
         let mut line_number=1;
         while !remaining.is_empty(){
             checked(cancel)?;

@@ -692,6 +692,68 @@ fn evaluate(e:&Expr,inputs:&Value,t:Target)->Option<i64>{
 }
 fn number(s:&str)->Result<i64,String>{s.trim().parse().map_err(|_|"Expected exact integer observations".into())}
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceRow{inputs:BTreeMap<String,i64>,output:i64}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RepairEvidence{schema:String,function:String,fit:Vec<EvidenceRow>,validation:Vec<EvidenceRow>}
+fn target_function(src:&str,file:&str,name:&str,cancel:&AtomicBool)->Result<Function,String>{
+    if !binding(name){return Err("Expected the name of a function in this file".into());}
+    let extension=file.to_ascii_lowercase();
+    if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
+    locate(src,name,extension.ends_with(".py"),cancel)
+}
+fn normalize_observation(function:&Function,row:EvidenceRow)->Result<Value,String>{
+    if row.inputs.len()!=function.arguments.len(){return Err("Input arity differs from the selected signature".into());}
+    for (name,narrow) in function.arguments.iter().zip(&function.narrow_arguments){
+        let n=row.inputs.get(name).ok_or_else(||format!("Missing observed input {name}"))?;
+        if *narrow&&i32::try_from(*n).is_err(){
+            return Err(format!("Observed input {name} is outside the declared Java int type"));
+        }
+    }
+    if function.target==Target::Int&&i32::try_from(row.output).is_err(){
+        return Err("Observation is outside the declared Java int return domain".into());
+    }
+    Ok(json!({"inputs":row.inputs,"output":row.output}))
+}
+fn text_observation(function:&Function,line:&str,cancel:&AtomicBool)->Result<Value,String>{
+    let (given,expected)=line.split_once("->").ok_or("Provide input values -> output on each line")?;
+    let inputs=if given.contains('='){
+        let mut inputs=BTreeMap::new();
+        for field in given.split(','){
+            checked(cancel)?;
+            let (name,value)=field.split_once('=').ok_or("Use either all named inputs or all positional inputs per observation")?;
+            let name=name.trim();
+            if !binding(name){return Err("Expected an exact parameter name in the observation".into());}
+            if inputs.insert(name.to_owned(),number(value)?).is_some(){
+                return Err(format!("Repeated observed input {name}"));
+            }
+        }
+        inputs
+    }else{
+        let values=if given.trim().is_empty(){Vec::new()}else{given.split(',').map(number).collect::<Result<Vec<_>,_>>()?};
+        if values.len()!=function.arguments.len(){return Err("Input arity differs from the selected signature".into());}
+        function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>()
+    };
+    normalize_observation(function,EvidenceRow{inputs,output:number(expected)?})
+}
+pub(super) fn structured_repair(q:&Value,src:&str,file:&str,evidence:&Value,cancel:&AtomicBool)
+    ->Result<Option<(String,Value)>,String>
+{
+    checked(cancel)?;
+    let evidence:RepairEvidence=serde::Deserialize::deserialize(evidence)
+        .map_err(|detail|format!("Invalid typed source repair observations: {detail}"))?;
+    if evidence.schema!="asterion.control.source-repair/1"{return Err("Unsupported typed source repair schema".into());}
+    let function=target_function(src,file,&evidence.function,cancel)?;
+    let normalize=|rows:Vec<EvidenceRow>|rows.into_iter().map(|row|{
+        checked(cancel)?;normalize_observation(&function,row)
+    }).collect::<Result<Vec<_>,String>>();
+    let fit=normalize(evidence.fit)?;
+    let held=normalize(evidence.validation)?;
+    repair_observations(q,src,&evidence.function,function,fit,held,cancel)
+}
+
 pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
     let mut lines=requirements.lines().map(str::trim).filter(|l|!l.is_empty());
     let Some(header)=lines.next()else{return Ok(None);};
@@ -701,30 +763,21 @@ pub(super) fn repair(q:&Value,src:&str,file:&str,requirements:&str,cancel:&Atomi
     let Some(suffix)=[" from examples"," using examples"," from these examples"].into_iter().find(|v|lower.ends_with(*v))else{return Ok(None);};
     let name=trimmed.get(verb.len()..trimmed.len()-suffix.len()).ok_or("Missing function name")?.trim();
     let name=name.strip_prefix("function ").or_else(||name.strip_prefix("method ")).unwrap_or(name);
-    if !binding(name){return Err("Expected the name of a function in this file".into());}
-    let extension=file.to_ascii_lowercase();
-    if !extension.ends_with(".py")&&!extension.ends_with(".java"){return Err("Expected a Python or Java source file".into());}
-    let mut function=locate(src,name,extension.ends_with(".py"),cancel)?;
+    let function=target_function(src,file,name,cancel)?;
     let mut fit=vec![];let mut held=vec![];let mut validation=false;
     for line in lines{
         checked(cancel)?;
         if matches!(line.trim_end_matches(':').to_ascii_lowercase().as_str(),"validation"|"check"|"validate"){
             validation=true;continue;
         }
-        let (given,expected)=line.split_once("->").ok_or("Provide input values -> output on each line")?;
-        let values=given.split(',').map(number).collect::<Result<Vec<_>,_>>()?;
-        if values.len()!=function.arguments.len(){return Err("Input arity differs from the selected signature".into());}
-        let y=number(expected)?;
-        if values.iter().zip(&function.narrow_arguments).any(|(n,narrow)|*narrow&&i32::try_from(*n).is_err()){
-            return Err("Observation is outside the declared Java int input domain".into());
-        }
-        if function.target==Target::Int&&i32::try_from(y).is_err(){
-            return Err("Observation is outside the declared Java int return domain".into());
-        }
-        let inputs=function.arguments.iter().cloned().zip(values).collect::<BTreeMap<_,_>>();
-        let row=json!({"inputs":inputs,"output":y});
+        let row=text_observation(&function,line,cancel)?;
         if validation{held.push(row);}else{fit.push(row);}
     }
+    repair_observations(q,src,name,function,fit,held,cancel)
+}
+fn repair_observations(q:&Value,src:&str,name:&str,mut function:Function,fit:Vec<Value>,held:Vec<Value>,
+    cancel:&AtomicBool)->Result<Option<(String,Value)>,String>
+{
     if fit.is_empty()||held.is_empty(){return Err("Supply construction examples and a separate validation section".into());}
     let fit_routes=route_observations(&function,&fit,cancel)?;
     let (selected,mut prior_final)=choose_arms(&function,src,&fit,&fit_routes,cancel)?;
