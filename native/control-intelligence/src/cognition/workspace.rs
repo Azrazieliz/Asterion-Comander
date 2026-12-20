@@ -207,6 +207,27 @@ fn chat_surface(model:&Value,raw:&str)->String{
     words.join(" ")+if french{" ?"}else if question{"?"}else{"."}
 }
 
+// This only admits the old bootstrap normalizer after the raw parser
+// finishes. A lexical end may acquire the bootstrap's writing mark, but a
+// supplied mark is evidence and cannot be changed. Unsupported punctuation
+// and repeated or mixed marks are left on the raw route.
+fn compatibility_terminal(text:&str)->Option<Option<char>>{
+    let trimmed=text.trim_end();
+    let last=trimmed.chars().last()?;
+    if matches!(last,'.'|'?'|'!'){
+        let before=trimmed[..trimmed.len()-last.len_utf8()].trim_end();
+        if !before.chars().last()?.is_alphanumeric(){return None;}
+        Some(Some(last))
+    }else if last.is_alphanumeric(){Some(None)}else{None}
+}
+fn can_admit_bootstrap_surface(model:&Value,raw:&str)->bool{
+    let Some(written)=compatibility_terminal(raw)else{return false;};
+    let candidate=chat_surface(model,raw);
+    if candidate==raw{return false;}
+    let Some(Some(proposed))=compatibility_terminal(&candidate)else{return false;};
+    written.is_none_or(|mark|mark==proposed)
+}
+
 fn registered_utterance(source:&str)->bool{
     source.strip_prefix("utterance:").is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit()))
 }
@@ -616,7 +637,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
             if exact&&result["state"]=="unresolved"&&result["completeSearch"]==true&&
-                s.interpretations.as_array().is_some_and(|readings|readings.is_empty())&&chat_surface(&s.model,&s.text)!=surface{
+                s.interpretations.as_array().is_some_and(|readings|readings.is_empty())&&can_admit_bootstrap_surface(&s.model,&s.text){
                 // Only an exhausted, meaning-free native reading can
                 // admit the old bootstrap normalizer. Advancing the phase
                 // preserves this decision across physical grants.
