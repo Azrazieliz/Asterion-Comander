@@ -275,10 +275,14 @@ final class AssistantSession {
                 revision=ControlAssistantMemory.retainEdit(app,project,selectedId,original,revised,request::isCancelled);
                 report=savedEditReport(base,revised,edit);
             }else{
-                needsValidation=validationNeeded(edit,base.digest);
-                report=needsValidation?"No revision saved. I need separate check examples inside the range of the fitting examples.":
-                    "No revision saved. "+(edit.opt("failedRequirement") instanceof Number line?"Line "+line+" · ":"")
-                    +edit.optString("detail","The requested edit is unresolved.");
+                RepairEvidence evidence=validationNeeded(edit,base.digest);
+                needsValidation=evidence==RepairEvidence.VALIDATION;
+                report=switch(evidence){
+                    case VALIDATION->"No revision saved. I need separate check examples inside the range of the fitting examples.";
+                    case WIDER_FIT->"No revision saved. Some fitted return paths have no unused inputs in their current range to check. More validation examples alone won’t qualify this edit.";
+                    case NONE->"No revision saved. "+(edit.opt("failedRequirement") instanceof Number line?"Line "+line+" · ":"")
+                        +edit.optString("detail","The requested edit is unresolved.");
+                };
             }
         }catch(InterruptedException stopped){
             if(!request.isCancelled())throw stopped;
@@ -297,14 +301,24 @@ final class AssistantSession {
             new PendingSourceEvidence(target,response,project,selectedId,base.digest,requirements):null;
         finishProjectEdit(app,target,generation,response,request,project,selectedId,base.name,revision,report,restore,next);
     }
-    private static boolean validationNeeded(JSONObject edit,String baseRevision){
+    private enum RepairEvidence{NONE, VALIDATION, WIDER_FIT}
+    private static RepairEvidence validationNeeded(JSONObject edit,String baseRevision){
         JSONObject needed=edit.optJSONObject("repairEvidenceNeeded");
-        return "unresolved".equals(edit.opt("state"))&&Boolean.FALSE.equals(edit.opt("objectiveComplete"))&&
-            Boolean.FALSE.equals(edit.opt("codeExecuted"))&&baseRevision.equals(edit.opt("baseRevision"))&&
-            needed!=null&&"asterion.control.source-repair-evidence-needed/1".equals(needed.opt("schema"))&&
-            "validation".equals(needed.opt("phase"))&&"held-out-in-bounds".equals(needed.opt("kind"))&&
-            baseRevision.equals(needed.opt("baseRevision"))&&needed.opt("fitObservationCount") instanceof Number count&&
-            count.longValue()>0;
+        if(!"unresolved".equals(edit.opt("state"))||!Boolean.FALSE.equals(edit.opt("objectiveComplete"))||
+                !Boolean.FALSE.equals(edit.opt("codeExecuted"))||!baseRevision.equals(edit.opt("baseRevision"))||
+                needed==null||!"asterion.control.source-repair-evidence-needed/1".equals(needed.opt("schema"))||
+                !"validation".equals(needed.opt("phase"))||!"held-out-in-bounds".equals(needed.opt("kind"))||
+                !baseRevision.equals(needed.opt("baseRevision"))||!(needed.opt("fitObservationCount") instanceof Number count)||
+                count.longValue()<=0)return RepairEvidence.NONE;
+        org.json.JSONArray arms=needed.optJSONArray("returnArms");
+        if(arms==null||arms.length()==0)return RepairEvidence.NONE;
+        boolean wider=false;
+        for(int i=0;i<arms.length();i++){
+            JSONObject arm=arms.optJSONObject(i);
+            if(arm==null||!(arm.opt("needsWiderFit") instanceof Boolean needsWiderFit))return RepairEvidence.NONE;
+            wider|=needsWiderFit;
+        }
+        return wider?RepairEvidence.WIDER_FIT:RepairEvidence.VALIDATION;
     }
     private static boolean sameEditSource(Context app,String project,String id,String original){
         try{return original.equals(ControlAssistantMemory.readProjectSource(app,project,id));}
