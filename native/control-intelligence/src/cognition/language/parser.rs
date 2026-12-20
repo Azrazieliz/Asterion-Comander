@@ -968,49 +968,70 @@ impl EditorialPlan{
     }
 }
 
+fn word_character(ch:char)->bool{
+    ch.is_alphanumeric()||matches!(ch,'\''|'\u{2019}'|'_'|'-')
+}
+
 fn first_token(surface:&str)->&str{
-    surface.split(|ch:char|!ch.is_alphanumeric()&&!matches!(ch,'\''|'\u{2019}'|'_'|'-')).next().unwrap_or("")
+    surface.split(|ch:char|!word_character(ch)).next().unwrap_or("")
 }
 
-fn initial_case_change(request:&Value,raw:&str)->Option<char>{
-    let mut chars=raw.chars();
-    let first=chars.next()?;
-    if !first.is_ascii_alphabetic()||!chars.next().is_some_and(|next|next.is_ascii_lowercase()){return None;}
-    let token=first_token(raw);
-    // An observed exact spelling may be a proper name or other distinct
-    // entry. Never reinterpret that spelling as a different case form.
-    if request["model"]["grammar"]["lexemes"].as_array().into_iter().flatten().any(|lexeme|
-        lexeme["language"]=="en"&&lexeme["forms"].as_array().into_iter().flatten()
-            .filter_map(|form|form["text"].as_str()).any(|spelling|first_token(spelling)==token)){
-        return None;
+fn exclude_attested_words<'a>(request:&Value,candidates:&mut BTreeSet<&'a str>){
+    for lexeme in request["model"]["grammar"]["lexemes"].as_array().into_iter().flatten(){
+        if lexeme["language"]!="en"{continue;}
+        for spelling in lexeme["forms"].as_array().into_iter().flatten().filter_map(|form|form["text"].as_str()){
+            for word in spelling.split(|ch:char|!word_character(ch)){candidates.remove(word);}
+            if candidates.is_empty(){return;}
+        }
     }
-    Some(if first.is_ascii_uppercase(){first.to_ascii_lowercase()}else{first.to_ascii_uppercase()})
 }
 
-/// Exhaust only the explicitly supported, source-neutral typography modes:
-/// interior apostrophe, initial case, then their composition. Sentence-final
-/// punctuation, whitespace, word identity and grammar are never rewritten.
-fn editorial_plan(request:&Value,raw:&str,variant:u8)->Option<EditorialPlan>{
-    let (apostrophe,case)=match variant{0=>(true,false),1=>(false,true),2=>(true,true),_=>return None};
-    if apostrophe&&!raw.contains('\u{2019}'){return None;}
-    let initial=if case{Some(initial_case_change(request,raw)?)}else{None};
-    let mut chars=raw.char_indices().peekable();
-    let mut previous=None::<char>;let mut surface=String::new();let mut edits=Vec::new();let mut apostrophe_seen=false;
-    while let Some((at,ch))=chars.next(){
-        let replacement=if at==0&&initial.is_some(){initial.unwrap()}
-            else if apostrophe&&ch=='\u{2019}'&&previous.is_some_and(char::is_alphabetic)
-                &&chars.peek().is_some_and(|(_,next)|next.is_alphabetic()){
-                apostrophe_seen=true;'\''
-            }else{ch};
+/// Select one canonical English typography policy before running the chart.
+/// An input with a potentially editable interior apostrophe is considered
+/// only for apostrophe typography, not for alternate case/combined readings.
+fn editorial_plan(request:&Value,raw:&str)->Option<(u8,EditorialPlan)>{
+    let mut candidates=BTreeSet::new();
+    let mut interior=BTreeMap::<usize,&str>::new();
+    if raw.contains('\u{2019}'){
+        let mut start=None;
+        for (at,ch) in raw.char_indices().chain(std::iter::once((raw.len(),' '))){
+            if word_character(ch){start.get_or_insert(at);continue;}
+            let Some(first)=start.take()else{continue;};
+            let word=&raw[first..at];
+            let mut chars=word.char_indices().peekable();let mut previous=None::<char>;
+            while let Some((offset,ch))=chars.next(){
+                if ch=='\u{2019}'&&previous.is_some_and(char::is_alphabetic)&&chars.peek().is_some_and(|(_,next)|next.is_alphabetic()){
+                    candidates.insert(word);interior.insert(first+offset,word);
+                }
+                previous=Some(ch);
+            }
+        }
+    }
+    let initial=if interior.is_empty(){
+        let mut chars=raw.chars();
+        let first=chars.next()?;
+        if !first.is_ascii_alphabetic()||!chars.next().is_some_and(|next|next.is_ascii_lowercase()){return None;}
+        candidates.insert(first_token(raw));
+        Some(if first.is_ascii_uppercase(){first.to_ascii_lowercase()}else{first.to_ascii_uppercase()})
+    }else{None};
+    exclude_attested_words(request,&mut candidates);
+    if candidates.is_empty(){return None;}
+
+    let mut surface=String::new();let mut edits=Vec::new();
+    for (at,ch) in raw.char_indices(){
+        let replacement=match (at,initial){
+            (0,Some(letter))=>letter,
+            _ if interior.get(&at).is_some_and(|word|candidates.contains(word))=>'\'',
+            _=>ch,
+        };
         let canonical_at=surface.len();surface.push(replacement);
         if replacement!=ch{
             edits.push(WritingEdit{original_bytes:[at,at+ch.len_utf8()],canonical_bytes:[canonical_at,surface.len()],
                 original:ch,canonical:replacement});
         }
-        previous=Some(ch);
     }
-    if edits.is_empty()||apostrophe&&!apostrophe_seen{return None;}
-    Some(EditorialPlan{surface,edits})
+    if edits.is_empty(){return None;}
+    Some((if initial.is_some(){1}else{0},EditorialPlan{surface,edits}))
 }
 
 fn progress_work(result:&Value,key:&str)->Result<u64,String>{
@@ -1034,47 +1055,39 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         return parse_chart(request,prior,work,None,cancel);
     }
 
-    let mut used=0;let mut earlier;let mut last=None;
-    if let Some(stage)=pin{
-        if stage.variant>2{return Err("E_LANGUAGE_CHECKPOINT: unknown editorial replay variant".into());}
-        earlier=stage.earlier_work;
+    let (used,earlier,exact_result)=if let Some(stage)=pin{
+        (0,stage.earlier_work,None)
     }else{
         let result=parse_chart(request,prior,work,None,cancel)?;
         if !unanswered(&result){return Ok(result);}
-        used=progress_work(&result,"grantWork")?;
-        earlier=progress_work(&result,"totalWork")?;
-        last=Some(result);
+        (progress_work(&result,"grantWork")?,progress_work(&result,"totalWork")?,Some(result))
+    };
+    let Some((variant,plan))=editorial_plan(request,raw)else{
+        return exact_result.ok_or_else(||"E_LANGUAGE_CHECKPOINT: saved editorial transform no longer matches source".into());
+    };
+    if pin.is_some_and(|stage|stage.variant!=variant){
+        return Err("E_LANGUAGE_CHECKPOINT: changed editorial replay policy".into());
     }
-
-    for variant in pin.map_or(0,|stage|stage.variant)..3{
-        let continuing=pin.is_some_and(|stage|stage.variant==variant);
-        let Some(plan)=editorial_plan(request,raw,variant)else{
-            if continuing{return Err("E_LANGUAGE_CHECKPOINT: saved editorial transform no longer matches source".into());}
-            continue;
-        };
-        if !plan.reverses_to(raw){return Err("E_LANGUAGE_INVARIANT: editorial replay does not restore original bytes".into());}
-        let stage=EditorialStage{variant,earlier_work:earlier};
-        let budget=work.checked_sub(used).ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
-        let mut result=parse_chart(request,if continuing{prior}else{None},budget,Some((&plan,stage)),cancel)?;
-        used=used.checked_add(progress_work(&result,"grantWork")?).filter(|spent|*spent<=work)
-            .ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
-        let total=earlier.checked_add(progress_work(&result,"totalWork")?)
-            .ok_or("E_LANGUAGE_RESOURCE: editorial parse progress overflow")?;
-        result["progress"]["grantWork"]=json!(used);result["progress"]["totalWork"]=json!(total);
-        let receipt=json!({"policy":"english-reversible-typography/1","variant":variant,
-            "originalRestored":true,"canonicalSurface":plan.surface,"edits":plan.edits});
-        result["editorialReplay"]=receipt.clone();
-        for proof in result["interpretations"].as_array_mut().into_iter().flatten(){
-            // The native tree proves its canonical surface. This typed
-            // editorial reading must not become exact-source training data.
-            proof["surfaceReplayed"]=json!(false);
-            proof["canonicalSurface"]=json!(plan.surface);
-            proof["editorialReplay"]=receipt.clone();
-        }
-        if !unanswered(&result){return Ok(result);}
-        earlier=total;last=Some(result);
+    if !plan.reverses_to(raw){return Err("E_LANGUAGE_INVARIANT: editorial replay does not restore original bytes".into());}
+    let stage=EditorialStage{variant,earlier_work:earlier};
+    let budget=work.checked_sub(used).ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
+    let mut result=parse_chart(request,if pin.is_some(){prior}else{None},budget,Some((&plan,stage)),cancel)?;
+    let used=used.checked_add(progress_work(&result,"grantWork")?).filter(|spent|*spent<=work)
+        .ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
+    let total=earlier.checked_add(progress_work(&result,"totalWork")?)
+        .ok_or("E_LANGUAGE_RESOURCE: editorial parse progress overflow")?;
+    result["progress"]["grantWork"]=json!(used);result["progress"]["totalWork"]=json!(total);
+    let receipt=json!({"policy":"english-reversible-typography/1","variant":variant,
+        "originalRestored":true,"canonicalSurface":plan.surface,"edits":plan.edits});
+    result["editorialReplay"]=receipt.clone();
+    for proof in result["interpretations"].as_array_mut().into_iter().flatten(){
+        // The native tree proves its canonical surface. This typed
+        // editorial reading must not become exact-source training data.
+        proof["surfaceReplayed"]=json!(false);
+        proof["canonicalSurface"]=json!(plan.surface);
+        proof["editorialReplay"]=receipt.clone();
     }
-    last.ok_or_else(||"E_LANGUAGE_CHECKPOINT: editorial verdict not recoverable".into())
+    Ok(result)
 }
 
 fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&EditorialPlan,EditorialStage)>,
