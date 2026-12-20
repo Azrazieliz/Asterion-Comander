@@ -1,6 +1,8 @@
 //! Resumable conjunctive answers share bindings across all predicates. A missing
 //! match is unknown; explicit contradictory witnesses remain visible.
 use super::*;
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(super) enum Projection{Bindings,DistinctCount,GroundedAlternatives}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Candidate{atom:Atom,evidence:Value}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
@@ -39,10 +41,13 @@ impl State{
         }
         false
     }
-    fn step(&mut self,knowledge:&ReasonState)->Result<(),String>{
+    fn step(&mut self,knowledge:&ReasonState,projection:Projection)->Result<(),String>{
         match self.stage.as_str(){
             "scan"=>{
-                if self.slot==knowledge.beliefs.len(){self.stage="join".into();self.query=0;}
+                if self.slot==knowledge.beliefs.len(){
+                    self.stage=if projection==Projection::GroundedAlternatives{"complete"}else{"join"}.into();
+                    self.query=0;
+                }
                 else if self.query==self.queries.len(){self.slot+=1;self.query=0;}
                 else{
                     let query=&self.queries[self.query];let summary=&mut self.summaries[self.query];
@@ -74,12 +79,24 @@ impl State{
         }
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: query progress representation")?;Ok(())
     }
-    fn answer(&self,knowledge:&ReasonState,count_bindings:bool)->Result<Value,String>{
+    fn answer(&self,knowledge:&ReasonState,projection:Projection)->Result<Value,String>{
         let summaries=self.queries.iter().zip(&self.summaries).map(|(q,s)|{
             let grounded=q.arguments.iter().all(|v|semantic::variables(v).is_empty());
             let status=if !grounded{"bindings"}else{match(s.positive.is_empty(),s.negative.is_empty()){(false,false)=>"inconsistent",(false,true)=>"supported",(true,false)=>"refuted",(true,true)=>if s.conditional.is_empty(){"unknown"}else{"conditional"}}};
             json!({"query":q,"status":status,"positive":s.positive.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"negative":s.negative.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"conditional":s.conditional.iter().map(|r|&r.evidence).collect::<Vec<_>>()})
         }).collect::<Vec<_>>();
+        if projection==Projection::GroundedAlternatives{
+            let closure=knowledge.complete();
+            let supported=summaries.iter().filter(|row|row["status"]=="supported").count();
+            let refuted=summaries.iter().filter(|row|row["status"]=="refuted").count();
+            let status=if !closure{"unknown"}
+                else if summaries.iter().any(|row|row["status"]=="inconsistent"){"inconsistent"}
+                else if supported>0{"supported"}else if refuted==summaries.len(){"refuted"}else{"unknown"};
+            return Ok(json!({"queryOperator":"or","status":status,"alternatives":summaries,
+                "alternativesSupported":supported,"alternativesRefuted":refuted,
+                "closureComplete":closure,"absenceIsFalse":false}));
+        }
+        let count_bindings=projection==Projection::DistinctCount;
         let mut supported=Vec::new();let mut conflicts=Vec::new();let mut seen=BTreeSet::new();
         let wanted=if count_bindings{self.queries.iter().flat_map(|atom|
             atom.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>()
@@ -126,7 +143,10 @@ impl State{
     }
 }
 pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
-                      count_bindings:bool,cancel:&AtomicBool)->Result<Value,String>{
+                      projection:Projection,cancel:&AtomicBool)->Result<Value,String>{
+    if projection==Projection::GroundedAlternatives&&(queries.len()<2||queries.iter().any(|query|query.validate(true).is_err())){
+        return Err("E_TYPE: separate grounded alternatives required".into());
+    }
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
         if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
@@ -134,17 +154,21 @@ pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,ch
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
-        let restarted=s.migrate();(s,restarted)
+        let restarted=s.migrate();
+        if projection==Projection::GroundedAlternatives&&!matches!(s.stage.as_str(),"scan"|"complete"){
+            return Err("E_CONTINUATION: alternative query has a conjunctive cursor".into());
+        }
+        (s,restarted)
     }else{(State::start(knowledge,queries,time),false)};
     let limit=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let start=s.work;
     let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut blocker=Value::Null;
     while s.stage!="complete"&&s.work-start<limit{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
         if size>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":size});break;}
-        let rows=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();s.step(knowledge)?;
+        let rows=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();s.step(knowledge,projection)?;
         let after=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();
         if after>rows{size=size.saturating_add((after-rows)as u64*8192);}
     }
-    let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,count_bindings)?}else{Value::Null};
+    let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,projection)?}else{Value::Null};
     Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join}}))
 }

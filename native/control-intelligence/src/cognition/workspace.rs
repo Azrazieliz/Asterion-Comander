@@ -103,7 +103,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"));
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
@@ -689,7 +689,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
-                "query"|"count-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
+                "query"|"count-query"|"alternative-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),
             }
         },
@@ -720,12 +720,25 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "answer"=>{
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
             let queries=atoms(&s.meaning)?;
-            let counting=s.meaning["act"]=="count-query";
-            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,counting,cancel)?;
+            let projection=match s.meaning["act"].as_str(){
+                Some("count-query")=>query::Projection::DistinctCount,
+                Some("alternative-query")=>query::Projection::GroundedAlternatives,
+                _=>query::Projection::Bindings,
+            };
+            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,projection,cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
-                if counting{
+                if projection==query::Projection::GroundedAlternatives{
+                    if let Some(reply)=dialogue::verified_alternative_reply(s){
+                        s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                    }else{
+                        let detail=if s.answers["status"]=="inconsistent"{
+                            "The available evidence conflicts for at least one alternative."
+                        }else{"I couldn’t verify any alternative or establish that they were all false."};
+                        reject(s,"invocation",json!(detail));
+                    }
+                }else if projection==query::Projection::DistinctCount{
                     if let Some(count)=s.answers["aggregate"]["count"].as_u64(){
                         let suffix=if count==1{"match"}else{"matches"};
                         s.responses.push(json!({"text":format!("I could verify {count} distinct {suffix}.")}));
