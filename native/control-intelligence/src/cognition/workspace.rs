@@ -43,7 +43,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"adapt"|"context-adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{
@@ -70,7 +70,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,
-        context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
+        context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:"parse-native".into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences})
 }
 fn dependencies(s:&Interaction)->BTreeSet<String>{
@@ -103,11 +103,11 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"));
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
-    else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse".into();}else{s.phase="reason".into();}
+    else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse-native".into();}else{s.phase="reason".into();}
     s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())
 }
 
@@ -141,7 +141,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
-        s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse".into();
+        s.plan=Value::Null;s.blocker=Value::Null;s.phase="parse-native".into();
     }
     let parsed=!s.meaning.is_null();
     if parsed&&s.meaning["act"]!="formal-computation"{
@@ -151,7 +151,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
         s.phase=if s.meaning["act"]=="assert"||s.meaning["act"]=="rule"{"interpret"}else{"reason"}.into();
     }
     s.revision_receipt=json!({"kind":"context-rebase","previousKnowledgeRevision":previous,"knowledgeRevision":s.knowledge.revision,"contextRevision":revision,
-        "previousPhase":phase,"languageInterpretationPreserved":parsed,"parseCursorPreserved":s.phase=="parse","priorObjectiveWorkPreserved":s.total_work,
+        "previousPhase":phase,"languageInterpretationPreserved":parsed,"parseCursorPreserved":matches!(s.phase.as_str(),"parse"|"parse-native"),"priorObjectiveWorkPreserved":s.total_work,
         "experienceStatisticsFromLatestContext":true,"previousLanguageWorkReplayed":0});
     experience(s,"context.rebase",0,Some(true),Value::Null);Ok(())
 }
@@ -205,6 +205,27 @@ fn chat_surface(model:&Value,raw:&str)->String{
     let french=matches!(words[0].as_str(),"Est-ce"|"Quels");
     let question=french||matches!(words[0].as_str(),"Does"|"What")||raw.trim_end().ends_with('?');
     words.join(" ")+if french{" ?"}else if question{"?"}else{"."}
+}
+
+// This only admits the old bootstrap normalizer after the raw parser
+// finishes. A lexical end may acquire the bootstrap's writing mark, but a
+// supplied mark is evidence and cannot be changed. Unsupported punctuation
+// and repeated or mixed marks are left on the raw route.
+fn compatibility_terminal(text:&str)->Option<Option<char>>{
+    let trimmed=text.trim_end();
+    let last=trimmed.chars().last()?;
+    if matches!(last,'.'|'?'|'!'){
+        let before=trimmed[..trimmed.len()-last.len_utf8()].trim_end();
+        if !before.chars().last()?.is_alphanumeric(){return None;}
+        Some(Some(last))
+    }else if last.is_alphanumeric(){Some(None)}else{None}
+}
+fn can_admit_bootstrap_surface(model:&Value,raw:&str)->bool{
+    let Some(written)=compatibility_terminal(raw)else{return false;};
+    let candidate=chat_surface(model,raw);
+    if candidate==raw{return false;}
+    let Some(Some(proposed))=compatibility_terminal(&candidate)else{return false;};
+    written.is_none_or(|mark|mark==proposed)
 }
 
 fn registered_utterance(source:&str)->bool{
@@ -302,7 +323,8 @@ fn context_learning_example(s:&Interaction)->Option<Value>{
         s.meaning.as_object()?.keys().any(|key|!matches!(key.as_str(),"act"|"atoms"|"composition")){return None;}
     let rows=contextual_query_atoms(&s.meaning)?;
     let mut context=context_features(s)?;
-    let basis=if reading["surfaceReplayed"]==true&&reading["grammarRevision"]==s.model["grammar"]["revision"]{
+    let basis=if reading["surfaceReplayed"]==true&&reading["normalizedSurface"].is_null()&&
+        reading["editorialReplay"].is_null()&&reading["grammarRevision"]==s.model["grammar"]["revision"]{
         SURFACE_REPLAY
     }else if s.meaning["composition"]=="relational-discourse/1"&&
         reading["utteranceSource"]==s.source.as_str()&&reading["priorSource"]==context["source"]{
@@ -357,6 +379,10 @@ fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
     if let Some(basis)=s.context_learning_receipt["labelBasis"].as_str(){
         receipt["labelBasis"]=json!(basis);
     }
+    let earlier_activation_retained=receipt["state"]=="retained-prior"&&
+        receipt["activatedRevisionDuringDrain"].as_str().is_some_and(|revision|
+            revision.len()==64&&revision.bytes().all(|c|c.is_ascii_hexdigit())&&receipt["activeRevision"]==revision);
+    if earlier_activation_retained{receipt["earlierActivationRetained"]=json!(true);}
     let state=receipt["state"].as_str().unwrap_or("");
     if state=="training"{
         s.phase="context-adapt".into();
@@ -366,6 +392,8 @@ fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
             "activated"=>("I can use that interpretation pattern in this conversation now. I’ll still check any answer against the available evidence.",true),
             "rolled-back"=>("I restored the previous contextual learning revision.",true),
             "awaiting-independent-evidence"=>("I kept that example. I need another independently verified example before it changes how I interpret questions.",false),
+            "retained-prior" if earlier_activation_retained=>
+                ("An earlier candidate passed and remains active. The later candidate didn’t pass its independent check.",false),
             "retained-prior"=>("The candidate didn’t pass its independent check. I kept the prior version.",false),
             "no-change"=>("The contextual learning model didn’t change.",false),
             "requires-retained-conversation"=>("Contextual learning needs a conversation with history enabled.",false),
@@ -592,19 +620,36 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             s.total_work=s.total_work.saturating_add(used);
             contextual_receipt(s,receipt);
         },
-        "parse"=>{
+        "parse-native"|"parse"=>{
             if s.pending.is_none()&&contextual_instruction(s)?{return Ok(());}
-            let surface=chat_surface(&s.model,&s.text);
-            let mut request=json!({"model":s.model,"text":surface,"grant":grant});if s.language!="auto"{request["language"]=json!(s.language);}
+            // The original phase name remains the compatibility route; a
+            // pre-upgrade checkpoint continues against its original input.
+            let exact=s.phase=="parse-native";
+            let surface=if exact{s.text.clone()}else{chat_surface(&s.model,&s.text)};
+            let mut request=json!({"model":s.model,"text":surface,"grant":grant});
+            if s.language!="auto"{request["language"]=json!(s.language);}
+            if exact&&matches!(s.language.as_str(),"en"|"auto"){request["editorialReplay"]=json!(true);}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::parse(&request,cancel)?;s.interpretations=result["interpretations"].clone();
             if surface!=s.text{
                 for reading in s.interpretations.as_array_mut().into_iter().flatten(){
                     reading["normalizedSurface"]=json!(surface);
+                    if reading["surfaceReplayed"]==true{
+                        reading["normalizedSurfaceReplayed"]=json!(true);
+                        reading["surfaceReplayed"]=json!(false);
+                    }
                 }
             }
             let terminal=result["state"]!="suspended";
             experience(s,"language.parse",result["progress"]["grantWork"].as_u64().unwrap_or(0),terminal.then_some(result["state"]=="understood"),result.clone());
+            if exact&&result["state"]=="unresolved"&&result["completeSearch"]==true&&
+                s.interpretations.as_array().is_some_and(|readings|readings.is_empty())&&can_admit_bootstrap_surface(&s.model,&s.text){
+                // Only an exhausted, meaning-free native reading can
+                // admit the old bootstrap normalizer. Advancing the phase
+                // preserves this decision across physical grants.
+                s.phase="parse".into();s.pending=None;s.blocker=Value::Null;
+                return Ok(());
+            }
             if !terminal{s.pending=Some(result["checkpoint"].clone());s.blocker=json!({"kind":result["suspension"],"detail":result["verificationDiagnostic"],"policyBoundary":result["policyBoundary"]});}
             else if result["state"]=="understood"{
                 let interpretation=&result["interpretations"][0];
@@ -689,7 +734,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
-                "query"|"count-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
+                "query"|"count-query"|"alternative-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),
             }
         },
@@ -720,12 +765,25 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "answer"=>{
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
             let queries=atoms(&s.meaning)?;
-            let counting=s.meaning["act"]=="count-query";
-            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,counting,cancel)?;
+            let projection=match s.meaning["act"].as_str(){
+                Some("count-query")=>query::Projection::DistinctCount,
+                Some("alternative-query")=>query::Projection::GroundedAlternatives,
+                _=>query::Projection::Bindings,
+            };
+            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,projection,cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
-                if counting{
+                if projection==query::Projection::GroundedAlternatives{
+                    if let Some(reply)=dialogue::verified_alternative_reply(s){
+                        s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                    }else{
+                        let detail=if s.answers["status"]=="inconsistent"{
+                            "The available evidence conflicts for at least one alternative."
+                        }else{"I couldn’t verify any alternative or establish that they were all false."};
+                        reject(s,"invocation",json!(detail));
+                    }
+                }else if projection==query::Projection::DistinctCount{
                     if let Some(count)=s.answers["aggregate"]["count"].as_u64(){
                         let suffix=if count==1{"match"}else{"matches"};
                         s.responses.push(json!({"text":format!("I could verify {count} distinct {suffix}.")}));

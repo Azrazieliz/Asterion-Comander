@@ -315,6 +315,54 @@ fn count_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
     }
     Some(Ok(json!({"act":"count-query","atoms":rows,"composition":"relational-discourse/1"})))
 }
+fn alternative_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
+    let body=source.trim().strip_suffix('?')?.trim_end();
+    let lower=body.to_lowercase().replace('’',"'");
+    let words=lower.split_whitespace().collect::<Vec<_>>();
+    if !words.contains(&"or"){return None;}
+    if body.contains(['\n','\r','?','!',';','"'])||words.iter().any(|w|
+        matches!(*w,"and"|"but"|"nor"|"either"|"neither")){return Some(Err(Value::Null));}
+    let mut keys=BTreeSet::new();
+    let mut atoms_out=Vec::new();
+    for words in words.split(|word|*word=="or"){
+        // A whole finite clause declares its own role and polarity. An
+        // omitted arm or mixed coordinator would require a separate grammar.
+        if words.is_empty()||!separate_finite_arm(words){return Some(Err(Value::Null));}
+        let isolated=format!("{}?",words.join(" "));
+        let reading=match compose(s,&isolated){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))};
+        if reading["act"]!="query"||reading.as_object().is_none_or(|object|object.keys().any(|key|
+            !matches!(key.as_str(),"act"|"atoms"|"composition"))){return Some(Err(Value::Null));}
+        let Some([atom])=atoms(&reading).ok().and_then(|rows|<[Atom;1]>::try_from(rows).ok())else{
+            return Some(Err(Value::Null));
+        };
+        if atom.arguments.len()!=2||!atom.arguments.iter().all(Value::is_string)||
+            atom.validate(true).is_err()||!keys.insert(atom.key()){return Some(Err(Value::Null));}
+        atoms_out.push(atom);
+    }
+    Some(Ok(json!({"act":"alternative-query","atoms":atoms_out,"composition":"relational-discourse/1"})))
+}
+pub(super) fn verified_alternative_reply(s:&Interaction)->Option<String>{
+    let status=s.answers["status"].as_str()?;
+    let alternatives=s.answers["alternatives"].as_array()?;
+    if s.answers["closureComplete"]!=true||s.answers["queryOperator"]!="or"||alternatives.len()<2{return None;}
+    let (lead,witness_key)=match status{
+        "supported"=>("Yes. The available evidence supports at least one alternative.","positive"),
+        "refuted"=>("No. The available evidence refutes every alternative.","negative"),
+        _=>return None,
+    };
+    let mut text=lead.to_owned();
+    let mut shown=BTreeSet::new();
+    for arm in alternatives.iter().filter(|arm|arm["status"].as_str()==Some(status)){
+        // Render proof witnesses, not the unverified input alternatives.
+        for witness in arm[witness_key].as_array().into_iter().flatten(){
+            if let Some(clause)=sentence(s,&witness["atom"]){
+                if shown.insert(clause.clone()){text.push('\n');text.push_str(&clause);}
+                break;
+            }
+        }
+    }
+    Some(text)
+}
 fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
@@ -534,7 +582,7 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
     if let Some((original,choice))=&resolving{
         text=original.clone();s.discourse["selectedReference"]=choice.clone();
     }
-    let composed=count_english(s,&text).unwrap_or_else(||compose(s,&text));
+    let composed=alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text));
     if let Some(object)=s.discourse.as_object_mut(){
         object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }

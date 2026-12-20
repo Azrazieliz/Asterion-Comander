@@ -351,6 +351,13 @@ public final class ControlCognitivePresentation {
                     "I kept that interpretation example. I need separate evidence before it changes what I use.":
                     "This example isn’t enough on its own. I need separate evidence before I can change what I use.","unresolved");
             case "retained-prior":
+                // The latest candidate can fail after an earlier one was
+                // qualified in the same drain. Only name a retained update
+                // when the application actually published that exact pin.
+                if(published&&"done".equals(result.opt("phase"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))
+                        &&Boolean.TRUE.equals(receipt.opt("earlierActivationRetained"))
+                        &&active.matches("[a-f0-9]{64}")&&active.equals(receipt.opt("activatedRevisionDuringDrain")))
+                    return new Reply("An earlier checked update is active. The later candidate didn’t pass its checks.","unresolved");
                 return new Reply("The possible update didn’t pass its checks. What I already use hasn’t changed.","unresolved");
             case "requires-retained-conversation":
                 return new Reply("This feedback needs history enabled in the current conversation.","unresolved");
