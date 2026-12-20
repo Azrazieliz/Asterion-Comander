@@ -17,11 +17,15 @@ fn node(index:usize,tokens:&[Token],children:&[Vec<usize>],language:&str,nodes:&
     nodes.push(json!({"id":id,"category":token.category,"features":token.features,"children":edges,"lexeme":format!("{language}:{}:{}",token.category,token.lemma),"lemma":token.lemma,"language":language,"lexicalFeatures":token.features,"lexicalSpan":[token.start,token.end],"spans":spans,"meaning":meaning,"lexicalMeaning":token.lemma,"semanticAlignment":alignment}));
     visiting.remove(&index);Ok((id,meaning,covered))
 }
+fn english_adjacent_profile(document:&Value)->bool{
+    document["language"]=="en"&&document["constructionProfile"]=="english-relational-attachments-v2"
+}
+
 fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
     let language=text(document,"language")?;let mut original=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){if let Some(value)=line.strip_prefix("# text = "){original=Some(value);}else if let Some(value)=line.strip_prefix("# sent_id = "){identifier=Some(value);}else if !line.starts_with('#')&&!line.trim().is_empty(){rows.push(line.split('\t').collect::<Vec<_>>());}}
     let original=original.ok_or("missing-exact-original-sentence-text")?;let identifier=identifier.map(str::to_owned).unwrap_or_else(||format!("sentence-{ordinal}"));let mut tokens=Vec::new();let mut byte_cursor=0usize;
-    let mut multiword:Option<(usize,usize)>=None;let mut literal_multiword_groups=0usize;
+    let mut multiword:Option<(usize,usize)>=None;let mut literal_multiword_groups=0usize;let mut enhanced_excluded=0usize;
     for fields in rows{if fields.len()!=10{return Err("invalid-conllu-column-extent".into());}
         if let Some((first,last))=fields[0].split_once('-'){
             let first=first.parse::<usize>().map_err(|_|"invalid-multiword-token-range")?;let last=last.parse::<usize>().map_err(|_|"invalid-multiword-token-range")?;
@@ -31,7 +35,16 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,Str
             if !tail[..offset].chars().all(char::is_whitespace){return Err("unannotated-original-content-before-multiword-token".into());}
             multiword=Some((last,byte_cursor+offset+fields[1].len()));continue;
         }
-        if fields[0].contains('.'){return Err("empty-node-has-no-literal-original-yield".into());}
+        if let Some((major,minor))=fields[0].split_once('.'){
+            // Enhanced decimal annotations have no original surface and
+            // cannot be fit as grammar nodes. Their valid presence need not
+            // invalidate the independently aligned integer-ID basic tree.
+            if english_adjacent_profile(document)&&major.parse::<usize>().ok()==Some(tokens.len())&&
+                minor.parse::<usize>().is_ok_and(|value|value>0)&&fields[6]=="_"&&fields[7]=="_"{
+                enhanced_excluded+=1;continue;
+            }
+            return Err("empty-node-has-no-literal-original-yield".into());
+        }
         let id=fields[0].parse::<usize>().map_err(|_|"invalid-token-identity")?;if id!=tokens.len()+1||fields[2]=="_"||fields[3]=="_"{return Err("missing-or-noncontiguous-lexical-annotation".into());}
         let tail=original.get(byte_cursor..).ok_or("invalid-original-character-boundary")?;let offset=tail.find(fields[1]).ok_or("annotated-form-not-present-in-original-text")?;if !tail[..offset].chars().all(char::is_whitespace){return Err("unannotated-original-content-between-tokens".into());}
         let start=byte_cursor+offset;let end=start+fields[1].len();if end==start{return Err("empty-annotated-token".into());}let mut features=Features::from([("language".into(),language.into())]);
@@ -48,13 +61,16 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,Str
     if roots.len()!=1{return Err("dependency-annotation-needs-one-root".into());}let mut nodes=Vec::new();let(root,meaning,covered)=node(roots[0],&tokens,&children,language,&mut nodes,&mut BTreeSet::new())?;if covered.len()!=tokens.len(){return Err("disconnected-dependency-annotation".into());}
     let total=original.chars().count();if nodes.last().is_none_or(|n|n["spans"]!=json!([[0,total]])){return Err("source-root-yield-does-not-cover-exact-sentence".into());}
     let interpretation=json!({"kind":"linguistic-dependency-interpretation","language":language,"content":meaning});nodes.push(json!({"id":"utterance","category":"utterance","features":{"language":language},"children":[{"role":"content","id":root}],"lexeme":null,"spans":[[0,total]],"meaning":interpretation}));
-    Ok(json!({"id":format!("{}:{identifier}",text(document,"id")?),"sourceWork":text(document,"sourceWork")?,"sourceRoots":document["sourceRoots"],"partition":document["partition"],"language":language,"text":original,"events":[],"tree":{"root":"utterance","nodes":nodes},"sourceDocumentSha256":document["sourceSha256"],"originalSentenceId":identifier,"literalMultiwordTokenGroups":literal_multiword_groups,"annotationAuthority":"external-source-dependency-annotations; world semantics unqualified"}))
+    let mut row=json!({"id":format!("{}:{identifier}",text(document,"id")?),"sourceWork":text(document,"sourceWork")?,"sourceRoots":document["sourceRoots"],"partition":document["partition"],"language":language,"text":original,"events":[],"tree":{"root":"utterance","nodes":nodes},"sourceDocumentSha256":document["sourceSha256"],"originalSentenceId":identifier,"literalMultiwordTokenGroups":literal_multiword_groups,"annotationAuthority":"external-source-dependency-annotations; world semantics unqualified"});
+    if enhanced_excluded>0{row["surfaceFreeEnhancedAnnotationsExcluded"]=json!(enhanced_excluded);}
+    Ok(row)
 }
 pub(super) fn sentence(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
     let row=sentence_original(block,document,ordinal)?;
     match document["constructionProfile"].as_str(){
         None|Some("source-tree-v1")=>Ok(row),
         Some("relational-attachments-v1")=>factorization::factor(&row),
+        Some("english-relational-attachments-v2") if english_adjacent_profile(document)=>factorization::english_adjacent(&row),
         _=>Err("E_LANGUAGE_INPUT: unsupported corpus construction profile".into()),
     }
 }
