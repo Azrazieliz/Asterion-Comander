@@ -200,7 +200,9 @@ impl MeaningFit {
         if matched.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: annotation has no acquired syntactic correspondence".into());}
         let features=feature_values(&node["features"])?;
         let lexeme=if lexical.is_some(){Some(text(node,"lexeme")?.to_owned())}else{None};
-        let order=if row["constructionProfile"]=="relational-attachments-v1"{
+        let relational=row["constructionProfile"]=="relational-attachments-v1"||
+            (row["constructionProfile"]=="english-relational-attachments-v2"&&row["language"]=="en"&&row["sourceDependencyMeaningPreserved"]==true);
+        let order=if relational{
             ordering::observe(text(node,"category")?,&features,&recipe,&slots,&sources)
         }else{Vec::new()};
         // Every fallible validation precedes the retained semantic delta.
