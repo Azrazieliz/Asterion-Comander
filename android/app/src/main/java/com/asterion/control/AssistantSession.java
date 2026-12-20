@@ -308,6 +308,7 @@ final class AssistantSession {
                 !Boolean.FALSE.equals(edit.opt("codeExecuted"))||!baseRevision.equals(edit.opt("baseRevision"))||
                 needed==null||!"asterion.control.source-repair-evidence-needed/1".equals(needed.opt("schema"))||
                 !"validation".equals(needed.opt("phase"))||!"held-out-in-bounds".equals(needed.opt("kind"))||
+                !Boolean.FALSE.equals(needed.opt("candidateConstructed"))||!Boolean.FALSE.equals(needed.opt("sourceChanged"))||
                 !baseRevision.equals(needed.opt("baseRevision"))||!(needed.opt("fitObservationCount") instanceof Number count)||
                 count.longValue()<=0)return RepairEvidence.NONE;
         org.json.JSONArray arms=needed.optJSONArray("returnArms");
