@@ -379,6 +379,10 @@ fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
     if let Some(basis)=s.context_learning_receipt["labelBasis"].as_str(){
         receipt["labelBasis"]=json!(basis);
     }
+    let earlier_activation_retained=receipt["state"]=="retained-prior"&&
+        receipt["activatedRevisionDuringDrain"].as_str().is_some_and(|revision|
+            revision.len()==64&&revision.bytes().all(|c|c.is_ascii_hexdigit())&&receipt["activeRevision"]==revision);
+    if earlier_activation_retained{receipt["earlierActivationRetained"]=json!(true);}
     let state=receipt["state"].as_str().unwrap_or("");
     if state=="training"{
         s.phase="context-adapt".into();
@@ -388,6 +392,8 @@ fn contextual_receipt(s:&mut Interaction,mut receipt:Value){
             "activated"=>("I can use that interpretation pattern in this conversation now. I’ll still check any answer against the available evidence.",true),
             "rolled-back"=>("I restored the previous contextual learning revision.",true),
             "awaiting-independent-evidence"=>("I kept that example. I need another independently verified example before it changes how I interpret questions.",false),
+            "retained-prior" if earlier_activation_retained=>
+                ("An earlier candidate passed and remains active. The later candidate didn’t pass its independent check.",false),
             "retained-prior"=>("The candidate didn’t pass its independent check. I kept the prior version.",false),
             "no-change"=>("The contextual learning model didn’t change.",false),
             "requires-retained-conversation"=>("Contextual learning needs a conversation with history enabled.",false),
