@@ -17,11 +17,33 @@ fn node(index:usize,tokens:&[Token],children:&[Vec<usize>],language:&str,nodes:&
     nodes.push(json!({"id":id,"category":token.category,"features":token.features,"children":edges,"lexeme":format!("{language}:{}:{}",token.category,token.lemma),"lemma":token.lemma,"language":language,"lexicalFeatures":token.features,"lexicalSpan":[token.start,token.end],"spans":spans,"meaning":meaning,"lexicalMeaning":token.lemma,"semanticAlignment":alignment}));
     visiting.remove(&index);Ok((id,meaning,covered))
 }
-fn english_adjacent_profile(document:&Value)->bool{
-    document["language"]=="en"&&document["constructionProfile"]=="english-relational-attachments-v2"
+const ENGLISH_RELATIONAL_PROFILE:&str="english-relational-attachments-v2";
+
+pub(super) fn construction_profile(document:&Value,english_default:bool)->&str{
+    document["constructionProfile"].as_str().unwrap_or_else(||{
+        if english_default&&document["language"]=="en"&&document["constructionProfile"].is_null(){
+            ENGLISH_RELATIONAL_PROFILE
+        }else{"source-tree-v1"}
+    })
 }
 
-fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
+/// Keep original input slices, including their line endings. Old renewable
+/// imports keep the delimiter convention their saved offsets were built on.
+pub(super) fn source_block<'a>(remaining:&'a str,document:&Value,english_default:bool)->(&'a str,usize){
+    if english_default&&document["language"]=="en"&&construction_profile(document,true)==ENGLISH_RELATIONAL_PROFILE{
+        let mut end=0;
+        for line in remaining.split_inclusive('\n'){
+            if line.trim().is_empty(){return (&remaining[..end],end+line.len());}
+            end+=line.len();
+        }
+        return (remaining,remaining.len());
+    }
+    let delimiter=remaining.find("\n\n");
+    let end=delimiter.unwrap_or(remaining.len());
+    (&remaining[..end],end+if delimiter.is_some(){2}else{0})
+}
+
+fn sentence_original(block:&str,document:&Value,ordinal:usize,english_adjacent:bool)->Result<Value,String>{
     let language=text(document,"language")?;let mut original=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){if let Some(value)=line.strip_prefix("# text = "){original=Some(value);}else if let Some(value)=line.strip_prefix("# sent_id = "){identifier=Some(value);}else if !line.starts_with('#')&&!line.trim().is_empty(){rows.push(line.split('\t').collect::<Vec<_>>());}}
     let original=original.ok_or("missing-exact-original-sentence-text")?;let identifier=identifier.map(str::to_owned).unwrap_or_else(||format!("sentence-{ordinal}"));let mut tokens=Vec::new();let mut byte_cursor=0usize;
@@ -39,7 +61,7 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,Str
             // Enhanced decimal annotations have no original surface and
             // cannot be fit as grammar nodes. Their valid presence need not
             // invalidate the independently aligned integer-ID basic tree.
-            if english_adjacent_profile(document)&&major.parse::<usize>().ok()==Some(tokens.len())&&
+            if english_adjacent&&major.parse::<usize>().ok()==Some(tokens.len())&&
                 minor.parse::<usize>().is_ok_and(|value|value>0)&&fields[6]=="_"&&fields[7]=="_"{
                 enhanced_excluded+=1;continue;
             }
@@ -65,20 +87,45 @@ fn sentence_original(block:&str,document:&Value,ordinal:usize)->Result<Value,Str
     if enhanced_excluded>0{row["surfaceFreeEnhancedAnnotationsExcluded"]=json!(enhanced_excluded);}
     Ok(row)
 }
-pub(super) fn sentence(block:&str,document:&Value,ordinal:usize)->Result<Value,String>{
-    let row=sentence_original(block,document,ordinal)?;
-    match document["constructionProfile"].as_str(){
-        None|Some("source-tree-v1")=>Ok(row),
-        Some("relational-attachments-v1")=>factorization::factor(&row),
-        Some("english-relational-attachments-v2") if english_adjacent_profile(document)=>factorization::english_adjacent(&row),
+pub(super) fn sentence(block:&str,document:&Value,ordinal:usize,english_default:bool)->Result<Value,String>{
+    let profile=construction_profile(document,english_default);
+    let english_adjacent=profile==ENGLISH_RELATIONAL_PROFILE&&document["language"]=="en";
+    let mut row=sentence_original(block,document,ordinal,english_adjacent)?;
+    match profile{
+        "source-tree-v1"=>Ok(row),
+        "relational-attachments-v1"=>factorization::factor(&row),
+        ENGLISH_RELATIONAL_PROFILE if english_adjacent=>match factorization::english_adjacent(&row){
+            // A default is not an instruction to throw away usable source
+            // evidence if the exact basic tree cannot be relationally factored.
+            Err(reason) if english_default&&document["constructionProfile"].is_null()=>{
+                row["constructionProfile"]=json!("source-tree-v1");
+                row["constructionFallback"]=json!(reason);
+                Ok(row)
+            },
+            result=>result,
+        },
         _=>Err("E_LANGUAGE_INPUT: unsupported corpus construction profile".into()),
     }
 }
 pub(super) fn import(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut observations=Vec::new();let mut rejected=Vec::new();let mut documents=Vec::new();
     for document in array(request,"documents")?{cancelled(cancel)?;let original=text(document,"text")?;let hash=asterion_store::persistence::hash(original.as_bytes());if text(document,"sourceSha256")?!=hash{return Err("E_LANGUAGE_EVIDENCE: original corpus bytes differ from pinned source digest".into());}if !matches!(text(document,"partition")?,"fit"|"selection"){return Err("E_LANGUAGE_EVIDENCE: original corpus partition".into());}
-        let before=observations.len();let rejected_before=rejected.len();for(ordinal,block)in original.split("\n\n").filter(|s|!s.trim().is_empty()).enumerate(){cancelled(cancel)?;match sentence(block,document,ordinal){Ok(observation)=>observations.push(observation),Err(reason)=>rejected.push(json!({"document":document["id"],"sentenceOrdinal":ordinal,"reason":reason,"originalBlockSha256":asterion_store::persistence::hash(block.as_bytes()),"retainedSourceSha256":hash}))}}
-        documents.push(json!({"id":document["id"],"sourceSha256":hash,"sourceWork":document["sourceWork"],"partition":document["partition"],"acceptedSentences":observations.len()-before,"rejectedSentences":rejected.len()-rejected_before}));
+        let before=observations.len();let rejected_before=rejected.len();
+        let mut remaining=original;let mut ordinal=0;
+        while !remaining.is_empty(){
+            cancelled(cancel)?;
+            let (block,consumed)=source_block(remaining,document,true);
+            remaining=&remaining[consumed..];
+            if block.trim().is_empty(){continue;}
+            match sentence(block,document,ordinal,true){
+                Ok(observation)=>observations.push(observation),
+                Err(reason)=>rejected.push(json!({"document":document["id"],"sentenceOrdinal":ordinal,"reason":reason,
+                    "originalBlockSha256":asterion_store::persistence::hash(block.as_bytes()),"retainedSourceSha256":hash})),
+            }
+            ordinal+=1;
+        }
+        documents.push(json!({"id":document["id"],"sourceSha256":hash,"sourceWork":document["sourceWork"],"partition":document["partition"],
+            "constructionProfile":construction_profile(document,true),"acceptedSentences":observations.len()-before,"rejectedSentences":rejected.len()-rejected_before}));
     }
     Ok(json!({"state":"imported","observations":observations,"documents":documents,"unresolvedAlignments":rejected,"rawTextUnderstood":false,"worldFactsAsserted":false,"semantics":"compositional source dependency structures; grounded world interpretation requires additional evidence"}))
 }
