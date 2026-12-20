@@ -409,12 +409,17 @@ fn operation(src:&str,file:&str,input:&str,cancel:&AtomicBool)->Result<(String,V
             .find(|kind|keyword(&lower_name,kind).is_some_and(|tail|!tail.trim_start().is_empty()));
         if let Some(kind)=declared_kind{old=old[kind.len()..].trim_start();}
         let old=unquote(old);let new=unquote(&line[at+4..]);
-        if python&&declared_kind==Some("function"){
-            let (revised,proof)=rename_callable::callable(src,old,new,cancel)?;
-            return Ok((revised,proof,consumed));
-        }
-        if python&&declared_kind==Some("method"){
-            return Err("A Python method rename requires verified class and receiver bindings; no rename was made".into());
+        if python{
+            // A plain rename selects semantics, not an instruction to
+            // replace every identically spelled token in the selected file.
+            return match declared_kind{
+                None|Some("function")=>{
+                    let (revised,proof)=rename_callable::callable(src,old,new,cancel)?;
+                    Ok((revised,proof,consumed))
+                },
+                Some("method")=>Err("A Python method rename requires verified class and receiver bindings; no rename was made".into()),
+                _=>Err("This Python binding cannot yet be renamed safely. No rename was made; select an exact source span if you intend a text edit.".into()),
+            };
         }
         let (new_src,n)=rename(src,old,new,python,cancel)?;
         return Ok((new_src,json!({"change":"rename","from":old,"to":new,"tokens":n}),consumed));
