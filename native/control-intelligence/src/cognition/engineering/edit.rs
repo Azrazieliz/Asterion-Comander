@@ -440,6 +440,19 @@ pub(super) fn edit(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
     };
     match repair{
+        Ok(Some((_,mut proof))) if proof["repairEvidenceNeeded"].is_object()=>{
+            let mut evidence=proof["repairEvidenceNeeded"].take();
+            evidence["baseRevision"]=json!(base);
+            let wider=evidence["returnArms"].as_array().is_some_and(|arms|
+                arms.iter().any(|arm|arm["needsWiderFit"]==true));
+            let detail=if wider{
+                "Add fitting examples that leave an unused input for separate validation."
+            }else{
+                "Add separate validation examples inside the fitting bounds for each selected return."
+            };
+            return Ok(json!({"state":"unresolved","objectiveComplete":false,"codeExecuted":false,
+                "baseRevision":base,"detail":detail,"repairEvidenceNeeded":evidence}));
+        },
         Ok(Some((next,proof)))=>{operations.push(proof);current=next;},
         Ok(None)=>{},
         Err(detail)=>{checked(cancel)?;return Ok(json!({"state":"unresolved","objectiveComplete":false,

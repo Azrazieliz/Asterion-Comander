@@ -22,6 +22,17 @@ final class AssistantSession {
     private final InferenceGate nativeRequests=new InferenceGate(()->{},()->{});
     private volatile String activeNativeInvocation="";
     private boolean actionBusy;
+    // Only the immediate validated edit exchange may accept supplemental
+    // evidence. This review state is not a saved draft or an automatic retry.
+    private PendingSourceEvidence pendingSourceEvidence;
+    private record PendingSourceEvidence(AssistantConversation owner,AssistantConversation.Message reply,
+                                         String project,String sourceId,String baseRevision,String requirements){
+        boolean matches(AssistantConversation current){
+            return owner==current&&project.equals(current.project)&&sourceId.equals(current.pendingSourceId)&&
+                !current.messages.isEmpty()&&current.messages.get(current.messages.size()-1)==reply&&
+                "unresolved".equals(reply.state);
+        }
+    }
     // Main-thread owned. The worker receives only the last delivered turn's context.
     private JSONObject transientCognition;
     private String transientConversation="";
@@ -72,6 +83,7 @@ final class AssistantSession {
         deletingConversation=null;
         if(conversation==owner){
             if(confirmed){
+                if(pendingSourceEvidence!=null&&pendingSourceEvidence.owner()==owner)pendingSourceEvidence=null;
                 if(transientConversation.startsWith(owner.id+"/")){transientCognition=null;transientConversation="";}
                 conversation=new AssistantConversation();
                 android.content.SharedPreferences prefs=app.getSharedPreferences("control",Context.MODE_PRIVATE);
@@ -100,7 +112,18 @@ final class AssistantSession {
             changed();
             return false;
         }
+        if(!owner.pendingSourceId.isEmpty()&&validationSection(exactDraft)&&
+                (pendingSourceEvidence==null||!pendingSourceEvidence.matches(owner))){
+            status="That edit is no longer waiting for examples. Keep the revision attached and send the full repair request with its validation examples.";
+            changed();
+            return false;
+        }
         return send(context,exactDraft,"",null,true);
+    }
+    private static boolean validationSection(String text){
+        String body=text.strip();int newline=body.indexOf('\n');
+        return newline>=0&&body.substring(0,newline).strip().equalsIgnoreCase("Validation:")&&
+            !body.substring(newline+1).isBlank();
     }
     void sendVoice(Context context,String prompt,String locale){send(context,prompt,VoiceReplyPolicy.canonicalLocale(locale),null,false);}
     boolean sendImage(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
@@ -115,10 +138,14 @@ final class AssistantSession {
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
+        PendingSourceEvidence waiting=pendingSourceEvidence;
+        PendingSourceEvidence followup=consumeDraft&&image==null&&waiting!=null&&waiting.matches(target)&&
+            validationSection(prompt)?waiting:null;
         // The accepted message and empty composer are written in one
         // encrypted history row; voice and tool turns keep the draft.
         long generation=consumeDraft?target.beginDraft(prompt):target.begin(prompt);
         if(generation<0)return false;
+        pendingSourceEvidence=null;
         String admittedPrompt=consumeDraft?prompt.trim():prompt;
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
@@ -148,7 +175,7 @@ final class AssistantSession {
                 String exact=admittedPrompt.strip();
                 if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");
                 if(!source.sourceId.isEmpty()){
-                    editProject(app,target,generation,source,response,exact,invocation,request,runtime,consumeDraft);
+                    editProject(app,target,generation,source,response,exact,invocation,request,runtime,consumeDraft,followup);
                     return;
                 }
                 // The composer and voice submit text, including pasted JSON or code.
@@ -210,7 +237,7 @@ final class AssistantSession {
     private void editProject(Context app,AssistantConversation target,long generation,
                              AssistantConversation.Message source,AssistantConversation.Message response,
                              String requirement,String invocation,InferenceGate.Request request,
-                             ControlCognitionRuntime runtime,boolean manualSend)throws Exception{
+                             ControlCognitionRuntime runtime,boolean manualSend,PendingSourceEvidence followup)throws Exception{
         String project=source.sourceProject,selectedId=source.sourceId,name=source.sourceName;
         if(!target.project.equals(project))throw new SecurityException("selected_document_scope");
         String original;
@@ -218,15 +245,28 @@ final class AssistantSession {
         catch(IllegalArgumentException absent){
             if(!"source_missing".equals(absent.getMessage()))throw absent;
             finishProjectEdit(app,target,generation,response,request,project,selectedId,name,"",
-                "The selected revision is no longer available. No edit was made.",false);
+                "The selected revision is no longer available. No edit was made.",false,null);
             return;
         }
         ProjectSourceText base=new ProjectSourceText(name,original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String requirements=requirement;
+        if(followup!=null){
+            if(!base.digest.equals(followup.baseRevision())||!selectedId.equals(followup.sourceId())||
+                    !project.equals(followup.project())){
+                finishProjectEdit(app,target,generation,response,request,project,selectedId,name,"",
+                    "This isn’t the same revision as the earlier edit. No edit was made.",false,null);
+                return;
+            }
+            // The new section is read under the existing native validation
+            // grammar. Never move an owner validation example into fitting.
+            requirements=followup.requirements()+"\n"+requirement;
+        }
         String revision="",report;
+        boolean needsValidation=false;
         try{
             JSONObject edit=runtime.executeCancellable(new JSONObject().put("operation","cognition.engineering.edit")
                 .put("source",original).put("filename",base.name).put("baseRevision",base.digest)
-                .put("requirements",requirement).put("requestId",invocation).put("project",project)
+                .put("requirements",requirements).put("requestId",invocation).put("project",project)
                 .put("conversation_id",target.id),request::isCancelled);
             if("edited".equals(edit.opt("state"))&&Boolean.TRUE.equals(edit.opt("objectiveComplete"))){
                 ProjectSourceText revised=new ProjectSourceText(base.name,edit.getString("source").getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -234,8 +274,16 @@ final class AssistantSession {
                     throw new SecurityException("source_edit_revision_mismatch");
                 revision=ControlAssistantMemory.retainEdit(app,project,selectedId,original,revised,request::isCancelled);
                 report=savedEditReport(base,revised,edit);
-            }else report="No revision saved. "+(edit.opt("failedRequirement") instanceof Number line?"Line "+line+" · ":"")
-                +edit.optString("detail","The requested edit is unresolved.");
+            }else{
+                RepairEvidence evidence=validationNeeded(edit,base.digest);
+                needsValidation=evidence==RepairEvidence.VALIDATION;
+                report=switch(evidence){
+                    case VALIDATION->"No revision saved. I need separate check examples inside the range of the fitting examples.";
+                    case WIDER_FIT->"No revision saved. Some fitted return paths have no unused inputs in their current range to check. More validation examples alone won’t qualify this edit.";
+                    case NONE->"No revision saved. "+(edit.opt("failedRequirement") instanceof Number line?"Line "+line+" · ":"")
+                        +edit.optString("detail","The requested edit is unresolved.");
+                };
+            }
         }catch(InterruptedException stopped){
             if(!request.isCancelled())throw stopped;
             report="Edit stopped. No revision saved.";
@@ -249,7 +297,29 @@ final class AssistantSession {
         // implicitly: the existing Edit saved revision action selects the
         // committed result by exact ID when the owner wants to keep editing.
         boolean restore=manualSend&&revision.isEmpty()&&sameEditSource(app,project,selectedId,original);
-        finishProjectEdit(app,target,generation,response,request,project,selectedId,base.name,revision,report,restore);
+        PendingSourceEvidence next=restore&&needsValidation?
+            new PendingSourceEvidence(target,response,project,selectedId,base.digest,requirements):null;
+        finishProjectEdit(app,target,generation,response,request,project,selectedId,base.name,revision,report,restore,next);
+    }
+    private enum RepairEvidence{NONE, VALIDATION, WIDER_FIT}
+    private static RepairEvidence validationNeeded(JSONObject edit,String baseRevision){
+        JSONObject needed=edit.optJSONObject("repairEvidenceNeeded");
+        if(!"unresolved".equals(edit.opt("state"))||!Boolean.FALSE.equals(edit.opt("objectiveComplete"))||
+                !Boolean.FALSE.equals(edit.opt("codeExecuted"))||!baseRevision.equals(edit.opt("baseRevision"))||
+                needed==null||!"asterion.control.source-repair-evidence-needed/1".equals(needed.opt("schema"))||
+                !"validation".equals(needed.opt("phase"))||!"held-out-in-bounds".equals(needed.opt("kind"))||
+                !Boolean.FALSE.equals(needed.opt("candidateConstructed"))||!Boolean.FALSE.equals(needed.opt("sourceChanged"))||
+                !baseRevision.equals(needed.opt("baseRevision"))||!(needed.opt("fitObservationCount") instanceof Number count)||
+                count.longValue()<=0)return RepairEvidence.NONE;
+        org.json.JSONArray arms=needed.optJSONArray("returnArms");
+        if(arms==null||arms.length()==0)return RepairEvidence.NONE;
+        boolean wider=false;
+        for(int i=0;i<arms.length();i++){
+            JSONObject arm=arms.optJSONObject(i);
+            if(arm==null||!(arm.opt("needsWiderFit") instanceof Boolean needsWiderFit))return RepairEvidence.NONE;
+            wider|=needsWiderFit;
+        }
+        return wider?RepairEvidence.WIDER_FIT:RepairEvidence.VALIDATION;
     }
     private static boolean sameEditSource(Context app,String project,String id,String original){
         try{return original.equals(ControlAssistantMemory.readProjectSource(app,project,id));}
@@ -257,7 +327,7 @@ final class AssistantSession {
     }
     private void finishProjectEdit(Context app,AssistantConversation target,long generation,AssistantConversation.Message response,
                                    InferenceGate.Request request,String project,String selectedId,String name,String revision,
-                                   String report,boolean restore){
+                                   String report,boolean restore,PendingSourceEvidence next){
         main.post(()->{
             if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
             if(conversation!=target||!project.equals(target.project)||target.messages.isEmpty()||
@@ -268,11 +338,18 @@ final class AssistantSession {
             if(saved){
                 if(stopped)detail+="\nStop did not prevent the save.";
                 detail+="\nChoose Edit saved revision to keep editing this version.";
-            }else if(reattach)detail+="\nThe same revision is still attached. You can revise the request or remove the attachment.";
+            }else if(reattach){
+                if(next!=null&&!stopped)
+                    detail+="\nThe same revision is still attached. Reply with Validation: on the first line and the new examples below. You don’t need to retype the original request.";
+                else detail+="\nThe same revision is still attached. You can revise the request or remove the attachment.";
+            }
             if(!target.update(generation,detail,saved?"completed":stopped?"cancelled":"unresolved"))return;
             if(saved){
                 response.sourceId=revision;response.sourceProject=project;response.sourceName=name;
-            }else if(reattach)target.selectSource(selectedId,name);
+            }else if(reattach){
+                target.selectSource(selectedId,name);
+                if(!stopped)pendingSourceEvidence=next;
+            }
             status=saved?"Project revision saved":stopped?"Edit stopped":"No new revision verified";
             save(app);changed();
         });
