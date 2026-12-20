@@ -116,6 +116,9 @@ enum RoleCue{VariableSubject,VariableObject,Grounded}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct RoleEvidence{
     cue:RoleCue,features:Vec<(u16,i8)>,
+    // A separate learned view has no whole-word or fixed role coordinate.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    subwords:Vec<(u16,i8)>,
     // Attributed soundness metadata, never added to lexical input features.
     #[serde(default,skip_serializing_if="Option::is_none")]
     verified_relation:Option<String>,
@@ -323,6 +326,28 @@ fn edge_signs(masked:&[String])->Option<[u64;4]>{
 fn grounded_shape()->Shape{
     Shape{mentions:2,prior:0,variable:false,negative:false,prior_negative:false,joins:0,edge_negation:[0;4],dual:false}
 }
+fn role_subwords(word:&str)->Vec<(u16,i8)>{
+    let chars=word.char_indices().map(|(at,_)|at).chain(std::iter::once(word.len())).collect::<Vec<_>>();
+    let extent=chars.len().saturating_sub(1);
+    let mut bins=[0i32;WIDTH];
+    let mut add=|namespace:u8,token:&[u8]|{
+        // Non-secret feature addressing only. Distinct scopes reduce
+        // accidental aliasing between root beginnings and inner n-grams.
+        let code=token.iter().fold(2166136261u32^u32::from(namespace),|h,b|
+            (h^u32::from(*b)).wrapping_mul(16777619));
+        let sign=if code&0x8000_0000==0{1}else{-1};
+        let index=(code as usize)%WIDTH;
+        bins[index]=bins[index].saturating_add(sign);
+    };
+    for width in 2..=4.min(extent.saturating_sub(1)){
+        add(42,&word.as_bytes()[..chars[width]]);
+        for span in chars.windows(width+1){
+            add(43,&word.as_bytes()[span[0]..span[width]]);
+        }
+    }
+    bins.into_iter().enumerate().filter_map(|(i,weight)|
+        (weight!=0).then_some((i as u16,weight.signum() as i8))).collect()
+}
 fn role_evidence(words:&[String],shape:Shape)->Option<RoleEvidence>{
     if shape.joins!=0||shape.negative||shape.dual{return None;}
     let words=words.iter().map(String::as_str).collect::<Vec<_>>();
@@ -344,7 +369,8 @@ fn role_evidence(words:&[String],shape:Shape)->Option<RoleEvidence>{
     // Only the relation surface enters this projection: no entity name,
     // answer variable, auxiliary, order, or prior-focus identity is fitted.
     let features=features(&[verb.to_owned()],grounded_shape());
-    (!features.is_empty()).then_some(RoleEvidence{cue,features,verified_relation:None,prior_relation:None})
+    let subwords=role_subwords(verb);
+    (!features.is_empty()).then_some(RoleEvidence{cue,features,subwords,verified_relation:None,prior_relation:None})
 }
 fn prepare(text:&str,context:&Value)->Option<Prepared>{
     if context["language"].as_str().is_some_and(|language|!matches!(language,"en"|"auto")){return None;}
@@ -571,13 +597,24 @@ impl Weights{
         if let Some(rival)=rival{self.write(&rival,features,-1);}
         self.write(frame,features,1);
     }
-    fn train_role(&mut self,row:&Example){
+    fn train_role(&mut self,row:&Example,shared_only:bool){
         let Some(role)=row.role.as_ref().filter(|role|role.cue!=RoleCue::Grounded&&role.matches(&row.frame))
             else{return;};
+        let features=if shared_only{&role.subwords}else{&role.features};
+        if features.is_empty(){return;}
         let Some(relation)=role.verified_relation.as_ref()else{return;};
         let neutral=Frame::Single(Clause{predicate:Predicate::Literal(relation.clone()),
             arguments:[Slot::Mention(0),Slot::Mention(1)],negative:false});
-        self.train_row(&neutral,&role.features,grounded_shape());
+        self.train_row(&neutral,features,grounded_shape());
+    }
+    fn select_shared_role(&self,features:&[(u16,i8)])->Option<&Frame>{
+        let frame=self.select(features,grounded_shape())?;
+        let row=self.rows.get(self.rows.binary_search_by(|row|row.frame.cmp(frame)).ok()?)?;
+        // Do not guess on a strong accidental collision. The chosen native
+        // relation needs multiple independent supporting n-gram coordinates.
+        let support=features.iter().filter(|(index,sign)|
+            row.values.get(usize::from(*index)).is_some_and(|weight|i32::from(*weight)*i32::from(*sign)>0)).count();
+        (support>=3&&support.saturating_mul(3)>=features.len()).then_some(frame)
     }
     fn write(&mut self,frame:&Frame,features:&[(u16,i8)],direction:i16){
         let at=match self.rows.binary_search_by(|row|row.frame.cmp(frame)){
@@ -641,13 +678,14 @@ fn select_query(weights:&Weights,banks:Banks<'_>,features:&[(u16,i8)],shape:Shap
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Route{Whole,JoinedFactors,GroundedRoles}
-fn decision(weights:&Weights,banks:Banks<'_>,grounding:Option<&Weights>,features:&[(u16,i8)],shape:Shape,
+enum Route{Whole,JoinedFactors,GroundedRoles,GroundedSubwords}
+type LexicalBanks<'a>=(Option<&'a Weights>,Option<&'a Weights>);
+fn decision(weights:&Weights,banks:Banks<'_>,grounding:LexicalBanks<'_>,features:&[(u16,i8)],shape:Shape,
             arms:&[Arm],role:Option<&RoleEvidence>)->Option<(Frame,Route)>{
     let normal=select_query(weights,banks,features,shape,arms);
-    let grounded=if shape.joins==0&&!shape.negative&&!shape.dual&&shape.mentions==2&&!shape.variable{
-        role.filter(|e|e.cue==RoleCue::Grounded).and_then(|e|grounding?.select(&e.features,grounded_shape()))
-    }else{None};
+    let lexical=role.filter(|e|e.cue==RoleCue::Grounded&&shape.joins==0&&!shape.negative&&
+        !shape.dual&&shape.mentions==2&&!shape.variable);
+    let grounded=lexical.and_then(|e|grounding.0?.select(&e.features,grounded_shape()));
     match (normal,grounded){
         (Some((known,_)),Some(transferred)) if &known!=transferred&&
             !matches!((&known,transferred), (Frame::Single(a),Frame::Single(b)) if
@@ -655,7 +693,10 @@ fn decision(weights:&Weights,banks:Banks<'_>,grounding:Option<&Weights>,features
                 matches!(&b.predicate,Predicate::Literal(name) if role.and_then(|e|e.prior_relation.as_deref())==Some(name.as_str())))=>None,
         (Some((known,joined)),_)=>Some((known,if joined{Route::JoinedFactors}else{Route::Whole})),
         (None,Some(transferred))=>Some((transferred.clone(),Route::GroundedRoles)),
-        (None,None)=>None,
+        // The subword view fills a genuinely unresolved relation only. It
+        // does not pick sides in an older conflict or disturb a known answer.
+        (None,None)=>lexical.and_then(|e|grounding.1?.select_shared_role(&e.subwords))
+            .map(|frame|(frame.clone(),Route::GroundedSubwords)),
     }
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -668,12 +709,15 @@ struct Active{weights:Weights,revision:String,
     dual_factors:bool,
     #[serde(default,skip_serializing_if="Option::is_none")]
     grounding:Option<Weights>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    shared_grounding:Option<Weights>,
 }
 impl Active{
+    fn lexical(&self)->LexicalBanks<'_>{(self.grounding.as_ref(),self.shared_grounding.as_ref())}
     fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref(),self.dual_factors)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
-enum Phase{Fit,FitFactors,FitGrounding,FitCheck,HeldOut}
+enum Phase{Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,HeldOut}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
@@ -709,13 +753,22 @@ struct Trial{
     novel_grounded_roles:usize,
     #[serde(default,skip_serializing_if="false_value")]
     fit_grounding:bool,
+    #[serde(default)]
+    shared_grounding:Weights,
+    #[serde(default)]
+    shared_grounding_assessment:Assessment,
+    #[serde(default)]
+    lexical_transfers:usize,
+    #[serde(default,skip_serializing_if="false_value")]
+    fit_shared_grounding:bool,
 }
 
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
 struct Assessment{right:usize,regressions:usize,wrong:usize}
 fn correct(row:&Example,outcome:Option<&(Frame,Route)>)->bool{
     outcome.is_some_and(|(frame,route)|frame==&row.frame||
-        *route==Route::GroundedRoles&&row.role.as_ref().is_some_and(|role|role.matches_grounded(frame)))
+        matches!(route,Route::GroundedRoles|Route::GroundedSubwords)&&
+            row.role.as_ref().is_some_and(|role|role.matches_grounded(frame)))
 }
 impl Assessment{
     fn record(&mut self,expected:&Example,baseline:bool,proposed:Option<&(Frame,Route)>){
@@ -770,7 +823,7 @@ impl ContextModel{
         let active=self.active.as_ref()?;
         let prepared=prepare(utterance,context)?;
         if self.challenged.contains(&prepared.pattern()){return None;}
-        let (frame,route)=decision(&active.weights,active.banks(),active.grounding.as_ref(),
+        let (frame,route)=decision(&active.weights,active.banks(),active.lexical(),
             &prepared.features,prepared.shape,&prepared.arms,prepared.role.as_ref())?;
         let atoms=prepared.realize(&frame)?;
         let atom_count=atoms.len();
@@ -778,7 +831,8 @@ impl ContextModel{
         Some(json!({"act":"query","atoms":atoms,"composition":PROFILE,
             "contextModel":{"revision":active.revision,"priorSource":prepared.prior_source,
                 "joinedAtoms":atom_count,"factorizedComposition":route==Route::JoinedFactors,
-                "groundedRoleTransfer":route==Route::GroundedRoles,
+                "groundedRoleTransfer":matches!(route,Route::GroundedRoles|Route::GroundedSubwords),
+                "groundedLexicalTransfer":route==Route::GroundedSubwords,
                 "coordinatedNegation":scoped_negation,"twoAnswerRoles":prepared.shape.dual,
                 "readOnly":true,"heldOutQualified":true,"independentGeneralizationQualified":false}}))
     }
@@ -802,7 +856,11 @@ impl ContextModel{
             grounding:self.active.as_ref().and_then(|m|m.grounding.clone()).unwrap_or_default(),
             grounding_assessment:Assessment::default(),novel_grounded_roles:0,
             fit_grounding:self.observations.iter().any(|row|row.split==Split::HeldOut&&
-                row.role.as_ref().is_some_and(|role|role.cue==RoleCue::Grounded))});
+                row.role.as_ref().is_some_and(|role|role.cue==RoleCue::Grounded)),
+            shared_grounding:self.active.as_ref().and_then(|m|m.shared_grounding.clone()).unwrap_or_default(),
+            shared_grounding_assessment:Assessment::default(),lexical_transfers:0,
+            fit_shared_grounding:self.observations.iter().any(|row|row.split==Split::HeldOut&&
+                row.role.as_ref().is_some_and(|role|role.cue==RoleCue::Grounded&&!role.subwords.is_empty()))});
     }
     /// Caller supplies explicit user approval for a separately proof-backed
     /// interpretation. Learning is never inferred from ordinary conversation.
@@ -907,13 +965,14 @@ impl ContextModel{
                             }
                         }else if trial.fit_signed{trial.signed_factors.train(row);}
                     },
-                    Phase::FitGrounding if row.split==Split::Fit=>trial.grounding.train_role(row),
+                    Phase::FitGrounding if row.split==Split::Fit=>trial.grounding.train_role(row,false),
+                    Phase::FitSubwords if row.split==Split::Fit=>trial.shared_grounding.train_role(row,true),
                     Phase::FitCheck if row.split==Split::Fit=>{
                         trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
                         let baseline=self.active.as_ref().and_then(|active|
-                            decision(&active.weights,active.banks(),active.grounding.as_ref(),
+                            decision(&active.weights,active.banks(),active.lexical(),
                                 &row.features,row.shape,&row.arms,row.role.as_ref()));
                         let before=correct(row,baseline.as_ref());
                         let direct=trial.weights.select(&row.features,row.shape);
@@ -922,7 +981,7 @@ impl ContextModel{
                             else if row.frame.is_dual(){trial.qualified_dual_atoms.insert(row.frame.clone());}
                         }
                         let prior_banks=self.active.as_ref().map(Active::banks).unwrap_or((None,None,false));
-                        let prior_grounding=self.active.as_ref().and_then(|active|active.grounding.as_ref());
+                        let prior_grounding=self.active.as_ref().map(Active::lexical).unwrap_or((None,None));
                         let proposed_dual=prior_banks.2||trial.fit_dual;
                         let preserved=decision(&trial.weights,prior_banks,prior_grounding,
                             &row.features,row.shape,&row.arms,row.role.as_ref());
@@ -944,7 +1003,7 @@ impl ContextModel{
                         // banks. Do not mix in an unassessed combination of
                         // updated graph and updated lexical projections.
                         let grounded=if trial.fit_grounding&&row.role.as_ref().is_some_and(|e|e.cue==RoleCue::Grounded){
-                            decision(&trial.weights,prior_banks,Some(&trial.grounding),
+                            decision(&trial.weights,prior_banks,(Some(&trial.grounding),prior_grounding.1),
                                 &row.features,row.shape,&row.arms,row.role.as_ref())
                         }else{preserved.clone()};
                         trial.grounding_assessment.record(row,before,grounded.as_ref());
@@ -959,6 +1018,20 @@ impl ContextModel{
                                     trial.novel_grounded_roles+=1;
                                 }
                             }
+                        }
+                        let shared=if trial.fit_shared_grounding&&row.role.as_ref().is_some_and(|role|
+                            role.cue==RoleCue::Grounded&&!role.subwords.is_empty()){
+                            decision(&trial.weights,prior_banks,(prior_grounding.0,Some(&trial.shared_grounding)),
+                                &row.features,row.shape,&row.arms,row.role.as_ref())
+                        }else{preserved.clone()};
+                        trial.shared_grounding_assessment.record(row,before,shared.as_ref());
+                        if shared.as_ref().is_some_and(|(_,route)|*route==Route::GroundedSubwords)&&
+                            correct(row,shared.as_ref())&&row.role.as_ref().is_some_and(|held|
+                                !self.observations.iter().any(|known|known.split==Split::Fit&&
+                                    known.role.as_ref().is_some_and(|fit|fit.features==held.features))){
+                            // A new name or argument layout is not evidence
+                            // of lexical transfer if the verb form was fitted.
+                            trial.lexical_transfers+=1;
                         }
                         let unseen=row.frame.relation_combination().is_some_and(|signature|
                             !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature)));
@@ -982,8 +1055,10 @@ impl ContextModel{
             trial.cursor=0;
             match trial.phase{
                 Phase::Fit=>trial.phase=Phase::FitFactors,
-                Phase::FitFactors=>trial.phase=if trial.fit_grounding{Phase::FitGrounding}else{Phase::FitCheck},
-                Phase::FitGrounding=>trial.phase=Phase::FitCheck,
+                Phase::FitFactors=>trial.phase=if trial.fit_grounding{Phase::FitGrounding}
+                    else if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::FitCheck},
+                Phase::FitGrounding=>trial.phase=if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::FitCheck},
+                Phase::FitSubwords=>trial.phase=Phase::FitCheck,
                 Phase::FitCheck if trial.fit_failures==0=>trial.phase=Phase::HeldOut,
                 Phase::FitCheck if trial.prior_failures.is_none_or(|n|trial.fit_failures<n)=>{
                     trial.prior_failures=Some(trial.fit_failures);
@@ -1008,12 +1083,18 @@ impl ContextModel{
                             (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
                     let best_graph_score=if signed_qualified{trial.signed_assessment.right}
                         else if positive_qualified{trial.factored_assessment.right}else{trial.held_after};
-                    let grounded_qualified=can_promote&&trial.fit_grounding&&trial.novel_grounded_roles>0&&
+                    let exact_role_qualified=can_promote&&trial.fit_grounding&&trial.novel_grounded_roles>0&&
                         trial.grounding_assessment.improves(trial.held_before)&&
                         trial.grounding_assessment.right>best_graph_score;
-                    let signed_published=signed_qualified&&!grounded_qualified;
-                    let factored_qualified=(positive_qualified||signed_qualified)&&!grounded_qualified;
-                    let qualified=grounded_qualified||factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
+                    let best_established=if exact_role_qualified{trial.grounding_assessment.right}else{best_graph_score};
+                    let shared_qualified=can_promote&&trial.fit_shared_grounding&&trial.lexical_transfers>0&&
+                        trial.shared_grounding_assessment.improves(trial.held_before)&&
+                        trial.shared_grounding_assessment.right>=best_established;
+                    let grounded_qualified=exact_role_qualified&&!shared_qualified;
+                    let learned_role_published=grounded_qualified||shared_qualified;
+                    let signed_published=signed_qualified&&!learned_role_published;
+                    let factored_qualified=(positive_qualified||signed_qualified)&&!learned_role_published;
+                    let qualified=learned_role_published||factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
                         trial.held_after>trial.held_before);
                     let factors=if factored_qualified{Some(trial.factors)}else{
                         self.active.as_ref().and_then(|active|active.factors.clone())
@@ -1026,7 +1107,13 @@ impl ContextModel{
                     let grounding=if grounded_qualified{Some(trial.grounding)}else{
                         self.active.as_ref().and_then(|active|active.grounding.clone())
                     };
-                    let revision=if let Some(role_weights)=grounding.as_ref(){
+                    let shared_grounding=if shared_qualified{Some(trial.shared_grounding)}else{
+                        self.active.as_ref().and_then(|active|active.shared_grounding.clone())
+                    };
+                    let revision=if let Some(shared)=shared_grounding.as_ref(){
+                        digest("control.context-frame.factor-weights/5",&json!({"whole":trial.weights,"factors":factors,
+                            "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":grounding,"subwords":shared}))?
+                    }else if let Some(role_weights)=grounding.as_ref(){
                         digest("control.context-frame.factor-weights/4",&json!({"whole":trial.weights,"factors":factors,
                             "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":role_weights}))?
                     }else if dual_factors{
@@ -1041,14 +1128,15 @@ impl ContextModel{
                     };
                     if qualified{
                         self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),
-                            factors,signed_factors,dual_factors,grounding});
+                            factors,signed_factors,dual_factors,grounding,shared_grounding});
                         self.rollback_ready=true;
                     }
                     let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
                     result["candidateRevision"]=json!(revision);
                     result["fitFailures"]=json!(trial.fit_failures);
                     result["heldOutBefore"]=json!(trial.held_before);
-                    let assessed=if grounded_qualified{trial.grounding_assessment}
+                    let assessed=if shared_qualified{trial.shared_grounding_assessment}
+                        else if grounded_qualified{trial.grounding_assessment}
                         else if signed_published{trial.signed_assessment}
                         else if factored_qualified{trial.factored_assessment}
                         else{Assessment{right:trial.held_after,regressions:trial.held_regressions,wrong:trial.held_wrong}};
@@ -1058,7 +1146,9 @@ impl ContextModel{
                     result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
                     result["signedCompositionActivated"]=json!(signed_published);
                     result["novelGroundedRoleHeldOut"]=json!(trial.novel_grounded_roles);
-                    result["groundedRoleTransferActivated"]=json!(grounded_qualified);
+                    result["groundedRoleTransferActivated"]=json!(learned_role_published);
+                    result["newVerbFormsGroundedHeldOut"]=json!(trial.lexical_transfers);
+                    result["groundedLexicalTransferActivated"]=json!(shared_qualified);
                     result["novelDualComposedHeldOut"]=json!(trial.novel_dual_compositions);
                     result["twoRoleCompositionActivated"]=json!(newly_dual);
                     result["allDualAtomicFramesQualified"]=json!(dual_atoms_qualified);
