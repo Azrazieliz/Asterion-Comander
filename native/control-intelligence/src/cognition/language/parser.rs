@@ -75,12 +75,21 @@ struct PreparedForm {
     surface:String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all="camelCase")]
+struct EditorialStage {
+    variant:u8,
+    earlier_work:u64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Checkpoint {
     schema: String,
     input_digest: String,
     model_revision: String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    editorial_stage:Option<EditorialStage>,
     agenda: VecDeque<Task>,
     seen_items: BTreeSet<String>,
     seeded: BTreeSet<String>,
@@ -837,10 +846,11 @@ fn seal(state:&mut Checkpoint)->Result<(),String>{
     state.state_digest.clear();state.state_digest=digest("control-language-parse-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())
 }
 
-fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[String])->Result<Checkpoint,String>{
-    if let Some(value)=request.get("checkpoint"){
+fn checkpoint(request:&Value,prior:Option<&Value>,input_digest:&str,model:&LanguageModel,roots:&[String],
+              editorial_stage:Option<EditorialStage>)->Result<Checkpoint,String>{
+    if let Some(value)=prior{
         let mut state:Checkpoint=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_CHECKPOINT: {e}"))?;
-        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2")||state.model_revision!=model.revision||state.input_digest!=input_digest{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language or semantic revision".into());}
+        if !matches!(state.schema.as_str(),"asterion.control.language.parse/1"|"asterion.control.language.parse/2")||state.model_revision!=model.revision||state.input_digest!=input_digest||state.editorial_stage!=editorial_stage{return Err("E_LANGUAGE_CHECKPOINT: changed input, grammar, language, or replay policy".into());}
         let expected=state.state_digest.clone();seal(&mut state)?;
         if expected!=state.state_digest{return Err("E_LANGUAGE_CHECKPOINT: corrupted serialized computation".into());}
         if state.schema=="asterion.control.language.parse/1"{
@@ -857,7 +867,7 @@ fn checkpoint(request:&Value,input_digest:&str,model:&LanguageModel,roots:&[Stri
     }
     let mut agenda=VecDeque::new();let mut seeded=BTreeSet::new();
     for category in roots{seeded.insert(seed_key(category,0));agenda.push_back(Task::Seed{category:category.clone(),position:0,cursor:0});}
-    Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),agenda,
+    Ok(Checkpoint{schema:"asterion.control.language.parse/2".into(),input_digest:input_digest.into(),model_revision:model.revision.clone(),editorial_stage,agenda,
         seen_items:BTreeSet::new(),seeded,nodes:Vec::new(),node_keys:BTreeSet::new(),waiters:Vec::new(),total_work:0,
         verification_cursor:0,verification_roots:(request["referenceLinearScans"]!=true).then(Vec::new),
         distinct_root_witnesses:true,propagate_local_proofs:true,verified:BTreeMap::new(),prepared_forms:BTreeMap::new(),preparation_evicted_at:None,state_digest:String::new()})
@@ -925,9 +935,153 @@ fn discard_preparation_if_needed(state:&mut Checkpoint,resident:&mut u64,cache_b
     if *resident>memory{drop_preparation(state,resident,cache_bytes,memory);}
 }
 
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+struct WritingEdit {
+    original_bytes:[usize;2],
+    canonical_bytes:[usize;2],
+    original:char,
+    canonical:char,
+}
+
+struct EditorialPlan {
+    surface:String,
+    edits:Vec<WritingEdit>,
+}
+
+impl EditorialPlan{
+    fn memory_estimate(&self)->u64{
+        (self.surface.capacity() as u64).saturating_add((self.edits.capacity() as u64)
+            .saturating_mul(std::mem::size_of::<WritingEdit>() as u64))
+    }
+
+    fn reverses_to(&self,original:&str)->bool{
+        let mut original_at=0;let mut canonical_at=0;
+        for edit in &self.edits{
+            let [a,z]=edit.original_bytes;let [p,q]=edit.canonical_bytes;
+            let (Some(before),Some(after),Some(observed),Some(derived))=(original.get(original_at..a),
+                self.surface.get(canonical_at..p),original.get(a..z),self.surface.get(p..q))else{return false;};
+            if before!=after||!observed.chars().eq([edit.original])||!derived.chars().eq([edit.canonical]){return false;}
+            original_at=z;canonical_at=q;
+        }
+        original.get(original_at..)==self.surface.get(canonical_at..)
+    }
+}
+
+fn first_token(surface:&str)->&str{
+    surface.split(|ch:char|!ch.is_alphanumeric()&&!matches!(ch,'\''|'\u{2019}'|'_'|'-')).next().unwrap_or("")
+}
+
+fn initial_case_change(request:&Value,raw:&str)->Option<char>{
+    let mut chars=raw.chars();
+    let first=chars.next()?;
+    if !first.is_ascii_alphabetic()||!chars.next().is_some_and(|next|next.is_ascii_lowercase()){return None;}
+    let token=first_token(raw);
+    // An observed exact spelling may be a proper name or other distinct
+    // entry. Never reinterpret that spelling as a different case form.
+    if request["model"]["grammar"]["lexemes"].as_array().into_iter().flatten().any(|lexeme|
+        lexeme["language"]=="en"&&lexeme["forms"].as_array().into_iter().flatten()
+            .filter_map(|form|form["text"].as_str()).any(|spelling|first_token(spelling)==token)){
+        return None;
+    }
+    Some(if first.is_ascii_uppercase(){first.to_ascii_lowercase()}else{first.to_ascii_uppercase()})
+}
+
+/// Exhaust only the explicitly supported, source-neutral typography modes:
+/// interior apostrophe, initial case, then their composition. Sentence-final
+/// punctuation, whitespace, word identity and grammar are never rewritten.
+fn editorial_plan(request:&Value,raw:&str,variant:u8)->Option<EditorialPlan>{
+    let (apostrophe,case)=match variant{0=>(true,false),1=>(false,true),2=>(true,true),_=>return None};
+    if apostrophe&&!raw.contains('\u{2019}'){return None;}
+    let initial=if case{Some(initial_case_change(request,raw)?)}else{None};
+    let mut chars=raw.char_indices().peekable();
+    let mut previous=None::<char>;let mut surface=String::new();let mut edits=Vec::new();let mut apostrophe_seen=false;
+    while let Some((at,ch))=chars.next(){
+        let replacement=if at==0&&initial.is_some(){initial.unwrap()}
+            else if apostrophe&&ch=='\u{2019}'&&previous.is_some_and(char::is_alphabetic)
+                &&chars.peek().is_some_and(|(_,next)|next.is_alphabetic()){
+                apostrophe_seen=true;'\''
+            }else{ch};
+        let canonical_at=surface.len();surface.push(replacement);
+        if replacement!=ch{
+            edits.push(WritingEdit{original_bytes:[at,at+ch.len_utf8()],canonical_bytes:[canonical_at,surface.len()],
+                original:ch,canonical:replacement});
+        }
+        previous=Some(ch);
+    }
+    if edits.is_empty()||apostrophe&&!apostrophe_seen{return None;}
+    Some(EditorialPlan{surface,edits})
+}
+
+fn progress_work(result:&Value,key:&str)->Result<u64,String>{
+    result["progress"][key].as_u64().ok_or_else(||"E_LANGUAGE_INVARIANT: parse work receipt missing".into())
+}
+
+fn unanswered(result:&Value)->bool{
+    result["state"]=="unresolved"&&result["completeSearch"]==true&&
+        result["interpretations"].as_array().is_some_and(Vec::is_empty)
+}
+
 pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
-    let model=read_model(request)?;let input=text(request,"text")?;
-    let language=request.get("language").and_then(Value::as_str);
+    let raw=text(request,"text")?;
+    let prior=request.get("checkpoint");
+    let work=request["grant"]["work"].as_u64().unwrap_or(100000);
+    let pin=prior.and_then(|checkpoint|checkpoint.get("editorialStage")).map(|stage|
+        serde_json::from_value::<EditorialStage>(stage.clone()).map_err(|error|format!("E_LANGUAGE_CHECKPOINT: {error}"))).transpose()?;
+    let editorial=request["editorialReplay"]==true&&matches!(request["language"].as_str(),None|Some("en"));
+    if !editorial{
+        if pin.is_some(){return Err("E_LANGUAGE_CHECKPOINT: editorial replay no longer requested".into());}
+        return parse_chart(request,prior,work,None,cancel);
+    }
+
+    let mut used=0;let mut earlier;let mut last=None;
+    if let Some(stage)=pin{
+        if stage.variant>2{return Err("E_LANGUAGE_CHECKPOINT: unknown editorial replay variant".into());}
+        earlier=stage.earlier_work;
+    }else{
+        let result=parse_chart(request,prior,work,None,cancel)?;
+        if !unanswered(&result){return Ok(result);}
+        used=progress_work(&result,"grantWork")?;
+        earlier=progress_work(&result,"totalWork")?;
+        last=Some(result);
+    }
+
+    for variant in pin.map_or(0,|stage|stage.variant)..3{
+        let continuing=pin.is_some_and(|stage|stage.variant==variant);
+        let Some(plan)=editorial_plan(request,raw,variant)else{
+            if continuing{return Err("E_LANGUAGE_CHECKPOINT: saved editorial transform no longer matches source".into());}
+            continue;
+        };
+        if !plan.reverses_to(raw){return Err("E_LANGUAGE_INVARIANT: editorial replay does not restore original bytes".into());}
+        let stage=EditorialStage{variant,earlier_work:earlier};
+        let budget=work.checked_sub(used).ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
+        let mut result=parse_chart(request,if continuing{prior}else{None},budget,Some((&plan,stage)),cancel)?;
+        used=used.checked_add(progress_work(&result,"grantWork")?).filter(|spent|*spent<=work)
+            .ok_or("E_LANGUAGE_INVARIANT: parse exceeded work grant")?;
+        let total=earlier.checked_add(progress_work(&result,"totalWork")?)
+            .ok_or("E_LANGUAGE_RESOURCE: editorial parse progress overflow")?;
+        result["progress"]["grantWork"]=json!(used);result["progress"]["totalWork"]=json!(total);
+        let receipt=json!({"policy":"english-reversible-typography/1","variant":variant,
+            "originalRestored":true,"canonicalSurface":plan.surface,"edits":plan.edits});
+        result["editorialReplay"]=receipt.clone();
+        for proof in result["interpretations"].as_array_mut().into_iter().flatten(){
+            // The native tree proves its canonical surface. This typed
+            // editorial reading must not become exact-source training data.
+            proof["surfaceReplayed"]=json!(false);
+            proof["canonicalSurface"]=json!(plan.surface);
+            proof["editorialReplay"]=receipt.clone();
+        }
+        if !unanswered(&result){return Ok(result);}
+        earlier=total;last=Some(result);
+    }
+    last.ok_or_else(||"E_LANGUAGE_CHECKPOINT: editorial verdict not recoverable".into())
+}
+
+fn parse_chart(request:&Value,prior:Option<&Value>,work:u64,editorial:Option<(&EditorialPlan,EditorialStage)>,
+               cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;let original=text(request,"text")?;
+    let input=editorial.map_or(original,|(plan,_)|plan.surface.as_str());
+    let language=if editorial.is_some(){Some("en")}else{request.get("language").and_then(Value::as_str)};
     let rules=array(&model.grammar,"rules")?;
     let roots=if let Some(values)=request.get("rootCategories"){
         values.as_array().ok_or("E_LANGUAGE_INPUT: rootCategories")?.iter().map(|v|v.as_str().map(str::to_owned).ok_or("E_LANGUAGE_INPUT: root category".into())).collect::<Result<Vec<_>,String>>()?
@@ -937,20 +1091,26 @@ pub(super) fn parse(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if let Some(language)=language{
         if model.grammar["featureDomains"].get("language").is_some(){requested_features.insert("language".into(),language.into());}
     }
-    let input_digest=digest("control-language-input",&json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features}))?;
+    let mut identity=json!({"model":model.revision,"text":input,"language":language,"roots":roots,"features":requested_features});
+    if let Some((_,stage))=editorial{
+        identity["editorialOriginal"]=json!(original);
+        identity["editorialStage"]=json!(stage);
+    }
+    let input_digest=digest("control-language-input",&identity)?;
     let RootProfile{by_category:rule_index,active_rules,lexical_categories}=root_profile(&model,rules,&roots,&requested_features)?;
     let unsupported=validate_inverse(rules,&active_rules)?;
     let scope_bytes=(active_rules.capacity() as u64).saturating_mul(8)
         .saturating_add(lexical_categories.iter().map(|name|name.len() as u64+128).sum::<u64>())
         .saturating_add(rule_index.iter().map(|(name,indices)|name.len() as u64+indices.capacity() as u64*8+128).sum::<u64>());
     let model_resident=bytes(&model)?;
-    let mut state=checkpoint(request,&input_digest,&model,&roots)?;
-    let work=request["grant"]["work"].as_u64().unwrap_or(100000);
+    let mut state=checkpoint(request,prior,&input_digest,&model,&roots,editorial.map(|(_,stage)|stage))?;
     let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut cache_bytes=if state.prepared_forms.is_empty(){0}else{bytes(&state.prepared_forms)?.saturating_sub(bytes(&json!({}))?)};
     let mut verification_index_bytes=state.verification_roots.as_ref().map(bytes).transpose()?.unwrap_or(0)
         .saturating_sub(bytes(&Vec::<usize>::new())?);
-    let mut resident=bytes(&state)?.checked_add(model_resident).and_then(|v|v.checked_add(input.len()as u64*4+65536+scope_bytes))
+    let editorial_bytes=editorial.map_or(0,|(plan,_)|plan.memory_estimate());
+    let mut resident=bytes(&state)?.checked_add(model_resident)
+        .and_then(|v|v.checked_add(input.len()as u64*4+65536+scope_bytes)).and_then(|v|v.checked_add(editorial_bytes))
         .ok_or("E_LANGUAGE_RESOURCE: resident extent")?;
     discard_preparation_if_needed(&mut state,&mut resident,&mut cache_bytes,memory);
     if resident>memory{drop_verification_index(&mut state,&mut resident,&mut verification_index_bytes);}
