@@ -3,15 +3,20 @@
 //! bindings, relative imports, original constants and the reached call closure.
 use super::{analysis, digest, nonempty, python_source, required};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-#[derive(Clone)]
-struct Unit {
+struct Unit<'source> {
     path: String,
-    source: String,
+    source: &'source str,
+    syntax: Option<&'source Value>,
     sha256: String,
-    functions: BTreeMap<String, Value>,
-    constants: BTreeMap<String, Value>,
+    is_package: bool,
+    linked: OnceCell<Result<UnitBindings<'source>, String>>,
+}
+struct UnitBindings<'source> {
+    functions: BTreeMap<String, &'source Value>,
+    constants: BTreeMap<String, &'source Value>,
     symbols: BTreeMap<String, (String, String)>,
     modules: BTreeMap<String, String>,
     unaliased_modules: BTreeMap<String, BTreeSet<String>>,
@@ -19,8 +24,14 @@ struct Unit {
     declarations: BTreeSet<String>,
     declaration_sites: BTreeMap<String, usize>,
     unaliased_import_sites: BTreeMap<String, usize>,
-    is_package: bool,
     static_package_names: bool,
+}
+impl<'source> Unit<'source> {
+    fn bindings(&self, module: &str, cancel: &AtomicBool) -> Result<&UnitBindings<'source>, String> {
+        if cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: repository lexical admission".into()); }
+        self.linked.get_or_init(|| parse_bindings(self, module, cancel))
+            .as_ref().map_err(|why| format!("{why} in original source {}", self.path))
+    }
 }
 fn identifier(v: &Value) -> Result<String, String> {
     python_source::name(v)
@@ -166,7 +177,7 @@ fn module_bindings(node: &Value, names: &mut Vec<String>) {
         }
     }
 }
-fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
+fn admit_unit(row: &Value) -> Result<(String, Unit<'_>), String> {
     let path = nonempty(row, "path")?;
     if !path_ok(&path) {
         return Err("E_SCOPE: repository source path must be relative and canonical".into());
@@ -177,22 +188,25 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
     }
     let source = required(row, "source")?
         .as_str()
-        .ok_or("E_TYPE: exact repository source bytes")?
-        .to_owned();
-    let sha256 = python_source::raw_digest(&source);
+        .ok_or("E_TYPE: exact repository source bytes")?;
+    let sha256 = python_source::raw_digest(source);
     if row.get("sha256").is_some_and(|v| v != &json!(sha256)) {
         return Err("E_REVISION: repository source digest mismatch".into());
     }
-    let syntax = required(row, "syntax")?;
+    let is_package = path.ends_with("/__init__.py") || path == "__init__.py";
+    Ok((module, Unit { path, source, syntax: row.get("syntax"), sha256, is_package, linked: OnceCell::new() }))
+}
+
+/// Semantic admission is separate from snapshot identity. An unrelated unit
+/// can contribute exact source bytes without entering the executable closure.
+fn parse_bindings<'source>(unit: &Unit<'source>, module: &str, cancel: &AtomicBool) -> Result<UnitBindings<'source>, String> {
+    let syntax = unit.syntax.ok_or("E_SOURCE: reached unit needs original CPython syntax")?;
     if kind(syntax) != "Module" {
         return Err("E_TYPE: original CPython module syntax required".into());
     }
     let body = syntax["body"].as_array().ok_or("E_SYNTAX: module body")?;
-    let is_package = path.ends_with("/__init__.py") || path == "__init__.py";
-    let mut unit = Unit {
-        path,
-        source,
-        sha256,
+    let path = &unit.path;
+    let mut unit = UnitBindings {
         functions: BTreeMap::new(),
         constants: BTreeMap::new(),
         symbols: BTreeMap::new(),
@@ -202,10 +216,10 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         declarations: BTreeSet::new(),
         declaration_sites: BTreeMap::new(),
         unaliased_import_sites: BTreeMap::new(),
-        is_package,
-        static_package_names: is_package && static_package_bindings(body),
+        static_package_names: unit.is_package && static_package_bindings(body),
     };
     for (site, statement) in body.iter().enumerate() {
+        if cancel.load(Ordering::Acquire) { return Err("E_CANCELLED: repository lexical admission".into()); }
         collect_namespace_writes(statement, &mut unit.mutated_namespaces);
         if kind(statement) != "Import" {
             let mut names = Vec::new();
@@ -220,7 +234,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
         match kind(statement) {
             "FunctionDef" => {
                 let name = identifier(&statement["name"])?;
-                if unit.functions.insert(name, statement.clone()).is_some() {
+                if unit.functions.insert(name, statement).is_some() {
                     return Err("E_UNSUPPORTED: repeated top-level definitions require temporal module execution".into());
                 }
             }
@@ -233,7 +247,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
                     let name = identifier(&targets[0]["id"])?;
                     if unit
                         .constants
-                        .insert(name, statement["value"].clone())
+                        .insert(name, &statement["value"])
                         .is_some()
                     {
                         return Err("E_UNSUPPORTED: reassigned original global requires module initialization semantics".into());
@@ -248,7 +262,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
                 if level == 0 && requested == "__future__" {
                     continue;
                 }
-                let target = resolve_module(&module, &unit.path, requested, level)?;
+                let target = resolve_module(module, path, requested, level)?;
                 for alias in statement["names"]
                     .as_array()
                     .ok_or("E_SYNTAX: imported names")?
@@ -308,7 +322,7 @@ fn parse_unit(row: &Value) -> Result<(String, Unit), String> {
     {
         return Err("E_UNSUPPORTED: source declaration shadows an import; module execution ordering required".into());
     }
-    Ok((module, unit))
+    Ok(unit)
 }
 struct ResolvedSymbol {
     module: String,
@@ -317,9 +331,10 @@ struct ResolvedSymbol {
     route: Vec<(String, String)>,
 }
 fn resolve_symbol(
-    units: &BTreeMap<String, Unit>,
+    units: &BTreeMap<String, Unit<'_>>,
     module: &str,
     symbol: &str,
+    cancel: &AtomicBool,
 ) -> Result<ResolvedSymbol, String> {
     let mut module = module.to_owned();
     let mut symbol = symbol.to_owned();
@@ -333,7 +348,7 @@ fn resolve_symbol(
         route.push(step);
         let unit = units.get(&module).ok_or_else(|| {
             format!("E_DEPENDENCY: source module {module} is absent from the authorized snapshot")
-        })?;
+        })?.bindings(&module, cancel)?;
         if unit.functions.contains_key(&symbol) || unit.constants.contains_key(&symbol) {
             let constant = unit.constants.contains_key(&symbol);
             return Ok(ResolvedSymbol { module, symbol, constant, route });
@@ -431,15 +446,16 @@ fn collect_locals(node: &Value, names: &mut BTreeSet<String>, root: bool) {
         _ => {}
     }
 }
-struct Linker<'a> {
-    units: &'a BTreeMap<String, Unit>,
+struct Linker<'a, 'source> {
+    units: &'a BTreeMap<String, Unit<'source>>,
+    cancel: &'a AtomicBool,
     pending: VecDeque<(String, String)>,
     routes: BTreeMap<(String, String), Vec<(String, String)>>,
     used_modules: BTreeSet<String>,
 }
-impl<'a> Linker<'a> {
+impl<'a, 'source> Linker<'a, 'source> {
     fn reference(&mut self, module: &str, symbol: &str) -> Result<ResolvedSymbol, String> {
-        let resolved = resolve_symbol(self.units, module, symbol)?;
+        let resolved = resolve_symbol(self.units, module, symbol, self.cancel)?;
         self.used_modules.extend(resolved.route.iter().map(|(module, _)| module.clone()));
         if !resolved.constant {
             self.pending.push_back((resolved.module.clone(), resolved.symbol.clone()));
@@ -460,6 +476,7 @@ impl<'a> Linker<'a> {
                 if self.units.contains_key(&child) { return Err(format!("E_DEPENDENCY: package initializer {module} is absent")); }
                 return Ok(None);
             };
+            let unit = unit.bindings(&module, self.cancel)?;
             evidence.insert(module.clone());
             if unit.mutated_namespaces.contains(&name) {
                 return Err(format!("E_UNSUPPORTED: exported namespace {module}.{name} is mutated"));
@@ -492,7 +509,7 @@ impl<'a> Linker<'a> {
         let Some((root, parts)) = attribute_path(node) else { return Ok(None); };
         if locals.contains(root) { return Ok(None); }
         let (symbol, package_path) = parts.split_last().ok_or("E_SYNTAX: module attribute")?;
-        let unit = &self.units[module];
+        let unit = self.units[module].bindings(module, self.cancel)?;
         let direct = if package_path.is_empty() { unit.modules.get(root).cloned() } else { None };
         let namespace = || {
             let path = std::iter::once(root).chain(package_path.iter().copied()).collect::<Vec<_>>().join(".");
@@ -530,7 +547,7 @@ impl<'a> Linker<'a> {
         }
         let target = if kind(node) == "Name" && node["ctx"]["_type"] == "Load" {
             let name = node["id"].as_str().ok_or("E_SYNTAX: definition-time source name")?;
-            let unit = &self.units[module];
+            let unit = self.units[module].bindings(module, self.cancel)?;
             if !unit.constants.contains_key(name) && !unit.symbols.contains_key(name) { return Ok(()); }
             Some((name.to_owned(), module.to_owned(), name.to_owned()))
         } else if kind(node) == "Attribute" && node["ctx"]["_type"] == "Load" {
@@ -539,7 +556,7 @@ impl<'a> Linker<'a> {
             Some((root.to_owned(), target, symbol))
         } else { return Ok(()); };
         let Some((binding, target_module, symbol)) = target else { return Ok(()); };
-        let unit = &self.units[module];
+        let unit = self.units[module].bindings(module, self.cancel)?;
         let site = if unit.unaliased_modules.contains_key(&binding) {
             unit.unaliased_import_sites.get(&target_module)
         } else { unit.declaration_sites.get(&binding) };
@@ -547,8 +564,9 @@ impl<'a> Linker<'a> {
             return Err(format!("E_DEPENDENCY: source binding {module}.{binding} is not available at function definition"));
         }
         let resolved = self.reference(&target_module, &symbol)?;
+        let declarations = &self.units[module].bindings(module, self.cancel)?.declaration_sites;
         if resolved.route.iter().any(|(m, name)| m == module
-            && !self.units[module].declaration_sites.get(name).is_some_and(|site| *site < before)) {
+            && !declarations.get(name).is_some_and(|site| *site < before)) {
             return Err(format!("E_DEPENDENCY: alias for {module}.{binding} reaches a binding declared after the function"));
         }
         fn immutable(node: &Value) -> bool {
@@ -558,7 +576,7 @@ impl<'a> Linker<'a> {
                 _ => false,
             }
         }
-        if !resolved.constant || !immutable(&self.units[&resolved.module].constants[&resolved.symbol]) {
+        if !resolved.constant || !immutable(self.units[&resolved.module].bindings(&resolved.module, self.cancel)?.constants[&resolved.symbol]) {
             return Err(format!("E_UNSUPPORTED: default {module}.{binding} needs nonliteral or shared mutable initialization"));
         }
         self.load_constant(node, &resolved)
@@ -567,7 +585,7 @@ impl<'a> Linker<'a> {
         if !resolved.constant {
             return Err("E_UNSUPPORTED: first-class repository function values require a qualified closure representation".into());
         }
-        let mut literal = self.units[&resolved.module].constants[&resolved.symbol].clone();
+        let mut literal = (*self.units[&resolved.module].bindings(&resolved.module, self.cancel)?.constants[&resolved.symbol]).clone();
         // Lower the actual declaration value, but leave the selected source
         // expression pinned to the original use, not the imported module's line.
         for key in ["lineno", "col_offset", "end_lineno", "end_col_offset"] {
@@ -616,7 +634,7 @@ impl<'a> Linker<'a> {
             return Ok(());
         }
         if kind(node) == "Call" {
-            let unit = &self.units[module];
+            let unit = self.units[module].bindings(module, self.cancel)?;
             let target = if kind(&node["func"]) == "Name" {
                 let id = node["func"]["id"]
                     .as_str()
@@ -655,7 +673,7 @@ impl<'a> Linker<'a> {
                 .ok_or("E_SYNTAX: repository source name")?
                 .to_owned();
             if !locals.contains(&id) {
-                let unit = &self.units[module];
+                let unit = self.units[module].bindings(module, self.cancel)?;
                 if unit.constants.contains_key(&id) || unit.symbols.contains_key(&id) {
                     let resolved = self.reference(module, &id)?;
                     self.load_constant(node, &resolved)?;
@@ -721,7 +739,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         if cancel.load(Ordering::Acquire) {
             return Err("E_CANCELLED: repository source admission".into());
         }
-        let (module, unit) = parse_unit(row)?;
+        let (module, unit) = admit_unit(row)?;
         if !paths.insert(unit.path.clone()) || units.insert(module, unit).is_some() {
             return Err("E_SOURCE: duplicate original repository unit identity".into());
         }
@@ -729,7 +747,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let entry = required(request, "entry")?;
     let original_module = nonempty(entry, "module")?;
     let original_symbol = nonempty(entry, "symbol")?;
-    let entry_definition = resolve_symbol(&units, &original_module, &original_symbol)?;
+    let entry_definition = resolve_symbol(&units, &original_module, &original_symbol, cancel)?;
     if entry_definition.constant {
         return Err("E_TYPE: executable repository entry must be an owned function".into());
     }
@@ -737,6 +755,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let entry_modules = entry_route.iter().map(|(module, _)| module.clone()).collect();
     let mut linker = Linker {
         units: &units,
+        cancel,
         pending: VecDeque::from([(entry_module.clone(), entry_symbol.clone())]),
         routes: BTreeMap::from([((original_module, original_symbol), entry_route)]),
         used_modules: entry_modules,
@@ -759,15 +778,13 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
             }
             continue;
         }
-        let mut function = units[&module]
-            .functions
-            .get(&symbol)
-            .ok_or("E_DEPENDENCY: reached source function absent")?
-            .clone();
+        let bindings = units[&module].bindings(&module, cancel)?;
+        let mut function = bindings.functions.get(&symbol).copied().cloned()
+            .ok_or("E_DEPENDENCY: reached source function absent")?;
         // Default arguments are created in the defining module before
         // formal parameters or caller locals exist. Lower only source-pinned
         // immutable values; the shared Python signature binder owns call arity.
-        let definition_site = units[&module].declaration_sites[&symbol];
+        let definition_site = bindings.declaration_sites[&symbol];
         for field in ["defaults", "kw_defaults"] {
             if let Some(defaults) = function["args"][field].as_array_mut() {
                 for value in defaults { linker.definition_time_default(value, &module, definition_site, 0)?; }
@@ -788,7 +805,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     for module in &linker.used_modules {
         let unit = &units[module];
         line_offsets.insert(module.clone(), lines);
-        joined.push_str(&unit.source);
+        joined.push_str(unit.source);
         if !unit.source.ends_with('\n') {
             joined.push('\n');
         }
@@ -799,14 +816,15 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let dependency_routes = linker.routes.values().map(|route| {
         let definitions = route.iter().map(|(module, symbol)| {
             let unit = &units[module];
-            let defined = unit.functions.get(symbol).or_else(|| unit.constants.get(symbol));
-            json!({"module":module,"symbol":symbol,"path":unit.path,"sourceSha256":unit.sha256,
-                "kind":if unit.functions.contains_key(symbol){"function"}else if unit.constants.contains_key(symbol){"literal-constant"}else{"import-alias"},
+            let bindings = unit.bindings(module, cancel)?;
+            let defined = bindings.functions.get(symbol).or_else(|| bindings.constants.get(symbol));
+            Ok(json!({"module":module,"symbol":symbol,"path":unit.path,"sourceSha256":unit.sha256,
+                "kind":if bindings.functions.contains_key(symbol){"function"}else if bindings.constants.contains_key(symbol){"literal-constant"}else{"import-alias"},
                 "definitionLine":defined.and_then(|node|node.get("lineno")),
-                "definitionEndLine":defined.and_then(|node|node.get("end_lineno"))})
-        }).collect::<Vec<_>>();
-        json!({"route":definitions})
-    }).collect::<Vec<_>>();
+                "definitionEndLine":defined.and_then(|node|node.get("end_lineno"))}))
+        }).collect::<Result<Vec<_>,String>>()?;
+        Ok(json!({"route":definitions}))
+    }).collect::<Result<Vec<_>,String>>()?;
     let mut definitions = BTreeMap::new();
     for (id, (module, mut function)) in reached {
         shift_lines(&mut function, line_offsets[&module]);
@@ -826,10 +844,11 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     Ok(
         json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
         "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],
-        "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
+        "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),
+        "semanticallyBoundSourceUnits":units.values().filter(|unit|unit.linked.get().is_some()).count(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":"host compiler syntax only; relative import resolution, lexical linkage and semantic lowering are native",
         "repositoryIdentityAuthenticatedByThisOperation":false,"ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,
         "qualificationScope":"executable semantics of the admitted pure function closure across exact source units",
-        "limitations":["module initialization and external effects are not executed","unavailable or unsupported dependencies remain explicit errors","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
+        "limitations":["module initialization and external effects are not executed","unavailable or unsupported reached dependencies remain explicit errors","snapshot units outside the reached closure are identity-checked, not semantically interpreted","only reached function bodies and literal original globals receive semantic lowering","snapshot discovery and authorization remain host responsibilities"]}),
     )
 }
