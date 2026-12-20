@@ -784,7 +784,30 @@ impl Active{
     fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref(),self.dual_factors)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
-enum Phase{Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,CheckFactors,CheckGrounding,CheckSubwords,HeldOut}
+enum Phase{IndexFit,Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,CheckFactors,CheckGrounding,CheckSubwords,HeldOut}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+struct FitIndex{
+    whole_graphs:BTreeSet<Vec<(Predicate,bool)>>,
+    grounded_relations:BTreeSet<String>,
+    relation_surfaces:BTreeSet<Vec<(u16,i8)>>,
+}
+impl FitIndex{
+    fn record(&mut self,row:&Example){
+        if row.split!=Split::Fit{return;}
+        if let Some(signature)=row.frame.relation_combination(){self.whole_graphs.insert(signature);}
+        if let Frame::Single(clause)=&row.frame{
+            if clause.arguments==[Slot::Mention(0),Slot::Mention(1)]{
+                if let Predicate::Literal(relation)=&clause.predicate{self.grounded_relations.insert(relation.clone());}
+            }
+        }
+        if let Some(role)=row.role.as_ref(){
+            self.relation_surfaces.insert(role.features.clone());
+            if role.cue==RoleCue::Grounded{
+                if let Some(relation)=role.verified_relation.as_ref(){self.grounded_relations.insert(relation.clone());}
+            }
+        }
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
@@ -793,6 +816,14 @@ struct Trial{
     // new checks and their progress remain durable between exact grants.
     #[serde(default)]
     optimizer:Option<Optimizer>,
+    // The pinned trial cohort is self-contained, including its negative
+    // evidence about what has already been fitted. Indexing uses the grant.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    fit_index:Option<FitIndex>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    after_index:Option<(Phase,usize)>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    earlier_activation:Option<String>,
     held_before:usize,held_after:usize,held_regressions:usize,held_wrong:usize,
     #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
     qualified_graphs:BTreeSet<Frame>,
@@ -832,6 +863,16 @@ struct Trial{
     lexical_transfers:usize,
     #[serde(default,skip_serializing_if="false_value")]
     fit_shared_grounding:bool,
+}
+impl Trial{
+    fn restart_assessment(&mut self){
+        self.held_before=0;self.held_after=0;self.held_regressions=0;self.held_wrong=0;
+        self.qualified_graphs.clear();self.qualified_dual_atoms.clear();
+        self.factored_assessment=Assessment::default();self.signed_assessment=Assessment::default();
+        self.grounding_assessment=Assessment::default();self.shared_grounding_assessment=Assessment::default();
+        self.novel_compositions=0;self.novel_signed_compositions=0;self.novel_dual_compositions=0;
+        self.novel_grounded_roles=0;self.lexical_transfers=0;
+    }
 }
 
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize)]
@@ -914,7 +955,8 @@ impl ContextModel{
     fn start_trial(&mut self){
         if self.pending.is_some()||self.held_frames.is_empty()||self.trained_through==self.observations.len(){return;}
         self.pending=Some(Trial{weights:self.active.as_ref().map(|m|m.weights.clone()).unwrap_or_default(),
-            cursor:0,end:self.observations.len(),phase:Phase::Fit,fit_failures:0,optimizer:Some(Optimizer::default()),
+            cursor:0,end:self.observations.len(),phase:Phase::IndexFit,fit_failures:0,optimizer:Some(Optimizer::default()),
+            fit_index:Some(FitIndex::default()),after_index:None,earlier_activation:None,
             held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new(),
             factors:self.active.as_ref().and_then(|m|m.factors.clone()).unwrap_or_default(),
             factored_assessment:Assessment::default(),novel_compositions:0,
@@ -943,7 +985,10 @@ impl ContextModel{
             verified.get("contextModel").is_some()||verified["composition"]==PROFILE{
             return Err("E_CONTEXT_EVIDENCE: require separately approved independent read-only meaning".into());
         }
-        if self.admitted.contains(&evidence){return Ok(self.receipt("no-change",0));}
+        if self.admitted.contains(&evidence){
+            self.start_trial();
+            return Ok(self.receipt(if self.pending.is_some(){"training"}else{"no-change"},0));
+        }
         let prepared=prepare(utterance,context).ok_or("E_CONTEXT_EVIDENCE: cannot ground this question surface")?;
         let atoms:Vec<Atom>=serde_json::from_value(verified["atoms"].clone()).map_err(|e|format!("E_CONTEXT_EVIDENCE: {e}"))?;
         for atom in &atoms{atom.validate(false)?;}
@@ -981,17 +1026,20 @@ impl ContextModel{
         if let Some(previous)=self.patterns.get(&pattern){
             if previous!=&frame{
                 self.challenged.insert(pattern);
+                // A genuine conflict invalidates the candidate, not other
+                // independently authored rows that have not been processed.
                 self.pending=None;
-                self.trained_through=self.observations.len();
                 for id in authored{self.provenance.insert(id,split);}
                 if let Some(prior)=prepared.prior_source{self.consulted_context.insert(prior);}
                 self.admitted.insert(evidence);
-                let mut receipt=self.receipt("no-change",0);
+                self.start_trial();
+                let mut receipt=self.receipt(if self.pending.is_some(){"training"}else{"no-change"},0);
                 receipt["reason"]=json!("conflicting-role-evidence");
                 return Ok(receipt);
             }
             // Entity renaming or repeated examples cannot count as transfer.
-            return Ok(self.receipt("no-change",0));
+            self.start_trial();
+            return Ok(self.receipt(if self.pending.is_some(){"training"}else{"no-change"},0));
         }
         // The caller already isolates each conversation. Do not retag an
         // existing unpinned corpus under a new caller-supplied identifier.
@@ -1019,6 +1067,8 @@ impl ContextModel{
         Ok(receipt)
     }
     pub(super) fn advance(&mut self,work:u64,cancel:&AtomicBool)->Result<Value,String>{
+        // Also recover queued examples left behind by a legacy caller.
+        self.start_trial();
         let Some(mut trial)=self.pending.take()else{return Ok(self.receipt("no-change",0));};
         if trial.end==0||trial.end>self.observations.len()||trial.cursor>=trial.end{
             return Err("E_CONTEXT_STATE: invalid native frame cursor".into());
@@ -1032,10 +1082,26 @@ impl ContextModel{
             }
             Optimizer::default()
         };
+        if trial.fit_index.is_none(){
+            if trial.phase==Phase::IndexFit{return Err("E_CONTEXT_STATE: missing native evidence index".into());}
+            if trial.phase==Phase::HeldOut{
+                // Legacy checks may have read the live corpus. Retain the
+                // fitted weights but restart only that unpinned assessment.
+                trial.restart_assessment();
+                trial.cursor=0;
+            }
+            trial.after_index=Some((trial.phase,trial.cursor));
+            trial.phase=Phase::IndexFit;trial.cursor=0;
+            trial.fit_index=Some(FitIndex::default());
+        }
         let mut used=0;
         while used<work&&!cancel.load(Ordering::Acquire){
             let row=&self.observations[trial.cursor];
-            if !self.challenged.contains(&row.pattern){
+            if trial.phase==Phase::IndexFit{
+                // A challenged observation may have fit an earlier serving
+                // revision. It cannot provide fresh transfer by omission.
+                trial.fit_index.as_mut().ok_or("E_CONTEXT_STATE: missing native evidence index")?.record(row);
+            }else if !self.challenged.contains(&row.pattern){
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
                     Phase::FitCheck if row.split==Split::Fit=>
@@ -1065,6 +1131,7 @@ impl ContextModel{
                         }
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
+                        let fit=trial.fit_index.as_ref().ok_or("E_CONTEXT_STATE: missing native evidence index")?;
                         let baseline=self.active.as_ref().and_then(|active|
                             decision(&active.weights,active.banks(),active.lexical(),
                                 &row.features,row.shape,&row.arms,row.role.as_ref()));
@@ -1103,14 +1170,7 @@ impl ContextModel{
                         trial.grounding_assessment.record(row,before,grounded.as_ref());
                         if grounded.as_ref().is_some_and(|(_,route)|*route==Route::GroundedRoles)&&correct(row,grounded.as_ref()){
                             if let Some(relation)=row.role.as_ref().and_then(|e|e.verified_relation.as_ref()){
-                                if !self.fit_frames.iter().any(|known|matches!(known,Frame::Single(clause)
-                                    if matches!(&clause.predicate,Predicate::Literal(p) if p==relation)&&
-                                        clause.arguments==[Slot::Mention(0),Slot::Mention(1)]))&&
-                                    !self.observations.iter().any(|known|known.split==Split::Fit&&
-                                        known.role.as_ref().is_some_and(|e|e.cue==RoleCue::Grounded&&
-                                            e.verified_relation.as_ref()==Some(relation))){
-                                    trial.novel_grounded_roles+=1;
-                                }
+                                if !fit.grounded_relations.contains(relation){trial.novel_grounded_roles+=1;}
                             }
                         }
                         let shared=if trial.fit_shared_grounding&&row.role.as_ref().is_some_and(|role|
@@ -1121,14 +1181,13 @@ impl ContextModel{
                         trial.shared_grounding_assessment.record(row,before,shared.as_ref());
                         if shared.as_ref().is_some_and(|(_,route)|*route==Route::GroundedSubwords)&&
                             correct(row,shared.as_ref())&&row.role.as_ref().is_some_and(|held|
-                                !self.observations.iter().any(|known|known.split==Split::Fit&&
-                                    known.role.as_ref().is_some_and(|fit|fit.features==held.features))){
+                                !fit.relation_surfaces.contains(&held.features)){
                             // A new name or argument layout is not evidence
                             // of lexical transfer if the verb form was fitted.
                             trial.lexical_transfers+=1;
                         }
                         let unseen=row.frame.relation_combination().is_some_and(|signature|
-                            !self.fit_frames.iter().any(|frame|frame.relation_combination().as_ref()==Some(&signature)));
+                            !fit.whole_graphs.contains(&signature));
                         if unseen{
                             // A reordered or respelled fitted conjunction is
                             // not evidence of composing a new signed graph.
@@ -1148,6 +1207,13 @@ impl ContextModel{
             if trial.cursor<trial.end{continue;}
             trial.cursor=0;
             match trial.phase{
+                Phase::IndexFit=>{
+                    let (phase,cursor)=trial.after_index.take().unwrap_or((Phase::Fit,0));
+                    if phase==Phase::IndexFit||cursor>=trial.end{
+                        return Err("E_CONTEXT_STATE: invalid native evidence continuation".into());
+                    }
+                    trial.phase=phase;trial.cursor=cursor;
+                },
                 Phase::Fit=>trial.phase=Phase::FitCheck,
                 Phase::FitCheck=>{
                     if let Some(loss)=optimizer.whole.settle(&mut trial.weights){
@@ -1250,7 +1316,7 @@ impl ContextModel{
             self.rollback_ready=true;
         }
         let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
-        result["candidateRevision"]=json!(revision);
+        result["candidateRevision"]=json!(&revision);
         result["fitFailures"]=json!(trial.fit_failures);
         result["heldOutBefore"]=json!(trial.held_before);
         let assessed=if shared_qualified{trial.shared_grounding_assessment}
@@ -1274,12 +1340,26 @@ impl ContextModel{
         result["factorizedPathActivated"]=json!(factored_qualified);
         result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
         result["allJoinedFramesQualified"]=json!(graphs_qualified);
+        result["fitEvidencePinnedThrough"]=json!(trial.end);
         result["fitFailuresByNativeView"]=json!({
             "whole":optimizer.whole.done.then_some(optimizer.whole.measured.failures),
             "positive":optimizer.positive.done.then_some(optimizer.positive.measured.failures),
             "signed":(trial.fit_signed&&optimizer.signed.done).then_some(optimizer.signed.measured.failures),
             "groundedRoles":optimizer.grounding.done.then_some(optimizer.grounding.measured.failures),
             "groundedSubwords":optimizer.subwords.done.then_some(optimizer.subwords.measured.failures)});
+        let activation=if qualified{Some(revision)}else{trial.earlier_activation};
+        if let Some(revision)=activation.as_ref(){result["activatedRevisionDuringDrain"]=json!(revision);}
+        // New owner-approved examples may arrive while computation is
+        // suspended. The just-finished candidate was measured only on its
+        // pinned prefix. Drain the new evidence in a separate durable trial
+        // rather than requiring another teaching command.
+        self.start_trial();
+        if let Some(followup)=self.pending.as_mut(){
+            followup.earlier_activation=activation;
+            result["completedCandidateState"]=result["state"].clone();
+            result["state"]=json!("training");
+            result["queuedEvidenceContinues"]=json!(true);
+        }
         Ok(result)
     }
 }
