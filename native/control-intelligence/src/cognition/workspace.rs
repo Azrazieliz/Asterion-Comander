@@ -103,7 +103,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"));
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
@@ -689,7 +689,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
-                "query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
+                "query"|"count-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),
             }
         },
@@ -719,11 +719,24 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "answer"=>{
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
-            let queries=atoms(&s.meaning)?;let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,cancel)?;
+            let queries=atoms(&s.meaning)?;
+            let counting=s.meaning["act"]=="count-query";
+            let result=query::execute(&s.knowledge,&queries,time,s.pending.as_ref(),grant,counting,cancel)?;
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
-                if s.meaning["composition"]==LEARNED_CONTEXT&&!qualified_query_answers(s){
+                if counting{
+                    if let Some(count)=s.answers["aggregate"]["count"].as_u64(){
+                        let suffix=if count==1{"match"}else{"matches"};
+                        s.responses.push(json!({"text":format!("I could verify {count} distinct {suffix}.")}));
+                        s.phase="done".into();s.blocker=Value::Null;
+                    }else{
+                        let detail=if s.answers["status"]=="inconsistent"{
+                            "The available evidence conflicts, so I couldn’t verify a count."
+                        }else{"I couldn’t verify a count. No verified matches does not mean there are none."};
+                        reject(s,"invocation",json!(detail));
+                    }
+                }else if s.meaning["composition"]==LEARNED_CONTEXT&&!qualified_query_answers(s){
                     // The hypothesis earned a read-only query, not an
                     // answer. Preserve the checked outcome without running
                     // abduction or generating text from an unproved premise.
@@ -886,7 +899,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
     let updates_discourse=s.phase=="done"&&s.meaning["composition"]!=LEARNED_CONTEXT&&
-        matches!(s.meaning["act"].as_str(),Some("assert"|"query"));
+        matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"));
     let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
@@ -901,7 +914,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 }
             }
         }
-        json!({"source":s.source,"meaning":s.meaning,"focus":focus,"labels":dialogue::labels(&s)})
+        let mut focus_query=s.meaning.clone();
+        if focus_query["act"]=="count-query"{focus_query["act"]=json!("query");}
+        json!({"source":s.source,"meaning":focus_query,"focus":focus,"labels":dialogue::labels(&s)})
     }else{s.discourse.clone()};
     if let Some(body)=discourse.as_object_mut(){
         body.remove("contextLearningExample");

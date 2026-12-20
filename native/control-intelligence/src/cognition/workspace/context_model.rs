@@ -565,6 +565,46 @@ struct Example{
 }
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
 struct Weights{rows:Vec<WeightRow>}
+#[derive(Clone,Copy,Debug,Default,Eq,Ord,PartialEq,PartialOrd,Serialize,Deserialize)]
+struct FitMetric{failures:usize,deficit:u64}
+impl FitMetric{
+    fn add(&mut self,other:Self){
+        self.failures=self.failures.saturating_add(other.failures);
+        self.deficit=self.deficit.saturating_add(other.deficit);
+    }
+}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+struct BankFit{
+    measured:FitMetric,
+    best:Option<(FitMetric,Weights)>,
+    done:bool,
+}
+impl BankFit{
+    fn check(&mut self,weights:&Weights,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool){
+        if !self.done{self.measured.add(weights.fit_metric(frame,features,shape,shared));}
+    }
+    fn settle(&mut self,weights:&mut Weights)->Option<FitMetric>{
+        if self.done{return Some(self.measured);}
+        let now=self.measured;
+        if now.failures==0{
+            self.best=None;self.done=true;return Some(now);
+        }
+        if self.best.as_ref().is_some_and(|(earlier,_)|*earlier<=now){
+            if let Some((earlier,best_weights))=self.best.take(){
+                *weights=best_weights;
+                self.measured=earlier;
+            }
+            self.done=true;return Some(self.measured);
+        }
+        self.best=Some((now,weights.clone()));
+        self.measured=FitMetric::default();
+        None
+    }
+}
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+struct Optimizer{
+    whole:BankFit,positive:BankFit,signed:BankFit,grounding:BankFit,subwords:BankFit,
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct WeightRow{frame:Frame,values:Vec<i16>}
 impl Weights{
@@ -583,38 +623,57 @@ impl Weights{
     }
     fn select(&self,features:&[(u16,i8)],shape:Shape)->Option<&Frame>{
         let (best,score,second)=self.ranked(features,shape,None);
-        let width=i32::try_from(features.len()).ok()?;
-        if score<(width/9).max(3)||score-second<(width/12).max(3){return None;}
+        let (floor,margin)=Self::required_scores(features.len());
+        if score<floor||score-second<margin{return None;}
         best
     }
-    fn train(&mut self,row:&Example){
-        self.train_row(&row.frame,&row.features,row.shape);
+    fn required_scores(feature_count:usize)->(i32,i32){
+        let width=feature_count.min(WIDTH) as i32;
+        ((width/9).max(3),(width/12).max(3))
     }
-    fn train_row(&mut self,frame:&Frame,features:&[(u16,i8)],shape:Shape){
+    fn fitted_row(&self,frame:&Frame)->Option<&WeightRow>{
+        self.rows.get(self.rows.binary_search_by(|row|row.frame.cmp(frame)).ok()?)
+    }
+    fn support(row:&WeightRow,features:&[(u16,i8)])->usize{
+        features.iter().filter(|(index,sign)|
+            row.values.get(usize::from(*index)).is_some_and(|weight|i32::from(*weight)*i32::from(*sign)>0)).count()
+    }
+    fn min_shared_support(feature_count:usize)->usize{
+        (feature_count.saturating_add(2)/3).max(3)
+    }
+    fn fit_metric(&self,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool)->FitMetric{
+        let expected=self.fitted_row(frame);
+        let target=expected.map(|row|Self::score(row,features)).unwrap_or_default();
+        let (_,rival,_)=self.ranked(features,shape,Some(frame));
+        let (floor,margin)=Self::required_scores(features.len());
+        let mut deficit=(floor-target).max(0) as u64+(margin-(target-rival)).max(0) as u64;
+        if shared{
+            let support=expected.map(|row|Self::support(row,features)).unwrap_or_default();
+            deficit=deficit.saturating_add(Self::min_shared_support(features.len()).saturating_sub(support) as u64);
+        }
+        FitMetric{failures:(deficit!=0) as usize,deficit}
+    }
+    fn train(&mut self,row:&Example){
+        self.train_row(&row.frame,&row.features,row.shape,false);
+    }
+    fn train_row(&mut self,frame:&Frame,features:&[(u16,i8)],shape:Shape,shared:bool){
+        if self.fit_metric(frame,features,shape,shared).failures==0{return;}
         let (rival,_,_)=self.ranked(features,shape,Some(frame));
         let rival=rival.cloned();
-        if self.select(features,shape)==Some(frame){return;}
         if let Some(rival)=rival{self.write(&rival,features,-1);}
         self.write(frame,features,1);
     }
     fn train_role(&mut self,row:&Example,shared_only:bool){
-        let Some(role)=row.role.as_ref().filter(|role|role.cue!=RoleCue::Grounded&&role.matches(&row.frame))
-            else{return;};
-        let features=if shared_only{&role.subwords}else{&role.features};
-        if features.is_empty(){return;}
-        let Some(relation)=role.verified_relation.as_ref()else{return;};
-        let neutral=Frame::Single(Clause{predicate:Predicate::Literal(relation.clone()),
-            arguments:[Slot::Mention(0),Slot::Mention(1)],negative:false});
-        self.train_row(&neutral,features,grounded_shape());
+        if let Some((neutral,features))=role_fit_case(row,shared_only){
+            self.train_row(&neutral,features,grounded_shape(),shared_only);
+        }
     }
     fn select_shared_role(&self,features:&[(u16,i8)])->Option<&Frame>{
         let frame=self.select(features,grounded_shape())?;
-        let row=self.rows.get(self.rows.binary_search_by(|row|row.frame.cmp(frame)).ok()?)?;
+        let row=self.fitted_row(frame)?;
         // Do not guess on a strong accidental collision. The chosen native
         // relation needs multiple independent supporting n-gram coordinates.
-        let support=features.iter().filter(|(index,sign)|
-            row.values.get(usize::from(*index)).is_some_and(|weight|i32::from(*weight)*i32::from(*sign)>0)).count();
-        (support>=3&&support.saturating_mul(3)>=features.len()).then_some(frame)
+        (Self::support(row,features)>=Self::min_shared_support(features.len())).then_some(frame)
     }
     fn write(&mut self,frame:&Frame,features:&[(u16,i8)],direction:i16){
         let at=match self.rows.binary_search_by(|row|row.frame.cmp(frame)){
@@ -629,6 +688,14 @@ impl Weights{
     }
 }
 
+fn role_fit_case(row:&Example,shared_only:bool)->Option<(Frame,&[(u16,i8)])>{
+    let role=row.role.as_ref().filter(|role|role.cue!=RoleCue::Grounded&&role.matches(&row.frame))?;
+    let features=if shared_only{role.subwords.as_slice()}else{role.features.as_slice()};
+    if features.is_empty(){return None;}
+    let neutral=Frame::Single(Clause{predicate:Predicate::Literal(role.verified_relation.clone()?),
+        arguments:[Slot::Mention(0),Slot::Mention(1)],negative:false});
+    Some((neutral,features))
+}
 fn is_factor_example(row:&Example)->bool{
     matches!(&row.frame,Frame::Single(Clause{predicate:Predicate::Literal(_),..}))
 }
@@ -717,11 +784,15 @@ impl Active{
     fn banks(&self)->Banks<'_>{(self.factors.as_ref(),self.signed_factors.as_ref(),self.dual_factors)}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
-enum Phase{Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,HeldOut}
+enum Phase{Fit,FitFactors,FitGrounding,FitSubwords,FitCheck,CheckFactors,CheckGrounding,CheckSubwords,HeldOut}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Trial{
     weights:Weights,cursor:usize,end:usize,phase:Phase,
-    prior_failures:Option<usize>,fit_failures:usize,
+    fit_failures:usize,
+    // Preserve already fitted weights when migrating an older candidate;
+    // new checks and their progress remain durable between exact grants.
+    #[serde(default)]
+    optimizer:Option<Optimizer>,
     held_before:usize,held_after:usize,held_regressions:usize,held_wrong:usize,
     #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
     qualified_graphs:BTreeSet<Frame>,
@@ -843,7 +914,7 @@ impl ContextModel{
     fn start_trial(&mut self){
         if self.pending.is_some()||self.held_frames.is_empty()||self.trained_through==self.observations.len(){return;}
         self.pending=Some(Trial{weights:self.active.as_ref().map(|m|m.weights.clone()).unwrap_or_default(),
-            cursor:0,end:self.observations.len(),phase:Phase::Fit,prior_failures:None,fit_failures:0,
+            cursor:0,end:self.observations.len(),phase:Phase::Fit,fit_failures:0,optimizer:Some(Optimizer::default()),
             held_before:0,held_after:0,held_regressions:0,held_wrong:0,qualified_graphs:BTreeSet::new(),
             factors:self.active.as_ref().and_then(|m|m.factors.clone()).unwrap_or_default(),
             factored_assessment:Assessment::default(),novel_compositions:0,
@@ -952,23 +1023,46 @@ impl ContextModel{
         if trial.end==0||trial.end>self.observations.len()||trial.cursor>=trial.end{
             return Err("E_CONTEXT_STATE: invalid native frame cursor".into());
         }
+        let mut optimizer=if let Some(current)=trial.optimizer.take(){current}else{
+            if trial.phase!=Phase::HeldOut{
+                // The old schedule cannot attest the new role-bank losses.
+                // Keep all fitted parameters, but measure them on the new
+                // ordered passes before held-out assessment.
+                trial.phase=Phase::Fit;trial.cursor=0;trial.fit_failures=0;
+            }
+            Optimizer::default()
+        };
         let mut used=0;
         while used<work&&!cancel.load(Ordering::Acquire){
             let row=&self.observations[trial.cursor];
             if !self.challenged.contains(&row.pattern){
                 match trial.phase{
                     Phase::Fit if row.split==Split::Fit=>trial.weights.train(row),
-                    Phase::FitFactors if row.split==Split::Fit&&is_factor_example(row)=>{
-                        if !row.shape.negative{
-                            if !row.shape.dual||trial.fit_dual||self.active.as_ref().is_some_and(|active|active.dual_factors){
-                                trial.factors.train(row);
+                    Phase::FitCheck if row.split==Split::Fit=>
+                        optimizer.whole.check(&trial.weights,&row.frame,&row.features,row.shape,false),
+                    Phase::FitFactors|Phase::CheckFactors if row.split==Split::Fit&&is_factor_example(row)=>{
+                        let positive=!row.shape.negative&&(!row.shape.dual||trial.fit_dual||
+                            self.active.as_ref().is_some_and(|active|active.dual_factors));
+                        let bank=if positive{Some((&mut trial.factors,&mut optimizer.positive))}
+                            else if row.shape.negative&&trial.fit_signed{Some((&mut trial.signed_factors,&mut optimizer.signed))}
+                            else{None};
+                        if let Some((weights,progress))=bank{
+                            if !progress.done{
+                                if trial.phase==Phase::FitFactors{weights.train(row);}
+                                else{progress.check(weights,&row.frame,&row.features,row.shape,false);}
                             }
-                        }else if trial.fit_signed{trial.signed_factors.train(row);}
+                        }
                     },
                     Phase::FitGrounding if row.split==Split::Fit=>trial.grounding.train_role(row,false),
                     Phase::FitSubwords if row.split==Split::Fit=>trial.shared_grounding.train_role(row,true),
-                    Phase::FitCheck if row.split==Split::Fit=>{
-                        trial.fit_failures+=(trial.weights.select(&row.features,row.shape)!=Some(&row.frame)) as usize;
+                    Phase::CheckGrounding|Phase::CheckSubwords if row.split==Split::Fit=>{
+                        let shared=trial.phase==Phase::CheckSubwords;
+                        if let Some((frame,features))=role_fit_case(row,shared){
+                            let (weights,progress)=if shared{
+                                (&trial.shared_grounding,&mut optimizer.subwords)
+                            }else{(&trial.grounding,&mut optimizer.grounding)};
+                            progress.check(weights,&frame,features,grounded_shape(),shared);
+                        }
                     },
                     Phase::HeldOut if row.split==Split::HeldOut=>{
                         let baseline=self.active.as_ref().and_then(|active|
@@ -1054,115 +1148,138 @@ impl ContextModel{
             if trial.cursor<trial.end{continue;}
             trial.cursor=0;
             match trial.phase{
-                Phase::Fit=>trial.phase=Phase::FitFactors,
-                Phase::FitFactors=>trial.phase=if trial.fit_grounding{Phase::FitGrounding}
-                    else if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::FitCheck},
-                Phase::FitGrounding=>trial.phase=if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::FitCheck},
-                Phase::FitSubwords=>trial.phase=Phase::FitCheck,
-                Phase::FitCheck if trial.fit_failures==0=>trial.phase=Phase::HeldOut,
-                Phase::FitCheck if trial.prior_failures.is_none_or(|n|trial.fit_failures<n)=>{
-                    trial.prior_failures=Some(trial.fit_failures);
-                    trial.fit_failures=0;
-                    trial.phase=Phase::Fit;
+                Phase::Fit=>trial.phase=Phase::FitCheck,
+                Phase::FitCheck=>{
+                    if let Some(loss)=optimizer.whole.settle(&mut trial.weights){
+                        trial.fit_failures=loss.failures;
+                        if loss.failures>0{return self.finish_trial(trial,used,&optimizer);}
+                        trial.phase=Phase::FitFactors;
+                    }else{trial.phase=Phase::Fit;}
                 },
-                Phase::FitCheck|Phase::HeldOut=>{
-                    self.trained_through=trial.end;
-                    // Improvement on a separate single question must never
-                    // activate an unqualified whole-graph class next to it.
-                    let graphs_qualified=trial.weights.rows.iter().all(|row|
-                        !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
-                    let dual_atoms_qualified=trial.weights.rows.iter().all(|row|
-                        row.frame.is_graph()||!row.frame.is_dual()||trial.qualified_dual_atoms.contains(&row.frame));
-                    let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified&&dual_atoms_qualified;
-                    let had_dual_factors=self.active.as_ref().is_some_and(|active|active.dual_factors);
-                    let can_promote_factors=can_promote&&(!trial.fit_dual||had_dual_factors||trial.novel_dual_compositions>0);
-                    let positive_qualified=can_promote_factors&&trial.novel_compositions>0&&
-                        trial.factored_assessment.improves(trial.held_before)&&trial.factored_assessment.right>trial.held_after;
-                    let signed_qualified=can_promote_factors&&trial.fit_signed&&trial.novel_signed_compositions>0&&
-                        trial.signed_assessment.improves(trial.held_before)&&trial.signed_assessment.right>
-                            (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
-                    let best_graph_score=if signed_qualified{trial.signed_assessment.right}
-                        else if positive_qualified{trial.factored_assessment.right}else{trial.held_after};
-                    let exact_role_qualified=can_promote&&trial.fit_grounding&&trial.novel_grounded_roles>0&&
-                        trial.grounding_assessment.improves(trial.held_before)&&
-                        trial.grounding_assessment.right>best_graph_score;
-                    let best_established=if exact_role_qualified{trial.grounding_assessment.right}else{best_graph_score};
-                    let shared_qualified=can_promote&&trial.fit_shared_grounding&&trial.lexical_transfers>0&&
-                        trial.shared_grounding_assessment.improves(trial.held_before)&&
-                        trial.shared_grounding_assessment.right>=best_established;
-                    let grounded_qualified=exact_role_qualified&&!shared_qualified;
-                    let learned_role_published=grounded_qualified||shared_qualified;
-                    let signed_published=signed_qualified&&!learned_role_published;
-                    let factored_qualified=(positive_qualified||signed_qualified)&&!learned_role_published;
-                    let qualified=learned_role_published||factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
-                        trial.held_after>trial.held_before);
-                    let factors=if factored_qualified{Some(trial.factors)}else{
-                        self.active.as_ref().and_then(|active|active.factors.clone())
-                    };
-                    let signed_factors=if signed_published{Some(trial.signed_factors)}else{
-                        self.active.as_ref().and_then(|active|active.signed_factors.clone())
-                    };
-                    let newly_dual=factored_qualified&&!had_dual_factors&&trial.fit_dual&&trial.novel_dual_compositions>0;
-                    let dual_factors=had_dual_factors||newly_dual;
-                    let grounding=if grounded_qualified{Some(trial.grounding)}else{
-                        self.active.as_ref().and_then(|active|active.grounding.clone())
-                    };
-                    let shared_grounding=if shared_qualified{Some(trial.shared_grounding)}else{
-                        self.active.as_ref().and_then(|active|active.shared_grounding.clone())
-                    };
-                    let revision=if let Some(shared)=shared_grounding.as_ref(){
-                        digest("control.context-frame.factor-weights/5",&json!({"whole":trial.weights,"factors":factors,
-                            "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":grounding,"subwords":shared}))?
-                    }else if let Some(role_weights)=grounding.as_ref(){
-                        digest("control.context-frame.factor-weights/4",&json!({"whole":trial.weights,"factors":factors,
-                            "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":role_weights}))?
-                    }else if dual_factors{
-                        digest("control.context-frame.factor-weights/3",&json!({"whole":trial.weights,"factors":factors,
-                            "signed":signed_factors,"twoAnswerRoles":true}))?
-                    }else if let Some(signed)=signed_factors.as_ref(){
-                        digest("control.context-frame.factor-weights/2",&json!({"whole":trial.weights,"factors":factors,"signed":signed}))?
-                    }else if let Some(factors)=factors.as_ref(){
-                        digest("control.context-frame.factor-weights/1",&json!({"whole":trial.weights,"factors":factors}))?
-                    }else{
-                        digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?
-                    };
-                    if qualified{
-                        self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),
-                            factors,signed_factors,dual_factors,grounding,shared_grounding});
-                        self.rollback_ready=true;
-                    }
-                    let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
-                    result["candidateRevision"]=json!(revision);
-                    result["fitFailures"]=json!(trial.fit_failures);
-                    result["heldOutBefore"]=json!(trial.held_before);
-                    let assessed=if shared_qualified{trial.shared_grounding_assessment}
-                        else if grounded_qualified{trial.grounding_assessment}
-                        else if signed_published{trial.signed_assessment}
-                        else if factored_qualified{trial.factored_assessment}
-                        else{Assessment{right:trial.held_after,regressions:trial.held_regressions,wrong:trial.held_wrong}};
-                    result["heldOutAfter"]=json!(assessed.right);
-                    result["heldOutRegressions"]=json!(assessed.regressions);
-                    result["heldOutWrong"]=json!(assessed.wrong);
-                    result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
-                    result["signedCompositionActivated"]=json!(signed_published);
-                    result["novelGroundedRoleHeldOut"]=json!(trial.novel_grounded_roles);
-                    result["groundedRoleTransferActivated"]=json!(learned_role_published);
-                    result["newVerbFormsGroundedHeldOut"]=json!(trial.lexical_transfers);
-                    result["groundedLexicalTransferActivated"]=json!(shared_qualified);
-                    result["novelDualComposedHeldOut"]=json!(trial.novel_dual_compositions);
-                    result["twoRoleCompositionActivated"]=json!(newly_dual);
-                    result["allDualAtomicFramesQualified"]=json!(dual_atoms_qualified);
-                    result["novelComposedHeldOut"]=json!(trial.novel_compositions);
-                    result["factorizedPathActivated"]=json!(factored_qualified);
-                    result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
-                    result["allJoinedFramesQualified"]=json!(graphs_qualified);
-                    return Ok(result);
+                Phase::FitFactors=>trial.phase=Phase::CheckFactors,
+                Phase::CheckFactors=>{
+                    let positive=optimizer.positive.settle(&mut trial.factors).is_some();
+                    let signed=optimizer.signed.settle(&mut trial.signed_factors).is_some();
+                    trial.phase=if !positive||!signed{Phase::FitFactors}
+                        else if trial.fit_grounding{Phase::FitGrounding}
+                        else if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::HeldOut};
                 },
+                Phase::FitGrounding=>trial.phase=Phase::CheckGrounding,
+                Phase::CheckGrounding=>{
+                    trial.phase=if optimizer.grounding.settle(&mut trial.grounding).is_none(){Phase::FitGrounding}
+                        else if trial.fit_shared_grounding{Phase::FitSubwords}else{Phase::HeldOut};
+                },
+                Phase::FitSubwords=>trial.phase=Phase::CheckSubwords,
+                Phase::CheckSubwords=>{
+                    trial.phase=if optimizer.subwords.settle(&mut trial.shared_grounding).is_some(){Phase::HeldOut}
+                        else{Phase::FitSubwords};
+                },
+                Phase::HeldOut=>return self.finish_trial(trial,used,&optimizer),
             }
         }
+        trial.optimizer=Some(optimizer);
         self.pending=Some(trial);
         let mut receipt=self.receipt("training",used);
         receipt["interrupted"]=json!(cancel.load(Ordering::Acquire));
         Ok(receipt)
+    }
+    fn finish_trial(&mut self,trial:Trial,used:u64,optimizer:&Optimizer)->Result<Value,String>{
+        self.trained_through=trial.end;
+        // Improvement on a separate single question must never
+        // activate an unqualified whole-graph class next to it.
+        let graphs_qualified=trial.weights.rows.iter().all(|row|
+            !row.frame.is_graph()||trial.qualified_graphs.contains(&row.frame));
+        let dual_atoms_qualified=trial.weights.rows.iter().all(|row|
+            row.frame.is_graph()||!row.frame.is_dual()||trial.qualified_dual_atoms.contains(&row.frame));
+        let can_promote=trial.phase==Phase::HeldOut&&graphs_qualified&&dual_atoms_qualified;
+        let had_dual_factors=self.active.as_ref().is_some_and(|active|active.dual_factors);
+        let can_promote_factors=can_promote&&(!trial.fit_dual||had_dual_factors||trial.novel_dual_compositions>0);
+        let positive_qualified=can_promote_factors&&trial.novel_compositions>0&&
+            trial.factored_assessment.improves(trial.held_before)&&trial.factored_assessment.right>trial.held_after;
+        let signed_qualified=can_promote_factors&&trial.fit_signed&&trial.novel_signed_compositions>0&&
+            trial.signed_assessment.improves(trial.held_before)&&trial.signed_assessment.right>
+                (if positive_qualified{trial.factored_assessment.right}else{trial.held_after});
+        let best_graph_score=if signed_qualified{trial.signed_assessment.right}
+            else if positive_qualified{trial.factored_assessment.right}else{trial.held_after};
+        let exact_role_qualified=can_promote&&trial.fit_grounding&&trial.novel_grounded_roles>0&&
+            trial.grounding_assessment.improves(trial.held_before)&&
+            trial.grounding_assessment.right>best_graph_score;
+        let best_established=if exact_role_qualified{trial.grounding_assessment.right}else{best_graph_score};
+        let shared_qualified=can_promote&&trial.fit_shared_grounding&&trial.lexical_transfers>0&&
+            trial.shared_grounding_assessment.improves(trial.held_before)&&
+            trial.shared_grounding_assessment.right>=best_established;
+        let grounded_qualified=exact_role_qualified&&!shared_qualified;
+        let learned_role_published=grounded_qualified||shared_qualified;
+        let signed_published=signed_qualified&&!learned_role_published;
+        let factored_qualified=(positive_qualified||signed_qualified)&&!learned_role_published;
+        let qualified=learned_role_published||factored_qualified||(can_promote&&trial.held_regressions==0&&trial.held_wrong==0&&
+            trial.held_after>trial.held_before);
+        let factors=if factored_qualified{Some(trial.factors)}else{
+            self.active.as_ref().and_then(|active|active.factors.clone())
+        };
+        let signed_factors=if signed_published{Some(trial.signed_factors)}else{
+            self.active.as_ref().and_then(|active|active.signed_factors.clone())
+        };
+        let newly_dual=factored_qualified&&!had_dual_factors&&trial.fit_dual&&trial.novel_dual_compositions>0;
+        let dual_factors=had_dual_factors||newly_dual;
+        let grounding=if grounded_qualified{Some(trial.grounding)}else{
+            self.active.as_ref().and_then(|active|active.grounding.clone())
+        };
+        let shared_grounding=if shared_qualified{Some(trial.shared_grounding)}else{
+            self.active.as_ref().and_then(|active|active.shared_grounding.clone())
+        };
+        let revision=if let Some(shared)=shared_grounding.as_ref(){
+            digest("control.context-frame.factor-weights/5",&json!({"whole":trial.weights,"factors":factors,
+                "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":grounding,"subwords":shared}))?
+        }else if let Some(role_weights)=grounding.as_ref(){
+            digest("control.context-frame.factor-weights/4",&json!({"whole":trial.weights,"factors":factors,
+                "signed":signed_factors,"twoAnswerRoles":dual_factors,"relationOnly":role_weights}))?
+        }else if dual_factors{
+            digest("control.context-frame.factor-weights/3",&json!({"whole":trial.weights,"factors":factors,
+                "signed":signed_factors,"twoAnswerRoles":true}))?
+        }else if let Some(signed)=signed_factors.as_ref(){
+            digest("control.context-frame.factor-weights/2",&json!({"whole":trial.weights,"factors":factors,"signed":signed}))?
+        }else if let Some(factors)=factors.as_ref(){
+            digest("control.context-frame.factor-weights/1",&json!({"whole":trial.weights,"factors":factors}))?
+        }else{
+            digest("control.context-frame.weights/1",&serde_json::to_value(&trial.weights).map_err(|e|e.to_string())?)?
+        };
+        if qualified{
+            self.previous=self.active.replace(Active{weights:trial.weights,revision:revision.clone(),
+                factors,signed_factors,dual_factors,grounding,shared_grounding});
+            self.rollback_ready=true;
+        }
+        let mut result=self.receipt(if qualified{"activated"}else{"retained-prior"},used);
+        result["candidateRevision"]=json!(revision);
+        result["fitFailures"]=json!(trial.fit_failures);
+        result["heldOutBefore"]=json!(trial.held_before);
+        let assessed=if shared_qualified{trial.shared_grounding_assessment}
+            else if grounded_qualified{trial.grounding_assessment}
+            else if signed_published{trial.signed_assessment}
+            else if factored_qualified{trial.factored_assessment}
+            else{Assessment{right:trial.held_after,regressions:trial.held_regressions,wrong:trial.held_wrong}};
+        result["heldOutAfter"]=json!(assessed.right);
+        result["heldOutRegressions"]=json!(assessed.regressions);
+        result["heldOutWrong"]=json!(assessed.wrong);
+        result["novelSignedComposedHeldOut"]=json!(trial.novel_signed_compositions);
+        result["signedCompositionActivated"]=json!(signed_published);
+        result["novelGroundedRoleHeldOut"]=json!(trial.novel_grounded_roles);
+        result["groundedRoleTransferActivated"]=json!(learned_role_published);
+        result["newVerbFormsGroundedHeldOut"]=json!(trial.lexical_transfers);
+        result["groundedLexicalTransferActivated"]=json!(shared_qualified);
+        result["novelDualComposedHeldOut"]=json!(trial.novel_dual_compositions);
+        result["twoRoleCompositionActivated"]=json!(newly_dual);
+        result["allDualAtomicFramesQualified"]=json!(dual_atoms_qualified);
+        result["novelComposedHeldOut"]=json!(trial.novel_compositions);
+        result["factorizedPathActivated"]=json!(factored_qualified);
+        result["completeJoinedFramesQualified"]=json!(trial.qualified_graphs.len());
+        result["allJoinedFramesQualified"]=json!(graphs_qualified);
+        result["fitFailuresByNativeView"]=json!({
+            "whole":optimizer.whole.done.then_some(optimizer.whole.measured.failures),
+            "positive":optimizer.positive.done.then_some(optimizer.positive.measured.failures),
+            "signed":(trial.fit_signed&&optimizer.signed.done).then_some(optimizer.signed.measured.failures),
+            "groundedRoles":optimizer.grounding.done.then_some(optimizer.grounding.measured.failures),
+            "groundedSubwords":optimizer.subwords.done.then_some(optimizer.subwords.measured.failures)});
+        Ok(result)
     }
 }

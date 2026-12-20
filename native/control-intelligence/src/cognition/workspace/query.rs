@@ -74,13 +74,18 @@ impl State{
         }
         self.work=self.work.checked_add(1).ok_or("E_RESOURCE: query progress representation")?;Ok(())
     }
-    fn answer(&self,knowledge:&ReasonState)->Result<Value,String>{
+    fn answer(&self,knowledge:&ReasonState,count_bindings:bool)->Result<Value,String>{
         let summaries=self.queries.iter().zip(&self.summaries).map(|(q,s)|{
             let grounded=q.arguments.iter().all(|v|semantic::variables(v).is_empty());
             let status=if !grounded{"bindings"}else{match(s.positive.is_empty(),s.negative.is_empty()){(false,false)=>"inconsistent",(false,true)=>"supported",(true,false)=>"refuted",(true,true)=>if s.conditional.is_empty(){"unknown"}else{"conditional"}}};
             json!({"query":q,"status":status,"positive":s.positive.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"negative":s.negative.iter().map(|r|&r.evidence).collect::<Vec<_>>(),"conditional":s.conditional.iter().map(|r|&r.evidence).collect::<Vec<_>>()})
         }).collect::<Vec<_>>();
         let mut supported=Vec::new();let mut conflicts=Vec::new();let mut seen=BTreeSet::new();
+        let wanted=if count_bindings{self.queries.iter().flat_map(|atom|
+            atom.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>()
+        }else{BTreeSet::new()};
+        let mut bindings_seen=BTreeSet::new();
+        let mut exact_count=!wanted.is_empty();
         for row in &self.solutions{
             if row.witnesses.len()!=self.summaries.len(){return Err("E_CONTINUATION: incomplete joined evidence".into());}
             let mut evidence=Vec::new();let mut contradicted=false;
@@ -98,15 +103,30 @@ impl State{
                     }
                 }
             }
-            if !contradicted{supported.push(json!({"bindings":row.bindings,"evidence":evidence}));}
+            if !contradicted{
+                if exact_count{
+                    // One row per distinct full binding, regardless of how
+                    // many independent proofs witness that same value tuple.
+                    let complete=row.bindings.len()==wanted.len()&&wanted.iter().all(|slot|
+                        row.bindings.get(slot).is_some_and(|term|semantic::variables(term).is_empty()));
+                    if complete{bindings_seen.insert(serde_json::to_string(&row.bindings).map_err(|error|error.to_string())?);}
+                    else{exact_count=false;bindings_seen.clear();}
+                }
+                supported.push(json!({"bindings":row.bindings,"evidence":evidence}));
+            }
         }
         let status=if !conflicts.is_empty(){"inconsistent"}else if !supported.is_empty(){"supported"}
             else if summaries.iter().any(|a|a["status"]=="refuted"){"refuted"}else{"unknown"};
+        let closure=knowledge.complete();
+        let aggregate=if count_bindings&&closure&&status=="supported"&&exact_count&&!bindings_seen.is_empty(){
+            json!({"operation":"count-distinct-bindings","count":bindings_seen.len(),"verifiedMatchesOnly":true})
+        }else{Value::Null};
         Ok(json!({"status":status,"conjuncts":summaries,"solutions":supported,"conflicts":conflicts,
-            "closureComplete":knowledge.complete(),"absenceIsFalse":false}))
+            "closureComplete":closure,"absenceIsFalse":false,"aggregate":aggregate}))
     }
 }
-pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
+                      count_bindings:bool,cancel:&AtomicBool)->Result<Value,String>{
     let (mut s,restarted_join)=if let Some(v)=checkpoint{let mut s:State=decode(v,"conjunctive query checkpoint")?;
         if !matches!(s.schema.as_str(),SCHEMA|"asterion.control.conjunctive-query/1")||s.revision!=knowledge.revision||s.queries!=queries||s.time!=time||s.summaries.len()!=queries.len()||s.slot>knowledge.beliefs.len()||s.query>queries.len()||s.solution>s.solutions.len(){
             return Err("E_CONTINUATION: query input identity or cursor".into());
@@ -125,6 +145,6 @@ pub(super) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,ch
         let after=s.summaries.iter().map(|r|r.positive.len()+r.negative.len()+r.conditional.len()).sum::<usize>()+s.next.len();
         if after>rows{size=size.saturating_add((after-rows)as u64*8192);}
     }
-    let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge)?}else{Value::Null};
+    let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,count_bindings)?}else{Value::Null};
     Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join}}))
 }
