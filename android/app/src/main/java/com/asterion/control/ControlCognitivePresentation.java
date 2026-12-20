@@ -152,6 +152,11 @@ public final class ControlCognitivePresentation {
             // A failed refresh still has the last matched receipt and the safe next
             // action. Show it as last known, without completing the refresh.
             message=lastObservation;
+        }else if("needs-source-selection".equals(status)){
+            message=unboundSourceEdit(result,kind)?
+                "No file was changed. Tap +, choose Manage imported project sources, then select the revision and tap Use for next answer. "+
+                "If the file isn’t listed, import it first. Then send your edit request again with the revision attached.":
+                "I couldn’t confirm which source you wanted to edit.";
         }else if("invocation".equals(kind)&&blocker.opt("detail") instanceof String detail){
             String next="needs-input".equals(status)?pendingSkillPrompt(result,historyOff):null;
             message=next!=null?next:detail;
@@ -236,6 +241,19 @@ public final class ControlCognitivePresentation {
         }
         if(historyOff)message+=" History is off. This interaction was not saved.";
         return new Reply(message,state);
+    }
+    // This is a verified handoff, not an executable plan or a filename
+    // inferred from text. The next send must carry an explicitly selected
+    // immutable project revision through the existing attachment path.
+    private static boolean unboundSourceEdit(JSONObject result,String kind){
+        JSONObject intent=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
+        return INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&
+            "blocked".equals(result.opt("phase"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))&&
+            "invocation".equals(kind)&&intent!=null&&grounding!=null&&
+            "asterion.control.source-edit-intent/1".equals(intent.opt("schema"))&&"request-source-edit".equals(intent.opt("act"))&&
+            intent.opt("utteranceSource") instanceof String source&&!source.isBlank()&&source.equals(grounding.opt("utteranceSource"))&&
+            Boolean.FALSE.equals(intent.opt("sourceSelected"))&&Boolean.FALSE.equals(intent.opt("editProposed"))&&
+            Boolean.FALSE.equals(intent.opt("effectsAuthorized"));
     }
     private static Reply completedQueryReply(JSONObject envelope,JSONObject result,JSONObject answers,
                                              String answer,boolean historyOff){
