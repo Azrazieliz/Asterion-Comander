@@ -103,7 +103,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
     let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"));
+        matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
@@ -137,7 +137,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
         s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||
-        matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context")){
+        matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
         s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();
@@ -540,6 +540,49 @@ fn compose_english_answer_roles(s:&mut Interaction)->bool{
     true
 }
 
+fn source_edit_target(word:&str)->Option<&str>{
+    let name=word.trim_matches(|c|matches!(c,'`'|'\''|'"'|'('|')'|'['|']'|','|';'|':'|'?'|'!'|'.'))
+        .rsplit(['/', '\\']).next()?;
+    let (stem,extension)=name.rsplit_once('.')?;
+    if stem.is_empty()||!matches!(extension,"py"|"java")||
+        !stem.chars().all(|c|c.is_alphanumeric()||matches!(c,'_'|'-'|'.')){return None;}
+    Some(name)
+}
+fn clarify_source_edit(s:&mut Interaction)->bool{
+    if !matches!(s.language.as_str(),"en"|"auto")||s.text.contains(['\n','\r']){return false;}
+    let lower=s.text.trim().to_ascii_lowercase();
+    let tokens=lower.split_whitespace().collect::<Vec<_>>();
+    let mut words=tokens.as_slice();
+    // Read a verb and an explicit programming target, never a path for the host.
+    // Other speech acts, explicit catalog calls and formal computations keep
+    // their existing routes. No file is fetched or assumed selected here.
+    if let ["can"|"could"|"would","you",tail @ ..]=words{words=tail;}
+    if let ["please",tail @ ..]=words{words=tail;}
+    let [verb,tail @ ..]=words else{return false;};
+    if !matches!(*verb,"edit"|"fix"|"repair"|"change"|"modify"|"update"|"refactor"|"rename"|"correct"|"implement"|"add"|"remove"){
+        return false;
+    }
+    let names=tail.iter().filter_map(|word|source_edit_target(word)).collect::<BTreeSet<_>>();
+    let language=tail.iter().find_map(|word|match word.trim_matches(|c:char|!c.is_alphanumeric()){
+        "python"=>Some("Python"),"java"=>Some("Java"),_=>None,
+    });
+    let code_role=tail.iter().any(|word|matches!(word.trim_matches(|c:char|!c.is_alphanumeric()),
+        "code"|"file"|"source"|"module"|"class"|"method"|"function"));
+    if names.is_empty()&&!(language.is_some()&&code_role){return false;}
+    let detail=if names.len()>1{
+        "Select the exact project source revision you want to edit first, then resend that file’s edit request. No files were opened or changed."
+    }else{
+        "Attach the exact project source revision, then resend the edit request. A filename in the message doesn’t select a revision. No files were opened or changed."
+    };
+    s.meaning=json!({"schema":"asterion.control.source-edit-intent/1","act":"request-source-edit",
+        "utteranceSource":s.source,"sourceSelected":false,"editProposed":false,"effectsAuthorized":false});
+    s.answers=json!({"status":"needs-source-selection"});
+    s.interpretations=json!([{"meaning":s.meaning,"interpretationAuthority":"source-selection-required"}]);
+    s.pending=None;
+    reject(s,"invocation",json!(detail));
+    true
+}
+
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "adapt"=>adaptation::advance(s,grant,cancel)?,
@@ -576,7 +619,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if let Some(source)=calculation::source(s){
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression"});
                     s.phase="formal".into();s.blocker=Value::Null;
-                }else if !calls::interpret(s){
+                }else if !calls::interpret(s)&&!clarify_source_edit(s){
                     let composed=if compose_english_answer_roles(s){
                         experience(s,"semantic.english-role-composition",1,Some(true),Value::Null);true
                     }else if english_dual_role_surface(s){
