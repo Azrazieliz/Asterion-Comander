@@ -276,6 +276,45 @@ fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
     Ok(json!({"act":"rule","premises":premises,"conclusion":conclusion,"composition":"relational-discourse/1"}))
 }
 
+fn count_reference(words:&[&str])->bool{
+    let words=words.strip_prefix(&["of"]).unwrap_or(words);
+    let words=words.strip_prefix(&["the"]).unwrap_or(words);
+    let words=words.strip_suffix(&["are","there"]).unwrap_or(words);
+    words.is_empty()||matches!(words,["them"|"those"|"matches"|"results"])
+}
+fn count_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
+    let lower=source.trim().trim_end_matches(['?','.','!']).to_lowercase();
+    let words=lower.split_whitespace().collect::<Vec<_>>();
+    let (tail,reference_only)=match words.as_slice(){
+        ["how","many",tail @ ..]=>(tail,false),
+        ["count",tail @ ..] if !tail.is_empty()=>(tail,true),
+        _=>return None,
+    };
+    let reading=if count_reference(tail){
+        let prior=&s.discourse["meaning"];
+        if s.discourse["independentFocus"]!=true||prior["act"]!="query"{
+            return Some(Err(Value::Null));
+        }
+        prior.clone()
+    }else{
+        if reference_only{return None;}
+        // An untyped quantifier opens the existing WH role. An explicit
+        // substantive category is not dropped or treated as a synonym.
+        let tail=match tail{
+            ["things",clause @ ..] if !clause.is_empty()=>clause,
+            clause=>clause,
+        };
+        let open=format!("what {}?",tail.join(" "));
+        match compose(s,&open){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))}
+    };
+    if reading["act"]!="query"||reading.as_object().is_none_or(|object|object.keys().any(|key|
+        !matches!(key.as_str(),"act"|"atoms"|"composition"))){return Some(Err(Value::Null));}
+    let rows=match atoms(&reading){Ok(rows)=>rows,Err(_)=>return Some(Err(Value::Null))};
+    if !rows.iter().flat_map(|atom|atom.arguments.iter()).any(|term|!semantic::variables(term).is_empty()){
+        return Some(Err(Value::Null));
+    }
+    Some(Ok(json!({"act":"count-query","atoms":rows,"composition":"relational-discourse/1"})))
+}
 fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
     let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
@@ -495,7 +534,7 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
     if let Some((original,choice))=&resolving{
         text=original.clone();s.discourse["selectedReference"]=choice.clone();
     }
-    let composed=compose(s,&text);
+    let composed=count_english(s,&text).unwrap_or_else(||compose(s,&text));
     if let Some(object)=s.discourse.as_object_mut(){
         object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }
