@@ -367,8 +367,13 @@ final class AssistantSession {
             String name=row.opt("function") instanceof String n?n:"";
             switch(row.optString("change")){
                 case "rename":
-                    if(row.opt("from") instanceof String from&&row.opt("to") instanceof String to)
-                        details.append("\nRenamed ").append(from).append(" to ").append(to).append('.');
+                    if(row.opt("from") instanceof String from&&row.opt("to") instanceof String to){
+                        details.append("\nRenamed ").append(from).append(" to ").append(to);
+                        if("selected-module-direct-callable-bindings".equals(row.opt("scope"))&&
+                            Boolean.FALSE.equals(row.opt("crossFileReferencesChecked")))
+                            details.append(" in this file. Imports and calls in other files were not checked");
+                        details.append('.');
+                    }
                     break;
                 case "replace":
                     if(row.opt("spans") instanceof Number spans)
