@@ -66,6 +66,8 @@ public final class AssistantActivity extends Activity {
     private boolean alive=true;
     private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
     private boolean artifactOutcomeLost;
+    private AlertDialog sourceReviewDialog;
+    private java.util.concurrent.Future<?> sourceReviewRead;
     private final AssistantTextAttachment textAttachment=new AssistantTextAttachment();
     private final java.util.concurrent.ThreadPoolExecutor attachmentReader=new java.util.concurrent.ThreadPoolExecutor(
         1,1,0L,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1));
@@ -323,7 +325,7 @@ public final class AssistantActivity extends Activity {
         if(chatRuntime!=null){chatRuntime.detach();chatRuntime=null;}
     }
     @Override protected void onStop(){
-        detachChat();
+        closeSourceReview();detachChat();
         landingCharacter.stop();reportLandingCharacter("");super.onStop();
     }
     private void restoreSavedConversation(Bundle state){
@@ -514,6 +516,9 @@ public final class AssistantActivity extends Activity {
                             }else secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(sourced&&m.state.equals("completed")&&!m.sourceId.isEmpty()&&m.sourceProject.equals(c.project)){
+                            AssistantConversation.Message before=c.messages.get(index-1);
+                            if(c.project.equals(before.sourceProject)&&!before.sourceId.equals(m.sourceId))
+                                secondary.add(new TurnAction("Review changes",()->reviewSourceChanges(c,before,m)));
                             secondary.add(new TurnAction("Edit saved revision",()->{
                                 if(!idle()||session.conversation!=c||!c.project.equals(m.sourceProject)||c.researchSelection!=null||!c.pendingSourceId.isEmpty())return;
                                 c.selectSource(m.sourceId,m.sourceName);session.save(this);render();composer.requestFocus();
@@ -1233,6 +1238,172 @@ public final class AssistantActivity extends Activity {
             receipt="An earlier export was interrupted. Check the selected file before exporting again; no retry was attempted.";
         if(!receipt.contentEquals(artifactStatus.getText()))artifactStatus.setText(receipt);
         artifactStatus.setVisibility(receipt.isEmpty()?View.GONE:View.VISIBLE);
+    }
+    private record SourceReview(AssistantConversation.Review conversation,AssistantConversation.Message before,
+                                AssistantConversation.Message after,String project,String originalId,String revisionId){
+        boolean matches(AssistantConversation owner){
+            if(!conversation.matches(owner)||!project.equals(owner.project)||
+                    !"user".equals(before.role)||!"assistant".equals(after.role)||!"completed".equals(after.state)||
+                    !project.equals(before.sourceProject)||!project.equals(after.sourceProject)||
+                    !originalId.equals(before.sourceId)||!revisionId.equals(after.sourceId))return false;
+            int index=owner.messages.indexOf(after);
+            return index>0&&owner.messages.get(index-1)==before;
+        }
+    }
+    private void closeSourceReview(){
+        java.util.concurrent.Future<?> pending=sourceReviewRead;sourceReviewRead=null;
+        AlertDialog dialog=sourceReviewDialog;sourceReviewDialog=null;
+        if(pending!=null)pending.cancel(true);
+        if(dialog!=null)dialog.dismiss();
+    }
+    private void reviewSourceChanges(AssistantConversation owner,AssistantConversation.Message before,
+                                     AssistantConversation.Message after){
+        if(!alive||!idle()||session.conversation!=owner||before.sourceId.isBlank()||after.sourceId.isBlank()||
+                before.sourceId.equals(after.sourceId))return;
+        SourceReview review=new SourceReview(owner.review(),before,after,owner.project,before.sourceId,after.sourceId);
+        if(!review.matches(owner))return;
+        closeSourceReview();
+        AlertDialog loading=new AlertDialog.Builder(this).setTitle("Review changes")
+            .setMessage("Reading the original and saved revision…").setNegativeButton("Close",null).create();
+        sourceReviewDialog=loading;
+        loading.setOnDismissListener(dialog->{if(sourceReviewDialog==loading)closeSourceReview();});
+        loading.show();
+        android.content.Context app=getApplicationContext();
+        sourceReviewRead=session.artifactExportWork.submit(()->{
+            SourceDelta delta=null;
+            try{
+                // Read by the exact, project-scoped IDs from this saved pair.
+                // Storage independently verifies the authenticated source bytes.
+                String original=ControlAssistantMemory.readProjectSource(app,review.project(),review.originalId());
+                String revised=ControlAssistantMemory.readProjectSource(app,review.project(),review.revisionId());
+                delta=SourceDelta.compare(original,revised);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}
+            catch(Exception unavailable){/* No partial or cross-project preview. */}
+            SourceDelta result=delta;
+            runOnUiThread(()->{
+                if(!alive||sourceReviewDialog!=loading||!loading.isShowing())return;
+                sourceReviewDialog=null;sourceReviewRead=null;loading.dismiss();
+                if(session.busy()||!review.matches(session.conversation))return;
+                if(result==null){notice("I couldn’t read both saved revisions. No files were changed.");return;}
+                showSourceReview(review.after().sourceName,result);
+            });
+        });
+    }
+    private void showSourceReview(String name,SourceDelta delta){
+        if(delta.rowCount()==0){notice("These revisions contain the same source.");return;}
+        android.widget.ListView lines=new android.widget.ListView(this);
+        lines.setSaveEnabled(false);
+        TextView key=label("− Original     + Saved revision",14,muted,false);
+        key.setPadding(dp(14),dp(10),dp(14),dp(10));
+        lines.addHeaderView(key,null,false);
+        lines.setAdapter(new android.widget.BaseAdapter(){
+            @Override public int getCount(){return delta.rowCount();}
+            @Override public Object getItem(int index){return delta.row(index);}
+            @Override public long getItemId(int index){return index;}
+            @Override public boolean isEnabled(int index){return false;}
+            @Override public View getView(int index,View converted,android.view.ViewGroup parent){
+                TextView line=converted instanceof TextView existing?existing:label("",13,text,false);
+                line.setText(delta.row(index));
+                line.setTypeface(android.graphics.Typeface.MONOSPACE);
+                line.setPadding(dp(10),dp(4),dp(10),dp(4));line.setSaveEnabled(false);
+                // Raw file text never passes through action or Markdown rendering.
+                return line;
+            }
+        });
+        String title=name.isBlank()?"Review changes":"Changes in "+name;
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(lines)
+            .setNegativeButton("Close",null).create();
+        sourceReviewDialog=dialog;
+        dialog.setOnDismissListener(d->{
+            lines.setAdapter(null);
+            if(sourceReviewDialog==dialog)sourceReviewDialog=null;
+        });
+        dialog.show();
+    }
+
+    private record ReviewAnchor(int before,int after){}
+    private record ReviewHunk(int originalStart,int originalEnd,int revisedStart,int revisedEnd,int row){}
+    /** Line anchors preserve order and avoid quadratic comparison. Only the
+     * visible rows are formatted; source text is never added to reply history. */
+    private record SourceDelta(String[] original,String[] revised,java.util.List<ReviewHunk> hunks,int rowCount){
+        static SourceDelta compare(String before,String after)throws InterruptedException{
+            String[] original=before.split("\\n",-1),revised=after.split("\\n",-1);
+            int start=0,originalEnd=original.length,revisedEnd=revised.length;
+            while(start<originalEnd&&start<revisedEnd&&original[start].equals(revised[start]))start++;
+            while(originalEnd>start&&revisedEnd>start&&original[originalEnd-1].equals(revised[revisedEnd-1])){
+                originalEnd--;revisedEnd--;
+            }
+            java.util.Map<String,Integer> oldAt=uniqueLines(original,start,originalEnd),
+                newAt=uniqueLines(revised,start,revisedEnd);
+            java.util.ArrayList<ReviewAnchor> candidates=new java.util.ArrayList<>();
+            for(int i=start;i<originalEnd;i++){
+                checkReview();
+                int dest=newAt.getOrDefault(original[i],-1);
+                if(dest>=0&&oldAt.get(original[i])==i)candidates.add(new ReviewAnchor(i,dest));
+            }
+            int[] ends=new int[candidates.size()],previous=new int[candidates.size()];
+            int length=0;
+            for(int i=0;i<candidates.size();i++){
+                checkReview();
+                int lo=0,hi=length,dest=candidates.get(i).after();
+                while(lo<hi){
+                    int mid=(lo+hi)>>>1;
+                    if(candidates.get(ends[mid]).after()<dest)lo=mid+1;else hi=mid;
+                }
+                previous[i]=lo==0?-1:ends[lo-1];ends[lo]=i;
+                if(lo==length)length++;
+            }
+            java.util.ArrayList<ReviewAnchor> anchors=new java.util.ArrayList<>();
+            for(int i=length==0?-1:ends[length-1];i>=0;i=previous[i])anchors.add(candidates.get(i));
+            java.util.Collections.reverse(anchors);
+            anchors.add(new ReviewAnchor(originalEnd,revisedEnd));
+            java.util.ArrayList<ReviewHunk> hunks=new java.util.ArrayList<>();
+            int old=start,next=start,rows=0;
+            for(ReviewAnchor anchor:anchors){
+                checkReview();
+                int oldLimit=anchor.before(),nextLimit=anchor.after();
+                while(old<oldLimit&&next<nextLimit&&original[old].equals(revised[next])){old++;next++;}
+                while(oldLimit>old&&nextLimit>next&&original[oldLimit-1].equals(revised[nextLimit-1])){oldLimit--;nextLimit--;}
+                if(old<oldLimit||next<nextLimit){
+                    hunks.add(new ReviewHunk(old,oldLimit,next,nextLimit,rows));
+                    rows+=1+oldLimit-old+nextLimit-next;
+                }
+                old=anchor.before()+1;next=anchor.after()+1;
+            }
+            return new SourceDelta(original,revised,hunks,rows);
+        }
+        private static java.util.Map<String,Integer> uniqueLines(String[] text,int start,int end)throws InterruptedException{
+            java.util.Map<String,Integer> indices=new java.util.HashMap<>();
+            for(int i=start;i<end;i++){
+                checkReview();
+                if(indices.putIfAbsent(text[i],i)!=null)indices.put(text[i],-1);
+            }
+            return indices;
+        }
+        private static void checkReview()throws InterruptedException{
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("source_review_stopped");
+        }
+        String row(int index){
+            int lo=0,hi=hunks.size();
+            while(lo+1<hi){
+                int mid=(lo+hi)>>>1;
+                if(hunks.get(mid).row()<=index)lo=mid;else hi=mid;
+            }
+            ReviewHunk h=hunks.get(lo);int offset=index-h.row();
+            if(offset==0)return extent("Original",h.originalStart(),h.originalEnd())+
+                "  →  "+extent("Saved",h.revisedStart(),h.revisedEnd());
+            int oldCount=h.originalEnd()-h.originalStart();
+            if(offset<=oldCount){
+                int line=h.originalStart()+offset-1;
+                return "− "+(line+1)+"  "+original[line].replace('\r','␍');
+            }
+            int line=h.revisedStart()+offset-oldCount-1;
+            return "+ "+(line+1)+"  "+revised[line].replace('\r','␍');
+        }
+        private static String extent(String label,int start,int end){
+            if(start==end)return start==0?label+" start":label+" after line "+start;
+            return label+" "+(start+1)+(end==start+1?"":"–"+end);
+        }
     }
     private void exportProjectRevision(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle()||session.conversation!=owner||!owner.project.equals(message.sourceProject))return;
