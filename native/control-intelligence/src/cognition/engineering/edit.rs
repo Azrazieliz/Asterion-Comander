@@ -4,6 +4,7 @@ use super::*;
 use std::sync::atomic::Ordering;
 mod selection;
 mod examples;
+mod rename_callable;
 
 fn binding(word:&str)->bool{
     let mut chars=word.chars();
@@ -403,10 +404,18 @@ fn operation(src:&str,file:&str,input:&str,cancel:&AtomicBool)->Result<(String,V
     if low.starts_with("rename "){
         let at=low.find(" to ").filter(|i|*i>7).ok_or("Specify the old and new names")?;
         let mut old=line[7..at].trim();
-        for kind in ["function ","variable ","method ","class ","identifier "]{
-            if let Some(name)=old.strip_prefix(kind){old=name;break;}
-        }
+        let lower_name=old.to_ascii_lowercase();
+        let declared_kind=["function","variable","method","class","identifier"].into_iter()
+            .find(|kind|keyword(&lower_name,kind).is_some_and(|tail|!tail.trim_start().is_empty()));
+        if let Some(kind)=declared_kind{old=old[kind.len()..].trim_start();}
         let old=unquote(old);let new=unquote(&line[at+4..]);
+        if python&&declared_kind==Some("function"){
+            let (revised,proof)=rename_callable::callable(src,old,new,cancel)?;
+            return Ok((revised,proof,consumed));
+        }
+        if python&&declared_kind==Some("method"){
+            return Err("A Python method rename requires verified class and receiver bindings; no rename was made".into());
+        }
         let (new_src,n)=rename(src,old,new,python,cancel)?;
         return Ok((new_src,json!({"change":"rename","from":old,"to":new,"tokens":n}),consumed));
     }
