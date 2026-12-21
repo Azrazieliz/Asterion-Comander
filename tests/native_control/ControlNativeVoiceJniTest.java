@@ -74,6 +74,14 @@ public final class ControlNativeVoiceJniTest {
         JSONObject availability = NativeControlKernel.call(new JSONObject().put("operation", "voice.inspect"));
         require(!availability.getBoolean("recognitionAcquired") && !availability.getBoolean("thirdPartySpeechFallback"), "Voice availability manufactured capability");
         require(!availability.getBoolean("synthesisIntelligibilityVerified") && !availability.getBoolean("characterVoiceAvailable"), "Unqualified voice became qualified");
+        JSONObject admission = availability.getJSONObject("temporalAdmission");
+        require(!admission.getBoolean("defaultTrustRootInstalled") && !admission.getBoolean("hostRegistryInitialized"),
+            "The isolated process must not supply a default evaluator or registry");
+        rejects("E_ACCEPTANCE_HOST", NativeVoiceKernelEngine::activeBinding);
+        var absent = NativeVoiceKernelEngine.forAcceptedModel("1".repeat(64), "2".repeat(64), "en");
+        rejects("E_ACCEPTANCE_HOST", () -> absent.open(16000, 1, "en"));
+        measurements.put(new JSONObject().put("case", "native_recognition_admission_unprovisioned")
+            .put("activeSelection", false).put("acceptedSessionOpened", false).put("recognitionAcquired", false));
         rejects("E_PERMISSION", () -> NativeControlKernel.call(new JSONObject().put("operation", "voice.open").put("trustedHost", true)));
         rejects("E_PERMISSION", () -> NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation", "voice.open")));
         rejects("E_PERMISSION", () -> NativeControlKernel.callVoiceHost(new JSONObject().put("operation", "foundation.evaluate").put("source", "7 * 6")));

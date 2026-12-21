@@ -28,12 +28,12 @@ final class WakeHost {
         var gate=new NativeWakeGate("  Silver   Finch ");
         check("Silver Finch".equals(gate.cue));
         for(String stray:List.of("I heard Silver Finch today","Silver finches","Silver Finch’s coat","Silver Finch.com works",
-                "Silver Finch:example","SilverFinch, act","hey Silvery Finch, go","Silver (Finch)"))
+                "Silver Finch:example","hey,Silver Finch, go","Hey! Silver Finch, go","SilverFinch, act","hey Silvery Finch, go","Silver (Finch)"))
             check(gate.command(stray)==null);
         for(String bare:List.of("Silver Finch","Hey Silver Finch!"," silver finch   ","Silver Finch, ?!"))
             check(gate.command(bare).isEmpty());
         String tail="don’t change folder A; show B instead.";
-        for(String prefix:List.of("Hey SILVER FINCH, ","silver\u2002finch ", "Silver Finch: "))
+        for(String prefix:List.of("Hey SILVER FINCH, ","Hey, Silver Finch! ","silver\u2002finch ", "Silver Finch: "))
             check(tail.equals(gate.command(prefix+tail)));
         for(String invalid:List.of("",".*","one two three four","a".repeat(33),"x\n.*"))
             try{new NativeWakeGate(invalid);throw new AssertionError();}catch(IllegalArgumentException right){}
@@ -75,7 +75,7 @@ final class WakeHost {
         var done=new java.util.concurrent.CountDownLatch(1);
         var recognized=new java.util.concurrent.atomic.AtomicInteger();var checked=new java.util.concurrent.atomic.AtomicInteger();
         var stopped=new java.util.concurrent.atomic.AtomicInteger();long[] observedFrames={0};
-        String text=mode.equals("stray")?"not a command":mode.equals("bare")?"Hey Asterion!":"Asterion, keep it local.";
+        String text=mode.equals("stray")?"not a command":mode.equals("bare")?"Hey, Asterion!":"Hey, Asterion, keep it local.";
         NativeVoiceRuntime.Engine engine=new NativeVoiceRuntime.Engine(){
             public NativeVoiceRuntime.NativeId open(int rate,int channels,String language){return new NativeVoiceRuntime.NativeId(17,1);}
             public void input(NativeVoiceRuntime.NativeId id,long first,short[] pcm){check(first==observedFrames[0]);observedFrames[0]+=pcm.length;}

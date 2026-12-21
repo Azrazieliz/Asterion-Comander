@@ -21,7 +21,9 @@ final class NativeWakeGate {
         String literal=java.util.Arrays.stream(cue.split(" ")).map(Pattern::quote).collect(java.util.stream.Collectors.joining(SPACE+"+"));
         // Punctuation is a delimiter only at the end of the exact cue. A
         // possessive or a longer word must not be reinterpreted as a wake.
-        prefix=Pattern.compile("^"+SPACE+"*(?:hey"+SPACE+"+)?"+literal+
+        // Admit the conventional “Hey, <cue>” spelling of the same
+        // spoken preamble, without allowing an unseparated punctuation match.
+        prefix=Pattern.compile("^"+SPACE+"*(?:hey,?"+SPACE+"+)?"+literal+
             "(?:"+SPACE+"+|[,.:;!?]+(?:"+SPACE+"+|$)|$)",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
     }
     String command(String accepted){
