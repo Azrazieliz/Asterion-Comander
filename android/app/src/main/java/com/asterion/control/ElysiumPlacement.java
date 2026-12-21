@@ -4,6 +4,32 @@ package com.asterion.control;
 public final class ElysiumPlacement {
     static final int MIN_PERCENT=65,MAX_PERCENT=160;
 
+    @FunctionalInterface interface ReadFloat {float get(String key,float fallback);}
+    @FunctionalInterface interface WriteFloat {void put(String key,float value);}
+
+    // The original global preferences remain immutable defaults for each
+    // orientation. A first edit must not change the other orientation's seed.
+    enum Layout {
+        PORTRAIT("portrait."),LANDSCAPE("landscape.");
+        final String horizontal,vertical,scale;
+        Layout(String prefix){
+            horizontal=prefix+"horizontal";vertical=prefix+"vertical";scale=prefix+"scale";
+        }
+        float size(ReadFloat read){
+            return (float)preferredScale(read.get(scale,read.get("scale",1f)));
+        }
+        ElysiumPlacement load(ReadFloat read){
+            return new ElysiumPlacement(read.get(horizontal,read.get("horizontal",.88f)),
+                read.get(vertical,read.get("vertical",.36f)),size(read));
+        }
+        void save(WriteFloat write,ElysiumPlacement placement,String gesture){
+            write.put(horizontal,(float)placement.horizontal);
+            write.put(vertical,(float)placement.vertical);
+            // A drag cannot replace a concurrent size edit from the workspace.
+            if("scale".equals(gesture))write.put(scale,(float)placement.scale);
+        }
+    }
+
     private static double preferredScale(double scale) {
         return finiteClamp(scale,MIN_PERCENT/100d,MAX_PERCENT/100d,1);
     }

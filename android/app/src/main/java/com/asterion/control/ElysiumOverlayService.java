@@ -97,6 +97,11 @@ public final class ElysiumOverlayService extends Service {
     private WindowManager.LayoutParams layout;
     private ElysiumPresenceView presence;
     private ElysiumPlacement placement;
+    private ElysiumPlacement.Layout placementLayout;
+    static ElysiumPlacement.Layout layoutFor(Configuration configuration){
+        return configuration.orientation==Configuration.ORIENTATION_LANDSCAPE?
+            ElysiumPlacement.Layout.LANDSCAPE:ElysiumPlacement.Layout.PORTRAIT;
+    }
     private SharedPreferences settings;
     private final Rect usable=new Rect();
     private Gesture gesture;
@@ -108,8 +113,8 @@ public final class ElysiumOverlayService extends Service {
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanged=(prefs,key)->ui.post(()->{
         if(!alive)return;
         if("visible".equals(key)&&!prefs.getBoolean("visible",false)){hide();return;}
-        if("scale".equals(key)){
-            float next=prefs.getFloat("scale",1);
+        if(placementLayout!=null&&placementLayout.scale.equals(key)){
+            float next=placementLayout.size(prefs::getFloat);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
         if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();}
@@ -188,7 +193,9 @@ public final class ElysiumOverlayService extends Service {
             if(!Settings.canDrawOverlays(this))throw new SecurityException("Overlay grant ended");
         }catch(RuntimeException unavailable){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
-        DesignSystem.configure(overlayContext);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
+        DesignSystem.configure(overlayContext);
+        placementLayout=layoutFor(getResources().getConfiguration());
+        placement=placementLayout.load(settings::getFloat);
         ElysiumFloatingView floatingView=new ElysiumFloatingView(overlayContext);
         presence=floatingView;floating=new ElysiumFloatingCharacter(ui,reads,ElysiumOverlayService::canReceiveCharacter,floatingView::present);
         floating.enableClips((frame,draw,fail)->new ElysiumFloatingMotion(ui,frame,draw,fail));
@@ -344,7 +351,7 @@ public final class ElysiumOverlayService extends Service {
         }
         if(!current.dragging&&!current.multi)return;
         float savedScale=action==MotionEvent.ACTION_UP&&current.multi?
-            settings.getFloat("scale",1):(float)current.original.scale;
+            placementLayout.size(settings::getFloat):(float)current.original.scale;
         Gesture.End result=current.finish(action,savedScale,layout.x,layout.y,placement);
         placement=result.placement();
         if(result.change()!=null)remember(result.change());
@@ -546,21 +553,18 @@ public final class ElysiumOverlayService extends Service {
     }
     private void remember(String gesture){
         if(settings==null||placement==null)return;
-        savePlacement(settings.edit(),placement,gesture);
+        savePlacement(settings.edit(),placement,gesture,placementLayout);
         reportInteraction(gesture);
     }
-    static void savePlacement(SharedPreferences.Editor edit,ElysiumPlacement placement,String gesture){
-        edit.putFloat("horizontal",(float)placement.horizontal).putFloat("vertical",(float)placement.vertical);
-        // Touch and accessibility drags own coordinates, never the saved size.
-        if("scale".equals(gesture))edit.putFloat("scale",(float)placement.scale);
+    static void savePlacement(SharedPreferences.Editor edit,ElysiumPlacement placement,String gesture,ElysiumPlacement.Layout target){
+        target.save(edit::putFloat,placement,gesture);
         edit.apply();
     }
     // The displayed frame can still be a cancellable preview, or be awaiting
     // a workspace resize callback. Only committed settings are evidence.
     record Interaction(String gesture,double horizontal,double vertical,double scale,boolean quiet,boolean visible){
-        static Interaction snapshot(SharedPreferences prefs,String gesture){
-            ElysiumPlacement saved=new ElysiumPlacement(prefs.getFloat("horizontal",.88f),
-                prefs.getFloat("vertical",.36f),prefs.getFloat("scale",1));
+        static Interaction snapshot(SharedPreferences prefs,String gesture,ElysiumPlacement.Layout target){
+            ElysiumPlacement saved=target.load(prefs::getFloat);
             return new Interaction(gesture,saved.horizontal,saved.vertical,saved.scale,
                 prefs.getBoolean("quiet",false),prefs.getBoolean("visible",false));
         }
@@ -576,7 +580,7 @@ public final class ElysiumOverlayService extends Service {
     private void reportInteraction(String gesture){
         if(runtime==null||placement==null)return;
         try{
-            Interaction committed=Interaction.snapshot(settings,gesture);
+            Interaction committed=Interaction.snapshot(settings,gesture,placementLayout);
             if(committed.duplicateHide(lastInteraction))return;
             JSONObject event=committed.request();
             reads.execute(()->{try{runtime.execute(event);}catch(Exception unavailable){ui.post(()->{if(alive)Toast.makeText(this,"The presence change could not be saved to Control’s cognitive state.",Toast.LENGTH_LONG).show();});}});
@@ -620,7 +624,18 @@ public final class ElysiumOverlayService extends Service {
             }))frames.release();
         });}catch(java.util.concurrent.RejectedExecutionException destroyed){frames.release();}
     }
-    @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
+    @Override public void onConfigurationChanged(Configuration configuration){
+        super.onConfigurationChanged(configuration);
+        cancelGesture(false);
+        if(placement==null)return;
+        // A keyboard or inset change only fits the existing frame. Never
+        // choose an orientation from the size of the remaining usable area.
+        if(configuration.orientation!=Configuration.ORIENTATION_UNDEFINED){
+            placementLayout=layoutFor(configuration);
+            placement=placementLayout.load(settings::getFloat);
+        }
+        reposition();
+    }
     @Override public void onDestroy(){
         alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();

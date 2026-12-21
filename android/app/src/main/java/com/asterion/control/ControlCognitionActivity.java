@@ -59,6 +59,9 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private SeekBar presenceSize;
+    // The Activity is recreated on rotation. Late slider callbacks belong
+    // to the layout in which that control was created.
+    private ElysiumPlacement.Layout presenceLayout;
     private ElysiumPlacement.SizeEdit sizeEdit;
     private boolean deferredPresence;
     private JSONObject state=new JSONObject();
@@ -77,7 +80,7 @@ public final class ControlCognitionActivity extends Activity {
     private PendingExport pendingExport;
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
-        if("scale".equals(key))syncPresenceSize(prefs);
+        if(presenceLayout.scale.equals(key))syncPresenceSize(prefs);
         if("quiet".equals(key)||"visible".equals(key)||"passive".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();}
     });
     private interface RequestWork {JSONObject run() throws Exception;}
@@ -85,6 +88,7 @@ public final class ControlCognitionActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);alive=true;
+        presenceLayout=ElysiumOverlayService.layoutFor(getResources().getConfiguration());
         if(saved!=null){
             // Preserve only the high-water mark, never ownership of a retired selection.
             restoredImportFloor=nextImportRequest=Math.max(IMPORT_SOURCE,saved.getInt("nextSourcePicker",IMPORT_SOURCE));
@@ -1288,7 +1292,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void syncPresenceSize(SharedPreferences prefs){
         if(presenceSize==null||sizeEdit.tracking())return;
-        int progress=ElysiumPlacement.percent(prefs.getFloat("scale",1));
+        int progress=ElysiumPlacement.percent(presenceLayout.size(prefs::getFloat));
         if(presenceSize.getProgress()!=progress)presenceSize.setProgress(progress);
         describeSize(presenceSize,progress);
     }
@@ -1325,20 +1329,20 @@ public final class ControlCognitionActivity extends Activity {
         scale.setOnFocusChangeListener((bar,focused)->{if(!focused)finishSizeEdit(scale);});
         scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onStartTrackingTouch(SeekBar bar){
-                if(bar==presenceSize)sizeEdit.start(prefs.getFloat("scale",1));
+                if(bar==presenceSize)sizeEdit.start(presenceLayout.size(prefs::getFloat));
             }
             @Override public void onProgressChanged(SeekBar bar,int progress,boolean user){
                 if(bar!=presenceSize)return;
                 describeSize(bar,progress);
                 if(!user)return;
                 float requested=ElysiumPlacement.scaleAt(progress);
-                if(requested==prefs.getFloat("scale",1))return;
-                prefs.edit().putFloat("scale",requested).apply();
+                if(requested==presenceLayout.size(prefs::getFloat))return;
+                prefs.edit().putFloat(presenceLayout.scale,requested).apply();
                 if(sizeEdit.written(requested))reportPresence("scale");
             }
             @Override public void onStopTrackingTouch(SeekBar bar){
                 if(bar!=presenceSize)return;
-                if(sizeEdit.stop(prefs.getFloat("scale",1)))reportPresence("scale");
+                if(sizeEdit.stop(presenceLayout.size(prefs::getFloat)))reportPresence("scale");
                 syncPresenceSize(prefs);
                 finishSizeEdit(bar);
             }
@@ -1670,8 +1674,7 @@ public final class ControlCognitionActivity extends Activity {
         SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
         // Freeze the actual change, not whatever settings happen to exist when
         // earlier background work finishes.
-        ElysiumPlacement saved=new ElysiumPlacement(prefs.getFloat("horizontal",.88f),
-            prefs.getFloat("vertical",.36f),prefs.getFloat("scale",1));
+        ElysiumPlacement saved=presenceLayout.load(prefs::getFloat);
         boolean quiet=prefs.getBoolean("quiet",false),visible=prefs.getBoolean("visible",false);
         perform(()->runtime.execute(new JSONObject().put("operation","presence.interaction").put("gesture",gesture)
             .put("horizontal",saved.horizontal).put("vertical",saved.vertical).put("scale",saved.scale)

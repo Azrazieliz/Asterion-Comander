@@ -10,6 +10,7 @@ import static android.view.MotionEvent.*;
 
 /** Production gesture state machine. No service, window or input injection is started. */
 public final class ElysiumGestureTest {
+    private static final ElysiumPlacement.Layout PORTRAIT=ElysiumPlacement.Layout.PORTRAIT;
     private static final ElysiumPlacement ORIGIN=new ElysiumPlacement(.5,.5,1);
     private static int assertions;
 
@@ -44,7 +45,7 @@ public final class ElysiumGestureTest {
 
     private static void savedAxes(){
         Map<String,Float> values=new HashMap<>();
-        values.put("scale",1.4175f);
+        values.put(PORTRAIT.scale,1.4175f);
         int[] commits={0};
         SharedPreferences.Editor editor=(SharedPreferences.Editor)Proxy.newProxyInstance(
             SharedPreferences.Editor.class.getClassLoader(),new Class<?>[]{SharedPreferences.Editor.class},
@@ -53,11 +54,11 @@ public final class ElysiumGestureTest {
                 if("apply".equals(method.getName())){commits[0]++;return null;}
                 throw new AssertionError(method.getName());
             });
-        ElysiumOverlayService.savePlacement(editor,new ElysiumPlacement(.21,.57,1),"drag");
-        check(values.get("scale")==1.4175f&&values.get("horizontal")==.21f&&values.get("vertical")==.57f,
+        ElysiumOverlayService.savePlacement(editor,new ElysiumPlacement(.21,.57,1),"drag",PORTRAIT);
+        check(values.get(PORTRAIT.scale)==1.4175f&&values.get(PORTRAIT.horizontal)==.21f&&values.get(PORTRAIT.vertical)==.57f,
             "a position-only commit cannot replace a newer size");
-        ElysiumOverlayService.savePlacement(editor,new ElysiumPlacement(.22,.58,1.583),"scale");
-        check(values.get("scale")==1.583f&&values.get("horizontal")==.22f&&values.get("vertical")==.58f,
+        ElysiumOverlayService.savePlacement(editor,new ElysiumPlacement(.22,.58,1.583),"scale",PORTRAIT);
+        check(values.get(PORTRAIT.scale)==1.583f&&values.get(PORTRAIT.horizontal)==.22f&&values.get(PORTRAIT.vertical)==.58f,
             "an actual pinch may also commit its preceding drag");
         check(commits[0]==2,"one preference transaction per gesture");
     }
@@ -73,22 +74,26 @@ public final class ElysiumGestureTest {
                     return values.getOrDefault(args[0],args[1]);
                 throw new AssertionError(method.getName());
             });
-        Interaction quiet=Interaction.snapshot(saved,"quiet");
+        Interaction quiet=Interaction.snapshot(saved,"quiet",PORTRAIT);
         check(quiet.horizontal()==.31f&&quiet.vertical()==.72f&&quiet.scale()==1.4175f,
             "quiet uses saved geometry, not an in-progress drag or pinch");
-        values.put("scale",1.52f);values.put("quiet",false);
+        values.put(PORTRAIT.scale,1.52f);
+        check(Interaction.snapshot(saved,"scale",PORTRAIT).scale()==1.52f,"portrait size override");
+        check(Interaction.snapshot(saved,"scale",ElysiumPlacement.Layout.LANDSCAPE).scale()==1.4175f,
+            "a landscape receipt must not include the portrait pinch");
+        values.put("quiet",false);
         check(quiet.quiet()&&quiet.visible()&&quiet.scale()==1.4175f,
             "later edits cannot rewrite a queued quiet receipt");
         for(String action:new String[]{"quiet","drag","scale"}){
-            Interaction again=Interaction.snapshot(saved,action);
-            check(!again.duplicateHide(Interaction.snapshot(saved,action)),
+            Interaction again=Interaction.snapshot(saved,action,PORTRAIT);
+            check(!again.duplicateHide(Interaction.snapshot(saved,action,PORTRAIT)),
                 "workspace can undo the prior overlay "+action);
         }
         values.put("visible",false);
-        Interaction hide=Interaction.snapshot(saved,"hide");
-        check(hide.duplicateHide(Interaction.snapshot(saved,"hide")),"hide and teardown share a single receipt");
+        Interaction hide=Interaction.snapshot(saved,"hide",PORTRAIT);
+        check(hide.duplicateHide(Interaction.snapshot(saved,"hide",PORTRAIT)),"hide and teardown share a single receipt");
         values.put("horizontal",.48f);
-        check(!hide.duplicateHide(Interaction.snapshot(saved,"hide")),"distinct teardown placement must survive");
+        check(!hide.duplicateHide(Interaction.snapshot(saved,"hide",PORTRAIT)),"distinct teardown placement must survive");
     }
 
     public static void main(String[] args) {

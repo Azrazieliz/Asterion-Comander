@@ -62,7 +62,28 @@ public final class ElysiumPlacementHarness {
         edit.start(1.1f);edit.written(1.3f);
         require(!edit.stop(1.4175f),"stale release misattributed a newer pinch");
     }
+    private static void orientationSettings(){
+        var values=new java.util.HashMap<String,Float>();
+        values.put("scale",1.335f);values.put("horizontal",.73f);values.put("vertical",.51f);
+        var portrait=ElysiumPlacement.Layout.PORTRAIT;
+        var landscape=ElysiumPlacement.Layout.LANDSCAPE;
+        var original=portrait.load(values::getOrDefault);
+        require(original.horizontal==.73f&&original.vertical==.51f&&original.scale==1.335f,"existing install");
+        portrait.save(values::put,new ElysiumPlacement(.2,.8,1.4175f),"scale");
+        var rotated=landscape.load(values::getOrDefault);
+        require(rotated.horizontal==.73f&&rotated.vertical==.51f&&rotated.scale==1.335f,"portrait overwrote landscape");
+        values.put(landscape.scale,.785f);
+        landscape.save(values::put,new ElysiumPlacement(.91,.42,1.335f),"drag");
+        var wide=landscape.load(values::getOrDefault);
+        require(wide.horizontal==.91f&&wide.vertical==.42f&&wide.scale==.785f,"drag erased workspace scale");
+        var back=portrait.load(values::getOrDefault);
+        require(back.horizontal==.2f&&back.vertical==.8f&&back.scale==1.4175f,"rotation lost exact portrait");
+        values.put(landscape.scale,Float.NaN);
+        require(landscape.size(values::getOrDefault)==1f&&portrait.size(values::getOrDefault)==1.4175f,
+            "a corrupt landscape edit affected portrait");
+    }
     public static void main(String[] args){
+        orientationSettings();
         narrowViewport();sizeOverride();
         Random random=new Random(0xE1751);
         for(int i=0;i<20000;i++){
