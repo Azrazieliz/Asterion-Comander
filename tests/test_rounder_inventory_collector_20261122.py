@@ -295,6 +295,87 @@ class InventoryExportTest(unittest.TestCase):
                         result = inventory.collect(self.meta, folder, "both", 4)
                         self.assertEqual(first["outputs"], result["outputs"])
 
+    def test_restart_reconciles_original_page_after_checkpoint_interruption(self):
+        for loss in ("signed_reply", "ack"):
+            with self.subTest(loss=loss), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                ids = {}
+                writes = []
+                reads = []
+                writer = inventory.write_checkpoint
+                def before_cursor(path, record):
+                    if record.get("pages") == 1 and not record.get("pending_page"):
+                        raise InterruptedError("power lost after local append")
+                    return writer(path, record)
+                def interrupted(route, method, data, timeout):
+                    self.assertEqual(route, "/app-bridge/invoke", "first process cannot observe after simulated process death")
+                    ident = data["request_id"]
+                    ids["first"] = ident
+                    writes.append(ident)
+                    if loss == "ack":
+                        raise KeyboardInterrupt("power lost without provider acknowledgement")
+                    return self.transport(route, method, data, timeout)
+                with patch.object(inventory, "request", side_effect=interrupted), patch.object(
+                        inventory, "write_checkpoint", before_cursor):
+                    with self.assertRaises((InterruptedError, KeyboardInterrupt)):
+                        inventory.collect(self.meta, folder, "both", 4)
+                saved = json.loads(next(folder.glob("*.checkpoint.json")).read_text())
+                self.assertEqual(saved["pending_page"]["request_id"], ids["first"])
+                self.assertEqual(saved["after"], "")
+                def recovered(route, method, data, timeout):
+                    if route == "/app-bridge/invoke":
+                        writes.append(data["request_id"])
+                        self.assertEqual(data["payload"]["after"], self.items[0]["path"],
+                                         "completed/uncertain page was invoked again")
+                        return self.transport(route, method, data, timeout)
+                    self.assertEqual(route, "/app-bridge/operation")
+                    self.assertIs(data["cancel"], False)
+                    reads.append(data["request_id"])
+                    return Reply(envelope({"status": "completed", "root": self.root, "generation": 7,
+                        "account_fingerprint": self.meta["account_fingerprint"], "items": [self.items[0]],
+                        "count": 1, "next_after": self.items[0]["path"], "has_more": True},
+                        ids["first"], "rounder.inventory.page"))
+                with patch.object(inventory, "request", side_effect=recovered):
+                    output = inventory.collect(self.meta, folder, "both", 4)
+                self.assertEqual(reads, [ids["first"]])
+                self.assertEqual(len(set(writes)), 2)  # Two distinct pages, once each.
+                self.assertEqual(json.loads(Path(output["json_path"]).read_text())["entries"], self.items)
+
+    def test_unreconciled_page_stays_pending_and_never_uses_another_id(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            traffic = []
+            def unavailable(route, method, data, timeout):
+                ident = data["request_id"]
+                traffic.append((route, ident))
+                return Reply({"ok": False, "package": inventory.PACKAGE, "request_id": ident, "status": "outcome_unknown"})
+            with patch.object(inventory, "request", side_effect=unavailable), patch.object(inventory.time, "sleep"):
+                for _ in range(2):
+                    with self.assertRaises(inventory.ExportError):
+                        inventory.collect(self.meta, folder, "both", 4)
+            self.assertEqual(sum(route == "/app-bridge/invoke" for route, _ in traffic), 1)
+            self.assertEqual(len({ident for _, ident in traffic}), 1)
+            self.assertFalse(any(folder.glob("*.csv")))
+
+    def test_parallel_collectors_do_not_touch_another_collector_checkpoint(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            inside = False
+            def second_collector(route, method, data, timeout):
+                nonlocal inside
+                if inside:
+                    raise RuntimeError("another collector reached the signed transport")
+                inside = True
+                try:
+                    with self.assertRaisesRegex(inventory.ExportError, "already collecting"):
+                        inventory.collect(self.meta, folder, "both", 4)
+                    return self.transport(route, method, data, timeout)
+                finally:
+                    inside = False
+            with patch.object(inventory, "request", side_effect=second_collector), patch.object(inventory.time, "sleep"):
+                result = inventory.collect(self.meta, folder, "both", 4)
+            self.assertEqual(result["entries"], 2)
+
     def test_subtree_escape_is_rejected(self):
         with tempfile.TemporaryDirectory() as work:
             def malicious(route, method, payload, timeout):

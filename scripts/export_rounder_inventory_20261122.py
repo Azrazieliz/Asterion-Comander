@@ -16,14 +16,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import hashlib
 import io
 import json
 import os
 import re
+import stat
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +39,8 @@ APPROVAL_HINT = (
     "then in Rounder select a TeraBox folder > Allow Control inventory (30 min)."
 )
 FIELDS = ("path", "parent", "name", "type", "folder", "size", "modified", "md5")
+PAGE_ACTION = "rounder.inventory.page"
+REQUEST_ID = re.compile(r"rounder-export-[0-9a-f]{32}")
 
 
 class ExportError(RuntimeError):
@@ -84,10 +89,13 @@ def inner(response: dict, receipt_id: str, action: str) -> tuple[str, dict]:
     raise ExportError("Partner did not confirm the requested inventory output: " + APPROVAL_HINT)
 
 
-def call(action: str, payload: dict | None = None) -> tuple[str, dict, str]:
-    if action not in ("rounder.inventory.meta", "rounder.inventory.page"):
+def call(action: str, payload: dict | None = None, *, receipt_id: str | None = None) -> tuple[str, dict, str]:
+    if action not in ("rounder.inventory.meta", PAGE_ACTION):
         raise ExportError("Not a read-only inventory action")
-    receipt_id = "rounder-export-" + uuid.uuid4().hex
+    if receipt_id is None:
+        receipt_id = "rounder-export-" + uuid.uuid4().hex
+    if not REQUEST_ID.fullmatch(receipt_id):
+        raise ExportError("Invalid inventory operation ID")
     body = {
         "package": PACKAGE, "action": action,
         "request_id": receipt_id, "payload": payload or {},
@@ -292,15 +300,46 @@ def legacy_proofs(source: Path, scope: str, generation: int, account: str, expec
     return {k: {"bytes": sizes[k], "sha256": digests[k].hexdigest()} for k in kinds}
 
 
+@contextmanager
+def export_lock(path: Path):
+    # The lock file stays; only the OS-owned handle is the lock. A process
+    # crash closes it so the next run can reconcile the saved page.
+    if path.is_symlink():
+        raise ExportError("Inventory lock is not a regular file")
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ExportError("Inventory lock is not a regular file")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            raise ExportError("Another process is already collecting this inventory") from exc
+        yield
+    finally:
+        os.close(fd)
+
+
 def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> dict:
-    scope_root = metadata["root"]
-    generation = metadata["generation"]
-    account = metadata["account_fingerprint"]
     fingerprint = hashlib.sha256(
-        (account + "|" + scope_root + "|" + str(generation)).encode("utf-8")
+        (metadata["account_fingerprint"] + "|" + metadata["root"] + "|" + str(metadata["generation"])).encode("utf-8")
     ).hexdigest()[:20]
     directory.mkdir(parents=True, exist_ok=True)
     stem = directory / ("rounder-" + fingerprint)
+    with export_lock(Path(str(stem) + ".lock")):
+        return _collect(metadata, stem, formats, max_pages)
+
+
+def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
+    scope_root = metadata["root"]
+    generation = metadata["generation"]
+    account = metadata["account_fingerprint"]
     jsonl_part = Path(str(stem) + ".jsonl.part")
     csv_part = Path(str(stem) + ".csv.part")
     checkpoint = Path(str(stem) + ".checkpoint.json")
@@ -351,17 +390,27 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
         cursor = ""
         count = 0
         pages = 0
-        write_checkpoint(checkpoint, {"root": scope_root, "account_fingerprint": account,
-                                      "generation": generation,
-                                      "after": cursor, "entries": count, "pages": pages,
-                                      "jsonl_bytes": jsonl_part.stat().st_size,
-                                      "csv_bytes": csv_part.stat().st_size})
+        stored = {"root": scope_root, "account_fingerprint": account, "generation": generation,
+                  "after": cursor, "entries": count, "pages": pages,
+                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size}
+        write_checkpoint(checkpoint, stored)
     while not done:
         if pages >= max_pages:
             raise ExportError("Stopped at requested page limit; checkpoint is resumable")
-        state, response, receipt = call("rounder.inventory.page", {
-            "generation": generation, "after": cursor, "format": "json",
-        })
+        if "pending_page" in stored:
+            pending = stored["pending_page"]
+            receipt = pending.get("request_id") if isinstance(pending, dict) else None
+            if (not isinstance(receipt, str) or not REQUEST_ID.fullmatch(receipt)
+                    or pending.get("after") != cursor or pending.get("page") != pages + 1):
+                raise ExportError("Saved page identity does not match the export checkpoint")
+            # A crash can happen before Binder admission; lack of evidence
+            # never authorizes a second invoke, even with a new request ID.
+            state, response = status_for(receipt, PAGE_ACTION)
+        else:
+            receipt = "rounder-export-" + uuid.uuid4().hex
+            write_checkpoint(checkpoint, dict(stored, pending_page={"request_id": receipt, "after": cursor, "page": pages + 1}))
+            state, response, _ = call(PAGE_ACTION, {"generation": generation, "after": cursor, "format": "json"},
+                                      receipt_id=receipt)
         if state != "completed":
             raise ExportError("Rounder page not complete; receipt " + receipt)
         if (response.get("generation") != generation or
@@ -404,11 +453,10 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
         cursor = next_cursor
         done = not bool(response.get("has_more"))
         # Crash-safe resume requires committing both append logs before cursor.
-        write_checkpoint(checkpoint, {"root": scope_root, "account_fingerprint": account,
-                                      "generation": generation,
-                                      "after": cursor, "entries": count, "pages": pages, "pages_complete": done,
-                                      "jsonl_bytes": jsonl_part.stat().st_size,
-                                      "csv_bytes": csv_part.stat().st_size})
+        stored = {"root": scope_root, "account_fingerprint": account, "generation": generation,
+                  "after": cursor, "entries": count, "pages": pages, "pages_complete": done,
+                  "jsonl_bytes": jsonl_part.stat().st_size, "csv_bytes": csv_part.stat().st_size}
+        write_checkpoint(checkpoint, stored)
     expected = metadata.get("entries")
     if expected is not None and count != expected:
         raise ExportError(
