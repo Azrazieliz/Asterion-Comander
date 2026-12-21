@@ -22,17 +22,29 @@ final class AssistantActionRecord {
         return value==null||value.isEmpty()?this:
             new AssistantActionRecord(requestId,appPackage,action,submission,observation,value);
     }
+    private boolean nexusDownload(){
+        return "com.asterion.nexus".equals(appPackage)&&"download.enqueue".equals(action);
+    }
+    String ownerStep(){
+        if(!nexusDownload())return "";
+        return switch(observation){
+            case "needs_auth" -> "Sign in to the site in Nexus, then check this same request. Do not resubmit it.";
+            case "awaiting_approval" -> "Review the download in Nexus, then check this same request. Do not resubmit it.";
+            default -> "";
+        };
+    }
     boolean canRequestCancellation(){
-        return java.util.Set.of("accepted","queued","running","in_progress","paused").contains(observation);
+        return java.util.Set.of("accepted","queued","running","in_progress","paused").contains(observation)||
+            (nexusDownload()&&"awaiting_approval".equals(observation));
     }
     boolean shouldCheckAgain(){
-        if(canRequestCancellation()||"cancel_requested".equals(observation)||"pending".equals(observation))return true;
+        if(canRequestCancellation()||(nexusDownload()&&"needs_auth".equals(observation))||"cancel_requested".equals(observation)||"pending".equals(observation))return true;
         return "outcome_unknown".equals(observation)&&java.util.Set.of(
             "accepted","running","in_progress","queued","pending","paused","cancel_requested").contains(submission);
     }
     String evidence(){
         return "Signed partner request "+requestId+" | "+appPackage+" / "+action+
             " | submission: "+submission+" | provider observation: "+observation+
-            " | output not independently verified."+(data.isEmpty()?"":"\nBounded historical provider-reported observation: "+data);
+            " | output not independently verified."+(ownerStep().isEmpty()?"":"\n"+ownerStep())+(data.isEmpty()?"":"\nBounded historical provider-reported observation: "+data);
     }
 }

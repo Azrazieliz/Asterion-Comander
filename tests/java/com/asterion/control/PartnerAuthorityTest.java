@@ -483,6 +483,35 @@ public final class PartnerAuthorityTest {
             !PartnerDispatchPolicy.validReceipt(false,"needs_auth",PKG,ACTION),
             "specialized status widened to another action/package or error envelope");
     }
+    private static void chatDownloaderWaits()throws Exception{
+        Host host=new Host();
+        JSONObject invocation=request();
+        String id=invocation.getString("request_id");
+        check(AppBridge.invoke(host,invocation).getBoolean("ok"),"Chat transfer not admitted");
+        AssistantActionRecord saved=new AssistantActionRecord(id,PKG,ACTION,"accepted","accepted");
+        for(String state:List.of("running","needs_auth","awaiting_approval","running","completed")){
+            host.operationState=state;
+            JSONObject receipt=AppBridge.operation(host,PKG,id,false);
+            check(PartnerReceiptView.fresh(saved,receipt),"Chat interpretation dropped signed "+state);
+            AssistantActionRecord previous=saved;
+            saved=ChatPanel.status(saved,receipt);
+            check(PartnerReceiptView.recovered(previous,saved).observation.equals(state),"Chat restored stale record for "+state);
+            check(state.equals(saved.observation),"Chat action card did not retain "+state);
+            if(state.equals("needs_auth")||state.equals("awaiting_approval")){
+                check(saved.shouldCheckAgain()&&saved.evidence().contains("in Nexus"),"no owner recovery in Chat for "+state);
+                check(saved.canRequestCancellation()==state.equals("awaiting_approval"),"wrong cancel affordance during "+state);
+                AssistantActionRecord unrelated=new AssistantActionRecord(id,PKG,"diagnostics.summary","accepted","running");
+                JSONObject other=new JSONObject(receipt.toString()).put("action",unrelated.action);
+                other.getJSONObject("result").put("action",unrelated.action);
+                check(!PartnerReceiptView.fresh(unrelated,other)&&ChatPanel.status(unrelated,other)==unrelated,
+                    "Downloader gate widened to unrelated Chat receipt");
+            }
+        }
+        check(PartnerReceiptView.recovered(saved,saved.observed("needs_auth")).observation.equals("completed"),
+            "stale cached owner gate regressed a completed Chat request");
+        check(!saved.shouldCheckAgain()&&host.invocations==1&&host.statusChecks==5&&host.cancellations==0,
+            "following owner action in Chat replayed/cancelled or lost the request");
+    }
     private static void chatCancellation()throws Exception{
         ChatPanel host=new ChatPanel();
         JSONObject invocation=request();
@@ -715,7 +744,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();nexusDownloaderWaits();chatCancellation();durablePartnerResults();synchronousPartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();nexusDownloaderWaits();chatDownloaderWaits();chatCancellation();durablePartnerResults();synchronousPartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

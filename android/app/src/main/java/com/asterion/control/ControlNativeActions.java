@@ -785,6 +785,7 @@ final class ControlNativeActions {
             "\nOnly the installed version was checked independently, not the plugin's work.");
         else if("failed".equals(found.observation)||"rejected".equals(found.observation)||"cancelled".equals(found.observation))
             text.append("\nThe plugin reported ").append(found.observation).append(". No successful output was verified.");
+        else if(!authorityUnavailable&&!found.ownerStep().isEmpty())text.append("\n").append(found.ownerStep());
         else if(java.util.Set.of("accepted","running","queued","pending","in_progress","paused","cancel_requested").contains(found.observation))
             text.append("\nCheck this request again to see if it finished. Do not resubmit it.");
         else text.append("\nCompletion remains unconfirmed. Check the original request before retrying.");
@@ -804,7 +805,7 @@ final class ControlNativeActions {
         if(!record.appPackage.equals(old.appPackage)||!record.action.equals(old.action)){
             receipts.remove(record.requestId);conflicts.add(record.requestId);return;
         }
-        if(!"outcome_unknown".equals(record.observation)&&PartnerDispatchPolicy.canObserve(old.observation,record.observation)){
+        if(!"outcome_unknown".equals(record.observation)&&PartnerDispatchPolicy.canObserve(old.observation,record.observation,record.appPackage,record.action)){
             if(old.observation.equals(record.observation)&&reportedAt(old.data)>reportedAt(record.data))
                 record=record.withData(old.data);
             receipts.put(record.requestId,record);
@@ -866,13 +867,13 @@ final class ControlNativeActions {
             (receipt.has("action")&&!saved.action.equals(receipt.opt("action"))))return false;
         // An unsuccessful status query is not proof of failure of the original request.
         return (receipt.optBoolean("ok")||PartnerDispatchPolicy.terminal(status))&&
-            PartnerDispatchPolicy.validReceipt(receipt.optBoolean("ok"),status)&&
-            PartnerDispatchPolicy.canObserve(saved.observation,status);
+            PartnerDispatchPolicy.validReceipt(receipt.optBoolean("ok"),status,saved.appPackage,saved.action)&&
+            PartnerDispatchPolicy.canObserve(saved.observation,status,saved.appPackage,saved.action);
     }
     private static AssistantActionRecord withLastObservation(AssistantActionRecord record,JSONObject cache){
         if(!matchesPartnerReceipt(record,cache))return record;
         String status=cache.optString("status","");
-        if("outcome_unknown".equals(status)||!PartnerDispatchPolicy.canObserve(record.observation,status))return record;
+        if("outcome_unknown".equals(status)||!PartnerDispatchPolicy.canObserve(record.observation,status,record.appPackage,record.action))return record;
         String data=cache.optString("data","");
         if(status.equals(record.observation)&&reportedAt(record.data)>=reportedAt(data))return record;
         return record.observed(status).withData(data);

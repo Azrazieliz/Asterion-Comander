@@ -272,6 +272,9 @@ def chat_panel():
           ChatPanel() throws Exception {}
           final Session session=new Session();
           boolean idle(){return !session.actionBusy;}
+          static AssistantActionRecord status(AssistantActionRecord prior,JSONObject envelope)throws Exception{
+            return Session.observation(prior,envelope);
+          }
           void click(AssistantConversation owner,AssistantConversation.Message m){reviewPartnerCancellation(owner,m);}
           static final class AssistantConversation {
             java.util.List<Message> messages=new java.util.ArrayList<>();
@@ -298,10 +301,18 @@ def receipt_view():
     # Normal Chat's bounded, retained receipt presentation; not a synthetic
     # reimplementation of the version comparison.
     src = (JAVA / "ControlNativeActions.java").read_text(encoding="utf-8")
-    view = src[src.index("private static JSONObject presentedReceipt("):src.index("private static boolean freshReceipt(")]
+    view = src[src.index("private static void registerPartnerReceipt("):src.index("private static void appendObservations(")]
     return """
         import org.json.*;
         final class PartnerReceiptView {
+          static AssistantActionRecord recovered(AssistantActionRecord old,AssistantActionRecord newer)throws Exception{
+            var map=new java.util.LinkedHashMap<String,AssistantActionRecord>();
+            var conflicts=new java.util.HashSet<String>();
+            registerPartnerReceipt(map,conflicts,old);
+            registerPartnerReceipt(map,conflicts,newer);
+            return withLastObservation(map.get(old.requestId),partnerObservation(newer));
+          }
+          static boolean fresh(AssistantActionRecord prior,JSONObject envelope){return freshReceipt(prior,envelope);}
           static JSONObject read(AssistantActionRecord record, boolean revoked)throws Exception{
             return presentedReceipt(record,true,revoked);
           }

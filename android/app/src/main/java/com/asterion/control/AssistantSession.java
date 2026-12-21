@@ -513,7 +513,7 @@ final class AssistantSession {
         JSONObject receipt=envelope.optJSONObject("result");
         if(receipt==null||!prior.requestId.equals(receipt.opt("request_id"))||!status.equals(receipt.opt("status"))||
             !(receipt.opt("ok") instanceof Boolean ok)||!ok.equals(envelope.opt("ok"))||
-            (!ok&&!PartnerDispatchPolicy.terminal(status))||!PartnerDispatchPolicy.canObserve(prior.observation,status))return prior;
+            (!ok&&!PartnerDispatchPolicy.terminal(status))||!PartnerDispatchPolicy.canObserve(prior.observation,status,prior.appPackage,prior.action))return prior;
         return prior.observed(status).withData(AssistantPartnerEvidence.capture(prior,envelope));
     }
     private static boolean publishObservation(Context app,AssistantConversation owner,AssistantConversation.Message message,
