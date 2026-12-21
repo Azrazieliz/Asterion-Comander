@@ -136,9 +136,6 @@ public final class NexusLibraryReadHost {
                 var jobs=new java.util.ArrayDeque<Runnable>();var h=new android.os.Handler();
                 android.graphics.Bitmap[] image={null};boolean[] eligible={true};
                 var overlay=new ElysiumFloatingCharacter(h,jobs::add,()->eligible[0],(pixels,text)->image[0]=pixels);
-                overlay.show(frame);require(overlay.clipToken()==null);
-                jobs.remove().run();h.posted.remove().run();
-                Object selection=overlay.clipToken();require(selection!=null&&image[0]==frame.pixels());
                 class Motion implements ElysiumFloatingCharacter.StartMotion,ElysiumFloatingCharacter.Motion{
                     int stops;java.util.function.Consumer<android.graphics.Bitmap> draw;Runnable fail;
                     public void stop(){stops++;}
@@ -147,9 +144,21 @@ public final class NexusLibraryReadHost {
                         require(f==frame);this.draw=draw;this.fail=fail;return this;
                     }
                 }
+                Motion ambient=new Motion();
+                overlay.enableClips(ambient);
+                overlay.show(frame,true);require(overlay.clipToken()==null);
+                jobs.remove().run();h.posted.remove().run();
+                Object selection=overlay.clipToken();require(selection!=null&&image[0]==frame.pixels());
+                // A queued ambient draw or failure must not outlive quiet mode.
+                overlay.pauseMotion();
+                require(ambient.stops==1);
+                ambient.draw.accept(null);ambient.fail.run();
+                require(image[0]==frame.pixels()&&overlay.clipToken()==selection);
                 Motion a=new Motion(),b=new Motion();
                 require(overlay.linkClip(new Object(),a)==null&&a.draw==null);
                 var unlinkA=overlay.linkClip(selection,a);
+                ambient.fail.run();ambient.draw.accept(null);
+                require(image[0]==frame.pixels()&&overlay.clipToken()==selection&&a.stops==0);
                 var unlinkB=overlay.linkClip(selection,b);
                 require(unlinkA!=null&&unlinkB!=null&&a.stops==1&&b.stops==0);
                 unlinkA.run();a.fail.run();a.draw.accept(null);

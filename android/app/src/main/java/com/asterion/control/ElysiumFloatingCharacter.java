@@ -30,6 +30,16 @@ final class ElysiumFloatingCharacter {
     }
     Runnable linkClip(Object token,StartMotion start){
         if(token==null||clipToken()!=token)return null;
+        Object owner=beginMotion(start);
+        if(owner==null)return null;
+        // A dismissed Chat must not retain an old provider, bitmap, or window.
+        var target=new java.lang.ref.WeakReference<>(this);
+        return ()->{var view=target.get();if(view!=null)view.unlink(owner);};
+    }
+    // A frame can be shared by an ambient clip and successive speech turns.
+    // Invalidate queued callbacks when playback stops even if the same
+    // approved Character remains visible.
+    private Object beginMotion(StartMotion start){
         pauseMotion();
         var selected=frame;
         final Object owner=new Object();motionOwner=owner;
@@ -45,10 +55,7 @@ final class ElysiumFloatingCharacter {
         }
         if(linked==null){if(motionOwner==owner)pauseMotion();return null;}
         if(motionOwner!=owner||frame!=selected){linked.stop();return null;}
-        motion=linked;
-        // A dismissed Chat must not retain an old provider, bitmap, or window.
-        var target=new java.lang.ref.WeakReference<>(this);
-        return ()->{var view=target.get();if(view!=null)view.unlink(owner);};
+        motion=linked;return owner;
     }
     private void unlink(Object owner){
         if(motionOwner!=owner)return;
@@ -109,17 +116,12 @@ final class ElysiumFloatingCharacter {
                 if(!ok||!selected.authority().current()){ended();return;}
                 if(!presented){
                     presented=true;draw.accept(selected.pixels(),selected.selected().displayName());
-                    if(play){
-                        if(startMotion==null){ended();return;}
-                        try{
-                            motion=startMotion.start(selected,pixels->{
-                                if(frame!=selected)return;
-                                if(!eligible.getAsBoolean()||!selected.authority().current()){ended();return;}
-                                draw.accept(pixels,selected.selected().displayName());
-                            },()->{if(frame==selected)ended();});
-                        }catch(RuntimeException|LinkageError unavailable){ended();return;}
+                    if(play&&(startMotion==null||beginMotion(startMotion)==null)){
+                        if(frame==selected&&motionOwner==null)ended();
+                        return;
                     }
                 }
+                if(frame!=selected)return;
                 ui.postDelayed(check,1000);
             });
         });}catch(RejectedExecutionException stopped){ended();}
