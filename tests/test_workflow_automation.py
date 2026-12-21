@@ -638,3 +638,58 @@ def test_recurring_automation_cannot_adopt_receipt_from_different_approval(env,m
     assert stopped["receipt"]["error"]=="workflow_receipt_binding_conflict"
     assert len(stopped["receipt"]["occurrences"])==1
     assert studio.details(entry["id"])["executions"]==1
+
+
+@pytest.mark.parametrize(("exit_after", "expected", "count"), [
+    ("completed", "completed", 2),
+    ("first_step", "outcome_unknown", 1),
+])
+def test_worker_process_loss_reconciles_exact_execution_without_replay(env, exit_after, expected, count):
+    """Stop only a disposable test worker; the replacement uses the real SQLite receipts."""
+    import json
+    import subprocess
+    import sys
+
+    _, safe, skill, request = env
+    # Native wait steps only: this PC fixture must not send input or access any device.
+    entry = skill("restart-probe", steps=[
+        {"kind": "wait", "wait_ms": 10},
+        {"kind": "wait", "wait_ms": 3000 if exit_after == "first_step" else 10},
+    ])
+    plan = request(entry)
+    admitted = auto.create(plan, safe)
+    worker = """
+import json, os, sys, time
+from asterion_remote import workflow_automation as auto, skill_studio as studio
+plan, due, skill, moment = sys.argv[1:]
+def no_path(_):
+    raise AssertionError('time-only occurrence must not observe a filesystem path')
+auto.tick(no_path, now=int(due))
+deadline = time.monotonic() + 8
+while time.monotonic() < deadline:
+    items = studio.runs(skill)['items']
+    if items:
+        run = items[0]['session']
+        if (moment == 'completed' and run['state'] == 'completed') or (
+            moment == 'first_step' and run['state'] == 'running' and run['completed_steps'] == 1
+        ):
+            print(json.dumps({'id': run['id'], 'count': run['completed_steps']}), flush=True)
+            os._exit(73)
+    time.sleep(.005)
+raise AssertionError('requested real journal transition not witnessed')
+"""
+    witness = subprocess.run(
+        [sys.executable, "-c", worker, plan.id, str(admitted["next_ms"]), entry["id"], exit_after],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=15,
+    )
+    assert witness.returncode == 73, witness.stderr
+    before = json.loads(witness.stdout)
+    assert before["count"] == count
+    for _ in range(3):
+        auto.tick(safe)
+        restored = auto.status(plan.id)
+        assert restored["state"] == expected
+        receipt = restored["receipt"]["session"]
+        assert receipt["id"] == before["id"] and receipt["completed_steps"] == count
+        assert receipt["source"] == "durable_worker_receipt" and receipt["replay_allowed"] is False
+    assert len(studio.runs(entry["id"])["items"]) == 1 and studio.details(entry["id"])["executions"] == 1

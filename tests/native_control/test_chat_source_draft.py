@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 
-def test_source_bound_draft_is_refused_before_a_turn_or_task_is_created(tmp_path):
+def test_source_bound_draft_admission_preserves_exact_source_and_rejects_stale_validation(tmp_path):
     java = shutil.which("java")
     jar = os.environ.get("CONTROL_JSON_JAR") or os.environ.get("ASTERION_JSON_JAR")
     if not (java and jar):
@@ -16,9 +16,11 @@ def test_source_bound_draft_is_refused_before_a_turn_or_task_is_created(tmp_path
     session = (src / "AssistantSession.java").read_text()
     activity = (src / "AssistantActivity.java").read_text()
     submit = activity[activity.index("    private void submit()"):activity.index("    private void render()")]
-    methods = session[session.index("    boolean busy()"):session.index("    void save(Context c)")]
+    methods = session[session.index("    private PendingSourceEvidence pendingSourceEvidence;"):session.index("    // Main-thread owned.")]
+    methods += session[session.index("    boolean busy()"):session.index("    void save(Context c)")]
     methods += session[session.index("    boolean sendDraft("):session.index("    void sendVoice(")]
-    methods += session[session.index("    private boolean send("):session.index("    void recoverNativeWork(")]
+    methods += session[session.index("    private boolean send("):session.index("    /** Read one immutable project revision")]
+    methods += session[session.index("    private static boolean terminalNativeFailure("):session.index("    void recoverNativeWork(")]
     uri = tmp_path / "Uri.java"
     uri.write_text("package android.net; public class Uri {}")
     host = tmp_path / "DraftSend.java"
@@ -64,9 +66,18 @@ final class DraftSend extends Context {
         static ControlCognitionRuntime get(Context app){opens++;return new ControlCognitionRuntime();}
         void recoverPendingDeletions(){}
         JSONObject converse(JSONObject args,BooleanSupplier cancel){throw new AssertionError("Unexpected inference");}
-        JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel){throw new AssertionError();}
+        JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel,List<AssistantActionRecord> receipts){throw new AssertionError();}
         JSONObject executeCancellable(JSONObject args,BooleanSupplier cancel){throw new AssertionError();}
     }
+    int edits;
+    String editedSource,editedText;
+    void editProject(Context app,AssistantConversation target,long generation,
+            AssistantConversation.Message source,AssistantConversation.Message response,String requirement,
+            String invocation,InferenceGate.Request request,ControlCognitionRuntime runtime,boolean manual,PendingSourceEvidence followup){
+        check(manual&&followup==null&&target==conversation&&!source.sourceId.isEmpty(),"Wrong edit route");
+        edits++;editedSource=source.sourceId;editedText=requirement;
+    }
+    void recoverNativeWork(Context app){throw new AssertionError("Unexpected recovery");}
     static class ControlCognitivePresentation {
         record Reply(String text,String state){Reply forDelivery(boolean cancelled){throw new AssertionError();}}
     }
@@ -76,8 +87,9 @@ final class DraftSend extends Context {
 """ + methods + submit + r"""
     static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
     void run(boolean research){
+        int opensBefore=ControlCognitionRuntime.opens;
         var owner=conversation;
-        String draft=" \tCompare les notes 🙂.\n  ";
+        String draft=research?" \tCompare les notes 🙂.\n  ":" \tValidation:\n  External case = 42.   ";
         owner.project=research?BrowserResearchText.PROJECT:"Local project";
         if(research)owner.researchSelection=new AssistantResearchSelection("notes",
             List.of(UUID.randomUUID().toString(),UUID.randomUUID().toString()),List.of("a".repeat(64),"b".repeat(64)));
@@ -103,23 +115,37 @@ final class DraftSend extends Context {
                 "Refusal consumed a reviewed draft: editor="+composer.text.length()+" chars, pending="+
                 !owner.pendingSourceId.isEmpty()+", turns="+owner.messages.size()+", saves="+saves+", status="+status);
             check(saves==0&&activeRequest==null&&activeNativeInvocation.isEmpty()&&
-                ControlCognitionRuntime.opens==0&&!busy(),"Refusal created work or wrote history");
-            check(updates==tap&&status.contains("Not sent")&&status.contains(research?"captures":"document")&&
-                status.contains("draft"),"No explicit refusal status: "+status);
+                ControlCognitionRuntime.opens==opensBefore&&!busy(),"Refusal created work or wrote history");
+            check(updates==tap&&(research?status.contains("captures")&&status.contains("draft"):
+                status.contains("edit is no longer waiting")),"No explicit refusal status: "+status);
         }
         if(!research){
-            owner.selectSource("","");
-            check(work.isEmpty()&&owner.messages.isEmpty(),"Detaching sent without a fresh request");
-            submit();
-            check(owner.messages.size()==2&&owner.messages.get(0).sourceId.isEmpty()&&owner.running()&&
+            String request="  Repair this document.  ";
+            owner.replaceDraft(request);composer.setText(request);submit();submit();
+            check(owner.messages.size()==2&&id.equals(owner.messages.get(0).sourceId)&&owner.running()&&
                 owner.draft().isEmpty()&&composer.text.isEmpty()&&work.size()==1&&saves==1,
-                "An explicit unbound send no longer admits exactly one turn");
+                "Explicit source request did not admit exactly one source-bound turn");
+            work.remove().run();
+            check(edits==1&&id.equals(editedSource)&&request.trim().equals(editedText)&&main.isEmpty(),
+                "The source admission did not reach the exact edit route once");
         }
+    }
+    void runDetached(){
+        var owner=conversation;
+        String draft="  Compare notes.  ";
+        owner.selectSource(UUID.randomUUID().toString(),"Notes.txt");
+        owner.replaceDraft(draft);composer.setText(draft);owner.selectSource("","");
+        check(work.isEmpty()&&owner.messages.isEmpty(),"Detaching sent without a fresh request");
+        submit();submit();
+        check(owner.messages.size()==2&&owner.messages.get(0).sourceId.isEmpty()&&owner.running()&&
+            owner.draft().isEmpty()&&composer.text.isEmpty()&&work.size()==1&&saves==1,
+            "An explicit unbound send no longer admits exactly one turn");
     }
     public static void main(String[] args){
         new DraftSend().run(false);
         new DraftSend().run(true);
-        System.out.println("Source and capture refusals preserved exact drafts; detached submission admitted once");
+        new DraftSend().runDetached();
+        System.out.println("Capture and validation refusals preserved drafts; bound and detached sends admitted once");
     }
 }
 """, encoding="utf-8")
