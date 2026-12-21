@@ -53,7 +53,11 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
     chat = (SOURCES / "AssistantActivity.java").read_text()
     start = chat.index("    private void reportLandingCharacter(")
     end = chat.index("    private void restoreSavedConversation(", start)
-    bindings = chat[start:end].replace("android.graphics.Bitmap", "Object")
+    # Exercise the actual view/lifecycle callbacks. Signed partner polling
+    # has its own Binder boundary gate and is not part of this fixture.
+    before_watch=chat.index("    private final java.util.Set<String> watchingPartners=",start,end)
+    after_watch=chat.index("    private void detachChat()",before_watch,end)
+    bindings = (chat[start:before_watch]+chat[after_watch:end]).replace("android.graphics.Bitmap", "Object")
     base = "class Base { protected void onStart(){} protected void onStop(){} }\n"
     source = tmp_path / "ChatHost.java"
     source.write_text(base + r"""final class ChatHost extends Base {
@@ -66,6 +70,25 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
         void setEnabled(boolean value){enabled=value;}
         void setImageBitmap(Object value){image=value;}
     }
+    static final class AssistantConversation {
+        static final class Message { Object actionRecord; }
+        final java.util.List<Message> messages=java.util.List.of();
+    }
+    static final class ControlCognitionRuntime {
+        static final ControlCognitionRuntime singleton=new ControlCognitionRuntime();
+        int attached,detached;
+        static ControlCognitionRuntime get(ChatHost host){return singleton;}
+        void attach(){attached++;}
+        void detach(){detached++;}
+    }
+    static final class Session {
+        final AssistantConversation conversation=new AssistantConversation();
+        void recoverNativeWork(ChatHost host){}
+    }
+    final Session session=new Session();
+    void watchPartner(AssistantConversation owner,AssistantConversation.Message m){throw new AssertionError();}
+    void notice(String notice){throw new AssertionError(notice);}
+    void closeSourceReview(){}
     static final class ElysiumCharacter { record Selected(String displayName) {} }
     static final class Picker {
         ElysiumCharacter.Selected selected; Object image; boolean busy,started;
@@ -102,6 +125,8 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
         if(host.landingCharacter.started||host.landingCharacterImage.image!=null||
             host.landingCharacterClear.visibility!=View.GONE||!host.landingCharacterIssue.isEmpty())
             throw new AssertionError("Stopped chat retained a private preview");
+        if(ControlCognitionRuntime.singleton.attached!=1||ControlCognitionRuntime.singleton.detached!=1)
+            throw new AssertionError("Chat did not release its runtime");
     }
 }""")
     subprocess.run([javac, "-d", str(tmp_path), str(source)], check=True)

@@ -82,7 +82,11 @@ def test_unsafe_apk_members_fail_closed(tmp_path):
 
 def test_production_and_owner_maintenance_gradle_gates_remain_separate():
     gradle = (pack.ROOT / "android/app/build.gradle").read_text()
-    assert "'verify-stage'," in gradle and "'--purpose', 'production'" in gradle
+    release=gradle.split("def verifyOwnerAiDelivery",1)[1].split("if (nativeDelivery != null)",1)[0]
+    assert "ownerNativeAbiTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath" in release
+    assert "ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath" in release
+    assert release.count("requireOwnerNativeRelease()")==2
+    assert "maintenanceTool" not in release
     assert "'assembleRelease'" in gradle and "'assembleOwnerMaintenance'" in gradle
     assert "output.versionCode.set(943)" in gradle and "output.versionName.set('0.9.43')" in gradle
     assert "dependsOn verifyMaintenanceApk" in gradle

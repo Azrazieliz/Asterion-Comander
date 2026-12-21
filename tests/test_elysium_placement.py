@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import pytest
+from native_control.cognitive_host_sources import presentation_sources
 ROOT = Path(__file__).resolve().parents[1]
 
 def test_native_presence_stays_inside_usable_frame_after_drag_rotation_and_scale(tmp_path):
@@ -21,6 +22,6 @@ def test_result_presentation_preserves_exact_values_conflicts_and_verification_b
     java = os.environ.get("JAVA") or shutil.which("java")
     jar = os.environ.get("CONTROL_JSON_JAR")
     if not javac or not java or not jar or not Path(jar).is_file(): pytest.skip("JDK and CONTROL_JSON_JAR required")
-    subprocess.run([javac,"--release","17","-cp",jar,"-d",str(tmp_path),str(ROOT / "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java"),str(ROOT / "tests/java/com/asterion/control/ControlCognitivePresentationHarness.java")],check=True,timeout=30,capture_output=True,text=True)
+    subprocess.run([javac,"--release","17","-cp",jar,"-d",str(tmp_path),*presentation_sources(tmp_path),ROOT / "tests/java/com/asterion/control/ControlCognitivePresentationHarness.java"],check=True,timeout=30,capture_output=True,text=True)
     result = subprocess.run([java,"-cp",str(tmp_path)+os.pathsep+jar,"com.asterion.control.ControlCognitivePresentationHarness"],check=True,timeout=30,capture_output=True,text=True)
     assert "cognitive_presentation_passed" in result.stdout
