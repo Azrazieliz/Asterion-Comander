@@ -336,6 +336,42 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
         return _collect(metadata, stem, formats, max_pages)
 
 
+def project_page_rows(items: list, scope: str, after: str) -> list:
+    prefix = scope.rstrip("/") + "/"
+    rows = []
+    # The owning provider's path > ? ORDER BY path uses a bare SQLite
+    # TEXT column (UTF-8 BINARY), not Android/Java UTF-16 String ordering.
+    previous = after.encode("utf-8")
+    for item in items:
+        if not isinstance(item, dict) or any(key not in item for key in FIELDS):
+            raise ExportError("Incomplete inventory metadata row")
+        path = item["path"]
+        if (not isinstance(path, str) or not path.startswith(prefix)
+                or any(part in ("", ".", "..") for part in path[len(prefix):].split("/"))
+                or "\x00" in path):
+            raise ExportError("Escaped granted TeraBox subtree")
+        try:
+            path_key = path.encode("utf-8")
+        except UnicodeError as exc:
+            raise ExportError("Inventory path is not representable in the owner's UTF-8 index") from exc
+        if path_key <= previous:
+            raise ExportError("Inventory page repeated a path or returned unordered rows")
+        # Rounder's index stores the listed ancestor, which need not be the
+        # immediate parent, and retains -1 when the provider did not know size.
+        parent, size, modified = item["parent"], item["size"], item["modified"]
+        if (not isinstance(parent, str) or (parent != scope and not parent.startswith(prefix))
+                or not path.startswith(parent.rstrip("/") + "/") or (parent != "/" and parent.endswith("/"))
+                or not isinstance(item["name"], str) or not isinstance(item["type"], str)
+                or type(item["folder"]) is not bool
+                or (size is not None and (type(size) is not int or size < -1))
+                or (modified is not None and type(modified) is not int)
+                or (item["md5"] is not None and not isinstance(item["md5"], str))):
+            raise ExportError("Inventory metadata row has a mismatched parent or invalid field type")
+        rows.append({key: item[key] for key in FIELDS})
+        previous = path_key
+    return rows
+
+
 def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
     scope_root = metadata["root"]
     generation = metadata["generation"]
@@ -424,19 +460,12 @@ def _collect(metadata: dict, stem: Path, formats: str, max_pages: int) -> dict:
         next_cursor = response.get("next_after")
         if not isinstance(next_cursor, str):
             raise ExportError("Missing page continuation cursor")
-        if items and (next_cursor != items[-1].get("path") or next_cursor <= cursor):
+        # Validate and project the entire page before writing either output.
+        items = project_page_rows(items, scope_root, cursor)
+        if items and next_cursor != items[-1]["path"]:
             raise ExportError("Invalid or non-advancing cursor")
-        if not items and response.get("has_more"):
+        if not items and response["has_more"]:
             raise ExportError("Rounder returned a non-progressing page")
-        # Validate before writing either representation.
-        for item in items:
-            if not isinstance(item, dict) or any(key not in item for key in FIELDS):
-                raise ExportError("Incomplete inventory metadata row")
-            path = item["path"]
-            if not isinstance(path, str) or not path.startswith(
-                "/" if scope_root == "/" else scope_root + "/"
-            ):
-                raise ExportError("Escaped granted TeraBox subtree")
         with jsonl_part.open("a", encoding="utf-8", newline="\n") as f:
             for item in items:
                 f.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")

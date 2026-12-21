@@ -69,8 +69,11 @@ private `LOCALAPPDATA\AsterionControl\exports\rounder\` folder.
 
 It invokes *only* existing authenticated `/app-bridge/invoke` and
 `/app-bridge/operation` routes, assembles generation- and account-bound
-JSON and CSV, validates every page, and stores durable checkpoints after
-both staging writes. It can safely resume after a page boundary.
+JSON and CSV, validates every page, and writes only the documented metadata
+fields. It saves the exact page request before invoking it, then advances the
+cursor only after both staging writes are durable. After interruption it checks
+that same request instead of issuing a replacement. An unreconciled page blocks
+export; it does not authorize another provider call.
 
 The Windows worker may execute this script as an already-authorized bounded
 `pc_command` and return its short terminal summary through the existing

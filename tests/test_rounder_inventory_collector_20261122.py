@@ -6,6 +6,7 @@ import csv
 import hashlib
 import importlib.util
 import json
+import sqlite3
 import sys
 import tempfile
 import types
@@ -375,6 +376,63 @@ class InventoryExportTest(unittest.TestCase):
             with patch.object(inventory, "request", side_effect=second_collector), patch.object(inventory.time, "sleep"):
                 result = inventory.collect(self.meta, folder, "both", 4)
             self.assertEqual(result["entries"], 2)
+
+    def test_only_documented_metadata_fields_are_written(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            self.items[1]["private_extension"] = {"unapproved": "not for export"}
+            expected = [{name: row[name] for name in inventory.FIELDS} for row in self.items]
+            with patch.object(inventory, "request", side_effect=self.transport):
+                result = inventory.collect(self.meta, folder, "both", 4)
+            self.assertEqual(json.loads(Path(result["json_path"]).read_text())["entries"], expected)
+            self.assertNotIn("not for export", next(folder.glob("*.jsonl.part")).read_text())
+
+    def test_wrong_row_shape_or_cursor_chain_does_not_commit_any_page(self):
+        first, second = self.items
+        for items in (
+            [dict(first, name={"unapproved": "not for export"}), second],
+            [dict(first, path=self.root + "/../Elsewhere"), second],
+            [dict(first, parent="/Elsewhere"), second],
+            [dict(first, size=True), second],
+            [second, first, dict(second, path=self.root + "/Z", parent=self.root)],
+            [first, first, second],
+        ):
+            with self.subTest(items=items), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                meta = dict(self.meta, entries=len(items))
+                def mock_page(route, method, data, timeout):
+                    return Reply(envelope({"status": "completed", "root": self.root, "generation": 7,
+                        "account_fingerprint": meta["account_fingerprint"], "items": items, "count": len(items),
+                        "next_after": items[-1]["path"], "has_more": False}, data["request_id"], data["action"]))
+                with patch.object(inventory, "request", side_effect=mock_page):
+                    with self.assertRaises(inventory.ExportError):
+                        inventory.collect(meta, folder, "both", 4)
+                record = json.loads(next(folder.glob("*.checkpoint.json")).read_text())
+                self.assertEqual(record["entries"], 0)
+                self.assertEqual(next(folder.glob("*.jsonl.part")).read_bytes(), b"")
+
+    def test_inventory_order_matches_the_owners_sqlite_utf8_binary_cursor(self):
+        names = ["😀.zip", "\ue000.zip", "日本語.zip", "a.zip"]
+        owner_order = ["a.zip", "日本語.zip", "\ue000.zip", "😀.zip"]
+        with sqlite3.connect(":memory:") as db:
+            self.assertEqual(db.execute("PRAGMA encoding").fetchone()[0], "UTF-8")
+            # Owning Java provider orders its plain SQLite TEXT path column
+            # with WHERE path > ? ORDER BY path, not String.compareTo.
+            db.execute("CREATE TABLE objects(path TEXT NOT NULL PRIMARY KEY)")
+            db.executemany("INSERT INTO objects(path) VALUES(?)", ((self.root + "/" + n,) for n in names))
+            after = ""
+            for expected in [owner_order[:3], owner_order[3:]]:
+                paths = [item[0] for item in db.execute("SELECT path FROM objects WHERE path > ? ORDER BY path LIMIT 3", (after,))]
+                rows = [dict(self.items[1], path=path, parent=self.root) for path in paths]
+                kept = inventory.project_page_rows(rows, self.root, after)
+                self.assertEqual([item["path"].split("/")[-1] for item in kept], expected)
+                after = kept[-1]["path"]
+
+    def test_inventory_contract_preserves_unknown_size_and_listed_ancestor(self):
+        file = dict(self.items[1], path=self.root + "/nested/unknown.bin", parent=self.root, size=-1, modified=-2000)
+        self.assertEqual(inventory.project_page_rows([file], self.root, ""), [file])
+        with self.assertRaises(inventory.ExportError):
+            inventory.project_page_rows([dict(file, size=-2)], self.root, "")
 
     def test_subtree_escape_is_rejected(self):
         with tempfile.TemporaryDirectory() as work:
