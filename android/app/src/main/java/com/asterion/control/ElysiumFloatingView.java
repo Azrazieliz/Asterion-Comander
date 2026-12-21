@@ -22,8 +22,11 @@ final class ElysiumFloatingView extends ElysiumPresenceView {
     @Override protected void onDraw(Canvas canvas){
         if(label==null){super.onDraw(canvas);return;}
         if(pixels==null){
+            // A provider check or expired selection changes the artwork, not the
+            // presence. Never show the old bitmap while the source is unverified.
+            super.onDraw(canvas);
             brush.setColor(0xFFE0D9F3);brush.setTextSize(Math.max(10,getWidth()/9f));brush.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(label,getWidth()/2f,getHeight()/2f,brush);return;
+            canvas.drawText(label,getWidth()/2f,getHeight()-brush.descent(),brush);return;
         }
         float scale=Math.min((float)getWidth()/pixels.getWidth(),(float)getHeight()/pixels.getHeight());
         float w=pixels.getWidth()*scale,h=pixels.getHeight()*scale;

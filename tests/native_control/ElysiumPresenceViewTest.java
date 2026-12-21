@@ -32,6 +32,30 @@ public final class ElysiumPresenceViewTest {
         return draw(view);
     }
 
+    private static void floatingFallback() {
+        ElysiumFloatingView view=new ElysiumFloatingView(new Context());
+        var artwork=new android.graphics.Bitmap();
+        for(String status:new String[]{"Checking","Unavailable"}) {
+            view.present(artwork,"Owner's selected character");
+            Canvas verified=new Canvas();view.onDraw(verified);
+            check(verified.bitmap==artwork&&verified.points.isEmpty()&&verified.caption==null,
+                "only the verified artwork should draw when available");
+
+            view.present(null,status);
+            Canvas fallback=new Canvas();view.onDraw(fallback);
+            check(fallback.bitmap==null&&!fallback.points.isEmpty(),
+                "show the native avatar, never the lost artwork, while "+status);
+            check(status.equals(fallback.caption)&&fallback.baseline>view.getHeight()*.75f,
+                "a visible status must not replace the face");
+            String description=view.getContentDescription().toString();
+            check(description.contains(status)&&!description.contains("Owner's selected character"),
+                "accessibility reports current availability rather than the old selection");
+        }
+        view.present(null,null);
+        Canvas cleared=new Canvas();view.onDraw(cleared);
+        check(!cleared.points.isEmpty()&&cleared.bitmap==null&&cleared.caption==null,"normal presence after clear");
+    }
+
     private static void mapping() throws Exception {
         JSONObject dimensions=new JSONObject().put("activation",.4).put("focus",.5)
             .put("valence",-.6).put("curiosity",.3).put("confidence",-.8);
@@ -403,6 +427,7 @@ public final class ElysiumPresenceViewTest {
         context(affect);
         balance(affect);
         renderingResources(affect);
+        floatingFallback();
         mapping();
         channels(affect);
         lifecycle(snapshot,changed);

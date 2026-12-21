@@ -36,9 +36,17 @@ public class View {
 public class RadialGradient extends Shader {public RadialGradient(float x,float y,float r,int[] c,float[] p,TileMode t){}}""",
     "android/graphics/LinearGradient.java": """package android.graphics;
 public class LinearGradient extends Shader {public LinearGradient(float x,float y,float a,float b,int[] c,float[] p,TileMode t){}}""",
+    "android/graphics/Bitmap.java": """package android.graphics; public class Bitmap {
+        public int getWidth(){return 40;} public int getHeight(){return 80;}
+    }""",
+    "android/graphics/RectF.java": """package android.graphics; public class RectF {
+        public void set(float l,float t,float r,float b){}
+    }""",
     "android/graphics/Paint.java": """package android.graphics;
 public class Paint {
-    public static final int ANTI_ALIAS_FLAG=1;
+    public static final int ANTI_ALIAS_FLAG=1,FILTER_BITMAP_FLAG=2;
+    public enum Align {CENTER}
+    public void setTextSize(float size){} public void setTextAlign(Align a){} public float descent(){return 2;}
     public enum Style {FILL,STROKE} public enum Cap {ROUND} public enum Join {ROUND}
     public Paint(int flags){} public void setShader(Shader s){} public void setColor(int c){}
     public void setStyle(Style s){} public void setStrokeWidth(float w){}
@@ -56,6 +64,9 @@ public class Path {
     "android/graphics/Canvas.java": """package android.graphics;
 public class Canvas {
     public final java.util.List<Float> points=new java.util.ArrayList<>();
+    public Bitmap bitmap; public String caption; public float baseline;
+    public void drawBitmap(Bitmap b,Object unused,RectF r,Paint p){bitmap=b;}
+    public void drawText(String t,float x,float y,Paint p){caption=t;baseline=y;}
     public void save(){} public void restore(){} public void translate(float x,float y){} public void scale(float x,float y){}
     public void rotate(float angle,float x,float y){points.add(angle);}
     public void drawPath(Path p,Paint paint){points.addAll(p.points);}
@@ -83,7 +94,7 @@ def test_grounded_affect_reaches_presence_geometry(tmp_path):
         path.write_text(source, encoding="utf-8")
         files.append(path)
     files.extend(SRC / (name + ".java") for name in (
-        "ControlCognitiveStore", "ControlAffect", "ElysiumPlacement", "ElysiumPresenceView"
+        "ControlCognitiveStore", "ControlAffect", "ElysiumPlacement", "ElysiumPresenceView", "ElysiumFloatingView"
     ))
     files.append(Path(__file__).with_name("ElysiumPresenceViewTest.java"))
     classes = tmp_path / "classes"
