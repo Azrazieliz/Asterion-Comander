@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Phone-native view of real persistent cognitive work. Computation and authority remain in the shared runtime. */
 public final class ControlCognitionActivity extends Activity {
+    private NativeVoiceTurnPanel voiceTurn;
     private static final int IMPORT_SOURCE=0x2000,EXPORT_RESULT=7132;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
@@ -139,7 +140,7 @@ public final class ControlCognitionActivity extends Activity {
         });
     }
     @Override protected void onResume(){super.onResume();observation.start();bindPresence();if(workRows!=null)refresh();}
-    @Override protected void onPause(){observation.stop();super.onPause();}
+    @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
         started=false;pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
@@ -1594,7 +1595,11 @@ public final class ControlCognitionActivity extends Activity {
         gap(presenceCard,10);presenceCard.addView(text("Drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
         gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
         presenceCard.addView(presenceSizeControl(prefs),lp(-1,48));card(presenceCard);
-        LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversational voice is not yet available; you can continue by typing in the conversation.");
+        LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversation requires an independently accepted local speech model. Opening the panel does not start recording.");
+        gap(sensors,12);sensors.addView(button("Native conversation",()->{
+            if(voiceTurn!=null)voiceTurn.close();
+            voiceTurn=new NativeVoiceTurnPanel(this);
+        }));
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
         gap(sensors,12);sensors.addView(button("Review Android sensor permissions",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))));card(sensors);

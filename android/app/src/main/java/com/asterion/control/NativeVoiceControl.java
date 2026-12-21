@@ -1,0 +1,91 @@
+package com.asterion.control;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.os.Handler;
+import android.os.Looper;
+
+/**
+ * Product binding for the native voice runtime. The caller owns visible capture
+ * consent, actual microphone acquisition, foreground policy and device-change
+ * observation. Merely creating this binding does not capture or play anything.
+ * CI-040 is incomplete while native recognition/intelligibility are unqualified.
+ */
+final class NativeVoiceControl {
+    private NativeVoiceControl() {}
+    static NativeVoiceRuntime create(Context context, AudioDeviceInfo output,
+            NativeVoiceRuntime.Capture capture, NativeVoiceRuntime.Listener listener) {
+        Context owner = context.getApplicationContext();
+        Handler main = new Handler(Looper.getMainLooper());
+        NativeVoiceRuntime runtime = new NativeVoiceRuntime(new NativeVoiceKernelEngine(),
+            new CanonicalDialogue(owner), capture,
+            (rate, channels, maximumFrames) -> new NativeVoiceAudioTrack(rate, channels, maximumFrames, output),
+            listener, action -> {
+                if (!main.post(action)) throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");
+            });
+        refreshMicrophonePermission(owner, runtime);
+        return runtime;
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener){
+        return accepted(context,binding,capture,listener,new CanonicalDialogue(context.getApplicationContext()));
+    }
+    static NativeVoiceRuntime accepted(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeVoiceRuntime.Dialogue dialogue){
+        Context owner=context.getApplicationContext();
+        Handler main=new Handler(Looper.getMainLooper());
+        NativeVoiceRuntime runtime=new NativeVoiceRuntime(NativeVoiceKernelEngine.forActiveBinding(binding).withForegroundPronunciationConsent(),
+            dialogue,capture,(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+            listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
+        refreshMicrophonePermission(owner,runtime);
+        return runtime;
+    }
+    /** Separate synthesis-only host. It cannot admit recording, microphone
+     * access or a canonical dialogue; it does not request audio focus. */
+    static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){
+        Handler main=new Handler(Looper.getMainLooper());
+        return new NativeVoiceRuntime(new NativeVoiceKernelEngine().withForegroundPronunciationConsent(),new NativeVoiceRuntime.Dialogue(){
+            @Override public boolean submit(long epoch,String text,String language,Reply reply){return false;}
+            @Override public void cancel(long epoch){}
+        },epoch->{},(rate,channels,frames)->new NativeVoiceAudioTrack(rate,channels,frames,null),
+            listener,action->{if(!main.post(action))throw new java.util.concurrent.RejectedExecutionException("Voice callback looper stopped");});
+    }
+    /** Call on permission result, foreground return, and observed revocation. */
+    static void refreshMicrophonePermission(Context owner, NativeVoiceRuntime runtime) {
+        runtime.microphonePermission(owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED);
+    }
+    private static final class CanonicalDialogue implements NativeVoiceRuntime.Dialogue {
+        private final VoiceNativeAssistant assistant = new VoiceNativeAssistant();
+        private final Context context;
+        private long currentEpoch;
+        CanonicalDialogue(Context context) { this.context = context; }
+        @Override public boolean submit(long epoch, String text, String language, Reply reply) {
+            if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Dialogue main thread required");
+            currentEpoch = epoch;
+            return assistant.submit(context, text, language, new VoiceNativeAssistant.Listener() {
+                @Override public void accepted() {}
+                @Override public void completed(String answer, boolean reviewRequired) {
+                    if (currentEpoch != epoch) return;
+                    currentEpoch = 0;
+                    if (reviewRequired) reply.failed("action_review_required");
+                    else {
+                        String prose=NativeReadbackText.prose(answer);
+                        if(VoiceReplyPolicy.hasSpeechText(prose))reply.complete(prose);
+                        else reply.failed("no_speakable_response");
+                    }
+                }
+                @Override public void failed(String reason) {
+                    if (currentEpoch != epoch) return;
+                    currentEpoch = 0; reply.failed(reason);
+                }
+            });
+        }
+        @Override public void cancel(long epoch) {
+            if (currentEpoch != epoch) return;
+            currentEpoch = 0; assistant.interrupt();
+        }
+    }
+}

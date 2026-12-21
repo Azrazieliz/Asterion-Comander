@@ -46,6 +46,8 @@ public final class AssistantActivity extends Activity {
     private volatile boolean speechReady=false;
     private final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
     private final Handler audioUi=new Handler(Looper.getMainLooper());
+    private NativeVoiceRuntime nativeReadback;
+    private AlertDialog nativeReadbackConsent;
     private TextView answerSpeechButton;
     private Runnable answerSpeechTimeout;
     private android.speech.SpeechRecognizer dictation;
@@ -1112,6 +1114,10 @@ public final class AssistantActivity extends Activity {
     private void stopAnswerSpeech(){
         boolean active=answerSpeech.active();
         answerSpeech.stop();releaseAnswerSpeechUi();
+        AlertDialog consent=nativeReadbackConsent;nativeReadbackConsent=null;
+        if(consent!=null)consent.dismiss();
+        NativeVoiceRuntime retired=nativeReadback;nativeReadback=null;
+        if(retired!=null)retired.close();
         if(active&&speech!=null){try{speech.stop();}catch(RuntimeException ignored){}}
     }
     private void answerSpeechEnded(String token,VoiceTransportPolicy.Playback.Event event){
@@ -1125,10 +1131,78 @@ public final class AssistantActivity extends Activity {
             default: notice("Answer playback could not be verified.");break;
         }
     }
+    /** Explicit experimental generic speech; no microphone, system TTS,
+     * Character identity, network or implicit recognition admission. */
+    private void requestNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button){
+        if(!"completed".equals(message.state)||!"assistant".equals(message.role)){
+            notice("Only a completed answer can be read.");return;
+        }
+        if(dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null){
+            notice("Stop the current voice or dictation session first.");return;
+        }
+        final String tag=VoiceLanguageSettings.locale(this);
+        final String language;
+        try{language=VoiceReplyPolicy.language(tag);}catch(IllegalArgumentException invalid){notice("Invalid speech language.");return;}
+        if(!"en".equals(language)&&!"fr".equals(language)){notice("Experimental native speech currently admits English and French only.");return;}
+        final long revision=owner.revision;
+        final String original=message.text;
+        // Never speak structured action payloads or code. Keep the actual
+        // human-readable text, without inventing a summary or changing content.
+        final String content=NativeReadbackText.prose(original);
+        if(!VoiceReplyPolicy.hasSpeechText(content)){notice("No speakable prose in this answer.");return;}
+        if(content.getBytes(StandardCharsets.UTF_8).length>16384){notice("This answer exceeds the experimental native speech turn extent. Nothing was truncated.");return;}
+        stopAnswerSpeech();
+        AlertDialog prompt=new AlertDialog.Builder(this).setTitle("Experimental native readback")
+            .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Read aloud",(d,w)->{
+                if(nativeReadbackConsent!=d)return;
+                nativeReadbackConsent=null;
+                if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
+                    ||!original.equals(message.text)||!"completed".equals(message.state)||!tag.equals(VoiceLanguageSettings.locale(this))
+                    ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
+                beginNativeReadback(owner,message,button,revision,content,language);
+            }).create();
+        nativeReadbackConsent=prompt;
+        prompt.setOnDismissListener(d->{if(nativeReadbackConsent==prompt)nativeReadbackConsent=null;});
+        prompt.show();
+    }
+    private void beginNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button,
+            long revision,String content,String language){
+        String token=answerSpeech.begin(owner,message,revision);
+        try{
+            NativeVoiceRuntime created=NativeVoiceControl.readback(new NativeVoiceRuntime.Listener(){
+                @Override public void recognized(long epoch,NativeVoiceRuntime.Recognition result){/* No input path. */}
+                @Override public void changed(NativeVoiceRuntime.Status status){
+                    if(!alive||!answerSpeech.current(token)||!answerSpeech.belongsTo(session.conversation,session.conversation.revision))return;
+                    switch(status.state()){
+                        case SPEAKING -> {if(answerSpeech.started(token))notice("Experimental native PCM presentation started.");}
+                        case FAILED,INTERRUPTED,STOPPED -> {
+                            if(status.epoch()==0)return;
+                            boolean completed=status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason());
+                            boolean failed=status.state()==NativeVoiceRuntime.State.FAILED;
+                            stopAnswerSpeech();
+                            notice(completed?"Device-reported playback drained. Speech fidelity remains unqualified.":
+                                failed?"Native readback failed: "+status.reason():"Native readback stopped.");
+                        }
+                        default -> {}
+                    }
+                }
+            });
+            nativeReadback=created;
+            created.selectVoice("asterion.experimental.formant",true);
+            created.speak(content,language);
+            answerSpeechButton=button;answerAudioLabel(button,true);
+            answerSpeechTimeout=()->{if(answerSpeech.current(token)){stopAnswerSpeech();notice("Experimental readback timed out.");}};
+            if(!audioUi.postDelayed(answerSpeechTimeout,420_000L)){stopAnswerSpeech();notice("Readback monitoring unavailable.");return;}
+            notice("Generating local experimental speech.");
+        }catch(RuntimeException failure){
+            stopAnswerSpeech();notice("Native readback unavailable. No fallback was used.");
+        }
+    }
     private void readAnswer(AssistantConversation owner,AssistantConversation.Message message,TextView button){
         if(!alive||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;
         if(answerSpeech.isFor(owner,message)){stopAnswerSpeech();notice("Playback stop requested.");return;}
-        if(speech==null){notice("Elysium voice is unavailable. No system voice was used.");return;}
+        if(speech==null){requestNativeReadback(owner,message,button);return;}
         if(!speechReady){notice("Speech is not ready on this device.");return;}
         if(dictationAttempt.active()!=null||dictationPermissionPending){notice("Finish dictating before reading an answer.");return;}
         if(VoiceDialogueService.active!=null){notice("Stop the live voice session before reading this answer aloud.");return;}

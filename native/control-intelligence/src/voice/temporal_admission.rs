@@ -1,0 +1,318 @@
+//! Typed, fail-closed admission and recognition leases for temporal /2.
+//! Trust roots, evaluation policy, clock high-water and microphone authority
+//! belong to the trusted host, NEVER to voice requests or model metadata.
+//! This module does not install a default trust root or enable existing JNI.
+//! Signatures use the existing Asterion canonical JSON and Ed25519 trust primitives.
+use super::{input::{InputConfig,PcmStream},scorer,temporal::{self,Model,Stream},temporal_artifact,source_profile::{self,Profile,Bridge,Clock}};
+use ed25519_dalek::{Signature,VerifyingKey};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::{collections::{BTreeMap,BTreeSet},sync::{Arc,Mutex,OnceLock,atomic::{AtomicBool,Ordering}},time::{SystemTime,UNIX_EPOCH}};
+
+pub const ACCEPTANCE:&str="asterion.control.speech.acceptance/1";
+pub const REVOCATIONS:&str="asterion.control.speech.revocations/1";
+pub const AUDIO_PROFILE:&str=source_profile::ORIGINAL_ID;
+const MAX_RECORD:usize=64*1024;
+const MAX_REVOCATIONS:usize=4096;
+const MAX_INSTALLED:usize=16;
+fn hash(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}
+fn digest<T:Serialize>(v:&T)->Result<String,String>{
+    Ok(scorer::sha256(&serde_json::to_vec(v).map_err(|e|e.to_string())?))
+}
+fn message<T:Serialize>(domain:&str,v:&T)->Result<Vec<u8>,String>{
+    let value=serde_json::to_value(v).map_err(|e|e.to_string())?;
+    let canonical=asterion_store::canonical(&value).map_err(|e|e.to_string())?;
+    let mut m=domain.as_bytes().to_vec();m.push(0);m.extend_from_slice(canonical.as_bytes());
+    if m.len()>MAX_RECORD{return Err("E_ACCEPTANCE_LIMIT: signed record too large".into());}Ok(m)
+}
+fn verify<T:Serialize>(key:&VerifyingKey,domain:&str,v:&T,signature:&[u8;64])->Result<(),String>{
+    key.verify_strict(&message(domain,v)?,&Signature::from_bytes(signature))
+        .map_err(|_|"E_ACCEPTANCE_SIGNATURE: unauthorized or altered record".into())
+}
+fn now()->Result<u64,String>{SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_secs()).map_err(|_|"E_ACCEPTANCE_CLOCK: invalid host clock".into())}
+
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields,rename_all="camelCase")]
+pub struct Acceptance {
+    pub schema:String,pub artifact_sha256:String,pub native_inputs_sha256:String,
+    pub temporal_contract_sha256:String,pub spec_sha256:String,pub vocabulary_sha256:String,
+    pub evidence_sha256:String,pub evaluation_manifest_sha256:String,pub independent_report_sha256:String,
+    pub evaluation_policy_sha256:String,pub language:String,pub audio_profile:String,pub scope:String,
+    pub issued_at:u64,pub valid_until:u64,
+}
+impl Acceptance{
+    pub fn identity(&self)->Result<String,String>{Ok(scorer::sha256(&message(ACCEPTANCE,self)?))}
+}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields,rename_all="camelCase")]
+pub struct RevocationSnapshot{
+    pub schema:String,pub evaluation_policy_sha256:String,pub sequence:u64,
+    pub issued_at:u64,pub valid_until:u64,pub revoked_acceptance_ids:BTreeSet<String>,
+}
+/// The host must provide these pins independently of downloaded acceptance
+/// envelopes. Persist the highest observed snapshot and clock across restarts.
+/// No constructor accepts a JSON request or defaults to a development key.
+pub struct TrustPolicy{
+    evaluator:VerifyingKey,revocation_authority:VerifyingKey,policy_sha256:String,scope:String,
+}
+impl TrustPolicy{
+    pub fn new(evaluator:[u8;32],revocation_authority:[u8;32],policy_sha256:String,scope:String)->Result<Self,String>{
+        if !hash(&policy_sha256)||scope.is_empty()||scope.len()>128{return Err("E_ACCEPTANCE_POLICY: independently pinned policy and scope required".into());}
+        let evaluator=VerifyingKey::from_bytes(&evaluator).map_err(|_|"E_ACCEPTANCE_KEY: invalid evaluator key")?;
+        let revocation_authority=VerifyingKey::from_bytes(&revocation_authority).map_err(|_|"E_ACCEPTANCE_KEY: invalid revocation key")?;
+        if evaluator.is_weak()||revocation_authority.is_weak(){return Err("E_ACCEPTANCE_KEY: weak trust key".into());}
+        Ok(Self{evaluator,revocation_authority,policy_sha256,scope})
+    }
+}
+struct Installed{record:Acceptance,model:Arc<Model>}
+/// Initialized only by the separately authorized host with a verified trust policy.
+/// No request, JNI artifact field or settings Boolean can install trust here.
+static HOST_REGISTRY:OnceLock<Mutex<Registry>>=OnceLock::new();
+pub fn initialize_host_registry(registry:Registry)->Result<(),String>{
+    HOST_REGISTRY.set(Mutex::new(registry)).map_err(|_|"E_ACCEPTANCE_HOST: already initialized; use verified registry transitions".into())
+}
+pub fn with_host_registry<T>(f:impl FnOnce(&mut Registry)->Result<T,String>)->Result<T,String>{
+    let mut registry=HOST_REGISTRY.get().ok_or("E_ACCEPTANCE_HOST: independently authorized registry is not installed")?.lock().map_err(|_|"E_ACCEPTANCE_HOST: registry unavailable")?;
+    f(&mut registry)
+}
+pub fn host_registry_initialized()->bool{HOST_REGISTRY.get().is_some()}
+pub struct Registry{
+    policy:TrustPolicy,snapshot:RevocationSnapshot,installed:BTreeMap<String,Installed>,
+    active:Option<String>,generation:u64,clock_high_water:u64,instance:Arc<()>,
+}
+impl Registry{
+    /// persisted_snapshot is the host's independently retained last signed
+    /// snapshot, not state read from the candidate artifact. A fresh install
+    /// must obtain its initial snapshot through the authorized host.
+    pub fn new(policy:TrustPolicy,snapshot:RevocationSnapshot,signature:[u8;64],
+        persisted_snapshot:Option<(&RevocationSnapshot,[u8;64])>,persisted_clock:u64)->Result<Self,String>{
+        let clock=now()?;
+        if clock<persisted_clock{return Err("E_ACCEPTANCE_CLOCK: clock rollback".into());}
+        Self::verify_snapshot(&policy,&snapshot,&signature,clock)?;
+        if let Some((old,sig))=persisted_snapshot{
+            verify(&policy.revocation_authority,REVOCATIONS,old,&sig)?;
+            if old.schema!=REVOCATIONS||old.evaluation_policy_sha256!=policy.policy_sha256
+                ||snapshot.sequence<old.sequence||!old.revoked_acceptance_ids.is_subset(&snapshot.revoked_acceptance_ids)
+                ||(snapshot.sequence==old.sequence&&snapshot!=*old){
+                return Err("E_ACCEPTANCE_REVOCATION: snapshot rollback or equivocation".into());
+            }
+        }
+        Ok(Self{policy,snapshot,installed:BTreeMap::new(),active:None,generation:0,clock_high_water:clock,instance:Arc::new(())})
+    }
+    fn verify_snapshot(p:&TrustPolicy,r:&RevocationSnapshot,sig:&[u8;64],clock:u64)->Result<(),String>{
+        if r.schema!=REVOCATIONS||r.evaluation_policy_sha256!=p.policy_sha256||r.sequence==0
+            ||r.issued_at>clock||r.valid_until<=clock||r.valid_until<=r.issued_at
+            ||r.revoked_acceptance_ids.len()>MAX_REVOCATIONS||r.revoked_acceptance_ids.iter().any(|id|!hash(id)){
+            return Err("E_ACCEPTANCE_REVOCATION: invalid or stale signed snapshot".into());
+        }
+        verify(&p.revocation_authority,REVOCATIONS,r,sig)
+    }
+    fn clock(&mut self)->Result<u64,String>{
+        let clock=now()?;if clock<self.clock_high_water{return Err("E_ACCEPTANCE_CLOCK: clock rollback".into());}
+        self.clock_high_water=clock;Ok(clock)
+    }
+    fn current(&mut self)->Result<u64,String>{
+        let clock=self.clock()?;
+        if clock>=self.snapshot.valid_until{return Err("E_ACCEPTANCE_REVOCATION: refresh required".into());}Ok(clock)
+    }
+    fn advance_generation(&mut self)->Result<(),String>{
+        self.generation=self.generation.checked_add(1).ok_or("E_ACCEPTANCE_LIMIT: generation exhausted")?;Ok(())
+    }
+    pub fn update_revocations(&mut self,snapshot:RevocationSnapshot,signature:[u8;64])->Result<(),String>{
+        let clock=self.clock()?;Self::verify_snapshot(&self.policy,&snapshot,&signature,clock)?;
+        if snapshot.sequence<=self.snapshot.sequence||!self.snapshot.revoked_acceptance_ids.is_subset(&snapshot.revoked_acceptance_ids)
+            ||snapshot.issued_at<self.snapshot.issued_at{
+            return Err("E_ACCEPTANCE_REVOCATION: nonmonotonic or incomplete snapshot".into());
+        }
+        self.advance_generation()?;self.snapshot=snapshot;
+        self.installed.retain(|id,_|!self.snapshot.revoked_acceptance_ids.contains(id));
+        if self.active.as_ref().is_some_and(|id|!self.installed.contains_key(id)){self.active=None;}
+        Ok(())
+    }
+    pub fn clock_high_water(&self)->u64{self.clock_high_water}
+    pub fn revocation_snapshot(&self)->&RevocationSnapshot{&self.snapshot}
+    /// Installs exact signed bytes, does not select or enable capture.
+    pub fn install(&mut self,bytes:&[u8],record:Acceptance,signature:[u8;64])->Result<String,String>{
+        let clock=self.current()?;
+        if env!("CONTROL_BUILD_DIRTY")!="false"||env!("CONTROL_BUILD_EXPLICIT_PIN")!="true"{
+            return Err("E_ACCEPTANCE_BUILD: independently pinned clean native build required".into());
+        }
+        if record.schema!=ACCEPTANCE||record.evaluation_policy_sha256!=self.policy.policy_sha256||record.scope!=self.policy.scope
+            ||Profile::from_id(&record.audio_profile).is_err()||record.native_inputs_sha256!=env!("CONTROL_BUILD_INPUTS_SHA256")
+            ||record.issued_at>clock||record.valid_until<=clock||record.valid_until<=record.issued_at
+            ||[&record.artifact_sha256,&record.native_inputs_sha256,&record.temporal_contract_sha256,&record.spec_sha256,
+                &record.vocabulary_sha256,&record.evidence_sha256,&record.evaluation_manifest_sha256,&record.independent_report_sha256,
+                &record.evaluation_policy_sha256].iter().any(|h|!hash(h)){
+            return Err("E_ACCEPTANCE_SCOPE: invalid, incompatible or stale acceptance".into());
+        }
+        verify(&self.policy.evaluator,ACCEPTANCE,&record,&signature)?;
+        let id=record.identity()?;
+        if self.snapshot.revoked_acceptance_ids.contains(&id){return Err("E_ACCEPTANCE_REVOKED".into());}
+        let model=temporal_artifact::decode_model(bytes,&record.artifact_sha256)?;
+        if model.training_updates==0||model.spec.confidence_gate.is_none()||record.language!=model.spec.language||record.evidence_sha256!=model.evidence_sha256
+            ||record.audio_profile!=model.spec.audio_profile.id()
+            ||record.temporal_contract_sha256!=digest(&temporal::contract())?
+            ||record.spec_sha256!=digest(&model.spec)?||record.vocabulary_sha256!=digest(&model.spec.vocabulary)?{
+            return Err("E_ACCEPTANCE_BINDING: signed scope does not bind this trained model".into());
+        }
+        if !self.installed.contains_key(&id)&&self.installed.len()>=MAX_INSTALLED{return Err("E_ACCEPTANCE_LIMIT: installed records".into());}
+        self.installed.insert(id.clone(),Installed{record,model:Arc::new(model)});Ok(id)
+    }
+    /// Explicit selection or rollback only to an installed, current, unrevoked
+    /// signed record. Never selects a mutable development checkpoint.
+    pub fn select(&mut self,id:&str)->Result<(),String>{
+        let clock=self.current()?;
+        let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+        if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());}
+        self.advance_generation()?;self.active=Some(id.to_owned());Ok(())
+    }
+    pub fn deactivate(&mut self)->Result<(),String>{self.advance_generation()?;self.active=None;Ok(())}
+    fn check(&mut self,lease:&Lease)->Result<(),String>{
+        let clock=self.current()?;
+        if !Arc::ptr_eq(&self.instance,&lease.instance)||self.generation!=lease.generation
+            ||self.active.as_deref()!=Some(lease.id.as_str())
+            ||self.snapshot.revoked_acceptance_ids.contains(&lease.id)
+            ||self.installed.get(&lease.id).is_none_or(|i|i.record.valid_until<=clock){
+            return Err("E_ACCEPTANCE_STALE: retired recognition lease".into());
+        }Ok(())
+    }
+    /// Read only the independently installed and selected current acceptance.
+    /// No candidate, preference, or request can create the registry or select
+    /// a model through this query. The generation pins a subsequent open.
+    pub fn active_binding(&mut self)->Result<Value,String>{
+        let clock=self.current()?;
+        let id=self.active.as_ref().ok_or("E_ACCEPTANCE_MISSING")?;
+        let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+        if item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){
+            return Err("E_ACCEPTANCE_REVOKED_OR_EXPIRED".into());
+        }
+        let profile=Profile::from_id(&item.record.audio_profile)?;
+        Ok(json!({"schema":"asterion.control.voice-active-binding/1","acceptanceId":id,
+            "artifactSha256":item.record.artifact_sha256,"language":item.record.language,
+            "audioProfile":profile.id(),"sampleRate":profile.source_rate(),"channels":profile.channels(),
+            "maximumSeconds":super::source_profile::MAX_SOURCE_SECONDS,"generation":self.generation,
+            "validUntil":item.record.valid_until.min(self.snapshot.valid_until),
+            "microphoneAuthorized":false,"productionActivationGranted":false}))
+    }
+    pub fn binding_generation(&self)->u64{self.generation}
+    /// Native recognition boundary, for a host that has independently granted
+    /// this PCM stream. This API never opens a microphone. The host still owns
+    /// capture authorization, session generation and cancellation.
+    pub fn start(&mut self,language:&str,audio_profile:&str)->Result<AcceptedSession,String>{
+        let clock=self.current()?;
+        let id=self.active.as_ref().ok_or("E_ACCEPTANCE_MISSING")?;
+        let item=self.installed.get(id).ok_or("E_ACCEPTANCE_MISSING")?;
+        if item.record.language!=language||item.record.audio_profile!=audio_profile
+            ||item.record.valid_until<=clock||self.snapshot.revoked_acceptance_ids.contains(id){
+            return Err("E_ACCEPTANCE_SCOPE: no current accepted recognition for this input".into());
+        }
+        let lease=Lease{instance:self.instance.clone(),generation:self.generation,id:id.clone(),artifact_sha256:item.record.artifact_sha256.clone()};
+        Ok(AcceptedSession{lease,stream:Stream::new_shared(item.model.clone(),0)?,
+            input:PcmStream::new(InputConfig::default())?,bridge:Bridge::new(item.model.spec.audio_profile)?,closed:false})
+    }
+}
+struct Lease{instance:Arc<()>,generation:u64,id:String,artifact_sha256:String}
+/// A result is authorized only at finalization and must be rechecked immediately
+/// before use (including after a host queue or async handoff).
+pub struct AcceptedRecognition{lease:Lease,text:String}
+impl AcceptedRecognition{
+    pub fn authorize_use<'a>(&'a self,registry:&mut Registry)->Result<&'a str,String>{registry.check(&self.lease)?;Ok(&self.text)}
+    pub fn acceptance_id(&self)->&str{&self.lease.id}
+    pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
+}
+pub struct AcceptedSession{lease:Lease,stream:Stream,input:PcmStream,bridge:Bridge,closed:bool}
+impl AcceptedSession{
+    pub fn cancel(&mut self){self.closed=true;self.bridge.cancel();self.input.cancel();self.stream.cancel();}
+    pub fn profile(&self)->Profile{self.bridge.profile()}
+    pub fn source_frames(&self)->u64{self.bridge.source_frames()}
+    pub fn analysis_samples(&self)->u64{self.bridge.analysis_samples()}
+    pub fn acceptance_id(&self)->&str{&self.lease.id}
+    pub fn artifact_sha256(&self)->&str{&self.lease.artifact_sha256}
+    pub fn push(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16])->Result<(),String>{
+        self.push_interruptible(registry,first_sample,pcm,&AtomicBool::new(false))
+    }
+    pub fn push_interruptible(&mut self,registry:&mut Registry,first_sample:u64,pcm:&[i16],stopped:&AtomicBool)->Result<(),String>{
+        if self.closed{return Err("E_ACCEPTANCE_STALE: session closed".into());}
+        let result=(||{registry.check(&self.lease)?;
+            let converted=self.bridge.push(first_sample,pcm,stopped)?;
+            let batch=self.input.push_i16(converted.first_local_sample,&converted.pcm)?;
+            for frame in &batch.frames{if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}self.stream.push(frame)?;}
+            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}Ok(())})();
+        if result.is_err(){self.cancel();}result
+    }
+    pub fn finish(self,registry:&mut Registry,truncated:bool)->Result<Option<AcceptedRecognition>,String>{
+        self.finish_interruptible(registry,truncated,&AtomicBool::new(false))
+    }
+    pub fn finish_interruptible(self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)->Result<Option<AcceptedRecognition>,String>{
+        Ok(self.finish_with_clock(registry,truncated,stopped)?.0)
+    }
+    pub fn finish_with_clock(mut self,registry:&mut Registry,truncated:bool,stopped:&AtomicBool)
+        ->Result<(Option<AcceptedRecognition>,Option<Clock>),String>{
+        if self.closed||stopped.load(Ordering::Acquire){return Err("E_ACCEPTANCE_STALE: session closed".into());}
+        registry.check(&self.lease)?;
+        if self.bridge.analysis_samples()==0{self.cancel();return Ok((None,None));}
+        let clock=self.bridge.finish(truncated)?;
+        if truncated{self.cancel();return Ok((None,Some(clock)));}
+        for frame in self.input.finish(false)?.frames{
+            if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
+            self.stream.push(&frame)?;
+        }
+        let result=self.stream.finish(false)?;registry.check(&self.lease)?;
+        if stopped.load(Ordering::Acquire){return Err("E_CANCELLED: accepted session retired".into());}
+        let Some(text)=result.get("finalHypothesis").and_then(Value::as_str).filter(|s|!s.trim().is_empty())else{return Ok((None,Some(clock)));};
+        Ok((Some(AcceptedRecognition{lease:self.lease,text:text.to_owned()}),Some(clock)))
+    }
+}
+pub fn inspect()->Value{json!({"signedAcceptanceSchema":ACCEPTANCE,"revocationSchema":REVOCATIONS,
+    "audioProfile":AUDIO_PROFILE,"convertedProfilesRequireTheirOwnAcceptance":true,"requiresIndependentPolicy":true,"defaultTrustRootInstalled":false,"hostRegistryInitialized":host_registry_initialized(),
+    "jniProductionAdmissionConnected":true,"androidTrustProvisioningConnected":false,"recognitionAcquired":false})}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use ed25519_dalek::{Signer,SigningKey};
+    fn sign<T:Serialize>(k:&SigningKey,domain:&str,v:&T)->[u8;64]{k.sign(&message(domain,v).unwrap()).to_bytes()}
+    fn setup()->(SigningKey,SigningKey,Registry){
+        // Synthetic fixture keys, never part of non-test runtime configuration.
+        let e=SigningKey::from_bytes(&[11;32]);let r=SigningKey::from_bytes(&[12;32]);let clock=now().unwrap();
+        let p=TrustPolicy::new(e.verifying_key().to_bytes(),r.verifying_key().to_bytes(),"1".repeat(64),"fixture-only".into()).unwrap();
+        let s=RevocationSnapshot{schema:REVOCATIONS.into(),evaluation_policy_sha256:"1".repeat(64),sequence:1,
+            issued_at:clock,valid_until:clock+3600,revoked_acceptance_ids:BTreeSet::new()};
+        let signature=sign(&r,REVOCATIONS,&s);let registry=Registry::new(p,s,signature,None,0).unwrap();
+        (e,r,registry)
+    }
+    fn fixture()->(Vec<u8>,Acceptance){
+        // Synthetic fitted marker exercises admission mechanics only, not competence.
+        let spec=temporal::Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into()],hidden:16,seed:1,beam_width:2,maximum_tokens:8,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
+        let m=Model::new(spec.clone()).unwrap();let m=Model::from_parameters(spec,"2".repeat(64),1,m.parameters().to_vec()).unwrap();
+        let gate=super::super::temporal_confidence::Gate::fixture();let base=gate.base_artifact_sha256.clone();let m=m.with_gate(gate,&base).unwrap();
+        let bytes=temporal_artifact::inference_bytes(&m).unwrap();let clock=now().unwrap();
+        let a=Acceptance{schema:ACCEPTANCE.into(),artifact_sha256:scorer::sha256(&bytes),
+            native_inputs_sha256:env!("CONTROL_BUILD_INPUTS_SHA256").into(),temporal_contract_sha256:digest(&temporal::contract()).unwrap(),
+            spec_sha256:digest(&m.spec).unwrap(),vocabulary_sha256:digest(&m.spec.vocabulary).unwrap(),evidence_sha256:m.evidence_sha256,
+            evaluation_manifest_sha256:"3".repeat(64),independent_report_sha256:"4".repeat(64),evaluation_policy_sha256:"1".repeat(64),
+            language:"en".into(),audio_profile:AUDIO_PROFILE.into(),scope:"fixture-only".into(),issued_at:clock,valid_until:clock+1800};
+        (bytes,a)
+    }
+    #[test]fn pins_and_revocation_invalidate_sessions(){
+        let(e,r,mut registry)=setup();let(bytes,record)=fixture();
+        assert!(registry.start("en",AUDIO_PROFILE).is_err());
+        assert!(registry.install(&bytes,record.clone(),[0;64]).is_err());
+        let sig=sign(&e,ACCEPTANCE,&record);let mut altered=record.clone();altered.language="fr".into();
+        assert!(registry.install(&bytes,altered,sig).is_err());
+        let id=registry.install(&bytes,record,sig).unwrap();registry.select(&id).unwrap();
+        assert!(registry.start("fr",AUDIO_PROFILE).is_err());
+        let mut session=registry.start("en",AUDIO_PROFILE).unwrap();
+        let mut snapshot=registry.revocation_snapshot().clone();snapshot.sequence+=1;snapshot.revoked_acceptance_ids.insert(id.clone());
+        let sig=sign(&r,REVOCATIONS,&snapshot);registry.update_revocations(snapshot.clone(),sig).unwrap();
+        assert!(session.push(&mut registry,0,&[0;320]).is_err());
+        assert!(registry.select(&id).is_err());assert!(registry.update_revocations(snapshot,sig).is_err());
+    }
+    #[test]fn cancellation_and_silence_never_return_recognition(){
+        let(e,_,mut registry)=setup();let(bytes,record)=fixture();let sig=sign(&e,ACCEPTANCE,&record);
+        let id=registry.install(&bytes,record,sig).unwrap();registry.select(&id).unwrap();
+        let mut session=registry.start("en",AUDIO_PROFILE).unwrap();session.push(&mut registry,0,&[0;640]).unwrap();
+        assert!(session.finish(&mut registry,false).unwrap().is_none());
+        let mut session=registry.start("en",AUDIO_PROFILE).unwrap();session.cancel();assert!(session.finish(&mut registry,false).is_err());
+    }
+}

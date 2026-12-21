@@ -1,6 +1,6 @@
 """Exercise the actual AssistantActivity Read aloud handlers with an inert provider.
 
-The default control surface does not initialize Android speech. Only the test
+The default surface asks before local experimental synthesis. Only the test
 host injects a speaker, to verify the retained route without enabling it.
 """
 import os
@@ -28,13 +28,13 @@ def readback(tmp_path_factory):
     host = temp / "AssistantActivity.java"
     host.write_text(BORDERS + methods + CASES, encoding="utf-8")
     sources = [SOURCE / (name + ".java") for name in
-               ("AssistantAnswerSpeech", "VoiceTransportPolicy", "VoiceReplyPolicy")]
+               ("AssistantAnswerSpeech", "VoiceTransportPolicy", "VoiceReplyPolicy", "NativeReadbackText")]
     subprocess.run([javac, "-d", str(temp), *map(str, sources), str(host)], check=True, timeout=60)
     return [java, "-cp", str(temp), "com.asterion.control.AssistantActivity"]
 
 
 @pytest.mark.parametrize("case", [
-    "default", "stable", "preview", "initial_network", "changed_network", "missing",
+    "default", "native_confirm", "native_stopped", "native_changed", "native_fences", "stable", "preview", "initial_network", "changed_network", "missing",
     "uninstalled", "locale", "identity", "provider_error", "stop_initial", "stop_install",
     "stop_final", "stop_speak", "conversation", "revision", "removed", "text", "destroyed",
     "language", "dictation", "pending", "voice_session", "superseded", "replaced_then_throw",
@@ -49,9 +49,10 @@ def test_readback_handoff(readback, case):
 BORDERS = r'''
 package com.asterion.control;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 public class AssistantActivity {
     static final class AssistantConversation {
-        static final class Message {String text;Message(String text){this.text=text;}}
+        static final class Message {String state="completed",role="assistant",text;Message(String text){this.text=text;}}
         long revision=1;
         final List<Message> messages=new ArrayList<>();
     }
@@ -112,6 +113,37 @@ public class AssistantActivity {
         }
         int stop(){stops++;return stopResult;}
     }
+    static class AlertDialog{
+        interface Click{void run(AlertDialog d,int index);}
+        interface Dismiss{void run(AlertDialog d);}
+        Click click;Dismiss dismiss;
+        void show(){}
+        void confirm(){if(click!=null)click.run(this,1);}
+        void dismiss(){if(dismiss!=null)dismiss.run(this);}
+        void setOnDismissListener(Dismiss l){dismiss=l;}
+        static class Builder{
+            final AlertDialog dialog=new AlertDialog();Builder(AssistantActivity a){}
+            Builder setTitle(String s){return this;}Builder setMessage(String s){return this;}
+            Builder setNegativeButton(String s,Click l){return this;}
+            Builder setPositiveButton(String s,Click l){dialog.click=l;return this;}
+            AlertDialog create(){return dialog;}
+        }
+    }
+    static class NativeVoiceRuntime {
+        enum State{SPEAKING,FAILED,INTERRUPTED,STOPPED,PROCESSING}
+        record Status(long epoch,State state,String reason){}
+        record Recognition(){}
+        interface Listener{void changed(Status status);void recognized(long n,Recognition result);}
+        static String spoken="";private boolean allowed;
+        void selectVoice(String id,boolean ok){allowed=ok&&"asterion.experimental.formant".equals(id);}
+        long speak(String text,String language){if(!allowed)throw new AssertionError();spoken=text;return 1;}
+        void close(){spoken="";}
+    }
+    static class NativeVoiceControl{
+        static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){return new NativeVoiceRuntime();}
+    }
+    NativeVoiceRuntime nativeReadback;
+    AlertDialog nativeReadbackConsent;
     final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
     final Ui audioUi=new Ui();final Dictation dictationAttempt=new Dictation();
     final Session session=new Session();
@@ -130,10 +162,20 @@ CASES = r'''
         var second=new AssistantConversation.Message("second");
         owner.messages.add(first);owner.messages.add(second);
         TextView button=new TextView(),other=new TextView();
-        if(mode.equals("default")){
+        if(mode.equals("default")||mode.startsWith("native_")){
+            first.text="native_fences".equals(mode)?"Read this.\n```asterion_action\nsecret action\n```":"A local answer.";
             readAnswer(owner,first,button);
-            require(speech==null&&!answerSpeech.active()&&last.contains("Elysium")&&last.contains("unavailable"),
-                    "Default surface requested a fallback or implied an engine was starting");return;
+            require(speech==null&&!answerSpeech.active()&&nativeReadbackConsent!=null&&NativeVoiceRuntime.spoken.isEmpty(),
+                    "No engine starts before explicit approval");
+            AlertDialog prompt=nativeReadbackConsent;
+            if(mode.equals("native_stopped"))stopAnswerSpeech();
+            if(mode.equals("native_changed"))owner.revision++;
+            if(mode.equals("default"))prompt.dismiss();else prompt.confirm();
+            if(mode.equals("native_confirm")||mode.equals("native_fences")){
+                require(NativeVoiceRuntime.spoken.equals(mode.equals("native_fences")?"Read this.":"A local answer."),"only approved prose");
+                stopAnswerSpeech();require(!answerSpeech.active()&&NativeVoiceRuntime.spoken.isEmpty(),"stop actual native playback");
+            }else require(!answerSpeech.active()&&NativeVoiceRuntime.spoken.isEmpty(),"dismissed or stale consent");
+            return;
         }
         TextToSpeech engine=speech=new TextToSpeech();speechReady=true;
         if(mode.equals("initial_network"))engine.voice.network=true;

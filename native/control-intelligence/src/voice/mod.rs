@@ -1,0 +1,58 @@
+//! CI-040 native audio execution. Hardware capture/playback is owned by the
+//! permission-aware host. Neither acoustic activity nor emitted PCM establishes
+//! recognized words, understandable speech, or a Character voice identity.
+pub mod input;
+pub mod decoder;
+pub mod prefix_beam;
+pub mod pronunciation;
+pub mod recognition;
+pub mod scorer;
+pub mod sequence;
+pub mod temporal;
+pub mod temporal_evidence;
+pub mod temporal_confidence;
+pub mod temporal_artifact;
+pub mod temporal_admission;
+pub mod resample;
+pub mod source_profile;
+pub mod synthesis;
+pub mod wav_stream;
+mod session;
+
+use serde_json::{json, Value};
+
+pub fn inspect() -> Value {
+    json!({
+        "schema":"asterion.control.native-voice/1",
+        "input":"bounded-native-pcm-framing-and-acoustic-activity",
+        "recognitionAcquired":false,
+        "acousticScoringProducer":"native-evidence-fitted-logmel-symbol-distance/1",
+        "utteranceScoringProducer":"native-causal-context-tanh-ctc/1",
+        "scoringCandidateAdmission":"hash-pinned-development-evaluation-only",
+        "recognitionBlocker":"No independently authorized accepted artifact is configured by the host; unbound recognition remains disabled.",
+        "temporalAdmission":temporal_admission::inspect(),
+        "synthesis":"experimental-original-source-filter",
+        "synthesisIntelligibilityVerified":false,
+        "characterVoiceAvailable":false,
+        "characterVoiceBlocker":"No authorized compatible Character Voice Knowledge is bound.",
+        "languages":["en","fr"],
+        "automaticLanguageDetection":false,
+        "wakeWordAcquired":false,
+        "echoCancellationVerified":false,
+        "physicalBargeInVerified":false,
+        "thirdPartySpeechFallback":false,
+        "capturesMicrophone":false,
+        "retainsAudio":false,
+        "targetDeviceTested":false
+    })
+}
+
+/// Stateful operations are reachable only through the dedicated trusted host
+/// entry. A JSON field cannot authorize capture, synthesis, or continuation.
+pub fn execute(q: &Value, trusted_host: bool) -> Result<Value, String> {
+    let operation = q["operation"].as_str().ok_or("E_TYPE: voice operation required")?;
+    if operation == "voice.inspect" { return Ok(inspect()); }
+    if !operation.starts_with("voice.") { return Err("E_PERMISSION: voice host accepts voice operations only".into()); }
+    if !trusted_host { return Err("E_PERMISSION: voice work requires the dedicated audio host boundary".into()); }
+    session::execute(q)
+}

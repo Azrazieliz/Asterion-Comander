@@ -1,20 +1,71 @@
-use std::{path::PathBuf, process::Command};
+use sha2::{Digest,Sha256};
+use std::{path::{Path,PathBuf}, process::Command};
+
+// Checkout and source pins are external Cargo inputs supplied by
+// with_control_native_identity.py. Cargo's built-in manifest directory is not
+// a reliable invalidation input when target caches move across worktrees. Read
+// it at execution time and validate it against the explicitly watched pins.
+fn collect_rs(dir:&Path,paths:&mut Vec<PathBuf>){
+    for entry in std::fs::read_dir(dir).expect("read native source directory"){
+        let path=entry.expect("source entry").path();
+        if path.is_dir(){collect_rs(&path,paths);}
+        else if path.extension().is_some_and(|s|s=="rs"){paths.push(path);}
+    }
+}
 fn main() {
-    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    let manifest=PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
+        .canonicalize().expect("native manifest directory");
+    let root = manifest.join("../..").canonicalize().expect("Control source root");
     let read = |args: &[&str]| -> String {
         Command::new("git").args(args).current_dir(&root).output().ok()
             .filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().to_owned()).unwrap_or_else(|| "unrecorded-export".into())
     };
-    println!("cargo:rustc-env=CONTROL_BUILD_REVISION={}", read(&["rev-parse", "HEAD"]));
-    println!("cargo:rustc-env=CONTROL_BUILD_DIRTY={}", !read(&["status", "--porcelain", "--untracked-files=no"]).is_empty());
-    println!("cargo:rerun-if-env-changed=ASTERION_CONTROL_SOURCE_REVISION");
-    for path in ["HEAD".to_owned(), "index".to_owned(), read(&["symbolic-ref", "-q", "HEAD"])] {
+    let revision=read(&["rev-parse", "HEAD"]);
+    let tree=read(&["rev-parse","HEAD^{tree}"]);
+    let dirty=(!read(&["status", "--porcelain", "--untracked-files=normal"]).is_empty()).to_string();
+    println!("cargo:rustc-env=CONTROL_BUILD_REVISION={revision}");
+    println!("cargo:rustc-env=CONTROL_BUILD_TREE={tree}");
+    println!("cargo:rustc-env=CONTROL_BUILD_SHARED_TREE={}",read(&["rev-parse","HEAD:shared/asterion-files"]));
+    println!("cargo:rustc-env=CONTROL_BUILD_DIRTY={dirty}");
+    let mut paths=Vec::new();collect_rs(&manifest.join("src"),&mut paths);
+    for name in ["build.rs","Cargo.toml","Cargo.lock","wp09-integration.json"]{paths.push(manifest.join(name));}
+    // These are compiled into language/bootstrap.rs. A revision alone must not
+    // hide changed working input bytes or omissions from the native digest.
+    for name in ["OWNER_REQUIREMENTS.md","DESIGN_CLARIFICATIONS.md"]{paths.push(root.join("docs/control-native-intelligence").join(name));}
+    let mut entries:Vec<(String,PathBuf)>=paths.into_iter().map(|p|{
+        let relative=p.strip_prefix(&root).expect("Control source path").to_str().expect("UTF-8 source name").replace('\\',"/");(relative,p)
+    }).collect();entries.sort_by(|a,b|a.0.cmp(&b.0));
+    let mut hasher=Sha256::new();hasher.update(b"asterion.control.native-inputs/1\0");
+    for (name,path) in &entries{
+        let bytes=std::fs::read(path).expect("read bound native source");
+        hasher.update((name.len()as u64).to_le_bytes());hasher.update(name.as_bytes());
+        hasher.update((bytes.len()as u64).to_le_bytes());hasher.update(&bytes);
+        println!("cargo:rerun-if-changed={}",path.display());
+    }
+    // The directory watch detects newly added/removed modules as well.
+    println!("cargo:rerun-if-changed={}",manifest.join("src").display());
+    let input_hash=format!("{:x}",hasher.finalize());
+    let pins=[("ASTERION_CONTROL_SOURCE_ROOT",root.to_string_lossy().to_string()),
+        ("ASTERION_CONTROL_SOURCE_REVISION",revision),("ASTERION_CONTROL_SOURCE_TREE",tree),
+        ("ASTERION_CONTROL_NATIVE_INPUTS_SHA256",input_hash.clone()),("ASTERION_CONTROL_SOURCE_DIRTY",dirty)];
+    let supplied=pins.iter().filter(|(key,_)|std::env::var_os(key).is_some()).count();
+    if supplied!=0&&supplied!=pins.len(){panic!("complete Control build identity pins required; use with_control_native_identity.py");}
+    for (key,value) in &pins{
+        println!("cargo:rerun-if-env-changed={key}");
+        if supplied!=0&&std::env::var(key).ok().as_ref()!=Some(value){panic!("{key} does not match the actual source; a build environment cannot override provenance");}
+    }
+    println!("cargo:rustc-env=CONTROL_BUILD_EXPLICIT_PIN={}",supplied==pins.len());
+    println!("cargo:rustc-env=CONTROL_BUILD_INPUTS_SHA256={input_hash}");
+    println!("cargo:rustc-env=CONTROL_BUILD_INPUTS_COUNT={}",entries.len());
+    println!("cargo:rerun-if-env-changed=ASTERION_CONTROL_ACCEL_LIB_DIR");
+    for path in ["HEAD".to_owned(), "index".to_owned(), "packed-refs".to_owned(), read(&["symbolic-ref", "-q", "HEAD"])] {
         if path=="unrecorded-export" {continue;}
         let observed=read(&["rev-parse", "--git-path", &path]);
         if observed!="unrecorded-export"{
             let observed=PathBuf::from(observed);
-            println!("cargo:rerun-if-changed={}", if observed.is_absolute(){observed}else{root.join(observed)}.display());
+            let observed=if observed.is_absolute(){observed}else{root.join(observed)};
+            if path!="packed-refs"||observed.exists(){println!("cargo:rerun-if-changed={}",observed.display());}
         }
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {

@@ -5,6 +5,7 @@ mod character;
 pub mod reasoning;
 pub mod evolution;
 pub mod cognition;
+pub mod voice;
 use serde_json::{json, Value};
 /// Public requests cannot introduce continuation state. A content digest detects
 /// changed bytes but does not authenticate a candidate-created proof or result.
@@ -23,12 +24,53 @@ fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result
         return Err("E_PERMISSION: cognitive continuations require authenticated host storage; request payloads cannot grant that authority".into());
     }
     match operation.split('.').next().unwrap_or("") {
+        "voice" => voice::execute(&request, false),
         "foundation" => foundation::execute(&request),
         "reasoning" => foundation::with_work(&request,|signal|reasoning::execute_cancelable(&request,signal)),
         "evolution" => foundation::with_work(&request,|signal|evolution::execute_cancel(&request,signal)),
         "cognition" => foundation::with_work(&request,|signal|cognition::execute_cancelable(&request,signal)),
         _ => Err(format!("E_UNSUPPORTED: native operation {operation}")),
     }
+}
+/// A separate trusted audio-host boundary. It admits transient PCM work only;
+/// it cannot grant a microphone, load a speaker identity, or run cognition.
+/// Android permission and active capture checks remain in the host controller.
+pub fn invoke_voice_host_json(input: &str) -> String {
+    // Bound the bytes before parsing, not only the resulting PCM/text arrays.
+    // 1 MiB covers the largest admitted signed-PCM16 chunk plus metadata.
+    if input.len() > 1_048_576 {
+        return json!({"ok":false,"error":"E_RESOURCE: native voice request exceeds 1 MiB"}).to_string();
+    }
+    let outcome = std::panic::catch_unwind(|| {
+        let value: Value = serde_json::from_str(input).map_err(|e| format!("E_SYNTAX: {e}"))?;
+        voice::execute(&value, true)
+    });
+    match outcome {
+        Ok(Ok(result)) => json!({"ok":true,"result":result}),
+        Ok(Err(error)) => json!({"ok":false,"error":error}),
+        Err(_) => json!({"ok":false,"error":"E_INTERNAL: contained native voice failure"}),
+    }.to_string()
+}
+/// Bounded offline fitting only. It cannot open a voice session, capture or play
+/// audio. The live audio boundary retains its smaller original request limit.
+pub fn invoke_acoustic_fit_host_json(input:&str)->String{
+    if input.len()>4_194_304{return json!({"ok":false,"error":"E_RESOURCE: native acoustic fit request exceeds 4 MiB"}).to_string();}
+    let outcome=std::panic::catch_unwind(||{
+        let value:Value=serde_json::from_str(input).map_err(|e|format!("E_SYNTAX: {e}"))?;
+        if !matches!(value["operation"].as_str(),Some("voice.sequence.fit"|"voice.sequence.profile")){
+            return Err("E_PERMISSION: acoustic fit host accepts sequence fitting/profile only".into());
+        }
+        voice::execute(&value,true)
+    });
+    match outcome{Ok(Ok(result))=>json!({"ok":true,"result":result}),Ok(Err(error))=>json!({"ok":false,"error":error}),
+        Err(_)=>json!({"ok":false,"error":"E_INTERNAL: contained native acoustic fitting failure"})}.to_string()
+}
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeVoiceHost(
+    mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
+) -> jni::sys::jstring {
+    let input: String = match env.get_string(&request) { Ok(s) => s.into(), Err(_) => return std::ptr::null_mut() };
+    match env.new_string(invoke_voice_host_json(&input)) { Ok(reply) => reply.into_raw(), Err(_) => std::ptr::null_mut() }
 }
 /// A failure envelope never falls back to another intelligence or a fabricated result.
 pub fn invoke_json(input:&str)->String{invoke_with_authority(input,false)}

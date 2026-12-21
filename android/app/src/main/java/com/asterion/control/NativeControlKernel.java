@@ -14,6 +14,7 @@ public final class NativeControlKernel {
     }
     private NativeControlKernel(){}
     private static native String invoke(String request);
+    private static native String invokeVoiceHost(String request);
     private static native String invokeAuthenticatedContinuation(String request);
     public static boolean available(){return AVAILABLE;}
     public static JSONObject availability(){
@@ -29,6 +30,11 @@ public final class NativeControlKernel {
     static JSONObject callAuthenticatedContinuation(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
         return result(invokeAuthenticatedContinuation(request.toString()));
+    }
+    /** Dedicated package-internal audio host; never route an untrusted action proposal here. */
+    static JSONObject callVoiceHost(JSONObject request)throws Exception{
+        if(!AVAILABLE)throw new IllegalStateException("native_voice_runtime_unavailable");
+        return result(invokeVoiceHost(request.toString()));
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);

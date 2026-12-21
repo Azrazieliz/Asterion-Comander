@@ -1,0 +1,268 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Exact transient voice JNI protocol; no platform or hosted speech fallback. */
+final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
+    private final String candidateJson, candidateHash;
+    private boolean allowApproximate;
+    // Only the two foreground consent surfaces enable this on their own engine.
+    NativeVoiceKernelEngine withForegroundPronunciationConsent(){allowApproximate=true;return this;}
+
+    private record AcceptedBinding(String id, String artifact, String language, String audioProfile, int rate, int channels, Long generation) {}
+    record ActiveBinding(String id,String artifact,String language,String profile,int rate,int channels,long maximumSeconds,long generation,long validUntil) {}
+    /** Dedicated read-only registry query. This does not select, install, or
+     * make a model current. In particular there is no fallback to a candidate. */
+    static ActiveBinding activeBinding()throws Exception{
+        JSONObject r=NativeControlKernel.callVoiceHost(new JSONObject().put("operation","voice.accepted.active"));
+        if(!"asterion.control.voice-active-binding/1".equals(r.getString("schema"))||
+            exactBoolean(r,"microphoneAuthorized")||exactBoolean(r,"productionActivationGranted"))
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active binding");
+        String id=r.getString("acceptanceId"),artifact=r.getString("artifactSha256"),language=r.getString("language"),profile=r.getString("audioProfile");
+        NativeVoiceKernelEngine checked=forAcceptedModel(id,artifact,language,profile);
+        long rate=unsignedInteger(r,"sampleRate"),channels=unsignedInteger(r,"channels"),seconds=unsignedInteger(r,"maximumSeconds"),
+            generation=unsignedInteger(r,"generation"),validUntil=unsignedInteger(r,"validUntil");
+        if(rate!=checked.acceptedBinding.rate()||channels!=checked.acceptedBinding.channels()||seconds<=0||
+            generation<=0||validUntil<=0||seconds>Long.MAX_VALUE/rate)
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: invalid active audio profile");
+        return new ActiveBinding(id,artifact,language,profile,(int)rate,(int)channels,seconds,generation,validUntil);
+    }
+    static NativeVoiceKernelEngine forActiveBinding(ActiveBinding value){
+        NativeVoiceKernelEngine checked=forAcceptedModel(value.id(),value.artifact(),value.language(),value.profile());
+        AcceptedBinding b=checked.acceptedBinding;
+        if(b.rate()!=value.rate()||b.channels()!=value.channels()||value.generation()<=0)
+            throw new SecurityException("E_ACCEPTANCE_SCOPE: active binding changed");
+        return new NativeVoiceKernelEngine(new AcceptedBinding(b.id(),b.artifact(),b.language(),b.audioProfile(),b.rate(),b.channels(),value.generation()));
+    }
+    private final AcceptedBinding acceptedBinding;
+    private final java.util.Set<NativeVoiceRuntime.NativeId> acceptedSessions = new java.util.HashSet<>();
+    private final java.util.Map<NativeVoiceRuntime.NativeId, String> candidates = new java.util.HashMap<>();
+    NativeVoiceKernelEngine() { candidateJson = null; candidateHash = null; acceptedBinding = null; }
+    private NativeVoiceKernelEngine(AcceptedBinding binding) { candidateJson = null; candidateHash = null; acceptedBinding = binding; }
+    /** Select a previously admitted exact model. This does not install trust,
+     * grant microphone permission, or promote any model. Native host admission
+     * remains independently authoritative; absent registry fails closed. */
+    static NativeVoiceKernelEngine forAcceptedModel(String acceptanceId, String artifactSha256, String language) {
+        return forAcceptedModel(acceptanceId, artifactSha256, language, "pcm-s16le-mono-16000/1");
+    }
+    static NativeVoiceKernelEngine forAcceptedModel(String acceptanceId, String artifactSha256, String language, String audioProfile) {
+        if (acceptanceId == null || !acceptanceId.matches("[0-9a-f]{64}") || artifactSha256 == null
+                || !artifactSha256.matches("[0-9a-f]{64}") || !("en".equals(language) || "fr".equals(language)))
+            throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: exact accepted binding required");
+        int[] format = switch (audioProfile) {
+            case "pcm-s16le-mono-16000/1" -> new int[]{16000,1};
+            case "pcm-s16le-stereo-16000-mean/1" -> new int[]{16000,2};
+            case "pcm-s16le-mono-44100-rational16k/1" -> new int[]{44100,1};
+            case "pcm-s16le-stereo-44100-rational16k/1" -> new int[]{44100,2};
+            case "pcm-s16le-mono-48000-rational16k/1" -> new int[]{48000,1};
+            case "pcm-s16le-stereo-48000-rational16k/1" -> new int[]{48000,2};
+            default -> throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: unsupported source profile");
+        };
+        return new NativeVoiceKernelEngine(new AcceptedBinding(acceptanceId, artifactSha256, language, audioProfile, format[0], format[1], null));
+    }
+    /** Explicit isolated evaluation only. The product constructor above remains
+     * unbound. An artifact hash authenticates selected bytes, not human competence
+     * or permission; the caller must establish its evidence authority separately. */
+    NativeVoiceKernelEngine(String artifactJson, String artifactSha256) throws Exception {
+        if (artifactJson == null || artifactSha256 == null || artifactJson.length() > 524288
+                || !artifactSha256.matches("[0-9a-f]{64}"))
+            throw new IllegalArgumentException("E_ACOUSTIC_HASH: bounded candidate and exact SHA-256 required");
+        byte[] raw = artifactJson.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(raw);
+        StringBuilder actual = new StringBuilder(64);
+        for (byte value : hash) actual.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+        if (raw.length > 524288 || !actual.toString().equals(artifactSha256))
+            throw new IllegalArgumentException("E_ACOUSTIC_HASH: selected artifact bytes changed");
+        candidateJson = artifactJson; candidateHash = artifactSha256; acceptedBinding = null;
+    }
+    /** Detached diagnostic candidate, never NativeVoiceRuntime.Recognition.
+     * Stop/close retire the ID before a concurrent JNI reply can publish it. */
+    synchronized JSONObject candidateObservation(NativeVoiceRuntime.NativeId id) throws Exception {
+        String encoded = candidates.get(id);
+        return encoded == null ? null : new JSONObject(encoded);
+    }
+    private synchronized void observeCandidate(NativeVoiceRuntime.NativeId id, JSONObject result) throws Exception {
+        if (candidateJson == null || !candidates.containsKey(id)) return;
+        if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch())
+            throw new IllegalStateException("E_PROTOCOL: acoustic candidate session changed");
+        JSONObject candidate = result.getJSONObject("recognitionCandidate");
+        if (!candidate.getString("artifactSha256").equals(candidateHash)
+                || !candidate.getString("purpose").equals("development_evaluation")
+                || candidate.getBoolean("recognitionAcquired") || result.getBoolean("recognitionAcquired"))
+            throw new IllegalStateException("E_PROTOCOL: unqualified acoustic candidate changed its binding or authority");
+        candidates.put(id, candidate.toString());
+    }
+    private void verifyAccepted(NativeVoiceRuntime.NativeId id, JSONObject result) throws Exception {
+        if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch()
+                || !acceptedBinding.language().equals(result.getString("language")))
+            throw new IllegalStateException("E_PROTOCOL: accepted session identity changed");
+        JSONObject binding = result.getJSONObject("acceptedModel");
+        if (!acceptedBinding.id().equals(binding.getString("acceptanceId"))
+                || !acceptedBinding.artifact().equals(binding.getString("artifactSha256"))
+                || !acceptedBinding.audioProfile().equals(binding.getString("audioProfile")))
+            throw new IllegalStateException("E_PROTOCOL: accepted acoustic binding changed");
+    }
+    private static String textDigest(String text) throws Exception {
+        byte[] raw = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder out = new StringBuilder(64);
+        for (byte value : raw) out.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+        return out.toString();
+    }
+    private static boolean exactBoolean(JSONObject result, String key) throws Exception {
+        Object value = result.get(key);
+        if (!(value instanceof Boolean)) throw new IllegalStateException("E_PROTOCOL: native " + key + " must be boolean");
+        return (Boolean) value;
+    }
+    private JSONObject request(String operation, NativeVoiceRuntime.NativeId id) throws Exception {
+        JSONObject value = new JSONObject().put("operation", operation);
+        if (id != null) value.put("handle", id.handle()).put("epoch", id.epoch());
+        return value;
+    }
+    private JSONObject call(JSONObject request) throws Exception { return NativeControlKernel.callVoiceHost(request); }
+    private static long unsignedInteger(JSONObject result, String key) throws Exception {
+        Object value = result.get(key);
+        if (!(value instanceof Integer) && !(value instanceof Long))
+            throw new IllegalStateException("E_PROTOCOL: native " + key + " must be an integer");
+        long exact = ((Number) value).longValue();
+        if (exact < 0) throw new IllegalStateException("E_PROTOCOL: native " + key + " is negative");
+        return exact;
+    }
+    @Override public NativeVoiceRuntime.NativeId open(int rate, int channels, String language) throws Exception {
+        JSONObject request = request(acceptedBinding == null ? "voice.open" : "voice.openAccepted", null).put("sampleRate", rate)
+            // Device PCM retains its original source clock at input(). Native
+            // anti-alias conversion supplies the common 16 kHz analysis clock.
+            .put("targetSampleRate", 16000).put("channels", channels).put("language", language);
+        if (candidateJson != null) request.put("recognitionCandidate", new JSONObject()
+            .put("artifactJson", candidateJson).put("artifactSha256", candidateHash).put("purpose", "development_evaluation"));
+        if (acceptedBinding != null) {
+            if (rate != acceptedBinding.rate() || channels != acceptedBinding.channels() || !acceptedBinding.language().equals(language))
+                throw new IllegalStateException("E_ACCEPTANCE_SCOPE: incompatible audio profile or language");
+            request.put("acceptanceId", acceptedBinding.id()).put("artifactSha256", acceptedBinding.artifact()).put("audioProfile", acceptedBinding.audioProfile());
+            if(acceptedBinding.generation()!=null)request.put("acceptanceGeneration",acceptedBinding.generation());
+        }
+        JSONObject result = call(request);
+        NativeVoiceRuntime.NativeId id = new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
+        if (candidateJson != null) {
+            synchronized (this) { candidates.put(id, null); }
+            try { observeCandidate(id, result); }
+            catch (Exception problem) { try { close(id); } catch (Exception ignored) {} throw problem; }
+        }
+        if (acceptedBinding != null) {
+            try { verifyAccepted(id, result); synchronized (this) { acceptedSessions.add(id); } }
+            catch (Exception problem) { try { close(id); } catch (Exception ignored) {} throw problem; }
+        }
+        return id;
+    }
+    @Override public NativeVoiceRuntime.NativeId openSynthesis(String language) throws Exception {
+        JSONObject result = call(request("voice.open", null).put("sampleRate", 16000).put("targetSampleRate", 16000)
+                .put("channels", 1).put("language", language));
+        return new NativeVoiceRuntime.NativeId(unsignedInteger(result, "handle"), unsignedInteger(result, "epoch"));
+    }
+    @Override public void input(NativeVoiceRuntime.NativeId id, long firstSample, short[] samples) throws Exception {
+        JSONArray pcm = new JSONArray();
+        for (short sample : samples) pcm.put((int) sample);
+        JSONObject result = call(request("voice.input", id).put("firstSample", firstSample).put("pcm", pcm));
+        observeCandidate(id, result);
+        if (acceptedBinding != null) verifyAccepted(id, result);
+    }
+    @Override public NativeVoiceRuntime.Recognition finish(NativeVoiceRuntime.NativeId id, boolean truncated) throws Exception {
+        JSONObject result = call(request("voice.finish", id).put("truncated", truncated));
+        observeCandidate(id, result);
+        boolean acquired = exactBoolean(result, "recognitionAcquired");
+        boolean finalSegment = exactBoolean(result, "finalSegment");
+        boolean pending = exactBoolean(result, "confirmationPending");
+        if (acquired || finalSegment || !result.isNull("transcript"))
+            throw new IllegalStateException("E_PROTOCOL: preliminary finish must not expose recognition");
+        if (acceptedBinding == null) {
+            if (pending) throw new IllegalStateException("E_PROTOCOL: unbound or development path cannot confirm recognition");
+            return new NativeVoiceRuntime.Recognition(null, result.optString("language", "und"), false, false,
+                result.optString("recognitionStatus", "recognition_unavailable"));
+        }
+        verifyAccepted(id, result);
+        if (!pending) {
+            synchronized (this) { acceptedSessions.remove(id); }
+            return new NativeVoiceRuntime.Recognition(null, acceptedBinding.language(), false, false,
+                result.optString("recognitionStatus", "accepted_model_abstained"));
+        }
+        if (truncated || !"accepted_recognition_pending_confirmation".equals(result.getString("recognitionStatus")))
+            throw new IllegalStateException("E_PROTOCOL: truncated or invalid pending recognition");
+        synchronized (this) { if (!acceptedSessions.contains(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
+        JSONObject confirmed = call(request("voice.confirmRecognition", id).put("acceptanceId", acceptedBinding.id())
+                .put("artifactSha256", acceptedBinding.artifact()));
+        verifyAccepted(id, confirmed);
+        if (!exactBoolean(confirmed, "recognitionAcquired") || !exactBoolean(confirmed, "finalSegment")
+                || exactBoolean(confirmed, "confirmationPending") || confirmed.isNull("transcript")
+                || !"accepted_recognition".equals(confirmed.getString("recognitionStatus")))
+            throw new IllegalStateException("E_PROTOCOL: accepted final confirmation changed");
+        String text = confirmed.getString("transcript");
+        if (text.isBlank() || !textDigest(text).equals(confirmed.getString("transcriptSha256")))
+            throw new IllegalStateException("E_PROTOCOL: confirmed transcript identity changed");
+        synchronized (this) { if (!acceptedSessions.remove(id)) throw new IllegalStateException("E_STALE: accepted turn retired"); }
+        return new NativeVoiceRuntime.Recognition(text, acceptedBinding.language(), true, true, "accepted_recognition");
+    }
+    @Override public void validateRecognitionForDispatch(NativeVoiceRuntime.NativeId id, NativeVoiceRuntime.Recognition recognition) throws Exception {
+        if (!recognition.acquired()) return;
+        if (acceptedBinding == null || !recognition.finalSegment() || recognition.transcript() == null
+                || recognition.transcript().isBlank() || !acceptedBinding.language().equals(recognition.language()))
+            throw new IllegalStateException("E_ACCEPTANCE_SCOPE: invalid accepted dispatch");
+        String digest = textDigest(recognition.transcript());
+        JSONObject validated = call(request("voice.validateRecognition", id).put("acceptanceId", acceptedBinding.id())
+                .put("artifactSha256", acceptedBinding.artifact()).put("transcriptSha256", digest));
+        verifyAccepted(id, validated);
+        if (!exactBoolean(validated, "recognitionCurrent") || !digest.equals(validated.getString("transcriptSha256")))
+            throw new IllegalStateException("E_ACCEPTANCE_STALE: recognition retired or altered");
+    }
+    @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
+            String language, String voiceId, boolean allowed) throws Exception {
+        // A synthesis transition retires diagnostic recognition publication as
+        // well as the native input pipeline. A failed transition does not revive it.
+        synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
+        JSONObject result = call(request("voice.synthesis.start", id).put("text", text)
+            .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
+            .put("allowApproximatePronunciation", allowed && allowApproximate));
+        return new NativeVoiceRuntime.Format(Math.toIntExact(unsignedInteger(result, "sampleRate")),
+            Math.toIntExact(unsignedInteger(result, "channels")));
+    }
+    @Override public void validatePlayback(NativeVoiceRuntime.NativeId id) throws Exception {
+        JSONObject result = call(request("voice.synthesis.validatePlayback", id));
+        if (unsignedInteger(result, "handle") != id.handle() || unsignedInteger(result, "epoch") != id.epoch()
+                || !exactBoolean(result, "speechCurrent"))
+            throw new IllegalStateException("E_ACCEPTANCE_STALE: playback lease changed");
+    }
+    @Override public NativeVoiceRuntime.Chunk readSpeech(NativeVoiceRuntime.NativeId id, int maximumSamples) throws Exception {
+        JSONObject result = call(request("voice.synthesis.read", id).put("maxSamples", maximumSamples));
+        long firstSample = unsignedInteger(result, "firstSample");
+        int sampleRate = Math.toIntExact(unsignedInteger(result, "sampleRate"));
+        int channels = Math.toIntExact(unsignedInteger(result, "channels"));
+        Object finality = result.get("finished");
+        if (!(finality instanceof Boolean)) throw new IllegalStateException("E_PROTOCOL: native PCM finality is not boolean");
+        JSONArray pcm = result.getJSONArray("pcm");
+        if (pcm.length() > maximumSamples) throw new IllegalStateException("Native PCM output exceeds requested bound");
+        short[] samples = new short[pcm.length()];
+        boolean accepted = false;
+        try {
+            for (int i = 0; i < samples.length; i++) {
+                Object value = pcm.get(i);
+                if (!(value instanceof Number)) throw new IllegalStateException("E_PROTOCOL: native PCM output is not numeric");
+                double exact = ((Number) value).doubleValue();
+                if (!Double.isFinite(exact) || exact < Short.MIN_VALUE || exact > Short.MAX_VALUE || exact != Math.rint(exact))
+                    throw new IllegalStateException("E_PROTOCOL: native PCM output is not signed PCM16");
+                samples[i] = (short) exact;
+            }
+            NativeVoiceRuntime.Chunk chunk = new NativeVoiceRuntime.Chunk(firstSample, samples, sampleRate, channels, (Boolean) finality);
+            accepted = true; return chunk;
+        } finally {
+            if (!accepted) java.util.Arrays.fill(samples, (short) 0);
+        }
+    }
+    @Override public void stop(NativeVoiceRuntime.NativeId id, String reason) throws Exception {
+        synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
+        call(request("voice.stop", id).put("reason", reason));
+    }
+    @Override public void close(NativeVoiceRuntime.NativeId id) throws Exception {
+        synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
+        call(request("voice.close", id));
+    }
+}

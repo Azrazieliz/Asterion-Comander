@@ -1,0 +1,397 @@
+//! Transient native audio sessions with cancellation published before acquiring
+//! a worker lock. A retired handle is never reopened or silently restarted.
+use super::{input::{InputBatch, InputConfig, PcmStream, EndpointEvent}, pronunciation, synthesis, recognition::{SpectralConfig,SpectralFrontend}};
+use super::resample::{RationalResampler,ResampleConfig};
+use super::wav_stream::{Pcm16Format,WavPcm16Writer};
+use super::scorer::{self, Scorer, Binding};
+use super::temporal_admission::{self,AcceptedSession,AcceptedRecognition};
+use super::source_profile::{Profile,Clock};
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::Instant};
+
+const MAX_SESSIONS: usize = 32;
+const MAX_READ_SAMPLES: usize = 8192;
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static SESSIONS: OnceLock<Mutex<BTreeMap<u64, Arc<Slot>>>> = OnceLock::new();
+struct Slot { epoch: u64, stopped: AtomicBool, state: Mutex<State> }
+struct State {
+    input: PcmStream,
+    spectral: Option<SpectralFrontend>,
+    scorer: Option<Scorer>,
+    accepted: Option<AcceptedSession>,
+    accepted_binding: Option<(String,String,Profile)>,
+    accepted_clock: Option<Clock>,
+    pending_recognition: Option<AcceptedRecognition>,
+    confirmed_recognition: Option<AcceptedRecognition>,
+    first_partial_us: Option<u64>,
+    source_rate: u32,
+    source_channels: u16,
+    resampler: Option<RationalResampler>,
+    synth: Option<synthesis::Synthesizer>,
+    output_format: &'static str,
+    wav: Option<WavPcm16Writer>,
+    wav_header_pending: bool,
+    wav_bytes: u64,
+    wav_complete: bool,
+    phase: &'static str,
+    language: String,
+    created: Instant,
+    first_input_us: Option<u64>,
+    synthesis_started: Option<Instant>,
+    first_audio_us: Option<u64>,
+    generated_samples: u64,
+    stop_reason: Option<String>,
+}
+fn registry() -> &'static Mutex<BTreeMap<u64, Arc<Slot>>> { SESSIONS.get_or_init(Default::default) }
+fn u64_field(q:&Value,key:&str)->Result<u64,String>{q[key].as_u64().ok_or_else(||format!("E_TYPE: {key} must be an unsigned integer"))}
+fn bounded(q:&Value,key:&str,default:u64,min:u64,max:u64)->Result<u64,String>{
+    let n=if q.get(key).is_some(){u64_field(q,key)?}else{default};
+    if n<min||n>max {Err(format!("E_RESOURCE: {key} outside admitted range {min}..={max}"))}else{Ok(n)}
+}
+fn language(q:&Value)->Result<String,String>{
+    match q["language"].as_str().unwrap_or("und") {
+        "en"|"en-US"|"en-GB"=>Ok("en".into()), "fr"|"fr-FR"=>Ok("fr".into()), "und"=>Ok("und".into()),
+        _=>Err("E_UNSUPPORTED: explicit voice language must be en, fr, or und; no automatic detection is acquired".into())
+    }
+}
+fn lookup(q:&Value)->Result<(u64,Arc<Slot>),String>{
+    let handle=u64_field(q,"handle")?;
+    let slot=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.get(&handle).cloned().ok_or("E_STALE: native voice session is closed or unknown")?;
+    if u64_field(q,"epoch")?!=slot.epoch {return Err("E_STALE: native voice epoch does not match".into());}
+    Ok((handle,slot))
+}
+fn check(slot:&Slot)->Result<(),String>{
+    if slot.stopped.load(Ordering::Acquire){Err("E_CANCELLED: native voice session has been retired".into())}else{Ok(())}
+}
+fn micros(start:Instant)->u64{u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)}
+fn summary(handle:u64,slot:&Slot,s:&State)->Value{
+    let st=s.input.stats();
+    json!({"handle":handle,"epoch":slot.epoch,"phase":s.phase,"language":s.language,
+        "microphoneControlledByHost":true,"recognitionAcquired":false,"transcript":null,"confirmationPending":false,
+        "scoringAvailable":s.scorer.is_some()||s.accepted.is_some(),"recognitionCandidate":s.scorer.as_ref().map(Scorer::receipt),
+        "acceptedModel":s.accepted_binding.as_ref().map(|(id,artifact,profile)|json!({"acceptanceId":id,"artifactSha256":artifact,"audioProfile":profile.id()})),
+        "acceptedAnalysisClock":s.accepted_clock,
+        "acceptedInputProgress":s.accepted.as_ref().map(|a|json!({"sourceFrames":a.source_frames(),"analysisSamples":a.analysis_samples()})),
+        "firstPartialMicros":s.first_partial_us,"finalSegment":false,
+        "stopped":slot.stopped.load(Ordering::Acquire),"stopReason":s.stop_reason,
+        "sourceSampleRate":s.source_rate,"sourceChannels":s.source_channels,
+        "analysisSampleRate":if s.accepted_binding.is_some(){16000}else{s.input.config().sample_rate},
+        "inputClock":if s.accepted_binding.is_some(){"original-per-channel-source-clock-passive-diagnostics"}else if s.resampler.is_some(){"resampled-mono-analysis-clock"}else{"original-per-channel-source-clock"},
+        "resampling":s.resampler.as_ref().map(|r|{
+            let t=r.stats();json!({"expectedSourceSample":t.expected_source_sample,"acceptedSourceSamples":t.accepted_source_samples,
+                "missingSourceSamples":t.missing_source_samples,"emittedTargetSamples":t.emitted_target_samples,
+                "omittedStartTargetSamples":t.omitted_start_target_samples,"omittedTailTargetSamples":t.omitted_tail_target_samples,
+                "clippedOutputSamples":t.clipped_output_samples,"discardedCancelledOutputSamples":t.discarded_cancelled_output_samples,
+                "peakPendingSourceSamples":t.peak_pending_source_samples,"finished":t.finished,"truncated":t.truncated,"cancelled":t.cancelled,
+                "filterDelaySourceSamples":r.delay_source_samples(),"cutoffHz":r.cutoff_hz(),"zeroPadding":false})}),
+        "input":{"expectedSourceSample":st.expected_source_sample,"acceptedSourceSamples":st.accepted_source_samples,
+            "missingSourceSamples":st.missing_source_samples,"emittedFrames":st.emitted_frames,
+            "discardedSamples":st.discarded_samples,"activitySegments":st.activity_segments,
+            "finished":st.finished,"cancelled":st.cancelled},
+        "generation":{"generatedSamples":s.generated_samples,"firstAudioMicros":s.first_audio_us,
+            "firstInputMicros":s.first_input_us,"synthesisIntelligibilityVerified":false,
+            "outputFormat":s.output_format,"wavBytesEncoded":s.wav_bytes,
+            "wavComplete":s.wav_complete&&!slot.stopped.load(Ordering::Acquire)},
+        "retainsAudio":false})
+}
+fn batch_json(batch:InputBatch,s:&mut State,slot:&Slot)->Result<Value,String>{
+    if batch.events.iter().any(|e|matches!(e,EndpointEvent::Gap{..})) {
+        if let Some(scorer)=&mut s.scorer{scorer.invalidate("source_clock_discontinuity");}
+    }
+    let mut frames=Vec::with_capacity(batch.frames.len());
+    for f in batch.frames {
+        check(slot)?;
+        let features=if f.complete {s.spectral.as_ref().map(|frontend|frontend.extract(&f)).transpose()?}else{None};
+        if let Some(scorer)=&mut s.scorer {
+            if let Some(features)=&features {scorer.observe(&f,features)?;}
+            else{scorer.observe_tail(&f);}
+            if s.first_partial_us.is_none() && scorer.candidate().is_some_and(|h|!h.text.is_empty()) {
+                s.first_partial_us=Some(micros(s.created));
+            }
+        }
+        frames.push(json!({"startSample":f.start_sample,"endSample":f.end_sample,
+            "sampleCount":f.samples.len(),"rms":f.rms,"peak":f.peak,"zeroCrossingRate":f.zero_crossing_rate,
+            "clippedSamples":f.clipped_samples,"complete":f.complete,"candidateActivity":f.candidate_activity,
+            "features":features.map(|x|json!({"fftSize":x.fft_size,"logMel":x.log_mel,"dominantHz":x.dominant_hz,"spectralFlatness":x.spectral_flatness}))}));
+    }
+    let events:Vec<Value>=batch.events.into_iter().map(|e|match e{
+        EndpointEvent::Started{start_sample}=>json!({"kind":"activity_started","startSample":start_sample}),
+        EndpointEvent::Ended{start_sample,end_sample,reason}=>json!({"kind":"activity_ended","startSample":start_sample,"endSample":end_sample,"reason":format!("{reason:?}").to_lowercase()}),
+        EndpointEvent::Gap{expected_sample,actual_sample,discarded_samples}=>json!({"kind":"gap","expectedSample":expected_sample,"actualSample":actual_sample,"discardedSamples":discarded_samples})
+    }).collect();
+    Ok(json!({"frames":frames,"events":events,"transcript":null,
+        "interpretation":if s.scorer.is_some(){"unqualified-acoustic-symbol-candidate"}else{"acoustic-activity-only"}}))
+}
+pub(super) fn execute(q:&Value)->Result<Value,String>{
+    match q["operation"].as_str().unwrap_or("") {
+        "voice.scorer.fit"=>scorer::fit_request(q),
+        "voice.sequence.fit"=>super::sequence::fit_request(q),
+        "voice.sequence.profile"=>Ok(super::sequence::contract()),
+        "voice.scorer.profile"=>Ok(json!({"frontend":scorer::frontend_contract(),"frontendSha256":scorer::frontend_sha256(),
+            "mechanism":scorer::MECHANISM,"recognitionAcquired":false,"requires":"authorized-aligned-PCM-fit-and-independent-human-evaluation"})),
+        "voice.accepted.active"=>temporal_admission::with_host_registry(|registry|registry.active_binding()),
+        "voice.open"|"voice.openAccepted"=>{
+            let source_rate=bounded(q,"sampleRate",16000,8000,96000)? as u32;
+            let source_channels=bounded(q,"channels",1,1,2)? as u16;
+            let target_rate=if q.get("targetSampleRate").is_some(){bounded(q,"targetSampleRate",16000,8000,48000)? as u32}else{source_rate};
+            let opening_accepted=q["operation"]=="voice.openAccepted";
+            // Accepted speech owns its own exact converter. Passive diagnostics
+            // retain source rate rather than running a second lossy conversion.
+            let resampler=if source_rate!=target_rate&&!opening_accepted {Some(RationalResampler::new(ResampleConfig{
+                source_rate,target_rate,channels:source_channels,..ResampleConfig::default()})?)}else{None};
+            let config=InputConfig{sample_rate:if opening_accepted{source_rate}else{target_rate},
+                channels:if resampler.is_some(){1}else{source_channels},
+                frame_ms:bounded(q,"frameMs",20,5,100)? as u16,
+                maximum_chunk_samples:32768,..InputConfig::default()};
+            let language=language(q)?;
+            let frame_samples=config.sample_rate as usize*config.frame_ms as usize/1000;
+            let scorer=if let Some(value)=q.get("recognitionCandidate") {
+                if source_rate!=16000 || source_channels!=1 || target_rate!=16000 {
+                    return Err("E_ACOUSTIC_PROFILE: scorer v1 requires original 16 kHz mono PCM; resampled/phone models need a separately qualified profile".into());
+                }
+                let binding:Binding=serde_json::from_value(value.clone()).map_err(|e|format!("E_ACOUSTIC_BINDING: {e}"))?;
+                Some(Scorer::from_binding(&binding,&language,target_rate,frame_samples)?)
+            }else{None};
+            let accepted=if opening_accepted {
+                let profile=Profile::from_id(q["audioProfile"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact source profile required")?)?;
+                if scorer.is_some()||source_rate!=profile.source_rate()||source_channels!=profile.channels()||target_rate!=16000||config.frame_ms!=20{
+                    return Err("E_ACCEPTANCE_SCOPE: exact signed source profile and analysis clock required".into());
+                }
+                let requested=q["acceptanceId"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact acceptance ID required")?;
+                let artifact=q["artifactSha256"].as_str().ok_or("E_ACCEPTANCE_SCOPE: exact inference artifact required")?;
+                Some(temporal_admission::with_host_registry(|registry|{
+                    if let Some(generation)=q.get("acceptanceGeneration"){
+                        if generation.as_u64()!=Some(registry.binding_generation()){
+                            return Err("E_ACCEPTANCE_STALE: selected binding generation changed".into());
+                        }
+                    }
+                    let session=registry.start(&language,profile.id())?;
+                    if session.acceptance_id()!=requested||session.artifact_sha256()!=artifact{return Err("E_ACCEPTANCE_SCOPE: active signed model differs from requested binding".into());}
+                    Ok(session)
+                })?)
+            }else{None};
+            let accepted_binding=accepted.as_ref().map(|session|(session.acceptance_id().to_owned(),session.artifact_sha256().to_owned(),session.profile()));
+            let spectral=if q["includeFeatures"]==true || scorer.is_some() {Some(SpectralFrontend::new(SpectralConfig{
+                sample_rate:config.sample_rate,frame_samples,mel_bands:24.min(frame_samples/8).max(3),
+                low_hz:80.0,high_hz:config.sample_rate as f64*0.475})?)}else{None};
+            let input=PcmStream::new(config)?;
+            let mut active=registry().lock().map_err(|_|"E_INTERNAL: voice registry")?;
+            if active.len()>=MAX_SESSIONS{return Err("E_RESOURCE: close inactive native voice sessions before opening more".into());}
+            let id=NEXT_ID.fetch_update(Ordering::AcqRel,Ordering::Acquire,|n|n.checked_add(1)).map_err(|_|"E_RESOURCE: voice session identifiers exhausted")?;
+            let slot=Arc::new(Slot{epoch:id,stopped:AtomicBool::new(false),state:Mutex::new(State{input,spectral,scorer,accepted,accepted_binding,accepted_clock:None,pending_recognition:None,confirmed_recognition:None,first_partial_us:None,source_rate,source_channels,resampler,synth:None,
+                output_format:"pcm16",wav:None,wav_header_pending:false,wav_bytes:0,wav_complete:false,
+                phase:"input_ready",language,created:Instant::now(),first_input_us:None,synthesis_started:None,
+                first_audio_us:None,generated_samples:0,stop_reason:None})});
+            let receipt={let state=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;summary(id,&slot,&state)};
+            active.insert(id,slot);Ok(receipt)
+        },
+        "voice.stop"|"voice.close"=>{
+            let(handle,slot)=lookup(q)?;
+            // Stop is visible to an executing native generator before its lock
+            // can be obtained. Nothing waits for full utterance materialization.
+            slot.stopped.store(true,Ordering::Release);
+            let close=q["operation"]=="voice.close";
+            if close {registry().lock().map_err(|_|"E_INTERNAL: voice registry")?.remove(&handle);}
+            let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;
+            s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}s.synth=None;
+            if let Some(session)=&mut s.accepted{session.cancel();}s.accepted=None;s.pending_recognition=None;s.confirmed_recognition=None;
+            if let Some(scorer)=&mut s.scorer{scorer.invalidate("cancelled");}
+            if let Some(writer)=&mut s.wav{writer.cancel();}s.wav=None;s.wav_header_pending=false;s.wav_complete=false;
+            s.phase=if q["reason"]=="interrupted"{"interrupted"}else{"stopped"};
+            s.stop_reason=Some(q["reason"].as_str().unwrap_or(if close{"closed"}else{"owner_stop"}).chars().take(128).collect());
+            let mut out=summary(handle,&slot,&s);out["closed"]=json!(close);Ok(out)
+        },
+        "voice.status"=>{let(handle,slot)=lookup(q)?;let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;Ok(summary(handle,&slot,&s))},
+        "voice.input"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let first=u64_field(q,"firstSample")?;
+            let raw=q["pcm"].as_array().ok_or("E_TYPE: signed PCM16 array required")?;
+            if raw.len()>32768{return Err("E_RESOURCE: PCM chunk exceeds 32768 interleaved samples".into());}
+            let pcm:Vec<i16>=raw.iter().map(|v|v.as_i64().and_then(|n|i16::try_from(n).ok()).ok_or("E_TYPE: PCM sample outside signed 16-bit range".into())).collect::<Result<_,String>>()?;
+            let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            if s.synth.is_some(){return Err("E_STATE: microphone PCM cannot share a synthesis turn without verified echo rejection; use a new authorized turn".into());}
+            let mut resample_gap=Value::Null;
+            let batch=if let Some(r)=&mut s.resampler{
+                let converted=r.push_i16(first,&pcm,&slot.stopped)?;
+                let mut batch=InputBatch::default();
+                if let Some(gap)=converted.gap{
+                    resample_gap=json!({"expectedSourceSample":gap.expected_source_sample,"actualSourceSample":gap.actual_source_sample,
+                        "discardedHistorySamples":gap.discarded_history_samples});
+                    batch=s.input.discontinuity(converted.first_target_sample)?;
+                }
+                if !converted.samples.is_empty(){let next=s.input.push_f32(converted.first_target_sample,&converted.samples)?;
+                    batch.frames.extend(next.frames);batch.events.extend(next.events);}
+                batch
+            }else{s.input.push_i16(first,&pcm)?};
+            if let Some(accepted)=&mut s.accepted{
+                let result=temporal_admission::with_host_registry(|registry|accepted.push_interruptible(registry,first,&pcm,&slot.stopped));
+                if let Err(error)=result{slot.stopped.store(true,Ordering::Release);return Err(error);}
+            }else if s.accepted_binding.is_some(){return Err("E_ACCEPTANCE_STALE: accepted input has been retired".into());}
+            if !pcm.is_empty()&&s.first_input_us.is_none(){s.first_input_us=Some(micros(s.created));}
+            check(&slot)?;
+            let audio=batch_json(batch,&mut s,&slot)?;check(&slot)?;
+            let mut out=summary(handle,&slot,&s);out["audio"]=audio;
+            out["resampleGap"]=resample_gap;Ok(out)
+        },
+        "voice.finish"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            let truncated=match q.get("truncated"){None=>false,Some(v)=>v.as_bool().ok_or("E_TYPE: truncated must be boolean")?};
+            if let Some(r)=&mut s.resampler{r.finish(truncated)?;}
+            let batch=s.input.finish(truncated)?;s.phase="input_finished";
+            check(&slot)?;let audio=batch_json(batch,&mut s,&slot)?;
+            if let Some(scorer)=&mut s.scorer{scorer.finish(truncated)?;}
+            if let Some(accepted)=s.accepted.take(){
+                let (recognition,clock)=temporal_admission::with_host_registry(|registry|accepted.finish_with_clock(registry,truncated,&slot.stopped))?;
+                s.pending_recognition=recognition;s.accepted_clock=clock;
+            }
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["audio"]=audio;
+            // Preliminary finish is never a product recognition. Do not expose
+            // the text, finality or acquired flag until the single-use confirmation.
+            if let Some(recognition)=&s.pending_recognition{
+                temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
+                check(&slot)?;out["confirmationPending"]=json!(true);
+                out["recognitionStatus"]=json!("accepted_recognition_pending_confirmation");
+            }else{out["recognitionStatus"]=json!(if s.accepted_binding.is_some(){"accepted_model_abstained"}else if s.scorer.is_some(){"acoustic_candidate_unqualified"}
+                else if s.input.stats().activity_segments>0{"acoustic_scoring_not_acquired"}else{"no_acoustic_activity"});}
+            Ok(out)
+        },
+        "voice.confirmRecognition"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            let recognition=s.pending_recognition.take().ok_or("E_ACCEPTANCE_STALE: no pending accepted recognition")?;
+            if q["acceptanceId"].as_str()!=Some(recognition.acceptance_id())||q["artifactSha256"].as_str()!=Some(recognition.artifact_sha256()){
+                return Err("E_ACCEPTANCE_SCOPE: confirmation binding differs".into());
+            }
+            let text=temporal_admission::with_host_registry(|registry|Ok(recognition.authorize_use(registry)?.to_owned()))?;
+            check(&slot)?;let mut out=summary(handle,&slot,&s);
+            out["transcriptSha256"]=json!(scorer::sha256(text.as_bytes()));out["transcript"]=json!(text);
+            out["recognitionAcquired"]=json!(true);out["finalSegment"]=json!(true);out["recognitionStatus"]=json!("accepted_recognition");
+            s.confirmed_recognition=Some(recognition);Ok(out)
+        },
+        "voice.validateRecognition"=>{
+            let(handle,slot)=lookup(q)?;check(&slot)?;
+            let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+            let recognition=s.confirmed_recognition.as_ref().ok_or("E_ACCEPTANCE_STALE: no confirmed recognition lease")?;
+            if q["acceptanceId"].as_str()!=Some(recognition.acceptance_id())||q["artifactSha256"].as_str()!=Some(recognition.artifact_sha256()){
+                return Err("E_ACCEPTANCE_SCOPE: dispatch binding differs".into());
+            }
+            let digest=temporal_admission::with_host_registry(|registry|Ok(scorer::sha256(recognition.authorize_use(registry)?.as_bytes())))?;
+            if q["transcriptSha256"].as_str()!=Some(digest.as_str()){
+                return Err("E_ACCEPTANCE_SCOPE: dispatch transcript differs from confirmed recognition".into());
+            }
+            check(&slot)?;let mut out=summary(handle,&slot,&s);out["recognitionCurrent"]=json!(true);out["transcriptSha256"]=json!(digest);Ok(out)
+        },
+        "voice.synthesis.start"=>start_synthesis(q),
+        "voice.synthesis.read"=>read_synthesis(q),
+        "voice.synthesis.validatePlayback"=>validate_playback(q),
+        "voice.pronunciation"=>{
+            let text=q["text"].as_str().ok_or("E_TYPE: pronunciation text required")?;
+            if text.len()>16384{return Err("E_RESOURCE: pronunciation turn exceeds 16384 UTF-8 bytes".into());}
+            let selected=match language(q)?.as_str(){"en"=>pronunciation::Language::English,"fr"=>pronunciation::Language::French,_=>return Err("E_UNAVAILABLE: explicit pronunciation language required".into())};
+            serde_json::to_value(pronunciation::plan(text,selected)?).map_err(|e|e.to_string())
+        },
+        _=>Err("E_UNSUPPORTED: native voice operation".into())
+    }
+}
+fn check_recognition_lease(s:&State)->Result<(),String>{
+    if let Some(recognition)=&s.confirmed_recognition{
+        temporal_admission::with_host_registry(|registry|{recognition.authorize_use(registry)?;Ok(())})?;
+    }Ok(())
+}
+fn start_synthesis(q:&Value)->Result<Value,String>{
+    let started=Instant::now();
+    let(handle,slot)=lookup(q)?;check(&slot)?;
+    if q["allowExperimental"]!=true||q["voiceId"]!="asterion.experimental.formant"{
+        return Err("E_UNAVAILABLE: no authorized Character voice is bound; explicit experimental generic synthesis selection is required".into());
+    }
+    if q.get("characterId").is_some()||q.get("speakerId").is_some(){return Err("E_PERMISSION: experimental synthesis cannot claim a Character or real-speaker identity".into());}
+    let output_format=match q.get("outputFormat") {
+        None=>"pcm16",Some(Value::String(value))=>match value.as_str(){"pcm16"=>"pcm16","wav_pcm16"=>"wav_pcm16",
+            _=>return Err("E_UNSUPPORTED: synthesis outputFormat must be pcm16 or wav_pcm16".into())},
+        Some(_)=>return Err("E_TYPE: synthesis outputFormat must be a string".into()),
+    };
+    let text=q["text"].as_str().ok_or("E_TYPE: synthesis text required")?;
+    if text.len()>16384{return Err("E_RESOURCE: synthesis text exceeds the admitted 16384-byte turn".into());}
+    let lang=language(q)?;
+    let selected=match lang.as_str(){"en"=>pronunciation::Language::English,"fr"=>pronunciation::Language::French,_=>return Err("E_UNAVAILABLE: synthesis needs explicit en or fr; language detection is not acquired".into())};
+    let rate=bounded(q,"sampleRate",16000,8000,48000)? as u32;
+    let approximate=match q.get("allowApproximatePronunciation"){
+        None=>false,Some(Value::Bool(v))=>*v,_=>return Err("E_TYPE: pronunciation consent must be boolean".into()),
+    };
+    let plan=pronunciation::plan_with_policy(text,selected,approximate)?;
+    let synth=synthesis::Synthesizer::new(plan,rate)?;
+    let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
+    let total_samples=synth.total_samples();
+    let writer=if output_format=="wav_pcm16"{Some(WavPcm16Writer::new(Pcm16Format::new(rate,1)?,total_samples,MAX_READ_SAMPLES)?)}else{None};
+    let header_bytes=writer.as_ref().map(|w|w.header().len());
+    let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if s.synth.is_some(){return Err("E_CONFLICT: stop or close the current synthesis before replacement".into());}
+    if s.pending_recognition.is_some(){return Err("E_ACCEPTANCE_STALE: confirmation required before speech".into());}
+    check_recognition_lease(&s)?;
+    s.input.cancel();if let Some(r)=&mut s.resampler{r.cancel();}
+    if let Some(accepted)=&mut s.accepted{accepted.cancel();}s.accepted=None;s.pending_recognition=None;
+    if let Some(scorer)=&mut s.scorer{scorer.invalidate("synthesis_replaced_input");}
+    s.synth=Some(synth);s.language=lang;s.phase="generating";
+    s.output_format=output_format;s.wav=writer;s.wav_header_pending=s.wav.is_some();s.wav_bytes=0;s.wav_complete=false;
+    s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
+    let mut out=summary(handle,&slot,&s);out["voiceId"]=json!("asterion.experimental.formant");
+    out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);
+    out["pronunciation"]=normalized_plan;out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
+    if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}
+    Ok(out)
+}
+fn validate_playback(q:&Value)->Result<Value,String>{
+    let(handle,slot)=lookup(q)?;check(&slot)?;
+    let s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if s.synth.is_none() || !matches!(s.phase,"generating"|"generation_drained") || s.output_format!="pcm16" {
+        return Err("E_STATE: no current PCM synthesis playback".into());
+    }
+    check_recognition_lease(&s)?;check(&slot)?;
+    let mut out=summary(handle,&slot,&s);
+    out["speechCurrent"]=json!(true);Ok(out)
+}
+fn read_synthesis(q:&Value)->Result<Value,String>{
+    let(handle,slot)=lookup(q)?;check(&slot)?;
+    let max=bounded(q,"maxSamples",320,1,MAX_READ_SAMPLES as u64)? as usize;
+    let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
+    if let Some(selected)=q.get("outputFormat"){
+        if selected.as_str()!=Some(s.output_format){return Err("E_CONFLICT: synthesis output format is fixed for this turn".into());}
+    }
+    check_recognition_lease(&s)?;
+    let synth=s.synth.as_mut().ok_or("E_STATE: synthesis has not started")?;
+    if max>synth.sample_rate() as usize/5{return Err("E_RESOURCE: PCM request exceeds the admitted 200 ms synthesis chunk".into());}
+    let chunk=synth.next_chunk(max,&slot.stopped)?;
+    check(&slot)?;check_recognition_lease(&s)?;
+    let first=s.generated_samples;
+    let first_byte=s.wav_bytes;
+    let was_complete=s.wav_complete;
+    let header_pending=s.wav_header_pending;
+    let encoded=if let Some(writer)=&mut s.wav {
+        let mut bytes=if header_pending{writer.header().to_vec()}else{Vec::new()};
+        if !was_complete {
+            bytes.extend(writer.push_i16(first,&chunk.samples,&slot.stopped)?);
+            check(&slot)?;
+            if chunk.finished{writer.finish()?;}
+        }
+        check(&slot)?;
+        Some(bytes)
+    }else{None};
+    if !chunk.samples.is_empty()&&s.first_audio_us.is_none(){s.first_audio_us=s.synthesis_started.map(micros);}
+    s.generated_samples=s.generated_samples.checked_add(chunk.samples.len() as u64).ok_or("E_RESOURCE: generated audio clock overflow")?;
+    if let Some(bytes)=&encoded{s.wav_bytes=s.wav_bytes.checked_add(bytes.len()as u64).ok_or("E_RESOURCE: encoded WAVE byte clock overflow")?;
+        s.wav_header_pending=false;if chunk.finished{s.wav_complete=true;}}
+    if chunk.finished{s.phase="generation_drained";}
+    if let Err(error)=check(&slot){
+        // A final chunk encoded concurrently with Stop is not a completed
+        // active container. Native byte accounting is encoding, not delivery.
+        if let Some(writer)=&mut s.wav{writer.cancel();}s.wav_complete=false;
+        return Err(error);
+    }
+    let mut out=summary(handle,&slot,&s);out["firstSample"]=json!(first);out["sampleCount"]=json!(chunk.samples.len());
+    out["outputFormat"]=json!(s.output_format);
+    if let Some(bytes)=encoded{out["wavBytes"]=json!(bytes);out["firstByte"]=json!(first_byte);out["wavComplete"]=json!(s.wav_complete);}
+    else{out["pcm"]=json!(chunk.samples);}
+    out["finished"]=json!(chunk.finished);out["sampleRate"]=json!(chunk.sample_rate);out["channels"]=json!(1);
+    out["phonemes"]=json!(chunk.phonemes);out["playbackVerified"]=json!(false);Ok(out)
+}
