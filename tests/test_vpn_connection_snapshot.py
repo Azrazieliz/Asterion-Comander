@@ -46,7 +46,7 @@ def test_vpn_details_show_the_state_at_tap_not_when_the_menu_opened(tmp_path):
             + source[source.index("      String current=changing?"):source.index("      TextView publicStatus=t(current")]
             + "      report=current;\n"
             + source[source.index('    }catch(Exception e){toast("VPN status unavailable.");}', menu_start):
-                     source.index("  private void showVpnProviderFiles()", menu_start)])
+                     source.index("  private void showVpnSavedLocations()", menu_start)])
     run_host(tmp_path, "VpnDetails", """import org.json.JSONObject;
 final class VpnDetails {
     Runnable tap;
@@ -58,7 +58,6 @@ final class VpnDetails {
     static final class ControlPrivateVpn {
         static int reads;
         static JSONObject current;
-        static boolean regionalDefaultAvailable(VpnDetails owner){return true;}
         static JSONObject status(VpnDetails owner) throws Exception {
             reads++;
             if(current==null)throw new Exception("Unavailable");
@@ -145,6 +144,8 @@ def test_vpn_summary_drops_external_status_when_returning_from_settings(tmp_path
     refresh = source[source.index("      Runnable showLatest=new Runnable()"):
                      source.index("      page.dialog.setOnDismissListener(dialog->handler.removeCallbacks(showLatest))")]
     render = source[source.index("  private void applyExitSummary("):source.index("  private void showVpnConnectionEvidence(")]
+    vpn = MAIN.with_name("ControlPrivateVpn.java").read_text(encoding="utf-8")
+    menu_guard = vpn[vpn.index("  static boolean menuChanged("):vpn.index("  static JSONObject status(")]
     run_host(tmp_path, "VpnMenu", """import org.json.JSONObject;
 final class VpnMenu {
     static final class DesignSystem { static final int TEXT=1,TEAL=2,WARNING=3; }
@@ -161,39 +162,70 @@ final class VpnMenu {
     }
     static final class VpnEvidencePolicy { static boolean validExitCountry(String code){return false;} }
     String exitCountryName(String code){throw new AssertionError("No exit observation");}
-    boolean destroyed,remoteHostResumed=true,showing=true;
+    static final class ControlPrivateVpn {
+        static final java.util.concurrent.atomic.AtomicLong TUNNEL_GENERATION=new java.util.concurrent.atomic.AtomicLong();
+        static final java.util.concurrent.atomic.AtomicBoolean TRANSITION=new java.util.concurrent.atomic.AtomicBoolean();
+""" + menu_guard + """
+    }
+    boolean destroyed,remoteHostResumed=true,showing=true,focused=true;
     Boolean observed=true;
-    int reads;
+    int reads,rebuilds;
+    boolean hasWindowFocus(){return focused;}
+    void dismiss(){showing=false;}
+    void showVpnDetails(){rebuilds++;}
+    void expectReplacement(){
+        if(rebuilds!=1||showing)throw new AssertionError("Stale VPN actions: "+rebuilds);
+        int before=reads;next.run();
+        if(rebuilds!=1||reads!=before)throw new AssertionError("Retired menu still live");
+    }
     boolean activeVpnRoute(){
         reads++;
         if(observed==null)throw new IllegalStateException("Status unavailable");
         return observed;
     }
-    final VpnMenu page=this,dialog=this,handler=this;
+    final VpnMenu page=this,root=this,dialog=this,handler=this;
     Runnable next;
     boolean isShowing(){return showing;}
     void postDelayed(Runnable task,long delay){next=task;}
 """ + render + """
-    void check(){
-        boolean changing=false,active=false,full=false,systemVpn=true,regionalAvailable=false;
-        JSONObject tunnel=new JSONObject();
+    void check(boolean systemVpn,boolean active,boolean changing){
+        boolean full=active;
+        observed=active||systemVpn;
+        ControlPrivateVpn.TUNNEL_GENERATION.set(17);
+        ControlPrivateVpn.TRANSITION.set(changing);
+        JSONObject tunnel=new JSONObject().put("tunnel_generation",17).put("transition_in_progress",changing);
         TextView publicStatus=new TextView(),exitEvidence=new TextView();
 """ + initial + refresh + """
         showLatest.run();
+        if(rebuilds!=0)throw new AssertionError("Rebuilt unchanged menu");
+        if(changing||active){
+            if(changing)ControlPrivateVpn.TRANSITION.set(false);
+            else ControlPrivateVpn.TUNNEL_GENERATION.incrementAndGet();
+            next.run();expectReplacement();return;
+        }
+        if(!systemVpn){
+            observed=true;next.run();expectReplacement();return;
+        }
         if(!publicStatus.text.contains("Another Android VPN is active"))throw new AssertionError(publicStatus.text);
         int before=reads;
         remoteHostResumed=false;observed=false;next.run();
         if(before!=reads)throw new AssertionError("Background lookup");
         if(publicStatus.text.contains("VPN is active"))throw new AssertionError("Stale while paused");
-        remoteHostResumed=true;next.run();
+        // Do not replace a menu under an open alert or while backgrounded.
+        remoteHostResumed=true;focused=false;next.run();
         if(!publicStatus.text.contains("VPN route unavailable"))throw new AssertionError("Stale after return: "+publicStatus.text);
         observed=true;next.run();
         if(!publicStatus.text.equals(current))throw new AssertionError("Reconnection not reflected");
-        observed=null;next.run();
+        focused=true;observed=null;next.run();
+        if(rebuilds!=0)throw new AssertionError("Unknown route treated as disconnected");
         if(!publicStatus.text.contains("unavailable"))throw new AssertionError("Missing state treated as active");
-        showing=false;before=reads;showLatest.run();
-        if(before!=reads)throw new AssertionError("Read after dismissal");
+        observed=false;next.run();expectReplacement();
     }
-    public static void main(String[] args){new VpnMenu().check();}
+    public static void main(String[] args){
+        new VpnMenu().check(true,false,false);  // external VPN disconnected
+        new VpnMenu().check(false,false,false); // external VPN connected
+        new VpnMenu().check(false,true,false);  // Control tunnel generation changed
+        new VpnMenu().check(false,false,true);  // Control transition ended
+    }
 }
 """)

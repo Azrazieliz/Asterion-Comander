@@ -3,9 +3,10 @@ import base64
 import sqlite3
 import subprocess
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from asterion_remote.wireguard_enrollment_broker import BrokerConfig, EnrollmentBroker, WireGuardPeers, create_app
+from asterion_remote.wireguard_enrollment_broker import BrokerConfig, EnrollmentBroker, EnrollmentEnded, PeerFailure, WireGuardPeers, create_app
 
 
 def _key(seed):
@@ -142,3 +143,57 @@ def test_preexisting_peer_cannot_be_overwritten_or_removed(tmp_path):
         assert client.post("/v1/revoke",json={"public_key":CLIENT_A},headers=_headers(REVOKE_TOKEN)).status_code==503
         assert wg.peers[CLIENT_A]==("10.12.0.5/32",)
         assert all(argv[-1]!="remove" for argv in wg.commands)
+
+
+
+def test_expired_peer_needs_independent_removal_before_android_may_replace_attempt(tmp_path):
+    wg, now, reopen, db = _environment(tmp_path, capacity=1)
+    with TestClient(create_app(reopen())) as client:
+        granted = client.post("/v1/enroll", json=_request(), headers=_headers())
+        assert granted.status_code == 200 and granted.json()["expires_at_ms"] == 181000
+        # A near-expiry replay by another tab must not cut off a still-valid
+        # tunnel, allocate another peer, or extend the original reservation.
+        now[0] = 170000
+        short = client.post("/v1/enroll", json=_request(), headers=_headers())
+        assert short.status_code == 200 and short.json() == granted.json()
+        assert sum(argv[1] == "set" for argv in wg.commands) == 1
+
+    # Restart into a genuinely expired request, with no background sweep.
+    # A failed removal must keep the original ID and capacity fenced; no
+    # terminal receipt should tell Android to create a replacement yet.
+    now[0] = 181000
+    wg.fail_remove = True
+    broker = reopen()
+    try:
+        broker.enroll(FIRST, CLIENT_A, "FR")
+    except PeerFailure:
+        pass
+    else:
+        raise AssertionError("an unconfirmed peer removal was reported as terminal")
+    assert wg.peers == {CLIENT_A: ("10.12.0.2/32", "fd42:10::2/128")}
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT state,retirement FROM enrollment WHERE attempt_id=?", (FIRST,)).fetchone() == (
+            "retiring", "expired")
+    try:
+        broker.enroll(SECOND, CLIENT_B, "FR")
+    except HTTPException as rejected:
+        assert rejected.status_code == 503
+    else:
+        raise AssertionError("an unconfirmed peer address was reused")
+
+    wg.fail_remove = False
+    # No sleep/sweep required now. The exact original request after restart
+    # finishes the durable removal before emitting 410.
+    broker = reopen()
+    try:
+        broker.enroll(FIRST, CLIENT_A, "FR")
+    except EnrollmentEnded:
+        pass
+    else:
+        raise AssertionError("expired attempt became active again")
+    assert wg.peers == {}
+    with sqlite3.connect(db) as con:
+        assert con.execute("SELECT state FROM enrollment WHERE attempt_id=?", (FIRST,)).fetchone() == ("expired",)
+    fresh = broker.enroll(SECOND, CLIENT_B, "FR")
+    assert fresh["client_ipv4"] == granted.json()["client_ipv4"]
+    assert wg.peers == {CLIENT_B: ("10.12.0.2/32", "fd42:10::2/128")}

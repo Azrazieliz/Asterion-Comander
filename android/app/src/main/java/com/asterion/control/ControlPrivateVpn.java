@@ -630,7 +630,11 @@ final class ControlPrivateVpn {
       if(observation==null||observation.optBoolean("family_conflict"))continue;
       String country=observation.optString("country","");
       long when=observation.optLong("observed_ms",-1);
-      if(!VpnEvidencePolicy.eligibleRegionalExit(country,country,observation.optBoolean("dual_family"),when,now))continue;
+      // A verified location may qualify an older, unlabeled profile. Do not
+      // silently retarget a saved location when its measured country differs.
+      String target=row.optString("target_country","");
+      if(!VpnEvidencePolicy.eligibleRegionalExit(target.isEmpty()?country:target,country,
+          observation.optBoolean("dual_family"),when,now))continue;
       RegionalExit preceding=recent.get(country);
       if(preceding==null||when>preceding.observedMillis())
         recent.put(country,new RegionalExit(name,id,country,when));
@@ -704,21 +708,28 @@ final class ControlPrivateVpn {
   static synchronized boolean hasSavedRegionalDefault(Context c)throws Exception{
     return currentManualFull(pref(c))||usableManagedLease(pref(c),120000L)||!regionCandidates(c).isEmpty();
   }
-  static synchronized boolean regionalDefaultAvailable(Context c)throws Exception{
-    return hasSavedRegionalDefault(c)||ManagedRegionalProvisioner.available();
+  // Read only: a status check must never create a credential or enable
+  // remote access. The identity binds both halves of the original pairing.
+  static String regionalPairing(Context context)throws Exception{
+    if(!context.getSharedPreferences("agent",Context.MODE_PRIVATE)
+        .getBoolean(AgentService.PREF_REMOTE_ENABLED,false))return "";
+    return currentPairingIdentity(context);
   }
-  static synchronized ManagedRegionalProvisioner.Pending reserveManagedDefault(Activity owner)throws Exception{
+  static synchronized ManagedRegionalProvisioner.Pending reserveManagedDefault(Activity owner,String expectedPairing)throws Exception{
     requireLocal(owner);
     if(TRANSITION.get()||tunnelUp()||!ManagedRegionalProvisioner.available())
-      throw new ManagedRegionalProvisioner.Rejected("The authenticated regional service is not available.");
+      throw new ManagedRegionalProvisioner.Rejected("The computer connection is unavailable.");
     SharedPreferences settings=pref(owner);
-    String prior=exitProfileIdentity(owner),paired=currentPairingIdentity(owner);
-    if(paired.isEmpty())throw new ManagedRegionalProvisioner.Rejected("The Windows worker is not paired.");
+    String prior=exitProfileIdentity(owner),paired=regionalPairing(owner);
+    if(paired.isEmpty()||!paired.equals(expectedPairing))
+      throw new ManagedRegionalProvisioner.Rejected("Your computer connection changed. Try again.");
     String sealed=settings.getString(MANAGED_PENDING,"");
     if(!sealed.isEmpty()){
       JSONObject previous=new JSONObject(decryptConfiguration(sealed));
-      long age=System.currentTimeMillis()-previous.optLong("created",0L);
-      if(age>=0&&age<=24L*60*60*1000+60_000L&&prior.equals(previous.optString("prior"))&&paired.equals(previous.optString("pairing")))
+      // Local wall time cannot establish whether the broker issued or
+      // retired a peer. Retry the same request for this pairing and profile
+      // until an exact retirement receipt or successful publication.
+      if(prior.equals(previous.optString("prior"))&&paired.equals(previous.optString("pairing")))
         return new ManagedRegionalProvisioner.Pending(previous.getString("id"),previous.getString("public"),
             previous.getString("private"),prior,paired);
     }
@@ -732,10 +743,11 @@ final class ControlPrivateVpn {
       throw new java.io.IOException("Could not preserve the regional enrollment attempt.");
     return pending;
   }
-  static String regionalEnrollmentBearer(Context context,ManagedRegionalProvisioner.Pending pending)throws Exception{
+  static String regionalEnrollmentBearer(Context context,String expectedPairing)throws Exception{
     String bearer=context.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
-    if(!pending.pairing().equals(pairingIdentity(context,bearer)))
-      throw new ManagedRegionalProvisioner.Rejected("The Windows pairing changed. Tap Connect to start again.");
+    if(expectedPairing.isEmpty()||!expectedPairing.equals(pairingIdentity(context,bearer))||
+        !expectedPairing.equals(regionalPairing(context)))
+      throw new ManagedRegionalProvisioner.Rejected("Your computer connection changed. Try again.");
     return bearer;
   }
   static synchronized void forgetEndedRegionalAttempt(Activity owner,ManagedRegionalProvisioner.Pending pending)throws Exception{
@@ -756,7 +768,7 @@ final class ControlPrivateVpn {
     NetworkCapabilities route=androidNet==null?null:cm.getNetworkCapabilities(androidNet);
     if(TRANSITION.get()||tunnelUp()||route==null||route.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||
         !pending.priorProfile().equals(exitProfileIdentity(owner))||
-        !pending.pairing().equals(currentPairingIdentity(owner))||
+        !pending.pairing().equals(regionalPairing(owner))||
         !ControlVpnVerification.sameDirectCountryBaseline(owner,directCountry,directEpoch)||
         !VpnEvidencePolicy.validExitCountry(lease.country())||directCountry.equals(lease.country())||
         lease.expiry()-System.currentTimeMillis()<120000L)
@@ -811,9 +823,12 @@ final class ControlPrivateVpn {
   static synchronized RegionalExit defaultProtectedAlternative(Context c)throws Exception{
     String current=exitProfileIdentity(c);
     String directCountry=ControlVpnVerification.retainedDirectCountry(c);
-    if(directCountry.isEmpty())return null;
+    if(current.isEmpty()||!VpnEvidencePolicy.validExitCountry(directCountry))return null;
     JSONObject currentEvidence=new JSONObject(pref(c).getString("saved_exit_observations_v1","{}")).optJSONObject(current);
-    String country=currentEvidence==null?"":currentEvidence.optString("country","");
+    if(currentEvidence==null||currentEvidence.optBoolean("family_conflict"))return null;
+    String country=currentEvidence.optString("country","");
+    if(!VpnEvidencePolicy.eligibleRegionalExit(country,country,currentEvidence.optBoolean("dual_family"),
+        currentEvidence.optLong("observed_ms",-1),System.currentTimeMillis()))return null;
     RegionalExit best=null;
     for(RegionalExit candidate:regionCandidates(c)){
       if(!candidate.profile().equals(current)&&!candidate.country().equals(country)&&!candidate.country().equals(directCountry)&&
@@ -927,6 +942,7 @@ final class ControlPrivateVpn {
         ControlVpnVerification.RotationSample before=ControlVpnVerification.rotationSample(c,oldGeneration);
         if(!androidBlocksOutsideVpn(instance)||!profile.equals(exitProfileIdentity(c))||
             TUNNEL_GENERATION.get()!=oldGeneration||!identity.equals(currentPairingIdentity(c))||
+            before.country().equals(choice.country())||!directCountry.equals(ControlVpnVerification.retainedDirectCountry(c))||
             !regionCandidates(c).contains(choice))
           throw new IllegalStateException("switch_authority_changed");
         attempted=true;connectionState="switching_region";
@@ -1420,7 +1436,9 @@ final class ControlPrivateVpn {
         final String failure=error;
         MAIN.post(()->report.accept("installed_full_tunnel_routes_unverified".equals(failure)?
             "VPN rolled back: Android did not confirm both public route families and the configured DNS routes.":
-            "VPN failed: "+failure));
+            "vpn_rollback_unverified".equals(failure)?
+            "Could not confirm the VPN stopped. Check Android VPN settings.":
+            "Could not start the VPN. Check your connection and try again."));
       }finally{
         TRANSITION.set(false);
         AgentService.refreshPairedAddress();PhoneDirectMcp.networkChanged();
@@ -1485,7 +1503,7 @@ final class ControlPrivateVpn {
         MAIN.post(()->report.accept("Asterion VPN disconnected"));
       }catch(Exception e){
         lastErrorCode=e.getClass().getSimpleName();
-        MAIN.post(()->report.accept("VPN disconnect was not verified: "+lastErrorCode));
+        MAIN.post(()->report.accept("Could not confirm the VPN stopped. Check Android VPN settings."));
       }finally{TRANSITION.set(false);}
     });
   }
@@ -1494,6 +1512,12 @@ final class ControlPrivateVpn {
     if("registering".equals(state)&&!ControlFreeVpnProvisioner.busy())
       return "outcome_unknown";
     return state;
+  }
+  // Detect stale UI controls without starting a measurement, reading peer
+  // statistics or touching the network. A fresh menu still reads real status.
+  static boolean menuChanged(JSONObject opened){
+    return opened.optLong("tunnel_generation",-1L)!=TUNNEL_GENERATION.get()||
+        opened.optBoolean("transition_in_progress")!=TRANSITION.get();
   }
   static JSONObject status(Context c)throws Exception{
     boolean up=false;

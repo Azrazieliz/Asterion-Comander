@@ -273,8 +273,6 @@ class EnrollmentBroker:
                 if row is not None:
                     if row["public_key"]!=public:
                         raise HTTPException(409,"Attempt ID already belongs to a different client")
-                    if row["state"] not in ("reserved","active") or row["expires_at_ms"]<=self.clock():
-                        raise EnrollmentEnded("Enrollment is no longer active")
                     lease=dict(row)
                 else:
                     if db.execute("SELECT 1 FROM enrollment WHERE public_key=? AND state IN ('reserved','active','retiring')",
@@ -290,6 +288,16 @@ class EnrollmentBroker:
                     db.execute("INSERT INTO enrollment VALUES(?,?,?,?,?,NULL)",
                                (attempt,public,slot,expires,"reserved"))
                     lease={"slot":slot,"expires_at_ms":expires}
+            # A terminal receipt permits Android to abandon its original ID.
+            # Do not send it until the durable peer-removal barrier is settled.
+            # Perform this outside the read transaction; keep the broker guard.
+            if row is not None:
+                state=lease["state"]
+                if state in ("expired","revoked"):
+                    raise EnrollmentEnded("Enrollment is no longer active")
+                if state=="retiring" or lease["expires_at_ms"]<=self.clock():
+                    self._retire(lease,lease["retirement"] or "expired")
+                    raise EnrollmentEnded("Enrollment is no longer active")
             addresses=config.addresses(lease["slot"])
             self.peers.install(public,addresses)
             if lease["expires_at_ms"]<=self.clock():

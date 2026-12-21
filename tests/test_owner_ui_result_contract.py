@@ -278,11 +278,12 @@ def test_default_location_has_no_profile_chooser_or_silent_setup_when_missing():
     main=source("MainActivity.java")
     assert "showVpnImportType" not in main and "showSavedVpnExits" not in main and "showFreeVpnConfigSetup" not in main
     pane=method(main,"private void showVpnDetails(){","private void showVpnConnectionEvidence(")
-    assert 'No regional connection is set up on this device.' in pane
-    assert 'else if(regionalAvailable)button(privacy,"Connect"' in pane
+    assert 'Provider files' not in pane and 'VpnProviderDocument.picker()' not in pane
+    assert 'else button(privacy,"Connect"' in pane
+    assert 'configuredCountry(' not in pane and 'reserveManagedDefault(' not in pane
     assert 'ipify and Cloudflare before and after connecting' in pane
     flow=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
-    assert flow.index("!ControlPrivateVpn.regionalDefaultAvailable(this)")<flow.index("ControlVpnVerification.observeExit(")
+    assert flow.index("ManagedRegionalProvisioner.configuredCountry(")<flow.index("ControlVpnVerification.observeExit(")
     assert flow.index("prepareRegionalDefault(")<flow.index("requestVpnConsentAndConnect();")
 
 
@@ -432,7 +433,7 @@ def test_admitted_default_verification_continues_after_screen_closes_and_stops_o
 def test_managed_default_uses_a_phone_key_and_exact_paired_regional_lease():
     main=source("MainActivity.java")
     flow=method(main,"private void beginDefaultRegionalExit(","private void clearPendingExitCheck(")
-    assert 'prepareManagedRegionalExit(country,epoch)' in flow
+    assert 'prepareManagedRegionalExit(setup,relayCountry)' in flow
     assert 'ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country)' in flow
     assert 'ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch)' in flow
     wire=source("ManagedRegionalProvisioner.java")
@@ -444,7 +445,7 @@ def test_managed_default_uses_a_phone_key_and_exact_paired_regional_lease():
     assert 'getPrivateKey' not in request
     private_vpn=source("ControlPrivateVpn.java")
     assert 'putString(MANAGED_PENDING,encrypt(record.toString()))' in private_vpn
-    assert 'pending.pairing().equals(currentPairingIdentity(owner))' in private_vpn
+    assert 'pending.pairing().equals(regionalPairing(owner))' in private_vpn
     assert 'sameDirectCountryBaseline(owner,directCountry,directEpoch)' in private_vpn
     assert 'usableManagedLease(pref(context),60000L)' in private_vpn
     assert 'default-regional' in source("WindowsReverseRpc.java")

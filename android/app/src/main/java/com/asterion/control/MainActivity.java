@@ -83,7 +83,9 @@ public final class MainActivity extends Activity {
     return current==null||current.isFinishing()||current.isDestroyed()?null:current;
   }
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
-      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128,VPN_PROVIDER_DOCUMENT_REQUEST=129;
+      PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128;
+  private static final int VPN_PROVIDER_DOCUMENT_REQUEST=129;
+  private String pendingProviderCountry="";
   private Uri pendingFolderBundle;
   private String folderMonitorId="";
   private boolean returnToPermissionHubAfterCapture=false;
@@ -91,7 +93,7 @@ public final class MainActivity extends Activity {
   private String pendingExitProfile="",pendingExitCountry="",pendingDirectCountry="";
   private long pendingDirectExitEpoch=-1L;
   private boolean pendingProviderWithoutBaseline;
-  private String pendingProviderCountry="";
+  private boolean pendingVpnApproved;
   private final Handler handler=new Handler(Looper.getMainLooper());
   private final ExecutorService io=Executors.newSingleThreadExecutor();
   // The one-time claim must finish or fail on its original request
@@ -236,13 +238,13 @@ public final class MainActivity extends Activity {
   }
   @Override public void onCreate(Bundle b){super.onCreate(b);DesignSystem.configure(this);
     if(b!=null){
+      pendingProviderCountry=b.getString("pending_vpn_provider_country","");
       pendingVpnKeepLan=b.getBoolean("pending_vpn_keep_lan",false);
       pendingExitProfile=b.getString("pending_vpn_exit_profile","");
       pendingExitCountry=b.getString("pending_vpn_exit_country","");
       pendingDirectCountry=b.getString("pending_vpn_direct_country","");
       pendingDirectExitEpoch=b.getLong("pending_vpn_exit_epoch",-1L);
       pendingProviderWithoutBaseline=b.getBoolean("pending_vpn_no_baseline");
-      pendingProviderCountry=b.getString("pending_vpn_provider_country","");
       String pending=b.getString("pending_folder_bundle");
       if(pending!=null)pendingFolderBundle=Uri.parse(pending);
     }
@@ -1038,22 +1040,22 @@ public final class MainActivity extends Activity {
     Runnable refresh=()->{
       if(running[0]||destroyed||holder[0]==null||!holder[0].isShowing())return;
       running[0]=true;
-      state.setText("Measuring current egress…");state.setTextColor(DesignSystem.PURPLE);
+      state.setText("Checking your public address…");state.setTextColor(DesignSystem.PURPLE);
       ipv4.setText("—");ipv6.setText("—");country.setText("—");route.setText("—");compare.setText("");
       holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
       holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
       try{vpnObservationIo.execute(()->{
-        JSONObject evidence=null;String failure="";
+        JSONObject evidence=null;
         try{evidence=ControlVpnVerification.observeExit(app);}
-        catch(Exception error){failure=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();}
-        final JSONObject row=evidence;final String reason=failure;
+        catch(Exception unavailable){}
+        final JSONObject row=evidence;
         runOnUiThread(()->{
           running[0]=false;
           if(destroyed||!holder[0].isShowing())return;
           holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
           if(row==null||!row.optBoolean("ok")){
             state.setText("Current IP unavailable");state.setTextColor(DesignSystem.WARNING);
-            compare.setText(reason.replace('_',' '));return;
+            compare.setText("Make sure you’re online, then tap Refresh to try again.");return;
           }
           String ip=row.optString("public_ipv4",""),v6=row.optString("public_ipv6","");
           String code=row.optString("observed_country_code","");
@@ -1106,7 +1108,12 @@ public final class MainActivity extends Activity {
           if(systemVpn)compare.append("\nPublic observations only. Control did not verify this provider’s privacy, GPS or Windows link.");
           holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!ip.isEmpty()||!v6.isEmpty());
         });
-      });}catch(java.util.concurrent.RejectedExecutionException stopped){running[0]=false;}
+      });}catch(java.util.concurrent.RejectedExecutionException stopped){
+        running[0]=false;
+        state.setText("Current IP unavailable");
+        state.setTextColor(DesignSystem.WARNING);
+        holder[0].getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+      }
     };
     button(speeds,"Short speed measurement","activity",false,()->{
       if(running[0]){toast("Current IP measurement is still running");return;}
@@ -1118,10 +1125,14 @@ public final class MainActivity extends Activity {
       holder[0].dismiss();showVpnSustainedMeasurement(!activeVpnRoute());
     });
     gap(speeds,7);
-    button(speeds,"Upload and DNS checks","activity",false,()->{
-      if(running[0]){toast("Current IP measurement is still running");return;}
-      holder[0].dismiss();showVpnUploadActions();
-    });
+    if(ControlPrivateVpn.hasUploadObserver(this)){
+      button(speeds,"Upload and DNS checks","activity",false,()->{
+        if(running[0]){toast("Current IP measurement is still running");return;}
+        holder[0].dismiss();showVpnUploadActions();
+      });
+    }else{
+      wide(speeds,t("Upload and DNS checks are not available.",12,DesignSystem.MUTED,false));
+    }
     wide(page,speeds);
     ScrollView scroll=new ScrollView(this);scroll.addView(page);
     holder[0]=new AlertDialog.Builder(this).setView(scroll).setNegativeButton("Close",null)
@@ -1155,37 +1166,86 @@ public final class MainActivity extends Activity {
   }
   private void showVpnUploadActions(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Independent VPN checks");
-    boolean configured=ControlPrivateVpn.hasUploadObserver(this);
-    page.add(page.body,page.text(configured?"Independent receiver configured.":"An independent HTTPS receiver is required.",15,DesignSystem.TEXT,true));
+    if(!ControlPrivateVpn.hasUploadObserver(this)){
+      toast("Upload and DNS checks are not available.");return;
+    }
+    page.add(page.body,page.text("Independent checks are available.",15,DesignSystem.TEXT,true));
     page.gap(8);
     page.add(page.body,page.text("The receiver confirms the exact bytes it gets. No files or Control pairing credentials are uploaded.",13,DesignSystem.MUTED,false));
     page.heading("Measurement");
-    if(configured)page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
+    page.row("activity",activeVpnRoute()?"Compare VPN upload":"Record direct upload baseline",
       "Three 4 MiB samples on this connection",()->{
         page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),false);
       });
-    if(configured)page.row("activity",activeVpnRoute()?"Compare sustained VPN upload":"Record sustained direct upload",
+    page.row("activity",activeVpnRoute()?"Compare sustained VPN upload":"Record sustained direct upload",
       "30-second sample with a 512 MiB ceiling",()->{
         page.dialog.dismiss();confirmVpnUpload(!activeVpnRoute(),true);
       });
-    if(configured)page.row("activity",activeVpnRoute()?"Compare both VPN directions":"Record combined direct baseline",
+    page.row("activity",activeVpnRoute()?"Compare both VPN directions":"Record combined direct baseline",
       "Two matched 30-second samples · up to 1 GiB total",()->{
         page.dialog.dismiss();confirmVpnBidirectional(!activeVpnRoute());
       });
-    if(configured)page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
+    page.row("globe",activeVpnRoute()?"Observe VPN DNS resolvers":"Record direct DNS resolvers",
       "Fresh challenge in your delegated test zone",()->{
         page.dialog.dismiss();confirmVpnDns(!activeVpnRoute());
       });
-    page.heading("Receiver");
-    page.row("settings",configured?"Replace receiver":"Configure receiver","Use an independent HTTPS observer you trust",()->{
-      page.dialog.dismiss();showVpnUploadObserverConfig();
-    });
-    if(configured)page.row("shield","Remove receiver","Stop new uploads to this receiver",()->{
+    page.heading("Privacy");
+    page.row("shield","Remove receiver","Stop new uploads to this receiver",()->{
       try{ControlPrivateVpn.removeUploadObserver(this);page.dialog.dismiss();showVpnUploadActions();}
       catch(Exception error){toast("Receiver could not be removed");}
     });
     page.show();
   }
+  private void showAdvancedVpnFiles(){
+    try{
+      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
+        toast("Disconnect the VPN before changing provider files.");showVpnDetails();return;
+      }
+      OwnerWorkspace page=new OwnerWorkspace(this,"Optional provider files");
+      page.add(page.body,page.text("Use a WireGuard .conf from your VPN provider. The file may contain a private key. Control reads it from Android's picker, encrypts the saved profile on this phone and does not send its contents to Windows or any website.",14,DesignSystem.MUTED,false));
+      page.row("folder","Import WireGuard file","Save a dual-stack profile without connecting",()->{
+        String[] countries=Locale.getISOCountries();
+        java.util.Arrays.sort(countries,Comparator.comparing(this::exitCountryName));
+        String[] labels=new String[countries.length];
+        for(int i=0;i<countries.length;i++)labels[i]=exitCountryName(countries[i])+" ("+countries[i]+")";
+        new AlertDialog.Builder(this).setTitle("Which country did your provider list?")
+          .setItems(labels,(choice,index)->{
+            pendingProviderCountry=countries[index];
+            try{startActivityForResult(VpnProviderDocument.picker(),VPN_PROVIDER_DOCUMENT_REQUEST);page.dialog.dismiss();}
+            catch(Exception unavailable){pendingProviderCountry="";toast("Android's file picker is unavailable.");}
+          }).setNegativeButton("Cancel",null).show();
+      });
+      for(String label:ControlPrivateVpn.providerDocumentNames(this)){
+        String country=ControlPrivateVpn.savedExitTarget(this,label);
+        page.row("globe",label,"Declared country: "+exitCountryName(country),()->{
+          try{ControlPrivateVpn.selectProviderDocument(this,label);page.dialog.dismiss();showVpnDetails();}
+          catch(Exception unavailable){toast("The saved profile could not be selected. Existing settings are unchanged.");}
+        });
+      }
+      page.show();
+    }catch(Exception unavailable){toast("Provider files are unavailable.");}
+  }
+  private void importVpnProviderDocument(Uri uri,String country){
+    if(uri==null||!VpnEvidencePolicy.validExitCountry(country))return;
+    if(activeVpnRoute()){toast("Disconnect the existing VPN first.");return;}
+    try{vpnObservationIo.execute(()->{
+      String text;
+      try{text=VpnProviderDocument.read(getContentResolver(),uri);}
+      catch(Exception unreadable){runOnUiThread(()->{
+        if(!destroyed){toast("Could not read the selected WireGuard file.");showVpnDetails();}
+      });return;}
+      runOnUiThread(()->{
+        if(destroyed||foregroundActivity()!=this)return;
+        try{
+          if(activeVpnRoute())throw new IllegalStateException("Another VPN is active");
+          ControlPrivateVpn.importProviderDocument(this,text,country);
+          toast("Provider file saved on this phone. No connection started.");
+        }catch(Exception rejected){toast("Could not save this profile. Use a current WireGuard file with IPv4, IPv6 and DNS; disconnect any active VPN.");}
+        showVpnDetails();
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Provider file import is unavailable.");}
+  }
+
   private void showVpnUploadObserverConfig(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Upload receiver");
     page.heading("Independent HTTPS service");
@@ -1376,7 +1436,6 @@ public final class MainActivity extends Activity {
       boolean active=tunnel.optBoolean("active"),full=tunnel.optBoolean("full_tunnel_owner_approved");
       boolean systemVpn=!active&&activeVpnRoute();
       boolean changing=tunnel.optBoolean("transition_in_progress");
-      boolean regionalAvailable=!active&&!systemVpn&&ControlPrivateVpn.regionalDefaultAvailable(this);
       OwnerWorkspace page=new OwnerWorkspace(this,"Public IP and location");
       LinearLayout privacy=card();
       rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
@@ -1384,22 +1443,25 @@ public final class MainActivity extends Activity {
       String current=changing?"Connection changing…":
         systemVpn?"Another Android VPN is active. Its public exit has not been checked here.":
         active?(tunnel.optBoolean("active_profile_verified")?
-          full?"Connected. Public exit not checked.":"Private routes only. Public location is not protected.":
+          full?"VPN active. Location not checked.":"Private routes only. Public location is not protected.":
           "VPN active; the current connection could not be verified."):
-        regionalAvailable?"Not connected":"No regional connection is set up on this device.";
+        "Not connected";
       TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
       TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
       exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
       gap(privacy,9);
-      wide(privacy,t("Control picks an eligible connection automatically and checks whether both public IPs appear in a different country.",13,DesignSystem.MUTED,false));
-      if(regionalAvailable){
-        gap(privacy,6);
-        wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. If needed, your paired Windows connection requests access using a phone-generated public key. No GPS is accessed.",12,DesignSystem.MUTED,false));
-      }
       if(!changing){
+        if(!active&&!systemVpn){
+          wide(privacy,t("Control finds a location automatically. If needed, it will reconnect to your computer and request VPN access using this phone’s public key.",14,DesignSystem.MUTED,false));
+          gap(privacy,6);
+          wide(privacy,t("Connect checks your addresses with ipify and Cloudflare before and after connecting. Your GPS location won’t change.",12,DesignSystem.MUTED,false));
+        }
         gap(privacy,12);
         if(active||systemVpn)button(privacy,"Check location","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
-        else if(regionalAvailable)button(privacy,"Connect","shield",true,()->{page.dialog.dismiss();beginDefaultRegionalExit();});
+        else button(privacy,"Connect","shield",true,()->{
+          if(!page.dialog.isShowing())return;
+          page.dialog.dismiss();beginDefaultRegionalExit();
+        });
       }
       page.add(page.body,privacy);
       if(active&&full&&!changing){
@@ -1430,9 +1492,9 @@ public final class MainActivity extends Activity {
         });
       }
       page.heading("More");
-      if(!active&&!systemVpn&&!changing)
-        page.row("folder","Provider files","Optional: import or select a WireGuard profile",()->{
-          page.dialog.dismiss();showVpnProviderFiles();
+      if(!active&&!systemVpn&&!changing&&ControlPrivateVpn.providerDocumentNames(this).length>1)
+        page.row("globe","Saved locations","Use another location already on this phone",()->{
+          page.dialog.dismiss();showVpnSavedLocations();
         });
       if(systemVpn)page.row("settings","Android VPN settings","Inspect Android’s existing connection; Control will not replace it",()->{
         try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}
@@ -1448,6 +1510,15 @@ public final class MainActivity extends Activity {
         @Override public void run(){
           if(destroyed||!page.dialog.isShowing())return;
           if(remoteHostResumed){
+            // After Android settings or a completed transition, refresh the
+            // available actions as well as the label. Never start a connection
+            // here or replace a sheet under a consent/confirmation dialog.
+            if(page.root.hasWindowFocus()){
+              boolean changed=ControlPrivateVpn.menuChanged(tunnel);
+              if(!active&&!changing)try{changed|=systemVpn!=activeVpnRoute();}
+              catch(RuntimeException unknown){/* Unknown is not a disconnect. */}
+              if(changed){page.dialog.dismiss();showVpnDetails();return;}
+            }
             applyExitSummary(publicStatus,exitEvidence,current,systemVpn||(active&&full));
           }else{
             publicStatus.setText(systemVpn?"Waiting for current VPN status…":current);
@@ -1462,54 +1533,23 @@ public final class MainActivity extends Activity {
       showLatest.run();
     }catch(Exception e){toast("VPN status unavailable.");}
   }
-  private void showVpnProviderFiles(){
+  // Keep installations with existing private locations usable without
+  // sending a new owner through a provider or document picker.
+  private void showVpnSavedLocations(){
     try{
-      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
-        toast("Disconnect the VPN before changing provider files.");showVpnDetails();return;
-      }
-      OwnerWorkspace page=new OwnerWorkspace(this,"Provider files");
-      page.add(page.body,page.text("Use a WireGuard .conf from your VPN provider. The file may contain a private key. Control reads it from Android's picker, encrypts the saved profile on this phone and does not send its contents to Windows or any website.",14,DesignSystem.MUTED,false));
-      page.row("folder","Import WireGuard file","Save a dual-stack profile without connecting",()->{
-        String[] countries=Locale.getISOCountries();
-        java.util.Arrays.sort(countries,Comparator.comparing(this::exitCountryName));
-        String[] labels=new String[countries.length];
-        for(int i=0;i<countries.length;i++)labels[i]=exitCountryName(countries[i])+" ("+countries[i]+")";
-        new AlertDialog.Builder(this).setTitle("Which country did your provider list?")
-          .setItems(labels,(choice,index)->{
-            pendingProviderCountry=countries[index];
-            try{startActivityForResult(VpnProviderDocument.picker(),VPN_PROVIDER_DOCUMENT_REQUEST);page.dialog.dismiss();}
-            catch(Exception unavailable){pendingProviderCountry="";toast("Android's file picker is unavailable.");}
-          }).setNegativeButton("Cancel",null).show();
-      });
+      if(!vpnRouteStillFree()){showVpnDetails();return;}
+      OwnerWorkspace page=new OwnerWorkspace(this,"Saved locations");
       for(String label:ControlPrivateVpn.providerDocumentNames(this)){
         String country=ControlPrivateVpn.savedExitTarget(this,label);
-        page.row("globe",label,"Declared country: "+exitCountryName(country),()->{
-          try{ControlPrivateVpn.selectProviderDocument(this,label);page.dialog.dismiss();showVpnDetails();}
-          catch(Exception unavailable){toast("The saved profile could not be selected. Existing settings are unchanged.");}
+        page.row("globe",exitCountryName(country),label,()->{
+          try{
+            if(!vpnRouteStillFree()){page.dialog.dismiss();showVpnDetails();return;}
+            ControlPrivateVpn.selectProviderDocument(this,label);page.dialog.dismiss();showVpnDetails();
+          }catch(Exception unavailable){toast("Could not select that location. Nothing was changed.");}
         });
       }
       page.show();
-    }catch(Exception unavailable){toast("Provider files are unavailable.");}
-  }
-  private void importVpnProviderDocument(Uri uri,String country){
-    if(uri==null||!VpnEvidencePolicy.validExitCountry(country))return;
-    if(activeVpnRoute()){toast("Disconnect the existing VPN first.");return;}
-    try{vpnObservationIo.execute(()->{
-      String text;
-      try{text=VpnProviderDocument.read(getContentResolver(),uri);}
-      catch(Exception unreadable){runOnUiThread(()->{
-        if(!destroyed){toast("Could not read the selected WireGuard file.");showVpnDetails();}
-      });return;}
-      runOnUiThread(()->{
-        if(destroyed||foregroundActivity()!=this)return;
-        try{
-          if(activeVpnRoute())throw new IllegalStateException("Another VPN is active");
-          ControlPrivateVpn.importProviderDocument(this,text,country);
-          toast("Provider file saved on this phone. No connection started.");
-        }catch(Exception rejected){toast("Could not save this profile. Use a current WireGuard file with IPv4, IPv6 and DNS; disconnect any active VPN.");}
-        showVpnDetails();
-      });
-    });}catch(java.util.concurrent.RejectedExecutionException stopped){toast("Provider file import is unavailable.");}
+    }catch(Exception unavailable){toast("Saved locations are unavailable.");}
   }
 
   private void applyExitSummary(TextView status,TextView detail,String initial,boolean expectsVpnRoute){
@@ -1562,7 +1602,7 @@ public final class MainActivity extends Activity {
           " KiB received / "+tunnel.optLong("real_bytes_sent",0)/1024+" KiB sent",13,DesignSystem.MUTED,false));
     }
     if(!tunnel.optString("error_code","").isEmpty())
-      page.add(page.body,page.text("Connection issue: "+tunnel.optString("error_code").replace('_',' '),13,DesignSystem.WARNING,false));
+      page.add(page.body,page.text("The last connection check found a problem. Recheck your VPN status.",13,DesignSystem.WARNING,false));
     page.show();
   }
   private JSONObject vpnDisplaySnapshot()throws Exception{
@@ -1575,87 +1615,9 @@ public final class MainActivity extends Activity {
     return tunnel;
   }
   private String exitCountryName(String country){return new Locale("",country).getDisplayCountry();}
-  private void beginDefaultRegionalExit(){
-    try{
-      if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("transition_in_progress")){
-        showVpnDetails();return;
-      }
-      if(!ControlPrivateVpn.regionalDefaultAvailable(this)){
-        toast("No regional connection is set up. Nothing was started.");showVpnDetails();return;
-      }
-      boolean checkManagedFirst=!ControlPrivateVpn.hasSavedRegionalDefault(this);
-      OwnerWorkspace progress=new OwnerWorkspace(this,"Checking location");
-      progress.add(progress.body,progress.text(checkManagedFirst?"Checking whether a regional relay is configured…":
-        "Checking your direct public addresses…",16,DesignSystem.TEXT,true));
-      progress.show();
-      try{vpnObservationIo.execute(()->{
-        JSONObject observed=null;
-        String offered="",failure="";
-        try{
-          if(checkManagedFirst)offered=ManagedRegionalProvisioner.configuredCountry(getApplicationContext());
-          observed=ControlVpnVerification.observeExit(getApplicationContext());
-        }catch(ManagedRegionalProvisioner.Rejected unavailable){failure=unavailable.getMessage();}
-        catch(Exception unavailable){if(checkManagedFirst&&offered.isEmpty())
-          failure="Could not check the regional relay on your paired computer.";}
-        final JSONObject direct=observed;
-        final String relayCountry=offered,preflightFailure=failure;
-        runOnUiThread(()->{
-          if(destroyed||!progress.dialog.isShowing())return;
-          progress.dialog.dismiss();
-          try{
-            if(!preflightFailure.isEmpty()){toast(preflightFailure);showVpnDetails();return;}
-            if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
-                direct.optLong("direct_evidence_epoch",-1)<0||
-                !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
-              ControlPrivateVpn.DefaultRegionalConnection imported=ControlPrivateVpn.importedProviderConnection(this);
-              if(imported==null){toast("Could not verify your current country on both IP addresses. Nothing was started.");showVpnDetails();return;}
-              confirmImportedProviderWithoutBaseline(imported);return;
-            }
-            String country=direct.getString("observed_country_code");
-            long epoch=direct.getLong("direct_evidence_epoch");
-            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,country);
-            if(plan!=null)continueDefaultRegionalExit(plan,country,epoch);
-            else if(country.equals(relayCountry)){
-              toast("The default relay is in your current country. No tunnel was started.");showVpnDetails();
-            }else prepareManagedRegionalExit(country,epoch);
-          }catch(Exception unavailable){clearPendingExitCheck();toast("The private connection could not start.");showVpnDetails();}
-        });
-      });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Location check unavailable.");}
-    }catch(Exception unavailable){toast("Private connection unavailable.");}
-  }
-  private void prepareManagedRegionalExit(String country,long epoch)throws Exception{
-    ManagedRegionalProvisioner.Pending attempt=ControlPrivateVpn.reserveManagedDefault(this);
-    OwnerWorkspace progress=new OwnerWorkspace(this,"Preparing a different location");
-    progress.add(progress.body,progress.text("Checking regional availability through the paired computer…",16,DesignSystem.TEXT,true));
-    progress.show();
-    try{vpnObservationIo.execute(()->{
-      ManagedRegionalProvisioner.Lease lease=null;
-      String error="The paired regional service did not return a usable connection.";
-      boolean ended=false;
-      try{lease=ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country);}
-      catch(ManagedRegionalProvisioner.EnrollmentEnded retired){ended=true;error=retired.getMessage();}
-      catch(ManagedRegionalProvisioner.Rejected unavailable){error=unavailable.getMessage();}
-      catch(Exception unavailable){}
-      final ManagedRegionalProvisioner.Lease admitted=lease;
-      final String issue=error;
-      final boolean retired=ended;
-      runOnUiThread(()->{
-        if(destroyed||!progress.dialog.isShowing())return;
-        progress.dialog.dismiss();
-        if(admitted==null){
-          if(retired)try{ControlPrivateVpn.forgetEndedRegionalAttempt(this,attempt);}
-          catch(Exception unavailable){toast("The retired request could not be cleared.");showVpnDetails();return;}
-          toast(issue);showVpnDetails();return;
-        }
-        try{continueDefaultRegionalExit(ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch),country,epoch);}
-        catch(Exception unavailable){toast("The regional connection could not be prepared. No tunnel was started.");showVpnDetails();}
-      });
-    });}catch(java.util.concurrent.RejectedExecutionException stopped){progress.dialog.dismiss();toast("Regional connection unavailable.");}
-  }
-
   private void confirmImportedProviderWithoutBaseline(ControlPrivateVpn.DefaultRegionalConnection plan){
-    new AlertDialog.Builder(this).setTitle("Try the saved provider connection?")
-      .setMessage("Control could not verify your direct country on both IP addresses. This saved profile declares "+
+    new AlertDialog.Builder(this).setTitle("Try your saved VPN location?")
+      .setMessage("Control couldn’t check both of your internet addresses. Your saved location is "+
         exitCountryName(plan.country())+". If you continue, Control will check that the tunnel's IPv4 and IPv6 both report that country. It cannot prove a country change or IP replacement without the direct baseline.")
       .setNegativeButton("Cancel",(d,w)->showVpnDetails()).setPositiveButton("Connect",(d,w)->{
         pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
@@ -1663,12 +1625,217 @@ public final class MainActivity extends Activity {
         requestVpnConsentAndConnect();
       }).show();
   }
+
+  // This wait belongs to the visible Connect action, not the process-owned
+  // verification of a tunnel already admitted by Android.
+  @Override protected void onStop(){
+    if(vpnSetup!=null)vpnSetup.cancel();
+    super.onStop();
+  }
+  private void beginDefaultRegionalExit(){
+    if(destroyed||!remoteHostResumed||foregroundActivity()!=this||
+        vpnSetup!=null||pendingVpnKeepLan||pendingVpnApproved)return;
+    try{
+      JSONObject tunnel=vpnDisplaySnapshot();
+      if(activeVpnRoute()||tunnel.optBoolean("active")||tunnel.optBoolean("transition_in_progress")){
+        showVpnDetails();return;
+      }
+      boolean saved=ControlPrivateVpn.hasSavedRegionalDefault(this);
+      VpnSetup setup=new VpnSetup(ControlPrivateVpn.regionalPairing(this));
+      vpnSetup=setup;
+      setup.page.show();
+      if(saved)checkRegionalExit(setup,false);
+      else setup.awaitLink();
+    }catch(Exception unavailable){
+      if(vpnSetup!=null)vpnSetup.cancel();
+      toast("Could not check your VPN connection.");
+    }
+  }
+
+  private VpnSetup vpnSetup;
+  private final class VpnSetup implements Runnable {
+    final String pairing;
+    final OwnerWorkspace page=new OwnerWorkspace(MainActivity.this,"Connecting to VPN");
+    final TextView message=page.text("Checking your connection…",16,DesignSystem.TEXT,true);
+    volatile boolean cancelled;
+    String directCountry="";
+    long directEpoch=-1L,deadline;
+    boolean waiting;
+
+    VpnSetup(String pairing){
+      this.pairing=pairing;
+      page.add(page.body,message);
+      page.bottomAction("Cancel",this::cancel);
+      page.dialog.setOnDismissListener(ignored->cancel());
+    }
+    void cancel(){
+      cancelled=true;waiting=false;
+      handler.removeCallbacks(this);
+      if(vpnSetup==this)vpnSetup=null;
+      if(page.dialog.isShowing())page.dialog.dismiss();
+    }
+    boolean current(){
+      if(!cancelled&&vpnSetup==this&&!destroyed&&remoteHostResumed&&
+          foregroundActivity()==MainActivity.this&&page.dialog.isShowing())return true;
+      cancel();return false;
+    }
+    void failed(String reason,boolean link){
+      if(!current())return;
+      cancel();
+      OwnerWorkspace issue=new OwnerWorkspace(MainActivity.this,"VPN not started");
+      issue.add(issue.body,issue.text(reason,16,DesignSystem.TEXT,true));
+      if(link)issue.row("devices","Connections","Check your computer and phone access",()->{
+        issue.dialog.dismiss();show(3);
+      });
+      issue.bottomAction("Try again",()->{
+        if(!issue.dialog.isShowing())return;
+        issue.dialog.dismiss();beginDefaultRegionalExit();
+      });
+      issue.show();
+    }
+    void awaitLink(){
+      if(!current())return;
+      if(pairing.isEmpty()){
+        failed("Connect your computer and allow phone access in Connections first.",true);return;
+      }
+      try{
+        if(!pairing.equals(ControlPrivateVpn.regionalPairing(MainActivity.this))){
+          failed("Your computer connection changed. Try again.",true);return;
+        }
+        // Never call startAgent/fullRepair: those can change owner settings.
+        // Wake only the previously enabled service. It rechecks consent itself.
+        if(!ManagedRegionalProvisioner.available()){
+          message.setText("Waiting for your computer. Keep it online and leave this screen open.");
+          if(AgentService.running)PhoneDirectMcp.networkChanged();
+          else startForegroundService(new Intent(MainActivity.this,AgentService.class));
+        }
+        deadline=android.os.SystemClock.elapsedRealtime()+25_000L;
+        waiting=true;run();
+      }catch(Exception unavailable){failed("Could not reach your computer.",true);}
+    }
+    @Override public void run(){
+      if(!waiting||!current())return;
+      try{
+        if(!pairing.equals(ControlPrivateVpn.regionalPairing(MainActivity.this))){
+          failed("Your computer connection changed. Try again.",true);return;
+        }
+        if(android.os.SystemClock.elapsedRealtime()>=deadline){
+          failed("Your computer did not reconnect. Check that it is online and try again.",true);return;
+        }
+        // Poll local session state only. Never replay a lease request here.
+        if(!ManagedRegionalProvisioner.available()){handler.postDelayed(this,1000L);return;}
+        waiting=false;
+        if(!vpnRouteStillFree()){cancel();showVpnDetails();return;}
+        checkRegionalExit(this,true);
+      }catch(Exception unavailable){failed("Could not confirm your computer connection.",true);}
+    }
+  }
+  private boolean vpnRouteStillFree()throws Exception{
+    JSONObject tunnel=vpnDisplaySnapshot();
+    return !activeVpnRoute()&&!tunnel.optBoolean("active")&&!tunnel.optBoolean("transition_in_progress");
+  }
+  private void checkRegionalExit(VpnSetup setup,boolean checkManagedFirst){
+    if(!setup.current())return;
+    boolean needBaseline=setup.directCountry.isEmpty();
+    setup.message.setText(checkManagedFirst?"Checking for a VPN location…":"Checking your current location…");
+    try{vpnObservationIo.execute(()->{
+      JSONObject observed=null;
+      String offered="",failure="";
+      try{
+        if(setup.cancelled)return;
+        if(checkManagedFirst)offered=ManagedRegionalProvisioner.configuredCountry(getApplicationContext(),setup.pairing);
+        if(needBaseline&&!setup.cancelled)observed=ControlVpnVerification.observeExit(getApplicationContext());
+      }catch(ManagedRegionalProvisioner.Rejected unavailable){failure=unavailable.getMessage();}
+      catch(Exception unavailable){if(checkManagedFirst&&offered.isEmpty())
+        failure="Could not check VPN locations on your computer. Make sure it is online.";}
+      final JSONObject direct=observed;
+      final String relayCountry=offered,preflightFailure=failure;
+      runOnUiThread(()->{
+        if(!setup.current())return;
+        try{
+          if(!preflightFailure.isEmpty()){setup.failed(preflightFailure,false);return;}
+          if(!vpnRouteStillFree()){setup.cancel();showVpnDetails();return;}
+          if(needBaseline){
+            if(direct==null||!"normal_baseline".equals(direct.optString("exit_comparison"))||
+                direct.optLong("direct_evidence_epoch",-1)<0||
+                !"IPv4 and IPv6".equals(direct.optString("country_observed_address_family"))){
+              ControlPrivateVpn.DefaultRegionalConnection imported=ControlPrivateVpn.importedProviderConnection(this);
+              if(imported==null){setup.failed("Could not check both internet addresses. Try a different network.",false);return;}
+              setup.cancel();confirmImportedProviderWithoutBaseline(imported);return;
+            }
+            String country=direct.getString("observed_country_code");
+            long epoch=direct.getLong("direct_evidence_epoch");
+            if(!ControlVpnVerification.sameDirectCountryBaseline(this,country,epoch)){
+              setup.failed("Your network changed. Try again.",false);return;
+            }
+            ControlPrivateVpn.DefaultRegionalConnection plan=ControlPrivateVpn.prepareRegionalDefault(this,country);
+            if(plan!=null){setup.cancel();continueDefaultRegionalExit(plan,country,epoch);return;}
+            setup.directCountry=country;setup.directEpoch=epoch;
+          }
+          // An expired or same-country saved connection cannot skip relay
+          // readiness. Reuse this exact recent baseline instead of probing twice.
+          if(!checkManagedFirst){setup.awaitLink();return;}
+          if(setup.directCountry.equals(relayCountry)){
+            setup.failed("A VPN location outside your country is not available right now.",false);return;
+          }
+          prepareManagedRegionalExit(setup,relayCountry);
+        }catch(Exception unavailable){setup.failed("Could not prepare the VPN connection. Try again.",false);}
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){setup.failed("Location check unavailable.",false);}
+  }
+  private void prepareManagedRegionalExit(VpnSetup setup,String offered)throws Exception{
+    String country=setup.directCountry;
+    long epoch=setup.directEpoch;
+    if(!setup.current())return;
+    if(!ControlVpnVerification.sameDirectCountryBaseline(this,country,epoch)){
+      setup.failed("Your network changed. Try again.",false);return;
+    }
+    if(!ManagedRegionalProvisioner.available()||!setup.pairing.equals(ControlPrivateVpn.regionalPairing(this))){
+      setup.failed("The computer connection changed. Try again.",true);return;
+    }
+    ManagedRegionalProvisioner.Pending attempt=ControlPrivateVpn.reserveManagedDefault(this,setup.pairing);
+    setup.message.setText("Preparing your private connection…");
+    try{vpnObservationIo.execute(()->{
+      ManagedRegionalProvisioner.Lease lease=null;
+      String error="Could not confirm a VPN location. Try again to check the same request.";
+      boolean ended=false;
+      try{
+        if(setup.cancelled)return;
+        if(ControlVpnVerification.sameDirectCountryBaseline(getApplicationContext(),country,epoch)&&!setup.cancelled)
+          lease=ManagedRegionalProvisioner.request(getApplicationContext(),attempt,country);
+        else error="Your network changed. Try again.";
+      }catch(ManagedRegionalProvisioner.EnrollmentEnded retired){ended=true;error=retired.getMessage();}
+      catch(ManagedRegionalProvisioner.Rejected unavailable){error=unavailable.getMessage();}
+      catch(Exception unavailable){}
+      final ManagedRegionalProvisioner.Lease admitted=lease;
+      final String issue=error;
+      final boolean retired=ended;
+      runOnUiThread(()->{
+        if(!setup.current())return;
+        if(admitted==null){
+          if(retired)try{ControlPrivateVpn.forgetEndedRegionalAttempt(this,attempt);}
+          catch(Exception unavailable){setup.failed("Could not clear the expired request.",false);return;}
+          setup.failed(issue,false);return;
+        }
+        try{
+          if(!offered.equals(admitted.country())||!vpnRouteStillFree()||
+              !setup.pairing.equals(ControlPrivateVpn.regionalPairing(this))){
+            setup.failed("The VPN location or connection changed. Try again.",false);return;
+          }
+          ControlPrivateVpn.DefaultRegionalConnection plan=
+              ControlPrivateVpn.acceptManagedDefault(this,attempt,admitted,country,epoch);
+          setup.cancel();continueDefaultRegionalExit(plan,country,epoch);
+        }catch(Exception unavailable){setup.failed("Could not verify the VPN location. Try again.",false);}
+      });
+    });}catch(java.util.concurrent.RejectedExecutionException stopped){setup.failed("VPN service unavailable.",false);}
+  }
   private void continueDefaultRegionalExit(ControlPrivateVpn.DefaultRegionalConnection plan,String directCountry,long epoch){
     pendingExitProfile=plan.profile();pendingExitCountry=plan.country();
     pendingDirectCountry=directCountry;pendingDirectExitEpoch=epoch;pendingProviderWithoutBaseline=false;
     requestVpnConsentAndConnect();
   }
   private void clearPendingExitCheck(){
+    pendingVpnKeepLan=false;pendingVpnApproved=false;
     pendingExitProfile="";pendingExitCountry="";pendingDirectCountry="";pendingDirectExitEpoch=-1L;pendingProviderWithoutBaseline=false;
   }
   private void showProtectedSwitchSetup(){
@@ -1716,12 +1883,26 @@ public final class MainActivity extends Activity {
   }
   private void requestVpnConsentAndConnect(boolean keepLan){
     try{
-      pendingVpnKeepLan=true;
+      if(!keepLan||destroyed||!remoteHostResumed||foregroundActivity()!=this||pendingExitProfile.isEmpty()){
+        clearPendingExitCheck();return;
+      }
       Intent permission=ControlPrivateVpn.consentIntent(this);
       if(permission!=null){
+        pendingVpnKeepLan=true;
         startActivityForResult(permission,VPN_REQUEST);
       }else connectPreservedVpn();
-    }catch(Exception e){clearPendingExitCheck();toast("Unable to start VPN: "+e.getClass().getSimpleName());}
+    }catch(Exception e){clearPendingExitCheck();toast("Could not start the VPN. Try again.");}
+  }
+  private void resumeApprovedVpn(){
+    // Android may return the permission result before onResume restores
+    // foreground ownership. Do not persist approvals or consume them twice.
+    if(!pendingVpnApproved||!remoteHostResumed)return;
+    pendingVpnApproved=false;
+    if(destroyed||foregroundActivity()!=this||pendingExitProfile.isEmpty()){
+      clearPendingExitCheck();return;
+    }
+    try{connectPreservedVpn();}
+    catch(Exception unavailable){clearPendingExitCheck();toast("Could not start the VPN. Try again.");}
   }
   private void connectPreservedVpn(){
     final String expectedProfile=pendingExitProfile,targetCountry=pendingExitCountry,directCountry=pendingDirectCountry;
@@ -1777,7 +1958,9 @@ public final class MainActivity extends Activity {
             case "paired_lan_worker_registration_missing"->"Windows could not find its saved phone registration.";
             case "paired_lan_timeout","paired_lan_connection_refused"->"The Windows worker did not answer the private network check.";
             case "paired_lan_post_activation_unverified"->"The return connection could not be confirmed after VPN activation.";
-            default->"Connection verification: "+code.replace('_',' ');
+            case "authenticated_control_route_unverified"->"Check that your computer is online and paired with this phone.";
+            case "vpn_rollback_unverified","default_exit_disconnect_unverified"->"Check the VPN in Android settings before continuing.";
+            default->"Confirm your internet connection and try again.";
           };
           details.setText(message+"\n\n"+reason);
         }
@@ -1789,7 +1972,7 @@ public final class MainActivity extends Activity {
 
   private void finishVpnExitCheck(OwnerWorkspace page,TextView title,TextView details,String profile,
                                   String target,long directEpoch,long generation,boolean noDirectBaseline){
-    String line="VPN connected. Public exit not verified.",description="Check the public exit again on a stable connection.";
+    String line="Public location not verified.",description="Check the public exit again on a stable connection.";
     boolean confirmed=false;
     try{
       JSONObject observed=ControlVpnVerification.observeExit(getApplicationContext());
@@ -2233,6 +2416,12 @@ public final class MainActivity extends Activity {
     settingRow(advanced,"activity","Test speaker and microphone now","Run the local audio self-test",this::testVoiceDialogue);
     voiceTestStatus=t("",12,DesignSystem.MUTED,false);wide(advanced,voiceTestStatus);
     settingRow(advanced,"storage","Check installed speech packs","Inspect speech engine support",()->{page.dialog.dismiss();VoicePackReadiness.show(this);});
+    settingRow(advanced,"folder","Optional VPN profile import","Choose an existing provider file; Connect does not require one",()->{
+      page.dialog.dismiss();showAdvancedVpnFiles();
+    });
+    settingRow(advanced,"settings","VPN test receiver","Manage the optional independent upload and DNS service",()->{
+      page.dialog.dismiss();showVpnUploadObserverConfig();
+    });
     settingRow(advanced,"settings","Android developer options","Open system developer settings",()->{page.dialog.dismiss();openPermissionStep(9);});
     page.add(page.body,advanced);page.show();
   }
@@ -5173,6 +5362,7 @@ public final class MainActivity extends Activity {
     super.onResume();
     remoteHostResumed=true;updateEmbeddedScreenVisibility();
     visibleActivity = new java.lang.ref.WeakReference<>(this);
+    resumeApprovedVpn();
     // Restore approved local reminder deadlines even when the owner has
     // deliberately stopped remote Control access.
     try{io.execute(()->ReminderAlarmReceiver.restore(getApplicationContext()));}
@@ -5300,9 +5490,14 @@ public final class MainActivity extends Activity {
       return;
     }
     if(request==VPN_REQUEST){
-      if(code==RESULT_OK)connectPreservedVpn();
-      else{clearPendingExitCheck();toast("Android VPN authorization declined; existing connection unchanged");}
+      if(!pendingVpnKeepLan)return;
+      if(destroyed||pendingExitProfile.isEmpty()){clearPendingExitCheck();return;}
       pendingVpnKeepLan=false;
+      if(code!=RESULT_OK){
+        clearPendingExitCheck();toast("VPN permission declined. Your connection is unchanged.");return;
+      }
+      pendingVpnApproved=true;
+      resumeApprovedVpn();
     }
   }
   private void registerPhone(){
@@ -5359,13 +5554,13 @@ public final class MainActivity extends Activity {
   private static String ipAddress(){try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback())continue;for(java.net.InetAddress a:Collections.list(n.getInetAddresses())){if(a instanceof Inet4Address&&!a.isLoopbackAddress()&&a.isSiteLocalAddress())return a.getHostAddress();}}}catch(Exception ignored){}return "Unavailable";}
   @Override public void onBackPressed(){if(currentTab==1&&web!=null&&web.canGoBack())web.goBack();else if(currentTab!=0)show(0);else super.onBackPressed();}
   @Override protected void onSaveInstanceState(Bundle out){
+    out.putString("pending_vpn_provider_country",pendingProviderCountry);
     out.putBoolean("pending_vpn_keep_lan",pendingVpnKeepLan);
     out.putString("pending_vpn_exit_profile",pendingExitProfile);
     out.putString("pending_vpn_exit_country",pendingExitCountry);
     out.putString("pending_vpn_direct_country",pendingDirectCountry);
     out.putLong("pending_vpn_exit_epoch",pendingDirectExitEpoch);
     out.putBoolean("pending_vpn_no_baseline",pendingProviderWithoutBaseline);
-    out.putString("pending_vpn_provider_country",pendingProviderCountry);
     if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
     if(transferWindow!=null&&activeTransferId!=null&&retainedReadAllowed(activeTransferId)){
       byte[] evidence=transferWindow.checkpoint(prefs.getString("last_transfer_id",""));

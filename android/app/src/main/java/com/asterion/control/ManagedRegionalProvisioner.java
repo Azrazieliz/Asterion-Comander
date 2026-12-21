@@ -17,7 +17,7 @@ import java.util.Set;
  * The phone's WireGuard private key never leaves its encrypted local store. */
 final class ManagedRegionalProvisioner {
     static final String ROUTE="/api/v1/vpn/default-regional";
-    private static final long MAX_LEASE_MS=24L*60*60*1000;
+    private static final long MIN_LEASE_MS=120_000L,MAX_LEASE_MS=24L*60*60*1000;
     private static final Set<String> FIELDS=Set.of("attempt_id","public_key","country",
         "peer_public_key","endpoint","client_ipv4","client_ipv6","dns","expires_at_ms");
     record Pending(String id,String publicKey,String privateKey,String priorProfile,String pairing){
@@ -26,11 +26,18 @@ final class ManagedRegionalProvisioner {
     record Lease(String country,String configuration,long expiry){
         @Override public String toString(){return "Regional lease "+country;}
     }
-    static final class Rejected extends IOException{
+    static class Rejected extends IOException{
         Rejected(String error){super(error);}
     }
+    private static final class LeaseTooSoon extends Rejected {
+        final long seconds;
+        LeaseTooSoon(long remainingMillis){
+            super("The lease has too little time left to connect.");
+            seconds=(remainingMillis+999L)/1000L;
+        }
+    }
     static final class EnrollmentEnded extends IOException {
-        EnrollmentEnded(){super("The previous regional request expired or was retired. Tap Connect to try again.");}
+        EnrollmentEnded(){super("The previous VPN request has ended. Try again to start a new one.");}
     }
     private ManagedRegionalProvisioner(){}
 
@@ -39,24 +46,27 @@ final class ManagedRegionalProvisioner {
         return session!=null&&session.current();
     }
 
-    static String configuredCountry(Context c)throws Exception{
-        String token=c.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");
+    static String configuredCountry(Context c,String expectedPairing)throws Exception{
+        String token=ControlPrivateVpn.regionalEnrollmentBearer(c,expectedPairing);
         JSONObject result=WindowsReverseRpc.requestWindows(c,"GET",ROUTE,token,null);
+        ControlPrivateVpn.regionalEnrollmentBearer(c,expectedPairing);
         int status=result.optInt("status",-1);
         JSONObject body=result.getJSONObject("body");
-        if(status==503&&"not_configured".equals(body.opt("state")))
-            throw new Rejected("Your paired computer has no regional relay configured. No tunnel was started.");
+        if(status==503&&body.length()==1&&"not_configured".equals(body.opt("state")))
+            throw new Rejected("Your computer is online, but it has no VPN location available. Your connection is unchanged.");
         String country=body.optString("country","");
         if(status!=200||body.length()!=2||!"configured".equals(body.opt("state"))||
             !VpnEvidencePolicy.validExitCountry(country))
-            throw new Rejected("The paired computer could not confirm a regional relay. No tunnel was started.");
+            throw new Rejected("Your computer could not confirm a VPN location. Try again later.");
         return country;
     }
 
     static Lease request(Context c,Pending pending,String directCountry)throws Exception{
-        String token=ControlPrivateVpn.regionalEnrollmentBearer(c,pending);
+        String token=ControlPrivateVpn.regionalEnrollmentBearer(c,pending.pairing());
         JSONObject result=WindowsReverseRpc.requestWindows(c,"POST",ROUTE,token,
             new JSONObject().put("attempt_id",pending.id()).put("public_key",pending.publicKey()));
+        // A lease or retirement receipt cannot outlast the owner’s approval.
+        ControlPrivateVpn.regionalEnrollmentBearer(c,pending.pairing());
         int status=result.optInt("status",-1);
         if(status==410){
             JSONObject ended=result.getJSONObject("body");
@@ -65,9 +75,22 @@ final class ManagedRegionalProvisioner {
                 "enrollment_ended".equals(ended.opt("state")))throw new EnrollmentEnded();
         }
         if(status!=200)throw new Rejected(status==503?
-            "The regional service is not configured on the connected Windows worker.":
-            "The paired regional service did not issue a verified connection.");
-        return parseLease(result.getJSONObject("body"),pending,directCountry,System.currentTimeMillis());
+            "No VPN location is available right now.":
+            "Your computer could not confirm a VPN connection.");
+        try{
+            return parseLease(result.getJSONObject("body"),pending,directCountry,System.currentTimeMillis());
+        }catch(LeaseTooSoon shortLease){
+            // A valid but short lease is not a terminal receipt. Preserve
+            // the original attempt until the broker confirms its retirement.
+            throw new Rejected("No VPN was started. Wait about "+shortLease.seconds+
+                (shortLease.seconds==1?" second":" seconds")+", then try again.");
+        }catch(Rejected invalid){
+            // Preserve the validation cause internally, never display field names
+            // or protocol diagnostics on the owner's Connect screen.
+            Rejected unavailable=new Rejected("Could not verify this VPN location. Your connection is unchanged. Try again.");
+            unavailable.initCause(invalid);
+            throw unavailable;
+        }
     }
 
     static Lease parseLease(JSONObject body,Pending pending,String directCountry,long now)throws Exception{
@@ -83,7 +106,7 @@ final class ManagedRegionalProvisioner {
         if(!(expiryValue instanceof Long)&&!(expiryValue instanceof Integer))
             throw new Rejected("The lease expiry was invalid.");
         long expiry=((Number)expiryValue).longValue();
-        if(expiry<=now||expiry-now<120000L||expiry-now>MAX_LEASE_MS)
+        if(expiry<=now||expiry-now>MAX_LEASE_MS)
             throw new Rejected("The lease is expired or has an invalid lifetime.");
 
         String peer=body.getString("peer_public_key");
@@ -106,6 +129,8 @@ final class ManagedRegionalProvisioner {
                 throw new Rejected("The regional DNS configuration was invalid.");
             resolvers.add(address.getHostAddress());
         }
+        // Only a fully validated receipt can establish when a retry is useful.
+        if(expiry-now<MIN_LEASE_MS)throw new LeaseTooSoon(expiry-now);
         // Never install server-supplied routes, apps, commands or raw config.
         String config="[Interface]\nPrivateKey = "+pending.privateKey()+"\nAddress = "+ipv4+", "+ipv6+
             "\nDNS = "+String.join(", ",resolvers)+"\n\n[Peer]\nPublicKey = "+peer+"\nEndpoint = "+endpoint+
