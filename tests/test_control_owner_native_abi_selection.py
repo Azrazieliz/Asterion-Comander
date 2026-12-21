@@ -104,5 +104,16 @@ class OwnerNativeAbiSelectionTest(unittest.TestCase):
         self.assertNotIn("ownerNativeStagePin", source_tasks)
 
 
+    def test_owner_packaging_never_selects_a_legacy_model_stage(self):
+        app = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
+        self.assertIn("throw new GradleException('Legacy AI model delivery is retired",app)
+        self.assertNotIn("control_ai_release_pack.py",app)
+        self.assertNotIn("new File(aiDelivery,",app)
+        verify = app.split("def verifyOwnerAiDelivery",1)[1].split("if (nativeDelivery != null)",1)[0]
+        self.assertEqual(verify.count("requireOwnerNativeRelease()"),2)
+        self.assertIn("dependsOn verifyOwnerAiDelivery",verify)
+        self.assertIn("dependsOn 'packageRelease'",verify)
+
+
 if __name__ == "__main__":
     unittest.main()

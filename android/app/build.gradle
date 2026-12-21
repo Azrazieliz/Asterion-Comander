@@ -1,23 +1,19 @@
 plugins { id 'com.android.application' }
 
-// A real owner candidate must use the exact staged model/runtime delivery.
-// Debug/source-only CI retains its existing test fixture assets.
-def aiDeliveryPath = System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')
-def aiDelivery = aiDeliveryPath ? file(aiDeliveryPath) : null
+// Keep the retired model-pack workflow out of all current APK variants.
+if (System.getenv('ASTERION_CONTROL_AI_DELIVERY_ROOT')) {
+  throw new GradleException('Legacy AI model delivery is retired; stage the verified Control native runtime instead')
+}
 // Native candidates embed WP09 and Control once, without a model fallback.
 def nativeDeliveryPath = System.getenv('ASTERION_CONTROL_NATIVE_DELIVERY_ROOT')
 def nativeDelivery = nativeDeliveryPath ? file(nativeDeliveryPath) : null
 def aiPackPython = System.getenv('ASTERION_CONTROL_PACK_PYTHON') ?: 'python'
 def ownerApkSigner = System.getenv('ASTERION_CONTROL_APKSIGNER')
 def ownerAapt = System.getenv('ASTERION_CONTROL_AAPT')
-def aiPackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_ai_release_pack.py')
 def nativePackTool = new File(rootProject.projectDir.parentFile, 'scripts/control_native_delivery.py')
 def ownerNativeAbiTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_native_abi_plan.py')
 def controlSelfSourceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_self_source.py')
 def controlSelfSourceAssets = layout.buildDirectory.dir('generated/controlSelfSource/assets')
-if (aiDelivery != null && nativeDelivery != null) {
-  throw new GradleException('Legacy AI and native reconstruction deliveries are mutually exclusive')
-}
 // Deliberately separate private owner-only maintenance artifact. Production
 // still requires its production delivery and independent qualification.
 def maintenancePath = System.getenv('ASTERION_CONTROL_MAINTENANCE_ROOT')
@@ -26,7 +22,7 @@ def maintenanceDonor = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR')
 def maintenanceReceipt = System.getenv('ASTERION_CONTROL_MAINTENANCE_DONOR_RECEIPT')
 def maintenanceRevision = System.getenv('ASTERION_CONTROL_MAINTENANCE_REVISION')
 def maintenanceTool = new File(rootProject.projectDir.parentFile, 'scripts/control_owner_maintenance.py')
-if (maintenance != null && (aiDelivery != null || nativeDelivery != null)) {
+if (maintenance != null && nativeDelivery != null) {
   throw new GradleException('Private maintenance and production stage must be built separately')
 }
 def ownerVersionCode = System.getenv('ASTERION_CONTROL_RELEASE_VERSION_CODE')
@@ -93,14 +89,11 @@ android {
     main {
       // Owner staging replaces the ordinary asset tree; it never overlays
       // donor weights. Reviewed browser data is independent of that delivery.
-      assets.setSrcDirs([nativeDelivery != null ? new File(nativeDelivery, 'assets') :
-                        aiDelivery != null ? new File(aiDelivery, 'assets') : file('src/main/assets'),
+      assets.setSrcDirs([nativeDelivery != null ? new File(nativeDelivery, 'assets') : file('src/main/assets'),
                         file('src/browserData/assets'), controlSelfSourceAssets])
       if (nativeDelivery != null) {
         jniLibs.setSrcDirs([new File(nativeDelivery, 'jniLibs')])
         java.srcDir(new File(nativeDelivery, 'java'))
-      } else if (aiDelivery != null) {
-        jniLibs.setSrcDirs([new File(aiDelivery, 'jniLibs')])
       }
     }
   }
@@ -182,24 +175,17 @@ tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.con
   dependsOn generateControlSelfSource
 }
 
-// Owner release packaging must never silently select the legacy baseline.
-def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
-  if (nativeOwnerAbiPlan != null) {
-    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath] + ownerNativeStagePin)
-  } else if (nativeDelivery != null) {
-    commandLine aiPackPython, nativePackTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath
-  } else {
-    commandLine aiPackPython, aiPackTool.absolutePath, 'verify-stage',
-      aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'
+// Both the package prerequisite and final APK verifier are native-only.
+def requireOwnerNativeRelease = {
+  if (nativeDelivery == null || ownerVersionCode == null || !ownerApkSigner || !ownerAapt ||
+      !System.getenv('ASTERION_OWNER_KEYSTORE_PATH') || nativeOwnerAbiPlan == null) {
+    throw new GradleException('Owner packaging requires verified native ABI plan, original signer, signing tools and explicit upgrade version')
   }
+}
+def verifyOwnerAiDelivery = tasks.register('verifyOwnerAiDelivery', Exec) {
   doFirst {
-    if ((aiDelivery == null && nativeDelivery == null) || ownerVersionCode == null || !ownerApkSigner || !ownerAapt ||
-        !System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
-      throw new GradleException('Owner packaging requires verified native or legacy delivery, original signer, apksigner and explicit upgrade version')
-    }
-    if (nativeDelivery != null && nativeOwnerAbiPlan == null) {
-      throw new GradleException('Owner packaging requires a verified native ABI plan')
-    }
+    requireOwnerNativeRelease()
+    commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-stage', nativeDelivery.absolutePath] + ownerNativeStagePin)
   }
 }
 // Reverify the pinned stage for actual release assets/package tasks.
@@ -214,13 +200,9 @@ def verifyOwnerApk = tasks.register('verifyOwnerReleaseApk', Exec) {
   def common = ['--apksigner', ownerApkSigner ?: 'missing-apksigner',
     '--aapt', ownerAapt ?: 'missing-aapt', '--version-code', ownerVersionCode ?: '0',
     '--version-name', ownerVersionName ?: 'missing-version']
-  if (nativeOwnerAbiPlan != null) {
+  doFirst {
+    requireOwnerNativeRelease()
     commandLine([aiPackPython, ownerNativeAbiTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common + ownerNativeStagePin)
-  } else if (nativeDelivery != null) {
-    commandLine([aiPackPython, nativePackTool.absolutePath, 'verify-apk', apkPath, nativeDelivery.absolutePath] + common)
-  } else {
-    commandLine([aiPackPython, aiPackTool.absolutePath, 'verify-apk', apkPath,
-      aiDelivery == null ? 'missing-owner-delivery' : aiDelivery.absolutePath, '--purpose', 'production'] + common)
   }
 }
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
