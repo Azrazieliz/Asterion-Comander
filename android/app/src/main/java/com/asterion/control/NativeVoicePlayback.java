@@ -47,7 +47,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
     private final ArrayDeque<short[]> queue = new ArrayDeque<>();
     private final ArrayDeque<Envelope> envelopes = new ArrayDeque<>();
     private Guard guard;
-    private long checkedAt, advancedAt;
+    private long checkedAt, advancedAt, progressAt;
+    private final long stallNanos;
     private double playedRms;
     private static final long GUARD_INTERVAL_NS = 25_000_000L;
     private static final long PRESENTATION_FRESH_NS = 150_000_000L;
@@ -66,6 +67,10 @@ public final class NativeVoicePlayback implements AutoCloseable {
         this.factory = factory;
         this.listener = listener;
         this.maximumBufferedMillis = maximumBufferedMillis;
+        // A nonblocking write may return zero, and written frames are not
+        // presented frames. Allow startup/route latency plus two whole device
+        // queue spans before declaring a pending generation stalled.
+        stallNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(2000L + 2L * maximumBufferedMillis);
         worker = new Thread(this::run, "control-native-pcm");
         worker.setDaemon(true);
         worker.start();
@@ -121,6 +126,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
                 }
                 envelopes.addLast(new Envelope(accepted + end, Math.sqrt(squared / ((end - first) * channels))));
             }
+            // A gap between offers with no outstanding frames is not a stall.
+            if (accepted == played) progressAt = System.nanoTime();
             queue.addLast(Arrays.copyOf(samples, samples.length));
             accepted += frames;
             gate.notifyAll();
@@ -173,7 +180,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
         if (observed < played || observed > written)
             throw new IllegalStateException("Invalid device playback clock");
         if (observed > played) {
-            advancedAt = System.nanoTime();
+            advancedAt = progressAt = System.nanoTime();
             while (!envelopes.isEmpty() && envelopes.peekFirst().endFrame() < observed)
                 envelopes.removeFirst();
             playedRms = envelopes.isEmpty() ? 0 : envelopes.peekFirst().rms();
@@ -242,7 +249,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
                     if (created == null) throw new IllegalStateException("Missing PCM sink");
                     currentGuard.check();
                     synchronized (gate) {
-                        if (active(token)) { sink = created; created = null; checkedAt = System.nanoTime(); }
+                        if (active(token)) { sink = created; created = null; checkedAt = progressAt = System.nanoTime(); }
                     }
                     if (created != null) { created.pauseAndFlush(); created.close(); }
                 } catch (Exception problem) {
@@ -258,6 +265,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
                 synchronized (gate) {
                     if (!active(token)) continue;
                     updatePlayed();
+                    if (sink != null && accepted > played && System.nanoTime() - progressAt >= stallNanos)
+                        throw new java.util.concurrent.TimeoutException("Device playback clock made no progress");
                     if (played > 0 && firstAudioNanos == 0) {
                         firstAudioNanos = System.nanoTime();
                         first = true; started = firstAudioNanos;

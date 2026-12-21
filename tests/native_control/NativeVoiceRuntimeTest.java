@@ -109,6 +109,36 @@ public final class NativeVoiceRuntimeTest {
             System.out.println("timed_pcm_stop_micros=" + stopMicros + "; physical_device=false");
         }
     }
+    static void stalledOutputNeverClaimsDrain() throws Exception {
+        for (boolean acceptsWrites : new boolean[]{true, false}) {
+            CountDownLatch failed = new CountDownLatch(1);
+            AtomicInteger flushes = new AtomicInteger(), closes = new AtomicInteger(), drains = new AtomicInteger();
+            NativeVoicePlayback.Factory factory = (rate, channels, maximum) -> new NativeVoicePlayback.Sink() {
+                public int write(short[] pcm, int offset, int count) { return acceptsWrites ? count : 0; }
+                public void play() {}
+                public long playedFrames() { return 0; }
+                public void pauseAndFlush() { flushes.incrementAndGet(); }
+                public void close() { closes.incrementAndGet(); }
+            };
+            try (NativeVoicePlayback playback = new NativeVoicePlayback(factory, new NativeVoicePlayback.Listener() {
+                public void firstAudio(long e, long t) { throw new AssertionError("Invented first audio on stalled output"); }
+                public void drained(long e) { drains.incrementAndGet(); }
+                public void failed(long e, String r) { failed.countDown(); }
+            }, 200)) {
+                long turn = playback.begin(16000, 1);
+                require(playback.offer(turn, tone(320)) == NativeVoicePlayback.Offer.ACCEPTED, "Missing test PCM");
+                playback.finish(turn);
+                require(failed.await(4, TimeUnit.SECONDS), "Stalled device never failed; acceptsWrites=" + acceptsWrites);
+                NativeVoicePlayback.Snapshot state = playback.snapshot();
+                require(state.state().equals("failed") && state.failure().contains("Timeout")
+                    && state.playedFrames() == 0 && state.writtenFrames() == (acceptsWrites ? 320 : 0)
+                    && state.droppedFrames() == 320 && state.firstAudioNanos() == 0,
+                    "Stalled output lost accounting or invented delivery");
+                require(flushes.get() == 1 && closes.get() == 1 && drains.get() == 0, "Stalled output teardown missing");
+            }
+        }
+    }
+
     static void lateOpenCannotPlay() throws Exception {
         CountDownLatch opening = new CountDownLatch(1), release = new CountDownLatch(1);
         Device device = new Device();
@@ -427,6 +457,7 @@ public final class NativeVoiceRuntimeTest {
     }
     public static void main(String[] args) throws Exception {
         playbackStopsAndDrains();
+        stalledOutputNeverClaimsDrain();
         lateOpenCannotPlay();
         failedDeviceStopCannotClaimSuccess();
         permissionAndMissingRecognition();
