@@ -165,7 +165,12 @@ def test_reviewed_multi_file_commit_binds_every_change_and_tested_tree(prepared)
     stale = {**document, "files": [files[0], {**files[1], "expected_sha256": "a" * 64}]}
     with pytest.raises(ValueError, match="outdated_source_sha"):
         executor.run(json.dumps(stale), "testcycle01", "multifile-stale", task, baseline=before)
-    assert git(scratch / "multifile-stale", "status", "--porcelain") == ""
+    # All source digests are validated before any isolated workspace or
+    # tracked byte may be created or modified, including multi-file proposals.
+    assert not (scratch / "multifile-stale").exists()
+    assert str(scratch / "multifile-stale") not in git(repo, "worktree", "list", "--porcelain")
+    assert git(repo, "rev-parse", "HEAD") == before
+    assert [p.read_bytes() for p in (target, dependent)] == originals
     result = executor.run(json.dumps(document), "testcycle01", "multifile-verified", task, baseline=before)
     executor.verify_receipt(result["proof"], result["evidence_sha256"], task)
     assert len(result["proof"]["files"]) == 2
