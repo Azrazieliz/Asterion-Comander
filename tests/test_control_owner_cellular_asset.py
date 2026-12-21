@@ -12,6 +12,7 @@ import zipfile
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import build_control_native as builder
 import control_native_delivery as delivery
 from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
 
@@ -80,3 +81,14 @@ def test_signed_candidate_must_carry_exact_recorded_asset(endpoint, type_):
         else:
             with pytest.raises(ValueError, match="missing from APK|differs from verified native delivery"):
                 delivery.verify_native_members(archive, manifest)
+
+def test_existing_endpoint_is_an_explicit_optional_development_cli_argument(endpoint, monkeypatch, capsys):
+    path, _ = endpoint
+    calls = []
+    def build(output, abis, **kwargs):
+        calls.append((output, abis, kwargs))
+        return {"ok": True}
+    monkeypatch.setattr(builder, "build", build)
+    builder.main(["release-output", "--cellular-endpoint", str(path)])
+    assert calls == [(Path("release-output"), ["arm64-v8a"], {"offline": False, "cellular_endpoint": path})]
+    assert json.loads(capsys.readouterr().out) == {"ok": True}

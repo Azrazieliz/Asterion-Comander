@@ -155,7 +155,11 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("output",type=pathlib.Path);parser.add_argument("--abis",nargs="+",choices=("arm64-v8a","x86_64"),default=["arm64-v8a"])
     parser.add_argument("--offline",action="store_true",help="Require both Cargo roots to use the installed toolchain and local dependency cache")
     parser.add_argument("--cellular-endpoint",type=pathlib.Path,help="Existing owner-provisioned Android asset; required by final private APK verification")
-    args=parser.parse_args(argv);print(json.dumps(build(args.output,args.abis,offline=args.offline,cellular_endpoint=args.cellular_endpoint),sort_keys=True))
+    args=parser.parse_args(argv)
+    options = {"offline": args.offline}
+    if args.cellular_endpoint is not None:
+        options["cellular_endpoint"] = args.cellular_endpoint
+    print(json.dumps(build(args.output, args.abis, **options), sort_keys=True))
 
 if __name__=="__main__":
     main()
