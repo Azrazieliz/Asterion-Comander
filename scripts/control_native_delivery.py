@@ -12,6 +12,7 @@ import struct
 import subprocess
 import zipfile
 from control_network_package import verify_packaged_engines
+from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
 from verify_control_wp09 import verify as verify_foundation
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
@@ -33,7 +34,7 @@ def sha(path):
     with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
-    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_network_package.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
+    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_network_package.py","control_cellular_asset.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
     return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
 def inspect_elf(path,abi,tool):
     header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
@@ -167,6 +168,12 @@ def verify_stage(directory,readelf=None,*,owner=False):
     if len(expected)!=len(manifest["files"]):raise ValueError("Duplicate delivery file")
     actual={p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
     if actual!=set(expected)|{MANIFEST}:raise ValueError("Unrecorded or missing native delivery files")
+    if owner and CELLULAR_ASSET not in expected:
+        raise ValueError("Owner delivery lacks the original private cellular endpoint; use --cellular-endpoint")
+    if CELLULAR_ASSET in expected:
+        pin = hashlib.sha256(read_cellular_asset(directory / CELLULAR_ASSET)).hexdigest()
+        if pin != expected[CELLULAR_ASSET]["sha256"]:
+            raise ValueError("Changed original owner cellular endpoint asset")
     sdk=ROOT/"shared/asterion-files/native/android/src";expected_java={"java/"+p.relative_to(sdk).as_posix():p for p in sdk.rglob("*.java")}
     if {p for p in expected if p.startswith("java/")}!=set(expected_java):raise ValueError("Native Java host SDK source closure differs")
     for relative,source in expected_java.items():

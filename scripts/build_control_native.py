@@ -14,6 +14,7 @@ import tempfile
 import zipfile
 from verify_control_wp09 import verify as verify_foundation
 from control_native_delivery import source_inventory, verify_stage, sha
+from control_cellular_asset import CELLULAR_ASSET, read_cellular_asset
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def run(args,env):subprocess.run([str(x) for x in args],cwd=ROOT,env=env,check=True)
 
@@ -68,7 +69,8 @@ def require_windows_build_space(output, env):
                              f"{free // (1024 ** 2)} MiB free, at least 1024 MiB reserved")
 
 
-def build(output,abis,*,offline=False):
+def build(output,abis,*,offline=False,cellular_endpoint=None):
+    owner_endpoint = read_cellular_asset(cellular_endpoint) if cellular_endpoint is not None else None
     if output.exists():raise ValueError("Build output must be a new directory")
     output=output.resolve()
     if output.is_relative_to(ROOT/"shared/asterion-files"):raise ValueError("Build artifacts must remain outside the imported source")
@@ -118,6 +120,12 @@ def build(output,abis,*,offline=False):
                 if relative.name=="libasterion_store.so":continue
                 target=delivery/relative;target.parent.mkdir(parents=True,exist_ok=True)
                 with archive.open(entry) as source,target.open("xb") as dest:shutil.copyfileobj(source,dest)
+        if (delivery/CELLULAR_ASSET).exists():
+            raise ValueError("Shared dependency cannot supply the private owner cellular asset")
+        if owner_endpoint is not None:
+            # Do not log, generate, or independently relocate the owner endpoint.
+            with (delivery/CELLULAR_ASSET).open("xb") as asset:
+                asset.write(owner_endpoint)
         old_receipt=delivery/"assets/asterion/native-build-receipt.json";old_receipt.rename(old_receipt.with_name("wp09-dependency-build-receipt.json"))
         for abi in abis:
             triple={"arm64-v8a":"aarch64-linux-android","x86_64":"x86_64-linux-android"}[abi];cargo_key=triple.replace("-","_");native_dir=delivery/"jniLibs"/abi;native_env=dict(control_env)
@@ -146,7 +154,8 @@ def build(output,abis,*,offline=False):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("output",type=pathlib.Path);parser.add_argument("--abis",nargs="+",choices=("arm64-v8a","x86_64"),default=["arm64-v8a"])
     parser.add_argument("--offline",action="store_true",help="Require both Cargo roots to use the installed toolchain and local dependency cache")
-    args=parser.parse_args(argv);print(json.dumps(build(args.output,args.abis,offline=args.offline),sort_keys=True))
+    parser.add_argument("--cellular-endpoint",type=pathlib.Path,help="Existing owner-provisioned Android asset; required by final private APK verification")
+    args=parser.parse_args(argv);print(json.dumps(build(args.output,args.abis,offline=args.offline,cellular_endpoint=args.cellular_endpoint),sort_keys=True))
 
 if __name__=="__main__":
     main()
