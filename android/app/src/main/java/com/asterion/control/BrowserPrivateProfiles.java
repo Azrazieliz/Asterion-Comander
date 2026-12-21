@@ -19,7 +19,12 @@ final class BrowserPrivateProfiles {
     private static final String PREFIX="asterion-private-";
     private static final Map<String,Session> live=new HashMap<>(),retired=new HashMap<>();
     private static final Set<String> reserved=new HashSet<>();
+    // Only names observed from a previous process can be removed through
+    // ProfileStore. AndroidX forbids deleting a profile loaded in this process.
+    private static final Set<String> staleNames=new HashSet<>(),createdBeforeScan=new HashSet<>();
     private static boolean scannedPreviousProcess;
+    private static final java.util.regex.Pattern PRIVATE_NAME=java.util.regex.Pattern.compile(
+        "asterion-private-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
     private static final class Session{
         final Profile profile;
         int views=1;
@@ -38,24 +43,38 @@ final class BrowserPrivateProfiles {
             Session session=retired.get(name);
             if(session!=null)try{purge(name,session);}catch(RuntimeException ignored){}
         }
-        if(scannedPreviousProcess)return;
+        if(scannedPreviousProcess&&staleNames.isEmpty())return;
         try{
             // A provider can still delete unloaded old profiles even if its
             // in-memory browsing-data removal feature is now unavailable.
             if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return;
             ProfileStore store=ProfileStore.getInstance();
-            for(String name:new ArrayList<>(store.getAllProfileNames())){
-                if(name.startsWith(PREFIX)&&!live.containsKey(name)&&!retired.containsKey(name)&&!reserved.contains(name)){
-                    try{store.deleteProfile(name);}catch(RuntimeException ignored){}
+            if(!scannedPreviousProcess){
+                for(String name:store.getAllProfileNames()){
+                    if(name!=null&&PRIVATE_NAME.matcher(name).matches()&&!live.containsKey(name)&&
+                        !retired.containsKey(name)&&!reserved.contains(name)&&!createdBeforeScan.contains(name))staleNames.add(name);
                 }
+                scannedPreviousProcess=true;createdBeforeScan.clear();
             }
-            scannedPreviousProcess=true;
+            for(String name:new ArrayList<>(staleNames)){
+                if(live.containsKey(name)||retired.containsKey(name)||reserved.contains(name))continue;
+                try{
+                    // true = deletion requested (possibly asynchronous); false =
+                    // already absent. An exception is neither: retain for retry.
+                    store.deleteProfile(name);
+                    staleNames.remove(name);
+                }catch(RuntimeException pending){}
+            }
         }catch(RuntimeException ignored){
-            // A temporary failure opening the store is retried next time the
-            // browser opens, before creating any new private profile.
+            // Opening/listing the store is also retried before a new private session.
         }
     }
-    static String newName(){String name=PREFIX+UUID.randomUUID();reserved.add(name);return name;}
+    static String newName(){
+        cleanPreviousProcess();
+        String name=PREFIX+UUID.randomUUID();reserved.add(name);
+        if(!scannedPreviousProcess)createdBeforeScan.add(name);
+        return name;
+    }
     static void dropUnopened(String name){reserved.remove(name);}
     static void attach(WebView view,String name){
         if(!supported()||name==null||!name.startsWith(PREFIX))throw new IllegalStateException("Private WebView profiles unavailable");
