@@ -27,9 +27,19 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
     private ElysiumCharacterMotion clock;
     private ElysiumCharacter.Request pending;
     private ParcelFileDescriptor pinned;
+    // Null means the exact source turn ended. A zero rate means its device
+    // head has not yet advanced; never advance those frames from a timer.
+    record AudioPosition(long frames,int rate){}
+    interface SpeechClock { AudioPosition position(); }
+    private final SpeechClock speech;
+    private long lastFrames=-1;
+    private int audioRate;
     private volatile boolean stopped;
     ElysiumFloatingMotion(Handler ui,ElysiumCharacterPicker.FloatingFrame source,Consumer<Bitmap> draw,Runnable fail){
-        this.ui=ui;this.source=source;this.draw=draw;this.fail=fail;
+        this(ui,source,draw,fail,null);
+    }
+    ElysiumFloatingMotion(Handler ui,ElysiumCharacterPicker.FloatingFrame source,Consumer<Bitmap> draw,Runnable fail,SpeechClock speech){
+        this.ui=ui;this.source=source;this.draw=draw;this.fail=fail;this.speech=speech;
         state=ElysiumCharacter.motionCursor(source.selected());
         if(!ui.post(next)){stop();throw new IllegalStateException("Display stopped");}
     }
@@ -50,8 +60,18 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
         try{
             // Start the monotonic clock after pinning the first actually shown
             // authored pose; provider/renderer startup must not skip the clip.
-            boolean initial=clock==null;
-            ElysiumCharacterMotion.Sample sample=initial?null:clock.sample(System.nanoTime());
+            boolean initial=clock==null&&speech==null;
+            final ElysiumCharacterMotion.Sample sample;
+            if(speech!=null){
+                AudioPosition played=speech.position();
+                if(played==null){stop();return;}
+                if(played.rate()==0){schedule();return;}
+                if(audioRate!=0&&(played.rate()!=audioRate||played.frames()<lastFrames)){stop();return;}
+                audioRate=played.rate();
+                if(played.frames()==lastFrames){schedule();return;}
+                if(clock==null)clock=new ElysiumCharacterMotion(source.selected(),0);
+                sample=clock.samplePlayedFrames(played.frames(),played.rate());lastFrames=played.frames();
+            }else sample=initial?null:clock.sample(System.nanoTime());
             int clip=source.selected().timeline().selected().index();
             ElysiumCharacter.Request request=state.sample(clip,initial?0:sample.phase());pending=request;
             worker.execute(()->{
@@ -68,18 +88,27 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
                 ui.post(()->{
                     if(stopped||pending!=request)return;pending=null;
                     if(!source.authority().current()||pixels==null||!state.accept(request,result)){fail.run();return;}
+                    // Rendering can finish after Stop, a route change, or a
+                    // stalled output. Never present that late pose as speech.
+                    if(speech!=null){
+                        AudioPosition now=speech.position();
+                        if(now==null){stop();return;}
+                        if(now.rate()==0){schedule();return;}
+                        if(now.frames()<lastFrames||now.rate()!=audioRate){stop();return;}
+                    }
                     draw.accept(pixels);if(stopped)return;
                     try{
                         if(initial)clock=new ElysiumCharacterMotion(source.selected(),System.nanoTime());
                         if(!initial&&sample.complete()){stop();return;}
                         // Backpressure: sample the real clock after rendering,
                         // skip missed intervals and never fill a frame queue.
-                        if(!ui.postDelayed(next,80))fail.run();
+                        schedule();
                     }catch(RuntimeException invalidClip){fail.run();}
                 });
             });
         }catch(RuntimeException|LinkageError unavailable){fail.run();}
     }
+    private void schedule(){if(!ui.postDelayed(next,80))fail.run();}
     @Override public void stop(){
         if(stopped)return;
         stopped=true;signal.cancel();ui.removeCallbacks(next);

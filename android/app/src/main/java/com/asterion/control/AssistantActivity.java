@@ -47,6 +47,7 @@ public final class AssistantActivity extends Activity {
     private final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
     private final Handler audioUi=new Handler(Looper.getMainLooper());
     private NativeVoiceRuntime nativeReadback;
+    private Runnable unlinkReadbackClip;
     private NativeVoiceTurnPanel nativeVoicePanel;
     private AlertDialog nativeReadbackConsent;
     private TextView answerSpeechButton;
@@ -1129,6 +1130,9 @@ public final class AssistantActivity extends Activity {
         answerSpeech.stop();releaseAnswerSpeechUi();
         AlertDialog consent=nativeReadbackConsent;nativeReadbackConsent=null;
         if(consent!=null)consent.dismiss();
+        Runnable unlink=unlinkReadbackClip;unlinkReadbackClip=null;
+        // The lifetime of the optional view cannot prevent real audio teardown.
+        if(unlink!=null)try{unlink.run();}catch(RuntimeException|LinkageError unavailable){}
         NativeVoiceRuntime retired=nativeReadback;nativeReadback=null;
         if(retired!=null)retired.close();
         if(active&&speech!=null){try{speech.stop();}catch(RuntimeException ignored){}}
@@ -1165,22 +1169,31 @@ public final class AssistantActivity extends Activity {
         if(!VoiceReplyPolicy.hasSpeechText(content)){notice("No speakable prose in this answer.");return;}
         if(content.getBytes(StandardCharsets.UTF_8).length>16384){notice("This answer exceeds the experimental native speech turn extent. Nothing was truncated.");return;}
         stopAnswerSpeech();
-        AlertDialog prompt=new AlertDialog.Builder(this).setTitle("Experimental native readback")
-            .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Read aloud",(d,w)->{
-                if(nativeReadbackConsent!=d)return;
-                nativeReadbackConsent=null;
-                if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
-                    ||!original.equals(message.text)||!"completed".equals(message.state)||!tag.equals(VoiceLanguageSettings.locale(this))
-                    ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
-                beginNativeReadback(owner,message,button,revision,content,language);
-            }).create();
+        Object clip=ElysiumOverlayService.selectedReadbackClip();
+        var builder=new AlertDialog.Builder(this).setTitle("Experimental native readback")
+            .setMessage("Use the local generic synthesizer for this answer? This is not a Character voice. Unfamiliar words use approximate pronunciation rules and may sound wrong. Intelligibility is not independently qualified. Code and structured action payloads are omitted. No microphone or system speech service is used."+
+                (clip==null?"":" Read with clip also plays the selected authored motion once against delivered speech frames. It does not infer lip movements."))
+            .setNegativeButton("Cancel",null);
+        java.util.function.BiConsumer<android.content.DialogInterface,Object> approved=(dialog,chosen)->{
+            if(nativeReadbackConsent!=dialog)return;
+            nativeReadbackConsent=null;
+            if(!alive||session.conversation!=owner||owner.revision!=revision||!owner.messages.contains(message)
+                ||!original.equals(message.text)||!"completed".equals(message.state)||!tag.equals(VoiceLanguageSettings.locale(this))
+                ||dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null)return;
+            if(chosen!=null&&ElysiumOverlayService.selectedReadbackClip()!=chosen){
+                notice("Selected clip changed or became unavailable. Nothing was played.");return;
+            }
+            beginNativeReadback(owner,message,button,revision,content,language,chosen);
+        };
+        builder.setPositiveButton("Read aloud",(d,w)->approved.accept(d,null));
+        if(clip!=null)builder.setNeutralButton("Read with clip",(d,w)->approved.accept(d,clip));
+        AlertDialog prompt=builder.create();
         nativeReadbackConsent=prompt;
         prompt.setOnDismissListener(d->{if(nativeReadbackConsent==prompt)nativeReadbackConsent=null;});
         prompt.show();
     }
     private void beginNativeReadback(AssistantConversation owner,AssistantConversation.Message message,TextView button,
-            long revision,String content,String language){
+            long revision,String content,String language,Object clip){
         String token=answerSpeech.begin(owner,message,revision);
         try{
             NativeVoiceRuntime created=NativeVoiceControl.readback(new NativeVoiceRuntime.Listener(){
@@ -1203,7 +1216,11 @@ public final class AssistantActivity extends Activity {
             });
             nativeReadback=created;
             created.selectVoice("asterion.experimental.formant",true);
-            created.speak(content,language);
+            long turn=created.speak(content,language);
+            if(clip!=null){
+                unlinkReadbackClip=ElysiumOverlayService.linkReadback(clip,created,turn);
+                if(unlinkReadbackClip==null){stopAnswerSpeech();notice("The selected clip could not start. Readback stopped.");return;}
+            }
             answerSpeechButton=button;answerAudioLabel(button,true);
             answerSpeechTimeout=()->{if(answerSpeech.current(token)){stopAnswerSpeech();notice("Experimental readback timed out.");}};
             if(!audioUi.postDelayed(answerSpeechTimeout,420_000L)){stopAnswerSpeech();notice("Readback monitoring unavailable.");return;}

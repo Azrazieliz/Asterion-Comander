@@ -190,7 +190,7 @@ def scenario(tmp_path_factory):
     state=(SRC/"ElysiumCharacter.java").read_text(encoding="utf-8")
     index=state.index("    static Frame project(")
     projected=temp/"ElysiumCharacter.java"
-    projected.write_text(state[:index]+"""    static Frame project(int fd,Request request){return NexusLibraryReadHost.project(fd);}
+    projected.write_text(state[:index]+"""    static Frame project(int fd,Request request){return NexusLibraryReadHost.project(fd,request);}
     static void cancel(long token){}
 }
 """,encoding="utf-8")
@@ -207,7 +207,7 @@ def scenario(tmp_path_factory):
     "cancelled", "expired", "extra-data", "modified-bytes", "truncated-file",
     "other-revision", "out-of-scope", "revoked-before-project", "revoked-after-project",
     "late-revocation", "idle-revocation", "app-replaced", "background", "rotation",
-    "float-revoke", "float-timeout", "float-lock", "float-dismiss",
+    "float-linked", "float-revoke", "float-timeout", "float-lock", "float-dismiss",
 ])
 def test_owner_scoped_nexus_read(scenario,case):
     subprocess.run([*scenario,case],check=True,timeout=7)

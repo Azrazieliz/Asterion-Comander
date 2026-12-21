@@ -57,6 +57,31 @@ public class ClipHost{
  }
  static void check(boolean yes){if(!yes)throw new AssertionError();}
  public static void main(String[] args)throws Exception{
+   for(String how:List.of("device","stopDuringRender","changedRate","rewind","stalledDuringRender")){
+     Handler h=new Handler();Source src=new Source();ArrayList<Integer> phases=new ArrayList<>();int[] failed={0};
+     started=null;released=null;switched=false;projects=0;
+     ElysiumFloatingMotion.AudioPosition[] head={new ElysiumFloatingMotion.AudioPosition(0,0)};
+     ElysiumFloatingMotion m=new ElysiumFloatingMotion(h,new ElysiumCharacterPicker.FloatingFrame(null,initial,src),
+         image->phases.add(image.argb[0]),()->failed[0]++,()->head[0]);
+     try{
+       h.serve();h.tick();check(projects==0&&phases.isEmpty()&&src.opened==0); // elapsed real time cannot create speech
+       head[0]=new ElysiumFloatingMotion.AudioPosition(4,8000);h.tick();h.serve();
+       check(phases.equals(List.of(500)));h.tick();check(projects==1); // same head, no re-render
+       if(how.equals("changedRate"))head[0]=new ElysiumFloatingMotion.AudioPosition(8,16000);
+       else if(how.equals("rewind"))head[0]=new ElysiumFloatingMotion.AudioPosition(2,8000);
+       else head[0]=new ElysiumFloatingMotion.AudioPosition(6,8000);
+       h.tick();
+       if(how.equals("changedRate")||how.equals("rewind")){check(h.delayed==null&&projects==1);continue;}
+       if(how.equals("stopDuringRender"))head[0]=null;
+       if(how.equals("stalledDuringRender"))head[0]=new ElysiumFloatingMotion.AudioPosition(0,0);
+       h.serve();
+       if(how.equals("stopDuringRender")){check(phases.equals(List.of(500))&&h.delayed==null);continue;}
+       if(how.equals("stalledDuringRender")){check(phases.equals(List.of(500)));h.tick();}
+       else check(phases.equals(List.of(500,750)));
+       head[0]=new ElysiumFloatingMotion.AudioPosition(11,8000);h.tick();h.serve();
+       check(phases.get(phases.size()-1)==1000&&h.delayed==null&&failed[0]==0&&src.opened==1);
+     }finally{m.stop();}
+   }
    for(String how:List.of("complete","changed","retired","interrupted")){
      Handler h=new Handler();Source src=new Source();ArrayList<Integer> phases=new ArrayList<>();int[] failed={0};
      switched=false;projects=0;started=null;released=null;

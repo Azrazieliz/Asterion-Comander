@@ -25,8 +25,12 @@ public final class NexusLibraryReadHost {
         rows(new JSONArray().put(k01()));
         picker.start();
     }
-    static ElysiumCharacter.Frame project(int descriptor){
+    private static boolean model;
+    static ElysiumCharacter.Frame project(int descriptor,ElysiumCharacter.Request request){
         require(descriptor==9);projections++;onProject.run();
+        if(model)return new ElysiumCharacter.Frame(nativeRevision,"host-only","neutral-character","neutral-model","Neutral model",
+            ElysiumCharacter.MODEL,ElysiumCharacter.MODEL,1,1,new int[]{-1},new double[]{0,0,1,2},request.clip(),request.phase(),
+            request.clip()==-1?-1:request.phase()/1000.,-1,"");
         return new ElysiumCharacter.Frame(nativeRevision,"host-only","neutral-character","neutral-surface","Neutral fixture",
             ElysiumCharacter.PLATE,ElysiumCharacter.PLATE,1,1,new int[]{-1},new double[0],-1,0,-1,-1,"");
     }
@@ -64,6 +68,7 @@ public final class NexusLibraryReadHost {
             require(screen.launches==0&&screen.resolver.opens==0&&notice.contains("unavailable"));return;
         }
 
+        model=name.equals("float-linked");
         choose();
         // Consent pauses Control. Do not fetch Library data before Control returns.
         picker.stop();
@@ -125,6 +130,33 @@ public final class NexusLibraryReadHost {
                 visible();screen.resolver.refusal="REVOKED";
                 settle();blank();require(projections==1&&notice.contains("cleared"));
             }
+            case "float-linked"->{
+                visible();picker.sample(picker.selected(),0,500);settle();visible();
+                var frame=picker.moveToFloating(picker.selected());picker.stop();blank();
+                var jobs=new java.util.ArrayDeque<Runnable>();var h=new android.os.Handler();
+                android.graphics.Bitmap[] image={null};boolean[] eligible={true};
+                var overlay=new ElysiumFloatingCharacter(h,jobs::add,()->eligible[0],(pixels,text)->image[0]=pixels);
+                overlay.show(frame);require(overlay.clipToken()==null);
+                jobs.remove().run();h.posted.remove().run();
+                Object selection=overlay.clipToken();require(selection!=null&&image[0]==frame.pixels());
+                class Motion implements ElysiumFloatingCharacter.StartMotion,ElysiumFloatingCharacter.Motion{
+                    int stops;java.util.function.Consumer<android.graphics.Bitmap> draw;Runnable fail;
+                    public void stop(){stops++;}
+                    public ElysiumFloatingCharacter.Motion start(ElysiumCharacterPicker.FloatingFrame f,
+                            java.util.function.Consumer<android.graphics.Bitmap> draw,Runnable fail){
+                        require(f==frame);this.draw=draw;this.fail=fail;return this;
+                    }
+                }
+                Motion a=new Motion(),b=new Motion();
+                require(overlay.linkClip(new Object(),a)==null&&a.draw==null);
+                var unlinkA=overlay.linkClip(selection,a);
+                var unlinkB=overlay.linkClip(selection,b);
+                require(unlinkA!=null&&unlinkB!=null&&a.stops==1&&b.stops==0);
+                unlinkA.run();a.fail.run();a.draw.accept(null);
+                require(b.stops==0&&image[0]==frame.pixels()&&overlay.clipToken()==selection);
+                eligible[0]=false;require(overlay.clipToken()==null);
+                unlinkB.run();unlinkB.run();require(b.stops==1&&image[0]==null&&overlay.clipToken()==null);
+            }
             case "float-revoke","float-timeout","float-lock","float-dismiss"->{
                 visible();var selected=picker.selected();var exact=picker.image();
                 require(picker.canFloat(selected));
@@ -145,7 +177,7 @@ public final class NexusLibraryReadHost {
                     jobs.remove().run();handler.posted.remove().run();require(shown[0]==null);
                 }else{
                     jobs.remove().run();handler.posted.remove().run();
-                    require(shown[0]==exact&&label[0].equals(selected.displayName()));
+                    require(shown[0]==exact&&label[0].equals(selected.displayName())&&overlay.clipToken()==null);
                     handler.fire(1000);
                     if(name.equals("float-revoke"))screen.resolver.refusal="REVOKED";
                     if(name.equals("float-lock"))allowed[0]=false;

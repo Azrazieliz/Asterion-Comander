@@ -66,6 +66,24 @@ public final class ElysiumOverlayService extends Service {
         service.floating.show(frame,play);
         return true;
     }
+    static Object selectedReadbackClip(){
+        try{
+            if(!canReceiveCharacter())return null;
+            ElysiumOverlayService service=current.get();
+            return service.settings.getBoolean("quiet",false)?null:service.floating.clipToken();
+        }catch(RuntimeException unavailable){return null;}
+    }
+    static Runnable linkReadback(Object selection,NativeVoiceRuntime voice,long turn){
+        if(selection==null||selection!=selectedReadbackClip())return null;
+        ElysiumOverlayService service=current.get();
+        return service.floating.linkClip(selection,(frame,draw,fail)->new ElysiumFloatingMotion(service.ui,frame,draw,fail,()->{
+            var status=voice.status();
+            if(status.epoch()!=turn||(status.state()!=NativeVoiceRuntime.State.PROCESSING&&status.state()!=NativeVoiceRuntime.State.SPEAKING))return null;
+            var head=voice.presentation(turn);
+            return head.active()?new ElysiumFloatingMotion.AudioPosition(head.playedFrames(),head.sampleRate()):
+                new ElysiumFloatingMotion.AudioPosition(0,0);
+        }));
+    }
     private WindowManager.LayoutParams layout;
     private ElysiumPresenceView presence;
     private ElysiumPlacement placement;

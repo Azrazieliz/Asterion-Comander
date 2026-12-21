@@ -34,7 +34,7 @@ def readback(tmp_path_factory):
 
 
 @pytest.mark.parametrize("case", [
-    "default", "native_confirm", "native_stopped", "native_changed", "native_fences", "stable", "preview", "initial_network", "changed_network", "missing",
+    "default", "native_confirm", "native_with_clip", "native_clip_replaced", "native_clip_link_failed", "native_clip_teardown_failed", "native_plain_despite_clip", "native_stopped", "native_changed", "native_fences", "stable", "preview", "initial_network", "changed_network", "missing",
     "uninstalled", "locale", "identity", "provider_error", "stop_initial", "stop_install",
     "stop_final", "stop_speak", "conversation", "revision", "removed", "text", "destroyed",
     "language", "dictation", "pending", "voice_session", "superseded", "replaced_then_throw",
@@ -77,7 +77,7 @@ public class AssistantActivity {
         boolean postDelayed(Runnable r,long millis){return !rejectTimer&&timers.add(r);}
         void removeCallbacks(Runnable r){timers.remove(r);}
     }
-    static class android {static class speech {static class tts {
+    static class android {static class content {interface DialogInterface {}} static class speech {static class tts {
         static class Voice {
             String name="fixture";Locale locale=Locale.US;boolean network,missing;
             boolean isNetworkConnectionRequired(){return network;}
@@ -113,10 +113,10 @@ public class AssistantActivity {
         }
         int stop(){stops++;return stopResult;}
     }
-    static class AlertDialog{
+    static class AlertDialog implements android.content.DialogInterface{
         interface Click{void run(AlertDialog d,int index);}
         interface Dismiss{void run(AlertDialog d);}
-        Click click;Dismiss dismiss;
+        Click click,neutral;Dismiss dismiss;
         void show(){}
         void confirm(){if(click!=null)click.run(this,1);}
         void dismiss(){if(dismiss!=null)dismiss.run(this);}
@@ -126,6 +126,7 @@ public class AssistantActivity {
             Builder setTitle(String s){return this;}Builder setMessage(String s){return this;}
             Builder setNegativeButton(String s,Click l){return this;}
             Builder setPositiveButton(String s,Click l){dialog.click=l;return this;}
+            Builder setNeutralButton(String text,Click action){dialog.neutral=action;return this;}
             AlertDialog create(){return dialog;}
         }
     }
@@ -142,6 +143,15 @@ public class AssistantActivity {
     static class NativeVoiceControl{
         static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){return new NativeVoiceRuntime();}
     }
+    static final class ElysiumOverlayService{
+        static Object selection;static int links,unlinks;static boolean refuse,throwOnUnlink;
+        static Object selectedReadbackClip(){return selection;}
+        static Runnable linkReadback(Object clip,NativeVoiceRuntime runtime,long epoch){
+            if(clip!=selection||runtime==null||epoch!=1||refuse)return null;
+            links++;return ()->{unlinks++;if(throwOnUnlink)throw new IllegalStateException("view closed");};
+        }
+    }
+    Runnable unlinkReadbackClip;
     NativeVoiceRuntime nativeReadback;
     AlertDialog nativeReadbackConsent;
     final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
@@ -164,12 +174,30 @@ CASES = r'''
         TextView button=new TextView(),other=new TextView();
         if(mode.equals("default")||mode.startsWith("native_")){
             first.text="native_fences".equals(mode)?"Read this.\n```asterion_action\nsecret action\n```":"A local answer.";
+            boolean withClip=mode.contains("clip");
+            if(withClip)ElysiumOverlayService.selection=new Object();
             readAnswer(owner,first,button);
             require(speech==null&&!answerSpeech.active()&&nativeReadbackConsent!=null&&NativeVoiceRuntime.spoken.isEmpty(),
                     "No engine starts before explicit approval");
             AlertDialog prompt=nativeReadbackConsent;
             if(mode.equals("native_stopped"))stopAnswerSpeech();
             if(mode.equals("native_changed"))owner.revision++;
+            if(withClip){
+                require(prompt.neutral!=null,"only explicitly selected clip is offered");
+                if(mode.equals("native_clip_replaced"))ElysiumOverlayService.selection=new Object();
+                if(mode.equals("native_clip_link_failed"))ElysiumOverlayService.refuse=true;
+                if(mode.equals("native_plain_despite_clip"))prompt.confirm();else prompt.neutral.run(prompt,0);
+                if(mode.equals("native_with_clip")||mode.equals("native_plain_despite_clip")||mode.equals("native_clip_teardown_failed")){
+                    require(answerSpeech.active()&&NativeVoiceRuntime.spoken.equals("A local answer."),"speech admitted");
+                    int expected=mode.equals("native_plain_despite_clip")?0:1;
+                    ElysiumOverlayService.throwOnUnlink=mode.equals("native_clip_teardown_failed");
+                    require(ElysiumOverlayService.links==expected,"separate clip gesture and exact turn");
+                    stopAnswerSpeech();stopAnswerSpeech();
+                    require(ElysiumOverlayService.unlinks==expected&&NativeVoiceRuntime.spoken.isEmpty(),"unlink once and stop actual speech even when view disappears");
+                }else require(!answerSpeech.active()&&NativeVoiceRuntime.spoken.isEmpty()&&ElysiumOverlayService.links==0,"selection change or link failure fences playback");
+                return;
+            }
+            require(prompt.neutral==null,"no Character link offered without an appearance");
             if(mode.equals("default"))prompt.dismiss();else prompt.confirm();
             if(mode.equals("native_confirm")||mode.equals("native_fences")){
                 require(NativeVoiceRuntime.spoken.equals(mode.equals("native_fences")?"Read this.":"A local answer."),"only approved prose");

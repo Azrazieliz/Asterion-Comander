@@ -21,6 +21,42 @@ final class ElysiumFloatingCharacter {
     private StartMotion startMotion;
     private Motion motion;
     private boolean play,presented;
+    // The conversation receives only an opaque current-selection token, never
+    // the provider lease, metadata, pixels, or a permission over another view.
+    private Object appearance,motionOwner;
+    Object clipToken(){
+        return eligible.getAsBoolean()&&presented&&frame!=null&&frame.authority().current()
+            &&frame.selected().mode()==ElysiumCharacter.MODEL&&frame.selected().timeline().selected()!=null?appearance:null;
+    }
+    Runnable linkClip(Object token,StartMotion start){
+        if(token==null||clipToken()!=token)return null;
+        pauseMotion();
+        var selected=frame;
+        final Object owner=new Object();motionOwner=owner;
+        final Motion linked;
+        try{
+            linked=start.start(selected,pixels->{
+                if(frame!=selected||motionOwner!=owner)return;
+                if(!eligible.getAsBoolean()||!selected.authority().current()){ended();return;}
+                draw.accept(pixels,selected.selected().displayName());
+            },()->{if(frame==selected&&motionOwner==owner)ended();});
+        }catch(RuntimeException|LinkageError unavailable){
+            if(motionOwner==owner)pauseMotion();return null;
+        }
+        if(linked==null){if(motionOwner==owner)pauseMotion();return null;}
+        if(motionOwner!=owner||frame!=selected){linked.stop();return null;}
+        motion=linked;
+        // A dismissed Chat must not retain an old provider, bitmap, or window.
+        var target=new java.lang.ref.WeakReference<>(this);
+        return ()->{var view=target.get();if(view!=null)view.unlink(owner);};
+    }
+    private void unlink(Object owner){
+        if(motionOwner!=owner)return;
+        pauseMotion();
+        if(frame==null)return;
+        if(!eligible.getAsBoolean()||!frame.authority().current()){ended();return;}
+        draw.accept(frame.pixels(),frame.selected().displayName());
+    }
     void enableClips(StartMotion begin){startMotion=begin;}
     private ElysiumCharacterPicker.FloatingFrame frame;
     private CancellationSignal checking;
@@ -33,14 +69,14 @@ final class ElysiumFloatingCharacter {
         show(next,false);
     }
     void show(ElysiumCharacterPicker.FloatingFrame next,boolean playOnce){
-        clear();frame=next;play=playOnce;draw.accept(null,"Checking");confirm();
+        clear();frame=next;appearance=new Object();play=playOnce;draw.accept(null,"Checking");confirm();
     }
     void pauseMotion(){
-        play=false;if(motion!=null){motion.stop();motion=null;}
+        play=false;motionOwner=null;if(motion!=null){motion.stop();motion=null;}
     }
     void clear(){
         ui.removeCallbacks(check);ui.removeCallbacks(timeout);
-        pauseMotion();presented=false;
+        pauseMotion();presented=false;appearance=null;
         if(checking!=null){checking.cancel();checking=null;}
         ElysiumCharacterPicker.FloatingFrame old=frame;frame=null;
         draw.accept(null,null);
