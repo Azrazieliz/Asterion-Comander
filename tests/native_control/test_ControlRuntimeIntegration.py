@@ -55,6 +55,19 @@ public class NativeControlKernel{
  if(reasoning!=null&&(op.equals("reasoning.deduce")||op.equals("reasoning.counterfactual")))return reasoning.slice(new JSONObject(request.toString()));
  return new JSONObject().put("executed_operation",op).put("observed_budget",request.optLong("memory_bytes",-1));
  }}''',
+    # This runtime fixture has no signed partner or admitted project editor.
+    # Return ordinary native cognition unchanged; never simulate an effect.
+    "com/asterion/control/ControlNativeActions.java": r'''package com.asterion.control;
+import android.content.Context;import org.json.JSONObject;import java.util.List;
+final class ControlNativeActions{
+    static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
+            ControlNativeCognition.Kernel kernel,List<AssistantActionRecord> live){
+        if("awaiting-action".equals(result.opt("state")))throw new AssertionError("Unexpected action resolution in runtime-only fixture");
+        return result;
+    }
+    static JSONObject editSelectedSource(ControlCognitiveStore store,JSONObject owner,ControlNativeCognition.Kernel kernel){
+        throw new AssertionError("Unexpected document edit in runtime-only fixture");}
+}''',
     "com/asterion/control/AppBridge.java": r'''package com.asterion.control;import android.content.Context;import org.json.*;public class AppBridge{public static JSONObject list(Context c)throws org.json.JSONException{return new JSONObject().put("ok",true).put("apps",new JSONArray());}public static JSONObject capabilities(Context c,String pkg)throws org.json.JSONException{return new JSONObject().put("ok",true);}public static JSONObject invoke(Context c,JSONObject proposal)throws org.json.JSONException{return new JSONObject().put("ok",true).put("status","accepted");}public static JSONObject operation(Context c,String pkg,String id,boolean cancel)throws org.json.JSONException{return new JSONObject().put("ok",true).put("status","completed");}}''',
     "com/asterion/control/AssistantCapabilities.java": r'''package com.asterion.control;import android.content.Context;import org.json.JSONObject;public class AssistantCapabilities{public static void validate(Context c,JSONObject proposal){}}''',
     "com/asterion/control/ControlAssistantMemory.java": r'''package com.asterion.control;import android.content.Context;public class ControlAssistantMemory{public static void deleteConversation(Context c,String id){}}''',
@@ -78,7 +91,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         sources.append(str(target))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
-        "ControlCognitionRuntime", "ControlNativeCognition", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
+        "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy"
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))
     sources.append(str(Path(__file__).with_name("ControlRuntimePersistenceTest.java")))

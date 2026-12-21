@@ -66,8 +66,8 @@ final class AndroidMcp {
       "expected_update_ms","integer","view_id","string"),"action"));
     tools.put(tool("control_phone_apps","Discover launchable installed Android apps",null));
     tools.put(tool("control_phone_app_bridges","List installed partner app bridges and on-device approval state",null));
-    tools.put(tool("control_phone_ai_model_status","Real native inference library, verified weight and model readiness on this Android phone",null));
-    tools.put(tool("control_phone_ai_submit","Execute genuine offline Android model inference as an idempotent background job",
+    tools.put(tool("control_phone_ai_model_status","Control native kernel loading status on this phone; not a quality certificate",null));
+    tools.put(tool("control_phone_ai_submit","Run a read-only local Control cognition job with a durable request ID",
       args("request_id","string","prompt","string"),"request_id","prompt"));
     tools.put(tool("control_phone_ai_job","Read the actual running/completed native inference result without rerunning the model",
       args("request_id","string"),"request_id"));
@@ -217,7 +217,7 @@ final class AndroidMcp {
       }
       case "control_phone_apps":return textContent(AppCatalog.list(owner));
       case "control_phone_app_bridges":return textContent(AppBridge.list(owner));
-      case "control_phone_ai_model_status":return textContent(OnDeviceLlm.status(owner));
+      case "control_phone_ai_model_status":return textContent(NativeControlKernel.availability());
       case "control_phone_ai_submit":return textContent(OnDeviceAiJobs.submit(owner,args));
       case "control_phone_ai_job":return textContent(OnDeviceAiJobs.status(owner,args.getString("request_id")));
       case "control_phone_ai_cancel":return textContent(OnDeviceAiJobs.cancel(owner,args.getString("request_id")));

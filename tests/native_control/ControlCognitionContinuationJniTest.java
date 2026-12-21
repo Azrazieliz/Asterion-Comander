@@ -159,6 +159,13 @@ public final class ControlCognitionContinuationJniTest {
         JSONObject frenchReply=runtime.converse(request("Quels objets conserve Astra ?","conversation-b").put("language","auto"),()->false);
         check(frenchReply.getString("answer").equals("Astra conserve memory."),"French semantic roles or retained context changed");
         int records=runtime.snapshot().getJSONObject("records").length();
+        JSONObject readOnly=request("17 * 19","bridge-job-fixture").put("objectiveId","local-pure-question");
+        JSONObject job=runtime.answerTextJob(readOnly,()->false);
+        check(job.getBoolean("objectiveComplete")&&"323".equals(job.getString("answer")),"Native text job failed exact multiplication");
+        check(!job.getJSONObject("grounding").getBoolean("worldEffectsExecuted")&&
+            job.getJSONObject("grounding").getString("utteranceSource").equals("transient:"+ControlNativeCognition.sourceIdentity(readOnly).substring("utterance:".length())),
+            "Text job did not retain the exact volatile calculation boundary");
+        check(runtime.snapshot().getJSONObject("records").length()==records,"Text job retained conversation data");
         JSONObject ephemeral=request("Nexus preserves source.","history-disabled").put("objectiveId","volatile-query");
         JSONObject volatileResult=runtime.converseTransient(ephemeral,null,()->false);
         check(volatileResult.getBoolean("objectiveComplete"),"History-off native computation failed");

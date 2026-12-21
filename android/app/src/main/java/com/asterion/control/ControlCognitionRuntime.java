@@ -457,8 +457,18 @@ public final class ControlCognitionRuntime {
         return converseTransient(original,context,cancelled,java.util.Collections.emptyList());
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
+        return transientInteraction(original,context,cancelled,quantum->conversationQuantum(original,quantum,live));
+    }
+    // Text jobs have no selected conversation or action grant. Use the same
+    // local calculation and resource admission, without calling the host's
+    // action resolver, looking up personal memory or retaining the prompt.
+    JSONObject answerTextJob(JSONObject original,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return transientInteraction(original,null,cancelled,this::cognitiveQuantum);
+    }
+    private JSONObject transientInteraction(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,
+                                           ControlNativeCognition.Kernel kernel)throws Exception{
         conversationalCancellation.set(cancelled);
-        try{return ControlNativeCognition.runTransient(original,context,quantum->conversationQuantum(original,quantum,live),cancelled,
+        try{return ControlNativeCognition.runTransient(original,context,kernel,cancelled,
             (grant,reservation,blocker)->{
                 while(true){
                     if(cancelled.getAsBoolean())throw new InterruptedException("conversation_cancelled");

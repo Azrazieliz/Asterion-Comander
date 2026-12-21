@@ -13,8 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * Native model jobs, not an AI "available" badge. Actual OnDeviceLlm.generate()
- * is executed in the original Android process on a bounded background worker.
+ * Read-only native text jobs, on the same cognition kernel as ordinary Chat.
+ * No imported weights, action resolver, or retained conversation scope.
  * The authenticated existing phone WSS transports submission and results.
  *
  * Request receipts are durably reserved before execution. Sensitive prompts
@@ -24,10 +24,12 @@ import java.util.regex.Pattern;
 final class OnDeviceAiJobs {
     private OnDeviceAiJobs(){}
     private static final Object LOCK=new Object();
+    private static final String ENGINE="control_native_cognition";
+    private static final int MAX_REQUEST_BYTES=64*1024; // one WSS text job, not a model context size
     private static final String JOURNAL="asterion_native_ai_receipts_v1";
     private static final Pattern ID=Pattern.compile("[A-Za-z0-9_.:-]{8,100}");
     private static final ExecutorService EXECUTOR=Executors.newSingleThreadExecutor(r->{
-        Thread t=new Thread(r,"asterion-ondevice-llm");
+        Thread t=new Thread(r,"asterion-native-text");
         t.setDaemon(false);
         return t;
     });
@@ -38,7 +40,10 @@ final class OnDeviceAiJobs {
         final String id,sha;
         final long requestedAt;
         volatile String state="queued";
-        final InferenceGate.Request request=new InferenceGate.Request();
+        final String invocation="text-job:"+java.util.UUID.randomUUID();
+        volatile boolean cancelled;
+        volatile ControlCognitionRuntime runtime;
+        String finishReason="unknown";
         volatile String result="",error="";
         volatile String receiptJson="";
         volatile long finishedAt=0;
@@ -62,14 +67,14 @@ final class OnDeviceAiJobs {
     }
     private static JSONObject response(Job job)throws Exception{
         JSONObject obj=new JSONObject().put("request_id",job.id)
-            .put("state",job.state).put("engine","on_device_llama_cpp")
+            .put("state",job.state).put("engine",ENGINE)
             .put("requested_at_ms",job.requestedAt)
             .put("finished_at_ms",job.finishedAt)
             .put("retry_safe",false);
         if("completed".equals(job.state)){
             obj.put("text",job.result).put("characters",job.result.length())
-                .put("finish_reason",job.request.finishReason())
-                .put("answer_complete","end_of_generation".equals(job.request.finishReason()));
+                .put("finish_reason",job.finishReason)
+                .put("answer_complete","native_answer".equals(job.finishReason));
             if(!job.receiptJson.isEmpty())
                 obj.put("generation_receipt",new JSONObject(job.receiptJson))
                     .put("generation_receipt_sha256",sha(job.receiptJson))
@@ -79,11 +84,11 @@ final class OnDeviceAiJobs {
         return obj;
     }
     private static void persist(Context ctx,Job job)throws Exception{
-        JSONObject receipt=new JSONObject().put("request_id",job.id)
+        JSONObject receipt=new JSONObject().put("request_id",job.id).put("engine",ENGINE)
             .put("prompt_sha256",job.sha).put("state",job.state)
             .put("requested_at_ms",job.requestedAt)
             .put("finished_at_ms",job.finishedAt)
-            .put("finish_reason",job.request.finishReason());
+            .put("finish_reason",job.finishReason);
         if("completed".equals(job.state)&&!job.receiptJson.isEmpty())
             receipt.put("generation_receipt",new JSONObject(job.receiptJson))
                 .put("generation_receipt_sha256",sha(job.receiptJson))
@@ -99,10 +104,10 @@ final class OnDeviceAiJobs {
         String effective="running".equals(prior)||"queued".equals(prior)||
             "cancel_requested".equals(prior) ? "outcome_unknown" : prior;
         JSONObject result=new JSONObject().put("request_id",id)
-            .put("state",effective).put("engine","on_device_llama_cpp")
+            .put("state",effective).put("engine",receipt.optString("engine","on_device_llama_cpp"))
             .put("durable",true).put("result_in_memory",false)
             .put("finish_reason",receipt.optString("finish_reason","unknown"))
-            .put("answer_complete","completed".equals(effective)&&"end_of_generation".equals(receipt.optString("finish_reason")))
+            .put("answer_complete","completed".equals(effective)&&(ENGINE.equals(receipt.opt("engine"))?"native_answer":"end_of_generation").equals(receipt.optString("finish_reason")))
             .put("reason","completed".equals(effective)?"result_not_retained_after_process_restart":
                 "previous_process_outcome_unavailable")
             .put("retry_safe",false);
@@ -129,9 +134,8 @@ final class OnDeviceAiJobs {
         String id=request.getString("request_id");
         String prompt=request.getString("prompt");
         validate(id);
-        int maxInputChars=OnDeviceModelProfile.read(ctx).inputChars;
-        if(prompt.isBlank()||prompt.length()>maxInputChars)
-            throw new IllegalArgumentException("Native model prompt violates signed model input budget");
+        if(prompt.isBlank()||prompt.length()>MAX_REQUEST_BYTES||prompt.getBytes(StandardCharsets.UTF_8).length>MAX_REQUEST_BYTES)
+            throw new IllegalArgumentException("Native text job exceeds the transport input budget");
         String digest=sha(prompt);
         synchronized(LOCK){
             Job current=jobs.get(id);
@@ -160,7 +164,7 @@ final class OnDeviceAiJobs {
     }
     private static void execute(Context ctx,Job job,String prompt){
         synchronized(LOCK){
-            if(job.request.isCancelled()){
+            if(job.cancelled){
                 job.state="cancelled";job.finishedAt=System.currentTimeMillis();
                 try{persist(ctx,job);}catch(Exception ignored){}
                 return;
@@ -176,16 +180,39 @@ final class OnDeviceAiJobs {
         }
         String output=null;
         String error="";
-        try{output=OnDeviceLlm.generate(ctx,prompt,job.request);}
-        catch(Exception|LinkageError failure){error=failure.getClass().getSimpleName();}
+        JSONObject generation=null;
+        try{
+            JSONObject request=new JSONObject().put("text",prompt).put("requestId",job.invocation)
+                .put("objectiveId",job.invocation).put("conversation_id",job.invocation)
+                .put("project","Native text job").put("language","auto");
+            job.runtime=ControlCognitionRuntime.get(ctx);
+            JSONObject result=job.runtime.answerTextJob(request,()->job.cancelled);
+            JSONObject grounding=result.optJSONObject("grounding"),checkpoint=result.optJSONObject("checkpoint");
+            String expected="transient:"+ControlNativeCognition.sourceIdentity(request).substring("utterance:".length());
+            if(!"asterion.control.interaction-result/1".equals(result.opt("schema"))||grounding==null||
+                    !expected.equals(grounding.opt("utteranceSource"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+                    checkpoint==null||!(checkpoint.opt("digest") instanceof String digest)||!digest.matches("[a-f0-9]{64}")){
+                error="native_receipt_unverified";
+            }else if(!"answered".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("objectiveComplete"))){
+                error="native_answer_not_established";
+            }else{
+                ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                if(!"completed".equals(reply.state())||reply.text().isBlank())error="native_answer_not_established";
+                else{
+                    output=reply.text();
+                    generation=new JSONObject().put("schema","asterion.control.native-text-receipt/1").put("engine",ENGINE)
+                        .put("request_source",expected).put("checkpoint_sha256",digest).put("world_effects_executed",false);
+                }
+            }
+        }catch(Exception|LinkageError failure){error=failure.getClass().getSimpleName();}
+        finally{job.runtime=null;}
         synchronized(LOCK){
             job.finishedAt=System.currentTimeMillis();
-            if(job.request.isCancelled())job.state="cancelled";
+            if(job.cancelled)job.state="cancelled";
             else if(error.isEmpty()&&output!=null&&!output.isBlank()){
                 try{
-                    String metadata=job.request.generationEvidence();
-                    if(metadata.isEmpty())throw new IllegalStateException("missing_generation_evidence");
-                    JSONObject generation=new JSONObject(metadata);
+                    if(generation==null)throw new IllegalStateException("missing_generation_evidence");
+                    job.finishReason="native_answer";
                     // Do not store prompt or answer text. Hashes bind the
                     // actual output to this durable request, not another job.
                     job.receiptJson=new JSONObject().put("request_id",job.id)
@@ -205,6 +232,9 @@ final class OnDeviceAiJobs {
                 job.result="";job.receiptJson="";
             }
         }
+    }
+    static boolean busy(){
+        synchronized(LOCK){return jobs.values().stream().anyMatch(j->"running".equals(j.state)||"queued".equals(j.state)||"cancel_requested".equals(j.state));}
     }
     static JSONObject status(Context c,String id)throws Exception{
         validate(id);
@@ -228,7 +258,9 @@ final class OnDeviceAiJobs {
             if("completed".equals(job.state)||"failed".equals(job.state)||
                 "cancelled".equals(job.state))
                 return response(job).put("cancel_effective",false);
-            OnDeviceLlm.cancel(job.request);
+            job.cancelled=true;
+            ControlCognitionRuntime runtime=job.runtime;
+            if(runtime!=null)runtime.cancelInvocation(job.invocation);
             job.state="cancel_requested";
             persist(c,job);
             return response(job).put("cancel_effective",true);

@@ -55,13 +55,14 @@ def test_jni_preserves_cancellation_and_rejects_context_overflow():
     assert "load_profile(value,nullptr,nullptr,0,false)" in code  # unsigned callers cannot select an accelerator
 
 
-def test_jobs_keep_durable_receipt_before_work_and_use_profile_budget():
+def test_jobs_keep_durable_receipt_before_work_and_bound_the_transport():
     source = (JAVA / "OnDeviceAiJobs.java").read_text(encoding="utf-8")
-    assert "OnDeviceModelProfile.read(ctx).inputChars" in source
-    assert "prompt.length()>maxInputChars" in source
+    assert "OnDeviceModelProfile" not in source
+    assert "prompt.getBytes(StandardCharsets.UTF_8).length>MAX_REQUEST_BYTES" in source
     assert "persist(ctx,job);" in source
     assert "EXECUTOR.submit(()->execute(app,job,prompt));" in source
-    assert "OnDeviceLlm.generate(ctx,prompt,job.request)" in source
+    assert "answerTextJob(request,()->job.cancelled)" in source
+    assert "OnDeviceLlm" not in source
     assert "previous_process_outcome_unavailable" in source
 
 

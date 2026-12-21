@@ -1,7 +1,7 @@
 """M4: native model jobs reuse signed phone WSS and fail closed.
 
 These are real Windows backend regression tests, not Android inference tests;
-actual GGUF+JNI+installed Samsung inference is required separately.
+actual Control native JNI and installed Samsung cognition are required separately.
 """
 from pathlib import Path
 import httpx
@@ -79,8 +79,9 @@ def test_model_wrapper_rejects_arbitrary_tools(path,method):
 
 
 def test_model_jobs_have_real_offline_execution_and_private_journal():
-    assert "OnDeviceLlm.generate(ctx,prompt,job.request)" in JOB
-    assert "OnDeviceLlm.cancel(job.request)" in JOB
+    assert "answerTextJob(request,()->job.cancelled)" in JOB
+    assert "OnDeviceLlm" not in JOB
+    assert "cancelInvocation(job.invocation)" in JOB
     assert "Executors.newSingleThreadExecutor" in JOB
     assert "SharedPreferences" in JOB
     assert "prompt_sha256" in JOB

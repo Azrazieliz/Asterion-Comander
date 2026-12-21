@@ -13,26 +13,19 @@ import java.util.Locale;
 import java.util.List;
 import java.util.Collections;
 
-/**
- * In-process, on-device GGUF inference. No Windows AI server and no cloud API.
- * Model weights must be bundled in this signed APK, independently SHA-verified
- * and copied into private model storage before loading from mmap.
- * A missing library/weight is a hard error, never a success placeholder.
- */
+/** Legacy model diagnostics only. Control executes intelligence through its
+ * owned NativeControlKernel, never through an imported conventional runtime. */
 final class OnDeviceLlm {
     private static final Object LOCK=new Object();
-    private static final boolean LIBRARY_LOADED;
+    private static final boolean LIBRARY_LOADED=false;
     private static volatile boolean modelReady=false;
     private static volatile OnDeviceModelProfile residentProfile;
     private static long lastResidencySwitchMs;
     private static volatile boolean cpuFallback=false;
-    private static volatile String lastFailure="";
+    private static volatile String lastFailure="legacy_external_model_disabled";
     private static volatile JSONObject lastCompletedGeneration;
-    static {
-        boolean loaded;
-        try {System.loadLibrary("asterion_llm");loaded=true;}
-        catch (UnsatisfiedLinkError error) {loaded=false;lastFailure="native_library_missing";}
-        LIBRARY_LOADED=loaded;
+    static void requireLegacyRuntime(){
+        throw new IllegalStateException("legacy_external_model_disabled");
     }
     private static final InferenceGate GATE=new InferenceGate(
         ()->{if(LIBRARY_LOADED)nativeResetCancel();}, ()->{if(LIBRARY_LOADED)nativeCancel();});
@@ -74,6 +67,7 @@ final class OnDeviceLlm {
     }
     static void importVisionArtifact(Context c,List<android.net.Uri> documents,boolean projector,
                                      InferenceGate.Request request,java.util.function.LongConsumer progress)throws Exception{
+        requireLegacyRuntime();
         if(!hasNativeVision())throw new IllegalStateException("native_vision_library_missing");
         OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c);
         if(!profile.external||documents==null||documents.isEmpty())throw new SecurityException("signed_visual_import_required");
@@ -95,6 +89,7 @@ final class OnDeviceLlm {
     }
     static VisualAnswer generateImage(Context c,android.net.Uri uri,String question,Stream listener,
                                       InferenceGate.Request request)throws Exception{
+        requireLegacyRuntime();
         if(!hasNativeVision())throw new IllegalStateException("native_vision_library_missing");
         OnDeviceVisionProfile profile=OnDeviceVisionProfile.read(c);
         if(question==null||question.isBlank()||question.getBytes(StandardCharsets.UTF_8).length>8192)
@@ -527,6 +522,7 @@ final class OnDeviceLlm {
     }
     static void importOwnerModelArtifact(Context context,java.util.List<android.net.Uri> documents,boolean adapter,
                                         int tierIndex,InferenceGate.Request request,java.util.function.LongConsumer progress)throws Exception{
+        requireLegacyRuntime();
         if(documents==null||documents.isEmpty())throw new SecurityException("document_provider_required");
         List<OnDeviceModelProfile> tiers=OnDeviceModelProfile.readProfiles(context);
         if(tierIndex<0||tierIndex>=tiers.size())throw new IllegalArgumentException("unknown_signed_model_tier");
@@ -568,6 +564,7 @@ final class OnDeviceLlm {
         return generate(context,project,messages,listener,request,research,"");
     }
     static String generate(Context context,String project,List<AssistantConversation.Message> messages,Stream listener,InferenceGate.Request request,AssistantResearchSelection research,String responseLocale) throws Exception {
+        requireLegacyRuntime();
         if(responseLocale==null)throw new IllegalArgumentException("invalid_response_locale");
         if(!responseLocale.isEmpty())VoiceReplyPolicy.canonicalLocale(responseLocale);
         if(research!=null&&(listener==null||!BrowserResearchText.PROJECT.equals(project)))

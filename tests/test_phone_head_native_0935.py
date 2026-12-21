@@ -24,7 +24,11 @@ class PhoneHeadTests(unittest.TestCase):
         self.assertNotIn('OnDeviceLlm.generate(app,project,messages,',SESSION)
         # Keep the previous local model integrity checks as historical
         # source checks, not as requirements for the native release.
-        self.assertIn("System.loadLibrary(\"asterion_llm\")",LOCAL)
+        self.assertIn("LIBRARY_LOADED=false",LOCAL)
+        self.assertIn('throw new IllegalStateException("legacy_external_model_disabled")',LOCAL)
+        self.assertNotIn('System.loadLibrary("asterion_llm")',LOCAL)
+        self.assertNotIn('OnDeviceLlm.generate',JOBS)
+        self.assertIn('answerTextJob(request,()->job.cancelled)',JOBS)
         self.assertIn('byte[] output=nativeGenerate(systemText.getBytes(StandardCharsets.UTF_8),roles,content,',LOCAL)
         self.assertIn('outputBudget,contextBudget,stream,references.toArray(new byte[0][]))',LOCAL)
         self.assertGreater(PROFILE["max_new_tokens"],192)

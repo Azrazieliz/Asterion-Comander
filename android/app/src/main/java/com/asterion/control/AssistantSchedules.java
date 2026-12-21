@@ -382,7 +382,7 @@ final class AssistantSchedules {
             for(int i=0;i<a.length();i++){
                 JSONObject r=a.getJSONObject(i);long due=r.getLong("next_ms");
                 if(local(r)||!r.optBoolean("enabled")||due<=0||due>now)continue;
-                if(r.getString("kind").equals("inference")&&(inferenceActive||OnDeviceLlm.inferenceBusy()))continue;
+                if(r.getString("kind").equals("inference")&&(inferenceActive||OnDeviceAiJobs.busy()))continue;
                 if(chosen==null||due<chosen.getLong("next_ms"))chosen=r;
             }
             if(chosen==null)return;

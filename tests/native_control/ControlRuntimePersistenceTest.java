@@ -47,6 +47,7 @@ public final class ControlRuntimePersistenceTest {
         final SharedPreferences journal;
         final String mode;
         final AtomicInteger faults=new AtomicInteger();
+        final java.util.List<Long> faultTimes=new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile byte[] prior;
         volatile boolean restored;
         Fault(ControlCognitiveTasks.Codec real,Path file,SharedPreferences journal,String mode){
@@ -69,7 +70,7 @@ public final class ControlRuntimePersistenceTest {
                     prior[prior.length-1]^=1;Files.write(file,prior);
                 }
             }
-            faults.incrementAndGet();
+            faultTimes.add(System.nanoTime());faults.incrementAndGet();
             if(mode.equals("denied"))throw new AccessDeniedException("fixture");
             if(mode.equals("unknown"))throw new java.io.IOException("unclassified_fixture");
             throw new SyncFailedException("simulated_temporary_device_sync");
@@ -154,8 +155,7 @@ public final class ControlRuntimePersistenceTest {
             if(mode.equals("changed"))waitFor(()->"task_seal_changed".equals(work(runtime).opt("persistenceProblem")),
                 "A replaced ciphertext was not detected");
             runtime.detach();runtime.attach();runtime.updateDeviceHealth();
-            // The largest permitted delayed retry is 500 ms. A health wake
-            // and lifecycle change must not create one for an unsafe fault.
+            // A health wake and lifecycle change must not arm a retry for an unsafe fault.
             Thread.sleep(800);
             check(fault.faults.get()==1&&probe.calls.size()==1&&!work(runtime).optString("persistenceProblem").isEmpty(),
                 "A failed owner stop, denied, changed or unclassified write was retried: "+mode);
@@ -177,9 +177,13 @@ public final class ControlRuntimePersistenceTest {
             if(mode.equals("exhaust")||mode.equals("halt")){
                 waitFor(()->fault.faults.get()>=3,"No bounded retries for a transient write");
                 runtime.attach();runtime.detach();runtime.updateDeviceHealth();
-                Thread.sleep(800);
-                check(fault.faults.get()==3&&work(runtime).getInt("persistenceRetryCount")==2
-                    &&probe.calls.size()==1&&successCount(runtime,ID)==0,"Observer activity rearmed or bypassed the retry budget");
+                // The verified runtime retries eligible transient failures with bounded
+                // exponential backoff; observing the job must not reset that backoff.
+                waitFor(()->fault.faults.get()>=4,"Persistent transient I/O failure was abandoned");
+                for(int i=1;i<4;i++)check(fault.faultTimes.get(i)-fault.faultTimes.get(i-1)
+                    >=TimeUnit.MILLISECONDS.toNanos(100L<<(i-1)),"Observer bypassed transient recovery backoff");
+                check(work(runtime).getInt("persistenceRetryCount")>=3&&probe.calls.size()==1&&successCount(runtime,ID)==0,
+                    "Retry replayed the worker or acknowledged an uncommitted outcome");
                 check(Arrays.equals(fault.prior,Files.readAllBytes(file)),"Repeated failure replaced the last committed seal");
                 if(mode.equals("halt")){
                     System.out.println("CONTROL_PERSISTENCE_HALTED checks="+checks);System.out.flush();
