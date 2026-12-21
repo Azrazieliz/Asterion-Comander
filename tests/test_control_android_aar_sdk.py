@@ -3,7 +3,7 @@ from zipfile import ZipFile
 
 import pytest
 
-import check_control_android_aar_sdk as gate
+from scripts import check_control_android_aar_sdk as gate
 
 
 def setup_paths(tmp_path, *, sdk=(37,0), agp="9.1.1", coordinate=None, duplicate=False):

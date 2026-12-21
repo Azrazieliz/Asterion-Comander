@@ -409,7 +409,7 @@ class DirtyReceiptRecoveryTest(unittest.TestCase):
                     'id':'observed-job','status':'accepted','result':{'id':'a'*32}}))
                 self._submit_fixture_read('second-read')
             if task['op']=='pc_status':return {'ok':True}
-            return {'status':'finished','exit_code':0}
+            return {'id':task['params']['job_id'],'status':'finished','exit_code':0}
 
         with patch.object(bridge,'ensure_agent',return_value={'ok':True}), \
              patch.object(bridge,'run',side_effect=observe):

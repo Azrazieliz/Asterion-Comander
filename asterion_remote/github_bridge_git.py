@@ -337,8 +337,7 @@ def reconcile_jobs(key,pending,*,publish_now=True):
         except Exception as exc:
             # A native ID or timeout description can itself contain "404".
             # Only a real HTTP 404 proves that a transfer lookup failed.
-            missing=(isinstance(exc,urllib.error.HTTPError) and exc.code==404
-                     if transfer else '404' in str(exc) or 'Unknown job' in str(exc))
+            missing=isinstance(exc,urllib.error.HTTPError) and exc.code==404
             if missing:
                 record(identity,dict(receipt,ok=False,status='uncertain',
                     error=('Original native transfer receipt unavailable; no new transfer dispatched'
@@ -403,8 +402,12 @@ def reconcile_jobs(key,pending,*,publish_now=True):
                 result={'id':ident,'state':state,'receipt':result if verified else None},
                 error='' if verified else 'Native transfer '+state+'; no verified publication'))
             continue
-        if not isinstance(job,dict) or job.get('status')!='finished':continue
-        code=job.get('exit_code')
+        # A terminal status is not a completion receipt without the exact
+        # managed job identity and a real process exit code (bool is not int).
+        if (not isinstance(job,dict) or job.get('id')!=ident or
+                job.get('status')!='finished' or type(job.get('exit_code')) is not int):
+            continue
+        code=job['exit_code']
         good=code==0
         record(identity,dict(receipt,ok=good,
             status='complete' if good else 'error',
