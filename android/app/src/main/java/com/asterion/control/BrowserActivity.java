@@ -126,7 +126,9 @@ public final class BrowserActivity extends Activity {
     private String pendingVaultOrigin;
     private SiteRequest pendingSiteRequest, androidPermissionInFlight;
     private AlertDialog siteRequestDialog;
-    private View back,reload;
+    private View back,reload,homeSearchIcon;
+    private boolean addressSurfaceKnown,addressOnHome;
+    private FrameLayout addressAction;
     private ProgressBar progress;
     private int active = -1;
     private BrowserProtection protection;
@@ -153,38 +155,43 @@ public final class BrowserActivity extends Activity {
         item.setOnClickListener(v -> action.run());
         return item;
     }
+    /** Packaged Material Rounded vectors, scoped to Browser chrome. Keep
+     * unrelated app screens and the owner's selected app mark unchanged. */
+    private View browserGlyph(String symbol,int tint){
+        android.widget.ImageView image=new android.widget.ImageView(this);
+        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int resource=getResources().getIdentifier("ac_icon_"+symbol,"drawable",getPackageName());
+        image.setImageResource(resource!=0?resource:android.R.drawable.ic_menu_more);
+        image.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
+        return image;
+    }
+
     private View iconButton(String kind,String description,Runnable action){
         FrameLayout target=new FrameLayout(this);
         target.setMinimumWidth(dp(48));target.setMinimumHeight(dp(48));
-        DesignSystem.clickable(target,this,DesignSystem.SURFACE,0,12);
-        target.setContentDescription(description);target.setFocusable(true);
-        View icon=new BrowserIcon(kind);
-        target.addView(icon,new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
+        DesignSystem.clickable(target,this,DesignSystem.SURFACE,0,16);
+        target.setContentDescription(description);target.setTooltipText(description);target.setFocusable(true);
+        String symbol="reload".equals(kind)?"refresh":"go".equals(kind)?"arrow":kind;
+        target.addView(browserGlyph(symbol,DesignSystem.TEXT),
+            new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
         target.setOnClickListener(v->action.run());return target;
     }
-    private View navButton(String kind,String description,Runnable action){
-        View target=iconButton(kind,description,action);
-        navigation.addView(target,new LinearLayout.LayoutParams(0,dp(48),1));return target;
-    }
-    private final class BrowserIcon extends View {
-        private final String kind;
-        private final android.graphics.Paint p=new android.graphics.Paint(3);
-        BrowserIcon(String kind){super(BrowserActivity.this);this.kind=kind;}
-        private void line(android.graphics.Canvas c,float x,float y,float a,float b){c.drawLine(x,y,a,b,p);}
-        @Override protected void onDraw(android.graphics.Canvas c){
-            super.onDraw(c);c.save();c.scale(getWidth()/24f,getHeight()/24f);
-            p.setColor(DesignSystem.TEXT);p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeWidth(1.8f);p.setStrokeCap(android.graphics.Paint.Cap.ROUND);p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            switch(kind){
-                case "back":line(c,19,12,5,12);line(c,5,12,11,6);line(c,5,12,11,18);break;
-                case "forward":case "go":line(c,5,12,19,12);line(c,19,12,13,6);line(c,19,12,13,18);break;
-                case "home":line(c,3,11,12,3);line(c,12,3,21,11);line(c,5,10,5,21);line(c,19,10,19,21);line(c,5,21,19,21);c.drawRect(10,14,14,21,p);break;
-                case "reload":c.drawArc(4,4,20,20,-45,300,false,p);line(c,20,3,20,9);line(c,14,9,20,9);break;
-                case "download":line(c,12,3,12,16);line(c,7,11,12,16);line(c,12,16,17,11);line(c,4,20,20,20);break;
-                case "menu":line(c,4,6,20,6);line(c,4,12,20,12);line(c,4,18,20,18);break;
-                default:c.drawCircle(12,12,9,p);line(c,12,10,12,17);c.drawCircle(12,6.5f,.5f,p);
-            }c.restore();
+    private TextView navButton(String symbol,String title,Runnable action){
+        TextView item=label(title,12,DesignSystem.TEXT,false);
+        item.setGravity(Gravity.CENTER);item.setPadding(dp(2),dp(5),dp(2),dp(5));
+        item.setMinHeight(dp(52));item.setMaxLines(2);
+        // Keep the label and icon one focusable/tappable element. Wrap the rail
+        // height instead of clipping the second line at larger system font sizes.
+        int id=getResources().getIdentifier("ac_icon_"+symbol,"drawable",getPackageName());
+        android.graphics.drawable.Drawable glyph=id==0?null:getDrawable(id);
+        if(glyph!=null){
+            glyph=glyph.mutate();glyph.setTint(DesignSystem.TEXT);glyph.setBounds(0,0,dp(22),dp(22));
+            item.setCompoundDrawablesRelative(null,glyph,null,null);item.setCompoundDrawablePadding(dp(3));
         }
+        DesignSystem.clickable(item,this,DesignSystem.SURFACE,0,12);
+        item.setContentDescription(title);item.setFocusable(true);item.setOnClickListener(v->action.run());
+        navigation.addView(item,new LinearLayout.LayoutParams(0,-2,1));return item;
     }
 
     @Override public void onCreate(Bundle saved) {
@@ -224,27 +231,36 @@ public final class BrowserActivity extends Activity {
             getWindow().setStatusBarColor(DesignSystem.BG);getWindow().setNavigationBarColor(DesignSystem.BG);
             root.setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
-        LinearLayout search=DesignSystem.horizontal(this);addressBar=search;search.setPadding(dp(5),dp(4),dp(5),dp(4));
+        LinearLayout search=DesignSystem.horizontal(this);addressBar=search;search.setPadding(dp(8),dp(4),dp(8),dp(4));
         search.setBackgroundColor(DesignSystem.SURFACE);
-        site=control("Site",this::showSiteInfo);site.setMinWidth(dp(44));site.setPadding(dp(3),0,dp(3),0);
-        search.addView(site,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        site=control("Site",this::showSiteInfo);site.setMinWidth(dp(48));site.setMinHeight(dp(48));
+        site.setPadding(dp(7),dp(2),dp(7),dp(2));
+        search.addView(site,new LinearLayout.LayoutParams(-2,-2));
+        homeSearchIcon=browserGlyph("search",DesignSystem.PURPLE);
+        homeSearchIcon.setVisibility(View.GONE);
+        // The decorative lens and whitespace use the same real editor. Never
+        // let an empty start-page affordance submit a search or open a site.
+        search.setOnClickListener(v->{BrowserTab t=current();
+            if(t!=null&&!t.rendererRecovery&&t.failure==null&&START.equals(t.pageUrl))focusSearch();});
+        search.setFocusable(false);search.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        search.addView(homeSearchIcon,new LinearLayout.LayoutParams(dp(28),dp(24)));
         address=new EditText(this);address.setSingleLine(true);address.setTextSize(15);
         address.setSaveEnabled(false);address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         address.setTextColor(DesignSystem.TEXT);address.setHintTextColor(DesignSystem.MUTED);
-        address.setHint("Search with "+providerName()+" or enter URL");address.setContentDescription("Address and search");
+        address.setHint("Search or enter an address");address.setContentDescription("Address and search");
         address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);address.setPadding(dp(12),0,dp(12),0);address.setSelectAllOnFocus(true);
-        address.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE2,DesignSystem.EDGE,16));
+        address.setMinHeight(dp(48));address.setBackgroundColor(Color.TRANSPARENT);
 
         address.setOnEditorActionListener((view,action,event)->{
             if(action==EditorInfo.IME_ACTION_GO||(event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN)){
                 submitAddressEdit();return true;
             }return false;
         });
-        LinearLayout.LayoutParams addressLp=new LinearLayout.LayoutParams(0,dp(48),1);
+        LinearLayout.LayoutParams addressLp=new LinearLayout.LayoutParams(0,-2,1);
         addressLp.leftMargin=dp(4);search.addView(address,addressLp);
         // One contextual action replaces separate permanent Go and Reload buttons.
-        FrameLayout addressAction=new FrameLayout(this);
+        addressAction=new FrameLayout(this);
         View go=iconButton("go","Open address or search",this::submitAddressEdit);
         reload=iconButton("reload","Reload current page",this::reloadCurrentPage);
         addressAction.addView(go,new FrameLayout.LayoutParams(-1,-1));
@@ -273,12 +289,11 @@ public final class BrowserActivity extends Activity {
         root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
         viewport=new FrameLayout(this);root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
         navigation=DesignSystem.horizontal(this);navigation.setBackgroundColor(DesignSystem.SURFACE);
+        navigation.setPadding(dp(4),dp(2),dp(4),dp(2));
         back=navButton("back","Back",()->{BrowserTab t=current();if(t!=null&&t.web.canGoBack())traverseHistory(t,-1);});
         navButton("home","Home",()->navigate(""));
-        navButton("menu","Browser menu",this::showBrowserMenu);
-        navButton("download","Downloads",this::showDownloadProgress);
-        counter=control("1",this::showTabSwitcher);counter.setTextSize(16);counter.setPadding(0,0,0,0);
-        navigation.addView(counter,new LinearLayout.LayoutParams(0,dp(48),1));
+        counter=navButton("tabs","Tabs",this::showTabSwitcher);
+        navButton("more","Menu",this::showBrowserMenu);
         status=label("",12,DesignSystem.MUTED,false);
         status.setMaxLines(1);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(dp(16),dp(7),dp(16),dp(7));
@@ -867,7 +882,7 @@ public final class BrowserActivity extends Activity {
         boolean recoverable=!START.equals(tab.completedRestoreUrl);
         add(card,label(recoverable?"You can reopen the last completed page. In-progress work was not retried.":
             "There is no saved page to reopen. In-progress work was not retried.",14,DesignSystem.MUTED,false));
-        if(recoverable)add(card,browserAction("reload","Reopen saved page",tab.completedRestoreUrl,
+        if(recoverable)add(card,browserAction("refresh","Reopen saved page",tab.completedRestoreUrl,
             ()->reopenAfterRendererFailure(tab)));
         add(card,browserAction("home","Return to Browser Home",null,()->{
             if(current()==tab&&tab.rendererRecovery)navigateResolved(START);
@@ -968,7 +983,10 @@ public final class BrowserActivity extends Activity {
         finally{try{removed.web.destroy();}finally{releasePrivate(removed);}}
     }
     private void refreshTabs(){
-        if(counter!=null){counter.setText(Integer.toString(tabs.size()));counter.setContentDescription(tabs.size()==1?"1 tab":tabs.size()+" tabs");}
+        if(counter!=null){
+            counter.setText("Tabs · "+tabs.size());
+            counter.setContentDescription(tabs.size()==1?"Show 1 open tab":"Show "+tabs.size()+" open tabs");
+        }
     }
     private void captureTabPreview(BrowserTab tab){
         if(tab==null||tab.privateProfile!=null||tab.rendererRecovery||tab!=current()||
@@ -1123,6 +1141,7 @@ public final class BrowserActivity extends Activity {
     }
     private void beginAddressEdit(BrowserTab tab){
         addressEditingTab=tab;
+        refreshStartEntryChrome(tab);
         if(tab==null)return;
         BrowserNavigationPolicy.AddressDraft draft=tab.addressDraft;
         setAddressText(draft.display(addressEditorLocation(tab)));
@@ -1188,7 +1207,7 @@ public final class BrowserActivity extends Activity {
         BrowserTab tab=current();
         if(tab==null) return;
         String url=tab.pageUrl;
-        address.setHint("Search with "+providerName()+" or enter URL");
+        address.setHint("Search or enter an address");
         address.setImeOptions(EditorInfo.IME_ACTION_GO|(tab.privateProfile!=null?EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0));
         boolean committed=BrowserNavigationPolicy.sameDocument(tab.committedUrl,tab.web.getUrl());
         if(!address.hasFocus()){
@@ -1210,6 +1229,8 @@ public final class BrowserActivity extends Activity {
         site.setText(tab.rendererRecovery?"Stopped":tab.privateProfile!=null?"Private":(START.equals(url)?"Site":tab.failure!=null?"Failed":
             ("https".equalsIgnoreCase(Uri.parse(url).getScheme())?
               (committed&&tab.web.getCertificate()!=null?"HTTPS":"Loading"):"HTTP")));
+        refreshStartEntryChrome(tab);
+        if(Build.VERSION.SDK_INT>=30)site.setStateDescription(site.getText());
         site.setContentDescription("Site information and protection");
         refreshBackAction(tab);
         if(url!=null) {
@@ -2369,6 +2390,19 @@ public final class BrowserActivity extends Activity {
         }
         notice(blocked?"Device location blocked for websites.":"Regular sites can request location; private tabs still block it.");
     }
+    private void refreshStartEntryChrome(BrowserTab tab){
+        if(homeSearchIcon==null||site==null||addressAction==null)return;
+        boolean home=tab!=null&&!tab.rendererRecovery&&tab.failure==null&&START.equals(tab.pageUrl);
+        if(!addressSurfaceKnown||addressOnHome!=home){
+            addressSurfaceKnown=true;addressOnHome=home;
+            address.setBackground(home?null:DesignSystem.shape(this,DesignSystem.SURFACE2,0,20));
+        }
+        homeSearchIcon.setVisibility(home?View.VISIBLE:View.GONE);
+        site.setVisibility(home?View.GONE:View.VISIBLE);
+        // A new tab has no site or document to reload. Keep the actual edit
+        // control; only a focused field needs its explicit submit action.
+        addressAction.setVisibility(home&&!address.hasFocus()?View.GONE:View.VISIBLE);
+    }
     private void focusSearch(){
         address.requestFocus();
         android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
@@ -2381,45 +2415,100 @@ public final class BrowserActivity extends Activity {
         root.addView(addressBar,0,new LinearLayout.LayoutParams(-1,-2));
     }
     private View createNativeHome(){
-        boolean privateHome=current()!=null&&current().privateProfile!=null;
-        FrameLayout surface=new FrameLayout(this);surface.setBackgroundColor(DesignSystem.BG);
+        final BrowserTab owner=current();
+        boolean privateHome=owner!=null&&owner.privateProfile!=null;
         boolean wallpaper=!privateHome&&homeWallpaper!=null;
+        FrameLayout surface=new FrameLayout(this);
+        boolean night=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int wash=night?(privateHome?0xFF2D233C:0xFF202939):(privateHome?0xFFF0E8FA:0xFFE6EBF8);
+        surface.setBackground(new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{wash,DesignSystem.BG,DesignSystem.BG}));
         if(wallpaper){
             android.widget.ImageView art=new android.widget.ImageView(this);art.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);art.setImageBitmap(homeWallpaper);
             art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);surface.addView(art,new FrameLayout.LayoutParams(-1,-1));
-            View scrim=new View(this);scrim.setBackgroundColor(0x66000000);surface.addView(scrim,new FrameLayout.LayoutParams(-1,-1));
+            // 72% black keeps white labels readable even on a pure-white photo.
+            View scrim=new View(this);scrim.setBackgroundColor(0xB8000000);surface.addView(scrim,new FrameLayout.LayoutParams(-1,-1));
         }
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);surface.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout body=DesignSystem.vertical(this);body.setPadding(dp(18),dp(18),dp(18),dp(18));scroll.addView(body);
-        LinearLayout top=DesignSystem.horizontal(this);DesignSystem.AsterionMark mark=new DesignSystem.AsterionMark(this);
-        top.addView(mark,new LinearLayout.LayoutParams(dp(34),dp(34)));
-        TextView name=label(privateHome?"Private browsing":"Asterion Browser",16,wallpaper?Color.WHITE:DesignSystem.TEXT,true);
-        name.setPadding(dp(10),0,0,0);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        if(!privateHome)top.addView(control("Customize",this::showHomeAppearance));add(body,top);
-        // Keep only one actual address field. It moves to the start page
-        // and back to the top chrome when navigating a real document.
-        View spacer=new View(this);spacer.setMinimumHeight(dp(34));body.addView(spacer,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body=DesignSystem.vertical(this);
+        int width=getResources().getConfiguration().screenWidthDp;
+        body.setPadding(dp(20),dp(14),dp(20),dp(26));
+        scroll.addView(body,new FrameLayout.LayoutParams(width>680?dp(680):-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        int ink=wallpaper?Color.WHITE:DesignSystem.TEXT,secondary=wallpaper?Color.WHITE:DesignSystem.MUTED;
+
+        LinearLayout top=DesignSystem.horizontal(this);
+        top.addView(new DesignSystem.AsterionMark(this),new LinearLayout.LayoutParams(dp(26),dp(26)));
+        TextView brand=label("Asterion Browser",15,ink,true);brand.setPaddingRelative(dp(8),0,dp(8),0);
+        top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        if(!privateHome)top.addView(iconButton("settings","Start page appearance",homeTap(body,owner,this::showHomeAppearance)),
+            new LinearLayout.LayoutParams(dp(48),dp(48)));
+        add(body,top);
+
+        TextView heading=label(privateHome?"Private tab":"New tab",36,ink,true);
+        heading.setLetterSpacing(-0.035f);heading.setAccessibilityHeading(true);
+        heading.setPadding(0,dp(getResources().getConfiguration().screenHeightDp<540?12:28),0,dp(6));
+        add(body,heading);
+        TextView context=label(privateHome?"This tab stays out of your history.":"Search with "+providerName(),14,secondary,false);
+        context.setPadding(0,0,0,dp(17));add(body,context);
+        // Move the one real editor. Never create an imitation search box, load
+        // a remote start page, or feed ordinary bookmarks into a private home.
         if(addressBar.getParent()!=null)((android.view.ViewGroup)addressBar.getParent()).removeView(addressBar);
-        addressBar.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,18));
+        addressBar.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,DesignSystem.EDGE,22));
         add(body,addressBar);
+
+        boolean stacked=width>0&&width/Math.max(1f,getResources().getConfiguration().fontScale)<340;
+        LinearLayout tools=stacked?DesignSystem.vertical(this):DesignSystem.horizontal(this);
+        LinearLayout.LayoutParams toolsLp=new LinearLayout.LayoutParams(-1,-2);toolsLp.topMargin=dp(12);body.addView(tools,toolsLp);
+        if(!privateHome)addHomeTool(tools,stacked,"tabs","New private tab",homeTap(body,owner,this::newPrivateTab));
+        addHomeTool(tools,stacked,"shield","Ad blocking",homeTap(body,owner,this::showProtectionDetails));
+
         if(privateHome){
-            TextView privacy=label("Separate site storage · no saved history or restored private tabs. Downloads and network providers remain outside this isolation.",13,DesignSystem.MUTED,false);
-            privacy.setPadding(dp(5),dp(16),dp(5),dp(16));add(body,privacy);
+            TextView detail=label("Private tabs use separate site storage and aren't restored when you reopen the browser. Downloads and network activity can still leave a record.",14,secondary,false);
+            detail.setPadding(0,dp(18),0,dp(8));add(body,detail);
         }else{
+            add(body,homeSection("Your library",ink));
+            LinearLayout library=DesignSystem.vertical(this);library.setBackground(DesignSystem.shape(this,DesignSystem.SURFACE,0,16));
+            add(body,library);
+            add(library,homeLink("bookmark","Bookmarks",homeTap(body,owner,this::showSavedPages)));
+            add(library,homeLink("history","History",homeTap(body,owner,()->showEntryList("history","Recent history"))));
+            add(library,homeLink("download","Downloads",homeTap(body,owner,this::showDownloadProgress)));
+            add(body,homeSection("Shortcuts",ink));
             addShortcutGrid(body,wallpaper);
-            LinearLayout library=DesignSystem.horizontal(this);library.setGravity(Gravity.CENTER);
-            TextView saved=control("Bookmarks",this::showSavedPages),recent=control("History",()->showEntryList("history","Recent history"));
-            LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,dp(46),1);l.rightMargin=dp(8);library.addView(saved,l);
-            library.addView(recent,new LinearLayout.LayoutParams(0,dp(46),1));
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(14);body.addView(library,p);
         }
-        View bottom=new View(this);bottom.setMinimumHeight(dp(22));body.addView(bottom,new LinearLayout.LayoutParams(-1,0,1));
         if(!privateHome)homePreviewNeedsRebuild=false;
         return surface;
     }
+    private Runnable homeTap(View view,BrowserTab owner,Runnable action){
+        return ()->{
+            if(view.isAttachedToWindow()&&owner!=null&&owner==current()&&START.equals(owner.pageUrl)&&
+               !owner.rendererRecovery&&!isFinishing()&&!isDestroyed())action.run();
+        };
+    }
+    private TextView homeSection(String title,int ink){
+        TextView text=label(title,18,ink,true);text.setAccessibilityHeading(true);
+        text.setPadding(0,dp(22),0,dp(8));return text;
+    }
+    private LinearLayout homeLink(String symbol,String title,Runnable action){
+        LinearLayout row=DesignSystem.horizontal(this);row.setMinimumHeight(dp(50));
+        row.setPaddingRelative(dp(12),dp(8),dp(10),dp(8));
+        DesignSystem.clickable(row,this,DesignSystem.SURFACE,0,16);
+        row.addView(browserGlyph(symbol,DesignSystem.PURPLE),new LinearLayout.LayoutParams(dp(22),dp(22)));
+        TextView caption=label(title,15,DesignSystem.TEXT,true);caption.setPaddingRelative(dp(9),0,dp(4),0);
+        row.addView(caption,new LinearLayout.LayoutParams(0,-2,1));
+        row.setContentDescription(title);row.setFocusable(true);row.setOnClickListener(v->action.run());
+        return row;
+    }
+    private void addHomeTool(LinearLayout parent,boolean stacked,String symbol,String title,Runnable action){
+        LinearLayout.LayoutParams lp=stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+        if(parent.getChildCount()>0){if(stacked)lp.topMargin=dp(6);else lp.setMarginStart(dp(8));}
+        parent.addView(homeLink(symbol,title,action),lp);
+    }
     private void addShortcutGrid(LinearLayout body,boolean wallpaper){
-        final int columns=getResources().getConfiguration().screenWidthDp>=600?6:4;
-        LinearLayout grid=DesignSystem.vertical(this);LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=dp(18);body.addView(grid,gp);
+        final BrowserTab owner=current();
+        int width=Math.min(680,Math.max(240,getResources().getConfiguration().screenWidthDp))-40;
+        int columns=Math.max(1,Math.min(6,(int)(width/(82*Math.max(1f,getResources().getConfiguration().fontScale)))));
+        LinearLayout grid=DesignSystem.vertical(this);LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);body.addView(grid,gp);
         int shown=0;LinearLayout row=null;
         try{
             JSONArray entries=storedPages("bookmarks");
@@ -2429,13 +2518,17 @@ public final class BrowserActivity extends Activity {
                 if(shown%columns==0){row=DesignSystem.horizontal(this);row.setGravity(Gravity.TOP);add(grid,row);}
                 String title=entryTitle(entry,url);
                 android.graphics.Bitmap image=decodeBookmarkIcon(entry.optString("icon_png",""));
-                View tile=shortcutTile(title,image,wallpaper,()->openSavedPage(url));
-                tile.setContentDescription(title+", "+url);tile.setOnLongClickListener(v->{editBookmark(url,title);return true;});
+                View tile=shortcutTile(title,image,wallpaper,homeTap(body,owner,()->openSavedPage(url)));
+                tile.setContentDescription(title+", "+url);tile.setOnLongClickListener(v->{homeTap(body,owner,()->editBookmark(url,title)).run();return true;});
                 row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));shown++;
             }
         }catch(Exception invalid){notice("Bookmarks unavailable");}
+        if(shown==0){
+            add(grid,homeLink("plus","Add your first shortcut",homeTap(body,owner,this::addHomeBookmark)));
+            return;
+        }
         if(shown%columns==0){row=DesignSystem.horizontal(this);row.setGravity(Gravity.TOP);add(grid,row);}
-        row.addView(shortcutTile("Add link",null,wallpaper,this::addHomeBookmark),new LinearLayout.LayoutParams(0,-2,1));shown++;
+        row.addView(shortcutTile("Add link",null,wallpaper,homeTap(body,owner,this::addHomeBookmark)),new LinearLayout.LayoutParams(0,-2,1));shown++;
         if(shown%columns!=0)for(int i=shown%columns;i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
     }
     private View shortcutTile(String name,android.graphics.Bitmap favicon,boolean wallpaper,Runnable action){
@@ -2446,8 +2539,8 @@ public final class BrowserActivity extends Activity {
             android.widget.ImageView image=new android.widget.ImageView(this);image.setImageBitmap(favicon);image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             art.addView(image,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));
         }else{
-            String initial=name.equals("Add link")?"+":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(java.util.Locale.ROOT);
-            TextView glyph=label(initial,23,DesignSystem.PURPLE,true);glyph.setGravity(Gravity.CENTER);art.addView(glyph,new FrameLayout.LayoutParams(-1,-1));
+            art.addView(browserGlyph(name.equals("Add link")?"plus":"globe",DesignSystem.PURPLE),
+                new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
         }
         TextView caption=label(name,12,wallpaper?Color.WHITE:DesignSystem.TEXT,false);caption.setGravity(Gravity.CENTER);caption.setMaxLines(1);
         caption.setEllipsize(android.text.TextUtils.TruncateAt.END);caption.setPadding(0,dp(8),0,0);add(tile,caption);

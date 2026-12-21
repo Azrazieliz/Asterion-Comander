@@ -1,0 +1,116 @@
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+class BrowserStartSurface {
+    static final class Gravity { static final int CENTER=17,CENTER_VERTICAL=16,CENTER_HORIZONTAL=1,TOP=48; }
+    static final class Color {static final int WHITE=-1;}
+    static class View {
+        static final int IMPORTANT_FOR_ACCESSIBILITY_NO=2;
+        String text="",description=""; boolean heading;
+        android.view.ViewGroup parent; Runnable tap; final List<View> kids=new ArrayList<>();
+        View(){} View(Object c){}
+        android.view.ViewGroup getParent(){return parent;}
+        boolean isAttachedToWindow(){return this instanceof Viewport||parent!=null&&parent.isAttachedToWindow();}
+        void setImportantForAccessibility(int value){} void setPadding(int a,int b,int c,int d){}
+        void setPaddingRelative(int a,int b,int c,int d){} void setBackground(Object image){}
+        void setBackgroundColor(int color){} void setMinimumHeight(int h){} void setMinimumWidth(int w){}
+        void setContentDescription(String d){description=d;} void setAccessibilityHeading(boolean b){heading=b;}
+        void setFocusable(boolean b){} void setOnClickListener(Consumer<View> c){tap=()->c.accept(this);}
+        void setGravity(int v){} void setTooltipText(String t){}
+        boolean contains(String s){return text.equals(s)||description.equals(s)||kids.stream().anyMatch(k->k.contains(s));}
+        View findTap(String s){if(tap!=null&&contains(s))return this;for(View k:kids){View r=k.findTap(s);if(r!=null)return r;}return null;}
+        int occurrences(View v){return (v==this?1:0)+kids.stream().mapToInt(k->k.occurrences(v)).sum();}
+        boolean hasHeading(String s){return heading&&text.equals(s)||kids.stream().anyMatch(k->k.hasHeading(s));}
+    }
+    static class android {
+        static class graphics { static class Bitmap{} static class TypeFace {} static class drawable{
+            static class GradientDrawable {
+                enum Orientation {TOP_BOTTOM,TL_BR}
+                GradientDrawable(Orientation o,int[] colors){}
+            }}}
+        static class view {static class ViewGroup extends View{
+            int getChildCount(){return kids.size();}
+            void addView(View kid){addView(kid,null);}
+            void addView(View kid,Object lp){if(kid.parent!=null)throw new AssertionError("same child attached twice");kids.add(kid);kid.parent=this;}
+            void removeView(View kid){if(kids.remove(kid))kid.parent=null;}
+        }}
+        static class widget {static class ImageView extends View{
+            enum ScaleType{CENTER_CROP,FIT_CENTER}
+            ImageView(Object o){} void setScaleType(ScaleType x){} void setImageBitmap(Object o){}
+        }}
+        static class text {static class TextUtils{static class TruncateAt{static final Object END=new Object();}}}
+        static class content {static class res {static class Configuration{static final int UI_MODE_NIGHT_MASK=48,UI_MODE_NIGHT_YES=32;}}}
+    }
+    static class TextView extends View {void setLetterSpacing(float a){} void setMaxLines(int n){}
+        void setEllipsize(Object o){} void setTextSize(int i){} void setTextColor(int i){} void setSingleLine(boolean b){}
+    }
+    static class LinearLayout extends android.view.ViewGroup{boolean vertical;
+        static class LayoutParams {int topMargin,bottomMargin,leftMargin,rightMargin;LayoutParams(int w,int h){}LayoutParams(int w,int h,int weight){}
+            void setMarginEnd(int m){} void setMarginStart(int m){}}
+    }
+    static class FrameLayout extends android.view.ViewGroup{FrameLayout(Object c){}
+        static class LayoutParams{LayoutParams(int w,int h){} LayoutParams(int w,int h,int gravity){}}
+    }
+    static class Viewport extends FrameLayout {Viewport(){super(null);}}
+    static class ScrollView extends FrameLayout{ScrollView(Object o){super(o);}void setFillViewport(boolean b){}
+        void setVerticalScrollBarEnabled(boolean b){}}
+    static class DesignSystem {
+        static int BG=0,SURFACE=1,SURFACE2=2,EDGE=3,MUTED=4,TEXT=5,TEAL=6,PURPLE=7;
+        static class AsterionMark extends View{AsterionMark(Object c){}}
+        static class Icon extends View{Icon(Object c,String s,int color){}}
+        static LinearLayout vertical(Object c){LinearLayout l=new LinearLayout();l.vertical=true;return l;}
+        static LinearLayout horizontal(Object c){return new LinearLayout();}
+        static Object shape(Object c,int a,int b,int d){return null;}
+        static void clickable(View v,Object c,int a,int b,int d){}
+    }
+    static class Config {int screenWidthDp=360,screenHeightDp=720,uiMode=0;float fontScale=1f;}
+    Config config=new Config();
+    BrowserStartSurface getResources(){return this;}Config getConfiguration(){return config;}
+    static class BrowserTab {String privateProfile,pageUrl="about:blank";boolean rendererRecovery;}
+    BrowserTab tab=new BrowserTab(); static final String START="about:blank";
+    BrowserTab current(){return tab;} boolean isFinishing(){return false;}boolean isDestroyed(){return false;}
+    int dp(int d){return d;}int dp(float f){return Math.round(f);}
+    LinearLayout addressBar=new LinearLayout(); Viewport viewport=new Viewport();
+    android.graphics.Bitmap homeWallpaper=new android.graphics.Bitmap();
+    boolean homePreviewNeedsRebuild=true;String last="";int shortcutReads=0;
+    void add(LinearLayout p,View c){p.addView(c);}
+    TextView label(String t,int size,int color,boolean bold){TextView v=new TextView();v.text=t;return v;}
+    TextView control(String t,Runnable r){TextView v=label(t,12,0,true);v.tap=r;return v;}
+    View iconButton(String k,String d,Runnable r){View v=new View();v.description=d;v.tap=r;return v;}
+    View browserAction(String k,String t,String s,Runnable r){return control(t,r);}
+    void showHomeAppearance(){last="appearance";}void showSavedPages(){last="bookmarks";}
+    void showEntryList(String k,String t){last=k;}void showDownloadProgress(){last="downloads";}
+    void newPrivateTab(){last="private";}void showProtectionDetails(){last="protection";}
+    void addShortcutGrid(LinearLayout p,boolean w){shortcutReads++;}
+    String providerName(){return "Example search";}
+
+    View browserGlyph(String symbol,int tint){return new DesignSystem.Icon(this,symbol,tint);}
+    /* ACTUAL_HOME */
+
+    static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
+    void drive(View root,String label,String expected){View v=root.findTap(label);check(v!=null,"missing action: "+label);
+        last="";v.tap.run();check(last.equals(expected),"incorrect action: "+label+" -> "+last);}
+    public static void main(String[] args){new BrowserStartSurface().test();}
+    void test(){
+        View normal=createNativeHome();viewport.addView(normal);
+        check(normal.hasHeading("New tab"),"First-use home has no New tab heading");
+        check(normal.occurrences(addressBar)==1,"one real address field group");
+        for(String[] pair:new String[][]{{"New private tab","private"},{"Bookmarks","bookmarks"},{"History","history"},{"Downloads","downloads"},{"Ad blocking","protection"}})
+            drive(normal,pair[0],pair[1]);
+        check(shortcutReads==1,"regular bookmarks read once");
+        View detached=normal.findTap("History");viewport.removeView(normal);
+        tab=new BrowserTab();tab.privateProfile="isolated";View priv=createNativeHome();viewport.addView(priv);
+        check(priv.hasHeading("Private tab"),"private mode visible");
+        check(!priv.contains("Bookmarks")&&!priv.contains("Downloads")&&!priv.contains("History"),"regular library visible in private mode");
+        check(shortcutReads==1,"private mode touched regular bookmarks");check(priv.occurrences(addressBar)==1,"same real editor mounted in private");
+        last="";detached.tap.run();check(last.isEmpty(),"retired regular Home opened regular history from the private tab");
+        drive(priv,"Ad blocking","protection");
+        viewport.removeView(priv);tab=new BrowserTab();config.screenWidthDp=320;config.fontScale=2f;
+        View largeText=createNativeHome();viewport.addView(largeText);
+        View first=largeText.findTap("New private tab"),second=largeText.findTap("Ad blocking");
+        check(first.parent==second.parent&&((LinearLayout)first.parent).vertical,"large text actions squeeze into a single row");
+        check(first.isAttachedToWindow()&&second.isAttachedToWindow(),"detached large text actions");
+        drive(largeText,"New private tab","private");
+    }
+}
