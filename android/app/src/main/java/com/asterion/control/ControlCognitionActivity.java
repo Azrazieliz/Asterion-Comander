@@ -118,12 +118,18 @@ public final class ControlCognitionActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);body=DesignSystem.vertical(this);body.setPadding(dp(18),dp(4),dp(18),dp(24));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).registerOnSharedPreferenceChangeListener(presencePreference);
-        try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){showNotice("Cognitive state could not be opened. Existing Control operations remain available.");}
         characters.resumeLocalPickerAfterRecreation(getLastNonConfigurationInstance());
-        renderTabs();renderBody();
+        renderTabs();
     }
+    private static final String RUNTIME_OPEN_ERROR="Cognitive state could not be opened. Existing Control operations remain available.";
     @Override protected void onStart(){
         super.onStart();started=true;characters.start();
+        // The floating overlay can reopen this same Activity rather than
+        // recreate it. Recover private runtime access on foreground entry.
+        if(runtime==null)try{
+            runtime=ControlCognitionRuntime.get(this);
+            if(RUNTIME_OPEN_ERROR.contentEquals(notice.getText()))showNotice("");
+        }catch(RuntimeException unavailable){showNotice(RUNTIME_OPEN_ERROR);}
         // A stopped workspace discards its children. Restore the shell even
         // when the runtime is unavailable or its reader has not returned.
         if(body.getChildCount()==0)renderBody();

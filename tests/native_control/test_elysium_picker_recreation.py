@@ -25,8 +25,7 @@ def recreation_host():
     chat_startup = between(chat, "    private void restoreSavedConversation(", "        if(!ControlAssistantPreferences.saveHistory(this))")
     chat_handoff = between(chat, "    private static final class HistoryHandoff {", "    private DeferredHistory pendingHistory;")
     chat_result = between(chat, "    @Override protected void onActivityResult(", "        if(AssistantTextAttachment.isPickerRequest")
-    workspace_startup = between(workspace, "    @Override public void onCreate(Bundle saved)", "        renderTabs();renderBody();")
-    workspace_startup = workspace_startup.split("try{runtime=ControlCognitionRuntime.get(this);}", 1)[1].split("\n", 1)[1]
+    workspace_startup = between(workspace, "        characters.resumeLocalPickerAfterRecreation(", "        renderTabs();")
     workspace_result = between(workspace, "    @Override protected void onActivityResult(", "        if(requestCode>=IMPORT_SOURCE")
     return r"""package com.asterion.control;
 import android.app.Activity;
