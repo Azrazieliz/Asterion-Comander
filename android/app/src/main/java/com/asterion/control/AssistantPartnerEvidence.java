@@ -33,20 +33,41 @@ final class AssistantPartnerEvidence {
         }
         if(out.length()>0)to.put(key,out);
     }
+    // Durable work and Chat use the same output projection. Neither a
+    // successful Binder call nor a local retained status is provider proof.
+    static JSONObject durable(String pkg,String action,String id,JSONObject envelope)throws Exception{
+        JSONObject summary=new JSONObject().put("package",pkg).put("action",action).put("request_id",id)
+            .put("receipt_bound",false).put("status","outcome_unknown");
+        if(envelope==null||!id.equals(envelope.opt("request_id"))||!pkg.equals(envelope.opt("package"))||
+            (envelope.has("action")&&!action.equals(envelope.opt("action"))))return summary;
+        JSONObject receipt=envelope.optJSONObject("result");
+        if(receipt==null||!(receipt.opt("ok") instanceof Boolean ok)||!ok.equals(envelope.opt("ok"))||
+            !(receipt.opt("status") instanceof String state)||!state.equals(envelope.opt("status"))||
+            !id.equals(receipt.opt("request_id"))||!PartnerDispatchPolicy.validReceipt(ok,state)||
+            (receipt.has("package")&&!pkg.equals(receipt.opt("package")))||
+            (receipt.has("action")&&!action.equals(receipt.opt("action"))))return summary;
+        summary.put("status",state).put("ok",ok).put("receipt_bound",true);
+        String data=capture(pkg,action,id,envelope);
+        if(!data.isEmpty())summary.put("metadata",new JSONObject(data));
+        return summary;
+    }
     static String capture(AssistantActionRecord record,JSONObject envelope)throws Exception{
+        return capture(record.appPackage,record.action,record.requestId,envelope);
+    }
+    static String capture(String pkg,String action,String requestId,JSONObject envelope)throws Exception{
         if(envelope==null||!Boolean.TRUE.equals(envelope.opt("ok"))||
-            !record.requestId.equals(envelope.opt("request_id"))||!record.appPackage.equals(envelope.opt("package"))||
+            !requestId.equals(envelope.opt("request_id"))||!pkg.equals(envelope.opt("package"))||
             !"completed".equals(envelope.opt("status")))return "";
         JSONObject receipt=envelope.optJSONObject("result");
         if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status"))||
-            !record.requestId.equals(receipt.opt("request_id"))||
-            (receipt.has("package")&&!record.appPackage.equals(receipt.opt("package")))||
-            (receipt.has("action")&&!record.action.equals(receipt.opt("action"))))return "";
+            !requestId.equals(receipt.opt("request_id"))||
+            (receipt.has("package")&&!pkg.equals(receipt.opt("package")))||
+            (receipt.has("action")&&!action.equals(receipt.opt("action"))))return "";
         JSONObject result=new JSONObject();
-        if("status".equals(record.action)||"diagnostics.summary".equals(record.action)||
-           "models.status".equals(record.action)){
+        if("status".equals(action)||"diagnostics.summary".equals(action)||
+           "models.status".equals(action)){
             JSONObject e=receipt.optJSONObject("evidence");
-            if(e==null||!record.appPackage.equals(e.optString("package")))return "";
+            if(e==null||!pkg.equals(e.optString("package")))return "";
             scalars(e,result,"version_code","android_sdk","process_response_verified","process_heap_used_bytes",
                 "process_pss_kb","engine_telemetry_available","engine_queue_state_verified",
                 "models_available_verified","private_files_read","android_historical_exits_count");
@@ -56,12 +77,12 @@ final class AssistantPartnerEvidence {
                 "work_execution_now_verified","total_records");
             nested(e,result,"model_storage","installed_gguf_count","installed_bytes","model_loaded_verified",
                 "inference_available_to_control","model_download_active_verified");
-        }else if("rounder.inventory.meta".equals(record.action)){
+        }else if("rounder.inventory.meta".equals(action)){
             JSONObject e=receipt.optJSONObject("result");
             if(e==null||!"completed".equals(e.optString("status")))return "";
             scalars(e,result,"entries","folders","files","total_file_bytes","indexed","index_building",
                 "complete_for_index_generation");
-        }else if("rounder.inventory.page".equals(record.action)){
+        }else if("rounder.inventory.page".equals(action)){
             JSONObject e=receipt.optJSONObject("result");
             if(e==null||!"completed".equals(e.optString("status")))return "";
             scalars(e,result,"count","has_more");

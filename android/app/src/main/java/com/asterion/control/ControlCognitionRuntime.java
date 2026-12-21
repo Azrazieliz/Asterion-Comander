@@ -568,21 +568,38 @@ public final class ControlCognitionRuntime {
     }
     private JSONObject executePartnerTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
         JSONObject checkpoint=execution.checkpoint(),proposal=request.getJSONObject("proposal");String id=checkpoint.optString("partner_request_id","");
+        String pkg=proposal.getString("package"),action=proposal.getString("action");
         if(id.isEmpty()){
             id="cognitive-"+execution.taskId();proposal.put("request_id",id);
             execution.checkpoint(checkpoint.put("partner_request_id",id).put("stage","partner_dispatch_started"));
-            checkpoint.put("submission",execute(request));execution.checkpoint(checkpoint);}
-        String pkg=proposal.getString("package");
-        for(;;){execution.checkCancelled();JSONObject observed=AppBridge.operation(app,pkg,id,false);
-            checkpoint.put("observation",observed).put("stage","awaiting_partner_completion");execution.checkpoint(checkpoint);
-            String status=observed.optString("status","outcome_unknown");
-            if(status.equals("completed")){
-                boolean metadata=java.util.Set.of("status","diagnostics.summary","capabilities","rounder.inventory.meta","rounder.inventory.page").contains(proposal.optString("action"));
-                return new JSONObject().put("ok",metadata&&observed.optBoolean("ok",false)).put("request_id",id).put("package",pkg).put("observation",observed)
-                    .put("provider_completed",true).put("postconditions_independently_verified",false).put("scope",metadata?"signed_provider_metadata":"provider_report_only")
-                    .put("error",metadata?"":"The provider finished; independent artifact postconditions still require verification");}
-            if(!(status.equals("accepted")||status.equals("running")||status.equals("queued")||status.equals("pending")))return new JSONObject().put("ok",false).put("request_id",id)
-                .put("package",pkg).put("observation",observed).put("error","Signed operation needs reconciliation; it will not be replayed automatically");
+            checkpoint.put("submission",AssistantPartnerEvidence.durable(pkg,action,id,execute(request)));execution.checkpoint(checkpoint);
+        }else{
+            // The old schema retained raw provider envelopes. Compact any
+            // existing private receipt before the next checkpoint, never invoke again.
+            for(String key:java.util.List.of("submission","observation")){
+                JSONObject old=checkpoint.optJSONObject(key);
+                if(old!=null&&!old.has("receipt_bound"))checkpoint.put(key,AssistantPartnerEvidence.durable(pkg,action,id,old));
+            }
+        }
+        for(;;){execution.checkCancelled();
+            JSONObject seen=AssistantPartnerEvidence.durable(pkg,action,id,AppBridge.operation(app,pkg,id,false));
+            checkpoint.put("observation",seen).put("stage","awaiting_partner_completion");execution.checkpoint(checkpoint);
+            String state=seen.getString("status");
+            boolean verified=Boolean.TRUE.equals(seen.opt("receipt_bound"));
+            boolean finished=verified&&"completed".equals(state)&&Boolean.TRUE.equals(seen.opt("ok"));
+            boolean answered=finished&&seen.optJSONObject("metadata")!=null;
+            JSONObject report=new JSONObject().put("request_id",id).put("package",pkg).put("observation",seen)
+                .put("provider_completed",finished).put("postconditions_independently_verified",false)
+                .put("scope",answered?"signed_provider_metadata":"provider_report_only")
+                .put("objectiveComplete",answered).put("blocked",!answered);
+            if(answered)return report.put("ok",true);
+            if(finished)return report.put("ok",true).put("blockKind","awaiting_postcondition_evidence")
+                .put("error","The provider finished. A useful output or independently verified postcondition is still missing.");
+            if(verified&&PartnerDispatchPolicy.terminal(state))return report.put("ok",false).put("error","The provider reported "+state+".");
+            if(!verified||!Boolean.TRUE.equals(seen.opt("ok"))||!java.util.Set.of(
+                    "accepted","running","in_progress","queued","paused","cancel_requested").contains(state))
+                return report.put("ok",true).put("blockKind","awaiting_provider_observation")
+                    .put("error","The original request needs reconciliation; it will not be replayed automatically.");
             Thread.sleep(1000);
         }
     }

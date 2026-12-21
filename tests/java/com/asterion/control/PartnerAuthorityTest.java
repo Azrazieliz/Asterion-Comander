@@ -413,6 +413,41 @@ public final class PartnerAuthorityTest {
         fresh.positive.select(fresh,0);host.click(c,message);
         check(host.cancellations==1&&host.dialogs.isEmpty(),"duplicate Chat confirmation sent");
     }
+    private static void durablePartnerResults()throws Exception{
+        for(String scenario:List.of("no-output","projected","external","no-echo")){
+            DurablePartnerHost host=new DurablePartnerHost();
+            String action=scenario.equals("external")?ACTION:"status";
+            host.pack=PACK.replace(ACTION,action);
+            android.content.ContentResolver original=host.resolver;
+            host.resolver=(uri,method,arg,extras)->{
+                if(method.equals("asterion.v1.capabilities"))return original.call(uri,method,arg,extras);
+                boolean status=method.equals("asterion.v1.status");
+                if(status)host.statusChecks++;else if(method.equals("asterion.v1.invoke"))host.invocations++;
+                else throw new AssertionError(method);
+                try{
+                    JSONObject receipt=new JSONObject().put("ok",true).put("status",status?"completed":"accepted")
+                        .put("private_note","raw-provider-value-must-not-be-retained");
+                    if(!status||!scenario.equals("no-echo"))receipt.put("request_id",extras.getString("request_id",""));
+                    if(status&&scenario.equals("projected"))receipt.put("evidence",new JSONObject().put("package",PKG)
+                        .put("version_code",12).put("private_value","not-for-checkpoint"));
+                    Bundle response=new Bundle();response.putString("result_json",receipt.toString());return response;
+                }catch(Exception invalid){throw new AssertionError(invalid);}
+            };
+            var execution=new DurablePartnerHost.ControlCognitiveTasks.Execution();
+            JSONObject proposal=request().put("action",action);
+            JSONObject result=host.run(proposal,execution);
+            boolean metadata=scenario.equals("projected"),confirmed=!scenario.equals("no-echo");
+            check(result.optBoolean("objectiveComplete",!metadata)==metadata&&result.optBoolean("blocked",metadata)!=metadata,
+                  "durable task claimed completion without useful signed output: "+scenario);
+            check(result.optBoolean("provider_completed",!confirmed)==confirmed&&
+                  Boolean.FALSE.equals(result.opt("postconditions_independently_verified")),"provider vs postcondition: "+scenario);
+            check(!result.toString().contains("raw-provider-value")&&!execution.saved.toString().contains("raw-provider-value")&&
+                  !execution.saved.toString().contains("not-for-checkpoint"),"raw provider text persisted: "+scenario);
+            if(metadata)check(result.toString().contains("version_code"),"useful verified metadata was lost");
+            host.run(proposal,execution);
+            check(host.invocations==1&&host.statusChecks==2,"recovered durable task replayed provider invoke");
+        }
+    }
     private static void unacknowledgedCancellation()throws Exception{
         Host host=new Host();
         JSONObject invocation=request();
@@ -479,7 +514,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();unacknowledgedCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();durablePartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

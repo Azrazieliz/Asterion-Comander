@@ -292,6 +292,32 @@ def chat_panel():
         """ + admissible + cancel + "}}"
 
 
+def durable_panel():
+    # Keep the actual durable execution loop, signed bridge and bounded output
+    # projector. Only scheduler persistence and Android IPC are fixtures here.
+    src = (JAVA / "ControlCognitionRuntime.java").read_text(encoding="utf-8")
+    run = src[src.index("private JSONObject executePartnerTask("):src.index("private JSONObject acquireSource(")]
+    return """
+        import org.json.*;
+        class DurablePartnerHost extends PartnerAuthorityTest.Host {
+          DurablePartnerHost() throws Exception {}
+          final android.content.Context app=this;
+          static class ControlCognitiveTasks {
+            static class Execution {
+              JSONObject saved=new JSONObject();
+              JSONObject checkpoint() throws Exception{return new JSONObject(saved.toString());}
+              void checkpoint(JSONObject value) throws Exception{saved=new JSONObject(value.toString());}
+              String taskId(){return "host-partner-task";}
+              void checkCancelled(){}
+            }
+          }
+          JSONObject execute(JSONObject request)throws Exception{return AppBridge.invoke(app,request.getJSONObject("proposal"));}
+          JSONObject run(JSONObject proposal,ControlCognitiveTasks.Execution state)throws Exception{
+            return executePartnerTask(new JSONObject().put("proposal",proposal),state);
+          }
+        """ + run + "}"
+
+
 def test_control_partner_scope(tmp_path):
     jar = os.environ.get("CONTROL_JSON_JAR")
     compiler, runtime = shutil.which("javac"), shutil.which("java")
@@ -299,7 +325,8 @@ def test_control_partner_scope(tmp_path):
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     sources = []
     for path, body in {**DOUBLES, "com.asterion.control.OwnerPanel": owner_panel(),
-                       "com.asterion.control.ChatPanel": chat_panel()}.items():
+                       "com.asterion.control.ChatPanel": chat_panel(),
+                       "com.asterion.control.DurablePartnerHost": durable_panel()}.items():
         package, _, name = path.rpartition(".")
         stub = tmp_path / (name + ".java")
         stub.write_text(f"package {package};\n{body}\n", encoding="utf-8")
