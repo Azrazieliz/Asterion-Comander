@@ -77,6 +77,9 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
+    for record in [&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]{
+        sources.extend(reference_sources(record).map(str::to_owned));
+    }
     // A next-turn correction offer is private evidence, not a trained
     // equivalence. Track each consulted source while the offer is retained.
     for entry in ["contextFailedQuestion","contextCorrectionExample"]{
@@ -89,6 +92,9 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
     for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
 }
+fn reference_sources(record:&Value)->impl Iterator<Item=&str>{
+    record["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str)
+}
 fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if q.get("removeSources").is_none()&&q.get("removeRules").is_none(){return Ok(());}
     let removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
@@ -97,6 +103,8 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let receipt=s.knowledge.revise(&removed,&rules,vec![],vec![])?;
     let language=if s.model.is_null(){json!({"invalidated":true,"model":null})}else{language::retract(&json!({"model":s.model,"removeSources":removed}))?};
     s.model=language["model"].clone();s.operators.retain(|op|!op.sources.iter().any(|source|removed.contains(source)));
+    let reference_revoked=[&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]
+        .into_iter().any(|record|reference_sources(record).any(|source|removed.contains(source)));
     // Every pending computation or cached response can contain copied deleted
     // values. Retain only independently surviving source-backed knowledge.
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
@@ -106,6 +114,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
+    else if reference_revoked{s.meaning=Value::Null;reject(s,"reference-source-deleted",json!({"needsNewRequest":true}));}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
     else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse-native".into();}else{s.phase="reason".into();}
     s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())

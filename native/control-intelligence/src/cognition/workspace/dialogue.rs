@@ -30,22 +30,29 @@ fn focus(s:&Interaction)->Vec<&Value>{
     let grounded=d["focus"].as_array().filter(|v|!v.is_empty());
     grounded.or_else(||d["meaning"]["atoms"].as_array()).into_iter().flatten().collect()
 }
-fn select_referent<'a>(s:&Interaction,slot:usize,candidates:impl Iterator<Item=&'a str>)->Result<Value,Value>{
+#[derive(Clone,Copy,Default)]
+struct Mention { alternative:usize, clause:usize }
+impl Mention {
+    fn key(self,slot:usize)->String { format!("{}:{}:{slot}",self.alternative,self.clause) }
+}
+fn select_referent<'a>(s:&Interaction,slot:usize,site:Mention,role:&str,candidates:impl Iterator<Item=&'a str>)->Result<Value,Value>{
     let mut seen=BTreeSet::new();
     let options=candidates.filter(|value|seen.insert(*value)).collect::<Vec<_>>();
-    let chosen=&s.discourse["selectedReference"];
-    if chosen["kind"]=="reference-resolution"&&chosen["slot"].as_u64()==Some(slot as u64)&&
-        chosen["value"].as_str().is_some_and(|value|options.contains(&value)){
+    let key=format!("{role}:{}",site.key(slot));
+    let chosen=&s.discourse["namedReferences"][&key];
+    if chosen["value"].as_str().is_some_and(|value|options.contains(&value)){
         return Ok(chosen["value"].clone());
     }
-    if let [only]=options.as_slice(){return Ok(json!(only));}
-    Err(json!({"kind":"reference-resolution","slot":slot,"options":options}))
+    if chosen.is_null(){
+        if let [only]=options.as_slice(){return Ok(json!(only));}
+    }
+    Err(json!({"kind":"reference-resolution","mention":key,"slot":slot,"options":options}))
 }
-fn referent(s:&Interaction,slot:usize)->Result<Value,Value>{
+fn referent(s:&Interaction,slot:usize,site:Mention)->Result<Value,Value>{
     // Predicate ellipsis repeats a grammatical role; pronouns do not.
-    select_referent(s,slot,focus(s).into_iter().filter_map(|a|a["arguments"][slot].as_str()))
+    select_referent(s,slot,site,"ellipsis",focus(s).into_iter().filter_map(|a|a["arguments"][slot].as_str()))
 }
-fn pronoun(s:&Interaction,slot:usize)->Result<Value,Value>{
+fn pronoun(s:&Interaction,slot:usize,site:Mention)->Result<Value,Value>{
     let mentions=focus(s);
     // Find antecedents by discourse mention, not by the current argument
     // slot. The speaker and listener are not third-person antecedents.
@@ -56,12 +63,12 @@ fn pronoun(s:&Interaction,slot:usize)->Result<Value,Value>{
             .filter_map(|(_,argument)|argument.as_str())
             .filter(|value|!matches!(*value,"i"|"me"|"we"|"us"|"you"))
     });
-    select_referent(s,slot,entities)
+    select_referent(s,slot,site,"pronoun",entities)
 }
-fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
+fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
     match words{
         []=>Err(Value::Null),
-        ["it"|"they"|"this"|"that"|"those"|"them"]=>pronoun(s,slot),
+        ["it"|"they"|"this"|"that"|"those"|"them"]=>pronoun(s,slot,site),
         ["the","former"|"latter"]=>{
             let items=focus(s);
             if items.len()!=2{return Err(json!({"kind":"reference-resolution"}));}
@@ -82,17 +89,26 @@ fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
 /// never silently choose one canonical ID from a colliding display name.
 /// Assertions still introduce their own literal terms. Pronouns and ellipses
 /// continue to bind by their own discourse rules, not by an alias lookup.
-fn query_term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
-    let literal=term(s,words,slot)?;
+fn query_term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
+    let literal=term(s,words,slot,site)?;
     if matches!(words,["it"|"they"|"this"|"that"|"those"|"them"]|["the","former"|"latter"]){return Ok(literal);}
     let mut names=named_query_candidates(s,words);
-    if names.len()<2{return Ok(names.pop_first().map(Value::String).unwrap_or(literal));}
     let choices=&s.discourse["namedReferences"];
-    if let Some(value)=literal.as_str().and_then(|label|choices.get(label)).and_then(Value::as_str)
-        .filter(|value|names.contains(*value)){
-        return Ok(json!(value));
+    // A name can denote different entities even at two places in the same
+    // sentence. Bind the choice to this grammatical occurrence, not globally
+    // to the spelling. Old spelling-only receipts cannot authorize a choice.
+    let key=site.key(slot);
+    let choice=&choices[&key];
+    if choice["surface"]==literal {
+        if let Some(value)=choice["value"].as_str().filter(|value|names.contains(*value)){
+            return Ok(json!(value));
+        }
+        // A selected identity can disappear while another mention is being
+        // clarified. A now-unique namesake is not a replacement authorization.
+    }else if names.len()<2{
+        return Ok(names.pop_first().map(Value::String).unwrap_or(literal));
     }
-    Err(json!({"kind":"named-reference","surface":literal,"slot":slot,"options":names}))
+    Err(json!({"kind":"named-reference","surface":literal,"mention":key,"part":1+site.alternative.max(site.clause),"slot":slot,"options":names}))
 }
 fn binary(predicate:&str,left:Value,right:Value,negative:bool)->Atom{
     Atom{predicate:predicate.to_owned(),arguments:vec![left,right],negative}
@@ -115,7 +131,7 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
 // Do-support questions leave exactly one argument open. The verb's
 // position relative to the overt argument determines which role is open;
 // auxiliary spelling only determines polarity, never the missing role.
-fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<Atom,Value>{
+fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool,site:Mention)->Result<Atom,Value>{
     let has_known_verb=words.iter().any(|w|relation(w).is_some());
     let predicate=|form:&str|->Option<&str>{
         if let Some(known)=relation(form){return Some(known);}
@@ -127,7 +143,7 @@ fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<At
     let subject_gap=subject_form.split_first().and_then(|(verb,object)|{
         if object.is_empty()||object.iter().any(|w|relation(w).is_some())||(contracted_negative&&subject_negative){return None;}
         let verb=predicate(verb)?;
-        let candidate=query_term(s,object,1).map(|object|binary(verb,json!({"var":"subject"}),object,contracted_negative||subject_negative));
+        let candidate=query_term(s,object,1,site).map(|object|binary(verb,json!({"var":"subject"}),object,contracted_negative||subject_negative));
         (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
     });
     let object_gap=words.split_last().and_then(|(verb,before)|{
@@ -135,7 +151,7 @@ fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<At
         let object_negative=subject.len()!=before.len();
         if subject.is_empty()||subject.iter().any(|w|relation(w).is_some())||(contracted_negative&&object_negative){return None;}
         let verb=predicate(verb)?;
-        let candidate=query_term(s,subject,0).map(|subject|binary(verb,subject,json!({"var":"object"}),contracted_negative||object_negative));
+        let candidate=query_term(s,subject,0,site).map(|subject|binary(verb,subject,json!({"var":"object"}),contracted_negative||object_negative));
         (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
     });
     match (subject_gap,object_gap){
@@ -154,7 +170,7 @@ fn separate_finite_arm(words:&[&str])->bool{
             finite_auxiliary(verb)||words[..i].iter().any(|word|finite_auxiliary(word))||
             (words[..i].iter().any(|word|!matches!(*word,"not"|"never"))&&verb!=lemma&&verb.ends_with('s'))))
 }
-fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,carried_subject:Option<Value>)->Result<(Atom,bool),Value>{
+fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,carried_subject:Option<Value>,site:Mention)->Result<(Atom,bool),Value>{
     let variable=json!({"var":"subject"});
     let fronted_auxiliary=words.first().is_some_and(|word|finite_auxiliary(word));
     let mut ask=question;
@@ -164,10 +180,10 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
     let mut predicate:Option<&str>=None;
     match words{
         ["who"|"what",aux @ ("do"|"does"|"don't"|"doesn't"),tail @ ..]=>{
-            return do_question(s,tail,aux.ends_with("n't")).map(|atom|(atom,true));
+            return do_question(s,tail,aux.ends_with("n't"),site).map(|atom|(atom,true));
         },
         ["what"|"who"|"where","is"|"are"|"am",tail @ ..]=>{
-            ask=true;subject=Some(query_term(s,tail,0)?);object=Some(json!({"var":"object"}));
+            ask=true;subject=Some(query_term(s,tail,0,site)?);object=Some(json!({"var":"object"}));
             predicate=Some("be");words=&[];
         },
         ["who"|"what",tail @ ..]=>{ask=true;subject=Some(variable);words=tail;},
@@ -184,7 +200,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
             if spans.len()>1{return Err(json!({"kind":"reference-resolution"}));}
             let n=spans.pop_first().unwrap_or_else(||tail.iter().position(|w|*w=="not").unwrap_or(1));
             if n==0||n>=tail.len(){return Err(Value::Null);}
-            subject=Some(query_term(s,&tail[..n],0)?);
+            subject=Some(query_term(s,&tail[..n],0,site)?);
             words=&tail[n..];
         },
         ["do"|"does",tail @ ..] if prior.is_none()||question=>{ask=true;words=tail;},
@@ -219,7 +235,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
             }
             if !before.is_empty(){
                 if subject.is_some(){return Err(Value::Null);}
-                subject=Some(if ask{query_term(s,before,0)?}else{term(s,before,0)?});
+                subject=Some(if ask{query_term(s,before,0,site)?}else{term(s,before,0,site)?});
             }
             if predicate.is_none(){predicate=relation(words[i]);}
             words=&words[i+1..];
@@ -245,7 +261,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
         Some(_)=>return Err(Value::Null),
         None=>{
             if words.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
-            if ask{query_term(s,words,1)?}else{term(s,words,1)?}
+            if ask{query_term(s,words,1,site)?}else{term(s,words,1,site)?}
         }
     };
     Ok((binary(pred,left,right,neg),ask))
@@ -268,7 +284,7 @@ fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
             if let ["they"|"it",tail @ ..]=part{part=tail;}
         }
         if !part.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
-        let (mut atom,question)=clause(s,part,prior,false,None)?;
+        let (mut atom,question)=clause(s,part,prior,false,None,Mention::default())?;
         if question{return Err(Value::Null);}
         if let Some(first)=premises.first(){
             if atom.arguments[0]!=first.arguments[0]{return Err(Value::Null);}
@@ -285,7 +301,7 @@ fn conditional(s:&Interaction,words:&[&str])->Result<Value,Value>{
         _=>return Err(Value::Null),
     };
     if !tail.iter().any(|w|relation(w).is_some())||tail.iter().any(|w|matches!(*w,"and"|"or"|"but")){return Err(Value::Null);}
-    let (conclusion,question)=clause(s,tail,Some(head),false,None)?;
+    let (conclusion,question)=clause(s,tail,Some(head),false,None,Mention::default())?;
     if question||conclusion.arguments[0]!=head.arguments[0]{return Err(Value::Null);}
     conclusion.validate(false).map_err(|_|Value::Null)?;
     Ok(json!({"act":"rule","premises":premises,"conclusion":conclusion,"composition":"relational-discourse/1"}))
@@ -320,7 +336,7 @@ fn count_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
             clause=>clause,
         };
         let open=format!("what {}?",tail.join(" "));
-        match compose(s,&open){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))}
+        match compose(s,&open,0){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))}
     };
     if reading["act"]!="query"||reading.as_object().is_none_or(|object|object.keys().any(|key|
         !matches!(key.as_str(),"act"|"atoms"|"composition"))){return Some(Err(Value::Null));}
@@ -339,12 +355,12 @@ fn alternative_english(s:&Interaction,source:&str)->Option<Result<Value,Value>>{
         matches!(*w,"and"|"but"|"nor"|"either"|"neither")){return Some(Err(Value::Null));}
     let mut keys=BTreeSet::new();
     let mut atoms_out=Vec::new();
-    for words in words.split(|word|*word=="or"){
+    for (alternative,words) in words.split(|word|*word=="or").enumerate(){
         // A whole finite clause declares its own role and polarity. An
         // omitted arm or mixed coordinator would require a separate grammar.
         if words.is_empty()||!separate_finite_arm(words){return Some(Err(Value::Null));}
         let isolated=format!("{}?",words.join(" "));
-        let reading=match compose(s,&isolated){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))};
+        let reading=match compose(s,&isolated,alternative){Ok(meaning)=>meaning,Err(gap)=>return Some(Err(gap))};
         if reading["act"]!="query"||reading.as_object().is_none_or(|object|object.keys().any(|key|
             !matches!(key.as_str(),"act"|"atoms"|"composition"))){return Some(Err(Value::Null));}
         let Some([atom])=atoms(&reading).ok().and_then(|rows|<[Atom;1]>::try_from(rows).ok())else{
@@ -378,7 +394,7 @@ pub(super) fn verified_alternative_reply(s:&Interaction)->Option<String>{
     }
     Some(text)
 }
-fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
+fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
     if lower.contains(['?','!','\n','\r'])||lower.contains(". "){return Err(Value::Null);}
@@ -414,7 +430,7 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
                 tail.first().is_some_and(|w|relation(w).is_some()||s.learning.predict(w).is_some())&&!known_phrase(){
                 // Inherit only a unique grounded subject, never a previous
                 // object's binding or the polarity of the previous clause.
-                carried_subject=Some(referent(s,0)?);
+                carried_subject=Some(referent(s,0,Mention{alternative,clause:0})?);
                 words=tail;
             }else if explicit_predicate&&!known_phrase(){
                 words=tail;
@@ -475,7 +491,7 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
             let Some(first)=last.first()else{return Err(Value::Null);};
             if last.iter().any(|a|a.arguments.len()!=2||a.arguments[0]!=first.arguments[0]){return Err(json!({"kind":"reference-resolution"}));}
             let slot=if first.arguments[0].is_object(){1}else{0};
-            let replacement=query_term(s,tail,slot)?;
+            let replacement=query_term(s,tail,slot,Mention{alternative,clause:0})?;
             for row in &mut last{row.arguments[slot]=replacement.clone();}
             rows=last;ask=true;
         },
@@ -487,20 +503,20 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
             old=Some(a.arguments[1].clone());
             let replacement=words.strip_suffix(&["instead"]).unwrap_or(words);
             let mut replacement=if let Some(i)=replacement.windows(2).position(|w|w==["instead","of"]||w==["rather","than"]){
-                old=Some(term(s,&replacement[i+2..],1)?);replacement[..i].to_vec()
+                old=Some(term(s,&replacement[i+2..],1,Mention{alternative,clause:0})?);replacement[..i].to_vec()
             }else if let Some(i)=replacement.iter().position(|w|*w=="not").filter(|i|*i>0){
-                old=Some(term(s,&replacement[i+1..],1)?);replacement[..i].to_vec()
+                old=Some(term(s,&replacement[i+1..],1,Mention{alternative,clause:0})?);replacement[..i].to_vec()
             }else{replacement.to_vec()};
             if let Some(end)=replacement.last_mut(){*end=(*end).trim_end_matches(',');}
-            a.arguments[1]=term(s,&replacement,1)?;rows.push(a);
+            a.arguments[1]=term(s,&replacement,1,Mention{alternative,clause:0})?;rows.push(a);
         },
         _=>{
-            for part in words.split(|w|matches!(*w,"and"|"but")){
+            for (index,part) in words.split(|w|matches!(*w,"and"|"but")).enumerate(){
                 if part.is_empty(){return Err(Value::Null);}
                 if rows.last().is_some_and(|atom|atom.negative)&&!separate_finite_arm(part){
                     return Err(json!({"kind":"negation-scope"}));
                 }
-                let (a,q)=clause(s,part,rows.last(),ask,carried_subject.take())?;
+                let (a,q)=clause(s,part,rows.last(),ask,carried_subject.take(),Mention{alternative,clause:index})?;
                 if !rows.is_empty()&&q!=ask{return Err(Value::Null);}
                 ask=q;rows.push(a);
             }
@@ -529,10 +545,18 @@ fn clarification(s:&Interaction)->Option<(String,Value)>{
     let lower=text.to_lowercase();
     let name=text.get(0..8).filter(|prefix|prefix.eq_ignore_ascii_case("i meant ")).map(|_|&text[8..]).unwrap_or(text);
     let ord=lower.strip_prefix("i meant ").unwrap_or(&lower);
-    let at=match ord.strip_prefix("the ").unwrap_or(ord).trim_end_matches(" one"){
-        "first"|"former"=>0,"second"=>1,"latter"|"last"=>options.len().checked_sub(1)?,
+    let ordinal=ord.strip_prefix("the ").unwrap_or(ord);
+    let ordinal=ordinal.strip_suffix(" one").unwrap_or(ordinal);
+    let numbered=ord.strip_prefix("option ").and_then(|number|{
+        if number.is_empty()||!number.bytes().all(|b|b.is_ascii_digit()){return None;}
+        number.parse::<usize>().ok()?.checked_sub(1)
+    });
+    let at=match ordinal{
+        "first"=>0,"second"=>1,"third"=>2,"last"=>options.len().checked_sub(1)?,
+        "former" if options.len()==2=>0,"latter" if options.len()==2=>1,
         _=>{
-            if let Some(at)=options.iter().position(|v|v.as_str()==Some(name)){at}else{
+            if let Some(at)=numbered{at}
+            else if let Some(at)=options.iter().position(|v|v.as_str()==Some(name)){at}else{
                 let mut matches=options.iter().enumerate().filter(|(_,v)|v.as_str().is_some_and(|value|value.eq_ignore_ascii_case(name)));
                 let (at,_)=matches.next()?;if matches.next().is_some(){return None;}at
             }
@@ -540,7 +564,7 @@ fn clarification(s:&Interaction)->Option<(String,Value)>{
     };
     let value=options.get(at)?.as_str()?;
     Some((pending["text"].as_str()?.to_owned(),json!({"value":value,
-        "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"source":pending["source"]})))
+        "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"mention":pending["detail"]["mention"],"source":pending.get("requestSource").unwrap_or(&pending["source"])})))
 }
 
 fn surface(s:&Interaction,name:&str)->String{
@@ -592,7 +616,7 @@ fn missing_relation(s:&Interaction)->Option<Value>{
     let contracted=aux.ends_with("n't");
     let explicit=subject.len()!=before.len();
     if contracted&&explicit{return None;}
-    let entity=query_term(s,subject,0).ok()?;
+    let entity=query_term(s,subject,0,Mention::default()).ok()?;
     Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":contracted||explicit,"source":s.source}))
 }
 
@@ -609,17 +633,31 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
         text=original.clone();
         if let Some(prior)=s.discourse["clarification"]["namedReferences"].as_object(){named=prior.clone();}
         if choice["kind"]=="named-reference"{
-            if let Some(surface)=choice["surface"].as_str(){named.insert(surface.to_owned(),choice["value"].clone());}
+            if let (Some(key),Some(surface))=(choice["mention"].as_str(),choice["surface"].as_str()){
+                named.insert(key.to_owned(),json!({"surface":surface,"value":choice["value"],"choiceSource":s.source}));
+            }
+        }else if choice["kind"]=="reference-resolution"{
+            if let Some(key)=choice["mention"].as_str(){
+                named.insert(key.to_owned(),json!({"value":choice["value"],"choiceSource":s.source}));
+            }
         }else{s.discourse["selectedReference"]=choice.clone();}
         s.discourse["namedReferences"]=Value::Object(named.clone());
     }
-    let composed=alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text));
+    // Keep only sources that establish the current reading: original text,
+    // the prior host-supplied label context, and choices still in use.
+    let origin=resolving.as_ref().and_then(|(_,choice)|choice["source"].as_str()).unwrap_or(&s.source).to_owned();
+    let mut reference_sources=named.values().filter_map(|row|row["choiceSource"].as_str())
+        .map(str::to_owned).collect::<BTreeSet<_>>();
+    reference_sources.insert(origin.clone());
+    reference_sources.insert(s.source.clone());
+    if let Some(labels)=s.discourse["source"].as_str(){reference_sources.insert(labels.to_owned());}
+    let composed=alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text,0));
     if let Some(object)=s.discourse.as_object_mut(){
         object.remove("namedReferences");object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }
     match composed{
         Ok(mut meaning)=>{
-            if let Some((_,choice))=resolving{meaning["clarifiedBy"]=choice;}
+            if let Some((_,mut choice))=resolving{choice["referenceSources"]=json!(reference_sources);meaning["clarifiedBy"]=choice;}
             s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":s.discourse["source"]}]);
             s.meaning=meaning;s.language="en".into();s.phase="interpret".into();s.blocker=Value::Null;
             experience(s,"semantic.discourse",1,Some(true),Value::Null);
@@ -627,7 +665,8 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
         Err(detail) if !detail.is_null()=>{
             if detail["options"].as_array().is_some_and(|xs|!xs.is_empty()){
                 if !s.discourse.is_object(){s.discourse=json!({});}
-                s.discourse["clarification"]=json!({"text":text,"source":s.source,"detail":detail,"namedReferences":named});
+                s.discourse["clarification"]=json!({"text":text,"source":s.source,"requestSource":origin,
+                    "detail":detail,"namedReferences":named,"referenceSources":reference_sources});
             }
             let kind=if matches!(detail["kind"].as_str(),Some("argument-role-ambiguity"|"negation-scope")){
                 "linguistic-ambiguity"

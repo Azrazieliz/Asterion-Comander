@@ -207,13 +207,21 @@ public final class ControlCognitivePresentation {
             }else message="The correction didn’t pass the learning checks. The previous learning is still active.";
         }else if("no-learning-predecessor".equals(kind)){
             message="There is no earlier learning revision in this conversation.";
+        }else if("reference-source-deleted".equals(kind)){
+            message="A source used to identify that reference was deleted. Please ask again with the intended names.";
         }else if("reference-resolution".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             boolean correction=detail!=null&&"correction-target".equals(detail.opt("kind"));
             String focus=correction?"Which earlier value should I correct?":
                 "Who or what did you mean?";
             String choices=pendingReferenceChoices(result,historyOff,detail);
-            message=choices!=null?focus+" "+choices+"\nReply with “I meant” followed by the choice, without quotes. You don’t need to retype the original request.":
+            if(choices!=null&&"named-reference".equals(detail.opt("kind"))&&detail.opt("surface") instanceof String name
+                    &&detail.opt("slot") instanceof Integer slot&&(slot==0||slot==1)
+                    &&detail.opt("part") instanceof Integer part&&part>0){
+                String where=part==1?"":" in part "+part;
+                focus="Which "+term(name)+" is the "+(slot==0?"subject":"object")+where+"?";
+            }
+            message=choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
                 focus+" Please restate the request with that reference made explicit.";
         }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
                 &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
@@ -512,12 +520,16 @@ public final class ControlCognitivePresentation {
                 ||!source.equals(grounding.opt("utteranceSource")))return null;
         JSONObject pendingDetail=pending.optJSONObject("detail");
         if(pendingDetail==null||!detail.optString("kind").equals(pendingDetail.optString("kind")))return null;
-        JSONArray choices=pendingDetail.optJSONArray("options");
-        if(choices==null||choices.length()==0)return null;
+        // The current blocker and the resumable question must describe the
+        // same mention and the same ordered options before showing numbers.
+        for(String key:new String[]{"slot","surface","mention","part"})
+            if(!java.util.Objects.equals(detail.opt(key),pendingDetail.opt(key)))return null;
+        JSONArray choices=pendingDetail.optJSONArray("options"),shown=detail.optJSONArray("options");
+        if(choices==null||shown==null||choices.length()==0||choices.length()!=shown.length())return null;
         java.util.StringJoiner names=new java.util.StringJoiner(", ");
         for(int i=0;i<choices.length();i++){
-            if(!(choices.opt(i) instanceof String name)||name.isBlank())return null;
-            names.add(term(name));
+            if(!(choices.opt(i) instanceof String name)||name.isBlank()||!name.equals(shown.opt(i)))return null;
+            names.add((i+1)+") "+term(name));
         }
         return names+".";
     }

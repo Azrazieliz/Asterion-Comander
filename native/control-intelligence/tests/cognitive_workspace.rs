@@ -239,3 +239,116 @@ fn shared_subword_prediction_cannot_erase_an_unevidenced_polarity_change(){
         assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
     }
 }
+
+
+#[test]
+fn identical_display_names_in_distinct_mentions_require_independent_answers(){
+    // Three different people have the same supplied display name. Proof of
+    // a reflexive edge must not silently answer a query about two mentions.
+    let mut q=request("Does Lark support Lark?","utterance:three/initial");
+    q["facts"]=json!([fact("self","support",json!(["actor:a","actor:a"]),false,"roster/self"),
+        fact("different","support",json!(["actor:a","actor:c"]),true,"roster/different"),
+        fact("third","own",json!(["actor:b","badge"]),false,"roster/third")]);
+    q["discourse"]=json!({"source":"utterance:roster","independentFocus":true,
+        "labels":{"actor:a":"Lark","actor:b":"Lark","actor:c":"Lark"}});
+    let next=|previous:&Value,text:&str,source:&str|{
+        let mut request=request(text,source);
+        for key in ["knowledge","discourse","nativeLearning"]{request[key]=previous["context"][key].clone();}
+        finish(request,20000)
+    };
+    let subject=finish(q,20000);
+    assert_eq!(subject["blocker"]["detail"]["slot"],0,"{}",brief(&subject));
+    let object=next(&subject,"The first one.","utterance:three/choose-subject");
+    assert_eq!(object["objectiveComplete"],false,"{}",brief(&object));
+    assert_eq!(object["blocker"]["detail"]["slot"],1,"{}",brief(&object));
+    assert_eq!(object["blocker"]["detail"]["options"],json!(["actor:a","actor:b","actor:c"]));
+    assert_eq!(object["context"]["discourse"]["clarification"]["requestSource"],"utterance:three/initial");
+    assert_eq!(object["context"]["discourse"]["clarification"]["source"],"utterance:three/choose-subject");
+    let result=next(&object,"Option 3.","utterance:three/choose-object");
+    assert_eq!(result["answers"]["status"],"refuted","{}",brief(&result));
+    let sources=result["context"]["sourceDependencies"].as_array().unwrap();
+    for used in ["utterance:three/initial","utterance:three/choose-subject","utterance:three/choose-object"]{
+        assert!(sources.contains(&json!(used)),"missing source: {used}");
+    }
+    for revoked in ["utterance:three/initial","utterance:three/choose-subject"]{
+        let after=dispatch(json!({"operation":"cognition.interact","checkpoint":result["checkpoint"],
+            "removeSources":[revoked]})).unwrap();
+        assert_eq!(after["objectiveComplete"],false,"{}",brief(&after));
+        assert_eq!(after["blocker"]["kind"],"reference-source-deleted","{}",brief(&after));
+        assert!(after["meaning"].is_null());assert!(after["answer"].is_null()||after["answer"]=="");
+        assert!(!after["context"]["sourceDependencies"].as_array().unwrap().contains(&json!(revoked)));
+        assert_eq!(after["context"]["knowledge"]["bases"],result["context"]["knowledge"]["bases"]);
+    }
+    assert_eq!(result["context"]["knowledge"]["bases"],subject["context"]["knowledge"]["bases"]);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}
+
+#[test]
+fn same_label_in_the_same_role_of_separate_clauses_is_not_one_choice(){
+    let next=|prior:&Value,text:&str|{
+        let mut req=request(text,&format!("utterance:cross/{text}"));
+        for key in ["knowledge","discourse","nativeLearning"]{req[key]=prior["context"][key].clone();}
+        finish(req,20000)
+    };
+    for connective in ["and","or"] {
+        let mut q=request(&format!("Does Vale read maps {connective} does Vale use ink?"),"utterance:cross/initial");
+        q["facts"]=json!([fact("read","read",json!(["team:one","maps"]),false,"obs/read"),
+            fact("use","use",json!(["team:two","ink"]),false,"obs/use")]);
+        q["discourse"]=json!({"independentFocus":true,"source":"utterance:cross/roster",
+            "labels":{"team:one":"Vale","team:two":"Vale"}});
+        let first=finish(q,20000);
+        let second=next(&first,"Team:one.");
+        assert_eq!(second["blocker"]["kind"],"reference-resolution","{connective}: {}",brief(&second));
+        let result=next(&second,"Team:two.");
+        assert_eq!(result["answers"]["status"],"supported","{connective}: {}",brief(&result));
+        assert_eq!(result["context"]["knowledge"]["bases"],first["context"]["knowledge"]["bases"]);
+        assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    }
+}
+
+
+#[test]
+fn revoked_earlier_choice_cannot_be_substituted_by_a_remaining_namesake(){
+    let mut q=request("Does Lark support Lark?","utterance:revocation/initial");
+    let still_live=fact("second","support",json!(["actor:b","actor:b"]),false,"revocation/kept");
+    q["facts"]=json!([fact("first","support",json!(["actor:a","actor:b"]),true,"revocation/lost"),still_live]);
+    q["discourse"]=json!({"source":"utterance:roster","independentFocus":true,
+        "labels":{"actor:a":"Lark","actor:b":"Lark"}});
+    let first=finish(q,20000);
+    let mut subject=request("The first one.","utterance:revocation/subject");
+    for key in ["knowledge","discourse","nativeLearning"]{subject[key]=first["context"][key].clone();}
+    let second=finish(subject,20000);
+    assert_eq!(second["blocker"]["detail"]["slot"],1,"{}",brief(&second));
+    let mut changed=request("The second one.","utterance:revocation/object");
+    changed["discourse"]=second["context"]["discourse"].clone();
+    changed["facts"]=json!([still_live]);
+    let result=finish(changed,20000);
+    assert_eq!(result["objectiveComplete"],false,"{}",brief(&result));
+    assert_eq!(result["blocker"]["detail"]["slot"],0,"{}",brief(&result));
+    assert_eq!(result["blocker"]["detail"]["options"],json!(["actor:b"]));
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}
+
+
+#[test]
+fn pronoun_and_name_clarification_converge_without_reusing_or_dropping_choices(){
+    let mut q=request("Does it support Lark?","utterance:mixed/initial");
+    let pair=atom("own",json!(["team:one","team:two"]),false);
+    q["facts"]=json!([fact("observe","support",json!(["team:two","team:one"]),false,"scene/observation")]);
+    q["discourse"]=json!({"source":"utterance:previous/focus","independentFocus":true,"focus":[pair],
+        "labels":{"team:one":"Lark","team:two":"Lark"}});
+    let next=|previous:&Value,text:&str,source:&str|{
+        let mut req=request(text,source);
+        for key in ["knowledge","discourse","nativeLearning"]{req[key]=previous["context"][key].clone();}
+        finish(req,20000)
+    };
+    let subject=finish(q,20000);
+    assert_eq!(subject["blocker"]["detail"]["kind"],"reference-resolution","{}",brief(&subject));
+    let object=next(&subject,"Option 2.","utterance:mixed/pronoun");
+    assert_eq!(object["blocker"]["detail"]["kind"],"named-reference","{}",brief(&object));
+    let result=next(&object,"Option 1.","utterance:mixed/name");
+    assert_eq!(result["answers"]["status"],"supported","{}",brief(&result));
+    assert_eq!(result["answers"]["solutions"][0]["evidence"][0]["atom"]["arguments"],json!(["team:two","team:one"]));
+    assert_eq!(result["context"]["knowledge"]["bases"],subject["context"]["knowledge"]["bases"]);
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+}

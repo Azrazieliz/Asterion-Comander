@@ -59,6 +59,19 @@ public final class ControlConversationPresentationTest {
         unknown.getJSONObject("answers").put("hypotheses",new JSONArray().put(SECRET)).put("hypothesesAreFacts",false);
         String missing=incomplete(unknown);
         check(missing.contains("enough evidence")&&!missing.contains("refuted"),"Absence of evidence became a refutation");
+        JSONObject detail=new JSONObject().put("kind","named-reference").put("slot",1).put("part",2)
+            .put("surface","lark").put("mention","0:1:1").put("options",new JSONArray().put("actor:a").put("actor:b"));
+        JSONObject pending=new JSONObject().put("source","current-choice").put("requestSource","original-query")
+            .put("detail",new JSONObject(detail.toString()));
+        JSONObject referent=result("unresolved","",false).put("contextRecordId","record").put("grounding",
+            new JSONObject().put("utteranceSource","current-choice")).put("blocker",new JSONObject().put("kind","reference-resolution").put("detail",detail));
+        referent.getJSONObject("context").put("discourse",new JSONObject().put("clarification",pending));
+        String choice=incomplete(referent);
+        check(choice.contains("object in part 2")&&choice.contains("2) actor:b"),"Chat hid the precise reference occurrence or its stable option numbers");
+        pending.getJSONObject("detail").put("options",new JSONArray().put("actor:b").put("actor:a"));
+        check(!incomplete(referent).contains("actor:b"),"Chat numbered a different order than the resumable blocker");
+        check(incomplete(result("unresolved","",false).put("blocker",new JSONObject().put("kind","reference-source-deleted")))
+            .contains("please ask again"),"Deleted selection source was not explained");
         JSONObject ambiguous=result("unresolved","",false).put("blocker",new JSONObject().put("kind","linguistic-evidence")
             .put("detail",new JSONObject().put("state","ambiguous").put("interpretations",new JSONArray().put(SECRET))));
         check(incomplete(ambiguous).contains("more than one"),"Ambiguity became generic missing evidence");
