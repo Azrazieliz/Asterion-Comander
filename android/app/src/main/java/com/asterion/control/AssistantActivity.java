@@ -310,8 +310,7 @@ public final class AssistantActivity extends Activity {
     private void watchPartner(AssistantConversation owner,AssistantConversation.Message message){
         AssistantActionRecord record=message.actionRecord;
         if(chatRuntime==null||record==null||!owner.messages.contains(message)||session.conversation!=owner)return;
-        if(!java.util.Set.of("accepted","running","queued","pending").contains(record.observation)&&
-            !("outcome_unknown".equals(record.observation)&&java.util.Set.of("accepted","running","queued","pending").contains(record.submission)))return;
+        if(!record.shouldCheckAgain())return;
         if(!watchingPartners.add(record.requestId))return;
         audioUi.postDelayed(()->{
             watchingPartners.remove(record.requestId);
@@ -528,6 +527,8 @@ public final class AssistantActivity extends Activity {
                         if(m.actionRecord!=null){
                             watchPartner(c,m);
                             secondary.add(new TurnAction("Check receipt",()->session.recheck(this,c,m)));
+                            if(m.actionRecord.canRequestCancellation()&&!AppBridge.cancellationClaimed(this,m.actionRecord.requestId))
+                                secondary.add(new TurnAction("Cancel app action",()->reviewPartnerCancellation(c,m)));
                             secondary.add(new TurnAction("Interpret receipt",()->interpretReceipt(c,m)));
                         }else if(!m.visual&&!sourced)try{
                             JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
@@ -1792,6 +1793,17 @@ public final class AssistantActivity extends Activity {
         // A new local inference turn interprets existing evidence only. No
         // new app action, re-dispatch or automatic permission is granted.
         session.send(this,"Review plugin receipt "+id);
+    }
+    private void reviewPartnerCancellation(AssistantConversation owner,AssistantConversation.Message message){
+        AssistantActionRecord reviewed=message.actionRecord;
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||reviewed==null||
+                !reviewed.canRequestCancellation()||AppBridge.cancellationClaimed(this,reviewed.requestId))return;
+        new AlertDialog.Builder(this).setTitle("Request cancellation?")
+            .setMessage(reviewed.appPackage+" / "+reviewed.action+"\n"+reviewed.requestId+
+                "\n\nThe owning app decides whether this operation can still be stopped.")
+            .setNegativeButton("Keep running",null).setPositiveButton("Request cancellation",(d,w)->{
+                if(idle())session.cancelPartner(this,owner,message,reviewed.requestId);
+            }).show();
     }
     private void reviewAction(AssistantConversation owner,AssistantConversation.Message message,JSONObject proposal){
         if(!idle()||session.conversation!=owner||message.actionRecord!=null)return;

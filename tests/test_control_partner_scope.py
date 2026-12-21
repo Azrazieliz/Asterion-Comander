@@ -80,6 +80,7 @@ DOUBLES = {
             private final SharedPreferences preferences=new SharedPreferences();
             private final android.content.pm.PackageManager pm=new android.content.pm.PackageManager();
             public ContentResolver resolver;
+            public Context getApplicationContext(){return this;}
             public ContentResolver getContentResolver(){return resolver;}
             public String getPackageName(){return "com.asterion.control";}
             public android.content.pm.PackageManager getPackageManager(){return pm;}
@@ -251,13 +252,54 @@ def owner_panel():
     """ + panel + "}"
 
 
+def chat_panel():
+    # Execute Chat's actual cancellation confirmation, admission, and receipt
+    # observation against the signed bridge; UI layout and task persistence
+    # are not claimed as exercised by this host fixture.
+    activity = (JAVA / "AssistantActivity.java").read_text(encoding="utf-8")
+    session = (JAVA / "AssistantSession.java").read_text(encoding="utf-8")
+    assert 'new TurnAction("Cancel app action",()->reviewPartnerCancellation(c,m))' in activity
+    confirm = activity[activity.index("private void reviewPartnerCancellation("):activity.index("private void reviewAction(")]
+    admissible = session[session.index("private boolean canOperate("):session.index("void authorize(")]
+    cancel = session[session.index("void cancelPartner("):session.index("private static boolean publishObservation(")]
+    return """
+        import android.app.AlertDialog;
+        import android.content.Context;
+        import org.json.JSONObject;
+        class ChatPanel extends PartnerAuthorityTest.Host {
+          ChatPanel() throws Exception {}
+          final Session session=new Session();
+          boolean idle(){return !session.actionBusy;}
+          void click(AssistantConversation owner,AssistantConversation.Message m){reviewPartnerCancellation(owner,m);}
+          static final class AssistantConversation {
+            java.util.List<Message> messages=new java.util.ArrayList<>();
+            static class Message {
+              AssistantActionRecord actionRecord; String role="assistant",state="completed",sourceId=""; boolean visual;
+            }
+          }
+        """ + confirm + """
+          static final class Session {
+            final java.util.concurrent.Executor work=Runnable::run;
+            AssistantConversation conversation=new AssistantConversation();
+            boolean actionBusy;
+            String status;
+            boolean busy(){return actionBusy;}
+            void changed(){}
+            void finishAction(Context app,AssistantConversation c,AssistantConversation.Message m,
+                             AssistantActionRecord record,String notice){
+              m.actionRecord=record;actionBusy=false;status=notice;
+            }
+        """ + admissible + cancel + "}}"
+
+
 def test_control_partner_scope(tmp_path):
     jar = os.environ.get("CONTROL_JSON_JAR")
     compiler, runtime = shutil.which("javac"), shutil.which("java")
     if not compiler or not runtime or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     sources = []
-    for path, body in {**DOUBLES, "com.asterion.control.OwnerPanel": owner_panel()}.items():
+    for path, body in {**DOUBLES, "com.asterion.control.OwnerPanel": owner_panel(),
+                       "com.asterion.control.ChatPanel": chat_panel()}.items():
         package, _, name = path.rpartition(".")
         stub = tmp_path / (name + ".java")
         stub.write_text(f"package {package};\n{body}\n", encoding="utf-8")

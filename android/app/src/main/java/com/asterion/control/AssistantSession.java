@@ -485,11 +485,35 @@ final class AssistantSession {
             finishAction(app,owner,message,observed);
         });
     }
+    void cancelPartner(Context context,AssistantConversation owner,AssistantConversation.Message message,String reviewedId){
+        AssistantActionRecord initial=message.actionRecord;
+        if(!canOperate(owner,message)||initial==null||!initial.requestId.equals(reviewedId)||
+                !initial.canRequestCancellation()||AppBridge.cancellationClaimed(context,reviewedId))return;
+        Context app=context.getApplicationContext();
+        actionBusy=true;status="Requesting cancellation from the owning app";changed();
+        work.execute(()->{
+            AssistantActionRecord observed=initial;
+            String notice="Cancellation was not confirmed. Check the existing receipt.";
+            try{
+                JSONObject receipt=AppBridge.operation(app,initial.appPackage,reviewedId,true);
+                observed=observation(initial,receipt);
+                if("cancel_requested".equals(observed.observation))notice="The app acknowledged the request to cancel. Completion is not confirmed.";
+                else if("cancelled".equals(observed.observation))notice="The owning app reported cancellation.";
+                else if("completed".equals(observed.observation))notice="The app reported the operation already completed.";
+            }catch(Exception unavailable){/* No new action: retain the original binding and last observation. */}
+            finishAction(app,owner,message,observed,notice);
+        });
+    }
     private static AssistantActionRecord observation(AssistantActionRecord prior,JSONObject envelope)throws Exception{
         if(!prior.requestId.equals(envelope.opt("request_id"))||!prior.appPackage.equals(envelope.opt("package"))||
             (envelope.has("action")&&!prior.action.equals(envelope.opt("action"))))return prior;
         String status=envelope.optString("status","outcome_unknown");
-        if("completed".equals(prior.observation)&&!"completed".equals(status))return prior;
+        // Local queue/permission/transport errors are not observations by
+        // the partner. Never discard a terminal receipt or regress progress.
+        JSONObject receipt=envelope.optJSONObject("result");
+        if(receipt==null||!prior.requestId.equals(receipt.opt("request_id"))||!status.equals(receipt.opt("status"))||
+            !(receipt.opt("ok") instanceof Boolean ok)||!ok.equals(envelope.opt("ok"))||
+            (!ok&&!PartnerDispatchPolicy.terminal(status))||!PartnerDispatchPolicy.canObserve(prior.observation,status))return prior;
         return prior.observed(status).withData(AssistantPartnerEvidence.capture(prior,envelope));
     }
     private static boolean publishObservation(Context app,AssistantConversation owner,AssistantConversation.Message message,
@@ -525,12 +549,15 @@ final class AssistantSession {
         });
     }
     private void finishAction(Context app,AssistantConversation owner,AssistantConversation.Message message,AssistantActionRecord observed){
+        finishAction(app,owner,message,observed,null);
+    }
+    private void finishAction(Context app,AssistantConversation owner,AssistantConversation.Message message,AssistantActionRecord observed,String notice){
         boolean linked=publishObservation(app,owner,message,observed);
         main.post(()->{
             actionBusy=false;
             if(conversation!=owner||!owner.messages.contains(message)){status="Operation outcome retained by the existing bridge.";changed();return;}
             message.actionRecord=observed;owner.revision++;
-            status="Provider observation: "+observed.observation+". Output verification remains separate."+
+            status=(notice==null?"Provider observation: "+observed.observation+". Output verification remains separate.":notice)+
                 (linked?"":" Task storage unavailable. Check the receipt again to synchronize.");
             save(app);changed();
         });

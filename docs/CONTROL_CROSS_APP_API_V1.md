@@ -28,6 +28,8 @@ The partner's `result_json` is a JSON object with `ok` (boolean), `status` (lowe
 
 Control persists an operation receipt **before** dispatch. If Binder fails or times out, it returns `outcome_unknown` / `retry_safe=false` and forbids replay with that ID. Duplicate request IDs are rejected, including when sent for a different app/action. Control's binder wait is bounded (7 s invoke, 6 s operation); this does not guarantee the remote action stopped. Only the partner owns completion and cancellation semantics. Before dispatching a queued cancellation, Control rechecks its durable binding and retained state. If Control already observed a terminal state or a cancellation acknowledgement, it reports no new dispatch; this is not a new provider result.
 
+Normal Chat can request cancellation from the action's own receipt menu after local review. A cancellation is journaled at the Binder dispatch boundary; concurrent callers and an interrupted or ambiguous response do not authorize a second call. Status remains available without replay. An exact signed refusal of the cancellation as busy or not dispatched allows a fresh owner request. Acknowledging a cancellation is not proof the operation stopped, and a provider's terminal receipt is not independent proof of an output.
+
 Input restrictions: package must match an installed launcher app's exact name; action ID lower-case dot/hyphen/underscore, max 80; request IDs 8–100 safe characters; JSON payload max 4096 characters; partner result max 8192 characters. No arbitrary shell commands, intents, URIs or arbitrary file paths are exposed by this bridge.
 
 ## Authenticated transport interfaces

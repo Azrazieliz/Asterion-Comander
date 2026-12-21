@@ -392,6 +392,44 @@ public final class PartnerAuthorityTest {
             "final cancellation was not observed");
         check(host.invocations==1&&host.statusChecks==1&&host.cancellations==2,"extra transfer or cancellation call");
     }
+    private static void chatCancellation()throws Exception{
+        ChatPanel host=new ChatPanel();
+        JSONObject invocation=request();
+        String id=invocation.getString("request_id");
+        check(AppBridge.invoke(host,invocation).getBoolean("ok"),"Chat fixture was not admitted");
+        ChatPanel.AssistantConversation c=host.session.conversation;
+        ChatPanel.AssistantConversation.Message message=new ChatPanel.AssistantConversation.Message();
+        c.messages.add(new ChatPanel.AssistantConversation.Message());c.messages.add(message);
+        message.actionRecord=new AssistantActionRecord(id,PKG,ACTION,"accepted","accepted");
+        host.click(c,message);AlertDialog stale=transferDialog(host);
+        check(stale.message.contains(id)&&stale.message.contains(PKG)&&host.cancellations==0,"unreviewed or unbound Chat cancellation");
+        host.session.conversation=new ChatPanel.AssistantConversation();stale.positive.select(stale,0);
+        check(host.cancellations==0,"stale conversation confirmed a cancellation");
+        host.session.conversation=c;host.click(c,message);AlertDialog fresh=transferDialog(host);
+        host.operationState="cancel_requested";fresh.positive.select(fresh,0);
+        check(host.cancellations==1&&host.invocations==1&&message.actionRecord.shouldCheckAgain()&&
+              !message.actionRecord.canRequestCancellation()&&"cancel_requested".equals(message.actionRecord.observation),
+              "Chat failed to distinguish a cancellation request from completion");
+        fresh.positive.select(fresh,0);host.click(c,message);
+        check(host.cancellations==1&&host.dialogs.isEmpty(),"duplicate Chat confirmation sent");
+    }
+    private static void unacknowledgedCancellation()throws Exception{
+        Host host=new Host();
+        JSONObject invocation=request();
+        String id=invocation.getString("request_id");
+        check(AppBridge.invoke(host,invocation).getBoolean("ok"),"test operation not admitted");
+        // OS accepted the call; partner returned no receipt. A later caller
+        // sharing the durable journal must observe, never send a second cancel.
+        JSONObject uncertain=AppBridge.operation(host,PKG,id,true);
+        check(!uncertain.getBoolean("ok")&&"outcome_unknown".equals(uncertain.optString("status")),"uncertain cancel called success");
+        host.operationState="running";
+        check("running".equals(AppBridge.operation(host,PKG,id,false).optString("status")),"read-only status unavailable");
+        JSONObject repeat=AppBridge.operation(host,PKG,id,true);
+        check(!repeat.optBoolean("dispatch_attempted",true)&&host.cancellations==1,"lost cancel receipt caused a second dispatch");
+        host.operationState="cancelled";
+        check("cancelled".equals(AppBridge.operation(host,PKG,id,false).optString("status")),"reconciled terminal result missing");
+        check(host.invocations==1&&host.statusChecks==2,"reconciliation replayed the action");
+    }
     private static void journalAvailability()throws Exception{
         String key="specialist_download_receipts";
         Host host=new Host();
@@ -441,7 +479,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();unacknowledgedCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

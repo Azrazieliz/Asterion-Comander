@@ -531,6 +531,11 @@ final class AppBridge {
       throw new IllegalStateException("Invalid partner receipt identity or state");
     return value;
   }
+  // Separate from the provider's last operation state: a status reply of
+  // "running" does not prove a previously submitted cancellation was rejected.
+  static boolean cancellationClaimed(Context ctx,String id){
+    return !prefs(ctx).getString("cancel_claim:"+id,"").isEmpty();
+  }
   /** Query an already submitted operation; no action replay occurs. */
   static JSONObject operation(Context ctx,String pkg,String requestId,boolean cancel)throws Exception{
     if(!REQUEST_ID.matcher(requestId).matches())throw new IllegalArgumentException("Invalid request ID");
@@ -562,10 +567,16 @@ final class AppBridge {
         // A queued cancellation is not authorized by stale progress.
         // Another Binder worker may have observed a terminal state while
         // this call waited. Never hold the journal lock across Binder.
-        SharedPreferences current=prefs(ctx);
-        String retained=PartnerDispatchPolicy.cancellationConflict(current.getString("request:"+requestId,""),
-            binding,sameOperationAuthority(current,requestId,cert));
-        if(retained!=null)throw new CancellationNotDispatched(retained);
+        synchronized(LOCK){
+          SharedPreferences current=prefs(ctx);
+          requireCurrentApproval(ctx,pkg,cert);
+          String retained=PartnerDispatchPolicy.cancellationConflict(current.getString("request:"+requestId,""),
+              binding,sameOperationAuthority(current,requestId,cert));
+          if(retained!=null)throw new CancellationNotDispatched(retained);
+          if(cancellationClaimed(ctx,requestId))throw new CancellationNotDispatched("cancel_submission_unknown");
+          if(!current.edit().putString("cancel_claim:"+requestId,binding).commit())
+            throw new CancellationNotDispatched("cancel_claim_not_saved");
+        }
       });}
       catch(RejectedExecutionException busy){
         return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
@@ -593,6 +604,16 @@ final class AppBridge {
       requireCurrentApproval(ctx,pkg,cert);
       if(!exactPartnerReceipt(result,requestId))
         return unboundPartnerObservation(pkg,requestId,result);
+      // Only a bound, explicit refusal of this cancellation permits another
+      // owner request. Missing/malformed replies and ordinary progress checks
+      // cannot re-arm a side effect, even after a process restart.
+      if(cancel&&!result.getBoolean("ok")&&("busy".equals(outcome)||"not_dispatched".equals(outcome))){
+        synchronized(LOCK){
+          requireCurrentApproval(ctx,pkg,cert);
+          if(!prefs(ctx).edit().putString("cancel_claim:"+requestId,"").commit())
+            throw new IllegalStateException("Partner cancellation refusal could not be saved");
+        }
+      }
       // A cancellation acknowledgement is not proof of cancellation.
       // Store its explicit state, subject to the same monotonic rule.
       if(result.getBoolean("ok")||PartnerDispatchPolicy.terminal(outcome)){

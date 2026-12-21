@@ -22,6 +22,14 @@ final class AssistantActionRecord {
         return value==null||value.isEmpty()?this:
             new AssistantActionRecord(requestId,appPackage,action,submission,observation,value);
     }
+    boolean canRequestCancellation(){
+        return java.util.Set.of("accepted","queued","running","in_progress","paused").contains(observation);
+    }
+    boolean shouldCheckAgain(){
+        if(canRequestCancellation()||"cancel_requested".equals(observation)||"pending".equals(observation))return true;
+        return "outcome_unknown".equals(observation)&&java.util.Set.of(
+            "accepted","running","in_progress","queued","pending","paused","cancel_requested").contains(submission);
+    }
     String evidence(){
         return "Signed partner request "+requestId+" | "+appPackage+" / "+action+
             " | submission: "+submission+" | provider observation: "+observation+
