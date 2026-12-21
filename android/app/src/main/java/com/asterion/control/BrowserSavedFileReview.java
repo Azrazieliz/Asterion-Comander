@@ -62,6 +62,51 @@ final class BrowserSavedFileReview {
         // that the selected app later reopened identical bytes.
         return before.uri();
     }
+    /** Copy one reviewed file into an explicitly chosen *empty* local document.
+     * Never truncate, replace, clean up or retry a provider row after an error.
+     * A result exists only after a different descriptor reopens the destination. */
+    static BrowserDownloadContract.DestinationEvidence copyToDocument(android.content.ContentResolver resolver,
+            Uri target,Source source,Reviewed reviewed,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(target==null||!"content".equals(target.getScheme())||target.equals(reviewHandoff(source,reviewed)))
+            throw new IOException("Select a different, new local file.");
+        BrowserDownloadContract.DestinationEvidence written;
+        StructStat closedWriter;
+        try(ParcelFileDescriptor original=source.open()){
+            StructStat before=readStat(original,reviewed.identity());
+            if(!same(reviewed.stat(),before))throw new IOException("The source changed after review.");
+            try(ParcelFileDescriptor dest=resolver.openFileDescriptor(target,"rw")){
+                if(dest==null)throw new IOException("Destination unavailable.");
+                StructStat empty=Os.fstat(dest.getFileDescriptor());
+                if(!OsConstants.S_ISREG(empty.st_mode)||empty.st_size!=0||
+                    (empty.st_dev==before.st_dev&&empty.st_ino==before.st_ino))
+                    throw new IOException("Choose a new, empty local document.");
+                // Duplicate descriptors so closing the streams does not close
+                // the originals before the post-write identity checks.
+                try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(original.getFileDescriptor()));
+                    java.io.OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(dest.getFileDescriptor()))){
+                    written=BrowserDownloadContract.copyTo(in,out,before.st_size,cancelled);
+                    out.flush();dest.getFileDescriptor().sync();
+                }
+                closedWriter=Os.fstat(dest.getFileDescriptor());
+                if(closedWriter.st_size!=written.bytes||!same(before,readStat(original,reviewed.identity())))
+                    throw new IOException("File changed during the copy.");
+            }
+        }
+        try(ParcelFileDescriptor dest=resolver.openFileDescriptor(target,"r")){
+            if(dest==null||!same(closedWriter,Os.fstat(dest.getFileDescriptor())))
+                throw new IOException("The selected destination changed.");
+            try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(dest.getFileDescriptor()))){
+                BrowserDownloadContract.DestinationEvidence checked=BrowserDownloadContract.verifyCopy(in,written,cancelled);
+                if(!same(closedWriter,Os.fstat(dest.getFileDescriptor())))throw new IOException("File changed during verification.");
+                reviewHandoff(source,reviewed);
+                try(ParcelFileDescriptor finalTarget=resolver.openFileDescriptor(target,"r")){
+                    if(finalTarget==null||!same(closedWriter,Os.fstat(finalTarget.getFileDescriptor())))
+                        throw new IOException("The chosen file was replaced during readback.");
+                }
+                return checked;
+            }
+        }
+    }
     private static StructStat readStat(ParcelFileDescriptor file,Identity identity)throws Exception{
         if(file==null||identity.uri()==null||!"content".equals(identity.uri().getScheme()))
             throw new IOException("The saved file is not available.");

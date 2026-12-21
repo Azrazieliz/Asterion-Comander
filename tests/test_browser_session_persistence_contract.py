@@ -930,7 +930,7 @@ class BrowserShutdown extends Host {
     List<BrowserTab> tabs=new ArrayList<>(),regularSelectionOrder=new ArrayList<>();
     BrowserShutdown activeBrowser=this,protection=this,workerShield=this;
     BrowserTab firstTab=new BrowserTab(),sibling=new BrowserTab();
-    Object shieldObserver,pendingArchive=new Object(),homeWallpaper=new Object();
+    Object shieldObserver,pendingArchive=new Object(),pendingSavedCopy=new Object(),homeWallpaper=new Object();
     Pool vaultArchiveIo=new Pool(),appearanceIo=new Pool(),downloadReadbackIo=new Pool();
     int active=0,closures,saves;
     void finishSiteRequest(boolean grant){if(grant)throw new AssertionError();}
@@ -948,6 +948,7 @@ class BrowserShutdown extends Host {
         onStop();onDestroy();
         if(stops!=1||destroys!=1||saves!=1||CookieManager.attempts!=1||closures!=0||activeBrowser!=null||
            !openBrowsers.isEmpty()||!tabs.isEmpty()||!regularSelectionOrder.isEmpty()||
+           pendingArchive!=null||pendingSavedCopy!=null||
            vaultArchiveIo.ends!=1||appearanceIo.ends!=1||downloadReadbackIo.ends!=1)
             throw new AssertionError("Incomplete shutdown");
         for(BrowserTab tab:List.of(firstTab,sibling)){

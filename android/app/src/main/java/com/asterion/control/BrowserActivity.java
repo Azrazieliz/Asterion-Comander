@@ -115,6 +115,10 @@ public final class BrowserActivity extends Activity {
     private android.graphics.Bitmap homeWallpaper;
     private boolean homePreviewNeedsRebuild;
     private static final int VAULT_EXPORT_FILE=4110,VAULT_IMPORT_FILE=4111,VAULT_ARCHIVE_AUTH=4112;
+    private static final int SAVED_COPY_CODE=4114;
+    private record CopyChoice(BrowserSavedFileReview.Source source,BrowserSavedFileReview.Reviewed reviewed){}
+    // Deliberately ephemeral: never replay a picker grant after recreation.
+    private CopyChoice pendingSavedCopy;
     private Uri pendingArchive;
     private boolean archiveExport,archiveBusy;
     private final java.util.concurrent.ExecutorService vaultArchiveIo=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -1837,10 +1841,64 @@ public final class BrowserActivity extends Activity {
                 page.heading("Actions");
                 page.row("arrow","Open with another app","Give the selected Android app read access to this file",
                     ()->openReviewedBrowserFile(page,source,result));
+                page.row("storage","Save a verified copy…","Choose a new local file; reopen it and compare its bytes",
+                    ()->chooseSavedCopy(title,source,result));
                 if(verification!=null)page.row("shield","Verify saved file","Read and check the saved bytes",
                     ()->{page.dialog.dismiss();verification.run();});
             });
         });}catch(java.util.concurrent.RejectedExecutionException stopped){info.setText("The saved file could not be opened.");}
+    }
+    private void chooseSavedCopy(String title,BrowserSavedFileReview.Source source,BrowserSavedFileReview.Reviewed reviewed){
+        if(pendingSavedCopy!=null||downloadReadbackInFlight.get()){notice("Finish the current file operation first.");return;}
+        Intent choose=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(reviewed.identity().mime()).putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+        // The managed-download review title also includes the website as a
+        // display label. Don't add that site to the exported filename.
+        int divider=title.lastIndexOf(" • ");
+        String name=divider>=0?title.substring(0,divider):title;
+        choose.putExtra(Intent.EXTRA_TITLE,name.isBlank()?"download":name);
+        pendingSavedCopy=new CopyChoice(source,reviewed);
+        try{startActivityForResult(choose,SAVED_COPY_CODE);}
+        catch(Exception unavailable){pendingSavedCopy=null;notice("No local document picker is available.");}
+    }
+    private void finishSavedCopy(int resultCode,Intent data){
+        CopyChoice choice=pendingSavedCopy;pendingSavedCopy=null;
+        if(resultCode!=RESULT_OK)return;
+        Uri target=data==null?null:data.getData();
+        if(choice==null||target==null||!"content".equals(target.getScheme())||
+            !android.provider.DocumentsContract.isDocumentUri(this,target)){
+            notice("File choice expired or unavailable. Nothing was copied.");return;
+        }
+        if(!downloadReadbackInFlight.compareAndSet(false,true)){notice("File operation busy. Nothing was copied.");return;}
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog status=new AlertDialog.Builder(this).setTitle("Copying and verifying")
+            .setMessage("The chosen local file will be reopened and compared with the saved Browser file.")
+            .setCancelable(false).setNegativeButton("Stop",(dialog,which)->{
+                stopped.set(true);notice("Copy not confirmed. Check the chosen file before retrying.");
+            }).create();
+        status.show();
+        try{downloadReadbackIo.execute(()->{
+            BrowserDownloadContract.DestinationEvidence check=null;
+            try{check=BrowserSavedFileReview.copyToDocument(getContentResolver(),target,choice.source(),choice.reviewed(),stopped::get);}
+            catch(Exception unavailable){/* Writing may already have started. Never retry or delete here. */}
+            finally{downloadReadbackInFlight.set(false);}
+            final BrowserDownloadContract.DestinationEvidence verified=check;
+            runOnUiThread(()->{
+                if(!status.isShowing()||stopped.get()||isDestroyed()||isFinishing())return;
+                status.dismiss();
+                if(verified==null){
+                    new AlertDialog.Builder(this).setTitle("Copy not verified").setMessage(
+                        "Choose a new, empty local file. If writing started, the chosen file may be incomplete. The Browser original was not changed.")
+                        .setPositiveButton("Close",null).show();return;
+                }
+                new AlertDialog.Builder(this).setTitle("Copy reopened and verified")
+                    .setMessage(verified.bytes+" bytes match the saved Browser file.\n\nSHA-256\n"+verified.sha256)
+                    .setNeutralButton("Copy SHA-256",(dialog,which)->copy("Copy SHA-256",verified.sha256))
+                    .setPositiveButton("Close",null).show();
+            });
+        });}catch(java.util.concurrent.RejectedExecutionException closed){
+            downloadReadbackInFlight.set(false);status.dismiss();notice("The copy could not start.");
+        }
     }
     private void openReviewedBrowserFile(OwnerWorkspace page,BrowserSavedFileReview.Source source,
             BrowserSavedFileReview.Reviewed reviewed){
@@ -3031,6 +3089,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==SAVED_COPY_CODE){finishSavedCopy(resultCode,data);return;}
         if(requestCode==HOME_WALLPAPER_CODE){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&current()!=null&&current().privateProfile==null)importHomeWallpaper(data.getData());return;}
         if(requestCode==VAULT_EXPORT_FILE||requestCode==VAULT_IMPORT_FILE){
             pendingArchive=null;
@@ -3356,7 +3415,7 @@ public final class BrowserActivity extends Activity {
             catch(RuntimeException unavailable){android.util.Log.w("ControlBrowser","Tab cleanup unavailable during teardown");}
             finally{releasePrivate(tab);}
         }
-        pendingArchive=null;
+        pendingArchive=null;pendingSavedCopy=null;
         vaultArchiveIo.shutdown();appearanceIo.shutdownNow();downloadReadbackIo.shutdownNow();homeWallpaper=null;
         super.onDestroy();
     }

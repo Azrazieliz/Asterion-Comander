@@ -44,6 +44,32 @@ public final class BrowserDownloadContractTest {
         catch(java.util.concurrent.CancellationException expected){checks++;}
         BrowserDownloadContract.DestinationEvidence empty=BrowserDownloadContract.readDestination(new java.io.ByteArrayInputStream(new byte[0]),0,()->false);
         expect(empty.bytes==0&&empty.sha256.equals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),true);
+        // A chosen local copy is reopened independently after the writer closes.
+        // Its checksum is compared with the actual saved source, not a row ID.
+        java.nio.file.Path local=java.nio.file.Files.createTempFile("browser-copy-", ".bin");
+        try{
+            byte[] bulk=new byte[178393];new java.util.Random(42).nextBytes(bulk);
+            BrowserDownloadContract.DestinationEvidence copied;
+            try(java.io.OutputStream dest=java.nio.file.Files.newOutputStream(local)){
+                copied=BrowserDownloadContract.copyTo(new java.io.ByteArrayInputStream(bulk),dest,bulk.length,()->false);
+            }
+            try(java.io.InputStream reopened=java.nio.file.Files.newInputStream(local)){
+                expect(BrowserDownloadContract.verifyCopy(reopened,copied,()->false).bytes==bulk.length,true);
+            }
+            bulk[731]^=1;java.nio.file.Files.write(local,bulk);
+            try(java.io.InputStream reopened=java.nio.file.Files.newInputStream(local)){
+                try{BrowserDownloadContract.verifyCopy(reopened,copied,()->false);throw new AssertionError("accepted changed copy");}
+                catch(java.io.IOException expected){checks++;}
+            }
+            for(long wrong:new long[]{bulk.length-1,bulk.length+1}){
+                try{BrowserDownloadContract.copyTo(new java.io.ByteArrayInputStream(bulk),java.io.OutputStream.nullOutputStream(),wrong,()->false);
+                    throw new AssertionError("copied wrong extent");}
+                catch(java.io.IOException expected){checks++;}
+            }
+            try{BrowserDownloadContract.copyTo(new java.io.ByteArrayInputStream(bulk),java.io.OutputStream.nullOutputStream(),bulk.length,()->true);
+                throw new AssertionError("accepted cancelled copy");}
+            catch(java.util.concurrent.CancellationException stopped){checks++;}
+        }finally{java.nio.file.Files.deleteIfExists(local);}
         String origin="https://example.com",original=origin+"/dir/request";
         expect(origin.equals(BrowserDownloadContract.httpsOriginOf("https://EXAMPLE.COM:443/file")),true);
         expect((origin+"/dir/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"file",origin)),true);

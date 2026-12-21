@@ -68,6 +68,18 @@ final class BrowserDownloadContract {
     /** Hash actual bytes at the Android destination, not a Download Manager
      * success flag or URI text. This is not a source digest comparison. */
     static DestinationEvidence readDestination(InputStream source,long expected,BooleanSupplier cancelled)throws IOException{
+        return measure(source,null,expected,cancelled);
+    }
+    static DestinationEvidence copyTo(InputStream source,java.io.OutputStream target,long expected,BooleanSupplier cancelled)throws IOException{
+        if(target==null||expected<0)throw new IllegalArgumentException("A fresh copy requires a measured source");
+        return measure(source,target,expected,cancelled);
+    }
+    static DestinationEvidence verifyCopy(InputStream reopened,DestinationEvidence written,BooleanSupplier cancelled)throws IOException{
+        DestinationEvidence actual=readDestination(reopened,written.bytes,cancelled);
+        if(!written.sha256.equals(actual.sha256))throw new IOException("The reopened copy has different bytes");
+        return actual;
+    }
+    private static DestinationEvidence measure(InputStream source,java.io.OutputStream target,long expected,BooleanSupplier cancelled)throws IOException{
         if(source==null||cancelled==null||expected< -1)throw new IllegalArgumentException("Invalid download readback");
         final MessageDigest digest;
         try{digest=MessageDigest.getInstance("SHA-256");}
@@ -81,6 +93,7 @@ final class BrowserDownloadContract {
             if(n==0||Long.MAX_VALUE-length<n)throw new IOException("Invalid destination read length");
             length+=n;
             if(expected>=0&&length>expected)throw new IOException("Destination contains more bytes than reported");
+            if(target!=null)target.write(buffer,0,n);
             digest.update(buffer,0,n);
         }
         if(cancelled.getAsBoolean()||Thread.currentThread().isInterrupted())throw new CancellationException();
