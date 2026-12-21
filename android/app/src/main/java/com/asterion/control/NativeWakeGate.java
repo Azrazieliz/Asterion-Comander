@@ -9,16 +9,20 @@ import java.util.regex.Pattern;
  * reach the cue gate. No ambient transcript, audio or learned voiceprint is kept. */
 final class NativeWakeGate {
     private static final String WORD="[\\p{L}][\\p{L}\\p{M}'’-]{0,31}";
+    // Explicit separators avoid depending on a JVM-specific inline Unicode
+    // mode; Android's ICU and host Java both understand these character classes.
+    private static final String SPACE="[\\s\\p{Z}]";
     private final Pattern prefix;
     final String cue;
     NativeWakeGate(String raw){
         if(raw==null||raw.length()>96)throw new IllegalArgumentException("Invalid wake phrase");
-        cue=Normalizer.normalize(raw.strip(),Normalizer.Form.NFC).replaceAll("(?U)\\s+"," ");
+        cue=Normalizer.normalize(raw.strip(),Normalizer.Form.NFC).replaceAll(SPACE+"+"," ");
         if(!cue.matches(WORD+"(?: "+WORD+"){0,2}"))throw new IllegalArgumentException("Use one to three words");
-        String literal=java.util.Arrays.stream(cue.split(" ")).map(Pattern::quote).collect(java.util.stream.Collectors.joining("\\s+"));
+        String literal=java.util.Arrays.stream(cue.split(" ")).map(Pattern::quote).collect(java.util.stream.Collectors.joining(SPACE+"+"));
         // Punctuation is a delimiter only at the end of the exact cue. A
         // possessive or a longer word must not be reinterpreted as a wake.
-        prefix=Pattern.compile("(?iuU)^\\s*(?:hey\\s+)?"+literal+"(?:\\s+|[,.:;!?]+(?:\\s+|$)|$)");
+        prefix=Pattern.compile("^"+SPACE+"*(?:hey"+SPACE+"+)?"+literal+
+            "(?:"+SPACE+"+|[,.:;!?]+(?:"+SPACE+"+|$)|$)",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
     }
     String command(String accepted){
         if(accepted==null)return null;
