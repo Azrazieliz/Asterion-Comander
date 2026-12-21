@@ -197,6 +197,9 @@ public final class ControlCognitivePresentation {
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 answer!=null)return completedQueryReply(envelope,result,answers,answer,historyOff);
             message="No complete answer was established.";
+        }else if("undefined-division".equals(kind)&&INTERACTION.equals(result.opt("schema"))
+                &&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
+            message="Division by zero is undefined. Check the divisor and try again.";
         }else if("missing-predicate".equals(kind)&&blocker.optJSONObject("detail")!=null){
             message="What action does “"+blocker.optJSONObject("detail").optString("form")+"” mean here?";
         }else if("learning-assessment".equals(kind)){

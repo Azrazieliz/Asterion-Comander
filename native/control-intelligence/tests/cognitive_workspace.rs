@@ -492,3 +492,43 @@ fn contrast_selects_the_right_member_of_a_compound_assertion(){
         assert!(bases.iter().any(|b|b["atom"]==atom("keep",json!(["lin",name]),false)),"{bases:?}");
     }
 }
+
+#[test]
+fn exact_arithmetic_preserves_fractional_intermediates_across_turns(){
+    let first=finish(request("What is 7 divided by 3?","utterance:calc/first"),20000);
+    assert_eq!(first["answer"],"7/3","{}",brief(&first));
+    assert_eq!(first["answers"]["sourceProfile"],"control-exact-rational/1");
+    assert_eq!(first["grounding"]["worldEffectsExecuted"],false);
+    let next=follow_up(&first,"Multiply the result by 6.","utterance:calc/next");
+    assert_eq!(next["answers"]["result"],14,"{}",brief(&next));
+    let last=follow_up(&next,"Now divide it by 4.","utterance:calc/last");
+    assert_eq!(last["answer"],"7/2","{}",brief(&last));
+    let again=follow_up(&last,"Subtract 0.25 from it.","utterance:calc/again");
+    assert_eq!(again["answer"],"13/4","{}",brief(&again));
+}
+
+#[test]
+fn exact_arithmetic_obeys_precedence_signs_and_decimal_scale(){
+    for (i,(text,expected)) in [
+        ("Calculate 3 + 5 / 2 * 4.","13"),("What is 0.1 plus 0.2?","3/10"),
+        ("Compute -(1.25 + 0.75) ÷ -4.","1/2"),("Divide 23 by 5.","23/5"),
+        ("12 / (2 + 4) / 5","2/5"),("Calculate 9007199254740993.5 - 9007199254740993","1/2"),
+        ("Calculate 1.50 × (2 - 5)","-9/2")
+    ].iter().enumerate(){
+        let r=finish(request(text,&format!("utterance:calc/{i}")),20000);
+        assert_eq!(r["answer"],*expected,"{text} {}",brief(&r));
+        assert_eq!(r["objectiveComplete"],true);
+        assert_eq!(r["context"]["knowledge"]["bases"],json!([]));
+    }
+}
+
+#[test]
+fn invalid_numerical_inputs_cannot_publish_an_answer_or_assert_a_fact(){
+    for (i,text) in ["What is 6 / 0?","Calculate 1 / (3 - 3)","4.1.3 + 4","2 / 3 trailing","1 / 2 3",
+        "5 // 2","7 / (3 + 2","Divide by 3","3.4 × ()"].iter().enumerate(){
+        let r=finish(request(text,&format!("utterance:badcalc/{i}")),20000);
+        assert_ne!(r["objectiveComplete"],true,"{text} {}",brief(&r));
+        assert!(r["context"]["discourse"]["lastValue"].is_null());
+        assert_eq!(r["context"]["knowledge"]["bases"],json!([]));
+    }
+}

@@ -714,7 +714,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let source=s.meaning["source"].as_str().unwrap_or(&s.text).to_owned();
             let request=json!({"operation":"foundation.evaluate","source":source});
-            match crate::foundation::evaluate_chat_source(&request,cancel,limit,memory){
+            let exact=s.meaning["composition"]=="numerical-expression"&&source.contains(['.','/']);
+            let evaluation=if exact{calculation::evaluate(&source,cancel,limit,memory)}
+                else{crate::foundation::evaluate_chat_source(&request,cancel,limit,memory)};
+            match evaluation{
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
                     s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],"utteranceSource":s.source});
@@ -723,6 +726,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     // Only the completed native evaluation binds this value to
                     // an attributed turn for a later scoped skill invocation.
                     s.discourse["lastValueSource"]=json!(s.source);
+                    if exact{s.discourse["exactValueSource"]=json!(s.source);}
+                    else if let Some(record)=s.discourse.as_object_mut(){record.remove("exactValueSource");}
                     s.discourse["lastInvocation"]=Value::Null;
                     s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
                     let text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
@@ -730,6 +735,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 Err(error)=>{
                     if error.starts_with("E_CANCELLED"){return Err(error);}
+                    if exact&&error=="E_ARITHMETIC: zero denominator"{
+                        reject(s,"undefined-division",json!({"reason":"zero-denominator"}));
+                        return Ok(());
+                    }
                     if error.starts_with("E_RESOURCE")||error.starts_with("E_LIMIT"){
                         // A failed atomic compatibility evaluation has produced
                         // no durable computational progress. Retain the source

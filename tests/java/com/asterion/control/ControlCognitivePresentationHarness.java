@@ -341,6 +341,13 @@ public final class ControlCognitivePresentationHarness {
             "A failed response displayed the nested result as successful");
     }
     public static void main(String[] args)throws Exception{
+        JSONObject zero=new JSONObject().put("schema","asterion.control.interaction-result/1")
+            .put("state","unresolved").put("objectiveComplete",false)
+            .put("blocker",new JSONObject().put("kind","undefined-division"))
+            .put("answer","stale result");
+        var reply=ControlCognitivePresentation.interaction(zero);
+        require(reply.state().equals("unresolved")&&reply.text().contains("zero")&&!reply.text().contains("stale"),
+            "Undefined division must not read back a stale value or suggest a language failure");
         contradictions();
         linearColumnIdentity();
         sourcePreviews();
