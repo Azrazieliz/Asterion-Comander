@@ -121,9 +121,12 @@ public final class MainActivity extends Activity {
   private TextView headerStatus,pcName,pcConnection,homeAgent,homeConnectionIssue,connectionIssue;
   private TextView healthBattery,healthTemp,healthMemory,healthStorage,healthThermal,healthWifi,healthActionStatus,pcPerformanceActionStatus;
   private TextView remoteConnection,screenConnection,remoteHeading,remotePlaceholder,agentConnection,captureConnection,accessConnection,phoneAddress,hostHealth,pairingFeedback,transferFeedback,updateFeedback,phoneBridgeFeedback;
+  private OwnerWorkspace fileTransferWorkspace;
+  private String transferNotice="";
   private String activeTransferId=null;
   private static final String TRANSFER_EVIDENCE="retained_transfer_observation_v1";
   private int transferPollGeneration=0;
+  private String observedActiveTransferId;
   private TransferCapacityPolicy.PollWindow transferWindow;
   private boolean transferSubmitting=false;
   private LinearLayout phoneAccessAction,phoneCaptureAction,phoneStopAction,transferCancelAction,voiceStartAction,voiceStopAction;
@@ -302,6 +305,9 @@ public final class MainActivity extends Activity {
         }
       }catch(Exception ignored){toast("Active folder receipt unavailable; review folder operations");}
     }
+    if(b!=null&&b.getBoolean("file_transfer_workspace_visible",false))handler.post(()->{
+      if(foregroundActivity()==this)showFileTransferWorkspace();
+    });
     // Owner-authorized continuation is persistent and controlled by the internal
     // ledger. No diagnostic/transport toggles belong on the everyday UI.
     if(!prefs.getBoolean("continuation_initial_default_v0913",false)){
@@ -2352,6 +2358,9 @@ public final class MainActivity extends Activity {
     OwnerWorkspace page=new OwnerWorkspace(this,"Windows workspaces");
     page.row("monitor","Desktop","Live Windows display and input",()->{page.dialog.dismiss();showRemoteSection("desktop");});
     page.row("phone","Phone","Authorized Android display",()->{page.dialog.dismiss();showRemoteSection("android");});
+    page.row("storage","File transfers","Send, receive and check verified file receipts",()->{
+      page.dialog.dismiss();showFileTransferWorkspace();
+    });
     page.row("activity","Workflow studio","Saved definitions, authoring and execution",()->{page.dialog.dismiss();showRemoteSection("workflows");});
     page.heading("Support");
     page.row("activity","Incidents","Recorded Windows and Android problems",()->{page.dialog.dismiss();showRemoteSection("diagnostics");});
@@ -2816,9 +2825,58 @@ public final class MainActivity extends Activity {
         JSONObject.quote(section)+");})()",value->observeRemoteScreenStatus());
     else if(!webStarted)connectRemote(true);
   }
+  private void showFileTransferWorkspace(){
+    if(destroyed||isFinishing()||fileTransferWorkspace!=null)return;
+    OwnerWorkspace page=new OwnerWorkspace(this,"File transfers");
+    fileTransferWorkspace=page;
+    page.heading("Windows to this phone");
+    page.row("storage","Receive a Windows file","Select an authorized path. Saves in Downloads/Asterion Control.",this::promptWifiTransfer);
+    page.row("storage","Receive several Windows files","Review the list before sending. Each file has its own receipt.",this::promptWindowsBatch);
+    page.heading("This phone to Windows");
+    page.row("phone","Choose phone files","Select local documents, then confirm which copies Control may prepare.",()->{
+      if(transferReady())pickPhoneFiles();
+    });
+    page.row("storage","Prepared phone files","Review file size and SHA-256, then choose the Windows destination.",this::promptPhoneExport);
+    page.row("storage","Transfer a folder","Prepare a folder for Windows or restore a received bundle.",this::showFolderTransferActions);
+    page.heading("Status and recovery");
+    transferFeedback=page.text(transferNotice.isEmpty()?"No transfer status checked in this session.":transferNotice,
+      14,DesignSystem.TEXT,false);
+    transferFeedback.setTextIsSelectable(true);
+    transferFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    page.add(page.body,transferFeedback);page.gap(8);
+    page.row("refresh","Check retained receipt","Read status only. This does not start, resume or install anything.",this::checkLastTransfer);
+    page.row("activity","Review last multi-file receipt","Open the individual file outcomes.",this::reviewLastBatch);
+    page.row("refresh","Resume retained transfer","Only after an interruption. Uses the original files and receipt.",this::promptResumeTransfer);
+    transferCancelAction=DesignSystem.vertical(this);
+    transferCancelAction.addView(page.action("Request cancellation",this::confirmTransferCancellation));
+    page.add(page.body,transferCancelAction);
+    refreshFileTransferActions();
+    page.dialog.setOnDismissListener(ignored->{
+      if(fileTransferWorkspace!=page)return;
+      fileTransferWorkspace=null;transferFeedback=null;transferCancelAction=null;
+    });
+    page.show();
+  }
+  private boolean transferWritesAllowed(){
+    if(!retainedReadEnabled()){toast("Enable paired phone access before transferring files");return false;}
+    if(!transferPolicyAllowsWrites()){
+      toast("The current Control security policy does not allow remote file transfers");return false;
+    }
+    return true;
+  }
+  private boolean transferPolicyAllowsWrites(){
+    return retainedReadEnabled()&&ControlSecurityPolicy.canRemote(this,"POST","/transfer/start");
+  }
+  private void refreshFileTransferActions(){
+    if(transferCancelAction!=null)transferCancelAction.setVisibility(
+      activeTransferId==null||!activeTransferId.equals(observedActiveTransferId)||transferSubmitting||
+      activeTransferId.equals(prefs.getString("transfer_cancel_claim_v1",""))?
+        View.GONE:View.VISIBLE);
+  }
   private void transferStatus(String message){
+    transferNotice=message;
     if(transferFeedback!=null)transferFeedback.setText(message);
-    if(transferCancelAction!=null)transferCancelAction.setVisibility(activeTransferId==null?View.GONE:View.VISIBLE);
+    refreshFileTransferActions();
   }
   private void enablePrivatePhoneRelay(){
     // Credentials are entered directly into the native app, never in a chat or
@@ -2905,14 +2963,15 @@ public final class MainActivity extends Activity {
 
   private void promptPhoneExport(){promptPhoneExport("");}
   private void promptPhoneExport(String resumeId){
-    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    if(!transferReady())return;
+    OwnerWorkspace ownerView=fileTransferWorkspace;
     io.execute(()->{
       try{
         JSONObject inventory=PhoneExportStore.list(this);
         JSONArray exports=inventory.getJSONArray("exports");
         int unavailable=inventory.optInt("unavailable_count",0);
         runOnUiThread(()->{
-          if(destroyed)return;
+          if(destroyed||!mayShowTransferPrompt(ownerView))return;
           if(exports.length()==0&&unavailable==0){
             if(resumeId.isEmpty())pickPhoneFiles();
             else transferStatus("The original prepared file has expired or was revoked.");
@@ -2936,6 +2995,9 @@ public final class MainActivity extends Activity {
         });
       }catch(Exception e){runOnUiThread(()->toast("Prepared files unavailable: "+e.getClass().getSimpleName()));}
     });
+  }
+  private boolean mayShowTransferPrompt(OwnerWorkspace ownerView){
+    return ownerView==null||(fileTransferWorkspace==ownerView&&ownerView.dialog.isShowing()&&foregroundActivity()==this);
   }
   private void confirmClearPreparedPhoneFiles(){
     new AlertDialog.Builder(this).setTitle("Revoke every prepared copy?")
@@ -3067,6 +3129,7 @@ public final class MainActivity extends Activity {
       }).setNegativeButton("Cancel",null).show();
   }
   private void pickPhoneFiles(){
+    if(!transferReady())return;
     Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
     picker.addCategory(Intent.CATEGORY_OPENABLE);
     picker.setType("*/*");picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
@@ -3075,7 +3138,7 @@ public final class MainActivity extends Activity {
     catch(Exception unavailable){toast("Android document picker unavailable");}
   }
   private void preparePhoneExports(Intent selection){
-    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    if(!transferReady())return;
     java.util.LinkedHashSet<Uri> files=new java.util.LinkedHashSet<>();
     ClipData items=selection.getClipData();
     if(items!=null)for(int i=0;i<items.getItemCount();i++){
@@ -3084,14 +3147,16 @@ public final class MainActivity extends Activity {
     if(selection.getData()!=null)files.add(selection.getData());
     if(files.isEmpty())return;
     if(files.size()>PhoneExportStore.MAX_EXPORTS){toast("Choose up to 64 files at a time");return;}
+    OwnerWorkspace ownerView=fileTransferWorkspace;
     new AlertDialog.Builder(this).setTitle(files.size()==1?"Prepare selected file?":"Prepare "+files.size()+" files?")
       .setMessage("Your paired Windows computer can retrieve each selected file for 24 hours. You can revoke each copy separately.")
       .setPositiveButton("Prepare",(dialog,which)->{
-        transferSubmitting=true;
+        if(!transferReady())return;
+        transferSubmitting=true;transferStatus("Preparing selected files…");
         io.execute(()->{
           int count=0,failed=0,attempted=0;
           for(Uri uri:files){
-            if(Thread.currentThread().isInterrupted())break;
+            if(Thread.currentThread().isInterrupted()||!transferPolicyAllowsWrites())break;
             final int index=++attempted;
             runOnUiThread(()->{if(!destroyed)transferStatus("Preparing file "+index+" of "+files.size()+"…");});
             try{PhoneExportStore.prepare(this,uri);count++;}
@@ -3102,7 +3167,7 @@ public final class MainActivity extends Activity {
           runOnUiThread(()->{
             transferSubmitting=false;if(destroyed)return;
             transferStatus(ready+" prepared · "+errors+" failed · "+remaining+" not prepared");
-            if(ready>0)promptPhoneExport();
+            if(ready>0&&mayShowTransferPrompt(ownerView))promptPhoneExport();
           });
         });
       }).setNegativeButton("Cancel",null).show();
@@ -3136,7 +3201,10 @@ public final class MainActivity extends Activity {
       }).setNegativeButton("Cancel",null).show();
   }
   private void submitPhoneExport(String exportId,String pcPath,String resumeId){
-    if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return;}
+    if(!transferReady())return;
+    if(!resumeId.isEmpty()&&!resumeId.equals(prefs.getString("last_transfer_id",""))){
+      toast("The retained receive changed. Check its receipt first.");return;
+    }
     transferSubmitting=true;transferStatus("Requesting a verified Windows receive…");
     io.execute(()->{
       try{
@@ -3151,21 +3219,18 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           transferSubmitting=false;rememberTransfer(id);
           prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
-          if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id);}
+          if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);}
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
-        if(!destroyed)transferStatus("Windows receive not confirmed. Prepared copy retained; retry the same destination or retrieve from the paired worker. No new file identity will be generated.");
+        if(!destroyed)transferStatus("Windows receive not confirmed. Check the original Windows destination. To reconcile, use the same prepared copy and the exact same destination; no automatic retry.");
       });}
     });
   }
   private boolean transferReady(){
     if(FolderLocalOperation.active()){toast("Review the active folder operation first");return false;}
     if(transferSubmitting||activeTransferId!=null){toast("Check the active transfer first");return false;}
-    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
-      toast("Pair your Windows computer first");return false;
-    }
-    return true;
+    return transferWritesAllowed();
   }
   private void promptWindowsBatch(){
     if(!transferReady())return;
@@ -3257,20 +3322,22 @@ public final class MainActivity extends Activity {
            !direction.equals(ack.optString("direction")))throw new IllegalStateException("Different batch receipt");
         runOnUiThread(()->{
           transferSubmitting=false;prefs.edit().putBoolean("transfer_submission_uncertain",false).commit();
-          if(!destroyed&&id.equals(activeTransferId)){transferStatus("Batch accepted · "+id);beginTransferPolling(id);}
+          if(!destroyed&&id.equals(activeTransferId)){transferStatus("Batch accepted · "+id);beginTransferPolling(id,true);}
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
         if(!destroyed&&id.equals(activeTransferId)){
           transferStatus("Batch acknowledgement unconfirmed. Checking retained receipt; no resend.");
-          beginTransferPolling(id);
+          beginTransferPolling(id,true);
         }
       });}
     });
   }
   private void reviewLastBatch(){
+    if(!retainedReadEnabled()){toast("Paired access is required to read remote receipts");return;}
     String id=prefs.getString("last_batch_id","");
     if(!id.matches("[a-f0-9]{32}")){toast("No retained batch receipt");return;}
+    OwnerWorkspace ownerView=fileTransferWorkspace;
     io.execute(()->{
       try{
         JSONObject job=pcTransferRequest("/api/v1/phone/transfers/"+id,"GET",null);
@@ -3283,7 +3350,7 @@ public final class MainActivity extends Activity {
           labels[i]=row.getString("name")+" · "+row.getString("state")+" · "+row.getLong("bytes_sent")+"/"+row.getLong("size")+" bytes";
         }
         runOnUiThread(()->{
-          if(destroyed)return;
+          if(destroyed||!mayShowTransferPrompt(ownerView))return;
           new AlertDialog.Builder(this).setTitle(summary).setItems(labels,(d,i)->{
             JSONObject child=files.optJSONObject(i);
             String childId=child.optString("id"),phase=child.optString("state");
@@ -3295,16 +3362,14 @@ public final class MainActivity extends Activity {
             }
             rememberTransfer(childId);
             prefs.edit().putString("last_transfer_direction",job.optString("direction")).commit();
-            transferStatus("Checking the original file receipt "+childId);beginTransferPolling(childId);
+            transferStatus("Checking the original file receipt "+childId);beginTransferPolling(childId,true);
           }).setNegativeButton("Close",null).show();
         });
       }catch(Exception e){runOnUiThread(()->toast("Batch receipt unavailable or inconsistent"));}
     });
   }
   private void promptWifiTransfer(){
-    if(prefs.getString("url","").isEmpty()||prefs.getString("token","").isEmpty()){
-      toast("Pair your Windows computer first");return;
-    }
+    if(!transferReady())return;
     EditText field=input("",false,"PC path, for example Downloads\\report.zip");
     new AlertDialog.Builder(this)
       .setTitle("Send PC file over the paired connection")
@@ -3318,9 +3383,7 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Cancel",null).show();
   }
   private void promptResumeTransfer(){
-    if(transferSubmitting||activeTransferId!=null){
-      toast("Check or finish the current transfer first");return;
-    }
+    if(!transferReady())return;
     if(prefs.getString("last_transfer_id","").equals(prefs.getString("last_batch_id",""))&&
         !prefs.getString("last_batch_id","").isEmpty()){
       reviewLastBatch();return;
@@ -3347,8 +3410,8 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Cancel",null).show();
   }
   private void submitWifiResume(String id,String pcPath){
-    if(transferSubmitting||activeTransferId!=null||
-        !id.equals(prefs.getString("last_transfer_id",""))){
+    if(!transferReady())return;
+    if(!id.equals(prefs.getString("last_transfer_id",""))){
       toast("Retained transfer changed; check its status");return;
     }
     transferSubmitting=true;
@@ -3364,7 +3427,7 @@ public final class MainActivity extends Activity {
           transferSubmitting=false;
           if(destroyed)return;
           transferStatus("Resume accepted · verifying the original file and offset");
-          beginTransferPolling(id);
+          beginTransferPolling(id,true);
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
@@ -3376,12 +3439,16 @@ public final class MainActivity extends Activity {
           transferStatus("Resume refused: "+e.getMessage()+". Original receipt retained.");
         }else{
           transferStatus("Resume outcome uncertain. Checking the original receipt; no replay.");
-          beginTransferPolling(id);
+          beginTransferPolling(id,true);
         }
       });}
     });
   }
   private JSONObject pcTransferRequest(String path,String method,JSONObject body)throws Exception{
+    // Revocation between a phone confirmation and the queued Windows request
+    // must not be bypassed. The worker independently enforces the paired scope.
+    if("POST".equals(method)&&path.startsWith("/api/v1/phone/")&&!transferPolicyAllowsWrites())
+      throw new TransferRequestFailure(403,"Current Control policy does not allow this file operation");
     String url=prefs.getString("url","").replaceAll("/+$","");
     String token=prefs.getString("token","");
     if(url.isEmpty()||token.isEmpty())throw new IllegalStateException("Windows not paired");
@@ -3420,7 +3487,7 @@ public final class MainActivity extends Activity {
   private void releaseTransferMonitor(){releaseTransferMonitor(null);}
   private void releaseTransferMonitor(String settledId){
     String id=activeTransferId;
-    activeTransferId=null;transferPollGeneration++;transferWindow=null;
+    activeTransferId=null;observedActiveTransferId=null;transferPollGeneration++;transferWindow=null;
     if(id==null||!id.equals(prefs.getString("active_transfer_id","")))return;
     // A final, validated receipt can settle a lost submission acknowledgement.
     // Clear both markers together, never another operation's uncertainty.
@@ -3428,7 +3495,6 @@ public final class MainActivity extends Activity {
       prefs.edit().remove("active_transfer_id").putBoolean("transfer_submission_uncertain",false).commit();
     else prefs.edit().remove("active_transfer_id").commit();
   }
-  private void beginTransferPolling(String id){beginTransferPolling(id,false);}
   private void beginTransferPolling(String id,boolean readOnly){beginTransferPolling(id,readOnly,null);}
   private void beginTransferPolling(String id,boolean readOnly,byte[] evidence){
     int generation=++transferPollGeneration;
@@ -3462,12 +3528,21 @@ public final class MainActivity extends Activity {
   }
   private void checkLastTransfer(){
     if(transferSubmitting){toast("Submission is still being checked");return;}
+    if(!retainedReadEnabled()){toast("Paired access is required to read remote receipts");return;}
     String id=activeTransferId!=null?activeTransferId:prefs.getString("last_transfer_id","");
-    if(!id.matches("[a-f0-9]{32}")){toast("No accepted transfer receipt to check");return;}
-    rememberTransfer(id);transferStatus("Checking the original transfer receipt…");beginTransferPolling(id);
+    if(!id.matches("[a-f0-9]{32}")){toast("No retained transfer receipt to check");return;}
+    if(transferWindow!=null&&!transferWindow.paused()){
+      toast("The original transfer receipt is already being checked.");return;
+    }
+    // Preserve a possibly lost submission acknowledgement. A read cannot
+    // authorize transfer replay, resume, cancel, or an installer prompt.
+    if(!prefs.edit().putString("active_transfer_id",id).commit()){
+      toast("The retained transfer identity could not be opened");return;
+    }
+    activeTransferId=id;transferStatus("Checking the original transfer receipt…");beginTransferPolling(id,true);
   }
   private void submitWifiTransfer(String pcPath){
-    if(transferSubmitting||activeTransferId!=null){toast("Check or finish the current transfer first");return;}
+    if(!transferReady())return;
     String id=java.util.UUID.randomUUID().toString().replace("-","");
     if(!retainBeforeDispatch(id,"pc_to_phone",false))return;
     transferSubmitting=true;
@@ -3483,7 +3558,7 @@ public final class MainActivity extends Activity {
           prefs.edit().putString("last_transfer_direction","pc_to_phone").commit();
           if(destroyed)return;
           transferStatus("Transfer accepted · awaiting first progress");
-          beginTransferPolling(id);
+          beginTransferPolling(id,true);
         });
       }catch(Exception e){runOnUiThread(()->{
         transferSubmitting=false;
@@ -3495,7 +3570,7 @@ public final class MainActivity extends Activity {
           if(!destroyed)transferStatus("Transfer refused: "+e.getMessage());
         }else if(!destroyed&&id.equals(activeTransferId)){
           transferStatus("Submission outcome unknown. No automatic resend. Checking the retained receipt.");
-          beginTransferPolling(id);
+          beginTransferPolling(id,true);
         }
       });}
     });
@@ -3524,11 +3599,13 @@ public final class MainActivity extends Activity {
         runOnUiThread(()->{
           if(!transferPollCurrent(id,attempts+1,generation,window))return;
           if(!id.equals(job.opt("id"))){
+            observedActiveTransferId=null;transferWindow=null;
             transferStatus("Different transfer identity received. Polling stopped; no action repeated.");
             return;
           }
           String state=job.optString("state","unknown");
           Object workerActive=job.opt("worker_active");
+          observedActiveTransferId=null;
           if(TransferCapacityPolicy.awaitingFinalReceipt(state,workerActive)){
             // Keep the original monitor until the worker has released the job.
             // A provisional result must not trigger the verified-update prompt.
@@ -3561,6 +3638,7 @@ public final class MainActivity extends Activity {
             handler.postDelayed(()->pollWifiTransfer(id,attempts+1,generation),Math.min(10000L,1500L+attempts*250L));
             return;
           }
+          if(Boolean.TRUE.equals(workerActive)&&TransferCapacityPolicy.isActive(state))observedActiveTransferId=id;
           int next=window.nextAttempt(attempts,
             observation==TransferCapacityPolicy.Observation.ADVANCED&&retainedReadAllowed(id));
           if(batchSummary!=null){
@@ -3653,14 +3731,29 @@ public final class MainActivity extends Activity {
       .setNegativeButton("Later",null).show();
   }
 
-  private void cancelWifiTransfer(){
+  private void confirmTransferCancellation(){
     String id=activeTransferId;
-    if(id==null){toast("No active transfer");return;}
+    if(id==null||!id.equals(observedActiveTransferId)||transferSubmitting||!transferWritesAllowed())return;
+    new AlertDialog.Builder(this).setTitle("Request cancellation?")
+      .setMessage("Stop the transfer with receipt "+id+"? Check its final status before selecting another file.")
+      .setNegativeButton("Keep transfer",null).setPositiveButton("Request cancellation",(d,w)->cancelWifiTransfer(id)).show();
+  }
+  private void cancelWifiTransfer(String id){
+    if(destroyed||transferSubmitting||!id.equals(activeTransferId)||!id.equals(observedActiveTransferId)||
+        !transferWritesAllowed())return;
+    if(id.equals(prefs.getString("transfer_cancel_claim_v1",""))){
+      toast("Cancellation was already requested. Check the retained receipt.");return;
+    }
+    if(!prefs.edit().putString("transfer_cancel_claim_v1",id).commit()){
+      toast("Could not retain the cancellation request. No request was sent.");return;
+    }
+    transferStatus("Requesting cancellation…");
     io.execute(()->{
       try{JSONObject receipt=pcTransferRequest("/api/v1/phone/transfers/"+id+"/cancel","POST",new JSONObject());
-        runOnUiThread(()->{if(id.equals(activeTransferId))transferStatus(receipt.optBoolean("ok",false)?
-          "Cancellation requested · waiting for final Android receipt":"Cancellation not accepted · "+receipt.optString("state","unknown"));});
-      }catch(Exception e){runOnUiThread(()->transferStatus("Cancellation failed: "+e.getMessage()));}
+        runOnUiThread(()->{if(!destroyed&&id.equals(activeTransferId))transferStatus(Boolean.TRUE.equals(receipt.opt("ok"))?
+          "Cancellation requested. Waiting for the final receipt.":"Cancellation unconfirmed. Check the retained receipt.");});
+      }catch(Exception e){runOnUiThread(()->{if(!destroyed&&id.equals(activeTransferId))
+        transferStatus("Cancellation unconfirmed. Check the retained receipt; nothing was resent.");});}
     });
   }
 
@@ -5562,6 +5655,8 @@ public final class MainActivity extends Activity {
     out.putLong("pending_vpn_exit_epoch",pendingDirectExitEpoch);
     out.putBoolean("pending_vpn_no_baseline",pendingProviderWithoutBaseline);
     if(pendingFolderBundle!=null)out.putString("pending_folder_bundle",pendingFolderBundle.toString());
+    if(fileTransferWorkspace!=null&&fileTransferWorkspace.dialog.isShowing())
+      out.putBoolean("file_transfer_workspace_visible",true);
     if(transferWindow!=null&&activeTransferId!=null&&retainedReadAllowed(activeTransferId)){
       byte[] evidence=transferWindow.checkpoint(prefs.getString("last_transfer_id",""));
       if(evidence!=null)out.putByteArray(TRANSFER_EVIDENCE,evidence);
@@ -5575,6 +5670,7 @@ public final class MainActivity extends Activity {
     super.onPause();
   }
   @Override protected void onDestroy(){destroyed=true;
+    if(fileTransferWorkspace!=null)fileTransferWorkspace.dialog.dismiss();
     if(prefs!=null)prefs.unregisterOnSharedPreferenceChangeListener(hostPairingChanged);
     handler.removeCallbacks(ticker);io.shutdownNow();healthIo.shutdownNow();vpnObservationIo.shutdownNow();remoteLoadedToken="";if(web!=null){web.destroy();}super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){
