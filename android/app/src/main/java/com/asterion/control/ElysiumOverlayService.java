@@ -57,12 +57,13 @@ public final class ElysiumOverlayService extends Service {
         return service!=null&&service.alive&&service.registered&&service.screenOn&&service.floating!=null
             &&service.settings.getBoolean("visible",false)&&service.displayReady()&&Settings.canDrawOverlays(service);
     }
-    static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected){
+    static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected,boolean play){
         if(!canReceiveCharacter())return false;
         ElysiumOverlayService service=current.get();
+        if(play&&service.settings.getBoolean("quiet",false))return false;
         ElysiumCharacterPicker.FloatingFrame frame=picker.moveToFloating(selected);
         if(frame==null)return false;
-        service.floating.show(frame);
+        service.floating.show(frame,play);
         return true;
     }
     private WindowManager.LayoutParams layout;
@@ -83,7 +84,7 @@ public final class ElysiumOverlayService extends Service {
             float next=prefs.getFloat("scale",1);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
-        if("quiet".equals(key)&&presence!=null)presence.setQuiet(prefs.getBoolean("quiet",false));
+        if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();}
     });
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -140,6 +141,7 @@ public final class ElysiumOverlayService extends Service {
         DesignSystem.configure(overlayContext);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
         ElysiumFloatingView floatingView=new ElysiumFloatingView(overlayContext);
         presence=floatingView;floating=new ElysiumFloatingCharacter(ui,reads,ElysiumOverlayService::canReceiveCharacter,floatingView::present);
+        floating.enableClips((frame,draw,fail)->new ElysiumFloatingMotion(ui,frame,draw,fail));
         presence.setQuiet(settings.getBoolean("quiet",false));
         presence.setOnClickListener(v->openWorkspace());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
@@ -328,6 +330,7 @@ public final class ElysiumOverlayService extends Service {
     }
     private void setQuiet(boolean quiet){
         settings.edit().putBoolean("quiet",quiet).apply();
+        if(quiet&&floating!=null)floating.pauseMotion();
         if(presence!=null)presence.setQuiet(quiet);
         reportInteraction("quiet");
     }

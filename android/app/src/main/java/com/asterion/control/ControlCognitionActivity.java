@@ -1569,7 +1569,10 @@ public final class ControlCognitionActivity extends Activity {
             }
             bindCharacterAlternatives(panel,selected);
             if(characters.canFloat(selected)){
-                gap(panel,8);panel.addView(button("Use this view over other apps",()->floatCharacter(selected)));
+                gap(panel,8);panel.addView(button("Use this view over other apps",()->floatCharacter(selected,false)));
+                if(selected.mode()==ElysiumCharacter.MODEL&&selected.timeline().selected()!=null){
+                    gap(panel,8);panel.addView(button("Play this clip over other apps",()->floatCharacter(selected,true)));
+                }
             }
         }
         gap(panel,10);
@@ -1608,17 +1611,20 @@ public final class ControlCognitionActivity extends Activity {
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
     }
-    private void floatCharacter(ElysiumCharacter.Selected selected){
+    private void floatCharacter(ElysiumCharacter.Selected selected,boolean play){
         if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;
+        if(play&&getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE).getBoolean("quiet",false)){
+            showNotice("Leave quiet mode before playing a Character clip.");return;
+        }
         if(!ElysiumOverlayService.canReceiveCharacter()){
             showNotice("Turn on Show over other apps first, then choose the Nexus Character.");
             return;
         }
         new AlertDialog.Builder(this).setTitle("Move this Character view to Elysium?")
-            .setMessage("Show this exact Nexus view over other apps while its read permission is valid. Locking the phone, hiding Elysium or ending access clears it. No microphone or screen recording starts.")
+            .setMessage((play?"Play the selected authored clip once, from its start. ":"")+"Show this exact Nexus view over other apps while its read permission is valid. Locking the phone, hiding Elysium or ending access clears it. No microphone or screen recording starts.")
             .setNegativeButton("Cancel",null).setPositiveButton("Use over other apps",(d,w)->{
                 if(!alive||!started||!"Presence".equals(tab)||characters.selected()!=selected)return;
-                if(!ElysiumOverlayService.moveCharacter(characters,selected))
+                if(!ElysiumOverlayService.moveCharacter(characters,selected,play))
                     showNotice("The floating presence or Character permission is no longer available.");
                 else showNotice("Elysium is checking the selected view with Nexus.");
             }).show();

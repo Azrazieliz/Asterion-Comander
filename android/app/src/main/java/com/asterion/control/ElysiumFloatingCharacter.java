@@ -16,6 +16,12 @@ final class ElysiumFloatingCharacter {
     private final Executor reads;
     private final BooleanSupplier eligible;
     private final BiConsumer<Bitmap,String> draw;
+    interface Motion {void stop();}
+    interface StartMotion {Motion start(ElysiumCharacterPicker.FloatingFrame frame,java.util.function.Consumer<Bitmap> draw,Runnable fail);}
+    private StartMotion startMotion;
+    private Motion motion;
+    private boolean play,presented;
+    void enableClips(StartMotion begin){startMotion=begin;}
     private ElysiumCharacterPicker.FloatingFrame frame;
     private CancellationSignal checking;
     private final Runnable check=this::confirm;
@@ -24,10 +30,17 @@ final class ElysiumFloatingCharacter {
         this.ui=ui;this.reads=reads;this.eligible=eligible;this.draw=draw;
     }
     void show(ElysiumCharacterPicker.FloatingFrame next){
-        clear();frame=next;draw.accept(null,"Checking");confirm();
+        show(next,false);
+    }
+    void show(ElysiumCharacterPicker.FloatingFrame next,boolean playOnce){
+        clear();frame=next;play=playOnce;draw.accept(null,"Checking");confirm();
+    }
+    void pauseMotion(){
+        play=false;if(motion!=null){motion.stop();motion=null;}
     }
     void clear(){
         ui.removeCallbacks(check);ui.removeCallbacks(timeout);
+        pauseMotion();presented=false;
         if(checking!=null){checking.cancel();checking=null;}
         ElysiumCharacterPicker.FloatingFrame old=frame;frame=null;
         draw.accept(null,null);
@@ -58,7 +71,19 @@ final class ElysiumFloatingCharacter {
                 checking=null;ui.removeCallbacks(timeout);
                 if(!eligible.getAsBoolean()){clear();return;}
                 if(!ok||!selected.authority().current()){ended();return;}
-                draw.accept(selected.pixels(),selected.selected().displayName());
+                if(!presented){
+                    presented=true;draw.accept(selected.pixels(),selected.selected().displayName());
+                    if(play){
+                        if(startMotion==null){ended();return;}
+                        try{
+                            motion=startMotion.start(selected,pixels->{
+                                if(frame!=selected)return;
+                                if(!eligible.getAsBoolean()||!selected.authority().current()){ended();return;}
+                                draw.accept(pixels,selected.selected().displayName());
+                            },()->{if(frame==selected)ended();});
+                        }catch(RuntimeException|LinkageError unavailable){ended();return;}
+                    }
+                }
                 ui.postDelayed(check,1000);
             });
         });}catch(RejectedExecutionException stopped){ended();}

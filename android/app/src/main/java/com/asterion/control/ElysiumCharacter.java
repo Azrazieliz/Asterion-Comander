@@ -203,6 +203,11 @@ final class ElysiumCharacter {
     boolean current(Request request){return request!=null&&request==pending;}
     boolean busy(){return pending!=null;}
     Selected selected(){return selected;}
+    static ElysiumCharacter motionCursor(Selected source){
+        if(source==null||source.mode()!=MODEL||source.timeline().selected()==null)
+            throw new IllegalArgumentException("Select an authored model clip first.");
+        ElysiumCharacter state=new ElysiumCharacter();state.selected=source.fresh();return state;
+    }
     // Both cursors address one signed Character, never a second cognitive
     // identity. No pixels, file handle, or pending action are copied.
     ElysiumCharacter anotherView(){
