@@ -222,3 +222,20 @@ fn ambiguous_visible_name_requires_a_choice_without_changing_knowledge(){
     assert_eq!(result["answers"]["status"],"refuted","{}",brief(&result));
     assert_eq!(result["context"]["knowledge"]["bases"],pending["context"]["knowledge"]["bases"]);
 }
+
+#[test]
+fn shared_subword_prediction_cannot_erase_an_unevidenced_polarity_change(){
+    let taught=finish(request("Archive means store.","utterance:local/teaching"),20000);
+    assert_eq!(taught["adaptation"]["state"],"activated","{}",brief(&taught));
+    let state=taught["context"]["nativeLearning"].clone();
+    for (form,admitted) in [("archive",true),("rearchive",true),("unarchive",false),("disarchive",false)]{
+        let mut q=request(&format!("What does Sorin {form}?"),&format!("utterance:local/probe-{form}"));
+        q["nativeLearning"]=state.clone();
+        q["facts"]=json!([fact("storage","store",json!(["sorin","map"]),false,"fixture/independent-shelf")]);
+        let result=finish(q,20000);
+        if admitted{assert_eq!(result["answers"]["solutions"][0]["bindings"]["object"],"map","{}",brief(&result));}
+        else{assert_eq!(result["objectiveComplete"],false,"{}",brief(&result));
+            assert_ne!(result["answers"]["status"],"supported","{}",brief(&result));}
+        assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    }
+}

@@ -24,11 +24,25 @@ struct Network{
 fn feature_id(bytes:&[u8])->u32{
     bytes.iter().fold(2166136261u32,|h,b|(h^u32::from(*b)).wrapping_mul(16777619))
 }
+fn inflectional_stem(word:&str)->std::borrow::Cow<'_,str>{
+    if let Some(base)=word.strip_suffix("ies"){return format!("{base}y").into();}
+    word.strip_suffix('s').filter(|_|!word.ends_with("ss")).unwrap_or(word).into()
+}
+// A reversative or negative derivation is not an inflection. Similar
+// embeddings for "link"/"unlink" cannot establish predicate identity.
+// Only trigger on an actually learned base (or its evidenced opposite),
+// never on prefix-like spelling alone. Do not invent a negated predicate.
+fn contrasted_base(stem:&str)->Option<&str>{
+    ["un","dis","non","de","anti"].into_iter().filter_map(|prefix|stem.strip_prefix(prefix))
+        .map(|r|r.strip_prefix('-').unwrap_or(r)).find(|r|!r.is_empty())
+}
+fn distinct_polarity_family(left:&str,right:&str)->bool{
+    contrasted_base(left)==Some(right)||contrasted_base(right)==Some(left)
+}
 fn features(word:&str)->Vec<String>{
     // Strong shared stem, weaker surface affixes. Different contexts can
     // reuse the same learned relation without storing the surrounding text.
-    let stem=word.strip_suffix("ies").map(|x|format!("{x}y")).unwrap_or_else(||
-        word.strip_suffix('s').filter(|_|!word.ends_with("ss")).unwrap_or(word).to_owned());
+    let stem=inflectional_stem(word);
     let marked=format!("^{stem}$");
     let mut keys=vec![];
     for size in 2..=4{
@@ -243,6 +257,17 @@ impl Observation{
 #[derive(Clone,Default,Serialize,Deserialize,Debug)]
 struct Revision{net:Network,replay:Vec<Observation>}
 impl Revision{
+    fn prediction(&self,word:&str)->Option<(&str,i32)>{
+        let (label,margin)=self.net.predict(word)?;
+        let stem=inflectional_stem(word);let mut contrast=false;
+        for row in &self.replay{
+            if row.label!=label{continue;}
+            let learned=inflectional_stem(&row.form);
+            if learned==stem{return Some((label,margin));}
+            contrast|=distinct_polarity_family(&stem,&learned);
+        }
+        (!contrast).then_some((label,margin))
+    }
     fn record(&mut self,observation:Observation){
         // A generated inflection is not testimony about a different surface.
         // Only a new attribution for the same form supersedes an observation.
@@ -364,7 +389,7 @@ struct Trial{
 }
 impl Learning{
     pub(super) fn predict(&self,word:&str)->Option<(&str,i32)>{
-        let prediction=self.active.net.predict(word)?;
+        let prediction=self.active.prediction(word)?;
         // An unresolved owner correction cannot supply a prediction. It can
         // invalidate a conflicting result until serving parameters learn it.
         if self.corrections.get(word).is_some_and(|c|c.expected!=prediction.0){return None;}
@@ -391,7 +416,7 @@ impl Learning{
         digest("control.local.fit.input",&json!({"protocol":FIT_PROTOCOL,"parameters":self.active.net,"replay":rows,"heldOutControls":genuine}))
     }
     fn retain_unresolved_correction(&mut self,sample:&Observation)->Result<(),String>{
-        let prior=self.active.net.predict(&sample.form).map(|(label,margin)|(label.to_owned(),margin));
+        let prior=self.active.prediction(&sample.form).map(|(label,margin)|(label.to_owned(),margin));
         if prior.as_ref().is_some_and(|(label,_)|label==&sample.label){
             self.corrections.remove(&sample.form);
             return Ok(());
@@ -429,7 +454,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
     }else{Vec::new()};
     if explicit&&corroborated.is_empty()
         &&active.replay.iter().any(|row|row.form==form&&row.label==label)
-        &&active.net.predict(form).is_some_and(|(p,_)|p==label){
+        &&active.prediction(form).is_some_and(|(p,_)|p==label){
         let pin=digest("control.local.parameters",&encode(&active.net)?)?;
         s.learning.corrections.remove(form);
         s.learning.deferred.remove(form);
@@ -446,7 +471,7 @@ fn begin(s:&mut Interaction,form:&str,label:&str,explicit:bool)->Result<(),Strin
         &&!s.learning.deferred.contains_key(form)
         &&!active.replay.iter().any(|row|row.form==form||row.source==observation.source)
         &&!active.net.embeddings.contains_key(&feature_id(form.as_bytes()).to_string())
-        &&active.net.predict(form).is_some_and(|(p,_)|p==label){
+        &&active.prediction(form).is_some_and(|(p,_)|p==label){
         let pin=digest("control.local.parameters",&encode(&active.net)?)?;
         observation.attested_revision=Some(pin.clone());
         s.learning.active.record(observation.clone());
@@ -556,7 +581,7 @@ pub(super) fn instruction(s:&mut Interaction)->Result<bool,String>{
                 // Recheck the restored predictor rather than reviving a margin
                 // measured against the discarded network. Never fit on undo.
                 for (form,row) in undo.later_feedback{
-                    let predicted=s.learning.active.net.predict(&form);
+                    let predicted=s.learning.active.prediction(&form);
                     if predicted.is_some_and(|(label,_)|label==row.label){
                         s.learning.corrections.remove(&form);
                     }else{
