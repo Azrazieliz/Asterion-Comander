@@ -374,13 +374,18 @@ fn acquired_discontinuous_yields_preserve_semantics_child_identity_and_renewable
             discontinuous_example(&format!("{language}-b"),language,"Nexus",second,sp,"memory","fit"),
             discontinuous_example(&format!("{language}-selection"),language,"Nexus",first,fp,"memory","selection")];
         let model=acquire(rows);assert!(model["grammar"]["rules"].as_array().unwrap().iter().any(|rule|rule["segments"].as_array().unwrap().len()>1));
-        let mut request=json!({"operation":"cognition.language.parse","model":model,"language":language,"text":target,"grant":{"work":19,"memoryBytes":67108864}});
+        let mut request=json!({"operation":"cognition.language.parse","model":model,"language":language,"text":target,"grant":{"work":1,"memoryBytes":67108864}});
         let mut observed_gap=false;let mut total=0;
         loop{
             let reply=dispatch(request.clone()).unwrap();assert!(reply["progress"]["totalWork"].as_u64().unwrap()>total);total=reply["progress"]["totalWork"].as_u64().unwrap();
             if reply["state"]!="suspended"{assert_eq!(reply["state"],"understood","{reply}");assert_eq!(reply["interpretations"][0]["meaning"],expected);assert_eq!(reply["completeSearch"],true);break;}
             assert_eq!(reply["checkpoint"]["schema"],"asterion.control.language.parse/2");
-            observed_gap|=reply["checkpoint"].to_string().contains("\"Gap\"");request["checkpoint"]=reply["checkpoint"].clone();
+            // Single-step until the indexed scanner actually suspends at a gap.
+            // A 19-step slice can now consume the entire gap between two observations.
+            observed_gap|=reply["checkpoint"]["agenda"].as_array().unwrap().iter().any(|task|
+                task.get("Gap").is_some_and(|gap|gap["cursor"].is_u64()&&gap["item"].is_object()));
+            if observed_gap{request["grant"]["work"]=json!(19);}
+            request["checkpoint"]=serde_json::from_slice(&serde_json::to_vec(&reply["checkpoint"]).unwrap()).unwrap();
         }
         assert!(observed_gap,"segmented source positions must survive persistent suspension");
         let generated=dispatch(json!({"operation":"cognition.language.realize","model":model,"language":language,"meaning":expected})).unwrap();
