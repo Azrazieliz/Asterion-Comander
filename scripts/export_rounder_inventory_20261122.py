@@ -42,27 +42,51 @@ class ExportError(RuntimeError):
     pass
 
 
-def inner(response: dict) -> tuple[str, dict]:
-    """Unwrap existing Control AppBridge's real dual-receipt, fail closed."""
-    if not isinstance(response, dict):
-        raise ExportError("Control did not return a structured receipt")
-    if not response.get("ok", False):
-        raise ExportError(
-            "Control rejected inventory: "
-            + str(response.get("reason") or response.get("status") or response.get("result"))
-            + ". " + APPROVAL_HINT
-        )
+class UncertainLookup(ExportError):
+    """The bound Control envelope has no usable provider receipt yet."""
+
+
+def inner(response: dict, receipt_id: str, action: str) -> tuple[str, dict]:
+    """Accept inventory only from the originally requested, signed operation."""
+    if (action not in ("rounder.inventory.meta", "rounder.inventory.page") or
+            not isinstance(response, dict) or response.get("package") != PACKAGE or
+            response.get("request_id") != receipt_id or response.get("action", action) != action):
+        raise ExportError("Control inventory receipt did not match the original request")
     partner = response.get("result")
-    if not isinstance(partner, dict) or not partner.get("ok", False):
-        raise ExportError("Rounder partner did not confirm authorization: " + APPROVAL_HINT)
-    body = partner.get("result")
-    if not isinstance(body, dict):
-        raise ExportError("Invalid signed Rounder result")
-    status = partner.get("status", body.get("status", "unknown"))
-    return status, body
+    if (response.get("ok") is False and response.get("status") == "outcome_unknown"
+            and partner is None):
+        raise UncertainLookup("Original inventory operation has no usable acknowledgement yet")
+    if (not isinstance(partner, dict) or partner.get("request_id") != receipt_id or
+            partner.get("package", PACKAGE) != PACKAGE or partner.get("action", action) != action or
+            type(partner.get("ok")) is not bool or response.get("ok") is not partner["ok"] or
+            not isinstance(partner.get("status"), str) or response.get("status") != partner["status"]):
+        raise ExportError("Missing or conflicting signed inventory receipt: " + APPROVAL_HINT)
+    state, body = partner["status"], partner.get("result")
+    if state in ("accepted", "queued", "running", "in_progress") and partner["ok"]:
+        return "accepted", {}  # Progress is not inventory output.
+    if state == "completed" and partner["ok"] and isinstance(body, dict):
+        actual = body.get("status")
+        if actual == "completed":
+            return "completed", body
+        if actual in ("accepted", "queued", "running", "in_progress"):
+            return "accepted", {}
+    if (action == "rounder.inventory.meta" and isinstance(body, dict) and body.get("status") == "failed"
+            and ((state == "completed" and partner["ok"]) or (state == "failed" and not partner["ok"]))
+            and body.get("reason") == "index_error"):
+        # An authorized indexer failure may be reconciled; never produce rows
+        # or allow arbitrary provider text from a failed read into the export.
+        detail = body.get("index_error", "")
+        transient = isinstance(detail, str) and any(x in detail.lower() for x in (
+            "unable to resolve host", "unknownhostexception", "temporary failure in name resolution",
+            "no address associated with hostname"))
+        return "failed", {"reason": "index_error", "index_building": body.get("index_building") is True,
+                          "index_error": "temporary failure in name resolution" if transient else "provider index error"}
+    raise ExportError("Partner did not confirm the requested inventory output: " + APPROVAL_HINT)
 
 
 def call(action: str, payload: dict | None = None) -> tuple[str, dict, str]:
+    if action not in ("rounder.inventory.meta", "rounder.inventory.page"):
+        raise ExportError("Not a read-only inventory action")
     receipt_id = "rounder-export-" + uuid.uuid4().hex
     body = {
         "package": PACKAGE, "action": action,
@@ -71,45 +95,38 @@ def call(action: str, payload: dict | None = None) -> tuple[str, dict, str]:
     # Never automatically replay an uncertain POST, including a read-only one.
     try:
         result = request("/app-bridge/invoke", "POST", body, timeout=11.0).json()
-    except Exception as exc:
-        # An uncertain WSS/Binder acknowledgement is not permission to repeat
-        # the invoke. Read the SAME signed/idempotent request's status instead.
-        # This also recovers replies delayed after a transient 7-second call
-        # timeout without starting another TeraBox metadata operation.
+    except Exception:
+        result = None
+    if result is not None:
         try:
-            status, response = status_for(receipt_id)
+            status, response = inner(result, receipt_id, action)
+        except UncertainLookup:
+            pass
+        else:
             return status, response, receipt_id
-        except ExportError as status_error:
-            raise ExportError(
-                "Inventory action outcome uncertain; original receipt "
-                + receipt_id + ", status lookup failed: "
-                + str(status_error)[:180]
-            ) from exc
-    status, response = inner(result)
+    try:
+        status, response = status_for(receipt_id, action)
+    except ExportError as exc:
+        raise ExportError("Inventory action needs reconciliation; original receipt " + receipt_id) from exc
     return status, response, receipt_id
 
 
-def status_for(receipt_id: str) -> tuple[str, dict]:
-    # This method is ONLY a read-only status query of a previously submitted
-    # durable request. Retrying the status lookup NEVER repeats the invoke.
+def status_for(receipt_id: str, action: str) -> tuple[str, dict]:
+    # Read-only status queries can be retried; the original call never is.
     for attempt in range(4):
         try:
-            response = request(
-                "/app-bridge/operation", "POST",
-                {"package": PACKAGE, "request_id": receipt_id, "cancel": False},
-                timeout=10.0,
-            ).json()
-            return inner(response)
+            response = request("/app-bridge/operation", "POST",
+                               {"package": PACKAGE, "request_id": receipt_id, "cancel": False}, timeout=10.0).json()
+            return inner(response, receipt_id, action)
+        except UncertainLookup:
+            pass
         except ExportError:
-            raise  # A definite partner denial must not be retried.
-        except Exception as exc:
-            if attempt == 3:
-                raise ExportError(
-                    "Operation status unknown after four read-only probes; "
-                    "original receipt remains " + receipt_id
-                ) from exc
-            time.sleep(min(1.0 * (2 ** attempt), 3.0))
-    raise ExportError("Operation receipt not available: " + receipt_id)
+            raise
+        except Exception:
+            pass
+        if attempt + 1 < 4:
+            time.sleep(min(2.0 ** attempt, 3.0))
+    raise ExportError("Operation status unknown after four read-only probes; original receipt " + receipt_id)
 
 
 def wait_for_inventory(max_wait: float, interval: float) -> dict:
@@ -139,10 +156,10 @@ def wait_for_inventory(max_wait: float, interval: float) -> dict:
                 + detail[:180] + "; receipt " + receipt
             )
         time.sleep(interval)
-        state, meta = status_for(receipt)
-    if state != "completed" or not meta.get("complete_for_index_generation"):
+        state, meta = status_for(receipt, "rounder.inventory.meta")
+    if state != "completed" or meta.get("complete_for_index_generation") is not True:
         raise ExportError("Index is not complete: " + str(meta.get("index_error") or meta.get("reason", state)))
-    if not isinstance(meta.get("generation"), int) or meta["generation"] < 1:
+    if type(meta.get("generation")) is not int or meta["generation"] < 1:
         raise ExportError("Index generation missing")
     if not str(meta.get("root", "")).startswith("/"):
         raise ExportError("Approved directory missing")
@@ -352,7 +369,8 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
             response.get("account_fingerprint") != account):
             raise ExportError("TeraBox account/root/generation changed during collection")
         items = response.get("items")
-        if not isinstance(items, list) or response.get("count") != len(items):
+        if (not isinstance(items, list) or type(response.get("count")) is not int or
+                response.get("count") != len(items) or type(response.get("has_more")) is not bool):
             raise ExportError("Page count does not match verified entries")
         next_cursor = response.get("next_after")
         if not isinstance(next_cursor, str):

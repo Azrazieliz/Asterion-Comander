@@ -37,9 +37,9 @@ class Reply:
         return self.value
 
 
-def envelope(body):
-    return {"ok": True, "status": body["status"],
-            "result": {"ok": True, "status": body["status"], "result": body}}
+def envelope(body, receipt, action):
+    return {"ok": True, "status": body["status"], "package": inventory.PACKAGE, "request_id": receipt,
+            "result": {"ok": True, "status": body["status"], "request_id": receipt, "action": action, "result": body}}
 
 
 class InventoryExportTest(unittest.TestCase):
@@ -71,18 +71,20 @@ class InventoryExportTest(unittest.TestCase):
         assert method == "POST"
         assert payload["package"] == "com.openlocal.office"
         self.receipts.append(payload["request_id"])
+        def bound(body):
+            return envelope(body, payload["request_id"], payload["action"])
         if payload["action"] == "rounder.inventory.meta":
-            return Reply(envelope(self.meta))
+            return Reply(bound(self.meta))
         self.assertEqual(payload["action"], "rounder.inventory.page")
         after = payload["payload"]["after"]
         self.cursors.append(after)
         if not after:
-            return Reply(envelope({
+            return Reply(bound({
                 "status": "completed", "root": self.root,
                 "generation": 7, "account_fingerprint": "d54c50b6ad0e2edcb1f2ade3", "items": [self.items[0]], "count": 1,
                 "next_after": self.items[0]["path"], "has_more": True,
             }))
-        return Reply(envelope({
+        return Reply(bound({
             "status": "completed", "root": self.root,
             "generation": 7, "account_fingerprint": "d54c50b6ad0e2edcb1f2ade3", "items": [self.items[1]], "count": 1,
             "next_after": self.items[1]["path"], "has_more": False,
@@ -118,9 +120,9 @@ class InventoryExportTest(unittest.TestCase):
         receipt = "rounder-export-original-123456"
         with patch.object(inventory, "request", side_effect=[
                 TimeoutError("WSS lost"), ConnectionError("WSS reconnection"),
-                Reply(envelope(final))]) as lookup, \
+                Reply(envelope(final, receipt, "rounder.inventory.page"))]) as lookup, \
              patch.object(inventory.time, "sleep") as delay:
-            state, body = inventory.status_for(receipt)
+            state, body = inventory.status_for(receipt, "rounder.inventory.page")
         self.assertEqual(state, "completed")
         self.assertEqual(body, final)
         self.assertEqual(lookup.call_count, 3)
@@ -128,6 +130,53 @@ class InventoryExportTest(unittest.TestCase):
         for args, kwargs in lookup.call_args_list:
             self.assertEqual(args[0], "/app-bridge/operation")
             self.assertEqual(args[2]["request_id"], receipt)
+
+    def test_only_exact_typed_signed_reads_can_supply_export_rows(self):
+        action, ident = "rounder.inventory.page", "rounder-export-proof"
+        body = {"status": "completed", "items": self.items, "count": 2}
+        for target, key, wrong in (
+            ("outer", "request_id", "another"), ("outer", "package", "other"), ("outer", "ok", 1),
+            ("outer", "action", "rounder.inventory.meta"), ("outer", "status", "running"),
+            ("partner", "request_id", None), ("partner", "request_id", "another"), ("partner", "package", "other"),
+            ("partner", "ok", "true"), ("partner", "action", "rounder.inventory.meta"), ("partner", "status", "accepted"),
+        ):
+            with self.subTest(target=target,key=key,wrong=wrong):
+                response = envelope(body, ident, action)
+                layer = response if target == "outer" else response["result"]
+                if wrong is None:
+                    layer.pop(key)
+                else:
+                    layer[key] = wrong
+                with self.assertRaises(inventory.ExportError):
+                    inventory.inner(response, ident, action)
+        active = envelope(body, ident, action)
+        active["status"] = active["result"]["status"] = "running"
+        self.assertEqual(inventory.inner(active, ident, action), ("accepted", {}))
+
+    def test_json_uncertain_ack_is_reconciled_without_a_second_invoke(self):
+        seen = []
+        def transport(route, method, data, timeout):
+            seen.append((route, data["request_id"]))
+            self.assertEqual(method, "POST")
+            if len(seen) < 3:
+                return Reply({"ok": False, "package": inventory.PACKAGE, "request_id": data["request_id"],
+                              "status": "outcome_unknown"})
+            return Reply(envelope(self.meta, data["request_id"], "rounder.inventory.meta"))
+        with patch.object(inventory, "request", side_effect=transport), patch.object(inventory.time, "sleep"):
+            state, observed, receipt = inventory.call("rounder.inventory.meta")
+        self.assertEqual((state, observed), ("completed", self.meta))
+        self.assertEqual(seen, [("/app-bridge/invoke", receipt), ("/app-bridge/operation", receipt), ("/app-bridge/operation", receipt)])
+
+    def test_index_failure_only_releases_reconcilable_diagnostic_not_rows(self):
+        action, ident = "rounder.inventory.meta", "rounder-export-proof"
+        for state, ok in (("completed", True), ("failed", False)):
+            failed = envelope({"status": state}, ident, action)
+            failed["ok"] = failed["result"]["ok"] = ok
+            failed["result"]["result"] = dict(self.meta, status="failed", index_building=True, reason="index_error",
+                                              index_error="unknownhostexception for private-host", rows=self.items)
+            state, safe = inventory.inner(failed, ident, action)
+            self.assertEqual((state, safe), ("failed", {"index_building": True, "reason": "index_error",
+                                                         "index_error": "temporary failure in name resolution"}))
 
     def test_uncertain_native_page_ack_queries_original_receipt_without_replay(self):
         complete = {"status": "completed", "generation": 7,
@@ -143,7 +192,7 @@ class InventoryExportTest(unittest.TestCase):
         self.assertIs(body, complete)
         self.assertTrue(receipt_id.startswith("rounder-export-"))
         invoke.assert_called_once()
-        status.assert_called_once_with(receipt_id)
+        status.assert_called_once_with(receipt_id, "rounder.inventory.page")
 
     def test_transient_phone_dns_failure_recovers_without_restart(self):
         temporarily_failed = dict(self.meta,
@@ -248,14 +297,14 @@ class InventoryExportTest(unittest.TestCase):
 
     def test_subtree_escape_is_rejected(self):
         with tempfile.TemporaryDirectory() as work:
-            def malicious(*a, **kw):
+            def malicious(route, method, payload, timeout):
                 return Reply(envelope({
                     "status": "completed", "root": self.root,
                     "generation": 7, "account_fingerprint": "d54c50b6ad0e2edcb1f2ade3", "items": [
                         {**self.items[0], "path": "/Private/other.txt"}],
                     "count": 1, "next_after": "/Private/other.txt",
                     "has_more": False,
-                }))
+                }, payload["request_id"], payload["action"]))
             with patch.object(inventory, "request", side_effect=malicious):
                 with self.assertRaises(inventory.ExportError):
                     inventory.collect(self.meta, Path(work), "json", 2)
