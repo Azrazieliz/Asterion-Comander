@@ -398,9 +398,26 @@ public final class ControlRuntimeIntegrationTest {
                 "Pending independent review was treated as a final stop");
         }finally{queue.setReceiptVerifier(null);}
     }
+    private static void retainedCapabilityProjection(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject legacy=new JSONObject().put("operation","evolution.invoke").put("domain",new JSONObject().put("x",new JSONArray().put(0).put(2)));
+        JSONObject pinned=new JSONObject(legacy.toString()).put("expectedRevision","4".repeat(64))
+            .put("qualificationSchema",ControlNativeCognition.EXECUTABLE_QUALIFICATION);
+        JSONArray rows=new JSONArray();
+        for(String name:new String[]{"legacy","valid","inactive","ordinary"}){
+            JSONObject row=new JSONObject().put("id",name).put("predicate","ordinary".equals(name)?"ordinary_note":ControlNativeCognition.RETAINED_EXECUTABLE)
+                .put("active",!"inactive".equals(name)).put("value","legacy".equals(name)?legacy:pinned);
+            rows.put(row);
+        }
+        java.lang.reflect.Method method=ControlCognitionRuntime.class.getDeclaredMethod("capabilities",JSONObject.class,JSONObject.class);
+        method.setAccessible(true);
+        JSONArray shown=(JSONArray)method.invoke(runtime,new JSONObject().put("memory",rows),new JSONObject());
+        java.util.List<String> retained=new java.util.ArrayList<>();
+        for(int i=0;i<shown.length();i++){String id=shown.getJSONObject(i).getString("id");if(id.startsWith("knowledge:"))retained.add(id);}
+        check(retained.equals(java.util.List.of("knowledge:valid")),"Capability discovery exposed unqualified retained mechanisms: "+retained);
+    }
     public static void main(String[] args)throws Exception{
         Security.addProvider(new TestProvider());Context context=new Context(Files.createTempDirectory("control-runtime-integration-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();retainedCapabilityProjection(runtime);
         JSONObject spec=specification("actual-native-dispatch","reasoning.probe").put("memoryBytes",1).put("replaySafe",false);runtime.submit(spec);JSONObject completed=awaitState(runtime,"actual-native-dispatch","completed");
         check(completed.getJSONObject("result").getBoolean("ok"),"Successful unwrapped native result did not become execution receipt");check(completed.getBoolean("replaySafe"),"Host did not own pure replay classification");
         check(completed.getLong("memoryBytes")>1,"Caller bypassed host memory reservation");check(completed.getJSONObject("result").getLong("observed_budget")==completed.getLong("memoryBytes"),"Native work did not receive admitted resource budget");

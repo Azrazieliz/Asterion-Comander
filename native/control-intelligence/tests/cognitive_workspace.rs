@@ -1,7 +1,7 @@
 //! Host-facing interaction regressions assert independently specified answers and
 //! evidence boundaries. These do not qualify unrestricted language or agency.
 use control_intelligence::{dispatch as public_dispatch,dispatch_host};
-fn dispatch(q:Value)->Result<Value,String>{if q.get("checkpoint").is_some()||q.get("rebaseContext").is_some(){dispatch_host(q)}else{public_dispatch(q)}}
+fn dispatch(q:Value)->Result<Value,String>{if ["checkpoint","rebaseContext","discourse","nativeLearning"].iter().any(|k|q.get(*k).is_some()){dispatch_host(q)}else{public_dispatch(q)}}
 use serde_json::{json,Value};
 use std::sync::OnceLock;
 fn model()->Value{static MODEL:OnceLock<Value>=OnceLock::new();MODEL.get_or_init(||dispatch(json!({"operation":"cognition.language.bootstrap"})).unwrap()["model"].clone()).clone()}
@@ -112,7 +112,13 @@ fn original_full_formal_parser_remains_available_without_language_claims(){
 #[test]
 fn an_atomic_formal_resource_block_retains_source_without_retrying_or_completing(){
     let mut q=request("1 + 2 * 3","formal/resource-renewal");q["grant"]=json!({"work":20000,"transitions":1,"memoryBytes":268435456u64});
-    let parsed=dispatch(q).unwrap();assert_eq!(parsed["phase"],"formal");
+    // Exact grammar analysis precedes the admitted bootstrap-normalized view.
+    let parsed=loop{
+        let r=dispatch(q).unwrap();if r["phase"]=="formal"{break r;}
+        assert_eq!(r["state"],"suspended","{}",brief(&r));assert_ne!(r["progress"]["zeroProgress"],true);
+        q=json!({"operation":"cognition.interact","checkpoint":r["checkpoint"],
+            "grant":{"work":20000,"transitions":1,"memoryBytes":268435456u64}});
+    };
     let limited=dispatch(json!({"operation":"cognition.interact","checkpoint":parsed["checkpoint"],"grant":{"work":1,"transitions":32,"memoryBytes":268435456u64}})).unwrap();
     assert_eq!(limited["phase"],"formal");assert_eq!(limited["state"],"suspended");assert_eq!(limited["objectiveComplete"],false);
     assert_eq!(limited["progress"]["zeroProgress"],true);assert_eq!(limited["progress"]["workThisGrant"],0);assert_eq!(limited["blocker"]["kind"],"formal-primitive-admission");
@@ -165,7 +171,7 @@ fn current_language_profile_boundaries_survive_without_reusing_historical_gaps()
     let mut identity=q["model"].clone();identity.as_object_mut().unwrap().remove("revision");
     q["model"]["revision"]=json!(asterion_store::operative::digest("control-language-model",&identity).unwrap());
     q["grant"]=json!({"work":100000,"transitions":32,"memoryBytes":268435456u64,"primitiveWork":20000000});
-    let pending=dispatch(q).unwrap();assert_eq!(pending["state"],"suspended");assert_eq!(pending["phase"],"parse");
+    let pending=dispatch(q).unwrap();assert_eq!(pending["state"],"suspended");assert_eq!(pending["phase"],"parse-native");
     assert_eq!(pending["blocker"]["kind"],"native-verification-resource");
     let boundary=pending["blocker"]["policyBoundary"].clone();assert_eq!(boundary["kind"],"acquired-grammar-profile");
     assert_eq!(boundary["renewableByPrimitiveGrant"],false);assert_eq!(pending["objectiveComplete"],false);

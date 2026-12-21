@@ -47,7 +47,7 @@ public final class ControlCognitionContinuationJniTest {
         ControlCognitiveStore store=new ControlCognitiveStore(new java.io.File(root,"memory"),key);ControlNativeCognition adapter=new ControlNativeCognition(store);
         CountDownLatch returned=new CountDownLatch(1),release=new CountDownLatch(1);AtomicInteger calls=new AtomicInteger();AtomicReference<String> resumedFrom=new AtomicReference<>();
         ControlCognitiveTasks.Handler handler=(input,execution)->adapter.run(new JSONObject(input.toString()).put("requestId","quantum:"+execution.attempt()),execution,q->{
-            if(q.optString("operation").equals("cognition.interact")&&execution.attempt()>1&&resumedFrom.get()==null)resumedFrom.set(q.getJSONObject("checkpoint").getString("digest"));
+            if(q.optString("operation").equals("cognition.interact")&&"quantum".equals(execution.taskId())&&execution.attempt()>1&&resumedFrom.get()==null)resumedFrom.set(q.getJSONObject("checkpoint").getString("digest"));
             JSONObject result=NativeControlKernel.callAuthenticatedContinuation(q);
             if(q.optString("operation").equals("cognition.interact")&&calls.incrementAndGet()==1){returned.countDown();if(!release.await(10,TimeUnit.SECONDS))throw new AssertionError("pause barrier timed out");}
             return result;
@@ -88,11 +88,13 @@ public final class ControlCognitionContinuationJniTest {
         ControlCognitiveStore store=new ControlCognitiveStore(new java.io.File(root,"memory"),key);ControlNativeCognition adapter=new ControlNativeCognition(store);
         AtomicReference<ControlCognitiveTasks> live=new AtomicReference<>();AtomicReference<String> revokedSource=new AtomicReference<>();
         AtomicReference<JSONObject> deletionReceipt=new AtomicReference<>();
+        java.util.Map<String,String> beforeRejectedWrite=new java.util.concurrent.ConcurrentHashMap<>();
         java.util.concurrent.atomic.AtomicBoolean first=new java.util.concurrent.atomic.AtomicBoolean(true),deleted=new java.util.concurrent.atomic.AtomicBoolean();
         CountDownLatch returned=new CountDownLatch(1),release=new CountDownLatch(1);
         ControlCognitiveTasks.Handler handler=(input,execution)->{
             String late=input.optString("reviewLateCheckpoint","");
             if(!late.isEmpty()){
+                beforeRejectedWrite.put(execution.taskId(),ControlCognitiveTasks.requestSha256(execution.checkpoint()));
                 JSONObject forbidden=new JSONObject().put("sourceDependencies",new JSONArray().put(revokedSource.get())).put("retainedPrivateValue","Nexus reads source.");
                 if("ordinary".equals(late))execution.checkpoint(forbidden);else execution.checkpointCompletedQuantum(forbidden);
                 return new JSONObject().put("ok",true).put("objectiveComplete",true);
@@ -135,7 +137,10 @@ public final class ControlCognitionContinuationJniTest {
             for(String mode:new String[]{"ordinary","completed-quantum"}){
                 String id="late-checkpoint-"+mode;reopened.submit(new JSONObject().put("id",id).put("objective","Reject a late private checkpoint")
                     .put("request",new JSONObject().put("operation","cognition.inspect").put("reviewLateCheckpoint",mode)).put("replaySafe",true).put("memoryBytes",32L<<20));
-                JSONObject task=terminal(reopened,id);check("failed".equals(task.optString("status"))&&task.getJSONObject("checkpoint").length()==0,
+                JSONObject task=terminal(reopened,id),finalCursor=task.getJSONObject("checkpoint");
+                check("failed".equals(task.optString("status"))&&"SecurityException".equals(task.optString("error"))&&
+                    ControlCognitiveTasks.requestSha256(finalCursor).equals(beforeRejectedWrite.get(id))&&
+                    !finalCursor.has("retainedPrivateValue")&&!finalCursor.toString().contains(revokedSource.get()),
                     "A "+mode+" checkpoint bypassed persisted source revocation");
             }
             check(!reopened.snapshot().toString().contains("Nexus reads source."),"Rejected late writers retained revoked private data");

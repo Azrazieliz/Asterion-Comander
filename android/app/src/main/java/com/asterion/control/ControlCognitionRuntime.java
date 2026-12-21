@@ -927,8 +927,8 @@ public final class ControlCognitionRuntime {
         out.put(new JSONObject().put("id","native.voice").put("title","Native conversational voice").put("status","not_acquired").put("qualified",false));
         JSONArray memory=state.optJSONArray("memory");
         if(memory!=null)for(int i=0;i<memory.length();i++){
-            JSONObject row=memory.optJSONObject(i);if(row==null||!row.optBoolean("active",true)||!row.optString("predicate").equals("native_executable_invocation"))continue;
-            JSONObject invocation=row.optJSONObject("value");if(invocation==null)continue;
+            JSONObject row=memory.optJSONObject(i);if(row==null)continue;
+            JSONObject invocation=ControlNativeCognition.qualifiedRetainedInvocation(row);if(invocation==null)continue;
             out.put(new JSONObject().put("id","knowledge:"+row.getString("id")).put("title",row.optString("subject","Retained mechanism"))
                 .put("status","retained").put("runtime_available",NativeControlKernel.available()).put("invocation",new JSONObject(invocation.toString()))
                 .put("scope","bounded native executable; exact retained source and declared input domain").put("qualified",false));
