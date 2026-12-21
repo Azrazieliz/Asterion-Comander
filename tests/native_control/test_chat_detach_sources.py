@@ -16,8 +16,10 @@ def test_detach_preserves_draft_and_scope_and_rejects_stale_clicks(tmp_path):
     activity = (src / "AssistantActivity.java").read_text()
     create = activity[activity.index('        selectedDocument=control('):activity.index('        box.addView(selectedDocument);')]
     methods = activity[activity.index('    private boolean managementCurrent('):activity.index('    private void rename()')]
-    start = activity.index('        title.setText(c.title);')
-    render = activity[activity.index('\n', start):activity.index('        model.setText(', start)]
+    start = activity.index('        bindDraftSource(c);', activity.index('        title.setText(c.title);'))
+    # This fixture drives the production source-binding callback, not the
+    # unrelated native runtime status label in the surrounding render method.
+    render = activity[start:activity.index('\n', start)]
     if '    private void bindDraftSource(' in activity:
         methods += activity[activity.index('    private void bindDraftSource('):activity.index('    private void changeProject()')]
     source = tmp_path / "DetachHost.java"
