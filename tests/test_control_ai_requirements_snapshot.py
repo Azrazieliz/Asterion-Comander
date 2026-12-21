@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from scripts.control_ai_requirements_snapshot import git_blob_sha,snapshot
+from scripts.control_ai_requirements_snapshot import git_blob_sha,snapshot,snapshot_git_history
 
 ROOT=Path(__file__).resolve().parents[1]
 INDEX=ROOT/"docs/CONTROL_AI_REQUIREMENT_ANCHORS_20261126.json"
@@ -19,7 +19,9 @@ def index():
 
 
 def test_source_locked_owner_and_v3_v6_contracts_recover_exactly():
-    result=snapshot(ROOT,index(),max_pack_chars=12000)
+    result=snapshot_git_history(ROOT,index(),max_pack_chars=12000)
+    assert result["evidence_scope"]=="historical_git_sources_only"
+    assert not result["current_owner_contract_certified"]
     assert result["mandatory_count"]==27
     assert result["indexed_records"]==29
     assert result["unresolved_ids"]==["V6-R09-OPEN","V3-N01-N30-OPEN"]

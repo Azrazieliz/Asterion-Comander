@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
+from tempfile import TemporaryDirectory
 
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -31,7 +33,7 @@ def git_blob_sha(data:bytes)->str:
     return hashlib.sha1(b"blob "+str(len(data)).encode("ascii")+b"\0"+data).hexdigest()
 
 
-def _source(root:Path,entry:dict)->list[str]:
+def _source_location(entry:dict)->tuple[str,str]:
     if set(entry)!={"path","blob_sha"}:
         raise ValueError("invalid_index_source_metadata")
     relative=entry["path"]
@@ -40,18 +42,24 @@ def _source(root:Path,entry:dict)->list[str]:
     path=Path(relative)
     if path.is_absolute() or ".." in path.parts or not path.parts or path.suffix!=".md":
         raise ValueError("invalid_index_source_path")
-    resolved=(root/path)
+    oid=entry["blob_sha"]
+    if not isinstance(oid,str) or not BLOB.fullmatch(oid):
+        raise ValueError("source_git_blob_required")
+    return relative,oid
+
+
+def _source(root:Path,entry:dict)->list[str]:
+    relative,oid=_source_location(entry)
+    resolved=root/relative
     if (resolved.is_symlink() or not resolved.is_file() or
         root not in resolved.resolve().parents):
         raise ValueError("canonical_source_missing_or_external")
-    if not isinstance(entry["blob_sha"],str) or not BLOB.fullmatch(entry["blob_sha"]):
-        raise ValueError("source_git_blob_required")
     data=resolved.read_bytes()
-    if (git_blob_sha(data)!=entry["blob_sha"] and
+    if (git_blob_sha(data)!=oid and
             # Windows core.autocrlf checkout may materialize CRLF while
             # immutable Git blob and canonical source are LF. Never relax
             # any other mismatch or accept unpinned content.
-            git_blob_sha(data.replace(b"\r\n",b"\n"))!=entry["blob_sha"]):
+            git_blob_sha(data.replace(b"\r\n",b"\n"))!=oid):
         raise ValueError("pinned_canonical_source_changed:"+relative)
     try:return data.decode("utf-8").splitlines(keepends=True)
     except UnicodeDecodeError as exc:
@@ -141,11 +149,49 @@ def snapshot(root:Path,index:dict,*,max_pack_chars:int=12000)->dict:
     return result
 
 
+def snapshot_git_history(root:Path,index:dict,*,max_pack_chars:int=12000)->dict:
+    """Recover historical assertions without treating later edits as their text."""
+    root=Path(root).resolve(strict=True)
+    sources=index.get("files") if isinstance(index,dict) else None
+    if not isinstance(sources,dict) or not 1<=len(sources)<=100:
+        raise ValueError("empty_or_oversized_source_index")
+    def git(*args):
+        reply=subprocess.run(["git","--literal-pathspecs","-C",str(root),*args],
+            capture_output=True,check=False,timeout=60)
+        if reply.returncode!=0:
+            raise ValueError("pinned_git_history_unavailable")
+        return reply.stdout
+    revision=git("rev-parse","HEAD").decode("ascii").strip()
+    with TemporaryDirectory(prefix="control-pinned-sources-") as directory:
+        archive=Path(directory)
+        for entry in sources.values():
+            relative,oid=_source_location(entry)
+            # Merely possessing an object is not proof it ever occupied this
+            # canonical source path in the history of the selected revision.
+            records=git("rev-list","--objects",revision,"--",relative).splitlines()
+            if (oid+" "+relative).encode("utf-8") not in records:
+                raise ValueError("pinned_source_not_in_git_path_history:"+relative)
+            size=int(git("cat-file","-s",oid))
+            if not 0<size<=2*1024*1024:
+                raise ValueError("pinned_source_extent_invalid")
+            data=git("cat-file","blob",oid)
+            if len(data)!=size or git_blob_sha(data)!=oid:
+                raise ValueError("pinned_git_source_identity_invalid")
+            target=archive/relative
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(data)
+        result=snapshot(archive,index,max_pack_chars=max_pack_chars)
+    result.update(evidence_scope="historical_git_sources_only",
+        searched_revision=revision,current_owner_contract_certified=False)
+    return result
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser()
     parser.add_argument("--root",type=Path,default=ROOT)
     parser.add_argument("--index",default="docs/CONTROL_AI_REQUIREMENT_ANCHORS_20261126.json")
     parser.add_argument("--max-pack-chars",type=int,default=12000)
+    parser.add_argument("--pinned-git-history",action="store_true",help="Read original indexed blobs from Git history, not edited current documents")
     parser.add_argument("--output",type=Path)
     args=parser.parse_args(argv)
     root=args.root.resolve(strict=True)
@@ -153,7 +199,8 @@ def main(argv=None):
     if index_file.is_symlink() or not index_file.is_file() or root not in index_file.resolve().parents:
         raise ValueError("invalid_owner_index_path")
     index=json.loads(index_file.read_text(encoding="utf-8"))
-    outcome=snapshot(root,index,max_pack_chars=args.max_pack_chars)
+    recover=snapshot_git_history if args.pinned_git_history else snapshot
+    outcome=recover(root,index,max_pack_chars=args.max_pack_chars)
     raw=json.dumps(outcome,indent=2,sort_keys=True,ensure_ascii=False)+"\n"
     if args.output is not None:
         destination=args.output.resolve()
@@ -172,6 +219,7 @@ def main(argv=None):
         "original_source_spans_verified":outcome["original_source_spans_verified"],
         "sources":outcome["source_count"],
         "partitions":len(outcome["partitions"]),
+        "evidence_scope":outcome.get("evidence_scope","indexed_worktree_sources"),
         "device_accepted":False},sort_keys=True))
 
 
