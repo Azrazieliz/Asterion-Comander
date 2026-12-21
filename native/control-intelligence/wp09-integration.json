@@ -144,6 +144,13 @@
       "originalSha256": "9a17461a85d77c293ee2b92b197fc5614dc7813aba79119140c536d4498814b2",
       "integratedSha256": "a7adea80ae5fb439a64fa379a2e54b6dda7e17c143465f07064f0c72b578c3cc",
       "correction": "Use one explicit raw UTF-8 or legacy JSON context codec for native encode and decode; refuse malformed codec flags, ambiguous token keys and inexact role identities. Require declared BPE ranks to depend only on literal bytes and earlier ranks, never silently defaulting malformed tokenizer metadata."
+    },
+    {
+      "path": "native/src/owned_mechanics_focal_selection.rs",
+      "originalSha256": "7b271262e96818caa7ba21b9e505cf1f289c0d782c5c6691db85bde75b308e74",
+      "integratedSha256": "90261262ef32f7a36a08ba2bbf8465693c1b62d386fae340e89503dd0ef3ed2d",
+      "compilerError": "E0432",
+      "correction": "Qualify the existing owned_mechanics module alias separately from the grouped relative imports. No numerical or authority behavior changed."
     }
   ],
   "initialCheck": {
