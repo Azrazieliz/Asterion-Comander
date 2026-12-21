@@ -391,6 +391,52 @@ public final class PartnerAuthorityTest {
         check(!host.buttons.containsKey("Cancel")&&String.join(" ",host.labels).contains("cancelled"),
             "final cancellation was not observed");
         check(host.invocations==1&&host.statusChecks==1&&host.cancellations==2,"extra transfer or cancellation call");
+
+        Host interrupted=new Host();
+        BrowserDownloadPanel again=new BrowserDownloadPanel(interrupted);
+        AlertDialog once=choose(interrupted,again);once.select.select(once,0);once.select.select(once,0);
+        if(interrupted.notices.poll(4,TimeUnit.SECONDS)==null)throw new AssertionError("Missing submit acknowledgement");
+        renderTransfers(interrupted,again);
+        android.widget.TextView stale=interrupted.buttons.get("Cancel");
+        check(checkTransfer(interrupted,true).contains("Cancellation not confirmed"),"missing receipt is not cancellation");
+        again=new BrowserDownloadPanel(interrupted);renderTransfers(interrupted,again);
+        check(!interrupted.buttons.containsKey("Cancel")&&interrupted.buttons.containsKey("Check status"),
+              "recreated receipt offered another cancel after lost response");
+        interrupted.operationState="running";checkTransfer(interrupted,false);renderTransfers(interrupted,again);
+        check(!interrupted.buttons.containsKey("Cancel")&&String.join(" ",interrupted.labels).contains("do not resend"),
+              "ordinary progress rearmed uncertain cancellation");
+        stale.performClick();AlertDialog confirm=transferDialog(interrupted);confirm.positive.select(confirm,0);
+        check(transferDialog(interrupted).message.contains("No new cancellation was sent")&&interrupted.cancellations==1,
+              "stale dialog replayed the cancellation");
+        check(interrupted.invocations==1&&interrupted.statusChecks==1,"reused chooser started an extra download");
+
+        Host declined=new Host();
+        var original=declined.resolver;
+        declined.resolver=(u,m,arg,extras)->{
+            if(!"asterion.v1.invoke".equals(m))return original.call(u,m,arg,extras);
+            declined.invocations++;
+            Bundle refusal=new Bundle();
+            refusal.putString("result_json","{\"ok\":false,\"status\":\"not_dispatched\",\"request_id\":\""+
+                extras.getString("request_id","")+"\"}");
+            return refusal;
+        };
+        BrowserDownloadPanel refusalPanel=new BrowserDownloadPanel(declined);
+        AlertDialog selection=choose(declined,refusalPanel);selection.select.select(selection,0);
+        String refusal=declined.notices.poll(4,TimeUnit.SECONDS);
+        renderTransfers(declined,refusalPanel);
+        check(refusal!=null&&refusal.contains("did not start")&&!declined.buttons.containsKey("Cancel")&&
+            !declined.buttons.containsKey("Check status")&&declined.invocations==1,
+            "partner confirmed no job but UI still offers remote actions");
+        var local=declined.getSharedPreferences("asterion_browser_session_v1",0);
+        String key="specialist_download_receipts";
+        JSONArray history=new JSONArray(local.getString(key,"[]"));
+        history.getJSONObject(0).put("status","not_dispatched").remove("not_sent_detail");
+        local.edit().putString(key,history.toString()).commit();
+        renderTransfers(declined,refusalPanel);
+        check(checkTransfer(declined,false).contains("did not start a job"),"old refusal receipt did not reconcile");
+        renderTransfers(declined,refusalPanel);
+        check(declined.statusChecks==0&&!declined.buttons.containsKey("Cancel")&&
+            !declined.buttons.containsKey("Check status"),"legacy refusal retried the partner");
     }
     private static void chatCancellation()throws Exception{
         ChatPanel host=new ChatPanel();

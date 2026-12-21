@@ -65,8 +65,14 @@ final class BrowserDownloadPanel {
                         String module=item.optString("module","");
                         names.add(item.optString("name")+" · "+(module.isEmpty()?"":module+" / ")+item.optString("action"));
                     }
+                    // One visible offer authorizes at most one transfer, even if a stale
+                    // list callback arrives again after dispatch acquired a fresh job ID.
+                    java.util.concurrent.atomic.AtomicBoolean selected=new java.util.concurrent.atomic.AtomicBoolean();
                     new AlertDialog.Builder(owner).setTitle("Download with Nexus")
-                        .setItems(names.toArray(new String[0]),(d,n)->submit(url,offered.get(n)))
+                        .setItems(names.toArray(new String[0]),(d,n)->{
+                            if(alive()&&n>=0&&n<offered.size()&&selected.compareAndSet(false,true))
+                                submit(url,offered.get(n));
+                        })
                         .setNegativeButton("Cancel",null).show();
                 });
             }catch(Exception e){owner.runOnUiThread(()->notice("Signed transfer discovery unavailable"));}
@@ -126,8 +132,16 @@ final class BrowserDownloadPanel {
                     id.equals(result.opt("request_id"))&&pkg.equals(result.opt("package"));
                 if(notSent)row.put("not_sent_detail",BrowserDownloadContract.transferIssue(
                     result.optString("capability_reason",result.optString("reason"))));
+                JSONObject receipt=result.optJSONObject("result");
+                boolean declined=Boolean.TRUE.equals(result.opt("dispatch_attempted"))&&
+                    Boolean.FALSE.equals(result.opt("ok"))&&"not_dispatched".equals(result.opt("status"))&&
+                    pkg.equals(result.opt("package"))&&id.equals(result.opt("request_id"))&&receipt!=null&&
+                    Boolean.FALSE.equals(receipt.opt("ok"))&&"not_dispatched".equals(receipt.opt("status"))&&
+                    id.equals(receipt.opt("request_id"));
+                if(declined)row.put("status","partner_not_dispatched").put("not_sent_detail",
+                    "The transfer engine confirmed it did not start a job.");
                 if(!store(row))throw new IllegalStateException("Cannot update durable transfer receipt");
-                String feedback=notSent?"Not sent. "+row.getString("not_sent_detail"):
+                String feedback=notSent||declined?"Not sent. "+row.getString("not_sent_detail"):
                     "Transfer: "+row.optString("status").replace('_',' ');
                 owner.runOnUiThread(()->notice(feedback));
             }catch(Exception e){
@@ -159,13 +173,16 @@ final class BrowserDownloadPanel {
             String pkg=row.optString("package"),id=row.optString("request_id"),status=row.optString("status","outcome_unknown");
             TextView label=DesignSystem.text(owner,row.optString("host","Download")+" · "+status.replace('_',' '),15,DesignSystem.TEXT,true);
             label.setPadding(0,DesignSystem.dp(owner,12),0,DesignSystem.dp(owner,6));rows.addView(label);
-            if("not_dispatched".equals(status)&&row.has("not_sent_detail")){
+            if(("not_dispatched".equals(status)||"partner_not_dispatched".equals(status))&&row.has("not_sent_detail")){
                 rows.addView(DesignSystem.text(owner,row.optString("not_sent_detail"),14,DesignSystem.MUTED,false));
                 continue;
             }
             LinearLayout actions=DesignSystem.horizontal(owner);
             actions.addView(button("Check status",()->refresh(pkg,id,false,dialog)),new LinearLayout.LayoutParams(0,-2,1));
-            if(canCancel(status))actions.addView(button("Cancel",()->
+            if(row.optBoolean("cancel_check_only")&&!BrowserDownloadContract.terminal(status))
+                rows.addView(DesignSystem.text(owner,"Cancellation already requested or unconfirmed. Check status; do not resend.",
+                    14,DesignSystem.MUTED,false));
+            if(!row.optBoolean("cancel_check_only")&&canCancel(status))actions.addView(button("Cancel",()->
                 new AlertDialog.Builder(owner).setTitle("Request cancellation?").setMessage("Only the owning transfer engine can confirm cancellation.")
                     .setPositiveButton("Request",(d,w)->refresh(pkg,id,true,dialog)).setNegativeButton("Keep transfer",null).show()),new LinearLayout.LayoutParams(0,-2,1));
             rows.addView(actions);
@@ -182,11 +199,26 @@ final class BrowserDownloadPanel {
         String prior=row.optString("status","outcome_unknown");
         String last="\nLast recorded: "+prior.replace('_',' ');
         if("not_dispatched".equals(prior)&&row.has("not_sent_detail"))return "Not sent. "+row.optString("not_sent_detail");
-        if(cancel&&!canCancel(prior))return "No new cancellation was sent."+last;
+        if(cancel&&(row.optBoolean("cancel_check_only")||!canCancel(prior)))return "No new cancellation was sent."+last;
         JSONObject response=call(cancel?"cancel":"status",args(row));
         String state=response.optString("status","outcome_unknown");
         JSONObject receipt=response.optJSONObject("result");
         String id=row.getString("request_id"),pkg=row.getString("package");
+        boolean bound=id.equals(response.opt("request_id"))&&pkg.equals(response.opt("package"));
+        // Retain the main-process claim independently from progress, even if the
+        // remote receipt was lost. Only the original journal can clear this flag.
+        if(bound&&response.opt("control_cancel_claim") instanceof Boolean claimed&&
+            row.optBoolean("cancel_check_only")!=claimed){
+            row.put("cancel_check_only",claimed);store(row);
+        }
+        // Older Browser records stored a partner-side refusal as not_dispatched.
+        // Reconcile it against this exact original service journal, not a fresh call.
+        if(bound&&Boolean.FALSE.equals(response.opt("ok"))&&"partner_not_dispatched".equals(state)&&
+            ("not_dispatched".equals(prior)||"partner_not_dispatched".equals(prior))){
+            String detail="The transfer engine confirmed it did not start a job.";
+            row.put("status",state).put("not_sent_detail",detail);
+            return "Not sent. "+detail+(store(row)?"":" This update could not be saved locally.");
+        }
         // A failed check is not a new job state. Match the durable bridge's
         // monotonic rule, including an explicit terminal failure receipt.
         if(receipt==null||!id.equals(response.opt("request_id"))||!pkg.equals(response.opt("package"))||

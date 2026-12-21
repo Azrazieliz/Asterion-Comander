@@ -49,6 +49,8 @@ public final class BrowserDownloadProvider extends ContentProvider {
                         .put("payload",new JSONObject().put("url",url)),"download",module,version);
                 }else if("status".equals(method)||"cancel".equals(method)){
                     result=AppBridge.operation(c,pkg,id,"cancel".equals(method));
+                    // Local write-ahead evidence, never a claim from the remote provider.
+                    result.put("control_cancel_claim",AppBridge.cancellationClaimed(c,id));
                 }else throw new IllegalArgumentException("Unknown internal method");
             }
             return reply(result);
