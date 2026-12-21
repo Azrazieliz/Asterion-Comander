@@ -448,3 +448,47 @@ fn explicit_self_repair_does_not_invent_an_authorized_target(){
     assert_eq!(unclear["objectiveComplete"],false,"{}",brief(&unclear));
     assert_eq!(unclear["context"]["knowledge"]["bases"],initial["context"]["knowledge"]["bases"]);
 }
+
+fn follow_up(previous:&Value,text:&str,source:&str)->Value{
+    let mut next=request(text,source);
+    for k in ["knowledge","discourse","nativeLearning"]{next[k]=previous["context"][k].clone();}
+    finish(next,20000)
+}
+
+#[test]
+fn contrast_in_a_full_correction_is_not_part_of_the_object(){
+    let prior=finish(request("Lin keeps blue ink.","utterance:contrast/initial"),20000);
+    for (i,text) in ["I meant Lin keeps green ink instead of blue ink.",
+        "Actually, Lin keeps green ink rather than blue ink.",
+        "I meant Lin keeps green ink, not blue ink."].iter().enumerate(){
+        let next=follow_up(&prior,text,&format!("utterance:contrast/{i}"));
+        let bases=next["context"]["knowledge"]["bases"].as_array().unwrap();
+        assert_eq!(bases.len(),1,"{text}");
+        assert_eq!(bases[0]["atom"],atom("keep",json!(["lin","green ink"]),false),"{text}");
+        let check=follow_up(&next,"Does Lin keep green ink?",&format!("utterance:contrast/check-{i}"));
+        assert_eq!(check["answers"]["status"],"supported","{}",brief(&check));
+    }
+}
+
+#[test]
+fn contrast_must_identify_the_old_value_before_retracting_it(){
+    let prior=finish(request("Lin keeps blue ink.","utterance:guard/initial"),20000);
+    for (i,text) in ["I meant Lin keeps green ink instead of yellow ink.",
+        "I meant Lin keeps green ink rather than blue ink instead of yellow ink.",
+        "I meant Lin keeps green ink instead of."].iter().enumerate(){
+        let next=follow_up(&prior,text,&format!("utterance:guard/{i}"));
+        assert_eq!(next["context"]["knowledge"]["bases"],prior["context"]["knowledge"]["bases"],"{text}");
+        assert!(next["revisionReceipt"].is_null());
+    }
+}
+
+#[test]
+fn contrast_selects_the_right_member_of_a_compound_assertion(){
+    let prior=finish(request("Lin keeps ink and paper.","utterance:select/initial"),20000);
+    let next=follow_up(&prior,"I meant pencils, not ink.","utterance:select/replace");
+    let bases=next["context"]["knowledge"]["bases"].as_array().unwrap();
+    assert_eq!(bases.len(),2,"{}",brief(&next));
+    for name in ["paper","pencils"]{
+        assert!(bases.iter().any(|b|b["atom"]==atom("keep",json!(["lin",name]),false)),"{bases:?}");
+    }
+}

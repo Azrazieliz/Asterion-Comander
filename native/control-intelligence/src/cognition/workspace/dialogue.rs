@@ -400,6 +400,30 @@ pub(super) fn verified_alternative_reply(s:&Interaction)->Option<String>{
     }
     Some(text)
 }
+// A contrast constrains the old object, even if the speaker restates
+// the whole clause. Keep grammatical negation ("does not keep ...")
+// intact. Reject ambiguous/missing complements before selecting a fact.
+fn split_correction<'a,'b>(words:&'b [&'a str])->Result<(Vec<&'a str>,Option<&'b [&'a str]>),Value>{
+    let mut boundary=None;
+    for (i,w) in words.iter().enumerate(){
+        let width=if matches!(words.get(i..i+2),Some(["instead","of"]|["rather","than"])){2}
+        else if *w=="not"&&i>0&&(!words[..i].iter().any(|v|relation(v).is_some())||
+            words[i-1].ends_with(',')||words[..i-1].iter().any(|v|relation(v).is_some()))
+            &&!matches!(words[i-1],"do"|"does"){1}
+        else{continue};
+        if i==0||i+width==words.len()||boundary.replace((i,width)).is_some(){
+            return Err(json!({"kind":"correction-target"}));
+        }
+    }
+    let Some((i,width))=boundary else{
+        return Ok((words.strip_suffix(&["instead"]).unwrap_or(words).to_vec(),None));
+    };
+    let mut replacement=words[..i].to_vec();
+    replacement[i-1]=replacement[i-1].trim_end_matches(',');
+    if replacement[i-1].is_empty(){return Err(json!({"kind":"correction-target"}));}
+    Ok((replacement,Some(&words[i+width..])))
+}
+
 fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     let raw=source.trim();
     let lower=raw.trim_end_matches(['.','?','!']).to_lowercase().replace('’',"'");
@@ -500,6 +524,15 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     let previous=&s.discourse["meaning"]["atoms"];
     let mut rows:Vec<Atom>=vec![];
     let mut old=None;
+    let repaired;
+    if correction{
+        let (replacement,contrast)=split_correction(words)?;
+        if let Some(target)=contrast{
+            if target.iter().any(|w|relation(w).is_some()){return Err(json!({"kind":"correction-target"}));}
+            old=Some(term(s,target,1,Mention{alternative,clause:0})?);
+        }
+        repaired=replacement;words=&repaired;
+    }
     match words{
         ["and"|"what"|"how","about",tail @ ..]|["and",tail @ ..] if !correction=>{
             let mut last:Vec<Atom>=serde_json::from_value(previous.clone()).map_err(|_|json!({"kind":"reference-resolution"}))?;
@@ -511,19 +544,15 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
             rows=last;ask=true;
         },
         _ if correction&&!words.iter().any(|w|relation(w).is_some())=>{
-            let former=focus(s);
-            if former.len()!=1{return Err(json!({"kind":"correction-target"}));}
-            let mut a:Atom=serde_json::from_value(former[0].clone()).map_err(|_|Value::Null)?;
+            let mut matching=focus(s).into_iter().filter(|a|
+                old.as_ref().is_none_or(|o|a["arguments"][1]==*o));
+            let Some(former)=matching.next()else{return Err(json!({"kind":"correction-target"}));};
+            if matching.next().is_some(){return Err(json!({"kind":"correction-target"}));}
+            let mut a:Atom=serde_json::from_value(former.clone()).map_err(|_|Value::Null)?;
             if a.arguments.len()!=2{return Err(Value::Null);}
             old=Some(a.arguments[1].clone());
-            let replacement=words.strip_suffix(&["instead"]).unwrap_or(words);
-            let mut replacement=if let Some(i)=replacement.windows(2).position(|w|w==["instead","of"]||w==["rather","than"]){
-                old=Some(term(s,&replacement[i+2..],1,Mention{alternative,clause:0})?);replacement[..i].to_vec()
-            }else if let Some(i)=replacement.iter().position(|w|*w=="not").filter(|i|*i>0){
-                old=Some(term(s,&replacement[i+1..],1,Mention{alternative,clause:0})?);replacement[..i].to_vec()
-            }else{replacement.to_vec()};
-            if let Some(end)=replacement.last_mut(){*end=(*end).trim_end_matches(',');}
-            a.arguments[1]=term(s,&replacement,1,Mention{alternative,clause:0})?;rows.push(a);
+            a.arguments[1]=term(s,words,1,Mention{alternative,clause:0})?;
+            rows.push(a);
         },
         _=>{
             for (index,part) in words.split(|w|matches!(*w,"and"|"but")).enumerate(){
