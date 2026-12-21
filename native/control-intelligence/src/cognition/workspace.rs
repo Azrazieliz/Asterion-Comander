@@ -497,13 +497,12 @@ fn known_query_terms(s:&Interaction)->impl Iterator<Item=&str>+'_{
 }
 fn named_query_candidates(s:&Interaction,words:&[&str])->BTreeSet<String>{
     let name=words.join(" ");
-    let mut resolved=known_query_terms(s).filter(|label|label.to_lowercase()==name).map(str::to_owned).collect::<BTreeSet<_>>();
-    if s.discourse["independentFocus"]==true{
-        for (canonical,label) in s.discourse["labels"].as_object().into_iter().flatten(){
-            if label.as_str().is_some_and(|label|label.to_lowercase()==name){resolved.insert(canonical.clone());}
-        }
-    }
-    resolved
+    let labels=&s.discourse["labels"];
+    let independent=s.discourse["independentFocus"]==true;
+    // A surviving spelling is not evidence that its former referent still exists.
+    known_query_terms(s).filter(|canonical|canonical.to_lowercase()==name||
+        (independent&&labels.get(*canonical).and_then(Value::as_str).is_some_and(|alias|alias.to_lowercase()==name)))
+        .map(str::to_owned).collect()
 }
 fn independently_named_term(s:&Interaction,words:&[&str])->Option<Value>{
     if words.is_empty(){return None;}

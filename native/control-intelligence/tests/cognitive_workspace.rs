@@ -181,3 +181,38 @@ fn current_language_profile_boundaries_survive_without_reusing_historical_gaps()
     assert_eq!(answered["context"]["selfModel"]["language.parse"]["last_gap"]["policyBoundary"]["renewableByPrimitiveGrant"],false,
         "historical self-observation remains evidence, separate from the current suspension");
 }
+
+#[test]
+fn ordinary_queries_bind_visible_names_to_the_exact_evidence_entities(){
+    let mut q=request("Does Mira store the atlas and use the compass?","utterance:qualified/names");
+    q["facts"]=json!([fact("storage","store",json!(["actor:MIRA","asset:A"]),false,"catalog/store"),
+        fact("use","use",json!(["actor:MIRA","asset:B"]),false,"catalog/use")]);
+    q["discourse"]=json!({"source":"utterance:catalog/labels","independentFocus":true,
+        "labels":{"actor:MIRA":"Mira","asset:A":"the atlas","asset:B":"the compass"}});
+    let result=finish(q,20000);
+    assert_eq!(result["answers"]["status"],"supported","{}",brief(&result));
+    assert_eq!(result["answers"]["solutions"][0]["evidence"][0]["atom"]["arguments"],json!(["actor:MIRA","asset:A"]));
+    assert_eq!(result["answers"]["solutions"][0]["evidence"][1]["atom"]["arguments"],json!(["actor:MIRA","asset:B"]));
+    let mut follow=request("What does Mira store?","utterance:qualified/followup");
+    for key in ["knowledge","discourse","nativeLearning"]{follow[key]=result["context"][key].clone();}
+    let recalled=finish(follow,20000);
+    assert_eq!(recalled["answers"]["solutions"][0]["bindings"]["object"],"asset:A","{}",brief(&recalled));
+    assert_eq!(recalled["grounding"]["worldEffectsExecuted"],false);
+}
+
+#[test]
+fn ambiguous_visible_name_requires_a_choice_without_changing_knowledge(){
+    let mut q=request("Does Lark own Compass?","utterance:qualified/ambiguous");
+    q["facts"]=json!([fact("left","own",json!(["org/blue","Compass"]),false,"obs/blue"),
+        fact("right","own",json!(["org/red","Compass"]),true,"obs/red")]);
+    q["discourse"]=json!({"source":"utterance:catalog/labels","independentFocus":true,
+        "labels":{"org/blue":"Lark","org/red":"Lark"}});
+    let pending=finish(q,20000);
+    assert_eq!(pending["blocker"]["kind"],"reference-resolution","{}",brief(&pending));
+    assert_eq!(pending["blocker"]["detail"]["options"],json!(["org/blue","org/red"]));
+    let mut follow=request("The second one.","utterance:qualified/selection");
+    for key in ["knowledge","discourse","nativeLearning"]{follow[key]=pending["context"][key].clone();}
+    let result=finish(follow,20000);
+    assert_eq!(result["answers"]["status"],"refuted","{}",brief(&result));
+    assert_eq!(result["context"]["knowledge"]["bases"],pending["context"]["knowledge"]["bases"]);
+}

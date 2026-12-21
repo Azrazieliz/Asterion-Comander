@@ -77,6 +77,23 @@ fn term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
         }
     }
 }
+/// Surface normalization is not entity identity. Resolve overt query names
+/// against current evidence or labels from independently grounded discourse;
+/// never silently choose one canonical ID from a colliding display name.
+/// Assertions still introduce their own literal terms. Pronouns and ellipses
+/// continue to bind by their own discourse rules, not by an alias lookup.
+fn query_term(s:&Interaction,words:&[&str],slot:usize)->Result<Value,Value>{
+    let literal=term(s,words,slot)?;
+    if matches!(words,["it"|"they"|"this"|"that"|"those"|"them"]|["the","former"|"latter"]){return Ok(literal);}
+    let mut names=named_query_candidates(s,words);
+    if names.len()<2{return Ok(names.pop_first().map(Value::String).unwrap_or(literal));}
+    let choices=&s.discourse["namedReferences"];
+    if let Some(value)=literal.as_str().and_then(|label|choices.get(label)).and_then(Value::as_str)
+        .filter(|value|names.contains(*value)){
+        return Ok(json!(value));
+    }
+    Err(json!({"kind":"named-reference","surface":literal,"slot":slot,"options":names}))
+}
 fn binary(predicate:&str,left:Value,right:Value,negative:bool)->Atom{
     Atom{predicate:predicate.to_owned(),arguments:vec![left,right],negative}
 }
@@ -110,7 +127,7 @@ fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<At
     let subject_gap=subject_form.split_first().and_then(|(verb,object)|{
         if object.is_empty()||object.iter().any(|w|relation(w).is_some())||(contracted_negative&&subject_negative){return None;}
         let verb=predicate(verb)?;
-        let candidate=term(s,object,1).map(|object|binary(verb,json!({"var":"subject"}),object,contracted_negative||subject_negative));
+        let candidate=query_term(s,object,1).map(|object|binary(verb,json!({"var":"subject"}),object,contracted_negative||subject_negative));
         (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
     });
     let object_gap=words.split_last().and_then(|(verb,before)|{
@@ -118,7 +135,7 @@ fn do_question(s:&Interaction,words:&[&str],contracted_negative:bool)->Result<At
         let object_negative=subject.len()!=before.len();
         if subject.is_empty()||subject.iter().any(|w|relation(w).is_some())||(contracted_negative&&object_negative){return None;}
         let verb=predicate(verb)?;
-        let candidate=term(s,subject,0).map(|subject|binary(verb,subject,json!({"var":"object"}),contracted_negative||object_negative));
+        let candidate=query_term(s,subject,0).map(|subject|binary(verb,subject,json!({"var":"object"}),contracted_negative||object_negative));
         (!matches!(&candidate,Err(Value::Null))).then_some(candidate)
     });
     match (subject_gap,object_gap){
@@ -150,7 +167,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
             return do_question(s,tail,aux.ends_with("n't")).map(|atom|(atom,true));
         },
         ["what"|"who"|"where","is"|"are"|"am",tail @ ..]=>{
-            ask=true;subject=Some(term(s,tail,0)?);object=Some(json!({"var":"object"}));
+            ask=true;subject=Some(query_term(s,tail,0)?);object=Some(json!({"var":"object"}));
             predicate=Some("be");words=&[];
         },
         ["who"|"what",tail @ ..]=>{ask=true;subject=Some(variable);words=tail;},
@@ -159,17 +176,15 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
             // Exact qualified names can occupy an overt multiword role.
             // Conflicting spans or same-surface identities are not guessed.
             let mut spans=BTreeSet::new();
-            for label in known_query_terms(s).chain(s.discourse["labels"].as_object()
-                .filter(|_|s.discourse["independentFocus"]==true).into_iter().flatten().filter_map(|(_,v)|v.as_str())){
+            for label in known_query_terms(s).flat_map(|id|std::iter::once(id).chain(
+                (s.discourse["independentFocus"]==true).then(||s.discourse["labels"][id].as_str()).flatten())){
                 let parts=label.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
                 if !parts.is_empty()&&parts.len()<tail.len()&&parts.iter().zip(tail).all(|(a,b)|a.as_str()==*b){spans.insert(parts.len());}
             }
             if spans.len()>1{return Err(json!({"kind":"reference-resolution"}));}
             let n=spans.pop_first().unwrap_or_else(||tail.iter().position(|w|*w=="not").unwrap_or(1));
             if n==0||n>=tail.len(){return Err(Value::Null);}
-            let mut names=named_query_candidates(s,&tail[..n]);
-            if names.len()>1{return Err(json!({"kind":"reference-resolution","options":names}));}
-            subject=Some(if let Some(name)=names.pop_first(){Value::String(name)}else{term(s,&tail[..n],0)?});
+            subject=Some(query_term(s,&tail[..n],0)?);
             words=&tail[n..];
         },
         ["do"|"does",tail @ ..] if prior.is_none()||question=>{ask=true;words=tail;},
@@ -204,7 +219,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
             }
             if !before.is_empty(){
                 if subject.is_some(){return Err(Value::Null);}
-                subject=Some(term(s,before,0)?);
+                subject=Some(if ask{query_term(s,before,0)?}else{term(s,before,0)?});
             }
             if predicate.is_none(){predicate=relation(words[i]);}
             words=&words[i+1..];
@@ -230,7 +245,7 @@ fn clause(s:&Interaction,mut words:&[&str],prior:Option<&Atom>,question:bool,car
         Some(_)=>return Err(Value::Null),
         None=>{
             if words.iter().any(|w|relation(w).is_some()){return Err(Value::Null);}
-            term(s,words,1)?
+            if ask{query_term(s,words,1)?}else{term(s,words,1)?}
         }
     };
     Ok((binary(pred,left,right,neg),ask))
@@ -460,7 +475,7 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
             let Some(first)=last.first()else{return Err(Value::Null);};
             if last.iter().any(|a|a.arguments.len()!=2||a.arguments[0]!=first.arguments[0]){return Err(json!({"kind":"reference-resolution"}));}
             let slot=if first.arguments[0].is_object(){1}else{0};
-            let replacement=term(s,tail,slot)?;
+            let replacement=query_term(s,tail,slot)?;
             for row in &mut last{row.arguments[slot]=replacement.clone();}
             rows=last;ask=true;
         },
@@ -510,15 +525,22 @@ fn compose(s:&Interaction,source:&str)->Result<Value,Value>{
 fn clarification(s:&Interaction)->Option<(String,Value)>{
     let pending=&s.discourse["clarification"];
     let options=pending["detail"]["options"].as_array()?;
-    let text=s.text.trim().trim_end_matches(['.','!']).to_lowercase();
-    let choice=text.strip_prefix("i meant ").or_else(||text.strip_prefix("the ")).unwrap_or(&text);
-    let at=match choice.trim_end_matches(" one"){
+    let text=s.text.trim().trim_end_matches(['.','!']).trim();
+    let lower=text.to_lowercase();
+    let name=text.get(0..8).filter(|prefix|prefix.eq_ignore_ascii_case("i meant ")).map(|_|&text[8..]).unwrap_or(text);
+    let ord=lower.strip_prefix("i meant ").unwrap_or(&lower);
+    let at=match ord.strip_prefix("the ").unwrap_or(ord).trim_end_matches(" one"){
         "first"|"former"=>0,"second"=>1,"latter"|"last"=>options.len().checked_sub(1)?,
-        name=>options.iter().position(|v|v.as_str().is_some_and(|x|x.eq_ignore_ascii_case(name)))?,
+        _=>{
+            if let Some(at)=options.iter().position(|v|v.as_str()==Some(name)){at}else{
+                let mut matches=options.iter().enumerate().filter(|(_,v)|v.as_str().is_some_and(|value|value.eq_ignore_ascii_case(name)));
+                let (at,_)=matches.next()?;if matches.next().is_some(){return None;}at
+            }
+        },
     };
     let value=options.get(at)?.as_str()?;
     Some((pending["text"].as_str()?.to_owned(),json!({"value":value,
-        "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"source":pending["source"]})))
+        "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"source":pending["source"]})))
 }
 
 fn surface(s:&Interaction,name:&str)->String{
@@ -570,21 +592,30 @@ fn missing_relation(s:&Interaction)->Option<Value>{
     let contracted=aux.ends_with("n't");
     let explicit=subject.len()!=before.len();
     if contracted&&explicit{return None;}
-    let entity=term(s,subject,0).ok()?;
+    let entity=query_term(s,subject,0).ok()?;
     Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":contracted||explicit,"source":s.source}))
 }
 
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
+    if let Some(object)=s.discourse.as_object_mut(){object.remove("namedReferences");}
     let resolving=clarification(s);
     let mut text=s.text.clone();
+    // Choices belong only to the suspended request. Recheck every choice
+    // against the current candidate set when resolving a second collision.
+    let mut named=serde_json::Map::new();
     if let Some((original,choice))=&resolving{
-        text=original.clone();s.discourse["selectedReference"]=choice.clone();
+        text=original.clone();
+        if let Some(prior)=s.discourse["clarification"]["namedReferences"].as_object(){named=prior.clone();}
+        if choice["kind"]=="named-reference"{
+            if let Some(surface)=choice["surface"].as_str(){named.insert(surface.to_owned(),choice["value"].clone());}
+        }else{s.discourse["selectedReference"]=choice.clone();}
+        s.discourse["namedReferences"]=Value::Object(named.clone());
     }
     let composed=alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text));
     if let Some(object)=s.discourse.as_object_mut(){
-        object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
+        object.remove("namedReferences");object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }
     match composed{
         Ok(mut meaning)=>{
@@ -596,7 +627,7 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
         Err(detail) if !detail.is_null()=>{
             if detail["options"].as_array().is_some_and(|xs|!xs.is_empty()){
                 if !s.discourse.is_object(){s.discourse=json!({});}
-                s.discourse["clarification"]=json!({"text":text,"source":s.source,"detail":detail});
+                s.discourse["clarification"]=json!({"text":text,"source":s.source,"detail":detail,"namedReferences":named});
             }
             let kind=if matches!(detail["kind"].as_str(),Some("argument-role-ambiguity"|"negation-scope")){
                 "linguistic-ambiguity"
