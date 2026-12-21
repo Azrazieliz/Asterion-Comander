@@ -8,6 +8,9 @@ from asterion_remote import github_bridge_git as control
 
 def prepare(tmp_path, monkeypatch):
     monkeypatch.setattr(control, "ROOT", tmp_path)
+    monkeypatch.setattr(control, "HEALTH", tmp_path / "worker-health.json")
+    monkeypatch.setattr(control, "HEALTH_STATE", control.HEALTH_STATE.copy())
+    monkeypatch.setattr(control, "_RECONCILE_CURSOR", None)
     monkeypatch.setattr(control, "git", lambda *args, **kwargs:
         "0" if args and args[0] == "rev-list" else "")
     monkeypatch.setattr(control, "preserve_dirty_receipts", lambda: 0)
@@ -237,7 +240,7 @@ def test_reconciled_and_new_receipts_share_one_publication(tmp_path,monkeypatch)
     (active/"fresh-read.json").write_text(json.dumps({"id":"fresh-read","op":"pc_status"}))
     published=[]
     monkeypatch.setattr(control,"publish",lambda paths:published.append(list(paths)))
-    monkeypatch.setattr(control,"run",lambda task,key:{"status":"finished","exit_code":0}
+    monkeypatch.setattr(control,"run",lambda task,key:{"id":task["params"]["job_id"],"status":"finished","exit_code":0}
         if task["op"]=="pc_job_status" else {"ok":True})
     assert control.cycle("redacted")==1
     assert len(published)==1 and len(published[0])==4
