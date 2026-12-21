@@ -532,3 +532,38 @@ fn invalid_numerical_inputs_cannot_publish_an_answer_or_assert_a_fact(){
         assert_eq!(r["context"]["knowledge"]["bases"],json!([]));
     }
 }
+
+#[test]
+fn arithmetic_tracks_all_used_turns_and_forgets_their_values_on_deletion(){
+    let a=finish(request("What is 5927 / 3?","utterance:chain/root"),20000);
+    let b=follow_up(&a,"Double it.","utterance:chain/middle");
+    let c=follow_up(&b,"Now add 1.","utterance:chain/end");
+    assert_eq!(c["answer"],"11857/3");
+    for id in ["utterance:chain/root","utterance:chain/middle"]{
+        assert!(c["context"]["sourceDependencies"].as_array().unwrap().contains(&json!(id)));
+        let dropped=dispatch(json!({"operation":"cognition.interact","checkpoint":c["checkpoint"],
+            "removeSources":[id]})).unwrap();
+        assert_ne!(dropped["objectiveComplete"],true);
+        assert!(dropped["answer"].is_null()&&dropped["meaning"].is_null());
+        assert!(dropped["context"]["discourse"]["lastValue"].is_null());
+    }
+    let fresh=follow_up(&c,"Divide 16 by 5.","utterance:chain/fresh");
+    assert_eq!(fresh["answer"],"16/5");
+    assert!(!fresh["context"]["discourse"]["lastValueSources"].as_array().unwrap().contains(&json!("utterance:chain/root")));
+    let revised=finish(json!({"operation":"cognition.interact","checkpoint":fresh["checkpoint"],
+        "removeSources":["utterance:chain/root"]}),20000);
+    assert_eq!(revised["answer"],"16/5","{}",brief(&revised));
+}
+
+#[test]
+fn arithmetic_does_not_resurrect_stale_values_after_failure_or_partner_status(){
+    let a=finish(request("Divide 22 by 7.","utterance:stale/root"),20000);
+    let failed=follow_up(&a,"Divide it by 0.","utterance:stale/error");
+    assert_eq!(failed["blocker"]["kind"],"undefined-division");
+    let again=follow_up(&failed,"Double it.","utterance:stale/again");
+    assert_ne!(again["objectiveComplete"],true,"{}",brief(&again));
+    let mut q=request("Multiply it by 2.","utterance:stale/status");
+    q["discourse"]=json!({"lastInvocation":{"result":37},"lastPartnerObservation":{"requestId":"other"}});
+    let status=finish(q,20000);
+    assert_ne!(status["objectiveComplete"],true,"{}",brief(&status));
+}

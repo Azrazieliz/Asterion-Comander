@@ -77,6 +77,9 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     let mut sources=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter()))
         .chain(s.operators.iter().flat_map(|o|o.sources.iter())).cloned().collect::<BTreeSet<_>>();
     sources.extend(s.learning.sources());
+    for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"]]{
+        sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
     for record in [&s.discourse["clarification"],&s.meaning["clarifiedBy"],&s.discourse["meaning"]["clarifiedBy"]]{
         sources.extend(reference_sources(record).map(str::to_owned));
     }
@@ -126,11 +129,15 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     s.discourse=Value::Null;s.learning=adaptation::Learning::default();s.context_learning_receipt=Value::Null;
     s.context_feedback_parent=None;
-    let context_bound=s.meaning["composition"]==LEARNED_CONTEXT||
+    // A computed source may contain a substituted operand copied from a
+    // revoked turn. Reparse only the original text, never the expanded form.
+    let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
+        .filter_map(Value::as_str).any(|id|removed.contains(id));
+    let context_bound=s.meaning["act"]=="formal-computation"||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
-    else if reference_revoked{s.meaning=Value::Null;reject(s,"reference-source-deleted",json!({"needsNewRequest":true}));}
+    else if reference_revoked||operand_revoked{s.meaning=Value::Null;reject(s,"reference-source-deleted",json!({"needsNewRequest":true}));}
     else if language["invalidated"]==true{s.meaning=Value::Null;reject(s,"linguistic-source-deleted",json!({"needsReacquisition":true}));}
     else if context_bound||s.meaning.is_null(){s.meaning=Value::Null;s.phase="parse-native".into();}else{s.phase="reason".into();}
     s.revision_receipt=json!({"semantic":receipt,"languageInvalidated":language["invalidated"]==true,"pendingComputationsDiscarded":true,"deletedSourceCount":removed.len(),"deletedRuleCount":rules.len()});Ok(())
@@ -685,8 +692,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             else if result["state"]=="unresolved"{
                 s.pending=None;
-                if let Some(source)=calculation::source(s){
-                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression"});
+                if let Some((source,inputs))=calculation::source(s){
+                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs});
                     s.phase="formal".into();s.blocker=Value::Null;
                 }else if !calls::interpret(s)&&!clarify_source_edit(s){
                     let composed=if compose_english_answer_roles(s){
@@ -720,9 +727,13 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             match evaluation{
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
-                    s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],"utteranceSource":s.source});
+                    let mut roots=s.meaning["operandSources"].as_array().cloned().unwrap_or_default();
+                    s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],
+                        "utteranceSource":s.source,"operandSources":roots});
+                    roots.push(json!(s.source));
                     if !s.discourse.is_object(){s.discourse=json!({});}
                     s.discourse["lastValue"]=result["result"].clone();
+                    s.discourse["lastValueSources"]=Value::Array(roots);
                     // Only the completed native evaluation binds this value to
                     // an attributed turn for a later scoped skill invocation.
                     s.discourse["lastValueSource"]=json!(s.source);
@@ -736,6 +747,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 Err(error)=>{
                     if error.starts_with("E_CANCELLED"){return Err(error);}
                     if exact&&error=="E_ARITHMETIC: zero denominator"{
+                        if let Some(record)=s.discourse.as_object_mut(){
+                            for key in ["lastValue","lastValueSource","lastValueSources","exactValueSource",
+                                "lastValueConversation","lastValueProject"]{record.remove(key);}
+                        }
                         reject(s,"undefined-division",json!({"reason":"zero-denominator"}));
                         return Ok(());
                     }

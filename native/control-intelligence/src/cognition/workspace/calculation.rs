@@ -79,7 +79,7 @@ fn expression(text:&str,last:Option<&str>)->Option<String>{
     }
     (groups.is_empty()&&!expect&&seen).then_some(result)
 }
-pub(super) fn source(s:&Interaction)->Option<String>{
+pub(super) fn source(s:&Interaction)->Option<(String,BTreeSet<String>)>{
     if !matches!(s.language.as_str(),"en"|"auto"){return None;}
     let lower=s.text.trim().trim_end_matches(['.','?','!']).to_ascii_lowercase();
     let mut body=lower.trim();
@@ -90,7 +90,9 @@ pub(super) fn source(s:&Interaction)->Option<String>{
         if let Some(tail)=body.strip_prefix(intro){body=tail.trim();break;}
     }
     let prior=&s.discourse["lastValue"];
-    let integer=prior.as_i64().or_else(||s.discourse["lastInvocation"]["result"].as_i64());
+    // An invocation may survive to allow a repeat even after a status
+    // observation has explicitly revoked its scalar result.
+    let integer=prior.as_i64();
     let prior_text=integer.map(|n|n.to_string()).or_else(||{
         // Strings from arbitrary tools are data, never expression source.
         let raw=prior.as_str()?;
@@ -99,9 +101,17 @@ pub(super) fn source(s:&Interaction)->Option<String>{
         let (n,d)=raw.split_once('/').unwrap_or((raw,"1"));
         (numeric_literal(n)&&numeric_literal(d)).then(||format!("({n} / {d})"))
     });
-    let last=prior_text.as_deref();
+    // Only the operand grammar can emit this placeholder. Substitute after
+    // parsing so independent expressions never inherit a previous answer.
+    let last=prior_text.as_ref().map(|_|"@");
     let body=body.split_whitespace().collect::<Vec<_>>().join(" ").replace("multiplied by ","times ").replace("divided by ","/ ").replace("the previous result","it").replace("the result","it");
-    command(&body,last).or_else(||expression(&body,last))
+    let template=command(&body,last).or_else(||expression(&body,last))?;
+    let mut inputs=BTreeSet::new();
+    if !template.contains('@'){return Some((template,inputs));}
+    inputs.insert(s.discourse["lastValueSource"].as_str().filter(|v|!v.is_empty())?.to_owned());
+    inputs.extend(s.discourse["lastValueSources"].as_array().into_iter().flatten()
+        .filter_map(Value::as_str).map(str::to_owned));
+    Some((template.replace('@',&prior_text?),inputs))
 }
 
 use num_bigint::BigInt;
