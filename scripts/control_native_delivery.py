@@ -381,7 +381,9 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
         dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
                                              require_app_code=True)
         network_engines = verify_packaged_engines(archive, report["abis"])
-    return dict(report, packagedNetworkEngines=network_engines, signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
+    return dict(report, packagedNetworkEngines=network_engines, packageName="com.asterion.control",
+                versionCode=version_code, versionName=version_name, apkBytes=pathlib.Path(apk).stat().st_size,
+                signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
                 apkNativeAbis=sorted(report["abis"]), primaryDexEnvelope=dex_envelope)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)

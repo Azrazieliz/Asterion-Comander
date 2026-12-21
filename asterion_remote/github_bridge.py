@@ -77,6 +77,7 @@ PHONE_NATIVE={
  'phone_app_capabilities':('POST','/app-bridge/capabilities'),
  'phone_app_invoke':('POST','/app-bridge/invoke'),
  'phone_app_operation':('POST','/app-bridge/operation'),
+ 'phone_installed_identity':('GET','/diagnostics/installed-package'),
  'phone_logcat':('GET','/diagnostics/logcat'),
  'phone_voice_settings':('GET','/voice/settings'),
  'phone_voice_configure':('POST','/voice/settings'),

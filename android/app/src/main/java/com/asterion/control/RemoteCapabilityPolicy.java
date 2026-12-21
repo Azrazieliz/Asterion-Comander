@@ -23,7 +23,7 @@ final class RemoteCapabilityPolicy {
       if(STATUS_GET.contains(path)||transferId(path,"/transfer/status/"))return STATUS;
       if(CONTENT_GET.contains(path)||path.matches("/screen/detail/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}")||
           path.matches("/observation/frame/frame-[0-9]{10,15}\\.jpg"))return CONTENT;
-      if("/diagnostics/logcat".equals(path))return DIAGNOSTICS;
+      if("/diagnostics/logcat".equals(path)||"/diagnostics/installed-package".equals(path))return DIAGNOSTICS;
       return UNKNOWN;
     }
     if("PUT".equals(method)&&transferId(path,"/transfer/chunk/"))return TRANSFER;
@@ -51,7 +51,7 @@ final class RemoteCapabilityPolicy {
       case "voice_status":case "voice_settings":return STATUS;
       case "ui":case "screen":case "screen_detail":case "observation_events":case "observation_frame":
       case "observation_timeline":case "observation_get_frame":return CONTENT;
-      case "own_logcat":return DIAGNOSTICS;
+      case "own_logcat":case "installed_identity":return DIAGNOSTICS;
       case "input":return INPUT;
       case "app_launch":return LAUNCH;
       case "app_capabilities":case "intent_dispatch":case "app_invoke":case "app_invoke_pinned":case "app_operation":return PARTNER;

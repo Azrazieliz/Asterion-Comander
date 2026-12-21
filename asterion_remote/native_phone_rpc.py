@@ -49,6 +49,7 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/app-bridge/invoke"): "control_phone_app_invoke",
     ("POST", "/app-bridge/invoke-pinned"): "control_phone_app_invoke_pinned",
     ("POST", "/app-bridge/operation"): "control_phone_app_operation",
+    ("GET", "/diagnostics/installed-package"): "control_phone_installed_identity",
     ("GET", "/diagnostics/logcat"): "control_phone_own_logcat",
     ("GET", "/diagnostics/exit-history"): "control_phone_exit_history",
     ("POST", "/diagnostics/events"): "control_phone_diagnostic_events",

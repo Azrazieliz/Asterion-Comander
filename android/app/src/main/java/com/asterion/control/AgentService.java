@@ -650,6 +650,13 @@ public final class AgentService extends Service {
       try{json(out,200,ControlCrashDiagnostics.recentExitHistory(this));}
       catch(Exception e){json(out,503,error("Control exit history unavailable"));}return;
     }
+    if(method.equals("GET")&&path.equals("/diagnostics/installed-package")){
+      if(body.length()!=0){json(out,400,error("Installed identity takes no arguments"));return;}
+      try{JSONObject receipt=ControlInstalledIdentity.read(this);
+        if(!requestAuthorized(auth,method,path)){json(out,403,error("Diagnostic authorization changed"));return;}
+        json(out,200,receipt);
+      }catch(Exception e){json(out,503,error("Installed Control package readback unavailable"));}return;
+    }
     if(method.equals("GET")&&path.equals("/diagnostics/logcat")){
       try{json(out,200,ownLogcat());}
       catch(Exception e){json(out,503,error("Own-process logcat unavailable"));}return;

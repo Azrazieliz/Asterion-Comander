@@ -36,6 +36,7 @@ final class AndroidMcp {
     tools.put(tool("control_phone_status","Android native Control service, version and permissions",null));
     tools.put(tool("control_phone_bridge_status","Legacy alias for phone direct TLS state",null));
     tools.put(tool("control_phone_direct_status","Inspect phone initiated direct TLS MCP",null));
+    tools.put(tool("control_phone_installed_identity","Read the installed Control package version, current signer digest and independently measured APK SHA-256",null));
     tools.put(tool("control_phone_own_logcat","Owner-only bounded Android logcat limited to Asterion Control process",null));
     tools.put(tool("control_phone_diagnostic_events","Read bounded durable Control app event history without global access",args("since","integer","limit","integer")));
     tools.put(tool("control_phone_exit_history","Read authorized Control process exit causes",null));
@@ -158,6 +159,12 @@ final class AndroidMcp {
           .put("version",owner.getPackageManager().getPackageInfo(owner.getPackageName(),0).versionName));
       case "control_phone_bridge_status":
       case "control_phone_direct_status":return textContent(PhoneDirectMcp.status());
+      case "control_phone_installed_identity":{
+        if(args.length()!=0)throw new IllegalArgumentException("Installed identity takes no arguments");
+        JSONObject readback=ControlInstalledIdentity.read(owner);
+        if(!ControlSecurityPolicy.canTool(owner,name))throw new SecurityException("Diagnostic authorization changed");
+        return textContent(readback);
+      }
       case "control_phone_own_logcat":return textContent(owner.ownLogcat());
       case "control_phone_diagnostic_events":return textContent(
         ControlEventJournal.recent(owner,args.optLong("since",0),args.optInt("limit",100)));
