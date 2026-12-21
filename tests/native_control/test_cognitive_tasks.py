@@ -6,6 +6,8 @@ import subprocess
 
 import pytest
 
+from cognitive_host_sources import task_sources
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,7 +19,6 @@ def test_durable_tasks_and_grounded_continuations(tmp_path):
     jar = os.environ.get("ASTERION_JSON_JAR") or os.environ.get("CONTROL_JSON_JAR")
     if not all(item and Path(item).is_file() for item in (javac, java, jar)):
         pytest.skip("Set ASTERION_JAVA_HOME and ASTERION_JSON_JAR for scheduler JVM tests")
-    app = ROOT / "android/app/src/main/java/com/asterion/control"
     suite = Path(__file__).resolve().parent
     tests = {
         "ControlCognitiveTasksTest": "durable worker behavior assertions passed",
@@ -25,7 +26,7 @@ def test_durable_tasks_and_grounded_continuations(tmp_path):
     }
     classes = tmp_path / "classes"
     classes.mkdir()
-    sources = [app / "ControlAttentionPolicy.java", app / "ControlCognitiveTasks.java"]
+    sources = task_sources()
     sources.extend(suite / f"{name}.java" for name in tests)
     compiled = subprocess.run(
         [javac, "-cp", jar, "-d", str(classes), *map(str, sources)],

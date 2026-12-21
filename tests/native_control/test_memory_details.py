@@ -6,6 +6,8 @@ import subprocess
 
 import pytest
 
+from cognitive_host_sources import presentation_sources
+
 SRC = Path(__file__).resolve().parents[2] / "android/app/src/main/java/com/asterion/control"
 
 
@@ -223,7 +225,6 @@ final class DetailsHost {
 }
 """, encoding="utf-8")
     subprocess.run([javac, "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
-                    str(SRC / "ControlCognitiveStore.java"), str(SRC / "ControlAffect.java"),
-                    str(SRC / "ControlCognitivePresentation.java"), str(host)], check=True, timeout=60)
+                    *presentation_sources(tmp_path), str(host)], check=True, timeout=60)
     subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar, "com.asterion.control.DetailsHost",
                     str(tmp_path / "synthetic")], check=True, timeout=60)

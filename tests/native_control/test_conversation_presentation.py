@@ -6,6 +6,8 @@ import subprocess
 
 import pytest
 
+from cognitive_host_sources import presentation_sources
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "android/app/src/main/java/com/asterion/control"
 
@@ -17,7 +19,7 @@ def test_interaction_receipt_keeps_completion_evidence_and_retention_distinct(tm
     if not javac or not java or not jar or not Path(jar).is_file():
         pytest.skip("JDK and CONTROL_JSON_JAR required")
     subprocess.run([javac, "--release", "17", "-encoding", "UTF-8", "-cp", jar, "-d", str(tmp_path),
-                    str(SRC / "ControlCognitiveResult.java"), str(SRC / "ControlCognitivePresentation.java"),
+                    *presentation_sources(tmp_path),
                     str(Path(__file__).with_name("ControlConversationPresentationTest.java"))],
                    check=True, timeout=60)
     result = subprocess.run([java, "-cp", str(tmp_path) + os.pathsep + jar,
