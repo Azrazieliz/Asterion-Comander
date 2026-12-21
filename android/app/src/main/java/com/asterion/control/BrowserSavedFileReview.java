@@ -18,13 +18,13 @@ final class BrowserSavedFileReview {
     private static final long IMAGE_BYTES=48L*1024*1024;
     private static final Set<String> BITMAP_TYPES=Set.of("image/jpeg","image/png","image/webp","image/gif",
         "image/bmp","image/x-ms-bmp","image/avif","image/heif","image/heic");
-    // Managed downloads have no original source digest; do not pretend they do.
-    // Signed-in saves require the original, already verified publication receipt.
+    // A managed download may have a prior local readback checksum, never a
+    // claimed server digest. A signed-in save has its publication receipt.
     record Identity(Uri uri,String mime,long expectedBytes,String sha256){
         Identity(Uri uri,String mime,long expectedBytes){this(uri,mime,expectedBytes,null);}
         Identity{
             if(sha256!=null&&(expectedBytes<0||!sha256.matches("[0-9a-f]{64}")))
-                throw new IllegalArgumentException("Invalid signed-in download receipt.");
+                throw new IllegalArgumentException("Invalid saved-file checksum receipt.");
         }
     }
     record Reviewed(Identity identity,StructStat stat,Bitmap preview){}
@@ -116,7 +116,7 @@ final class BrowserSavedFileReview {
                     written=BrowserDownloadContract.copyTo(in,out,before.st_size,cancelled);
                     String receipt=reviewed.identity().sha256();
                     if(receipt!=null&&!receipt.equals(written.sha256))
-                        throw new IOException("The copied bytes differ from the original signed-in download.");
+                        throw new IOException("The copied bytes differ from the saved-file checksum receipt.");
                     out.flush();dest.getFileDescriptor().sync();
                 }
                 closedWriter=Os.fstat(dest.getFileDescriptor());
