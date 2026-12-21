@@ -43,14 +43,14 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
-      - name: Ensure Android 37.0 platform
+          gradle-version: '9.6.0'
+      - name: Ensure Android 37.2 platform
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [ ! -f "$SDK/platforms/android-37.0/android.jar" ]; then
-            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --channel=3 'platforms;android-37.0' || true
+          if [ ! -f "$SDK/platforms/android-37.2/android.jar" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --channel=0 'platforms;android-37.2' </dev/null
           fi
-          test -s "$SDK/platforms/android-37.0/android.jar"
+          test -s "$SDK/platforms/android-37.2/android.jar"
       - name: Compile integrated Android source
         working-directory: android
         run: gradle --no-daemon --console=plain :app:compileDebugJavaWithJavac

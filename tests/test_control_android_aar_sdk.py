@@ -69,3 +69,20 @@ def test_refuses_duplicate_compile_minor_in_metadata(tmp_path, monkeypatch):
     monkeypatch.setattr(gate, "TOR_SHA256", sha256(aar.read_bytes()).hexdigest())
     with pytest.raises(ValueError, match="duplicate AAR metadata"):
         gate.check(tmp_path, aar)
+
+# Only current source gates: these jobs compile the app, without packaging,
+# linking an external engine or touching the private release route.
+@pytest.mark.parametrize("workflow", [
+    "control-browser-atomic-filter", "control-vpn-evidence-source-gates",
+    "control-native-partner-source-gates", "control-native-voice-source-gates",
+    "control-nonai-full-regression",
+])
+def test_control_source_workflows_provision_the_declared_android_toolchain(workflow):
+    text = (gate.ROOT / ".github/workflows" / f"{workflow}.yml").read_text(encoding="utf-8")
+    (major, minor), agp = gate.declaration(gate.ROOT)
+    assert agp >= gate.MINIMUM_AGP
+    assert (major, minor) >= gate.MINIMUM_SDK
+    platform = f"android-{major}.{minor}"
+    assert f"gradle-version: '{gate.MINIMUM_GRADLE}'" in text
+    assert f"'platforms;{platform}'" in text
+    assert f'test -s "$SDK/platforms/{platform}/android.jar"' in text
