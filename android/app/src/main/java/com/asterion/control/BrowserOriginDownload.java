@@ -22,7 +22,7 @@ import java.util.function.BooleanSupplier;
 /** Foreground signed-in Browser save. Never hands cookies to DownloadManager or
  * another origin. A pending destination stays invisible until local byte verification. */
 final class BrowserOriginDownload {
-    record Saved(Uri uri,long bytes){}
+    record Saved(Uri uri,long bytes,String sha256){}
     static final class SaveFailure extends IOException {
         SaveFailure(String message){super(message);}
     }
@@ -151,7 +151,7 @@ final class BrowserOriginDownload {
                     throw new IOException("Visible Downloads destination could not be confirmed.");
                 BrowserDownloadReceipts.recordVisible(context,
                     new BrowserDownloadReceipts.Row(destination,output.name(),bytes,readback.sha256));
-                return new Saved(destination,bytes);
+                return new Saved(destination,bytes,readback.sha256);
             }catch(Exception uncertain){
                 throw new SaveFailure("Publication outcome uncertain. Open Signed-in saves to reconcile it before retrying.");
             }

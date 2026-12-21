@@ -1634,7 +1634,7 @@ public final class BrowserActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("Saved to Downloads")
                     .setMessage(filename+"\n"+receipt.bytes()+" bytes matched the saved file before publication.")
                     .setNeutralButton("Review file",(d,w)->reviewBrowserSavedFile(filename,
-                        signedInSavedSource(receipt.uri(),receipt.bytes()),null))
+                        signedInSavedSource(receipt.uri(),receipt.bytes(),receipt.sha256()),null))
                     .setPositiveButton("Done",null).show();
             });
         });}catch(java.util.concurrent.RejectedExecutionException stopped){
@@ -1854,15 +1854,15 @@ public final class BrowserActivity extends Activity {
         };
     }
     private BrowserSavedFileReview.Source signedInSavedSource(BrowserDownloadReceipts.Row row){
-        return signedInSavedSource(row.uri(),row.bytes());
+        return signedInSavedSource(row.uri(),row.bytes(),row.sha256());
     }
-    private BrowserSavedFileReview.Source signedInSavedSource(Uri uri,long bytes){
+    private BrowserSavedFileReview.Source signedInSavedSource(Uri uri,long bytes,String sha256){
         return new BrowserSavedFileReview.Source(){
             @Override public BrowserSavedFileReview.Identity identity()throws Exception{
                 BrowserDownloadReceipts.Destination file=BrowserDownloadReceipts.identity(getApplicationContext(),uri);
-                if(file==null||file.pending())throw new java.io.IOException("No matching published saved file.");
+                if(file==null||file.pending()||sha256==null)throw new java.io.IOException("No matching published saved file.");
                 return new BrowserSavedFileReview.Identity(uri,
-                    BrowserSavedFileReview.mime(getContentResolver().getType(uri)),bytes);
+                    BrowserSavedFileReview.mime(getContentResolver().getType(uri)),bytes,sha256);
             }
             @Override public android.os.ParcelFileDescriptor open()throws Exception{
                 return getContentResolver().openFileDescriptor(uri,"r");
@@ -1880,7 +1880,7 @@ public final class BrowserActivity extends Activity {
         try{downloadReadbackIo.execute(()->{
             if(cancelled.get())return;
             BrowserSavedFileReview.Reviewed result;
-            try{result=BrowserSavedFileReview.inspect(source);}
+            try{result=BrowserSavedFileReview.inspect(source,cancelled::get);}
             catch(Exception unavailable){
                 runOnUiThread(()->{if(page.dialog.isShowing())
                     info.setText("The saved file is missing, changed, or not readable.");});
@@ -1904,7 +1904,7 @@ public final class BrowserActivity extends Activity {
                 }
                 page.heading("Actions");
                 page.row("arrow","Open with another app","Give the selected Android app read access to this file",
-                    ()->openReviewedBrowserFile(page,source,result));
+                    ()->openReviewedBrowserFile(page,source,result,cancelled::get));
                 page.row("storage","Save a verified copy…","Choose a new local file; reopen it and compare its bytes",
                     ()->chooseSavedCopy(title,source,result));
                 if(verification!=null)page.row("shield","Verify saved file","Read and check the saved bytes",
@@ -1965,11 +1965,11 @@ public final class BrowserActivity extends Activity {
         }
     }
     private void openReviewedBrowserFile(OwnerWorkspace page,BrowserSavedFileReview.Source source,
-            BrowserSavedFileReview.Reviewed reviewed){
+            BrowserSavedFileReview.Reviewed reviewed,java.util.function.BooleanSupplier cancelled){
         if(!downloadReadbackInFlight.compareAndSet(false,true)){notice("Another Browser file operation is running.");return;}
         try{downloadReadbackIo.execute(()->{
             Uri destination=null;
-            try{destination=BrowserSavedFileReview.reviewHandoff(source,reviewed);}
+            try{destination=BrowserSavedFileReview.reviewHandoff(source,reviewed,cancelled);}
             catch(Exception changed){}
             finally{downloadReadbackInFlight.set(false);}
             final Uri checked=destination;
