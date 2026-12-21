@@ -38,8 +38,16 @@ final class BrowserCosmeticFilters {
         }
         return true;
     }
-    private static boolean domainMatches(String host,String domain){
-        return host.equals(domain)||host.endsWith("."+domain);
+    private static boolean scopeValid(String scope){
+        if(!scope.endsWith(".*"))return domainValid(scope);
+        if(scope.length()>MAX_DOMAIN_CHARS)return false;
+        String name=scope.substring(0,scope.length()-2);
+        // Only a terminal entity wildcard is supported, never hostname globs.
+        return !name.isEmpty()&&!name.endsWith(".")&&name.equals(BrowserSiteBoundary.canonicalHost(name));
+    }
+    private static boolean scopeMatches(String host,String entity,String scope){
+        String value=scope.endsWith(".*")?entity:host;
+        return value!=null&&(value.equals(scope)||value.endsWith("."+scope));
     }
     private static final java.util.regex.Pattern ROOT_SELECTOR=java.util.regex.Pattern.compile(
         "^(?:html|body|:root|\\*)(?:$|[\\s.#:,>+~\\[])");
@@ -102,15 +110,24 @@ final class BrowserCosmeticFilters {
             this.domains=domains.toArray(new String[0]);
             this.excluded=excluded.toArray(new String[0]);
         }
-        boolean applies(String host){
-            for(String item:excluded)if(domainMatches(host,item))return false;
+        boolean applies(String host,String entity){
+            for(String item:excluded){
+                if(scopeMatches(host,entity,item))return false;
+                // If the PSL is unavailable/unlisted, an entity exclusion may
+                // protect this page. Never widen a hide rule by guessing.
+                if(!exception&&entity==null&&item.endsWith(".*"))return false;
+            }
             if(domains.length==0)return true;
-            for(String item:domains)if(domainMatches(host,item))return true;
+            for(String item:domains)
+                if(scopeMatches(host,entity,item)||(exception&&entity==null&&item.endsWith(".*")))return true;
             return false;
         }
     }
 
     static final class Builder {
+        private final BrowserSiteBoundary sites;
+        Builder(){this(BrowserSiteBoundary.unavailable());}
+        Builder(BrowserSiteBoundary sites){this.sites=java.util.Objects.requireNonNull(sites);}
         private final List<Rule> rules=new ArrayList<>();
         private final Set<String> seen=new LinkedHashSet<>();
         private int parsed=0;
@@ -132,7 +149,7 @@ final class BrowserCosmeticFilters {
                     String token=raw.trim();
                     boolean excluded=token.startsWith("~");
                     if(excluded)token=token.substring(1);
-                    if(!domainValid(token))return;
+                    if(!scopeValid(token))return;
                     if(excluded)excludes.add(token);
                     else includes.add(token);
                 }
@@ -142,19 +159,24 @@ final class BrowserCosmeticFilters {
             parsed++;
         }
         Book build(){
-            return new Book(Collections.unmodifiableList(new ArrayList<>(rules)));
+            return new Book(Collections.unmodifiableList(new ArrayList<>(rules)),sites);
         }
     }
 
     static final class Book {
         private final List<Rule> genericRules=new ArrayList<>();
         private final Map<String,List<Rule>> byDomain=new HashMap<>();
+        private final BrowserSiteBoundary sites;
+        private final Set<Rule> entityExceptions=new LinkedHashSet<>();
         private final int total;
-        private Book(List<Rule> rules){
-            total=rules.size();
+        private Book(List<Rule> rules,BrowserSiteBoundary sites){
+            this.sites=sites;total=rules.size();
             for(Rule rule:rules){
                 if(rule.domains.length==0)genericRules.add(rule);
-                else for(String domain:rule.domains)byDomain.computeIfAbsent(domain,k->new ArrayList<>()).add(rule);
+                else for(String domain:rule.domains){
+                    byDomain.computeIfAbsent(domain,k->new ArrayList<>()).add(rule);
+                    if(rule.exception&&domain.endsWith(".*"))entityExceptions.add(rule);
+                }
             }
         }
         int count(){return total;}
@@ -167,22 +189,19 @@ final class BrowserCosmeticFilters {
             if(!domainValid(host))return Collections.emptyList();
             Set<String> targeted=new LinkedHashSet<>(),generic=new LinkedHashSet<>(),exceptions=new LinkedHashSet<>();
             Set<Rule> scoped=new LinkedHashSet<>();
-            for(String suffix=host;;){
-                List<Rule> bucket=byDomain.get(suffix);
-                if(bucket!=null)scoped.addAll(bucket);
-                int dot=suffix.indexOf('.');
-                if(dot<0)break;
-                suffix=suffix.substring(dot+1);
-            }
+            String entity=sites.cosmeticEntity(host);
+            collectSuffixes(scoped,host);
+            if(entity!=null)collectSuffixes(scoped,entity);
+            else scoped.addAll(entityExceptions); // conservatively preserve possible exceptions
             List<Rule> selected=new ArrayList<>(scoped);
             selected.sort(java.util.Comparator.comparingInt(rule->rule.index));
             for(Rule rule:selected){
-                if(!rule.applies(host))continue;
+                if(!rule.applies(host,entity))continue;
                 if(rule.exception)exceptions.add(rule.selector);
                 else if(targetedEnabled)targeted.add(rule.selector);
             }
             for(Rule rule:genericRules){
-                if(!rule.applies(host))continue;
+                if(!rule.applies(host,entity))continue;
                 if(rule.exception)exceptions.add(rule.selector);
                 else if(genericEnabled)generic.add(rule.selector);
             }
@@ -201,6 +220,15 @@ final class BrowserCosmeticFilters {
             }
             if(out.length()>0)batches.add(out.toString());
             return Collections.unmodifiableList(batches);
+        }
+        private void collectSuffixes(Set<Rule> result,String suffix){
+            while(true){
+                List<Rule> bucket=byDomain.get(suffix);
+                if(bucket!=null)result.addAll(bucket);
+                int dot=suffix.indexOf('.');
+                if(dot<0)return;
+                suffix=suffix.substring(dot+1);
+            }
         }
         // JVM diagnostics and compatibility callers can inspect all emitted
         // CSS. Production WebView delivery uses the bounded chunks directly.

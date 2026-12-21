@@ -13,7 +13,61 @@ public final class BrowserCosmeticFiltersTest {
   private static void lacks(String css,String unexpected,String message){
     check(!css.contains(unexpected),message+" unexpectedly contains "+unexpected);
   }
-  public static void main(String[] args){
+  private static void publicSuffixEntities()throws Exception{
+    java.nio.file.Path assets=java.nio.file.Path.of("android/app/src/browserData/assets/browser");
+    BrowserSiteBoundary psl=BrowserSiteBoundary.readPinned(java.nio.file.Files.newInputStream(assets.resolve("public_suffix_list.dat")));
+    check(psl.isLoaded(),"real pinned suffix list");
+    for(String name:new String[]{"www.brand.fr","www.brand.co.uk","www.brand.github.io"})
+      check("www.brand.*".equals(psl.cosmeticEntity(name)),"registrant and labels: "+name);
+    check("www.city.*".equals(psl.cosmeticEntity("www.city.kawasaki.jp")),"PSL exception");
+    for(String name:new String[]{"co.uk","github.io","x.kawasaki.jp","www.google.invalid","127.0.0.1"})
+      check(psl.cosmeticEntity(name)==null,"no guessed entity: "+name);
+    BrowserCosmeticFilters.Builder custom=new BrowserCosmeticFilters.Builder(psl);
+    for(String rule:new String[]{"brand.*##.brand-ad","www.brand.*#@#.generic-ad","##.generic-ad",
+         "~brand.*##.other-ad","site.fr,brand.*##.mixed","~brand.*#@#.mixed",
+         "*.brand.*##.invalid","www.*.brand.*##.invalid","bran_d.*##.invalid"})
+        custom.accept(rule);
+    BrowserCosmeticFilters.Book c=custom.build();
+    String country=c.cssForHost("news.www.brand.co.uk"),other=c.cssForHost("www.brand.co.uk.example.com");
+    has(country,".brand-ad{","entity targeted on country suffix");
+    has(country,".mixed{","mixed literal/entity admission");
+    lacks(country,".generic-ad{","entity exception applies before generic CSS");
+    lacks(country,".other-ad{","entity exclusion");
+    lacks(country,".invalid{","unsupported hostname globs and invalid labels");
+    lacks(other,".brand-ad{","entity does not match hostname substring");
+    has(other,".generic-ad{","site exception not widened to another registrant");
+    has(other,".other-ad{","exclusion not widened");
+    lacks(other,".mixed{","no mixed rule on unrelated host");
+    BrowserCosmeticFilters.Builder absent=new BrowserCosmeticFilters.Builder();
+    for(String line:new String[]{"brand.*##.scoped","~brand.*##.excluded","##.possibly-excepted",
+        "brand.*#@#.possibly-excepted","www.example.com##.literal"})absent.accept(line);
+    String withheld=absent.build().cssForHost("www.example.com");
+    has(withheld,".literal{","ordinary exact domains still function without the boundary list");
+    lacks(withheld,".scoped{","no entity guessing");
+    lacks(withheld,".excluded{","unknown exclusion not broadened into a global hide");
+    lacks(withheld,".possibly-excepted{","unknown exception is not silently discarded");
+    BrowserCosmeticFilters.Builder shipped=new BrowserCosmeticFilters.Builder(psl);
+    try(var zipped=new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(assets.resolve("BrowserEasyList.gzip")));
+        var reader=new java.io.BufferedReader(new java.io.InputStreamReader(zipped,java.nio.charset.StandardCharsets.UTF_8))){
+      for(String line;(line=reader.readLine())!=null;)shipped.accept(line);
+    }
+    var rules=shipped.build();
+    String shopping=".commercial-unit-mobile-top > div[data-pla=\"1\"]{";
+    for(String host:new String[]{"www.google.fr","www.google.co.uk","www.google.com"}){
+      String css=String.join("",rules.cssBatchesForHost(host,false,true));
+      has(css,shopping,"shipping search shopping filter on "+host);
+      has(css,"#tads[aria-label]{","shipping ad result filter on "+host);
+    }
+    for(String host:new String[]{"www.google.com.example.org","notgoogle.fr","google.github.io","google.co.uk"}){
+      lacks(String.join("",rules.cssBatchesForHost(host,false,true)),shopping,"do not apply www entity rule: "+host);
+    }
+    String merchant="li[data-promoted=\"true\"]{";
+    has(String.join("",rules.cssBatchesForHost("www.opentable.co.uk",false,true)),merchant,
+        "shipping merchant promotions filter");
+    lacks(String.join("",rules.cssBatchesForHost("unrelated.org",false,true)),merchant,"merchant filter not global");
+  }
+  public static void main(String[] args)throws Exception{
+    publicSuffixEntities();
     BrowserCosmeticFilters.Builder b=new BrowserCosmeticFilters.Builder();
     b.accept("##.generic-ad");
     b.accept("##[id^=\"sponsored_\"]");

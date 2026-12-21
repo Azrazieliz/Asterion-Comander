@@ -108,9 +108,11 @@ final class BrowserProtection {
     }
     private static final class Builder {
         final BrowserNetworkRules.Builder network;
-        final BrowserCosmeticFilters.Builder cosmetics=new BrowserCosmeticFilters.Builder();
+        final BrowserCosmeticFilters.Builder cosmetics;
         int parsed=0;
-        Builder(BrowserSiteBoundary sites){network=new BrowserNetworkRules.Builder(sites);}
+        Builder(BrowserSiteBoundary sites){
+            network=new BrowserNetworkRules.Builder(sites);cosmetics=new BrowserCosmeticFilters.Builder(sites);
+        }
         void accept(String line) {
             String rule=line.trim();
             if(rule.startsWith("!")||rule.startsWith("["))return;

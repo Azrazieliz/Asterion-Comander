@@ -214,19 +214,39 @@ final class BrowserSiteBoundary {
         if(!loaded)return Party.UNKNOWN;
         return site(target).equals(site(origin))?Party.FIRST:Party.THIRD;
     }
-    private String site(String host){
-        String cached=domains.get(host);
-        if(cached!=null)return cached;
-        int labels=1;
-        for(int i=host.indexOf('.');i>=0;i=host.indexOf('.',i+1))labels++;
-        int suffix=1; // PSL's implicit prevailing rule "*"
+    private static int labels(String host){
+        int count=1;
+        for(int i=host.indexOf('.');i>=0;i=host.indexOf('.',i+1))count++;
+        return count;
+    }
+    private int listedSuffixLabels(String host,int labels){
+        int suffix=0; // No explicit list match; caller decides whether "*" is admissible.
         String part=host;
         for(int n=labels;n>=1;n--){
-            if(exceptions.contains(part)){suffix=n-1;break;}
+            if(exceptions.contains(part))return n-1;
             if(exact.contains(part))suffix=Math.max(suffix,n);
             if(n<labels&&wildcards.contains(part))suffix=Math.max(suffix,n+1);
             if(n>1)part=part.substring(part.indexOf('.')+1);
         }
+        return suffix;
+    }
+    /** Full subdomain + registrant part used by cosmetic list entity scopes.
+     * E.g. www.brand.co.uk -> www.brand.*; never infer a suffix from the
+     * number of dots or treat a public suffix / IP as its own registrant. */
+    String cosmeticEntity(String domain){
+        if(!loaded)return null;
+        String host=canonicalHost(domain);
+        if(host==null||ipLiteral(host))return null;
+        int n=labels(host),suffix=listedSuffixLabels(host,n);
+        if(suffix==0||suffix>=n)return null;
+        int end=host.length();
+        for(int i=0;i<suffix;i++)end=host.lastIndexOf('.',end-1);
+        return host.substring(0,end)+".*";
+    }
+    private String site(String host){
+        String cached=domains.get(host);
+        if(cached!=null)return cached;
+        int labels=labels(host),suffix=Math.max(1,listedSuffixLabels(host,labels)); // PSL implicit "*" for party scope
         // A public suffix alone (or a single-label host) has no registrable
         // parent; give it an exact identity rather than grouping other users.
         int start=0;
