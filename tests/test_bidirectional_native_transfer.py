@@ -711,3 +711,70 @@ def test_matching_external_file_does_not_establish_publication(receiver,tmp_path
     assert resumed["state"]=="outcome_unknown"
     assert dest.read_bytes()==DATA
     assert len(list(tmp_path.glob(".asterion-export-*.part")))==1
+
+
+def test_lookup_recovers_only_the_exact_durable_reverse_receipt(receiver,tmp_path,monkeypatch):
+    peer,receive=receiver
+    dest=tmp_path/"retained.bin"
+    first=receive(dest)
+    assert first["state"]=="completed"
+    observed=list(peer.routes)
+    monkeypatch.setattr(t,"_jobs",{})  # Separate process has only the same durable journal.
+    class NoWorker:
+        def submit(self,*args):raise AssertionError("receipt lookup dispatched work")
+    monkeypatch.setattr(t,"_workers",NoWorker())
+    def lookup(selected=dest,export_id=ID):
+        data=t.ExportReceiptRequest(export_id=export_id,pc_path=str(selected))
+        return t.lookup_export_receive(data,lambda name:Path(name).resolve())
+    assert lookup()=={"id":first["id"],"status":"completed","direction":"phone_to_pc","receipt_only":True}
+    for selected,export_id in [(dest,"2"*32),(tmp_path/"other.bin",ID)]:
+        with pytest.raises(HTTPException) as unavailable:
+            lookup(selected,export_id)
+        assert unavailable.value.status_code==404
+    monkeypatch.setattr(t,"phone_pairing",lambda:{**PAIR,"token":"y"*64})
+    with pytest.raises(HTTPException) as unavailable:lookup()
+    assert unavailable.value.status_code==404
+    assert peer.routes==observed and dest.read_bytes()==DATA
+    assert not (tmp_path/"other.bin").exists()
+
+
+def test_missing_reverse_receipt_does_not_create_destination(receiver,tmp_path,monkeypatch):
+    peer,_=receiver
+    dest=tmp_path/"absent.bin"
+    d=t.ExportReceiptRequest(export_id=ID,pc_path=str(dest))
+    with pytest.raises(HTTPException) as missing:
+        t.lookup_export_receive(d,lambda name:Path(name).resolve())
+    assert missing.value.status_code==404
+    with pytest.raises(HTTPException) as denied:
+        def refuse(_):raise PermissionError()
+        t.lookup_export_receive(d,refuse)
+    assert denied.value.status_code==403
+    with pytest.raises(ValueError):
+        t.ExportReceiptRequest(export_id=ID,pc_path=str(dest),unexpected="start")
+    assert peer.routes==[] and not dest.exists() and not t._jobs
+
+
+def test_original_receive_metadata_route_is_authenticated_and_scope_bound(receiver,tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from asterion_remote import app as application, github_bridge, windows_reverse_rpc
+    peer,receive=receiver
+    dest=tmp_path/"original.bin"
+    row=receive(dest)
+    observed=list(peer.routes)
+    monkeypatch.setattr(application,"safe_path",lambda name:Path(name).resolve())
+    client=TestClient(application.app)
+    endpoint="/api/v1/phone/exports/receipt"
+    body={"export_id":ID,"pc_path":str(dest)}
+    assert client.post(endpoint,json=body).status_code in (401,403)
+    response=client.post(endpoint,json=body,headers={"Authorization":"Bearer "+os.environ["ASTERION_API_TOKEN"]})
+    assert response.status_code==200
+    assert response.json()["id"]==row["id"] and response.json()["receipt_only"] is True
+    assert client.post(endpoint,json={**body,"action":"receive"},headers={"Authorization":"Bearer "+os.environ["ASTERION_API_TOKEN"]}).status_code==422
+    assert windows_reverse_rpc.allowed("POST",endpoint) and not windows_reverse_rpc.allowed("GET",endpoint)
+    calls=[]
+    monkeypatch.setattr(github_bridge,"pc",lambda path,key,method,data:calls.append((path,key,method,data)))
+    github_bridge.run({"op":"phone_export_receipt","params":body},"local-fixture")
+    with pytest.raises(ValueError):
+        github_bridge.run({"op":"phone_export_receipt","params":{**body,"action":"receive"}},"local-fixture")
+    assert calls==[(endpoint,"local-fixture","POST",body)]
+    assert peer.routes==observed and dest.read_bytes()==DATA

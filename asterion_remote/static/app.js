@@ -1275,17 +1275,19 @@ async function submitTransfer(direction,resume=false){
  if(!state.token||transferUi.busy||transferActive()||transferUi.unresolved)return;
  const reverse=direction==='phone_to_pc';
  const row=transferUi.row;
+ const exportId=reverse?transferUi.offer?.id:null;
+ const windowsBearer=state.token;
  const path=$(reverse?'#transfer-destination':'#transfer-source').value.trim();
  if(!path)return;
- if(reverse&&!transferUi.offer)return;
+ if(reverse&&!exportId)return;
  if(resume&&(row?.state!=='outcome_unknown'||row.direction!=='phone_to_pc'&&reverse||
-  (reverse&&row.export_id!==transferUi.offer.id)||(!reverse&&!row.phone_transfer_id)))return;
+  (reverse&&row.export_id!==exportId)||(!reverse&&!row.phone_transfer_id)))return;
  transferUi.busy=true;transferControls();pauseTransferPolling();
  transferMessage(resume?'Requesting resume of the retained identity…':'Submitting the selected file once…');
  try{
   const endpoint=reverse?(resume?'/phone/exports/'+row.id+'/resume':'/phone/exports/receive'):
    resume?'/phone/transfers/'+row.id+'/resume':'/phone/transfers';
-  const body=reverse?{export_id:transferUi.offer.id,pc_path:path}:{pc_path:path};
+  const body=reverse?{export_id:exportId,pc_path:path}:{pc_path:path};
   let submittedId=null;
   if(!reverse&&!resume){
    // The receipt is known and retained BEFORE dispatch, including on HTTP
@@ -1306,9 +1308,21 @@ async function submitTransfer(direction,resume=false){
   transferMessage('Receipt accepted. Checking actual file progress…');
   await pollTransfer(result.id);
  }catch(err){
+  if(reverse&&!resume&&windowsBearer===state.token){
+   // A previous receipt cannot prove that a new resume happened. Reconcile
+   // only the original receive, using the exact offer and Windows filename.
+   try{
+    const found=await request('/phone/exports/receipt',{method:'POST',body:{export_id:exportId,pc_path:path}});
+    if(windowsBearer===state.token&&found.receipt_only===true&&found.direction==='phone_to_pc'&&transferIdentity(found.id)){
+     transferRemember(found.id);transferUi.row=null;
+     transferMessage('Found the original Windows receipt. Checking status without sending again…');
+     await pollTransfer(found.id);return;
+    }
+   }catch(unavailable){}
+  }
   transferUi.unresolved=true;
   transferMessage('Submission not confirmed. '+transferError(err)+'. No automatic resend. '+
-    (reverse?'Keep the same prepared file and exact destination for a retry. Clear the monitor only after reviewing the outcome.':'Check the retained receipt or the phone before clearing the monitor or starting another transfer.'));
+    (reverse?'Check the original Windows destination before clearing the monitor.':'Check the retained receipt or the phone before clearing the monitor or starting another transfer.'));
  }finally{transferUi.busy=false;transferControls();}
 }
 async function submitBatch(direction){

@@ -335,3 +335,36 @@ test('unverified or unavailable folder result cannot be offered as a transfer so
  f.ui.usePreparedFolder();
  assert.equal(f.$('#transfer-source').value,'');
 });
+test('lost receive acknowledgement performs one exact receipt-only lookup',async()=>{
+ const p='D:/chosen/sample.bin';
+ const f=fixture((url)=>{
+  if(url==='/phone/exports')return {ok:true,exports:[offer]};
+  if(url==='/phone/exports/receive'){
+   f.ui.transferUi.offer={...offer,id:'8'.repeat(32)};
+   throw Error('ack lost after dispatch');
+  }
+  if(url==='/phone/exports/receipt')return {id:JOB,direction:'phone_to_pc',receipt_only:true};
+  if(url==='/phone/transfers/'+JOB)return receipt();
+  throw Error('unexpected '+url);
+ });
+ await f.ui.refreshTransfers();
+ f.$('#transfer-destination').value=p;
+ await f.ui.submitTransfer('phone_to_pc');
+ const posts=f.calls.filter(c=>c.method==='POST');
+ assert.deepEqual(posts.map(c=>[c.url,c.body.export_id,c.body.pc_path]),[
+  ['/phone/exports/receive',ID,p],['/phone/exports/receipt',ID,p]]);
+ assert.equal(f.$('#transfer-phase').textContent,'Verified');
+});
+test('lost resume acknowledgement does not treat an older receipt as the new resume',async()=>{
+ const f=fixture((url)=>{
+  if(url==='/phone/exports')return {ok:true,exports:[offer]};
+  if(url==='/phone/exports/'+JOB+'/resume')throw Error('ack lost');
+  throw Error('unexpected '+url);
+ });
+ await f.ui.refreshTransfers();f.ui.transferRemember(JOB);
+ f.ui.renderTransfer(receipt({state:'outcome_unknown',bytes_sent:512,result:null}));
+ f.$('#transfer-destination').value='D:/original/sample.bin';
+ await f.ui.submitTransfer('phone_to_pc',true);
+ assert.deepEqual(f.calls.filter(c=>c.method==='POST').map(c=>c.url),['/phone/exports/'+JOB+'/resume']);
+ assert.equal(f.ui.transferUi.unresolved,true);
+});

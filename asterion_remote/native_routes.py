@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from .security import configured_token, require_token
 from .phone_bridge import PairPhone, PhoneInput, register, request, load, probe_native_wss_roundtrip, request_native_only
 from .native_transfer import (TransferRequest, ResumeTransferRequest, ExportReceiveRequest,
-    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive)
+    start_transfer, resume_transfer, transfer_status, cancel_transfer, list_phone_exports, start_export_receive, ExportReceiptRequest, lookup_export_receive)
 from . import native_transfer_batch as batches
 from . import folder_operations as folders
 from . import vpn_regional_broker as regional_vpn
@@ -364,6 +364,13 @@ def phone_exports():
 def receive_phone_export(data: ExportReceiveRequest):
     from .app import safe_path, MAX_UPLOAD
     return start_export_receive(data,safe_path,MAX_UPLOAD)
+
+@router.post('/phone/exports/receipt')
+def lookup_phone_export_receipt(data: ExportReceiptRequest):
+    # Use a body so the private Windows destination is not in routing logs.
+    from .app import safe_path
+    return lookup_export_receive(data,safe_path)
+
 
 @router.post('/phone/exports/{key}/resume')
 def resume_phone_export(key: str,data: ExportReceiveRequest):

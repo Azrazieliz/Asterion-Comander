@@ -53,6 +53,10 @@ class ExportReceiveRequest(BaseModel):
     export_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     pc_path: str = Field(min_length=1,max_length=2048)
 
+class ExportReceiptRequest(ExportReceiveRequest):
+    model_config = {"extra": "forbid"}
+
+
 def _name(value: str) -> str:
     if not value or len(value)>180 or value in (".","..") or value.startswith(".") or any(
         c in value for c in ("/","\\",":","\0")) or any(ord(c)<32 or ord(c)==127 for c in value):
@@ -1315,6 +1319,35 @@ def _receive_export(key,dest,paired,cancel,safe_path,max_upload,expected_export=
 def export_receive_id(export_id,dest):
     destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
     return hashlib.sha256(("phone-export:"+export_id+":"+destination_key).encode()).hexdigest()[:32]
+
+
+def lookup_export_receive(data:ExportReceiptRequest,safe_path):
+    """Find one retained local receive without calling Android or dispatching work."""
+    try:
+        dest=safe_path(data.pc_path)
+        parent_key=_receive_parent_key(dest.parent)
+    except PermissionError as exc:
+        raise HTTPException(403,"Destination path access denied") from exc
+    except (OSError,ValueError) as exc:
+        raise HTTPException(422,"Select the original Windows filename") from exc
+    if dest.is_dir():
+        raise HTTPException(422,"Select the original Windows filename")
+    paired=phone_pairing()
+    if not paired:raise HTTPException(503,"Phone not paired")
+    destination_key=hashlib.sha256(os.path.normcase(str(dest)).encode()).hexdigest()
+    pairing_key=hashlib.sha256(paired["token"].encode()).hexdigest()
+    key=export_receive_id(data.export_id,dest)
+    with _guard:
+        row=_jobs.get(key) or session_journal.get_transfer_receipt(key)
+        if (row is None or row.get("id")!=key or row.get("direction")!="phone_to_pc"
+                or row.get("export_id")!=data.export_id or row.get("destination_key")!=destination_key
+                or row.get("pairing_key")!=pairing_key or row.get("destination_parent_key",parent_key)!=parent_key):
+            raise HTTPException(404,"Original export receipt unavailable; nothing submitted")
+        state=row.get("state")
+        if state not in ("queued","hashing","starting","transferring","verifying","publishing","cancelling",
+                         "completed","failed","cancelled","outcome_unknown"):
+            raise HTTPException(409,"Retained export state unavailable; nothing submitted")
+        return {"id":key,"status":state,"direction":"phone_to_pc","receipt_only":True}
 
 
 def start_export_receive(data:ExportReceiveRequest,safe_path,max_upload=0,expected_id=None,*,

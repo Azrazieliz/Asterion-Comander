@@ -338,9 +338,9 @@ def run(request,key):
     if op=="phone_export_list":
         if args:raise ValueError("Export inventory takes no arguments")
         return pc("/api/v1/phone/exports",key)
-    if op in ("phone_transfer_resume","phone_export_receive","phone_export_resume"):
+    if op in ("phone_transfer_resume","phone_export_receive","phone_export_resume","phone_export_receipt"):
         fields={"pc_path"}
-        if op!="phone_export_receive":fields.add("transfer_id")
+        if op not in ("phone_export_receive","phone_export_receipt"):fields.add("transfer_id")
         if op!="phone_transfer_resume":fields.add("export_id")
         if set(args)!=fields:raise ValueError("Invalid native transfer arguments")
         path=args.get("pc_path")
@@ -355,6 +355,8 @@ def run(request,key):
             endpoint="/api/v1/phone/transfers/"+args["transfer_id"]+"/resume"
         elif op=="phone_export_resume":
             endpoint="/api/v1/phone/exports/"+args["transfer_id"]+"/resume"
+        elif op=="phone_export_receipt":
+            endpoint="/api/v1/phone/exports/receipt"
         else:
             endpoint="/api/v1/phone/exports/receive"
         return pc(endpoint,key,"POST",body)

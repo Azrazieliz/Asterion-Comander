@@ -3192,13 +3192,45 @@ public final class MainActivity extends Activity {
   private void promptPhoneExportDestination(JSONObject entry,String resumeId){
     String id=entry.optString("id");
     EditText field=input("Downloads\\"+entry.optString("name","phone-file"),false,"Authorized Windows file path");
-    new AlertDialog.Builder(this).setTitle("Windows destination")
+    AlertDialog.Builder choice=new AlertDialog.Builder(this).setTitle("Windows destination")
       .setMessage("Enter an authorized Windows path, including the filename. Existing files are never overwritten. For an interrupted receive, select the same path.")
       .setView(field).setPositiveButton("Receive",(dialog,which)->{
         String path=field.getText().toString().trim();
         if(path.isEmpty()){toast("Choose a destination filename");return;}
         submitPhoneExport(id,path,resumeId);
-      }).setNegativeButton("Cancel",null).show();
+      }).setNegativeButton("Cancel",null);
+    if(resumeId.isEmpty())choice.setNeutralButton("Check receipt",(d,w)->{
+      String path=field.getText().toString().trim();
+      if(path.isEmpty()){toast("Enter the original Windows filename");return;}
+      if(!transferReady())return;
+      transferSubmitting=true;transferStatus("Reading the original Windows receipt…");
+      io.execute(()->publishPhoneExportLookup(readPhoneExportReceipt(id,path)));
+    });
+    choice.show();
+  }
+  private String readPhoneExportReceipt(String exportId,String pcPath){
+    try{
+      JSONObject reply=pcTransferRequest("/api/v1/phone/exports/receipt","POST",
+        new JSONObject().put("export_id",exportId).put("pc_path",pcPath));
+      String id=reply.getString("id");
+      if(Boolean.TRUE.equals(reply.opt("receipt_only"))&&"phone_to_pc".equals(reply.opt("direction"))&&
+          id.matches("[a-f0-9]{32}"))return id;
+    }catch(Exception unavailable){}
+    return "";
+  }
+  private void publishPhoneExportLookup(String id){
+    runOnUiThread(()->{
+      transferSubmitting=false;
+      if(destroyed||!retainedReadEnabled()||activeTransferId!=null)return;
+      if(id.isEmpty()){
+        transferStatus("Original Windows receipt unavailable. Check the exact destination; no receive was resent.");
+        return;
+      }
+      rememberTransfer(id);
+      prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
+      transferStatus("Found the original Windows receipt. Checking status without sending again…");
+      beginTransferPolling(id,true);
+    });
   }
   private void submitPhoneExport(String exportId,String pcPath,String resumeId){
     if(!transferReady())return;
@@ -3221,10 +3253,14 @@ public final class MainActivity extends Activity {
           prefs.edit().putString("last_transfer_direction","phone_to_pc").commit();
           if(!destroyed){transferStatus("Windows receive accepted · verifying file");beginTransferPolling(id,true);}
         });
-      }catch(Exception e){runOnUiThread(()->{
-        transferSubmitting=false;
-        if(!destroyed)transferStatus("Windows receive not confirmed. Check the original Windows destination. To reconcile, use the same prepared copy and the exact same destination; no automatic retry.");
-      });}
+      }catch(Exception e){
+        if(resumeId.isEmpty()){
+          publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath));
+        }else runOnUiThread(()->{
+          transferSubmitting=false;
+          if(!destroyed)transferStatus("Windows resume not confirmed. Check the retained receipt. Nothing was resent.");
+        });
+      }
     });
   }
   private boolean transferReady(){

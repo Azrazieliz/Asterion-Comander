@@ -60,3 +60,15 @@ def test_cancel_is_bound_to_current_observed_worker_and_durable_before_dispatch(
     assert cancel.count('pcTransferRequest(') == 1
     transport = section("private JSONObject pcTransferRequest(", "private static final class TransferRequestFailure")
     assert transport.index('!transferPolicyAllowsWrites()') < transport.index("WindowsReverseRpc.requestWindows")
+
+
+def test_lost_reverse_receive_uses_exact_readback_not_another_receive():
+    lookup=section("private String readPhoneExportReceipt(","private void submitPhoneExport(")
+    submit=section("private void submitPhoneExport(","private boolean transferReady(")
+    assert lookup.count("pcTransferRequest(")==1
+    assert '"/api/v1/phone/exports/receipt","POST"' in lookup
+    assert '"receipt_only"' in lookup and 'beginTransferPolling(id,true)' in lookup
+    assert submit.count("pcTransferRequest(")==1
+    assert 'if(resumeId.isEmpty()){' in submit and 'publishPhoneExportLookup(readPhoneExportReceipt(exportId,pcPath))' in submit
+    form=section("private void promptPhoneExportDestination(","private String readPhoneExportReceipt(")
+    assert '.setNeutralButton("Check receipt"' in form

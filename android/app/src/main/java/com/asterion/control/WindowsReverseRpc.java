@@ -40,7 +40,8 @@ final class WindowsReverseRpc {
     if(!"POST".equals(method))return false;
     return path.equals("/api/v1/vpn/default-regional")||
       path.equals("/api/v1/phone/transfers")||path.equals("/api/v1/phone/transfer-batches")||
-      path.equals("/api/v1/phone/exports/receive")||path.equals("/api/v1/phone/folder-operations")||
+      path.equals("/api/v1/phone/exports/receive")||path.equals("/api/v1/phone/exports/receipt")||
+      path.equals("/api/v1/phone/folder-operations")||
       path.matches("/api/v1/phone/transfers/[a-f0-9]{32}/(resume|cancel)")||
       path.matches("/api/v1/phone/exports/[a-f0-9]{32}/resume")||
       path.matches("/api/v1/phone/folder-operations/[a-f0-9]{32}/cancel")||
