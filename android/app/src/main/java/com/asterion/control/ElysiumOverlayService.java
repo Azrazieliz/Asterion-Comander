@@ -1,5 +1,6 @@
 package com.asterion.control;
 
+import android.app.AppOpsManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -15,6 +16,7 @@ import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -38,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Explicitly granted, user-visible native presence. This service owns no capture or microphone access. */
 public final class ElysiumOverlayService extends Service {
     public static final String PREFERENCES="control_native_presence";
-    public static final String SHOW="com.asterion.control.elysium.SHOW",HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE";
+    public static final String SHOW="com.asterion.control.elysium.SHOW",HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE",INTERACTIVE="com.asterion.control.elysium.INTERACTIVE";
     private static final String CHANNEL="elysium_presence";private static final int NOTICE=2137;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
@@ -51,10 +53,18 @@ public final class ElysiumOverlayService extends Service {
     private Context overlayContext;
     private static java.lang.ref.WeakReference<ElysiumOverlayService> current=new java.lang.ref.WeakReference<>(null);
     private ElysiumFloatingCharacter floating;
+    static boolean isRunning(){
+        ElysiumOverlayService service=current.get();
+        return service!=null&&service.alive&&service.registered&&!service.retiring;
+    }
+    static boolean setPassive(boolean passive){
+        if(Looper.myLooper()!=Looper.getMainLooper()||!isRunning())return false;
+        return current.get().applyPassive(passive);
+    }
     static boolean canReceiveCharacter(){
         if(Looper.myLooper()!=Looper.getMainLooper())return false;
         ElysiumOverlayService service=current.get();
-        return service!=null&&service.alive&&service.registered&&service.screenOn&&service.floating!=null
+        return service!=null&&isRunning()&&service.screenOn&&service.floating!=null
             &&service.settings.getBoolean("visible",false)&&service.displayReady()&&Settings.canDrawOverlays(service);
     }
     static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected,boolean play){
@@ -90,24 +100,30 @@ public final class ElysiumOverlayService extends Service {
     private SharedPreferences settings;
     private final Rect usable=new Rect();
     private Gesture gesture;
-    private boolean alive,screenOn,registered;
+    private boolean alive,screenOn,registered,retiring,passive;
     private Interaction lastInteraction;
     private ScaleGestureDetector scale;
     private final Runnable observer=this::refresh;
     private final Runnable viewportChanged=()->{if(alive&&registered)reposition();};
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChanged=(prefs,key)->ui.post(()->{
         if(!alive)return;
-        if("visible".equals(key)&&!prefs.getBoolean("visible",false)){observation.stop();stopSelf();return;}
+        if("visible".equals(key)&&!prefs.getBoolean("visible",false)){hide();return;}
         if("scale".equals(key)){
             float next=prefs.getFloat("scale",1);
             if(next!=(float)placement.scale){cancelGesture(false);placement=placement.resized(next);reposition();}
         }
         if("quiet".equals(key)&&presence!=null){boolean quiet=prefs.getBoolean("quiet",false);presence.setQuiet(quiet);if(quiet&&floating!=null)floating.pauseMotion();}
     });
+    private AppOpsManager overlayOps;
+    private final AppOpsManager.OnOpChangedListener overlayGrantChanged=(op,packageName)->{
+        if(!AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW.equals(op)||(packageName!=null&&!getPackageName().equals(packageName)))return;
+        ui.post(this::checkOverlayGrant);
+    };
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             String action=intent.getAction();
             if(Intent.ACTION_SCREEN_OFF.equals(action)){setScreenAvailable(false);return;}
+            if(retiring)return;
             if((Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action))&&
                setScreenAvailable(displayReady())){
                 reposition();refresh();
@@ -144,8 +160,22 @@ public final class ElysiumOverlayService extends Service {
     @Override public void onCreate(){
         super.onCreate();alive=true;settings=getSharedPreferences(PREFERENCES,MODE_PRIVATE);
     }
+    private void checkOverlayGrant(){
+        if(!alive||retiring||!registered)return;
+        try{if(Settings.canDrawOverlays(this))return;}catch(RuntimeException unavailable){}
+        hide();
+    }
+    private void watchOverlayGrant(){
+        overlayOps=getSystemService(AppOpsManager.class);
+        if(overlayOps==null)throw new IllegalStateException("Overlay permission watcher unavailable");
+        overlayOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,getPackageName(),overlayGrantChanged);
+    }
+    private void stopWatchingOverlayGrant(){
+        AppOpsManager watched=overlayOps;overlayOps=null;
+        if(watched!=null)try{watched.stopWatchingMode(overlayGrantChanged);}catch(RuntimeException ignored){}
+    }
     private void showAuthorizedPresence(){
-        if(!alive||registered)return;
+        if(!alive||registered||retiring)return;
         NotificationManager notices=getSystemService(NotificationManager.class);
         notices.createNotificationChannel(new NotificationChannel(CHANNEL,"Elysium presence",NotificationManager.IMPORTANCE_LOW));
         if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notification(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(NOTICE,notification());
@@ -154,6 +184,8 @@ public final class ElysiumOverlayService extends Service {
             overlayContext=ElysiumWindowContext.create(this);
             windows=overlayContext.getSystemService(WindowManager.class);
             if(windows==null)throw new IllegalStateException("No overlay window manager");
+            watchOverlayGrant();
+            if(!Settings.canDrawOverlays(this))throw new SecurityException("Overlay grant ended");
         }catch(RuntimeException unavailable){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
         DesignSystem.configure(overlayContext);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
@@ -205,7 +237,7 @@ public final class ElysiumOverlayService extends Service {
         });
         layout=new WindowManager.LayoutParams(DesignSystem.dp(overlayContext,96),DesignSystem.dp(overlayContext,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
-        layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=.95f;calculateBounds();applyPlacement();
+        layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=ElysiumOverlayInput.ACTIVE_ALPHA;calculateBounds();applyPlacement();
         // Construct the overlay hidden, then enable it only after registration and a live eligibility check.
         presence.setVisibility(View.GONE);
         try{windows.addView(presence,layout);}catch(RuntimeException rejected){settings.edit().putBoolean("visible",false).apply();stopSelf();return;}
@@ -213,7 +245,8 @@ public final class ElysiumOverlayService extends Service {
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
-        registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
+        registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).putBoolean("passive",false).apply();
+        checkOverlayGrant();if(retiring)return;
         setScreenAvailable(displayReady());
         reportInteraction("show");refresh();
     }
@@ -326,10 +359,11 @@ public final class ElysiumOverlayService extends Service {
     private Notification notification(){
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open=PendingIntent.getActivity(this,2137,new Intent(this,ControlCognitionActivity.class),flags);
-        PendingIntent hide=actionNotice(HIDE,2138,flags),quiet=actionNotice(QUIET,2139,flags),observe=actionNotice(OBSERVE,2140,flags);
+        PendingIntent hide=actionNotice(HIDE,2138,flags),observe=actionNotice(OBSERVE,2140,flags);
+        PendingIntent controls=passive?actionNotice(INTERACTIVE,2141,flags):actionNotice(QUIET,2139,flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Elysium is visible")
-            .setContentText("Native presence · drag to move · tap to open Control").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,"Toggle quiet",quiet).build())
+            .setContentText(passive?"Viewing only · use notification controls":"Native presence · drag to move · tap to open Control").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,passive?"Enable touch":"Toggle quiet",controls).build())
             .addAction(new Notification.Action.Builder(null,"Hide",hide).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -337,14 +371,50 @@ public final class ElysiumOverlayService extends Service {
         if(SHOW.equals(action)){showAuthorizedPresence();return START_NOT_STICKY;}
         // Cold HIDE/QUIET/OBSERVE, null intents, and stale notification tokens
         // never create a window, activate cognition, or observe the screen.
-        if(!registered){stopSelf(startId);return START_NOT_STICKY;}
+        if(!registered||retiring){stopSelf(startId);return START_NOT_STICKY;}
         if(!Settings.canDrawOverlays(this)){hide();return START_NOT_STICKY;}
         if(intent==null||intent.getData()==null||!"asterion-presence".equals(intent.getData().getScheme())
             ||!notificationGeneration.equals(intent.getData().getSchemeSpecificPart())
             ||!settings.getBoolean("visible",false))return START_NOT_STICKY;
         if(HIDE.equals(action))hide();else if(QUIET.equals(action))setQuiet(!settings.getBoolean("quiet",false));
-        else if(OBSERVE.equals(action))observeScreen();
+        else if(OBSERVE.equals(action))observeScreen();else if(INTERACTIVE.equals(action)&&passive)applyPassive(false);
         return START_NOT_STICKY;
+    }
+    private boolean applyPassive(boolean requested){
+        if(retiring||!registered||presence==null||!presence.isAttachedToWindow())return false;
+        if(passive==requested)return true;
+        NotificationManager notices;
+        float alpha=ElysiumOverlayInput.ACTIVE_ALPHA;
+        try{
+            if(!Settings.canDrawOverlays(this)){hide();return false;}
+            notices=getSystemService(NotificationManager.class);
+            if(requested){
+                NotificationChannel channel=notices==null?null:notices.getNotificationChannel(CHANNEL);
+                if(channel==null||!notices.areNotificationsEnabled()||channel.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
+                float limit=1;
+                if(Build.VERSION.SDK_INT>=31){
+                    InputManager manager=getSystemService(InputManager.class);
+                    limit=manager==null?Float.NaN:manager.getMaximumObscuringOpacityForTouch();
+                }
+                alpha=ElysiumOverlayInput.passiveAlpha(limit);
+                if(alpha<=0)return false; // no visible pass-through when the OS permits none
+            }
+        }catch(RuntimeException unavailable){return false;}
+        cancelGesture(true);if(retiring)return false;
+        layout.flags=requested?layout.flags|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE:
+            layout.flags&~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        layout.alpha=alpha;
+        try{
+            windows.updateViewLayout(presence,layout);
+            presence.setImportantForAccessibility(requested?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            passive=requested;
+            // Keep a tangible way to reach the controls when the window itself no longer receives input.
+            if(notices!=null)notices.notify(NOTICE,notification());
+            settings.edit().putBoolean("passive",requested).apply();
+            return true;
+        }catch(RuntimeException unavailable){
+            hide();return false;
+        }
     }
     private void setQuiet(boolean quiet){
         settings.edit().putBoolean("quiet",quiet).apply();
@@ -352,7 +422,14 @@ public final class ElysiumOverlayService extends Service {
         if(presence!=null)presence.setQuiet(quiet);
         reportInteraction("quiet");
     }
-    private void hide(){if(floating!=null)floating.clear();observation.stop();cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    private void hide(){
+        if(retiring)return;retiring=true;screenOn=false;
+        if(presence!=null)presence.setVisibility(View.GONE);
+        if(floating!=null)floating.clear();
+        observation.stop();frames.invalidate();cancelGesture(false);
+        settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();
+        reportInteraction("hide");stopSelf();
+    }
     /**
      * A request belongs to one visible UI lifetime, not to the underlying
      * screen-sharing grant. Start, stop and request run on the main thread.
@@ -409,7 +486,7 @@ public final class ElysiumOverlayService extends Service {
         return "Screen observation unavailable. Check screen sharing in Control.";
     }
     private void observeScreen(){
-        if(runtime==null||!alive||!registered||!screenOn||!displayReady())return;
+        if(runtime==null||!alive||retiring||!registered||!screenOn||!displayReady())return;
         observation.request(reads,ui::post,()->{
             if(!displayReady()||!settings.getBoolean("visible",false)||!Settings.canDrawOverlays(this))return null;
             return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
@@ -524,7 +601,7 @@ public final class ElysiumOverlayService extends Service {
         catch(RuntimeException unavailable){return ElysiumPresenceView.project(null);}
     }
     private void refresh(){
-        if(!alive||runtime==null||presence==null)return;
+        if(!alive||retiring||runtime==null||presence==null)return;
         if(screenOn&&!displayReady())setScreenAvailable(false);
         long ticket=frames.request(screenOn);
         if(!screenOn&&!Settings.canDrawOverlays(this)){hide();return;}
@@ -534,7 +611,7 @@ public final class ElysiumOverlayService extends Service {
             ElysiumPresenceView.Frame captured=frames.current(ticket)&&displayReady()?readPresence():null;
             if(!ui.post(()->{
                 frames.release();
-                if(!alive||presence==null)return;
+                if(!alive||retiring||presence==null)return;
                 if(!Settings.canDrawOverlays(this)){hide();return;}
                 if(!screenOn)return;
                 if(!displayReady()){setScreenAvailable(false);return;}
@@ -545,8 +622,8 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
-        if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
+        alive=false;stopWatchingOverlayGrant();if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).putBoolean("passive",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here
         // could undo a newer workspace override still queued for our listener.

@@ -86,6 +86,9 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
         check(!host.screenOn&&!host.observation.active&&host.presence.visibility==View.GONE,"missing lock service fails closed");
         host.lock=new KeyguardManager();host.power=null;host.event(Intent.ACTION_SCREEN_ON);
         check(!host.screenOn&&host.reads==2,"missing power service fails closed");
+        host.power=new PowerManager();host.power.interactive=true;host.retiring=true;
+        host.event(Intent.ACTION_USER_PRESENT);
+        check(!host.screenOn&&host.reads==2&&host.presence.visibility==View.GONE,"retired service cannot flash on unlock");
     }
 }
 """, encoding="utf-8")

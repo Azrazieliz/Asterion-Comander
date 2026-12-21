@@ -78,7 +78,7 @@ public final class ControlCognitionActivity extends Activity {
     private final SharedPreferences.OnSharedPreferenceChangeListener presencePreference=(prefs,key)->ui.post(()->{
         if(!alive||!started)return;
         if("scale".equals(key))syncPresenceSize(prefs);
-        if("quiet".equals(key)||"visible".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();}
+        if("quiet".equals(key)||"visible".equals(key)||"passive".equals(key)){bindPresence();if("Presence".equals(tab))renderBody();}
     });
     private interface RequestWork {JSONObject run() throws Exception;}
     private interface Response {void accept(JSONObject result);}
@@ -139,7 +139,12 @@ public final class ControlCognitionActivity extends Activity {
             pendingForeground=-1;refresh();
         });
     }
-    @Override protected void onResume(){super.onResume();observation.start();bindPresence();if(workRows!=null)refresh();}
+    @Override protected void onResume(){super.onResume();
+        if(!ElysiumOverlayService.isRunning()){
+            SharedPreferences p=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
+            if(p.getBoolean("visible",false)||p.getBoolean("passive",false))p.edit().putBoolean("visible",false).putBoolean("passive",false).apply();
+        }
+        observation.start();bindPresence();if(workRows!=null)refresh();}
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
         started=false;pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
@@ -1594,8 +1599,17 @@ public final class ControlCognitionActivity extends Activity {
         characterPanel=DesignSystem.card(this);bindCharacterPanel();card(characterPanel);
         SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);LinearLayout presenceCard=card("Elysium's presence","Quiet mode and placement apply to Elysium’s floating presence. The workspace shares the same cognitive state.");
         gap(presenceCard,14);presenceCard.addView(button(prefs.getBoolean("quiet",false)?"Leave quiet mode":"Quiet mode",()->{prefs.edit().putBoolean("quiet",!prefs.getBoolean("quiet",false)).apply();reportPresence("quiet");bindPresence();renderBody();}));
-        gap(presenceCard,8);presenceCard.addView(button(prefs.getBoolean("visible",false)?"Hide from screen":"Show over other apps",()->{if(prefs.getBoolean("visible",false)){prefs.edit().putBoolean("visible",false).apply();reportPresence("hide");stopService(new Intent(this,ElysiumOverlayService.class));renderBody();}else showOverlay();}));
-        gap(presenceCard,10);presenceCard.addView(text("Drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
+        boolean active=ElysiumOverlayService.isRunning();
+        gap(presenceCard,8);presenceCard.addView(button(active?"Hide from screen":"Show over other apps",()->{if(ElysiumOverlayService.isRunning()){prefs.edit().putBoolean("visible",false).apply();reportPresence("hide");stopService(new Intent(this,ElysiumOverlayService.class));renderBody();}else showOverlay();}));
+        if(active){
+            boolean passive=prefs.getBoolean("passive",false);
+            gap(presenceCard,8);presenceCard.addView(button(passive?"Enable Elysium touch":"Make Elysium viewing only",()->{
+                if(!ElysiumOverlayService.setPassive(!passive))
+                    showNotice("Viewing-only mode requires Elysium’s visible notification and Android touch support.");
+            }));
+            if(passive){gap(presenceCard,8);presenceCard.addView(text("Elysium doesn't take taps. Use Enable touch in its notification or here to move it. Android and other apps may hide the overlay or reject obscured touches.",13,DesignSystem.MUTED,false));}
+        }
+        gap(presenceCard,10);presenceCard.addView(text("With Elysium touch enabled, drag to reposition. Pinch to change size. Long-press for quiet mode. Tap to return here. Dismissing Elysium leaves cognitive work intact.",13,DesignSystem.MUTED,false));
         gap(presenceCard,14);presenceCard.addView(text("Presence size",14,DesignSystem.TEXT,true));
         presenceCard.addView(presenceSizeControl(prefs),lp(-1,48));card(presenceCard);
         LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversation requires an independently accepted local speech model. Opening the panel does not start recording.");
