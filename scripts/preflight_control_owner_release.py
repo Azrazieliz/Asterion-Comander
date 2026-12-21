@@ -100,6 +100,15 @@ def inspect(root, revision, env, *, builds_dir=None, key_probe=run_local,
     check('expectedCleanSource', lambda: checkout('rev-parse','HEAD') == revision and
           not checkout('--no-optional-locks','status','--porcelain=v1','--untracked-files=normal'))
     check('androidSourceContract37_2Agp9_4', lambda: declaration(root) == ((37,2),(9,4,0)))
+    # General readiness can be inspected without choosing a release. Once a
+    # candidate is supplied, require its explicit paired-device counterpart.
+    candidate = env.get('ASTERION_CONTROL_RELEASE_VERSION_CODE')
+    incumbent = env.get('ASTERION_CONTROL_INCUMBENT_VERSION_CODE')
+    if candidate is not None or incumbent is not None:
+        check('candidateVersionNewerThanPairedInstall', lambda: candidate is not None
+              and incumbent is not None and re.fullmatch('[1-9][0-9]{0,8}', candidate)
+              and re.fullmatch('[1-9][0-9]{0,8}', incumbent)
+              and int(candidate) > max(941, int(incumbent)))
     check('androidSdkPathsConsistent', lambda: not (sdk_home and sdk_root) or sdk_home.resolve() == sdk_root.resolve())
     check('installedSdkPlatform37_2', lambda: prefix is not None and package_is(prefix,SDK_PACKAGE)
           and local_file(prefix / 'android.jar') and local_file(prefix / 'source.properties'))

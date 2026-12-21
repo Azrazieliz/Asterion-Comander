@@ -48,13 +48,14 @@ class ControlOwnerPreflightTest(unittest.TestCase):
 
     def run_with_fake_toolchain(self, base, *, sdk_package=preflight.SDK_PACKAGE,
                                 javac='javac 25.0.5.1', acknowledged='1', gradle_version=preflight.MINIMUM_GRADLE,
-                                missing_gradle_file=None):
+                                missing_gradle_file=None, version_env=None):
         env = {name:str(base/dir_name) for name,dir_name in {
             'JAVA_HOME':'jdk','GRADLE_HOME':'gradle','ANDROID_HOME':'sdk','ANDROID_NDK_HOME':'ndk',
             'QNN_SDK_ROOT':'qairt','ASTERION_CONTROL_PRIVATE_CELLULAR_ASSET':'private-endpoint',
             'ASTERION_OWNER_KEYSTORE_PATH':'private-keystore',}.items()}
         env.update(SECRET_NEVER_EMIT='fixture-only secret', JAVA_TOOL_OPTIONS='-javaagent:must-not-forward',
                    ASTERION_QAIRT_LOCAL_LICENSE_ACK=acknowledged,PATH='')
+        env.update(version_env or {})
         def write(p, data='fixture'):
             path=base/p; path.parent.mkdir(parents=True,exist_ok=True);path.write_text(data)
         for p in ('bin/javac.exe','bin/java.exe','bin/jar.exe','bin/keytool.exe'):write('jdk/'+p)
@@ -119,6 +120,20 @@ class ControlOwnerPreflightTest(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 report = self.run_with_fake_toolchain(Path(temp), missing_gradle_file=name)
                 self.assertEqual(report['missingOrInvalid'], ['installedGradle9_6_0Layout'])
+
+    def test_requested_upgrade_must_exceed_the_observed_installation(self):
+        for candidate,installed,passed in (('945','944',True), ('944','944',False),
+                                            ('943','944',False), ('945',None,False),
+                                            ('945','944\n',False), (None,'944',False)):
+            with self.subTest(candidate=candidate,installed=installed), tempfile.TemporaryDirectory() as temp:
+                versions = {'ASTERION_CONTROL_RELEASE_VERSION_CODE':candidate,
+                            'ASTERION_CONTROL_INCUMBENT_VERSION_CODE':installed}
+                report = self.run_with_fake_toolchain(Path(temp), version_env={
+                    k:v for k,v in versions.items() if v is not None})
+                name='candidateVersionNewerThanPairedInstall'
+                self.assertEqual(report['checks'][name],passed)
+                self.assertEqual(report['missingOrInvalid'], [] if passed else [name])
+                self.assertFalse(report['releaseAuthorizedByThisCheck'])
 
     def test_absence_returns_all_named_blockers_and_never_opens_signer(self):
         def no_key(*args): self.fail('No key configured, should not invoke keytool')
