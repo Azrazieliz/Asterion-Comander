@@ -125,6 +125,37 @@ public final class NexusLibraryReadHost {
                 visible();screen.resolver.refusal="REVOKED";
                 settle();blank();require(projections==1&&notice.contains("cleared"));
             }
+            case "float-revoke","float-timeout","float-lock","float-dismiss"->{
+                visible();var selected=picker.selected();var exact=picker.image();
+                require(picker.canFloat(selected));
+                require(picker.moveToFloating(null)==null);
+                var frame=picker.moveToFloating(selected);
+                require(frame!=null&&frame.pixels()==exact&&frame.selected()==selected);
+                picker.stop();blank();require(frame.authority().current()&&screen.resolver.closes==0);
+                require(!picker.canFloat(selected)&&picker.moveToFloating(selected)==null);
+                var jobs=new java.util.ArrayDeque<Runnable>();
+                var handler=new android.os.Handler();
+                android.graphics.Bitmap[] shown={null};String[] label={null};boolean[] allowed={true};
+                var overlay=new ElysiumFloatingCharacter(handler,jobs::add,()->allowed[0],(pixels,text)->{
+                    shown[0]=pixels;label[0]=text;
+                });
+                overlay.show(frame);require(shown[0]==null&&jobs.size()==1);
+                if(name.equals("float-timeout")){
+                    handler.fire(3500);require(shown[0]==null&&"Unavailable".equals(label[0]));
+                    jobs.remove().run();handler.posted.remove().run();require(shown[0]==null);
+                }else{
+                    jobs.remove().run();handler.posted.remove().run();
+                    require(shown[0]==exact&&label[0].equals(selected.displayName()));
+                    handler.fire(1000);
+                    if(name.equals("float-revoke"))screen.resolver.refusal="REVOKED";
+                    if(name.equals("float-lock"))allowed[0]=false;
+                    jobs.remove().run();
+                    if(name.equals("float-dismiss"))overlay.clear();
+                    handler.posted.remove().run();require(shown[0]==null);
+                }
+                for(int i=0;i<100&&screen.resolver.closes==0;i++)Thread.sleep(5);
+                require(!frame.authority().current()&&screen.resolver.closes==1&&screen.resolver.opens==1&&projections==1);
+            }
             case "background"->{
                 visible();picker.stop();blank();require(projections==1);
             }

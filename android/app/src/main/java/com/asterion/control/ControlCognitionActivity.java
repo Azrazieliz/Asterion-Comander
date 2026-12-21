@@ -1567,6 +1567,9 @@ public final class ControlCognitionActivity extends Activity {
                 }
             }
             bindCharacterAlternatives(panel,selected);
+            if(characters.canFloat(selected)){
+                gap(panel,8);panel.addView(button("Use this view over other apps",()->floatCharacter(selected)));
+            }
         }
         gap(panel,10);
         if(characters.busy()){
@@ -1574,8 +1577,8 @@ public final class ControlCognitionActivity extends Activity {
             gap(panel,8);panel.addView(button("Cancel and clear",characters::clear));
         }else{
             panel.addView(text(selected==null?
-                "Choose one local K01 .asterion document to display here. It clears when this workspace closes or moves into the background. The overlay stays separate.":
-                "Workspace view only. It does not activate voice or run file code, certify the publisher, or change Elysium’s memory or overlay.",
+                "Choose one local K01 .asterion document to display here. It clears when this workspace closes or moves into the background. Nexus selections can also be shown in the floating presence.":
+                "Preview only unless you explicitly move a Nexus selection to the floating presence. No file code runs and no voice or sensor access is granted.",
                 14,DesignSystem.MUTED,false));
             gap(panel,10);panel.addView(button(selected==null?"Choose Character file":"Choose another Character",characters::choose));
             if(characters.canChooseLibrary()){gap(panel,8);panel.addView(button("Choose Character in Nexus",characters::chooseLibrary));}
@@ -1599,6 +1602,21 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private void floatCharacter(ElysiumCharacter.Selected selected){
+        if(!alive||!started||!"Presence".equals(tab)||!characters.canFloat(selected))return;
+        if(!ElysiumOverlayService.canReceiveCharacter()){
+            showNotice("Turn on Show over other apps first, then choose the Nexus Character.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Move this Character view to Elysium?")
+            .setMessage("Show this exact Nexus view over other apps while its read permission is valid. Locking the phone, hiding Elysium or ending access clears it. No microphone or screen recording starts.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Use over other apps",(d,w)->{
+                if(!alive||!started||!"Presence".equals(tab)||characters.selected()!=selected)return;
+                if(!ElysiumOverlayService.moveCharacter(characters,selected))
+                    showNotice("The floating presence or Character permission is no longer available.");
+                else showNotice("Elysium is checking the selected view with Nexus.");
+            }).show();
     }
     private void observeScreen(){
         if(!alive||!started)return;

@@ -238,6 +238,19 @@ final class ElysiumCharacterPicker {
         if(ready(expected))load(source,focused,focused.state.switchTo(mode,delta));
     }
 
+    /** A separate explicit gesture moves one approved Nexus projection, not the
+     * source file, provider token or a persisted permission, to the visible service. */
+    record FloatingFrame(Bitmap pixels,ElysiumCharacter.Selected selected,LibrarySource authority){}
+    boolean canFloat(ElysiumCharacter.Selected expected){
+        return active&&!picking&&!busy()&&expected!=null&&expected==selected()&&image()!=null&&library!=null;
+    }
+    FloatingFrame moveToFloating(ElysiumCharacter.Selected expected){
+        if(!canFloat(expected)||!ready(expected)||!expected.revision().equals(library.revision()))return null;
+        FloatingFrame frame=new FloatingFrame(image(),expected,library);
+        library=null; // retire the picker and its watch, but ownership of this lease moved.
+        retire();changed.run();return frame;
+    }
+
     boolean canResumePose(){return ready(selected())&&focused.state.canResumePose();}
     void resumePose(ElysiumCharacter.Selected expected){
         if(!canResumePose()||expected!=selected())return;

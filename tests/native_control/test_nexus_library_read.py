@@ -13,6 +13,15 @@ import pytest
 from test_elysium_character import DOUBLES, SRC
 
 BOUNDARY = {
+    "android/os/Handler.java": """package android.os;
+public final class Handler {
+    public final java.util.ArrayDeque<Runnable> posted=new java.util.ArrayDeque<>();
+    private final java.util.Map<Long,Runnable> timer=new java.util.HashMap<>();
+    public boolean post(Runnable r){posted.add(r);return true;}
+    public boolean postDelayed(Runnable r,long ms){timer.put(ms,r);return true;}
+    public void removeCallbacks(Runnable r){timer.values().removeIf(t->t==r);}
+    public void fire(long ms){Runnable r=timer.remove(ms);if(r==null)throw new AssertionError();r.run();}
+}""",
     "android/os/Bundle.java": """package android.os;
 public class Bundle extends java.util.HashMap<String,Object>{
     public void putString(String k,String value){put(k,value);}
@@ -187,7 +196,7 @@ def scenario(tmp_path_factory):
 """,encoding="utf-8")
     files.append(projected)
     files.extend(SRC / f"{name}.java" for name in (
-        "ElysiumCharacterPicker", "NexusLibraryClient", "NexusLibraryProtocol", "NexusVerifiedStream", "PartnerDispatchPolicy",
+        "ElysiumCharacterPicker", "ElysiumFloatingCharacter", "NexusLibraryClient", "NexusLibraryProtocol", "NexusVerifiedStream", "PartnerDispatchPolicy",
     ))
     files.append(Path(__file__).with_name("NexusLibraryReadHost.java"))
     subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",temp,*files],check=True,timeout=45)
@@ -198,6 +207,7 @@ def scenario(tmp_path_factory):
     "cancelled", "expired", "extra-data", "modified-bytes", "truncated-file",
     "other-revision", "out-of-scope", "revoked-before-project", "revoked-after-project",
     "late-revocation", "idle-revocation", "app-replaced", "background", "rotation",
+    "float-revoke", "float-timeout", "float-lock", "float-dismiss",
 ])
 def test_owner_scoped_nexus_read(scenario,case):
     subprocess.run([*scenario,case],check=True,timeout=7)

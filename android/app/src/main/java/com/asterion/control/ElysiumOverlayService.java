@@ -47,6 +47,22 @@ public final class ElysiumOverlayService extends Service {
     private ControlCognitionRuntime runtime;
     private WindowManager windows;
     private Context overlayContext;
+    private static java.lang.ref.WeakReference<ElysiumOverlayService> current=new java.lang.ref.WeakReference<>(null);
+    private ElysiumFloatingCharacter floating;
+    static boolean canReceiveCharacter(){
+        if(Looper.myLooper()!=Looper.getMainLooper())return false;
+        ElysiumOverlayService service=current.get();
+        return service!=null&&service.alive&&service.registered&&service.screenOn&&service.floating!=null
+            &&service.settings.getBoolean("visible",false)&&service.displayReady()&&Settings.canDrawOverlays(service);
+    }
+    static boolean moveCharacter(ElysiumCharacterPicker picker,ElysiumCharacter.Selected selected){
+        if(!canReceiveCharacter())return false;
+        ElysiumOverlayService service=current.get();
+        ElysiumCharacterPicker.FloatingFrame frame=picker.moveToFloating(selected);
+        if(frame==null)return false;
+        service.floating.show(frame);
+        return true;
+    }
     private WindowManager.LayoutParams layout;
     private ElysiumPresenceView presence;
     private ElysiumPlacement placement;
@@ -91,6 +107,7 @@ public final class ElysiumOverlayService extends Service {
         screenOn=allowed;
         if(!allowed){
             observation.stop();
+            if(floating!=null)floating.clear();
 
             if(changed){
                 cancelGesture(true);frames.invalidate();
@@ -116,7 +133,9 @@ public final class ElysiumOverlayService extends Service {
         }catch(RuntimeException unavailable){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
         DesignSystem.configure(overlayContext);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
-        presence=new ElysiumPresenceView(overlayContext);presence.setQuiet(settings.getBoolean("quiet",false));
+        ElysiumFloatingView floatingView=new ElysiumFloatingView(overlayContext);
+        presence=floatingView;floating=new ElysiumFloatingCharacter(ui,reads,ElysiumOverlayService::canReceiveCharacter,floatingView::present);
+        presence.setQuiet(settings.getBoolean("quiet",false));
         presence.setOnClickListener(v->openWorkspace());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
         presence.setAccessibilityDelegate(new View.AccessibilityDelegate(){
@@ -169,7 +188,7 @@ public final class ElysiumOverlayService extends Service {
         IntentFilter filter=new IntentFilter();filter.addAction(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,filter,RECEIVER_NOT_EXPORTED);else registerReceiver(screen,filter);
-        registered=true;runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
+        registered=true;current=new java.lang.ref.WeakReference<>(this);runtime.attach();runtime.addObserver(observer);settings.edit().putBoolean("visible",true).apply();
         setScreenAvailable(displayReady());
         reportInteraction("show");refresh();
     }
@@ -294,7 +313,7 @@ public final class ElysiumOverlayService extends Service {
         if(presence!=null)presence.setQuiet(quiet);
         reportInteraction("quiet");
     }
-    private void hide(){observation.stop();cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
+    private void hide(){if(floating!=null)floating.clear();observation.stop();cancelGesture(false);settings.edit().putBoolean("visible",false).apply();reportInteraction("hide");stopSelf();}
     /**
      * A request belongs to one visible UI lifetime, not to the underlying
      * screen-sharing grant. Start, stop and request run on the main thread.
@@ -487,7 +506,7 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);cancelGesture(false);reposition();}
     @Override public void onDestroy(){
-        alive=false;frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
+        alive=false;if(current.get()==this)current.clear();if(floating!=null)floating.clear();frames.invalidate();observation.stop();cancelGesture(false);ui.removeCallbacksAndMessages(null);if(runtime!=null){runtime.removeObserver(observer);if(registered)runtime.detach();}
         if(settings!=null){settings.unregisterOnSharedPreferenceChangeListener(preferenceChanged);settings.edit().putBoolean("visible",false).apply();if(registered)reportInteraction("hide");}reads.shutdown();
         if(registered)unregisterReceiver(screen);
         // Completed gestures are saved on release. Writing the cached frame here

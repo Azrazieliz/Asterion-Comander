@@ -125,6 +125,7 @@ final class ElysiumCharacterSheetHost {
     }
     private final boolean alive=true,started=true;
     private final ElysiumCharacterPicker characters;
+    private void floatCharacter(ElysiumCharacter.Selected selected){throw new AssertionError("not a floating service test");}
     private final LinearLayout characterPanel=new LinearLayout();
     private final ImageView characterHero=new ImageView(this);
     private final View presence=new View();

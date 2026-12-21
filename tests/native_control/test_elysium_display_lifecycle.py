@@ -45,6 +45,8 @@ def test_overlay_never_starts_visible_over_a_locked_display(tmp_path):
     KeyguardManager lock=new KeyguardManager();
     <T>T getSystemService(Class<T> type){return type.cast(type==PowerManager.class?power:lock);}
     final Presence presence=new Presence();
+    static final class Floating{void clear(){}}
+    final Floating floating=new Floating();
     final Observation observation=new Observation();
     final FrameGate frames=new FrameGate();
     static final class Settings{boolean getBoolean(String name,boolean otherwise){return otherwise;}}
