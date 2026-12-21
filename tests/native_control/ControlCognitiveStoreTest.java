@@ -99,6 +99,38 @@ public final class ControlCognitiveStoreTest {
             &&!found.getJSONObject(0).has("expires_at_ms")&&!found.toString().contains("Preview"),
             "removing temporary evidence changed independent lifetime or attribution");
     }
+    private static void conversationEvidenceIsolation(SecretKey key)throws Exception{
+        File dir=Files.createTempDirectory("control-scoped-reopen-").toFile();
+        ControlCognitiveStore store=new ControlCognitiveStore(dir,key);
+        String project="Engineering";
+        for(String chat:new String[]{"first-chat","second-chat"}){
+            String scope="conversation:"+chat;
+            store.apply("source.put",source(chat+"-evidence","original excerpt from "+chat)
+                .put("kind","conversation").put("conversation_id",chat),scope);
+            store.apply("world.observe",row(chat+"-note","workspace","finish","copper-tone",chat+"-evidence"),scope);
+        }
+        ControlCognitiveStore reopened=new ControlCognitiveStore(dir,key);
+        for(String chat:new String[]{"first-chat","second-chat"}){
+            JSONArray found=reopened.recall("copper-tone",project,5,chat);
+            check(found.length()==1,"reopened Chat lost its own matching observation: "+chat);
+            JSONObject observation=found.getJSONObject(0),evidence=observation.getJSONObject("evidence");
+            check((chat+"-note").equals(observation.getString("id"))&&evidence.length()==1&&
+                ("original excerpt from "+chat).equals(evidence.getJSONObject(chat+"-evidence").getString("text")),
+                "reopened Chat observed another conversation's original evidence: "+chat);
+        }
+        long revision=reopened.metadataSnapshot().getLong("revision");
+        rejects(()->reopened.apply("world.observe",row("first-chat-note","workspace","finish","copper-tone","second-chat-evidence"),
+            "conversation:second-chat"),"explicit record ID accepted a different Chat's evidence");
+        check(reopened.metadataSnapshot().getLong("revision")==revision,"cross-Chat collision mutated sealed records");
+        reopened.deleteConversation("first-chat");
+        ControlCognitiveStore afterDelete=new ControlCognitiveStore(dir,key);
+        check(afterDelete.recall("copper-tone",project,5,"first-chat").length()==0&&
+            afterDelete.recall("copper-tone",project,5,"unrelated-chat").length()==0,
+            "erasure promoted another Chat's exclusively conversational observation");
+        JSONArray kept=afterDelete.recall("copper-tone",project,5,"second-chat");
+        check(kept.length()==1&&"second-chat-note".equals(kept.getJSONObject(0).getString("id"))&&
+            !kept.toString().contains("first-chat"),"removing one Chat changed another Chat's evidence");
+    }
     private static void removeSupersededEvidence(SecretKey key)throws Exception{
         for(String removal:new String[]{"conversation","source","memory"}){
             File dir=Files.createTempDirectory("control-cognition-supersession-").toFile();
@@ -188,6 +220,7 @@ public final class ControlCognitiveStoreTest {
         KeyGenerator generator=KeyGenerator.getInstance("AES");generator.init(256);SecretKey key=generator.generateKey();
         scalarRecall(key);
         evidenceLifetimes(key);
+        conversationEvidenceIsolation(key);
         removeSupersededEvidence(key);
         queuedRecordIdentity(key);
         Path directory=Files.createTempDirectory("control-cognition-test-");

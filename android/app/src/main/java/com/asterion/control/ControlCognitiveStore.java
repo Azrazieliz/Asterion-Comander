@@ -503,6 +503,12 @@ public final class ControlCognitiveStore {
         if(tombstones.length()>0&&tombstones.has("record:"+sha256(id)))throw new IllegalStateException("memory_forgotten");
         for(String candidate:records.has(id)?Set.of(id):keys(records)){
             JSONObject old=records.getJSONObject(candidate);
+            String owner=old.optString("scope");
+            // An equal claim is not permission to move its evidence into
+            // another Chat. A merged row has only one conversation owner, so
+            // merging these would strand one claim on reopen and expose its
+            // source in the other Chat's exact-evidence readback.
+            if(scope.startsWith("conversation:")&&owner.startsWith("conversation:")&&!scope.equals(owner))continue;
             if(fingerprint.equals(old.optString("fingerprint"))&&deadline==expiry(old)){
                 JSONArray merged=old.getJSONArray("supports");
                 Set<String> known=new HashSet<>();for(int i=0;i<merged.length();i++)known.add(canonical(merged.getJSONObject(i)));
