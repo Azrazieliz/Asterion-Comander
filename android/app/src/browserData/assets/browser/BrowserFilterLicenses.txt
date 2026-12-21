@@ -1,0 +1,27 @@
+Asterion Browser offline filter data
+====================================
+
+EasyList and EasyPrivacy by The EasyList authors (https://easylist.to/).
+Distributed here under Creative Commons Attribution-ShareAlike 3.0
+Unported (CC BY-SA 3.0):
+https://creativecommons.org/licenses/by-sa/3.0/
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+Upstream licence and attribution: https://easylist.to/pages/licence.html
+Filter version: 202612170945 (2026-12-17 09:45 UTC)
+Upstream commit: https://github.com/easylist/easylist/commit/c763fcc59368822b1591b7dd1da3f68b502b8bd7
+
+The two lists are original data files, compressed losslessly with gzip.
+Decompress once to recover the exact original bytes, including notices.
+No filter text was changed. The application reads supported rules only.
+The authors do not endorse this application.
+
+BrowserEasyList.gzip
+https://easylist.to/easylist/easylist.txt
+Original bytes: 2157430
+Original SHA-256: 1f67a3167c6344591c25bf15242a5011103f07f3bec8e582a7cc12807bc48489
+
+BrowserEasyPrivacy.gzip
+https://easylist.to/easylist/easyprivacy.txt
+Original bytes: 1530354
+Original SHA-256: a9a67fd6bd41e39520b1d8445be10cade446987823449686265675719a99327c

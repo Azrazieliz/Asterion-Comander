@@ -14,6 +14,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.DigestInputStream;
+import java.util.concurrent.CountDownLatch;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,7 +23,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Browser network shield owned by Browser, not by Downloader. Downloads genuine
- * EasyList and EasyPrivacy over HTTPS. Scoped hostname and URL rules and a
+ * EasyList and EasyPrivacy over HTTPS after activating a verified local pair.
+ * Scoped hostname and URL rules and a
  * bounded domain-scoped cosmetic CSS subset are enforced by the same subscription.
  * Unsupported ABP procedures/scriptlets, in-stream ads and opaque
  * service-worker traffic are NOT represented as blocked.
@@ -37,6 +40,10 @@ final class BrowserProtection {
     private static final String[] CACHE={"easylist.txt","easyprivacy.txt"};
     private static final int MAX_SOURCE=10*1024*1024;
     private static final int MIN_RULES=1200;
+    // The pinned sources each contain over 47k simple host filters alone.
+    // A clipped response can look like valid text and still lose almost
+    // everything. Keep the prior pair if either feed shrinks drastically.
+    private static final int MIN_SUBSCRIPTION=40000;
     private static final long REFRESH_MS=24L*60*60*1000;
     private static final Set<String> SEED=new HashSet<>(Arrays.asList(
         "doubleclick.net","googlesyndication.com","googleadservices.com",
@@ -57,16 +64,16 @@ final class BrowserProtection {
     private final SharedPreferences pref;
     private final File folder;
     private static BrowserProtection processPolicy;
-    private static BrowserSiteBoundary bundledSites;
     // Main-looper registrations, with explicit removal when a view owner closes.
     private final Set<Runnable> observers=Collections.newSetFromMap(new WeakHashMap<>());
     private boolean observationQueued;
-    private final BrowserSiteBoundary sites;
+    private volatile BrowserSiteBoundary sites=BrowserSiteBoundary.unavailable();
     private final AtomicReference<Rules> active;
     private volatile boolean enabled;
     private volatile boolean updating;
-    private volatile boolean recoveredCache;
-    private volatile long recoveredAt;
+    // Only local, bounded work is allowed before this latch opens. No web
+    // request ever waits for subscription downloads or a main-looper callback.
+    private final CountDownLatch localReady=new CountDownLatch(1);
     // Accessed only on the main looper. Weak keys do not retain closed tabs.
     private static final class VisualJob {
         final long id;
@@ -86,13 +93,17 @@ final class BrowserProtection {
     private long visualSequence;
     private static final String VISUAL_KEY="__asterionCosmeticV2";
 
+    private enum Origin { BASIC, BUNDLE, CACHE, RECOVERED, DOWNLOADED }
+    /** Matcher and its receipt must always refer to the same generation. */
     private static final class Rules {
-        final boolean loaded;
+        final Origin origin;
+        final long version,updated;
+        final String digest;
         final BrowserNetworkRules.Book network;
         final BrowserCosmeticFilters.Book cosmetic;
-        Rules(boolean cached,BrowserNetworkRules.Book networkRules,
-              BrowserCosmeticFilters.Book cosmeticRules){
-            loaded=cached;network=networkRules;cosmetic=cosmeticRules;
+        Rules(Origin origin,long version,long updated,String digest,Builder input){
+            this.origin=origin;this.version=version;this.updated=updated;this.digest=digest;
+            network=input.network.build();cosmetic=input.cosmetics.build();
         }
     }
     private static final class Builder {
@@ -106,7 +117,6 @@ final class BrowserProtection {
             cosmetics.accept(rule);
             if(network.accept(rule))parsed++;
         }
-        Rules build(){return new Rules(true,network.build(),cosmetics.build());}
     }
     /** All tabs and Activity instances in the browser process use the same
      * verified rule generation, owner settings and subscription refresh slot.
@@ -115,7 +125,8 @@ final class BrowserProtection {
         if(processPolicy==null){
             Context application=context.getApplicationContext();
             processPolicy=new BrowserProtection(application.getSharedPreferences(PREF,Context.MODE_PRIVATE),
-                new File(application.getFilesDir(),"browser-subscriptions"),loadBundledSites(application));
+                new File(application.getFilesDir(),"browser-subscriptions"),
+                application.getAssets()::open);
         }
         return processPolicy;
     }
@@ -134,25 +145,37 @@ final class BrowserProtection {
                 if(observers.contains(observer))observer.run();
         });
     }
-    private static synchronized BrowserSiteBoundary loadBundledSites(Context context){
-        if(bundledSites==null){
-            try{bundledSites=BrowserSiteBoundary.readPinned(context.getAssets().open(BrowserSiteBoundary.ASSET));}
-            catch(IOException unavailable){bundledSites=BrowserSiteBoundary.unavailable();}
-            if(!bundledSites.isLoaded())android.util.Log.w("ControlBrowser","Pinned site-boundary asset unavailable; scoped filtering degraded");
-        }
-        return bundledSites;
-    }
     BrowserProtection(SharedPreferences preferences,File cacheFolder){
-        this(preferences,cacheFolder,BrowserSiteBoundary.unavailable());
+        this(preferences,cacheFolder,null);
     }
-    private BrowserProtection(SharedPreferences preferences,File cacheFolder,BrowserSiteBoundary siteBoundaries){
+    BrowserProtection(SharedPreferences preferences,File cacheFolder,BrowserFilterBundle.Source assets){
         pref=Objects.requireNonNull(preferences);
         folder=Objects.requireNonNull(cacheFolder);
-        sites=siteBoundaries;
-        active=new AtomicReference<>(new Rules(false,new BrowserNetworkRules.Builder(sites).build(),
-            new BrowserCosmeticFilters.Builder().build()));
+        active=new AtomicReference<>(new Rules(Origin.BASIC,0,0,"",new Builder(sites)));
         enabled=pref.getBoolean("enabled",true);
-        loadCached();
+        if(assets==null){
+            // Preserve the synchronous cache-only constructor used by the
+            // existing isolated Android effectiveness probe.
+            try{loadLocal(null);}finally{localReady.countDown();}
+        }else WORK.execute(()->{
+            try{
+                // Read the site-boundary asset on the same local worker, not
+                // inside Activity.onCreate. Never guess a missing boundary.
+                try{sites=BrowserSiteBoundary.readPinned(assets.open(BrowserSiteBoundary.ASSET));}
+                catch(IOException|RuntimeException unavailable){sites=BrowserSiteBoundary.unavailable();}
+                loadLocal(assets);
+            }finally{localReady.countDown();stateChanged();}
+        });
+    }
+    boolean preparing(){return localReady.getCount()!=0;}
+    private void awaitLocal(){
+        if(!enabled||!preparing()||Looper.myLooper()==Looper.getMainLooper())return;
+        boolean interrupted=false;
+        while(preparing()){
+            try{localReady.await();}
+            catch(InterruptedException stopped){interrupted=true;}
+        }
+        if(interrupted)Thread.currentThread().interrupt();
     }
     boolean isEnabled(){return enabled;}
     void setEnabled(boolean newValue){
@@ -162,15 +185,18 @@ final class BrowserProtection {
         stateChanged();
     }
     boolean isUpdating(){return updating;}
-    boolean subscriptionsLoaded(){return active.get().loaded;}
+    boolean subscriptionsLoaded(){return active.get().origin!=Origin.BASIC;}
+    boolean usingBundle(){return active.get().origin==Origin.BUNDLE;}
+    boolean limited(){return !subscriptionsLoaded()||!sites.isLoaded();}
     int domainRules(){return active.get().network.count()+SEED.size();}
-    long lastUpdated(){return recoveredCache?recoveredAt:pref.getLong("updated_ms",0);}
-    boolean recoveredSubscriptions(){return recoveredCache;}
-    String sourceDigest(){return pref.getString("lists_sha256","");}
+    int subscriptionRules(){return active.get().network.count();}
+    long lastUpdated(){return active.get().updated;}
+    boolean recoveredSubscriptions(){return active.get().origin==Origin.RECOVERED;}
+    String sourceDigest(){return active.get().digest;}
     String updateError(){
-        String update=pref.getString("update_error","");
-        if(sites.isLoaded())return update;
-        return (update.isEmpty()?"":update+" · ")+"Site-boundary list unavailable; some request-scope rules are inactive";
+        if(preparing())return "";
+        if(!sites.isLoaded())return "Some filters can’t tell which site a request comes from.";
+        return pref.getString("update_error","").isEmpty()?"":"The last update didn’t finish. Tap Update to try again.";
     }
     private static String host(String raw){
         if(raw==null)return "";
@@ -221,23 +247,49 @@ final class BrowserProtection {
         return !suppressGeneric&&canonical!=null&&matchesRule(SEED,canonical)&&
             sites.canonicalParty(canonical,BrowserSiteBoundary.canonicalHost(origin))==BrowserSiteBoundary.Party.THIRD;
     }
+    /** Called only for the first web destination of a native-created
+     * window. The visible opener owns the site toggle, but a WebView
+     * opener may contain another frame: only wire evidence establishes
+     * the frame origin for source-scoped rules. Never wait on the UI. */
+    boolean blocksInitialPopup(String target,String opener,Map<String,String> headers){
+        if(!enabled||!BrowserNavigationPolicy.isWeb(opener)||!BrowserNavigationPolicy.isWeb(target)||
+            isAllowedSite(opener)||isAllowedSite(target))return false;
+        Rules rules=active.get();
+        if(rules.network.documentAllowed(opener)||rules.network.documentAllowed(target))return false;
+        String frame=BrowserNavigationPolicy.observedHttpReferrer(headers);
+        if(!frame.isEmpty()&&(isAllowedSite(frame)||rules.network.documentAllowed(frame)))return false;
+        boolean skip=rules.network.genericBlocksDisabled(opener)||
+            (!frame.isEmpty()&&rules.network.genericBlocksDisabled(frame));
+        return rules.network.decision(target,frame.isEmpty()?null:frame,"popup",false,skip)>0;
+    }
     boolean blocks(String resource,String page){
         return blocks(resource,page,page,"",true);
     }
     WebResourceResponse intercept(WebResourceRequest req,String tabPage){
-        if(req==null||req.isForMainFrame())return null;
+        return intercept(req,tabPage,null);
+    }
+    WebResourceResponse intercept(WebResourceRequest req,String tabPage,String committedPage){
+        if(req==null)return null;
+        // WebView calls this off the UI thread, including first navigation.
+        // Wait only on local storage. Do not send early requests through the
+        // small emergency list while the packaged rules are being read.
+        awaitLocal();
+        if(req.isForMainFrame())return null;
         Map<String,String> headers=req.getRequestHeaders();
-        return interceptResource(req,BrowserNavigationPolicy.resourceRulePage(tabPage,headers),tabPage,headers);
+        String type=BrowserNetworkRules.requestType(headers);
+        if(type.isEmpty()&&BrowserNavigationPolicy.boundHyperlinkAudit(headers,tabPage,committedPage)&&
+                "POST".equals(req.getMethod()))type="ping";
+        return interceptResource(req,BrowserNavigationPolicy.resourceRulePage(tabPage,headers),tabPage,type);
     }
     WebResourceResponse interceptWorker(WebResourceRequest req,String committedPage){
         if(req==null||req.isForMainFrame())return null;
+        awaitLocal();
         // WorkerShield has already bound the wire referrer to this exact
         // committed profile document. Do not resolve it a second time.
-        return interceptResource(req,committedPage,committedPage,req.getRequestHeaders());
+        return interceptResource(req,committedPage,committedPage,BrowserNetworkRules.requestType(req.getRequestHeaders()));
     }
-    private WebResourceResponse interceptResource(WebResourceRequest req,String rulePage,String tabPage,
-            Map<String,String> headers){
-        if(!blocks(req.getUrl().toString(),rulePage,tabPage,BrowserNetworkRules.requestType(headers),false))return null;
+    private WebResourceResponse interceptResource(WebResourceRequest req,String rulePage,String tabPage,String type){
+        if(!blocks(req.getUrl().toString(),rulePage,tabPage,type,false))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
             Collections.singletonMap("Cache-Control","no-store"),
@@ -351,42 +403,89 @@ final class BrowserProtection {
             else if(visualCurrent(view,page,generation,observed))invalidateCosmetic(view);
         });
     }
-    private Rules readCachedRules(File[] files)throws IOException{
+    /** Consume both files privately before publishing either. Signed APK
+     * assets additionally have compressed and raw byte pins. Downloaded files
+     * are checked for the right subscription, a usable count in EACH, and
+     * version rollback before the existing atomic cache transaction. */
+    private Rules readPair(File[] files,BrowserFilterBundle.Source assets,Origin origin,
+                           long floor,boolean requireHeaders)throws IOException{
         Builder builder=new Builder(sites);
-        for(File file:files){
-            try(BufferedReader reader=new BufferedReader(new InputStreamReader(
-                    new FileInputStream(file),StandardCharsets.UTF_8))){
-                for(String line;(line=reader.readLine())!=null;)builder.accept(line);
+        MessageDigest hash=BrowserFilterBundle.sha();
+        long oldest=Long.MAX_VALUE;
+        for(int i=0;i<CACHE.length;i++){
+            int previous=builder.parsed,number=0;
+            long version=0;
+            boolean title=false,header=false;
+            String expected="! Title: "+(i==0?"EasyList":"EasyPrivacy");
+            try(InputStream source=files==null?BrowserFilterBundle.open(assets,i):new FileInputStream(files[i]);
+                BufferedReader reader=new BufferedReader(new InputStreamReader(
+                    new DigestInputStream(source,hash),StandardCharsets.UTF_8.newDecoder()))){
+                for(String line;(line=reader.readLine())!=null;){
+                    if(++number<=32){
+                        if(number==1)header=line.startsWith("[Adblock Plus ")&&line.endsWith("]");
+                        if(expected.equals(line))title=true;
+                        if(line.startsWith("! Version: ")){
+                            String digits=line.substring(11).trim();
+                            if(!digits.matches("[0-9]{12}"))throw new IOException("Invalid subscription version");
+                            version=Long.parseLong(digits);
+                            if(version<floor)throw new IOException("Older filter generation");
+                            if(requireHeaders&&i!=0&&version!=oldest)throw new IOException("Mixed filter generation");
+                        }
+                        if(number==32&&requireHeaders&&(!header||!title||version==0))
+                            throw new IOException("Unexpected filter list");
+                    }
+                    builder.accept(line);
+                    if(builder.network.overflowed())throw new IOException("Filter index capacity exceeded");
+                }
             }
+            if(requireHeaders&&(!header||!title||version==0||builder.parsed-previous<MIN_SUBSCRIPTION))
+                throw new IOException("Incomplete filter list");
+            oldest=Math.min(oldest,version);
         }
-        Rules rules=builder.build();
-        if(rules.network.count()<MIN_RULES)throw new IOException("Cached lists contain too few usable active rules");
+        String digest=BrowserFilterBundle.hex(hash.digest());
+        long date=origin==Origin.DOWNLOADED?System.currentTimeMillis():
+            origin==Origin.RECOVERED?files[0].getParentFile().lastModified():
+            origin==Origin.CACHE&&digest.equals(pref.getString("lists_sha256",""))?pref.getLong("updated_ms",0):0;
+        Rules rules=new Rules(origin,oldest,date,digest,builder);
+        if(rules.network.count()<(requireHeaders?2*MIN_SUBSCRIPTION:MIN_RULES))
+            throw new IOException("Too few usable filters");
         return rules;
     }
-    private void loadCached(){
-        if(!folder.isDirectory())return;
-        try{
-            active.set(readCachedRules(BrowserFilterCacheStore.activeFiles(folder,CACHE,MAX_SOURCE)));
-            return;
-        }catch(Exception invalid){/* Never mix a damaged active pair with legacy lists. */}
-        try{
-            File[] recovered=BrowserFilterCacheStore.recoverVerifiedFiles(folder,CACHE,MAX_SOURCE);
-            Rules rules=readCachedRules(recovered);
-            recoveredAt=recovered[0].getParentFile().lastModified();
-            recoveredCache=true;
-            active.set(rules);
-            pref.edit().putString("update_error","Recovered verified previous generation; refresh required").apply();
-        }catch(Exception unavailable){
-            pref.edit().putString("update_error","Full subscription cache unavailable").apply();
+    private void loadLocal(BrowserFilterBundle.Source assets){
+        File[] pair=null;
+        Origin origin=Origin.CACHE;
+        if(folder.isDirectory()){
+            try{
+                pair=BrowserFilterCacheStore.activeFiles(folder,CACHE,MAX_SOURCE);
+                // Old loose files do not carry the atomic generation receipt.
+                // Prefer a complete verified pair to unbound legacy data.
+                if(assets!=null&&pair[0].getParentFile().equals(folder))
+                    throw new IOException("Legacy cache has no verified generation");
+            }catch(IOException|RuntimeException invalid){
+                pair=null;
+                try{
+                    pair=BrowserFilterCacheStore.recoverVerifiedFiles(folder,CACHE,MAX_SOURCE);
+                    origin=Origin.RECOVERED;
+                }catch(IOException|RuntimeException unavailable){/* fall through to APK data */}
+            }
+        }
+        if(pair!=null){
+            try{
+                active.set(readPair(pair,null,origin,assets==null?0:BrowserFilterBundle.VERSION,assets!=null));
+                return;
+            }catch(IOException|RuntimeException invalid){/* A newer bundle may be available. */}
+        }
+        if(assets!=null){
+            try{
+                active.set(readPair(null,assets,Origin.BUNDLE,BrowserFilterBundle.VERSION,true));
+                return;
+            }catch(IOException|RuntimeException damaged){/* Retain a verified older pair when possible. */}
+            if(pair!=null)try{
+                active.set(readPair(pair,null,Origin.RECOVERED,0,true));
+            }catch(IOException|RuntimeException invalid){/* Basic protection remains; do not claim readiness. */}
         }
     }
     void refresh(boolean force,Listener callback){
-        if(!force&&active.get().loaded&&!recoveredCache&&
-           System.currentTimeMillis()-lastUpdated()<REFRESH_MS){
-            if(callback!=null)new Handler(Looper.getMainLooper()).post(
-                ()->callback.updated(false,"Lists already current"));
-            return;
-        }
         synchronized(this){
             if(updating){
                 if(callback!=null)new Handler(Looper.getMainLooper()).post(
@@ -401,9 +500,17 @@ final class BrowserProtection {
             boolean success=false;
             File stageDirectory=null;
             try{
+                // This worker runs after the local loader. Mark the refresh
+                // pending immediately, but never start a download or test
+                // freshness before local verification has completed.
+                Rules current=active.get();
+                long age=System.currentTimeMillis()-current.updated;
+                if(!force&&(current.origin==Origin.CACHE||current.origin==Origin.DOWNLOADED)&&
+                   current.updated>0&&age>=0&&age<REFRESH_MS){
+                    reason="Lists already current";
+                    return;
+                }
                 stageDirectory=BrowserFilterCacheStore.newStagingDirectory(folder);
-                Builder builder=new Builder(sites);
-                MessageDigest hash=MessageDigest.getInstance("SHA-256");
                 File[] staging=new File[SOURCES.length];
                 for(int n=0;n<SOURCES.length;n++){
                     staging[n]=new File(stageDirectory,CACHE[n]);
@@ -414,6 +521,8 @@ final class BrowserProtection {
                     try{
                         if(http.getResponseCode()!=200)
                             throw new IOException("Official list HTTP "+http.getResponseCode());
+                        long expected=http.getContentLengthLong();
+                        if(expected>MAX_SOURCE)throw new IOException("Filter too large");
                         int length=0;
                         try(InputStream input=http.getInputStream();
                             FileOutputStream output=new FileOutputStream(staging[n])){
@@ -425,53 +534,36 @@ final class BrowserProtection {
                             }
                             output.getFD().sync();
                         }
-                        if(length<30000)throw new IOException("Filter payload unexpectedly short");
+                        if(length<30000||(expected>=0&&length!=expected))throw new IOException("Incomplete filter download");
                     }finally{http.disconnect();}
                 }
-                for(File file:staging){
-                    try(BufferedReader reader=new BufferedReader(new InputStreamReader(
-                            new FileInputStream(file),StandardCharsets.UTF_8))){
-                        for(String line;(line=reader.readLine())!=null;){
-                            builder.accept(line);
-                            hash.update(line.getBytes(StandardCharsets.UTF_8));
-                            hash.update((byte)'\n');
-                        }
-                    }
-                }
-                Rules verified=builder.build();
-                if(verified.network.count()<MIN_RULES)
-                    throw new IOException("Downloaded lists contain too few usable active rules");
+                Rules verified=readPair(staging,null,Origin.DOWNLOADED,active.get().version,true);
                 // Publish one atomic generation pointer only after both
                 // complete lists have been downloaded and parsed. A failed
                 // refresh leaves the previous pair active across app restarts.
                 BrowserFilterCacheStore.commit(folder,stageDirectory,CACHE,MAX_SOURCE);
-                StringBuilder digest=new StringBuilder(64);
-                for(byte value:hash.digest())
-                    digest.append(String.format(Locale.ROOT,"%02x",value&255));
-                // The verified pair is already committed to disk. A failure
-                // of secondary display metadata must not keep the running
-                // matcher on its bootstrap or obsolete rules.
+                // Metadata is secondary. A preference write failure must
+                // never demote a successfully committed matcher.
                 active.set(verified);
-                recoveredCache=false;
-                recoveredAt=0;
                 success=true;
-                boolean metadata=pref.edit().putLong("updated_ms",System.currentTimeMillis())
-                    .putString("lists_sha256",digest.toString())
+                boolean metadata=pref.edit().putLong("updated_ms",verified.updated)
+                    .putString("lists_sha256",verified.digest)
                     .putString("update_error","").commit();
-                reason=metadata?"EasyList + EasyPrivacy updated":"Full filters active; update metadata could not be saved";
+                reason=metadata?"Ad and tracker protection updated":"Protection updated. Update time could not be saved.";
             }catch(Exception failure){
-                String detail=failure.getMessage();
-                reason=failure.getClass().getSimpleName()+(detail==null?"":": "+detail.substring(0,Math.min(detail.length(),120)));
-                pref.edit().putString("update_error",reason).apply();
+                reason=success?"Protection updated. Update time could not be saved.":
+                    subscriptionsLoaded()?"Couldn’t update. Your saved filters are still available.":
+                    "Couldn’t update. Only basic protection is available.";
+                if(!success)pref.edit().putString("update_error",reason).apply();
             }finally{
                 BrowserFilterCacheStore.discardStaging(folder,stageDirectory,CACHE);
                 synchronized(this){updating=false;}
+                stateChanged();
+                final boolean completed=success;
+                final String message=reason;
+                if(callback!=null)new Handler(Looper.getMainLooper()).post(
+                    ()->callback.updated(completed,message));
             }
-            stateChanged();
-            final boolean completed=success;
-            final String message=reason;
-            if(callback!=null)new Handler(Looper.getMainLooper()).post(
-                ()->callback.updated(completed,message));
         });
     }
 }

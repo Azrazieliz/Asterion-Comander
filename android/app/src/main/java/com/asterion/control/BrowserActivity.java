@@ -434,6 +434,12 @@ public final class BrowserActivity extends Activity {
         tab.pageUrl=url;
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest request) {
+                if(web==tab.web&&request.isForMainFrame()){
+                    if(denyInitialPopup(tab,request))return true;
+                    // WebView can create a provisional blank document before
+                    // the target arrives. Allow only this armed child's blank.
+                    if(tab.popupStart!=null&&tab.popupStart.pending()&&START.equals(request.getUrl().toString()))return false;
+                }
                 if(TorRoutePolicy.onionHost(request.getUrl().toString())){
                     String onion=TorRoutePolicy.onionAddress(request.getUrl().toString());
                     if(onion!=null&&request.isForMainFrame()&&request.hasGesture()&&current()==tab)openEmbeddedTor(onion);
@@ -452,13 +458,14 @@ public final class BrowserActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(
                     WebView web,WebResourceRequest request) {
                 if(TorRoutePolicy.onionHost(request.getUrl().toString()))return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
-                WebResourceResponse denied=protection.intercept(request,tab.pageUrl);
+                WebResourceResponse denied=protection.intercept(request,tab.pageUrl,tab.committedUrl);
                 if(denied!=null)tab.blocked.incrementAndGet();
                 return denied;
             }
             @Override public void onPageStarted(WebView web,String url,
                     android.graphics.Bitmap icon) {
                 if(!tabs.contains(tab))return;
+                if(tab.popupStart!=null&&!tab.popupStart.started(url,tab.navigationEpoch))tab.popupStart=null;
                 tab.navigationEpoch++;
                 protection.invalidateCosmetic(web);
                 if(pendingSiteRequest!=null&&pendingSiteRequest.tab==tab)finishSiteRequest(false);
@@ -556,6 +563,8 @@ public final class BrowserActivity extends Activity {
                 child.popup=true;
                 child.popupOpener=new java.lang.ref.WeakReference<>(tab);
                 ((WebView.WebViewTransport)resultMsg.obj).setWebView(child.web);
+                child.popupStart=BrowserNavigationPolicy.PopupStart.from(tab.committedUrl,tab.pageUrl,
+                    tab.navigationEpoch,child.navigationEpoch);
                 resultMsg.sendToTarget();
                 showTab(tabs.size()-1);
                 return true;
@@ -864,6 +873,38 @@ public final class BrowserActivity extends Activity {
             if(current()==tab&&tab.rendererRecovery)navigateResolved(START);
         }));
         add(surface,card);return surface;
+    }
+    private boolean denyInitialPopup(BrowserTab child,WebResourceRequest request){
+        BrowserNavigationPolicy.PopupStart start=child.popupStart;
+        if(start==null)return false;
+        // A second callback replaces any deferred close for the first. Never
+        // close a different tab, an owner-entered navigation or a later page.
+        BrowserTab opener=child.popupOpener==null?null:child.popupOpener.get();
+        if(opener==null||!tabs.contains(opener)||!tabs.contains(child)||
+            !java.util.Objects.equals(opener.privateProfile,child.privateProfile)){
+            child.popupStart=null;return false;
+        }
+        String url=request.getUrl().toString();
+        String source=start.take(url,request.isRedirect(),opener.committedUrl,opener.pageUrl,
+            opener.navigationEpoch,child.navigationEpoch);
+        if(source==null||!"GET".equals(request.getMethod())||
+            !protection.blocksInitialPopup(url,source,request.getRequestHeaders())){
+            if(!start.pending())child.popupStart=null;
+            return false;
+        }
+        opener.popups.incrementAndGet();
+        long epoch=child.navigationEpoch;
+        new Handler(Looper.getMainLooper()).post(()->{
+            if(isFinishing()||isDestroyed()||child.popupStart!=start||child.navigationEpoch!=epoch||
+                child.committedUrl!=null)return;
+            int index=tabs.indexOf(child);
+            if(index>=0){
+                boolean visible=current()==child;
+                closeTab(index);
+                if(visible)notice("Ad popup blocked");
+            }
+        });
+        return true;
     }
     private void reopenAfterRendererFailure(BrowserTab tab){
         if(current()!=tab||!tab.rendererRecovery||START.equals(tab.completedRestoreUrl))return;
@@ -1185,10 +1226,12 @@ public final class BrowserActivity extends Activity {
         }
         // Healthy browsing has no extra status strip. Keep degraded shielding
         // visible, and expose normal details through Site information.
-        status.setVisibility(!protection.isEnabled()||!protection.subscriptionsLoaded()?View.VISIBLE:View.GONE);
-        if(protection.isEnabled()&&!protection.subscriptionsLoaded()){
-            status.setText(protection.isUpdating()?"Loading full protection lists…":"Limited protection: full filter lists unavailable · tap Site");
-        }
+        boolean excepted=protection.isAllowedSite(url);
+        status.setVisibility(!protection.isEnabled()||excepted||protection.preparing()||protection.limited()?View.VISIBLE:View.GONE);
+        if(!protection.isEnabled())status.setText("Ad blocking is off · Tap for settings");
+        else if(excepted)status.setText("Ads allowed on this site · Tap to change");
+        else if(protection.preparing())status.setText("Preparing ad protection…");
+        else if(protection.limited())status.setText("Limited ad protection · Tap for details");
     }
     private void openEmbeddedTor(String url){
         Intent intent=new Intent(this,TorActivity.class);
@@ -2256,7 +2299,8 @@ public final class BrowserActivity extends Activity {
             }
             actionHeading(panel,"Privacy and settings");
             run("shield","Shields",protection.isEnabled()?
-                (protection.subscriptionsLoaded()?"On":"Limited · filters not loaded"):"Off",
+                (protection.isAllowedSite(url)?"Off on this site":protection.preparing()?"Preparing…":
+                    protection.limited()?"Limited":"On"):"Off",
                 BrowserActivity.this::showProtectionDetails);
             addAction(panel,"activity","Research",url==null?null:"Use this page as a source",()->render(BrowserActionSection.RESEARCH));
             addAction(panel,"settings","Browser settings",null,()->render(BrowserActionSection.SETTINGS));
@@ -3036,34 +3080,51 @@ public final class BrowserActivity extends Activity {
             page.body.removeAllViews();
             boolean on=protection.isEnabled(),full=protection.subscriptionsLoaded(),allowed=protection.isAllowedSite(currentUrl);
             LinearLayout hero=DesignSystem.card(this);
-            String state=!on?"Protection off":allowed?"Site excepted":full?"Protection active":"Limited protection";
-            page.add(hero,page.text(state,24,on&&full&&!allowed?DesignSystem.TEAL:DesignSystem.WARNING,true));
-            TextView detail=page.text(!on?"Shield disabled":allowed?"The current site is excluded":full?"Verified subscription pair loaded":"Only the built-in bootstrap rules are available",13,DesignSystem.MUTED,false);
+            boolean loading=protection.preparing();
+            String state=!on?"Protection off":allowed?"Ads allowed here":loading?"Preparing protection":
+                protection.limited()?"Limited protection":"Protection active";
+            page.add(hero,page.text(state,24,on&&!protection.limited()&&!loading&&!allowed?DesignSystem.TEAL:DesignSystem.WARNING,true));
+            TextView detail=page.text(!on?"Turn on Shields to block ads and trackers while you browse.":
+                allowed?"Protection stays on for other sites.":
+                loading?"Opening the filters on your device…":
+                !full?"Only basic ad blocking is available. Tap Update to try again.":
+                protection.usingBundle()?"Using filters included with the app. No download needed.":
+                "Using saved filters. Updates run automatically.",13,DesignSystem.MUTED,false);
             detail.setPadding(0,dp(9),0,0);page.add(hero,detail);page.add(page.body,hero);
             page.heading("Current tab");
             page.add(page.body,page.text((tab==null?0:tab.blocked.get())+" blocked requests",19,DesignSystem.TEXT,true));
             page.gap(7);page.add(page.body,page.text((tab==null?0:tab.popups.get())+" blocked popups",15,DesignSystem.TEXT,false));
-            page.heading("Filter lists");
-            page.add(page.body,page.text(protection.domainRules()+" active network rules (including bootstrap)",15,DesignSystem.TEXT,true));
-            page.gap(6);page.add(page.body,page.text(protection.lastUpdated()>0?"Last verified update: "+new java.util.Date(protection.lastUpdated()):"No verified download recorded",12,DesignSystem.MUTED,false));
-            if(protection.recoveredSubscriptions())page.add(page.body,page.text("Using the previous verified filter generation.",13,DesignSystem.WARNING,false));
+            if(full&&!loading){
+                page.heading("Ad and tracker filters");
+                page.add(page.body,page.text(java.text.NumberFormat.getIntegerInstance().format(protection.subscriptionRules())+
+                    " network filters available",15,DesignSystem.TEXT,true));
+                if(protection.lastUpdated()>0){
+                    page.gap(6);page.add(page.body,page.text("Updated "+java.text.DateFormat.getDateInstance().format(
+                        new java.util.Date(protection.lastUpdated())),13,DesignSystem.MUTED,false));
+                }
+                if(protection.recoveredSubscriptions())page.add(page.body,page.text("Using a previous copy while we check for updates.",13,DesignSystem.WARNING,false));
+            }
             if(!protection.updateError().isEmpty())page.add(page.body,page.text(protection.updateError(),12,DesignSystem.WARNING,false));
             page.heading("Controls");
-            page.row("shield",on?"Turn shield off":"Turn shield on","Changes apply to open and future documents",()->{
+            page.row("shield",on?"Turn shield off":"Turn shield on","Refresh to apply this to everything already on the page",()->{
                 protection.setEnabled(!protection.isEnabled());
             });
-            if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl))page.row("globe",allowed?"Protect this site":"Allow this site","Only this exact site",()->{
+            if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl))page.row("globe",allowed?"Protect this site":"Allow ads on this site","Other sites won’t change",()->{
                 if(current()!=tab||!currentUrl.equals(tab.committedUrl)||!currentUrl.equals(tab.web.getUrl())){
                     page.dialog.dismiss();notice("The page changed. Open Shields again for the current site.");return;
                 }
                 try{protection.allowSite(currentUrl,!protection.isAllowedSite(currentUrl));}
                 catch(Exception error){notice("Site exception unavailable");}
             });
-            if(protection.isUpdating())
-                page.add(page.body,page.text("Refreshing original filter lists…",13,DesignSystem.PURPLE,true));
-            page.gap(10);page.add(page.body,page.text("Counts are intercepted requests, not a measured blocking percentage. Worker requests without exact document context, unsupported rule syntax and in-stream ads may remain.",12,DesignSystem.MUTED,false));
+            if(!loading&&protection.isUpdating())
+                page.add(page.body,page.text("Checking for updates…",13,DesignSystem.PURPLE,true));
+            page.gap(10);page.add(page.body,page.text("Shields protects this browser, not other apps. Some ads can still appear, including ads built into videos.",12,DesignSystem.MUTED,false));
+            page.row("info","About these filters","EasyList and EasyPrivacy",()->
+                new AlertDialog.Builder(this).setTitle("Filter credits")
+                    .setMessage(BrowserFilterBundle.CREDIT).setPositiveButton("Close",null).show());
         };
         page.topAction("Update",()->{
+            if(protection.preparing()){notice("Opening your saved filters…");return;}
             if(protection.isUpdating()){notice("Filter update in progress");return;}
             protection.refresh(true,(ok,msg)->{if(!isFinishing()&&!isDestroyed())notice(msg);});
         });
@@ -3436,6 +3497,7 @@ public final class BrowserActivity extends Activity {
         boolean desktop,popup;
         // A child may outlive its opener. Do not retain a closed WebView.
         java.lang.ref.WeakReference<BrowserTab> popupOpener;
+        BrowserNavigationPolicy.PopupStart popupStart; // ephemeral; never restored
         final java.util.Set<String> siteGrants=new java.util.LinkedHashSet<>();
         final java.util.Map<String,java.util.Set<String>> grantedDeviceOrigins=new java.util.LinkedHashMap<>();
         volatile String committedUrl; // worker interception reads the accepted document off the UI thread

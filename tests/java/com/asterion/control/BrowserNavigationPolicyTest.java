@@ -6,7 +6,35 @@ public final class BrowserNavigationPolicyTest {
         assertions++;
         if(!expected.equals(actual))throw new AssertionError("Expected "+expected+"; got "+actual);
     }
+    private static void firstPopup(){
+        String page="https://reader.test/story",target="https://ads.test/promo";
+        java.util.function.Supplier<BrowserNavigationPolicy.PopupStart> start=()->
+            BrowserNavigationPolicy.PopupStart.from(page,page,7,0);
+        var direct=start.get();
+        equal(page,direct.take(target,false,page,page,7,0));
+        equal(true,direct.take(target,false,page,page,7,0)==null);
+        var blank=start.get();
+        equal(true,blank.take("about:blank",false,page,page,7,0)==null);
+        equal(true,blank.pending());
+        equal(true,blank.started("about:blank",0));
+        equal(page,blank.take(target,false,page,page,7,1));
+        var repeatBlank=start.get();
+        equal(true,repeatBlank.started("about:blank",0));
+        equal(false,repeatBlank.started("about:blank",1));
+        equal(true,repeatBlank.take(target,false,page,page,7,2)==null);
+        var unobservedStart=start.get();
+        equal(false,unobservedStart.started("https://accounts.test/login",0));
+        equal(true,unobservedStart.take(target,false,page,page,7,1)==null);
+        equal(true,start.get().take(target,true,page,page,7,0)==null); // HTTP redirect
+        equal(true,start.get().take(target,false,page,page,8,0)==null); // opener reload
+        equal(true,start.get().take(target,false,page,page,7,1)==null); // owner navigation
+        equal(true,start.get().take(target,false,null,page,7,0)==null); // opener closed
+        equal(true,start.get().take(target,false,page,"https://reader.test/other",7,0)==null);
+        equal(true,start.get().take("file:///example",false,page,page,7,0)==null);
+        equal(true,BrowserNavigationPolicy.PopupStart.from(null,page,7,0)==null);
+    }
     public static void main(String[] args){
+        firstPopup();
         String home=BrowserNavigationPolicy.HOME;
         equal(home,BrowserNavigationPolicy.resolve("",P));
         equal(home,BrowserNavigationPolicy.resolve(home,P));

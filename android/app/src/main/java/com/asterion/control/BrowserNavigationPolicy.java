@@ -212,7 +212,7 @@ final class BrowserNavigationPolicy {
     }
     /** The browser supplies a singleton Referer, not a list. Ignore
      * conflicting spellings, impossible wire fragments and credentials. */
-    private static String observedHttpReferrer(Map<String,String> headers){
+    static String observedHttpReferrer(Map<String,String> headers){
         if(headers==null)return "";
         String referrer=null;
         for(Map.Entry<String,String> entry:headers.entrySet()){
@@ -234,6 +234,37 @@ final class BrowserNavigationPolicy {
     static String exactWorkerReferrer(Map<String,String> headers){
         String referrer=observedHttpReferrer(headers);
         return !referrer.isEmpty()&&offersDocumentPath(referrer)?referrer:"";
+    }
+    /** Only the browser's no-cors hyperlink audit signature can supply a
+     * ping type. Ping-To is a destination, never the initiating document.
+     * When Ping-From is withheld, reduced, conflicting, or no longer the
+     * tab's committed address, the ordinary unknown-type policy remains. */
+    static boolean boundHyperlinkAudit(Map<String,String> headers,String tabPage,String committed){
+        if(headers==null||committed==null||committed.length()>8192||!committed.equals(tabPage))return false;
+        String destination=null,mode=null,content=null,from=null,to=null;
+        for(var entry:headers.entrySet()){
+            String name=entry.getKey();
+            if(name==null)continue;
+            String value=entry.getValue();
+            if("referer".equalsIgnoreCase(name))return false; // hyperlink auditing suppresses Referer
+            if("sec-fetch-dest".equalsIgnoreCase(name)){
+                if(destination!=null||!"empty".equals(value))return false;
+                destination=value;
+            }else if("sec-fetch-mode".equalsIgnoreCase(name)){
+                if(mode!=null||!"no-cors".equals(value))return false;
+                mode=value;
+            }else if("content-type".equalsIgnoreCase(name)){
+                if(content!=null||!"text/ping".equals(value))return false;
+                content=value;
+            }else if("ping-from".equalsIgnoreCase(name)){
+                if(from!=null||!committed.equals(value))return false;
+                from=value;
+            }else if("ping-to".equalsIgnoreCase(name)){
+                if(to!=null||value==null||value.length()>8192||value.indexOf(',')>=0||!isWeb(value))return false;
+                to=value;
+            }
+        }
+        return destination!=null&&mode!=null&&content!=null&&from!=null&&to!=null&&isWeb(committed);
     }
     static String resourceRulePage(String tabPage,Map<String,String> headers){
         String referrer=observedHttpReferrer(headers);
@@ -388,5 +419,38 @@ final class BrowserNavigationPolicy {
     }
     static boolean sameDocument(String committed,String current){
         return isWeb(committed)&&isWeb(current)&&committed.equals(current);
+    }
+    /** One native-created child may present one initial web destination.
+     * UI-thread only, never persisted. A provisional about:blank can precede
+     * it. Explicit owner navigation, reload, another opener generation,
+     * a prior web start or a redirect cannot reuse this launch. */
+    static final class PopupStart {
+        private final String originPage;
+        private final long openerEpoch;
+        private long childEpoch;
+        private boolean pending=true, blankStarted;
+        private PopupStart(String page,long opener,long child){
+            originPage=page;openerEpoch=opener;childEpoch=child;
+        }
+        static PopupStart from(String committed,String visible,long opener,long child){
+            return sameDocument(committed,visible)&&committed.length()<=8192?
+                new PopupStart(committed,opener,child):null;
+        }
+        boolean pending(){return pending;}
+        boolean started(String url,long before){
+            if(pending&&!blankStarted&&childEpoch==before&&HOME.equals(url)){
+                blankStarted=true;childEpoch++;return true;
+            }
+            pending=false;return false;
+        }
+        String take(String target,boolean redirect,String committed,String visible,long opener,long child){
+            if(!pending||openerEpoch!=opener||childEpoch!=child||!originPage.equals(committed)||
+                !originPage.equals(visible)){
+                pending=false;return null;
+            }
+            if(HOME.equals(target)&&!redirect)return null;
+            pending=false;
+            return !redirect&&isWeb(target)?originPage:null;
+        }
     }
 }

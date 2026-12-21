@@ -132,11 +132,91 @@ public final class BrowserNetworkRulesTest {
         expect(book,"https://temporary.test/tile",page,"image",false,0);
         expect(book,"https://other-temporary.test/tile",page,"image",false,0);
     }
+    private static void nestedHostPaths(BrowserSiteBoundary sites){
+        BrowserNetworkRules.Builder in=new BrowserNetworkRules.Builder(sites);
+        check(in.accept("||cdn.test*/sp.js|"),"nested CDN script rule rejected");
+        check(in.accept("||cdn.test*/pixel.gif?$image,domain=publisher.test"),"nested scoped image rule");
+        check(in.accept("@@||cdn.test*/payment/sp.js|$script,domain=merchant.test"),"nested checkout exception");
+        check(in.accept("||cdn.test*/Case.js$match-case"),"nested path match-case");
+        check(in.accept("||cdn.test*/retired.js"),"candidate to disable");
+        check(!in.accept("||cdn.test*/retired.js$badfilter"),"nested path badfilter");
+        for(String wrong:new String[]{"||cdn.test*/","||cdn.test*/?q=", "||cdn.test*/a","||cdn.test*/**",
+                "||cdn.*/*/sp.js","||cdn.test*host/sp.js","||cdn.test*/foo*bar"})
+            check(!in.accept(wrong),"partial host or non-literal nested path accepted: "+wrong);
+        var book=in.build();
+        String page="https://publisher.test/story";
+        for(String u:new String[]{"https://cdn.test/sp.js","https://assets.cdn.test/folder/sp.js",
+                "https://assets.CDN.TEST:8443/deep/SP.JS#here"})
+            expect(book,u,page,"script",false,1);
+        for(String u:new String[]{"https://cdn.test/","https://cdn.test/folder/shop.js",
+                "https://cdn.test/folder/sp.js?version=1","https://cdn.test/sp.js/other",
+                "https://cdn.test/download?example=/sp.js","https://cdn.test/shop#/sp.js",
+                "https://cdn.test/folder%2Fsp.js","https://cdn.test.example.org/folder/sp.js",
+                "https://notcdn.test/folder/sp.js","https://unrelated.test/https://cdn.test/folder/sp.js",
+                "https://cdn.test@unrelated.test/folder/sp.js","https://cdn.test/x/retired.js"})
+            expect(book,u,page,"script",false,0);
+        expect(book,"https://cdn.test/metrics/pixel.gif?id=7",page,"image",false,1);
+        expect(book,"https://cdn.test/metrics/pixel.gif",page,"image",false,0);
+        expect(book,"https://cdn.test/download?to=/pixel.gif?id=7",page,"image",false,0);
+        expect(book,"https://cdn.test/metrics/pixel.gif?id=7","https://merchant.test/","image",false,0);
+        expect(book,"https://cdn.test/metrics/pixel.gif?id=7",page,"script",false,0);
+        expect(book,"https://cdn.test/metrics/Case.js",page,"script",false,1);
+        expect(book,"https://cdn.test/metrics/case.js",page,"script",false,0);
+        expect(book,"https://cdn.test/payment/sp.js","https://merchant.test/","script",false,-1);
+        expect(book,"https://cdn.test/payment/sp.js",page,"script",false,1);
+        expect(book,"https://cdn.test/app/sp.js",page,"",true,0);
+    }
+    private static void popupTypes(BrowserSiteBoundary sites){
+        BrowserNetworkRules.Builder input=new BrowserNetworkRules.Builder(sites);
+        check(input.accept("||sponsor.test^$popup"),"the bundled popup resource type was rejected");
+        check(input.accept("@@||sponsor.test/sign-in^$popup"),"sign-in popup exception");
+        check(input.accept("||ordinary.test^"),"ordinary resource block");
+        check(input.accept("||partner.test^$popup,third-party,domain=reader.test"),"scoped popup block");
+        check(input.accept("@@||sponsor.test/checkout^$popup,domain=member.test"),"scoped popup exception");
+        check(input.accept("||promo.test^$subdocument,popup"),"multiple explicit request types");
+        check(input.accept("||disabled.test^$popup"),"candidate for disable");
+        check(!input.accept("||disabled.test^$popup,badfilter"),"disable exact popup rule");
+        check(input.accept("||same.test^$script"),"ordinary typed resource block");
+        check(input.accept("@@||same.test^$popup"),"unrelated popup exception");
+        check(input.accept("||sponsor.test/critical^$popup,important"),"specific important popup rule");
+        check(input.accept("@@||sponsor.test/critical^$popup"),"same-target ordinary exception");
+        check(input.accept("||sibling.test^$third-party,popup"),"strict party dependent block");
+        BrowserNetworkRules.Book book=input.build();
+        String page="https://reader.test/story";
+        expect(book,"https://sponsor.test/path",page,"popup",false,1);
+        expect(book,"https://sponsor.test/sign-in?state=ok",page,"popup",false,-1);
+        expect(book,"https://sponsor.test/path",page,"script",false,0);
+        expect(book,"https://sponsor.test/path",page,"",false,0);
+        expect(book,"https://sponsor.test/path",page,"",true,0);
+        expect(book,"https://ordinary.test/path",page,"popup",false,0);
+        expect(book,"https://partner.test/ad",page,"popup",false,1);
+        expect(book,"https://partner.test/ad","https://wrong.test/","popup",false,0);
+        expect(book,"https://sibling.test/ad","https://other.sibling.test/","popup",false,0);
+        expect(book,"https://sponsor.test/checkout","https://member.test/home","popup",false,-1);
+        expect(book,"https://promo.test/deal",page,"subdocument",false,1);
+        expect(book,"https://promo.test/deal",page,"popup",false,1);
+        expect(book,"https://promo.test/deal",page,"script",false,0);
+        expect(book,"https://disabled.test/",page,"popup",false,0);
+        expect(book,"https://sponsor.test/path",null,"popup",false,1);
+        expect(book,"https://sponsor.test/checkout",null,"popup",false,-1);
+        expect(book,"https://partner.test/ad",null,"popup",false,0);
+        expect(book,"https://sibling.test/ad",null,"popup",false,0);
+        expect(book,"https://sponsor.test.example.test/path",null,"popup",false,0);
+        expect(book,"https://same.test/asset",page,"script",false,1);
+        expect(book,"https://same.test/asset",page,"",false,0);
+        expect(book,"https://sponsor.test/critical",page,"popup",false,1);
+        check(book.decision("https://sponsor.test/ad",page,"popup",false,true)==0,
+            "genericblock applies to unscoped popup rules");
+        check(book.decision("https://partner.test/ad",page,"popup",false,true)==1,
+            "genericblock retains source-specific popup rules");
+    }
     public static void main(String[] args)throws Exception{
         Path asset=Path.of(args.length==0?"android/app/src/browserData/assets/"+BrowserSiteBoundary.ASSET:args[0]);
         BrowserSiteBoundary suffixes=BrowserSiteBoundary.readPinned(Files.newInputStream(asset));
         check(suffixes.isLoaded(),"pinned ICANN and PRIVATE suffix asset loaded");
         destinationScopes(suffixes);
+        nestedHostPaths(suffixes);
+        popupTypes(suffixes);
         BrowserNetworkRules.Builder builder=new BrowserNetworkRules.Builder(suffixes);
         String[] rules={
             "||adnet.test^","||publisher.test/assets/promotions/*$~third-party",
