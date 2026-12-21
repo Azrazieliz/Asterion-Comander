@@ -42,7 +42,7 @@ final class BrowserDownloadPanel {
         DesignSystem.clickable(v,owner,DesignSystem.SURFACE2,DesignSystem.EDGE,12);
         v.setOnClickListener(w->action.run());return v;
     }
-    void choose(String url){
+    void choose(String url,java.util.function.BooleanSupplier stillCurrent){
         if(!BrowserDownloadContract.supportedUrl(url)){notice("Nexus transfers require an HTTPS link");return;}
         notice("Checking Nexus transfers");
         IO.execute(()->{
@@ -51,6 +51,7 @@ final class BrowserDownloadPanel {
                 JSONArray choices=result.optJSONArray("choices");
                 owner.runOnUiThread(()->{
                     if(!alive())return;
+                    if(!stillCurrent.getAsBoolean()){notice("The page changed. Start the download again from its page.");return;}
                     if(choices==null||choices.length()==0){
                         JSONArray reasons=result.optJSONArray("unavailable");
                         JSONObject problem=reasons==null?null:reasons.optJSONObject(0);
@@ -70,10 +71,12 @@ final class BrowserDownloadPanel {
                     java.util.concurrent.atomic.AtomicBoolean selected=new java.util.concurrent.atomic.AtomicBoolean();
                     new AlertDialog.Builder(owner).setTitle("Download with Nexus")
                         .setItems(names.toArray(new String[0]),(d,n)->{
-                            if(alive()&&n>=0&&n<offered.size()&&selected.compareAndSet(false,true))
-                                submit(url,offered.get(n));
+                            if(!alive()||n<0||n>=offered.size()||!selected.compareAndSet(false,true))return;
+                            if(!stillCurrent.getAsBoolean()){notice("The page changed. No transfer was sent.");return;}
+                            submit(url,offered.get(n));
                         })
-                        .setNegativeButton("Cancel",null).show();
+                        .setNegativeButton("Cancel",(d,w)->selected.set(true))
+                        .setOnDismissListener(d->selected.set(true)).show();
                 });
             }catch(Exception e){owner.runOnUiThread(()->notice("Signed transfer discovery unavailable"));}
         });

@@ -119,8 +119,9 @@ DOUBLES = {
             public String message="",title="";
             public String[] items=new String[0];
             public Select select,positive;
+            public java.util.function.Consumer<AlertDialog> onDismiss;
             public void show(){owner.dialogs.add(this);}
-            public void dismiss(){}
+            public void dismiss(){if(onDismiss!=null)onDismiss.accept(this);}
             public boolean isShowing(){return true;}
             public static class Builder {
                 final AlertDialog dialog=new AlertDialog();
@@ -132,6 +133,7 @@ DOUBLES = {
                 public Builder setNegativeButton(String label,Select handler){return this;}
                 public Builder setNeutralButton(String label,Select handler){return this;}
                 public Builder setView(android.view.View view){return this;}
+                public Builder setOnDismissListener(java.util.function.Consumer<AlertDialog> cb){dialog.onDismiss=cb;return this;}
                 public AlertDialog create(){return dialog;}
                 public AlertDialog show(){dialog.show();return dialog;}
             }

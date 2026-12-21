@@ -290,7 +290,7 @@ def test_default_location_has_no_profile_chooser_or_silent_setup_when_missing():
 def test_signed_in_browser_download_is_not_delegated_with_credentials():
     browser=source("BrowserActivity.java")
     flow=method(browser,"private void confirmDownload(","private void rememberDownload(")
-    assert 'originTab.navigationEpoch!=epoch' in flow
+    assert 'originTab.navigationEpoch==epoch' in flow
     assert 'origin.equals(verifiedActiveHttpsOrigin())' in flow
     assert 'addRequestHeader("Cookie"' not in flow
     assert 'BrowserOriginDownload.save(' in flow

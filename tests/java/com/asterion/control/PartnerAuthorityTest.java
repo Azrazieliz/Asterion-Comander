@@ -177,7 +177,7 @@ public final class PartnerAuthorityTest {
         }
     }
     private static AlertDialog choose(Host host,BrowserDownloadPanel browser)throws Exception{
-        browser.choose("https://example.org/fixture");
+        browser.choose("https://example.org/fixture",()->true);
         AlertDialog dialog=host.dialogs.poll(4,TimeUnit.SECONDS);
         if(dialog==null)throw new AssertionError("Missing browser result: "+host.notices);
         host.notices.clear();

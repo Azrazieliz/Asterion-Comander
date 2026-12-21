@@ -1578,6 +1578,18 @@ public final class BrowserActivity extends Activity {
         String origin=privateDownload?"":BrowserDownloadContract.httpsOriginOf(url);
         boolean signedIn=!origin.isEmpty()&&origin.equals(verifiedActiveHttpsOrigin())&&
             originTab!=null&&hasBrowserDownloadSession(url);
+        // A single visible offer can choose exactly one route. Navigation can
+        // change underneath a modal dialog, including during Nexus discovery.
+        java.util.function.BooleanSupplier stillCurrent=()->originTab!=null&&originTab==current()&&
+            originTab.navigationEpoch==epoch&&originTab.web.getParent()==viewport&&activeBrowser==this&&
+            !isFinishing()&&!isDestroyed()&&(!signedIn||origin.equals(verifiedActiveHttpsOrigin()));
+        java.util.concurrent.atomic.AtomicBoolean answered=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.function.BooleanSupplier claimReview=()->{
+            if(!answered.compareAndSet(false,true))return false;
+            if(stillCurrent.getAsBoolean())return true;
+            notice("The page changed. Start the download again from its page.");
+            return false;
+        };
         AlertDialog.Builder downloadDialog=new AlertDialog.Builder(this)
             .setTitle("Save download?")
             .setMessage(filename+"\n"+host+size+"\n\n"+(signedIn?
@@ -1585,10 +1597,8 @@ public final class BrowserActivity extends Activity {
                 "Save with Android Downloads without sharing Browser sign-in.")+
                 (privateDownload?" The file and its Android download record remain outside private browsing.":""))
             .setPositiveButton("Save", (dialog,which)->{
+                if(!claimReview.getAsBoolean())return;
                 if(signedIn){
-                    if(originTab!=current()||originTab.navigationEpoch!=epoch||!origin.equals(verifiedActiveHttpsOrigin())){
-                        notice("The site changed. Start the download again from its page.");return;
-                    }
                     saveSignedInDownload(url,origin,filename,agent,mime);return;
                 }
                 try {
@@ -1605,9 +1615,10 @@ public final class BrowserActivity extends Activity {
                         notice("Android queued the file, but Browser history could not be saved.");
                     else notice("Download queued in Android Downloads");
                 }catch(Exception e){notice("Download could not be queued.");}
-            }).setNegativeButton("Cancel", null);
+            }).setNegativeButton("Cancel",(d,w)->answered.set(true))
+            .setOnDismissListener(d->answered.set(true));
         if(!privateDownload&&BrowserDownloadContract.supportedUrl(url))downloadDialog.setNeutralButton("Send to Nexus",
-            (dialog,which)->new BrowserDownloadPanel(this).choose(url));
+            (dialog,which)->{if(claimReview.getAsBoolean())new BrowserDownloadPanel(this).choose(url,stillCurrent);});
         downloadDialog.show();
     }
     private void saveSignedInDownload(String url,String origin,String filename,String agent,String mime){
