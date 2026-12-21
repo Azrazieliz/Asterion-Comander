@@ -300,6 +300,10 @@ public final class ControlNativeVoiceJniTest {
             require(!runtime.status().microphoneActive(),"Permission alone activated microphone");
             long microphone=runtime.beginInput(16000,1,"fr",NativeVoiceRuntime.Input.OWNER_MICROPHONE);
             require(!runtime.input(microphone,0,new short[320]),"PCM admitted before actual capture-start observation");
+            // Match the physical capture controller: native admission is asynchronous,
+            // and even an admitted native turn cannot receive PCM before AudioRecord starts.
+            until(()->runtime.captureReady(microphone),"Actual native capture slot never became ready");
+            require(!runtime.input(microphone,0,new short[320]),"Native admission alone authorized microphone PCM");
             require(runtime.captureStarted(microphone),"Controlled capture start rejected");
             runtime.microphonePermission(false);
             require(!runtime.status().microphoneActive()&&!runtime.input(microphone,0,new short[320])&&captureStops.contains(microphone),

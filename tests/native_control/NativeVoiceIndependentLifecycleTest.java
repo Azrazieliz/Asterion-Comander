@@ -91,6 +91,9 @@ public final class NativeVoiceIndependentLifecycleTest {
         final Callbacks callbacks = new Callbacks();
         final AtomicInteger captureStops = new AtomicInteger(), submitted = new AtomicInteger(), recognized = new AtomicInteger();
         final AtomicInteger nullRecognition = new AtomicInteger();
+        volatile boolean holdStop;
+        final java.util.concurrent.CountDownLatch stopEntered=new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch stopRelease=new java.util.concurrent.CountDownLatch(1);
         final Sink sink = new Sink();
         final NativeVoiceRuntime runtime = new NativeVoiceRuntime(engine,
             new NativeVoiceRuntime.Dialogue() {
@@ -98,7 +101,14 @@ public final class NativeVoiceIndependentLifecycleTest {
                     submitted.incrementAndGet(); return true;
                 }
                 @Override public void cancel(long epoch) {}
-            }, epoch -> captureStops.incrementAndGet(), (rate, channels, maximum) -> sink,
+            }, epoch -> {
+                captureStops.incrementAndGet();
+                if(holdStop){
+                    stopEntered.countDown();
+                    try{if(!stopRelease.await(3,TimeUnit.SECONDS))throw new IllegalStateException("test capture did not release");}
+                    catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new IllegalStateException(stopped);}
+                }
+            }, (rate, channels, maximum) -> sink,
             new NativeVoiceRuntime.Listener() {
                 @Override public void changed(NativeVoiceRuntime.Status status) {}
                 @Override public void recognized(long epoch, NativeVoiceRuntime.Recognition value) {
@@ -121,6 +131,22 @@ public final class NativeVoiceIndependentLifecycleTest {
             callbacks.rejecting = false;
             engine.release.countDown();
             try { runtime.close(); } finally { sink.pauseAndFlush(); sink.close(); }
+        }
+    }
+
+    static void pollCannotReportTerminalBeforeDeviceStop()throws Exception{
+        try(Fixture f=new Fixture()){
+            f.runtime.beginInput(16000,1,"en",NativeVoiceRuntime.Input.AUTHORIZED_RECORDING);
+            f.holdStop=true;
+            Thread stop=new Thread(f.runtime::stop);stop.start();
+            try{
+                require(f.stopEntered.await(2,TimeUnit.SECONDS),"teardown did not begin");
+                NativeVoiceRuntime.Status during=f.runtime.status();
+                require(during.state()==NativeVoiceRuntime.State.PROCESSING&&"device_teardown_in_progress".equals(during.reason()),
+                    "poll exposed a settled state while capture.stop was still pending: "+during);
+            }finally{f.holdStop=false;f.stopRelease.countDown();stop.join(2000);}
+            require(!stop.isAlive()&&f.runtime.status().state()==NativeVoiceRuntime.State.STOPPED,"Stop did not settle");
+            f.runtime.beginInput(16000,1,"en",NativeVoiceRuntime.Input.AUTHORIZED_RECORDING);
         }
     }
 
@@ -252,6 +278,7 @@ public final class NativeVoiceIndependentLifecycleTest {
         run("late_native_finish_after_replacement", NativeVoiceIndependentLifecycleTest::delayedFinishCannotEnterReplacement);
         run("valid_controlled_final_dispatch", NativeVoiceIndependentLifecycleTest::validFinalStillDispatches);
         run("capture_start_with_rejected_callbacks", NativeVoiceIndependentLifecycleTest::failedCapturePublicationCannotReportStarted);
+        run("poll_during_actual_device_teardown", NativeVoiceIndependentLifecycleTest::pollCannotReportTerminalBeforeDeviceStop);
         run("mute_while_native_recognition_is_processing", NativeVoiceIndependentLifecycleTest::muteRetiresProcessingMicrophoneTurn);
         long passed = results.stream().filter(Result::passed).count();
         StringBuilder json = new StringBuilder("{\"schema\":\"asterion.control.independent-voice-lifecycle/1\",\"ok\":")

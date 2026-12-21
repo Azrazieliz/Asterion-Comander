@@ -474,7 +474,14 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         synchronized (gate) { listenerFailed = true; }
         terminate(turn, State.FAILED, "voice_listener_failed");
     }
-    private Status snapshot() { return new Status(epoch, state, permission, muted, activeCapture, captureUncertain, language, replyOrigin, reason); }
+    private Status snapshot() {
+        // The internal terminal fence prevents late PCM immediately, but the
+        // physical device or dialogue cancellation can still be in progress.
+        // Pollers must observe the same settlement boundary as listeners.
+        boolean retiring=retiringEpoch!=0&&retiringEpoch==epoch;
+        return new Status(epoch,retiring?State.PROCESSING:state,permission,muted,activeCapture,captureUncertain,
+            language,replyOrigin,retiring?"device_teardown_in_progress":reason);
+    }
     private void publish(long turn) {
         if (listenerFailed || retiringEpoch!=0&&retiringEpoch==turn) return;
         Status value = snapshot();
