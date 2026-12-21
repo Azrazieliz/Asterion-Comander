@@ -397,3 +397,54 @@ fn a_clarified_assertion_retracts_with_its_original_or_disambiguation_sources(){
         assert_eq!(answer["answers"]["solutions"][0]["evidence"][0]["sources"],json!(["independent/inspection"]));
     }
 }
+
+#[test]
+fn explicit_self_repair_revises_the_original_instead_of_asserting_a_new_subject(){
+    let initial=finish(request("Rowan stores linen.","utterance:repair/initial"),20000);
+    let bases=&initial["context"]["knowledge"]["bases"];
+    assert_eq!(bases.as_array().unwrap().len(),1,"{}",brief(&initial));
+    for (i,text) in ["I mean Rowan stores wool.","I meant Rowan stores wool.",
+        "I mean wool instead of linen.","No, I mean Rowan stores wool."].iter().enumerate(){
+        let mut q=request(text,&format!("utterance:repair/next-{i}"));
+        for k in ["knowledge","discourse","nativeLearning"]{q[k]=initial["context"][k].clone();}
+        let result=finish(q,20000);
+        assert_eq!(result["revisionReceipt"]["supersededFact"],bases[0]["id"],"{text}: {}",brief(&result));
+        let now=result["context"]["knowledge"]["bases"].as_array().unwrap();
+        assert_eq!(now.len(),1,"{text}: {now:?}");
+        assert_eq!(now[0]["atom"],atom("store",json!(["rowan","wool"]),false));
+        assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    }
+}
+
+#[test]
+fn explicit_present_tense_clarification_binds_to_the_pending_question(){
+    let mut q=request("Does it support gravel?","utterance:repair/ambiguous");
+    q["facts"]=json!([fact("verified","support",json!(["elm","gravel"]),false,"scene/gravel")]);
+    q["discourse"]=json!({"source":"utterance:repair/focus","independentFocus":true,"focus":[
+        atom("own",json!(["ash","elm"]),false)
+    ]});
+    let pending=finish(q,20000);
+    assert_eq!(pending["blocker"]["detail"]["options"],json!(["ash","elm"]));
+    for (i,text) in ["I mean the second one.","I mean Elm.","I meant option 2."].iter().enumerate(){
+        let mut next=request(text,&format!("utterance:repair/selection-{i}"));
+        for k in ["knowledge","discourse","nativeLearning"]{next[k]=pending["context"][k].clone();}
+        let resolved=finish(next,20000);
+        assert_eq!(resolved["answers"]["status"],"supported","{text}: {}",brief(&resolved));
+        assert_eq!(resolved["meaning"]["clarifiedBy"]["value"],"elm");
+        assert_eq!(resolved["meaning"]["act"],"query");
+        assert_eq!(resolved["context"]["knowledge"]["bases"],pending["context"]["knowledge"]["bases"]);
+    }
+}
+
+#[test]
+fn explicit_self_repair_does_not_invent_an_authorized_target(){
+    let result=finish(request("I mean River keeps the journal.","utterance:repair/without-target"),20000);
+    assert_eq!(result["objectiveComplete"],false,"{}",brief(&result));
+    assert_eq!(result["context"]["knowledge"]["bases"],json!([]));
+    let initial=finish(request("Rowan stores linen.","utterance:repair/idiom"),20000);
+    let mut q=request("I mean well.","utterance:repair/unclear");
+    for k in ["knowledge","discourse","nativeLearning"]{q[k]=initial["context"][k].clone();}
+    let unclear=finish(q,20000);
+    assert_eq!(unclear["objectiveComplete"],false,"{}",brief(&unclear));
+    assert_eq!(unclear["context"]["knowledge"]["bases"],initial["context"]["knowledge"]["bases"]);
+}

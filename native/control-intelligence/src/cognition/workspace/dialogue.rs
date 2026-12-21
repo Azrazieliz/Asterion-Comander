@@ -444,12 +444,21 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
         }
     }
     let mut ask=raw.ends_with('?')||(carried_subject.is_some()&&s.discourse["meaning"]["act"]=="query");
-    let correction=matches!(words,["actually"|"actually,"|"correction:"|"no,"|"rather,"|"i",..] if
-        words[0]!="i"||words.get(1)==Some(&"meant"));
-    if correction{
-        if words[0]!="i"{words=&words[1..];}
-        if let ["i","meant"|"mean",tail @ ..]=words{words=tail;}
-    }
+    let marked=matches!(words,["actually"|"actually,"|"correction:"|"no,"|"rather,",..]);
+    if marked{words=&words[1..];}
+    let correction=if let [speaker,verb,tail @ ..]=words{
+        if self_repair_lead(speaker,verb){
+            // A bare present-tense complement can be an idiom ("I mean
+            // well"), not permission to overwrite the previous assertion.
+            // A pending reference choice is handled before composition.
+            let contrasted=tail.ends_with(&["instead"])||tail.windows(2).any(|p|p==["instead","of"]||p==["rather","than"])||
+                tail.iter().skip(1).any(|w|*w=="not");
+            if !marked&&*verb=="mean"&&!contrasted&&!tail.iter().any(|w|relation(w).is_some()){
+                return Err(json!({"kind":"correction-target"}));
+            }
+            words=tail;true
+        }else{marked}
+    }else{marked};
     if !ask&&!correction{
         if let ["if"|"whenever",tail @ ..]=words{return conditional(s,tail);}
     }
@@ -541,6 +550,10 @@ fn compose(s:&Interaction,source:&str,alternative:usize)->Result<Value,Value>{
     Ok(meaning)
 }
 
+fn self_repair_lead(speaker:&str,verb:&str)->bool{
+    speaker.eq_ignore_ascii_case("i")&&(verb.eq_ignore_ascii_case("mean")||verb.eq_ignore_ascii_case("meant"))
+}
+
 // An unresolved pronoun is a suspended interpretation, never a new fact.
 // Keep its source in this discourse only; the next answer must select one
 // of the offered referents. No authority or executable plan is retained.
@@ -548,9 +561,13 @@ fn clarification(s:&Interaction)->Option<(String,Value)>{
     let pending=&s.discourse["clarification"];
     let options=pending["detail"]["options"].as_array()?;
     let text=s.text.trim().trim_end_matches(['.','!']).trim();
-    let lower=text.to_lowercase();
-    let name=text.get(0..8).filter(|prefix|prefix.eq_ignore_ascii_case("i meant ")).map(|_|&text[8..]).unwrap_or(text);
-    let ord=lower.strip_prefix("i meant ").unwrap_or(&lower);
+    // Keep the original spelling for exact identity matching; only the
+    // ordinal syntax is normalized. Reuse the same repair cue as compose.
+    let name=text.split_once(char::is_whitespace).and_then(|(speaker,rest)|{
+        let (verb,value)=rest.trim_start().split_once(char::is_whitespace)?;
+        self_repair_lead(speaker,verb).then_some(value.trim_start())
+    }).unwrap_or(text);
+    let lower=name.to_lowercase();let ord=lower.as_str();
     let ordinal=ord.strip_prefix("the ").unwrap_or(ord);
     let ordinal=ordinal.strip_suffix(" one").unwrap_or(ordinal);
     let numbered=ord.strip_prefix("option ").and_then(|number|{
