@@ -579,10 +579,16 @@ public final class ControlCognitionRuntime {
     private JSONObject executePartnerTask(JSONObject request,ControlCognitiveTasks.Execution execution)throws Exception{
         JSONObject checkpoint=execution.checkpoint(),proposal=request.getJSONObject("proposal");String id=checkpoint.optString("partner_request_id","");
         String pkg=proposal.getString("package"),action=proposal.getString("action");
+        JSONObject immediate=null;
+        // A crash between saving the conflict and settling the task must not
+        // turn a later convenient provider status into proof of its outcome.
+        if(!id.isEmpty()&&"conflicting_partner_observations".equals(checkpoint.opt("stage")))
+            return conflictingPartnerObservations(pkg,id);
         if(id.isEmpty()){
             id="cognitive-"+execution.taskId();proposal.put("request_id",id);
             execution.checkpoint(checkpoint.put("partner_request_id",id).put("stage","partner_dispatch_started"));
-            checkpoint.put("submission",AssistantPartnerEvidence.durable(pkg,action,id,execute(request)));execution.checkpoint(checkpoint);
+            immediate=AssistantPartnerEvidence.durable(pkg,action,id,execute(request));
+            checkpoint.put("submission",immediate);execution.checkpoint(checkpoint);
         }else{
             // The old schema retained raw provider envelopes. Compact any
             // existing private receipt before the next checkpoint, never invoke again.
@@ -592,7 +598,40 @@ public final class ControlCognitionRuntime {
             }
         }
         for(;;){execution.checkCancelled();
-            JSONObject seen=AssistantPartnerEvidence.durable(pkg,action,id,AppBridge.operation(app,pkg,id,false));
+            // Some approved providers complete a read inline and do not implement
+            // status afterwards. Its exact invocation receipt is the observation;
+            // it is not an independent postcondition for an external action.
+            // After a restart a saved receipt never authorizes fresh access.
+            JSONObject seen;
+            boolean inlineTerminal=immediate!=null&&Boolean.TRUE.equals(immediate.opt("receipt_bound"))&&
+                PartnerDispatchPolicy.terminal(immediate.optString("status"));
+            if(inlineTerminal&&(!"completed".equals(immediate.opt("status"))||immediate.has("metadata"))){
+                seen=immediate;
+            }else{
+                try{
+                    JSONObject checked=AppBridge.operation(app,pkg,id,false);
+                    if("receipt_authority_changed".equals(checked.opt("status")))throw new SecurityException();
+                    seen=AssistantPartnerEvidence.durable(pkg,action,id,checked);
+                    // A read may return its output only via status. If it does
+                    // not, preserve the known inline completion, not a local
+                    // transport error as a new provider fact.
+                    if(inlineTerminal&&("stale_or_conflicting_partner_observation".equals(checked.opt("reason"))||
+                            (Boolean.TRUE.equals(seen.opt("receipt_bound"))&&!"completed".equals(seen.opt("status"))&&
+                             (Boolean.TRUE.equals(seen.opt("ok"))||PartnerDispatchPolicy.terminal(seen.optString("status")))))){
+                        checkpoint.put("stage","conflicting_partner_observations");execution.checkpoint(checkpoint);
+                        return conflictingPartnerObservations(pkg,id);
+                    }
+                    if(inlineTerminal&&(!Boolean.TRUE.equals(seen.opt("receipt_bound"))||!Boolean.TRUE.equals(seen.opt("ok"))))
+                        seen=immediate;
+                }
+                catch(SecurityException changed){
+                    return new JSONObject().put("request_id",id).put("package",pkg)
+                        .put("objectiveComplete",false).put("blocked",true).put("ok",false)
+                        .put("blockKind","awaiting_partner_authority").put("postconditions_independently_verified",false)
+                        .put("error","The original partner authorization cannot be verified. No operation was repeated.");
+                }
+            }
+            immediate=null;
             checkpoint.put("observation",seen).put("stage","awaiting_partner_completion");execution.checkpoint(checkpoint);
             String state=seen.getString("status");
             boolean verified=Boolean.TRUE.equals(seen.opt("receipt_bound"));
@@ -612,6 +651,12 @@ public final class ControlCognitionRuntime {
                     .put("error","The original request needs reconciliation; it will not be replayed automatically.");
             Thread.sleep(1000);
         }
+    }
+    private static JSONObject conflictingPartnerObservations(String pkg,String id)throws Exception{
+        return new JSONObject().put("request_id",id).put("package",pkg)
+            .put("objectiveComplete",false).put("blocked",true).put("ok",false).put("provider_completed",false)
+            .put("blockKind","conflicting_partner_observations").put("postconditions_independently_verified",false)
+            .put("error","The partner returned conflicting reports. Review the original operation before taking another action.");
     }
     private JSONObject acquireSource(JSONObject request)throws Exception{
         String content=request.optString("content",request.optString("text",""));if(content.isEmpty())throw new IllegalArgumentException("source_content_required");

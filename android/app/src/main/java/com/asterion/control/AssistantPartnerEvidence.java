@@ -12,11 +12,19 @@ final class AssistantPartnerEvidence {
         if(from==null)return;
         for(String key:keys){
             Object value=from.opt(key);
-            if(value instanceof Boolean)to.put(key,value);
-            else if(value instanceof Number){
-                double number=((Number)value).doubleValue();
-                if(Double.isFinite(number)&&number>=0)to.put(key,value);
-            }
+            // The partner schema distinguishes facts from counters. A truthy
+            // integer is not a verified engine, and a boolean is not a size.
+            boolean flag=switch(key){
+                case "process_response_verified","engine_telemetry_available","engine_queue_state_verified",
+                     "models_available_verified","private_files_read","database_present","stored_queue_counts_verified",
+                     "live_workers_verified","stored_work_counts_verified","work_execution_now_verified",
+                     "model_loaded_verified","inference_available_to_control","model_download_active_verified",
+                     "indexed","index_building","complete_for_index_generation","has_more" -> true;
+                default -> false;
+            };
+            if(flag){if(value instanceof Boolean)to.put(key,value);}
+            else if((value instanceof Integer||value instanceof Long)&&((Number)value).longValue()>=0)
+                to.put(key,value);
         }
     }
     private static void nested(JSONObject from,JSONObject to,String key,String... fields)throws Exception{
@@ -57,7 +65,7 @@ final class AssistantPartnerEvidence {
     static String capture(String pkg,String action,String requestId,JSONObject envelope)throws Exception{
         if(envelope==null||!Boolean.TRUE.equals(envelope.opt("ok"))||
             !requestId.equals(envelope.opt("request_id"))||!pkg.equals(envelope.opt("package"))||
-            !"completed".equals(envelope.opt("status")))return "";
+            (envelope.has("action")&&!action.equals(envelope.opt("action")))||!"completed".equals(envelope.opt("status")))return "";
         JSONObject receipt=envelope.optJSONObject("result");
         if(receipt==null||!Boolean.TRUE.equals(receipt.opt("ok"))||!"completed".equals(receipt.opt("status"))||
             !requestId.equals(receipt.opt("request_id"))||
@@ -88,8 +96,16 @@ final class AssistantPartnerEvidence {
             scalars(e,result,"count","has_more");
         }
         if(result.length()==0)return "";
-        String data=new JSONObject().put("observed_at_ms",System.currentTimeMillis())
-            .put("scope","provider_reported_metadata_only").put("values",result).toString();
+        JSONObject projection=new JSONObject().put("observed_at_ms",System.currentTimeMillis())
+            .put("scope","provider_reported_metadata_only").put("values",result);
+        // Keep OS evidence separate from the provider's self-report. Do not
+        // read a look-alike field from receipt or evidence. No version check
+        // verifies a transfer, process health, or arbitrary generated output.
+        Object os=envelope.opt("control_installed_version_code"),reported=result.opt("version_code");
+        if((os instanceof Long||os instanceof Integer)&&((Number)os).longValue()>=0&&reported instanceof Number)
+            projection.put("installation_check",new JSONObject().put("source","android_package_manager")
+                .put("installed_version_code",os).put("matches_provider",((Number)os).longValue()==((Number)reported).longValue()));
+        String data=projection.toString();
         return data.length()<=3000?data:"";
     }
 }

@@ -30,6 +30,8 @@ Control persists an operation receipt **before** dispatch. If Binder fails or ti
 
 Normal Chat can request cancellation from the action's own receipt menu after local review. A cancellation is journaled at the Binder dispatch boundary; concurrent callers and an interrupted or ambiguous response do not authorize a second call. Status remains available without replay. An exact signed refusal of the cancellation as busy or not dispatched allows a fresh owner request. Acknowledging a cancellation is not proof the operation stopped, and a provider's terminal receipt is not independent proof of an output.
 
+For a completed signed status, diagnostics or model-status read that reports a numeric version code for the exact package, Control compares it with Android PackageManager's installed version for that call. Chat keeps both observations separate and reports disagreement. A match corroborates only the installed version, not an engine, download, other side effect or artifact. A partner-supplied “OS version” field is not used as independent evidence.
+
 Input restrictions: package must match an installed launcher app's exact name; action ID lower-case dot/hyphen/underscore, max 80; request IDs 8–100 safe characters; JSON payload max 4096 characters; partner result max 8192 characters. No arbitrary shell commands, intents, URIs or arbitrary file paths are exposed by this bridge.
 
 ## Authenticated transport interfaces

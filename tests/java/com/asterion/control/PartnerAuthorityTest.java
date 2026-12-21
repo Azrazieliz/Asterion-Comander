@@ -448,6 +448,60 @@ public final class PartnerAuthorityTest {
             check(host.invocations==1&&host.statusChecks==2,"recovered durable task replayed provider invoke");
         }
     }
+    private static void synchronousPartnerResults()throws Exception{
+        for(String scenario:List.of("inline","late-output","status-refusal","effect","declined","malformed","conflicting-terminal","conflicting-progress")){
+            DurablePartnerHost host=new DurablePartnerHost();
+            boolean external="effect".equals(scenario),late="late-output".equals(scenario),declined="declined".equals(scenario);
+            boolean conflicting=scenario.startsWith("conflicting-");
+            String action=external?ACTION:"diagnostics.summary";
+            host.pack=PACK.replace(ACTION,action);
+            android.content.ContentResolver original=host.resolver;
+            host.resolver=(uri,method,arg,extras)->{
+                if(method.equals("asterion.v1.capabilities"))return original.call(uri,method,arg,extras);
+                boolean status=method.equals("asterion.v1.status");
+                if(status)host.statusChecks++;else if(method.equals("asterion.v1.invoke"))host.invocations++;
+                else throw new AssertionError(method);
+                try{
+                    if(status&&!late&&!scenario.equals("status-refusal")&&!conflicting)return null;
+                    boolean refused=status&&scenario.equals("status-refusal");
+                    JSONObject receipt=new JSONObject().put("ok",!declined&&!refused&&!(status&&scenario.equals("conflicting-terminal")))
+                        .put("status",declined?"rejected":refused?"unavailable":status&&conflicting?
+                            (scenario.equals("conflicting-terminal")?"failed":"running"):"completed")
+                        .put("request_id",extras.getString("request_id",""));
+                    if(late==status&&!refused&&!scenario.equals("status-refusal")&&!conflicting)
+                        receipt.put("evidence",new JSONObject().put("package",PKG)
+                            .put("version_code",scenario.equals("malformed")?Boolean.TRUE:17)
+                            .put("private_note","must-never-enter-the-report"));
+                    Bundle response=new Bundle();response.putString("result_json",receipt.toString());return response;
+                }catch(Exception invalid){throw new AssertionError(invalid);}
+            };
+            var execution=new DurablePartnerHost.ControlCognitiveTasks.Execution();
+            JSONObject proposal=request().put("action",action);
+            JSONObject result=host.run(proposal,execution);
+            boolean usable=scenario.equals("inline")||late;
+            check(result.getBoolean("objectiveComplete")==usable&&result.getBoolean("blocked")!=usable,
+                    "synchronous objective outcome: "+scenario);
+            check(result.getBoolean("provider_completed")==(!declined&&!conflicting)&&Boolean.FALSE.equals(result.opt("postconditions_independently_verified")),
+                    "synchronous receipt misrepresented as effect: "+scenario);
+            check(result.optBoolean("ok")==(!declined&&!conflicting)&&!result.toString().contains("must-never-enter")&&
+                    !execution.saved.toString().contains("must-never-enter"),"synchronous privacy/refusal: "+scenario);
+            check(host.invocations==1&&host.statusChecks==((scenario.equals("inline")||declined)?0:1),"wrong initial Binder calls: "+scenario);
+            if(conflicting){
+                check("conflicting_partner_observations".equals(result.opt("blockKind"))&&
+                    "conflicting_partner_observations".equals(execution.saved.opt("stage")),"conflicting observations not preserved: "+scenario);
+                var reopened=new DurablePartnerHost.ControlCognitiveTasks.Execution();
+                reopened.saved=new JSONObject(execution.saved.toString());
+                int checks=host.statusChecks;
+                JSONObject afterCrash=host.run(proposal,reopened);
+                check(afterCrash.getBoolean("blocked")&&"conflicting_partner_observations".equals(afterCrash.opt("blockKind"))&&
+                    !afterCrash.has("observation")&&host.invocations==1&&host.statusChecks==checks,"restart erased conflict: "+scenario);
+            }
+            host.getSharedPreferences("app_bridge_v1",0).edit().putString("approval_epoch:"+PKG,"different").commit();
+            JSONObject recovered=host.run(proposal,execution);
+            check(recovered.getBoolean("blocked")&&(conflicting?"conflicting_partner_observations":"awaiting_partner_authority").equals(recovered.opt("blockKind"))
+                    &&!recovered.has("observation")&&host.invocations==1,"recovered stale authority: "+scenario);
+        }
+    }
     private static void unacknowledgedCancellation()throws Exception{
         Host host=new Host();
         JSONObject invocation=request();
@@ -493,7 +547,52 @@ public final class PartnerAuthorityTest {
         check(migrated.buttons.containsKey("Check status")&&String.join(" ",migrated.labels).contains("unreadable"),
             "partial journal did not distinguish available from unavailable entries");
     }
+    private static void versionReadback()throws Exception{
+        for(String scenario:List.of("match","mismatch","untyped","other-action","other-package","stale")){
+            Host host=new Host();
+            String action=scenario.equals("other-action")?"download.enqueue":"status";
+            host.pack=PACK.replace(ACTION,action);
+            android.content.ContentResolver original=host.resolver;
+            host.resolver=(uri,method,arg,extras)->{
+                if(method.equals("asterion.v1.capabilities"))return original.call(uri,method,arg,extras);
+                if(method.equals("asterion.v1.invoke"))host.invocations++;
+                else if(method.equals("asterion.v1.status"))host.statusChecks++;
+                else throw new AssertionError(method);
+                try{
+                    JSONObject evidence=new JSONObject().put("package",scenario.equals("other-package")?"com.other":PKG)
+                        .put("version_code",scenario.equals("untyped")?"7":scenario.equals("mismatch")?8:7)
+                        .put("engine_queue_state_verified",false).put("control_installed_version_code",1234567);
+                    JSONObject receipt=new JSONObject().put("ok",true).put("status","completed")
+                        .put("request_id",extras.getString("request_id","")).put("evidence",evidence)
+                        .put("control_installed_version_code",1234567);
+                    if(scenario.equals("stale"))host.getPackageManager().installed.lastUpdateTime++;
+                    Bundle response=new Bundle();response.putString("result_json",receipt.toString());return response;
+                }catch(Exception invalid){throw new AssertionError(invalid);}
+            };
+            JSONObject proposal=request().put("action",action);
+            String id=proposal.getString("request_id");
+            AssistantActionRecord r=new AssistantActionRecord(id,PKG,action,"accepted","completed");
+            boolean eligible=scenario.equals("match")||scenario.equals("mismatch");
+            JSONObject first=AppBridge.invoke(host,proposal);
+            JSONObject second=AppBridge.operation(host,PKG,id,false);
+            for(JSONObject observed:List.of(first,second)){
+                check(observed.has("control_installed_version_code")==eligible,"unexpected independent evidence: "+scenario);
+                String data=AssistantPartnerEvidence.capture(r,observed);
+                JSONObject view=PartnerReceiptView.read(r.withData(data),false);
+                check(view.has("installationCheck")==eligible&&!view.getBoolean("outputIndependentlyVerified")&&
+                    !data.contains("1234567"),"provider fabricated OS or effect evidence: "+scenario);
+                if(eligible){
+                    JSONObject os=view.getJSONObject("installationCheck");
+                    check(os.getLong("installedVersionCode")==7&&"android_package_manager".equals(os.getString("source"))&&
+                            os.getBoolean("matchesProvider")==scenario.equals("match"),"version provenance: "+scenario);
+                    check(!PartnerReceiptView.read(r.withData(data),true).has("installationCheck"),"revoked receipt exposed OS version");
+                }
+            }
+            check(host.invocations==1&&host.statusChecks==(scenario.equals("stale")?0:1),"extra calls for version corroboration");
+        }
+    }
     private static void evidence()throws Exception{
+        versionReadback();
         String id="assistant-"+UUID.randomUUID();
         AssistantActionRecord r=new AssistantActionRecord(id,PKG,"status","accepted","completed");
         JSONObject receipt=new JSONObject().put("ok",true).put("status","completed").put("request_id",id)
@@ -502,7 +601,18 @@ public final class PartnerAuthorityTest {
             .put("request_id",id).put("result",receipt);
         String data=AssistantPartnerEvidence.capture(r,response);
         check(data.contains("provider_reported_metadata_only")&&!data.contains("private_value"),"provider-only scalar evidence");
-        response.put("ok",false);
+        JSONObject source=receipt.getJSONObject("evidence");
+        source.put("process_response_verified",1).put("version_code",true).put("android_sdk",2.4)
+            .put("process_pss_kb",-1).put("engine_queue_state_verified",false).put("process_heap_used_bytes",0)
+            .put("workmanager",new JSONObject().put("counts",new JSONObject().put("running",true).put("queued",1)));
+        JSONObject fields=new JSONObject(AssistantPartnerEvidence.capture(r,response)).getJSONObject("values");
+        check(!fields.has("process_response_verified")&&!fields.has("version_code")&&!fields.has("android_sdk")&&
+            !fields.has("process_pss_kb")&&Boolean.FALSE.equals(fields.opt("engine_queue_state_verified"))&&
+            fields.getLong("process_heap_used_bytes")==0&&fields.getJSONObject("workmanager").getJSONObject("counts").length()==1,
+            "typed metadata projection preserves false and zero, never coerces malformed evidence");
+        response.put("action","models.status");
+        check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"conflicting envelope action");
+        response.remove("action");response.put("ok",false);
         check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"failed outer envelope");
         response.put("ok",true);receipt.put("package","com.other");
         check(AssistantPartnerEvidence.capture(r,response).isEmpty(),"receipt from another package");
@@ -514,7 +624,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();durablePartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();durablePartnerResults();synchronousPartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

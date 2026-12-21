@@ -496,9 +496,7 @@ final class AppBridge {
         if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+retained).commit())
           throw new IllegalStateException("Partner receipt could not be persisted");
       }
-      return new JSONObject().put("ok",receipt.optBoolean("ok"))
-        .put("package",pkg).put("request_id",requestId)
-        .put("status",status).put("result",receipt).put("dispatch_attempted",true).put("retry_safe",false);
+      return observedResult(expected,pkg,action,requestId,receipt).put("dispatch_attempted",true).put("retry_safe",false);
     }catch(Exception e){
       // Do NOT retry, including after a remote Binder failure.
       return new JSONObject().put("ok",false)
@@ -507,6 +505,21 @@ final class AppBridge {
         .put("reason","Partner bridge failed or result was uncertain: "+e.getClass().getSimpleName())
         .put("retry_safe",false);
     }
+  }
+  // This slot is minted by Control, never copied from the provider. The
+  // package manager was read as part of this exact call's admission and
+  // checked again after Binder returned. It corroborates installation only.
+  private static JSONObject observedResult(Approval current,String pkg,String action,String id,JSONObject receipt)throws Exception{
+    JSONObject envelope=new JSONObject().put("ok",receipt.getBoolean("ok")).put("package",pkg)
+        .put("request_id",id).put("status",receipt.getString("status")).put("result",receipt);
+    if(current.version>=0&&receipt.getBoolean("ok")&&"completed".equals(receipt.opt("status"))&&
+        java.util.Set.of("status","diagnostics.summary","models.status").contains(action)){
+      JSONObject e=receipt.optJSONObject("evidence");
+      Object v=e==null?null:e.opt("version_code");
+      if(e!=null&&pkg.equals(e.opt("package"))&&(v instanceof Integer||v instanceof Long)&&((Number)v).longValue()>=0)
+        envelope.put("control_installed_version_code",current.version);
+    }
+    return envelope;
   }
   private static JSONObject unboundPartnerObservation(String pkg,String id,JSONObject receipt)throws Exception{
     String reported=receipt.getString("status");
@@ -630,9 +643,7 @@ final class AppBridge {
             throw new IllegalStateException("Partner observation could not be persisted");
         }
       }
-      return new JSONObject().put("ok",result.getBoolean("ok"))
-        .put("package",pkg).put("request_id",requestId)
-        .put("status",outcome).put("result",result);
+      return observedResult(cert,pkg,action,requestId,result);
     }catch(Exception e){
       return new JSONObject().put("ok",false).put("package",pkg)
         .put("request_id",requestId).put("status","outcome_unknown")

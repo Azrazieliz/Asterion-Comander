@@ -292,6 +292,20 @@ def chat_panel():
         """ + admissible + cancel + "}}"
 
 
+def receipt_view():
+    # Normal Chat's bounded, retained receipt presentation; not a synthetic
+    # reimplementation of the version comparison.
+    src = (JAVA / "ControlNativeActions.java").read_text(encoding="utf-8")
+    view = src[src.index("private static JSONObject presentedReceipt("):src.index("private static boolean freshReceipt(")]
+    return """
+        import org.json.*;
+        final class PartnerReceiptView {
+          static JSONObject read(AssistantActionRecord record, boolean revoked)throws Exception{
+            return presentedReceipt(record,true,revoked);
+          }
+        """ + view + "}"
+
+
 def durable_panel():
     # Keep the actual durable execution loop, signed bridge and bounded output
     # projector. Only scheduler persistence and Android IPC are fixtures here.
@@ -326,7 +340,8 @@ def test_control_partner_scope(tmp_path):
     sources = []
     for path, body in {**DOUBLES, "com.asterion.control.OwnerPanel": owner_panel(),
                        "com.asterion.control.ChatPanel": chat_panel(),
-                       "com.asterion.control.DurablePartnerHost": durable_panel()}.items():
+                       "com.asterion.control.DurablePartnerHost": durable_panel(),
+                       "com.asterion.control.PartnerReceiptView": receipt_view()}.items():
         package, _, name = path.rpartition(".")
         stub = tmp_path / (name + ".java")
         stub.write_text(f"package {package};\n{body}\n", encoding="utf-8")

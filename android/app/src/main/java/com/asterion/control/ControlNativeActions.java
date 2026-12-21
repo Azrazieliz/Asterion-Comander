@@ -776,7 +776,13 @@ final class ControlNativeActions {
             text.append("\nReported values at ").append(java.time.Instant.ofEpochMilli(receipt.getLong("valuesObservedAtMs")));
             appendObservations(text,"",values);
         }
-        if("completed".equals(found.observation))text.append("\nThe plugin reports completion. Its output was not independently verified.");
+        JSONObject install=receipt.optJSONObject("installationCheck");
+        if(install!=null)text.append("\nAndroid independently reported installed version code ")
+            .append(install.getLong("installedVersionCode")).append(install.getBoolean("matchesProvider")?
+                ", matching the plugin.":", which conflicts with the plugin's version.");
+        if("completed".equals(found.observation))text.append(install==null?
+            "\nThe plugin reports completion. Its output was not independently verified.":
+            "\nOnly the installed version was checked independently, not the plugin's work.");
         else if("failed".equals(found.observation)||"rejected".equals(found.observation)||"cancelled".equals(found.observation))
             text.append("\nThe plugin reported ").append(found.observation).append(". No successful output was verified.");
         else if(java.util.Set.of("accepted","running","queued","pending","in_progress","paused","cancel_requested").contains(found.observation))
@@ -825,6 +831,13 @@ final class ControlNativeActions {
                 JSONObject values=typedProviderValues(data.optJSONObject("values"),0);
                 if(values.length()>0)view.put("valuesScope","provider_reported_metadata_only")
                     .put("valuesObservedAtMs",data.getLong("observed_at_ms")).put("providerReportedValues",values);
+                JSONObject comparison=data.optJSONObject("installation_check");
+                Object version=comparison==null?null:comparison.opt("installed_version_code"),reported=values.opt("version_code");
+                if(comparison!=null&&"android_package_manager".equals(comparison.opt("source"))&&
+                    (version instanceof Long||version instanceof Integer)&&((Number)version).longValue()>=0&&
+                    (reported instanceof Long||reported instanceof Integer)&&((Number)reported).longValue()>=0)
+                    view.put("installationCheck",new JSONObject().put("source","android_package_manager")
+                        .put("installedVersionCode",version).put("matchesProvider",((Number)version).longValue()==((Number)reported).longValue()));
             }
         }
         return view;
