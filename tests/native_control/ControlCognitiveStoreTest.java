@@ -77,13 +77,16 @@ public final class ControlCognitiveStoreTest {
         store.apply("world.observe",row("temporary","guide","colour","indigo","a").put("expires_at_ms",until),"conversation:preview");
         store.apply("world.observe",row("durable","guide","colour","indigo","independent"),project);
         store.apply("world.observe",row("no-expiry","guide","colour","indigo","b").put("expires_at_ms",0),"conversation:preview");
+        store.apply("world.observe",row("implicit-no-expiry","guide","colour","indigo","a"),"conversation:preview");
         store.apply("world.observe",row("same-window","guide","colour","indigo","b").put("expires_at_ms",until),"conversation:preview");
         store.apply("world.observe",row("other-window","guide","colour","indigo","b").put("expires_at_ms",until+1),"conversation:preview");
         JSONObject rows=store.metadataSnapshot().getJSONObject("records");
         check(rows.has("durable")&&!rows.getJSONObject("durable").has("expires_at_ms"),
             "independent observation inherited a temporary deadline");
-        check(rows.getJSONObject("durable").getJSONArray("supports").length()==2&&!rows.has("no-expiry"),
-            "explicit zero and omitted expiry no longer share the same retention semantics");
+        check(rows.getJSONObject("durable").getJSONArray("supports").length()==1,
+            "project evidence unexpectedly absorbed a private Chat's observation");
+        check(rows.getJSONObject("no-expiry").getJSONArray("supports").length()==2&&!rows.has("implicit-no-expiry"),
+            "explicit zero and omitted expiry no longer deduplicate within the same private Chat");
         check(rows.getJSONObject("temporary").getJSONArray("supports").length()==2&&!rows.has("same-window"),
             "equal lifetimes no longer deduplicate independent supports");
         check(rows.getJSONObject("other-window").getLong("expires_at_ms")==until+1
@@ -109,7 +112,18 @@ public final class ControlCognitiveStoreTest {
                 .put("kind","conversation").put("conversation_id",chat),scope);
             store.apply("world.observe",row(chat+"-note","workspace","finish","copper-tone",chat+"-evidence"),scope);
         }
+        store.apply("source.put",source("project-evidence","ordinary project observation"),"project:Engineering");
+        store.apply("world.observe",row("project-note","workspace","shelving","steel-surface","project-evidence"),"project:Engineering");
+        store.apply("source.put",source("private-evidence","exclusive shelving detail from one Chat")
+            .put("kind","conversation").put("conversation_id","first-chat"),"conversation:first-chat");
+        store.apply("world.observe",row("private-note","workspace","shelving","steel-surface","private-evidence"),"conversation:first-chat");
+
         ControlCognitiveStore reopened=new ControlCognitiveStore(dir,key);
+        JSONArray projectOnly=reopened.recall("steel-surface",project,5,"unrelated-chat");
+        check(projectOnly.length()==1&&"project-note".equals(projectOnly.getJSONObject(0).getString("id"))&&
+            !projectOnly.toString().contains("exclusive shelving detail"),"private observation's exact evidence merged into project-visible memory");
+        JSONArray scopedAndProject=reopened.recall("steel-surface",project,5,"first-chat");
+        check(scopedAndProject.length()==2,"first Chat lost its distinct evidence record when a project fact matched it");
         for(String chat:new String[]{"first-chat","second-chat"}){
             JSONArray found=reopened.recall("copper-tone",project,5,chat);
             check(found.length()==1,"reopened Chat lost its own matching observation: "+chat);

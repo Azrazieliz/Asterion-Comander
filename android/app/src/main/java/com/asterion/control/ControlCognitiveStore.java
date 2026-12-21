@@ -504,11 +504,9 @@ public final class ControlCognitiveStore {
         for(String candidate:records.has(id)?Set.of(id):keys(records)){
             JSONObject old=records.getJSONObject(candidate);
             String owner=old.optString("scope");
-            // An equal claim is not permission to move its evidence into
-            // another Chat. A merged row has only one conversation owner, so
-            // merging these would strand one claim on reopen and expose its
-            // source in the other Chat's exact-evidence readback.
-            if(scope.startsWith("conversation:")&&owner.startsWith("conversation:")&&!scope.equals(owner))continue;
+            // A merged row has only one visibility scope. Equal content
+            // does not permit moving evidence between chats or into a project.
+            if(!scope.equals(owner))continue;
             if(fingerprint.equals(old.optString("fingerprint"))&&deadline==expiry(old)){
                 JSONArray merged=old.getJSONArray("supports");
                 Set<String> known=new HashSet<>();for(int i=0;i<merged.length();i++)known.add(canonical(merged.getJSONObject(i)));
