@@ -135,7 +135,7 @@ public final class AssistantActivity extends Activity {
     private void showConversation(AssistantConversation target){
         cancelTextAttachment();
         session.conversation=target;session.status="";session.persistenceIssue="";
-        session.recoverNativeWork(this);
+        if(chatStartup.ready())session.recoverNativeWork(this);
         rememberConversation(target);render();
     }
     private void syncComposer(AssistantConversation owner){
@@ -163,7 +163,7 @@ public final class AssistantActivity extends Activity {
     private void refreshSendAction(){
         if(send==null||composer==null)return;
         boolean stopping=session.conversation.running()||session.importingModel();
-        boolean ready=!session.busy()&&composerOwner==session.conversation&&!textAttachment.pending()&&
+        boolean ready=chatStartup.ready()&&!session.busy()&&composerOwner==session.conversation&&!textAttachment.pending()&&
             dictationAttempt.active()==null&&!composer.getText().toString().isBlank();
         send.setText(stopping?"■":"↑");
         send.setContentDescription(session.importingModel()?"Stop import":stopping?"Stop response":"Send message");
@@ -205,7 +205,7 @@ public final class AssistantActivity extends Activity {
         bar.addView(iconControl("edit","New conversation",this::newConversation));root.addView(bar);
         LinearLayout meta=DesignSystem.horizontal(this);meta.setPadding(dp(16),0,dp(16),dp(8));
         project=control("General",this::changeProject);project.setSingleLine(true);project.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(project,new LinearLayout.LayoutParams(0,-2,1));
-        model=control("",()->startActivity(new Intent(this,ControlCognitionActivity.class)));model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
+        model=control("",this::openNativeWork);model.setSingleLine(true);model.setEllipsize(android.text.TextUtils.TruncateAt.END);meta.addView(model,new LinearLayout.LayoutParams(0,-2,1));root.addView(meta);
         addLandingCharacter();
         body=DesignSystem.vertical(this);transcript=new ScrollView(this);transcript.setFillViewport(true);
         body.setPadding(dp(20),dp(8),dp(20),dp(20));transcript.addView(body);
@@ -298,38 +298,59 @@ public final class AssistantActivity extends Activity {
         landingCharacterInfo.setText(!landingCharacterIssue.isBlank()?landingCharacterIssue:
             busy?"Opening the selected Character file…":shown?selected.displayName():"No Character file selected.");
     }
-    private ControlCognitionRuntime chatRuntime;
+    // Independent from session.work: a retained reply can be awaiting this
+    // foreground host on that queue. Opening Android Keystore and disk is not UI work.
+    private static final java.util.concurrent.ExecutorService CHAT_STARTUP_IO=
+        java.util.concurrent.Executors.newSingleThreadExecutor(job->{
+            Thread worker=new Thread(job,"assistant-chat-startup");worker.setDaemon(true);return worker;
+        });
+    private final AssistantChatStartup<ControlCognitionRuntime> chatStartup=new AssistantChatStartup<>(
+        CHAT_STARTUP_IO,audioUi::post,new AssistantChatStartup.Host<>(){
+            public ControlCognitionRuntime open(){return ControlCognitionRuntime.get(getApplicationContext());}
+            public boolean nativeLoaded(){
+                if(!NativeControlKernel.available())return false;
+                try{
+                    // Linking is not enough: verify the same JNI call used by Chat accepts our ABI.
+                    JSONObject report=NativeControlKernel.call(new JSONObject().put("operation","foundation.inspect"));
+                    return "asterion.control.kernel/1".equals(report.opt("schema"))&&report.optInt("nativeAbi",0)==1;
+                }catch(Exception|LinkageError unavailable){return false;}
+            }
+            public void attach(ControlCognitionRuntime runtime){runtime.attach();}
+            public void detach(ControlCognitionRuntime runtime){runtime.detach();}
+        },this::bindChatStartup);
+
+    private void bindChatStartup(){
+        if(!alive||model==null)return;
+        render();
+        if(chatStartup.ready())session.recoverNativeWork(this);
+        if(chatStartup.attached())for(AssistantConversation.Message m:session.conversation.messages)
+            if(m.actionRecord!=null)watchPartner(session.conversation,m);
+    }
+    private void openNativeWork(){
+        if(chatStartup.state()==AssistantChatStartup.State.STORAGE_UNAVAILABLE){chatStartup.start();return;}
+        startActivity(new Intent(this,ControlCognitionActivity.class));
+    }
     @Override protected void onStart(){
         super.onStart();landingCharacter.start();
         // Chat can be the only visible owner of the durable native queue.
-        if(chatRuntime==null)try{
-            chatRuntime=ControlCognitionRuntime.get(this);
-            chatRuntime.attach();
-            session.recoverNativeWork(this);
-            for(AssistantConversation.Message m:session.conversation.messages)if(m.actionRecord!=null)watchPartner(session.conversation,m);
-        }catch(IllegalStateException unavailable){
-            notice("Native Chat is waiting for private storage. Your saved work is retained.");
-        }
+        chatStartup.start();
     }
     private final java.util.Set<String> watchingPartners=new java.util.HashSet<>();
     private void watchPartner(AssistantConversation owner,AssistantConversation.Message message){
         AssistantActionRecord record=message.actionRecord;
-        if(chatRuntime==null||record==null||!owner.messages.contains(message)||session.conversation!=owner)return;
+        if(!chatStartup.attached()||record==null||!owner.messages.contains(message)||session.conversation!=owner)return;
         if(!record.shouldCheckAgain())return;
         if(!watchingPartners.add(record.requestId))return;
         audioUi.postDelayed(()->{
             watchingPartners.remove(record.requestId);
-            if(!alive||chatRuntime==null||session.conversation!=owner||!owner.messages.contains(message))return;
+            if(!alive||!chatStartup.attached()||session.conversation!=owner||!owner.messages.contains(message))return;
             if(record==message.actionRecord&&!session.busy()&&dictationAttempt.active()==null&&!textAttachment.pending()&&!answerSpeech.active())
                 session.observePending(this,owner,message);
             watchPartner(owner,message);
         },3000);
     }
-    private void detachChat(){
-        if(chatRuntime!=null){chatRuntime.detach();chatRuntime=null;}
-    }
     @Override protected void onStop(){
-        closeSourceReview();detachChat();
+        closeSourceReview();chatStartup.stop();
         landingCharacter.stop();reportLandingCharacter("");super.onStop();
     }
     private void restoreSavedConversation(Bundle state){
@@ -449,12 +470,12 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();detachChat();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();chatStartup.stop();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
     private void submit(){
-        if(!idle())return;
+        if(!chatStartup.ready()||!idle())return;
         if(textAttachment.pending()){notice("Wait for the text attachment, or cancel it using Attach.");return;}
         if(dictationAttempt.active()!=null){notice("Finish or cancel dictation before sending.");return;}
         String exactDraft=composer.getText().toString();String prompt=exactDraft.trim();if(prompt.isEmpty())return;
@@ -475,9 +496,11 @@ public final class AssistantActivity extends Activity {
         if(!session.deletingConversation()&&ControlAssistantPreferences.saveHistory(this)&&c.recoverable()&&!c.unsavedDraftChange())rememberConversation(c);
         title.setText(c.title);project.setText(c.project+(c.researchSelection==null?"":" · "+c.researchSelection.ids.size()+" sources"));
         bindDraftSource(c);
-        model.setText("Native work · Elysium");
+        AssistantChatStartup.State startup=chatStartup.state();
+        model.setText(startup.label);model.setContentDescription(startup.label);
         refreshSendAction();
-        updateStatus(!session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
+        updateStatus(!startup.notice.isEmpty()?startup.notice:
+            !session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
         session.artifactExport.abandonPickerIfMoved(c);
         renderArtifactStatus(c);
         boolean atBottom=transcript.getChildCount()==0||body.getHeight()-transcript.getScrollY()-transcript.getHeight()<dp(120);

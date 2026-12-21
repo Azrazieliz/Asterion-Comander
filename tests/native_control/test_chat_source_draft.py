@@ -38,6 +38,8 @@ final class DraftSend extends Context {
     }
     final Composer composer=new Composer();
     final DraftSend session=this;
+    static class ReadyChat {boolean ready(){return true;}}
+    final ReadyChat chatStartup=new ReadyChat();
     AssistantConversation conversation=new AssistantConversation(),composerOwner=conversation;
     final List<Runnable> listeners=new ArrayList<>();
     String status="Ready",activeNativeInvocation="",transientConversation="";
