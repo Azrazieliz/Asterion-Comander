@@ -21,7 +21,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     });
     private final AlertDialog dialog;
     private final TextView readiness,state,heard;
-    private final Button start,finish,stop;
+    private final Button start,finish,stop,grant;
     private final android.widget.CheckBox micEnabled;
     private final NativeVoiceMicrophone microphone;
     private volatile boolean closed;
@@ -41,6 +41,14 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         heard=DesignSystem.text(owner,"",14,DesignSystem.TEXT,false);heard.setSaveEnabled(false);content.addView(heard);
         micEnabled=new android.widget.CheckBox(owner);micEnabled.setText("Allow microphone for explicit native turns");
         micEnabled.setChecked(NativeVoiceMicrophone.ownerEnabled(owner));content.addView(micEnabled);
+        grant=new Button(owner);grant.setText("Grant Android microphone access");
+        grant.setVisibility(android.view.View.GONE);content.addView(grant);
+        grant.setOnClickListener(v->{
+            if(closed||binding==null||NativeVoiceMicrophone.permission(owner))return;
+            close(); // Neither a permission result nor returning to Control opens a turn.
+            owner.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},21707);
+            android.widget.Toast.makeText(owner,"After granting access, reopen Native conversation and choose Start.",android.widget.Toast.LENGTH_LONG).show();
+        });
         start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
         finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
         stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
@@ -86,6 +94,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     private void updateStart(){
         boolean allowed=voiceAllowed()&&binding!=null&&runtime==null&&microphone.canBegin();
         start.setEnabled(allowed);
+        grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);
         if(binding!=null&&runtime==null&&!allowed)
             state.setText("Microphone permission, mute state, native route or another voice session prevents recording. Review sensor permissions and stop other voice sessions.");
     }

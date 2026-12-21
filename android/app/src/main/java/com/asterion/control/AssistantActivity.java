@@ -47,6 +47,7 @@ public final class AssistantActivity extends Activity {
     private final AssistantAnswerSpeech answerSpeech=new AssistantAnswerSpeech();
     private final Handler audioUi=new Handler(Looper.getMainLooper());
     private NativeVoiceRuntime nativeReadback;
+    private NativeVoiceTurnPanel nativeVoicePanel;
     private AlertDialog nativeReadbackConsent;
     private TextView answerSpeechButton;
     private Runnable answerSpeechTimeout;
@@ -232,6 +233,7 @@ public final class AssistantActivity extends Activity {
         actions.setBackground(DesignSystem.shape(this,panel,edge,24));actions.setPadding(dp(3),dp(3),dp(3),dp(3));
         actions.addView(iconControl("plus","Attach or manage sources",this::attach));
         actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(iconControl("mic","Native conversation",this::openNativeConversation));
         actions.addView(iconControl("activity","Native work and Elysium",()->startActivity(new Intent(this,ControlCognitionActivity.class))));
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
@@ -429,13 +431,24 @@ public final class AssistantActivity extends Activity {
         session.save(this);
         if(session.persistenceIssue.isEmpty())rememberConversation(current);
     }
+    private void closeNativeConversation(){
+        if(nativeVoicePanel!=null){nativeVoicePanel.close();nativeVoicePanel=null;}
+    }
+    private void openNativeConversation(){
+        if(!alive||!idle())return;
+        if(dictationAttempt.active()!=null||dictationPermissionPending||VoiceDialogueService.active!=null){
+            notice("Stop the current voice or dictation session first.");return;
+        }
+        stopAnswerSpeech();closeNativeConversation();
+        nativeVoicePanel=new NativeVoiceTurnPanel(this);
+    }
     @Override protected void onPause(){
-        stopAnswerSpeech();
+        closeNativeConversation();stopAnswerSpeech();
         if(dictationAttempt.active()==null||!dictationAttempt.active().system())stopDictation();
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        detachChat();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();detachChat();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
