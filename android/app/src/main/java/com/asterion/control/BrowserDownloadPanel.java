@@ -142,7 +142,7 @@ final class BrowserDownloadPanel {
                     "The transfer engine confirmed it did not start a job.");
                 if(!store(row))throw new IllegalStateException("Cannot update durable transfer receipt");
                 String feedback=notSent||declined?"Not sent. "+row.getString("not_sent_detail"):
-                    "Transfer: "+row.optString("status").replace('_',' ');
+                    "Transfer: "+BrowserDownloadContract.transferState(row.optString("status"));
                 owner.runOnUiThread(()->notice(feedback));
             }catch(Exception e){
                 String feedback=attempted?"Transfer outcome unavailable; check receipts before retrying":
@@ -171,7 +171,7 @@ final class BrowserDownloadPanel {
             JSONObject row=all.optJSONObject(i);
             if(!readable(row)){unreadable=true;continue;}
             String pkg=row.optString("package"),id=row.optString("request_id"),status=row.optString("status","outcome_unknown");
-            TextView label=DesignSystem.text(owner,row.optString("host","Download")+" · "+status.replace('_',' '),15,DesignSystem.TEXT,true);
+            TextView label=DesignSystem.text(owner,row.optString("host","Download")+" · "+BrowserDownloadContract.transferState(status),15,DesignSystem.TEXT,true);
             label.setPadding(0,DesignSystem.dp(owner,12),0,DesignSystem.dp(owner,6));rows.addView(label);
             if(("not_dispatched".equals(status)||"partner_not_dispatched".equals(status))&&row.has("not_sent_detail")){
                 rows.addView(DesignSystem.text(owner,row.optString("not_sent_detail"),14,DesignSystem.MUTED,false));
@@ -193,11 +193,11 @@ final class BrowserDownloadPanel {
     }
     private static boolean canCancel(String state){
         return !BrowserDownloadContract.terminal(state)&&!"cancel_requested".equals(state)&&
-            !"partner_not_dispatched".equals(state);
+            !"partner_not_dispatched".equals(state)&&!"needs_auth".equals(state);
     }
     private String checkReceipt(JSONObject row,boolean cancel)throws Exception{
         String prior=row.optString("status","outcome_unknown");
-        String last="\nLast recorded: "+prior.replace('_',' ');
+        String last="\nLast recorded: "+BrowserDownloadContract.transferState(prior);
         if("not_dispatched".equals(prior)&&row.has("not_sent_detail"))return "Not sent. "+row.optString("not_sent_detail");
         if(cancel&&(row.optBoolean("cancel_check_only")||!canCancel(prior)))return "No new cancellation was sent."+last;
         JSONObject response=call(cancel?"cancel":"status",args(row));
@@ -205,6 +205,9 @@ final class BrowserDownloadPanel {
         JSONObject receipt=response.optJSONObject("result");
         String id=row.getString("request_id"),pkg=row.getString("package");
         boolean bound=id.equals(response.opt("request_id"))&&pkg.equals(response.opt("package"));
+        // Outer action is bound by AppBridge to its original owner-approved
+        // operation. A provider cannot self-declare a different action.
+        String action=response.opt("action") instanceof String exact?exact:"";
         // Retain the main-process claim independently from progress, even if the
         // remote receipt was lost. Only the original journal can clear this flag.
         if(bound&&response.opt("control_cancel_claim") instanceof Boolean claimed&&
@@ -224,24 +227,32 @@ final class BrowserDownloadPanel {
         if(receipt==null||!id.equals(response.opt("request_id"))||!pkg.equals(response.opt("package"))||
             !id.equals(receipt.opt("request_id"))||!state.equals(receipt.opt("status"))||
             !(response.opt("ok") instanceof Boolean ok)||!ok.equals(receipt.opt("ok"))||
-            !PartnerDispatchPolicy.validReceipt(ok,state)||(!ok&&!PartnerDispatchPolicy.terminal(state))||
+            !PartnerDispatchPolicy.validReceipt(ok,state,pkg,action)||(!ok&&!PartnerDispatchPolicy.terminal(state))||
             (BrowserDownloadContract.terminal(prior)&&!prior.equals(state))||
-            !PartnerDispatchPolicy.canObserve(prior,state)){
+            !PartnerDispatchPolicy.canObserve(prior,state,pkg,action)){
             if("receipt_authority_changed".equals(state))return "The approved app changed. The transfer could not be checked."+last;
+            if(bound&&"nexus_download_peer_approval_required".equals(state))
+                return "Nexus did not allow Control to read this transfer. Review peer approval in Nexus."+last;
             return (cancel?"Cancellation not confirmed.":"No new status confirmed.")+last;
         }
         row.put("status",state);
         boolean saved=store(row);
-        StringBuilder info=new StringBuilder(state.replace('_',' '));
+        StringBuilder info=new StringBuilder(BrowserDownloadContract.transferState(state));
         JSONObject progress=receipt.optJSONObject("progress");
         if(progress==null)progress=receipt.optJSONObject("result");
         if(progress==null)progress=receipt;
-        long received=progress.optLong("bytes_received",-1);
-        long total=progress.optLong("total_bytes",progress.optLong("bytes_total",-1));
-        if(received>=0&&total>0&&received<=total)info.append("\n").append(received).append(" / ").append(total).append(" bytes");
-        else if(received>=0&&total<=0)info.append("\n").append(received).append(" bytes received");
-        String reason=receipt.optString("reason","");
-        if(!reason.isBlank())info.append("\n").append(reason.replace('_',' '));
+        Object totalValue=progress.has("total_bytes")?progress.opt("total_bytes"):progress.opt("bytes_total");
+        long received=BrowserDownloadContract.counter(progress.opt("bytes_received"));
+        long total=BrowserDownloadContract.counter(totalValue);
+        if(received>=0&&total>=0&&received<=total)
+            info.append("\nProvider reports ").append(received).append(" / ").append(total).append(" bytes");
+        else if(received>=0&&totalValue==null)
+            info.append("\nProvider reports ").append(received).append(" bytes received");
+        if("completed".equals(state))info.append("\nThis receipt does not verify the saved file. Open it in the owning app to check it.");
+        if("awaiting_approval".equals(state)||"needs_auth".equals(state))
+            info.append("\nResolve this in Nexus, then check the same receipt. Do not send the link again.");
+        if(cancel&&"engine_already_running_or_terminal".equals(receipt.opt("reason")))
+            info.append("\nNexus did not stop the job. Control does not resend cancellation automatically.");
         if(!saved)info.append("\nThis update could not be saved locally. Check status again.");
         return info.toString();
     }

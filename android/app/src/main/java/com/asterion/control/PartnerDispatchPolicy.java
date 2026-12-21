@@ -45,6 +45,24 @@ final class PartnerDispatchPolicy {
   static boolean validReceipt(boolean ok,String status){
     return status!=null&&(ok?SUCCESS:FAILURE).contains(status);
   }
+  // These are owner-action states of the original Nexus Downloader v2
+  // protocol only. They are neither successful file completion nor global
+  // states partners can use for unrelated operations.
+  static boolean nexusDownloader(String pkg,String action){
+    return "com.asterion.nexus".equals(pkg)&&"download.enqueue".equals(action);
+  }
+  private static boolean nexusDownloadGate(String pkg,String action,String status){
+    return nexusDownloader(pkg,action)&&
+        ("needs_auth".equals(status)||"awaiting_approval".equals(status));
+  }
+  static boolean validReceipt(boolean ok,String status,String pkg,String action){
+    return validReceipt(ok,status)||(ok&&nexusDownloadGate(pkg,action,status));
+  }
+  static boolean canObserve(String previous,String next,String pkg,String action){
+    if(nexusDownloadGate(pkg,action,next))
+      return previous!=null&&!terminal(previous)&&!"cancel_requested".equals(previous)&&!"not_dispatched".equals(previous);
+    return canObserve(previous,next);
+  }
   static boolean terminal(String value){return TERMINAL.contains(value)||"partner_not_dispatched".equals(value);}
   static boolean canObserve(String previous,String next){
     if(previous==null||next==null||!SUCCESS.contains(next)&&!FAILURE.contains(next)&&!"partner_not_dispatched".equals(next))return false;

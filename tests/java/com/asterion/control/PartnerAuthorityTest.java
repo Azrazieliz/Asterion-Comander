@@ -438,6 +438,51 @@ public final class PartnerAuthorityTest {
         check(declined.statusChecks==0&&!declined.buttons.containsKey("Cancel")&&
             !declined.buttons.containsKey("Check status"),"legacy refusal retried the partner");
     }
+    private static void nexusDownloaderWaits()throws Exception{
+        Host host=new Host();
+        host.pack=PACK.replace("\"pack_version\":1","\"pack_version\":2");
+        BrowserDownloadPanel panel=new BrowserDownloadPanel(host);
+        AlertDialog offer=choose(host,panel);offer.select.select(offer,0);
+        if(host.notices.poll(4,TimeUnit.SECONDS)==null)throw new AssertionError("Missing submit acknowledgement");
+        var original=host.resolver;
+        var state=new java.util.concurrent.atomic.AtomicReference<>("running");
+        host.resolver=(u,m,arg,extras)->{
+            if(!"asterion.v1.status".equals(m))return original.call(u,m,arg,extras);
+            host.statusChecks++;
+            boolean rejected="rejected".equals(state.get());
+            try{
+                JSONObject receipt=new JSONObject().put("ok",!rejected).put("status",state.get())
+                    .put("request_id",extras.getString("request_id",""))
+                    .put("reason",rejected?"nexus_download_peer_approval_required":"not-for-Browser-users")
+                    .put("bytes_received","99").put("total_bytes",101);
+                Bundle out=new Bundle();out.putString("result_json",receipt.toString());return out;
+            }catch(org.json.JSONException impossible){throw new AssertionError(impossible);}
+        };
+        renderTransfers(host,panel);
+        check(checkTransfer(host,false).contains("running"),"initial owner action state");
+        for(String awaiting:new String[]{"needs_auth","awaiting_approval"}){
+            state.set(awaiting);renderTransfers(host,panel);
+            String report=checkTransfer(host,false);
+            check(report.contains("Resolve this in Nexus")&&report.contains("same receipt")&&
+                !report.contains("99 / 101")&&!report.contains("not-for-Browser-users"),"provider gate or unverified progress: "+report);
+            renderTransfers(host,panel);
+            check(host.labels.stream().anyMatch(x->x.contains(BrowserDownloadContract.transferState(awaiting))),
+                "awaiting state did not survive reopening Browser receipts");
+        }
+        state.set("rejected");renderTransfers(host,panel);
+        check(checkTransfer(host,false).contains("Review peer approval in Nexus"),"temporary rejection not explained");
+        state.set("running");renderTransfers(host,panel);
+        check(checkTransfer(host,false).contains("running"),"temporary rejection became terminal");
+        state.set("completed");renderTransfers(host,panel);
+        check(checkTransfer(host,false).contains("receipt does not verify the saved file"),"mistook provider completion for verified download");
+        state.set("needs_auth");renderTransfers(host,panel);
+        check(checkTransfer(host,false).contains("Last recorded: completed"),"terminal receipt regressed to sign-in");
+        check(host.invocations==1&&host.statusChecks==7&&host.cancellations==0,"checking owner action replayed a transfer");
+        check(!PartnerDispatchPolicy.validReceipt(true,"needs_auth",PKG,"diagnostics.summary")&&
+            !PartnerDispatchPolicy.validReceipt(true,"awaiting_approval","com.other",ACTION)&&
+            !PartnerDispatchPolicy.validReceipt(false,"needs_auth",PKG,ACTION),
+            "specialized status widened to another action/package or error envelope");
+    }
     private static void chatCancellation()throws Exception{
         ChatPanel host=new ChatPanel();
         JSONObject invocation=request();
@@ -670,7 +715,7 @@ public final class PartnerAuthorityTest {
     public static void main(String[] args)throws Exception{
         int exit=1;
         try{
-            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();chatCancellation();durablePartnerResults();synchronousPartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
+            discovery();assistant();intent();browser();ownerPresentation();browserPresentation();receiptContinuity();pendingCancellation();nexusDownloaderWaits();chatCancellation();durablePartnerResults();synchronousPartnerResults();unacknowledgedCancellation();journalAvailability();evidence();
             if(!failures.isEmpty())throw new AssertionError(failures.size()+"/"+assertions+": "+failures);
             System.out.println("Partner authority checks passed: "+assertions);
             exit=0;

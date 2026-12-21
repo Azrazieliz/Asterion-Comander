@@ -131,6 +131,19 @@ final class BrowserDownloadContract {
             default -> "Control could not verify the current Nexus download options.";
         };
     }
+    static long counter(Object value){
+        if(!(value instanceof Integer||value instanceof Long))return -1;
+        long count=((Number)value).longValue();
+        return count>=0&&count<=(1L<<53)-1?count:-1;
+    }
+    static String transferState(String state){
+        return switch(state==null?"":state){
+            case "needs_auth" -> "site sign-in required in Nexus";
+            case "awaiting_approval" -> "awaiting approval in Nexus";
+            case "completed" -> "completed (reported by the owning app)";
+            default -> state==null?"outcome unknown":state.replace('_',' ');
+        };
+    }
     static boolean terminal(String status){
         return "completed".equals(status)||"failed".equals(status)||"rejected".equals(status)||
             "cancelled".equals(status)||"canceled".equals(status);

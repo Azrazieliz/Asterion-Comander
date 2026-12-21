@@ -490,7 +490,7 @@ final class AppBridge {
         String currentStatus=current.substring(current.lastIndexOf('|')+1);
         // Only our local executor rejection can grant safe resubmission.
         String retained="not_dispatched".equals(status)?"partner_not_dispatched":status;
-        if(!PartnerDispatchPolicy.canObserve(currentStatus,retained))
+        if(!PartnerDispatchPolicy.canObserve(currentStatus,retained,pkg,action))
           return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
             .put("status",currentStatus).put("reason","newer_partner_receipt_already_retained");
         if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+retained).commit())
@@ -511,7 +511,7 @@ final class AppBridge {
   // checked again after Binder returned. It corroborates installation only.
   private static JSONObject observedResult(Approval current,String pkg,String action,String id,JSONObject receipt)throws Exception{
     JSONObject envelope=new JSONObject().put("ok",receipt.getBoolean("ok")).put("package",pkg)
-        .put("request_id",id).put("status",receipt.getString("status")).put("result",receipt);
+        .put("request_id",id).put("action",action).put("status",receipt.getString("status")).put("result",receipt);
     if(current.version>=0&&receipt.getBoolean("ok")&&"completed".equals(receipt.opt("status"))&&
         java.util.Set.of("status","diagnostics.summary","models.status").contains(action)){
       JSONObject e=receipt.optJSONObject("evidence");
@@ -537,7 +537,7 @@ final class AppBridge {
     JSONObject value=new JSONObject(raw);
     Object ok=value.opt("ok"),status=value.opt("status");
     if(!(ok instanceof Boolean)||!(status instanceof String)||
-       !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status)||
+       !PartnerDispatchPolicy.validReceipt((Boolean)ok,(String)status,pkg,action)||
        !PartnerDispatchPolicy.matchingOptionalReceiptField(requestId,value.has("request_id"),value.opt("request_id"))||
        !PartnerDispatchPolicy.matchingOptionalReceiptField(pkg,value.has("package"),value.opt("package"))||
        !PartnerDispatchPolicy.matchingOptionalReceiptField(action,value.has("action"),value.opt("action")))
@@ -617,6 +617,12 @@ final class AppBridge {
       requireCurrentApproval(ctx,pkg,cert);
       if(!exactPartnerReceipt(result,requestId))
         return unboundPartnerObservation(pkg,requestId,result);
+      // Revoked peer consent prevents Nexus reading the job, not the job
+      // itself. Do not retain this read refusal as a terminal job rejection.
+      if(PartnerDispatchPolicy.nexusDownloader(pkg,action)&&"rejected".equals(outcome)&&
+          !result.getBoolean("ok")&&"nexus_download_peer_approval_required".equals(result.opt("reason")))
+        return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+          .put("status","nexus_download_peer_approval_required");
       // Only a bound, explicit refusal of this cancellation permits another
       // owner request. Missing/malformed replies and ordinary progress checks
       // cannot re-arm a side effect, even after a process restart.
@@ -635,7 +641,7 @@ final class AppBridge {
           String key="request:"+requestId;
           String previous=prefs(ctx).getString(key,"");
           String previousStatus=previous.substring(previous.lastIndexOf('|')+1);
-          if(!PartnerDispatchPolicy.canObserve(previousStatus,outcome))
+          if(!PartnerDispatchPolicy.canObserve(previousStatus,outcome,pkg,action))
             return new JSONObject().put("ok",false).put("package",pkg)
               .put("request_id",requestId).put("status",previousStatus)
               .put("reason","stale_or_conflicting_partner_observation");
