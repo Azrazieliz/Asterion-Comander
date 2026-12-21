@@ -13,7 +13,7 @@ import java.util.concurrent.ExecutorService;
 /** Visible, one-turn native voice experience. Current signed acceptance is
  * queried before enabling the owner's explicit Start gesture. A missing
  * acceptance never starts Android speech or the microphone. */
-final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Listener {
+final class NativeVoiceTurnPanel implements AutoCloseable {
     private final Activity owner;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService query=Executors.newSingleThreadExecutor(r->{
@@ -24,11 +24,25 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     private final Button start,wakeButton,finish,stop,grant,review;
     private final android.widget.EditText wakeWord;
     private NativeWakeGate wake;
-    private final android.widget.CheckBox micEnabled;
+    private final android.widget.CheckBox micEnabled,animateReply;
+    private final Object offeredClip;
+    private final NativeVoiceReplyMotion replyMotion=new NativeVoiceReplyMotion();
     private final NativeVoiceMicrophone microphone;
     private volatile boolean closed;
     private NativeVoiceKernelEngine.ActiveBinding binding;
     private NativeVoiceRuntime runtime;
+    private OwnerTurn ownerTurn;
+    // Each created runtime can start again at epoch 1. Its listener identity,
+    // not the numeric epoch alone, fences terminal or PCM callbacks from a
+    // retired recorder when a new one is already speaking.
+    private final class OwnerTurn implements NativeVoiceRuntime.Listener {
+        @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
+            if(ownerTurn==this)NativeVoiceTurnPanel.this.recognized(turn,result);
+        }
+        @Override public void changed(NativeVoiceRuntime.Status status){
+            if(ownerTurn==this)NativeVoiceTurnPanel.this.changed(status);
+        }
+    }
     private long epoch;
     private boolean restoringMicPreference;
     private final Runnable monitor=this::monitor;
@@ -51,6 +65,12 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             owner.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},21707);
             android.widget.Toast.makeText(owner,"After granting access, reopen Native conversation and choose Start.",android.widget.Toast.LENGTH_LONG).show();
         });
+        offeredClip=ElysiumOverlayService.selectedReadbackClip();
+        animateReply=new android.widget.CheckBox(owner);animateReply.setSaveEnabled(false);
+        animateReply.setText("Animate the selected Elysium clip during this reply");
+        animateReply.setContentDescription("Animate the current signed Elysium clip once using device playback frames, not a Character voice or lip sync");
+        animateReply.setVisibility(offeredClip==null?android.view.View.GONE:android.view.View.VISIBLE);
+        content.addView(animateReply);
         start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
         content.addView(DesignSystem.text(owner,"Optional one-utterance wake: start with this phrase and your request, then pause. Recording stops after one utterance, at 30 seconds, or at the model's earlier limit. Unknown phrases may not be recognized. No background listening, speaker authentication or automatic re-arm.",14,DesignSystem.MUTED,false));
         wakeWord=new android.widget.EditText(owner);wakeWord.setSingleLine(true);wakeWord.setSaveEnabled(false);
@@ -119,22 +139,32 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         boolean allowed=voiceAllowed()&&binding!=null&&runtime==null&&microphone.canBegin();
         start.setEnabled(allowed);wakeButton.setEnabled(allowed&&binding.language().equals("en"));
         wakeWord.setEnabled(runtime==null);
+        animateReply.setEnabled(runtime==null&&offeredClip!=null);
         grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);
         if(binding!=null&&runtime==null&&!allowed)
             state.setText("Microphone permission, mute state, native route or another voice session prevents recording. Review sensor permissions and stop other voice sessions.");
     }
     private void start(NativeWakeGate requestedWake){
         if(closed||runtime!=null||binding==null||!voiceAllowed()||!microphone.canBegin())return;
+        Object approvedClip=animateReply.isChecked()?offeredClip:null;
+        if(approvedClip!=null&&ElysiumOverlayService.selectedReadbackClip()!=approvedClip){
+            animateReply.setChecked(false);
+            state.setText("The selected Elysium clip changed. Reopen Native speech for the new clip, or start without animation.");
+            return;
+        }
         try{
             if(!binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))
                 throw new SecurityException("Voice language changed");
             if(requestedWake!=null&&!"en".equals(binding.language()))return;
             review.setVisibility(android.view.View.GONE);wake=requestedWake;
-            NativeVoiceRuntime next=wake==null?NativeVoiceControl.accepted(owner,binding,microphone,this):
-                NativeVoiceControl.acceptedWake(owner,binding,microphone,this,wake);
+            OwnerTurn listener=new OwnerTurn();ownerTurn=listener;
+            NativeVoiceRuntime next=wake==null?NativeVoiceControl.accepted(owner,binding,microphone,listener):
+                NativeVoiceControl.acceptedWake(owner,binding,microphone,listener,wake);
             runtime=next;
             next.selectVoice("asterion.experimental.formant",true);
             epoch=next.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+            replyMotion.bind(epoch,approvedClip);
+            animateReply.setChecked(false);animateReply.setEnabled(false);
             start.setEnabled(false);wakeButton.setEnabled(false);wakeWord.setEnabled(false);stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
             microphone.begin(next,epoch,binding,this::voiceAllowed,wake!=null);
             ui.post(monitor);
@@ -152,7 +182,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         }catch(RuntimeException changed){runtime.stop();return;}
         ui.postDelayed(monitor,150);
     }
-    @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
+    private void recognized(long turn,NativeVoiceRuntime.Recognition result){
         if(closed||runtime==null||turn!=epoch)return;
         // The runtime has already rechecked the current accepted lease.
         if(wake!=null){
@@ -162,7 +192,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         heard.setText(result.acquired()&&result.finalSegment()&&result.transcript()!=null?
             "Accepted candidate transcript: "+result.transcript():"No accepted complete transcript. No dialogue submitted.");
     }
-    @Override public void changed(NativeVoiceRuntime.Status status){
+    private void changed(NativeVoiceRuntime.Status status){
         if(closed||runtime==null||status.epoch()!=epoch)return;
         switch(status.state()){
             case LISTENING -> {
@@ -172,7 +202,17 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             }
             case PROCESSING -> {state.setText(status.microphoneStateUncertain()?"Microphone closure unconfirmed.":
                 status.microphoneActive()?"Closing the microphone…":"Microphone closed. Native recognition or canonical conversation processing…");finish.setEnabled(false);}
-            case SPEAKING -> {state.setText("Device-reported native PCM playback. Intelligibility remains unqualified.");finish.setEnabled(false);}
+            case SPEAKING -> {
+                NativeVoiceRuntime exact=runtime;
+                NativeVoiceReplyMotion.State linked=replyMotion.speaking(status.epoch(),
+                    selection->ElysiumOverlayService.linkReadback(selection,exact,status.epoch()));
+                String display=switch(linked){
+                    case LINKED -> " Selected authored motion uses device playback frames.";
+                    case UNAVAILABLE -> " The selected clip is unavailable; audio only.";
+                    case NONE -> "";
+                };
+                state.setText("Device-reported native PCM playback. Intelligibility remains unqualified."+display);finish.setEnabled(false);
+            }
             case FAILED,STOPPED,INTERRUPTED -> {
                 String reason=status.reason();
                 boolean uncertain=status.microphoneStateUncertain();
@@ -190,7 +230,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     }
     private void retireRuntime(){
         ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
-        NativeVoiceRuntime old=runtime;runtime=null;epoch=0;wake=null;
+        NativeVoiceRuntime old=runtime;runtime=null;ownerTurn=null;epoch=0;wake=null;
+        replyMotion.retire();
         if(old!=null)old.close();
     }
     @Override public void close(){
