@@ -355,6 +355,9 @@ public final class ControlRuntimeIntegrationTest {
         runtime.submit(work);
         try{
             check(probe.entering.await(8,TimeUnit.SECONDS),"No retained prefix before device pressure");
+            // The real runtime can sample Android hardware again while
+            // this test waits. Keep the fixture sensor and queue consistent.
+            android.os.PowerManager.thermalStatus=4;
             queue.updateHealth(new JSONObject(healthy.toString()).put("thermal_status",4));
         }finally{probe.release.countDown();}
         try{
@@ -373,11 +376,12 @@ public final class ControlRuntimeIntegrationTest {
             check(reads.get()==2&&"paused".equals(paused.opt("taskState")),"Temporary device pressure was treated as a final answer");
             runtime.taskAction(id,"resume");
             check("blocked".equals(queue.task(id).opt("status"))&&probe.calls.size()==2,"Resume bypassed thermal admission");
+            android.os.PowerManager.thermalStatus=healthy.getInt("thermal_status");
             queue.updateHealth(healthy);JSONObject done=awaitState(runtime,id,"completed");
             check(probe.calls.size()==4&&done.getJSONObject("result").getJSONArray("derivations").length()==2
                 &&probe.calls.get(2).getJSONObject("checkpoint").getJSONArray("derivations").length()==1,
                 "Waiting or resuming lost the earlier committed proof");
-        }finally{NativeControlKernel.reasoning=null;queue.updateHealth(healthy);}
+        }finally{NativeControlKernel.reasoning=null;android.os.PowerManager.thermalStatus=healthy.getInt("thermal_status");queue.updateHealth(healthy);}
         String review="wait-review";
         JSONObject invalid=specification(review,"source.acquire");invalid.getJSONObject("request").put("conversation_id","wait-scope");
         runtime.submit(invalid);
