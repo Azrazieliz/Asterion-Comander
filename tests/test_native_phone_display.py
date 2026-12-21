@@ -224,6 +224,10 @@ def test_same_phone_reconnect_retires_prior_publisher_and_accepts_new_capture_cl
                     await previous.send(struct.pack(">Q",1300)+old)
                     parts=viewer.aiter_raw()
                     await next_part(parts,old)
+                    # Hold the last in-flight pull deliberately. Depending on
+                    # handshake timing it can already be buffered before the
+                    # replacement connects, and is not a stale publication.
+                    assert await asyncio.wait_for(previous.recv(),1)=="frame"
                     async with sender() as phone:
                         with pytest.raises(ConnectionClosed) as error:
                             await asyncio.wait_for(previous.recv(),1)
