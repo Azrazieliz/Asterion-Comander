@@ -46,6 +46,7 @@ public final class ElysiumOverlayService extends Service {
     private final Observation observation=new Observation();
     private ControlCognitionRuntime runtime;
     private WindowManager windows;
+    private Context overlayContext;
     private WindowManager.LayoutParams layout;
     private ElysiumPresenceView presence;
     private ElysiumPlacement placement;
@@ -103,14 +104,19 @@ public final class ElysiumOverlayService extends Service {
         return changed&&allowed;
     }
     @Override public void onCreate(){
-        super.onCreate();alive=true;settings=getSharedPreferences(PREFERENCES,MODE_PRIVATE);windows=getSystemService(WindowManager.class);
+        super.onCreate();alive=true;settings=getSharedPreferences(PREFERENCES,MODE_PRIVATE);
         NotificationManager notices=getSystemService(NotificationManager.class);
         notices.createNotificationChannel(new NotificationChannel(CHANNEL,"Elysium presence",NotificationManager.IMPORTANCE_LOW));
         if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notification(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(NOTICE,notification());
-        if(!Settings.canDrawOverlays(this)||windows==null){stopSelf();return;}
+        if(!Settings.canDrawOverlays(this)){stopSelf();return;}
+        try{
+            overlayContext=ElysiumWindowContext.create(this);
+            windows=overlayContext.getSystemService(WindowManager.class);
+            if(windows==null)throw new IllegalStateException("No overlay window manager");
+        }catch(RuntimeException unavailable){stopSelf();return;}
         try{runtime=ControlCognitionRuntime.get(this);}catch(RuntimeException unavailable){Toast.makeText(this,"Control's cognitive state is unavailable.",Toast.LENGTH_LONG).show();stopSelf();return;}
-        DesignSystem.configure(this);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
-        presence=new ElysiumPresenceView(this);presence.setQuiet(settings.getBoolean("quiet",false));
+        DesignSystem.configure(overlayContext);placement=new ElysiumPlacement(settings.getFloat("horizontal",.88f),settings.getFloat("vertical",.36f),settings.getFloat("scale",1));
+        presence=new ElysiumPresenceView(overlayContext);presence.setQuiet(settings.getBoolean("quiet",false));
         presence.setOnClickListener(v->openWorkspace());
         presence.setOnLongClickListener(v->{setQuiet(!settings.getBoolean("quiet",false));return true;});
         presence.setAccessibilityDelegate(new View.AccessibilityDelegate(){
@@ -128,14 +134,14 @@ public final class ElysiumOverlayService extends Service {
                     cancelGesture(true);
                     // Round the positive distance once. Rounding signed dp values
                     // independently made every opposite pair drift by one pixel.
-                    int step=DesignSystem.dp(ElysiumOverlayService.this,48);
+                    int step=DesignSystem.dp(overlayContext,48);
                     if(!moveTo(layout.x+step*direction.dx,layout.y+step*direction.dy))return false;
                     remember("drag");return true;
                 }
                 return super.performAccessibilityAction(host,action,args);
             }
         });
-        scale=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+        scale=new ScaleGestureDetector(overlayContext,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScaleBegin(ScaleGestureDetector detector){
                 if(gesture==null)return false;
                 gesture.multi=true;return true;
@@ -153,7 +159,7 @@ public final class ElysiumOverlayService extends Service {
             ui.removeCallbacks(viewportChanged);ui.post(viewportChanged);
             return view.onApplyWindowInsets(insets);
         });
-        layout=new WindowManager.LayoutParams(DesignSystem.dp(this,96),DesignSystem.dp(this,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        layout=new WindowManager.LayoutParams(DesignSystem.dp(overlayContext,96),DesignSystem.dp(overlayContext,146),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         layout.gravity=Gravity.TOP|Gravity.LEFT;layout.setTitle("Elysium — Asterion Control");layout.alpha=.95f;calculateBounds();applyPlacement();
         // Construct the overlay hidden, then enable it only after registration and a live eligibility check.
@@ -224,7 +230,7 @@ public final class ElysiumOverlayService extends Service {
         if(action==MotionEvent.ACTION_DOWN) {
             cancelGesture(true);
             gesture=new Gesture(placement,layout.x,layout.y,event.getRawX(),event.getRawY(),
-                ViewConfiguration.get(this).getScaledTouchSlop());
+                ViewConfiguration.get(overlayContext).getScaledTouchSlop());
         }
         // The detector needs the whole stream, including CANCEL, but its
         // onScaleEnd also runs on cancellation and must never commit a pinch.
@@ -368,13 +374,13 @@ public final class ElysiumOverlayService extends Service {
             // LAYOUT_IN_SCREEN uses display coordinates. Android retains authority over protected surfaces.
             usable.set(insets.left,insets.top,Math.max(insets.left+1,full.width()-insets.right),Math.max(insets.top+1,full.height()-insets.bottom));
         }else{Point size=new Point();windows.getDefaultDisplay().getSize(size);usable.set(0,0,size.x,size.y);}
-        int margin=DesignSystem.dp(this,6),minimum=DesignSystem.dp(this,48);
+        int margin=DesignSystem.dp(overlayContext,6),minimum=DesignSystem.dp(overlayContext,48);
         usable.inset(Math.min(margin,Math.max(0,(usable.width()-minimum)/2)),
             Math.min(margin,Math.max(0,(usable.height()-minimum)/2)));
     }
     private void applyPlacement(){
         ElysiumPlacement.Frame frame=placement.fit(usable.width(),usable.height(),
-            DesignSystem.dp(this,96),DesignSystem.dp(this,146),DesignSystem.dp(this,48));
+            DesignSystem.dp(overlayContext,96),DesignSystem.dp(overlayContext,146),DesignSystem.dp(overlayContext,48));
         layout.width=frame.width();layout.height=frame.height();
         layout.x=usable.left+frame.x();layout.y=usable.top+frame.y();
     }
