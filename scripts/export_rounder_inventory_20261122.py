@@ -169,8 +169,110 @@ def safe_cell(value: object) -> str:
 
 def write_checkpoint(path: Path, value: dict) -> None:
     temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    with temp.open("w", encoding="utf-8") as dest:
+        json.dump(value, dest, ensure_ascii=False, indent=2)
+        dest.flush()
+        os.fsync(dest.fileno())
     temp.replace(path)
+
+
+def file_receipt(path: Path) -> dict:
+    if path.is_symlink() or not path.is_file():
+        raise ExportError("A local export artifact is missing or is not a regular file")
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return {"bytes": size, "sha256": digest.hexdigest()}
+
+
+def checked_outputs(summary: dict, finals: dict, wanted: tuple, *, already_checked: bool = False) -> dict:
+    proofs = summary.get("outputs")
+    if not isinstance(proofs, dict) or any(kind not in proofs for kind in wanted):
+        raise ExportError("No recorded integrity proof for the requested format")
+    result = dict(summary, outputs={})
+    for kind, path in finals.items():
+        result[kind + "_path"] = None
+        if kind in wanted:
+            if not already_checked and file_receipt(path) != proofs[kind]:
+                raise ExportError("Final " + kind.upper() + " failed independent readback; existing files were preserved")
+            result["outputs"][kind] = proofs[kind]
+            result[kind + "_path"] = str(path)
+    return result
+
+
+def finish_publication(checkpoint: Path, record: dict, staged: dict, finals: dict, *, prepared: bool = False) -> dict:
+    summary = record["summary"]
+    proofs = summary.get("outputs")
+    if not isinstance(proofs, dict) or not proofs or not proofs.keys() <= finals.keys():
+        raise ExportError("Incomplete publication manifest")
+    # Use only the scoped paths derived by this process, never paths from the
+    # checkpoint. A final whose bytes no longer match is an owner conflict.
+    for kind, expected in proofs.items():
+        target = finals[kind]
+        if target.exists() or target.is_symlink():
+            continue  # Checked below. Never replace an already-present output.
+        if not prepared and file_receipt(staged[kind]) != expected:
+            raise ExportError("Staged " + kind.upper() + " differs from the publication manifest")
+        try:
+            if os.name == "nt":
+                # Windows rename fails rather than replacing an existing target.
+                os.rename(staged[kind], target)
+            else:
+                # On POSIX, rename would replace a file created after the
+                # existence check above. Hard-link first: both paths share a
+                # directory/filesystem, and creation fails if the name exists.
+                os.link(staged[kind], target)
+        except FileExistsError:
+            pass  # Another publisher or the owner won. Verify; never overwrite.
+    result = checked_outputs(summary, finals, tuple(proofs))
+    write_checkpoint(checkpoint, dict(record, stage="published", done=True, summary=result))
+    if os.name != "nt":
+        for kind in proofs:
+            try:
+                if staged[kind].samefile(finals[kind]):
+                    staged[kind].unlink()
+            except OSError:
+                pass  # A harmless staging link cannot invalidate confirmed finals.
+    return result
+
+
+def legacy_proofs(source: Path, scope: str, generation: int, account: str, expected: int, kinds: tuple) -> dict:
+    # Old successful exports retained exact JSONL but no output digest. Recreate
+    # only the byte fingerprints from that independent log; never bless a final
+    # just because it exists, or repeat a signed provider request for this.
+    if source.is_symlink() or not source.is_file():
+        raise ExportError("Legacy export lacks its retained JSONL; no output was accepted")
+    digests = {kind: hashlib.sha256() for kind in kinds}
+    sizes = dict.fromkeys(kinds, 0)
+    def feed(kind, data):
+        if kind in digests:
+            digests[kind].update(data)
+            sizes[kind] += len(data)
+    def row(fields):
+        out = io.StringIO(newline="")
+        csv.writer(out).writerow(fields)
+        return out.getvalue().encode("utf-8")
+    feed("csv", row(FIELDS))
+    prefix = ('{"schema":"rounder-inventory-v1","root":' + json.dumps(scope, ensure_ascii=False) +
+              ',"generation":' + str(generation) + ',"account_fingerprint":' + json.dumps(account) + ',"entries":[')
+    feed("json", prefix.encode("utf-8"))
+    count = 0
+    with source.open(encoding="utf-8") as log:
+        for line in log:
+            if not line.strip():
+                continue
+            feed("json", (("," if count else "") + line.rstrip("\n")).encode("utf-8"))
+            if "csv" in digests:
+                item = json.loads(line)
+                feed("csv", row(safe_cell(item[k]) for k in FIELDS))
+            count += 1
+    if count != expected:
+        raise ExportError("Retained staging entries do not match the saved inventory")
+    feed("json", ("]}" + os.linesep).encode("utf-8"))
+    return {k: {"bytes": sizes[k], "sha256": digests[k].hexdigest()} for k in kinds}
 
 
 def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> dict:
@@ -187,6 +289,11 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
     checkpoint = Path(str(stem) + ".checkpoint.json")
     final_json = Path(str(stem) + ".json")
     final_csv = Path(str(stem) + ".csv")
+    finals = {"json": final_json, "csv": final_csv}
+    staged = {"json": Path(str(final_json) + ".tmp"), "csv": csv_part}
+    wanted = ("json", "csv") if formats == "both" else (formats,)
+    if any(kind not in finals for kind in wanted):
+        raise ExportError("Invalid export format")
     done = False
     if checkpoint.exists():
         stored = json.loads(checkpoint.read_text(encoding="utf-8"))
@@ -194,12 +301,17 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
                 stored.get("generation") != generation or
                 stored.get("account_fingerprint") != account):
             raise ExportError("Checkpoint belongs to another root or index generation")
-        if stored.get("done"):
-            if not ((formats == "json" and final_json.is_file()) or
-                    (formats == "csv" and final_csv.is_file()) or
-                    (formats == "both" and final_json.is_file() and final_csv.is_file())):
-                raise ExportError("A previous export completed but its final file is missing")
-            return stored["summary"]
+        if stored.get("done") is True:
+            summary = stored["summary"]
+            if "outputs" not in summary:
+                kinds = tuple(kind for kind in finals if summary.get(kind + "_path"))
+                proofs = legacy_proofs(jsonl_part, scope_root, generation, account, summary["entries"], kinds)
+                summary = checked_outputs(dict(summary, outputs=proofs), finals, kinds)
+                write_checkpoint(checkpoint, dict(stored, stage="published", summary=summary))
+            return checked_outputs(summary, finals, wanted)
+        if stored.get("stage") == "publishing":
+            return checked_outputs(finish_publication(checkpoint, stored, staged, finals), finals, wanted, already_checked=True)
+        done = stored.get("pages_complete") is True
         if not jsonl_part.is_file() or not csv_part.is_file():
             raise ExportError("Checkpoint exists but one staging file is missing")
         # A crash after an append but before the checkpoint must not duplicate
@@ -276,7 +388,7 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
         # Crash-safe resume requires committing both append logs before cursor.
         write_checkpoint(checkpoint, {"root": scope_root, "account_fingerprint": account,
                                       "generation": generation,
-                                      "after": cursor, "entries": count, "pages": pages,
+                                      "after": cursor, "entries": count, "pages": pages, "pages_complete": done,
                                       "jsonl_bytes": jsonl_part.stat().st_size,
                                       "csv_bytes": csv_part.stat().st_size})
     expected = metadata.get("entries")
@@ -304,10 +416,9 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
             out.write("]}\n")
             out.flush()
             os.fsync(out.fileno())
-        tmp_json.replace(final_json)
-    if formats in ("both", "csv"):
-        csv_part.replace(final_csv)
-    # Keep the JSONL as local verification evidence, but flag durable completion.
+    # Commit the staged hashes before either rename. A crash after the first
+    # rename needs only local readback, not a second page call or publication.
+    proofs = {kind: file_receipt(staged[kind]) for kind in wanted}
     summary = {
         "ok": True, "status": "complete", "source": "Rounder via Control",
         "root_sha256_prefix": hashlib.sha256(scope_root.encode("utf-8")).hexdigest()[:16],
@@ -316,11 +427,12 @@ def collect(metadata: dict, directory: Path, formats: str, max_pages: int) -> di
         "files": metadata.get("files"), "folders": metadata.get("folders"),
         "json_path": str(final_json) if formats in ("both", "json") else None,
         "csv_path": str(final_csv) if formats in ("both", "csv") else None,
-        "private_local_export": True,
+        "private_local_export": True, "outputs": proofs,
     }
-    write_checkpoint(checkpoint, {"done": True, "root": scope_root,
-        "account_fingerprint": account, "generation": generation, "summary": summary})
-    return summary
+    record = {"done": False, "stage": "publishing", "root": scope_root,
+              "account_fingerprint": account, "generation": generation, "summary": summary}
+    write_checkpoint(checkpoint, record)
+    return finish_publication(checkpoint, record, staged, finals, prepared=True)
 
 
 def main() -> int:

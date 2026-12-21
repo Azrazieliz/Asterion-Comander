@@ -3,6 +3,7 @@
 Uses a fake phone receipt transport; no network, user files or credentials.
 """
 import csv
+import hashlib
 import importlib.util
 import json
 import sys
@@ -160,6 +161,90 @@ class InventoryExportTest(unittest.TestCase):
         self.assertEqual(result["generation"], 7)
         invoke.assert_called_once()
         self.assertEqual(status.call_count, 2)
+
+    def test_final_readback_detects_same_size_corruption_without_contacting_rounder(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            with patch.object(inventory, "request", side_effect=self.transport):
+                summary = inventory.collect(self.meta, folder, "both", 4)
+            for kind in ("json", "csv"):
+                data = Path(summary[kind + "_path"]).read_bytes()
+                self.assertEqual(summary["outputs"][kind], {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+            target = Path(summary["json_path"])
+            data = target.read_bytes()
+            target.write_bytes(data.replace(b"Mods", b"XXXX", 1))
+            with patch.object(inventory, "request", side_effect=AssertionError("must not dispatch")):
+                with self.assertRaisesRegex(inventory.ExportError, "independent readback"):
+                    inventory.collect(self.meta, folder, "json", 4)
+            self.assertNotEqual(data, target.read_bytes())
+
+    def test_resume_crash_at_both_sides_of_the_final_renames(self):
+        for stop in ("manifest", "between-renames", "done"):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                name = "rename" if inventory.os.name == "nt" else "link"
+                writer, publish = inventory.write_checkpoint, getattr(inventory.os, name)
+                def checkpoint(path, record):
+                    if (stop == "manifest" and record.get("stage") == "publishing") or (stop == "done" and record.get("done")):
+                        raise InterruptedError("power interrupted")
+                    writer(path, record)
+                def replace(path, target):
+                    if stop == "between-renames" and Path(target).suffix == ".csv":
+                        raise InterruptedError("power interrupted")
+                    return publish(path, target)
+                with patch.object(inventory, "request", side_effect=self.transport), patch.object(
+                        inventory, "write_checkpoint", checkpoint), patch.object(inventory.os, name, replace):
+                    with self.assertRaises(InterruptedError):
+                        inventory.collect(self.meta, folder, "both", 4)
+                with patch.object(inventory, "request", side_effect=AssertionError("replayed completed page")):
+                    final = inventory.collect(self.meta, folder, "both", 4)
+                self.assertEqual(final["entries"], 2)
+                self.assertEqual(set(final["outputs"]), {"json", "csv"})
+                self.assertEqual(self.cursors[-2:], ["", self.items[0]["path"]])
+
+    def test_destination_created_after_existence_check_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            name = "rename" if inventory.os.name == "nt" else "link"
+            publish = getattr(inventory.os, name)
+            def collide(source, target):
+                if Path(target).suffix == ".csv":
+                    Path(target).write_bytes(b"owner output that must survive")
+                return publish(source, target)
+            with patch.object(inventory, "request", side_effect=self.transport), patch.object(inventory.os, name, collide):
+                with self.assertRaisesRegex(inventory.ExportError, "independent readback"):
+                    inventory.collect(self.meta, folder, "both", 4)
+            self.assertEqual(next(folder.glob("*.csv")).read_bytes(), b"owner output that must survive")
+            stored = json.loads(next(folder.glob("*.checkpoint.json")).read_text())
+            self.assertFalse(stored["done"])
+            self.assertEqual(stored["stage"], "publishing")
+            with patch.object(inventory, "request", side_effect=AssertionError("conflict replayed provider call")):
+                with self.assertRaises(inventory.ExportError):
+                    inventory.collect(self.meta, folder, "both", 4)
+            self.assertEqual(next(folder.glob("*.csv")).read_bytes(), b"owner output that must survive")
+
+    def test_legacy_digestless_receipt_migrates_only_from_the_retained_row_log(self):
+        for corrupt in (False, True):
+            with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                with patch.object(inventory, "request", side_effect=self.transport):
+                    first = inventory.collect(self.meta, folder, "both", 4)
+                checkpoint = next(folder.glob("*.checkpoint.json"))
+                old = json.loads(checkpoint.read_text(encoding="utf-8"))
+                del old["summary"]["outputs"]
+                old.pop("stage")
+                inventory.write_checkpoint(checkpoint, old)
+                if corrupt:
+                    file = Path(first["csv_path"])
+                    file.write_bytes(file.read_bytes().replace(b"Mods", b"MOds", 1))
+                with patch.object(inventory, "request", side_effect=AssertionError("legacy proof initiated a provider call")):
+                    if corrupt:
+                        with self.assertRaisesRegex(inventory.ExportError, "independent readback"):
+                            inventory.collect(self.meta, folder, "both", 4)
+                        self.assertNotIn("outputs", json.loads(checkpoint.read_text())["summary"])
+                    else:
+                        result = inventory.collect(self.meta, folder, "both", 4)
+                        self.assertEqual(first["outputs"], result["outputs"])
 
     def test_subtree_escape_is_rejected(self):
         with tempfile.TemporaryDirectory() as work:
