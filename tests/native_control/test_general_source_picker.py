@@ -37,7 +37,7 @@ def picker(tmp_path_factory):
     "grant_failure", "grant_expired", "revoked_while_reading", "provider_open", "provider_read",
     "provider_close", "provider_empty", "oversize", "bad_encoding", "missing_stream",
     "runtime_failure", "runtime_error", "wrong_hash", "wrong_receipt", "launch_failure",
-    "busy", "rejected", "dead", "unrelated", "export_dispatch", "destroyed_during_read", "zero_read",
+    "busy", "rejected", "dead", "unrelated", "export_dispatch", "library_dispatch", "destroyed_during_read", "zero_read",
 ])
 def test_general_picker(picker, event):
     result = subprocess.run([*picker, event], text=True, capture_output=True, timeout=10)
@@ -86,7 +86,14 @@ public class ControlCognitionActivity extends Activity {
     }
     record MemoryInput(String submitted,String draft){MemoryInput{if(draft==null)draft=submitted;}}
     MemoryInput memoryInput=new MemoryInput("",null);void rememberMemoryDraft(){}
-    static class ElysiumCharacterPicker {static int REQUEST=7133;void receive(int r,Intent d){throw new AssertionError();}void destroy(){}}
+    static class ElysiumCharacterPicker {
+        static final int REQUEST=7133,LIBRARY_REQUEST=7134;int libraryReturns;
+        void receive(int r,Intent d){throw new AssertionError();}
+        void receiveLibrary(int r,Intent d){
+            require(mode.equals("library_dispatch")&&r==RESULT_OK&&d!=null,"Unexpected library dispatch");libraryReturns++;
+        }
+        void destroy(){}
+    }
     final ElysiumCharacterPicker characters=new ElysiumCharacterPicker();
     static class ElysiumOverlayService {static String PREFERENCES="synthetic";}
     final ControlCognitionActivity observation=this;
@@ -171,7 +178,12 @@ public class ControlCognitionActivity extends Activity {
 CASES = r'''
     void exercise(){
         importSource();int old=code;Intent result=new Intent(1);
-        require(launches==1&&old!=7132&&old!=7133,"Wrong picker launch");
+        require(launches==1&&old!=7132&&old!=ElysiumCharacterPicker.REQUEST&&old!=ElysiumCharacterPicker.LIBRARY_REQUEST,"Wrong picker launch");
+        if(mode.equals("library_dispatch")){
+            onActivityResult(ElysiumCharacterPicker.LIBRARY_REQUEST,RESULT_OK,result);
+            require(characters.libraryReturns==1&&opened==0&&imports==0&&reads.pending==null,"Library return consumed a general selection");
+            onActivityResult(old,RESULT_OK,result);reads.drain();success();return;
+        }
         if(mode.equals("export_dispatch")){
             onActivityResult(7132,RESULT_OK,result);
             require(exports==1&&opened==0&&imports==0&&reads.pending==null,"Export consumed a source selection");
