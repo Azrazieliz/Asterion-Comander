@@ -1638,7 +1638,7 @@ public final class ControlCognitionActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Show Elysium over other apps?").setMessage("Android must grant display-over-other-apps access. Elysium uses only its own touch area and a visible notification. Return here after granting access and choose Show again.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Open Android setting",(d,w)->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(RuntimeException unavailable){showNotice("Android's overlay setting is unavailable on this device.");}}).show();return;
         }
-        try{startForegroundService(new Intent(this,ElysiumOverlayService.class));toast("Opening Elysium presence");}catch(RuntimeException rejected){showNotice("Android could not start Elysium's presence. Keep Control open and review overlay access.");}
+        try{startForegroundService(new Intent(this,ElysiumOverlayService.class).setAction(ElysiumOverlayService.SHOW));toast("Opening Elysium presence");}catch(RuntimeException rejected){showNotice("Android could not start Elysium's presence. Keep Control open and review overlay access.");}
     }
     private void reportPresence(String gesture){
         SharedPreferences prefs=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);

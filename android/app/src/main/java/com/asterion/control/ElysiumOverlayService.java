@@ -38,10 +38,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Explicitly granted, user-visible native presence. This service owns no capture or microphone access. */
 public final class ElysiumOverlayService extends Service {
     public static final String PREFERENCES="control_native_presence";
-    public static final String HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE";
+    public static final String SHOW="com.asterion.control.elysium.SHOW",HIDE="com.asterion.control.elysium.HIDE",QUIET="com.asterion.control.elysium.QUIET",OBSERVE="com.asterion.control.elysium.OBSERVE";
     private static final String CHANNEL="elysium_presence";private static final int NOTICE=2137;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService reads=Executors.newSingleThreadExecutor();
+    // Pending notification controls are specific to this service lifetime.
+    private final String notificationGeneration=java.util.UUID.randomUUID().toString();
     private final FrameGate frames=new FrameGate();
     private final Observation observation=new Observation();
     private ControlCognitionRuntime runtime;
@@ -122,6 +124,9 @@ public final class ElysiumOverlayService extends Service {
     }
     @Override public void onCreate(){
         super.onCreate();alive=true;settings=getSharedPreferences(PREFERENCES,MODE_PRIVATE);
+    }
+    private void showAuthorizedPresence(){
+        if(!alive||registered)return;
         NotificationManager notices=getSystemService(NotificationManager.class);
         notices.createNotificationChannel(new NotificationChannel(CHANNEL,"Elysium presence",NotificationManager.IMPORTANCE_LOW));
         if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notification(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(NOTICE,notification());
@@ -293,20 +298,33 @@ public final class ElysiumOverlayService extends Service {
         else if(restoreWindow||action==MotionEvent.ACTION_UP)reposition();
     }
 
+    private PendingIntent actionNotice(String action,int request,int flags){
+        Intent intent=new Intent(this,ElysiumOverlayService.class).setAction(action)
+            .setData(android.net.Uri.fromParts("asterion-presence",notificationGeneration,null));
+        return PendingIntent.getService(this,request,intent,flags);
+    }
     private Notification notification(){
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open=PendingIntent.getActivity(this,2137,new Intent(this,ControlCognitionActivity.class),flags);
-        PendingIntent hide=PendingIntent.getService(this,2138,new Intent(this,ElysiumOverlayService.class).setAction(HIDE),flags);
-        PendingIntent quiet=PendingIntent.getService(this,2139,new Intent(this,ElysiumOverlayService.class).setAction(QUIET),flags);
-        PendingIntent observe=PendingIntent.getService(this,2140,new Intent(this,ElysiumOverlayService.class).setAction(OBSERVE),flags);
+        PendingIntent hide=actionNotice(HIDE,2138,flags),quiet=actionNotice(QUIET,2139,flags),observe=actionNotice(OBSERVE,2140,flags);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Elysium is visible")
             .setContentText("Native presence · drag to move · tap to open Control").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null,"Observe",observe).build()).addAction(new Notification.Action.Builder(null,"Toggle quiet",quiet).build())
             .addAction(new Notification.Action.Builder(null,"Hide",hide).build()).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent!=null&&HIDE.equals(intent.getAction()))hide();else if(intent!=null&&QUIET.equals(intent.getAction()))setQuiet(!settings.getBoolean("quiet",false));
-        else if(intent!=null&&OBSERVE.equals(intent.getAction()))observeScreen();else if(!Settings.canDrawOverlays(this))stopSelf();return START_NOT_STICKY;
+        String action=intent==null?null:intent.getAction();
+        if(SHOW.equals(action)){showAuthorizedPresence();return START_NOT_STICKY;}
+        // Cold HIDE/QUIET/OBSERVE, null intents, and stale notification tokens
+        // never create a window, activate cognition, or observe the screen.
+        if(!registered){stopSelf(startId);return START_NOT_STICKY;}
+        if(!Settings.canDrawOverlays(this)){hide();return START_NOT_STICKY;}
+        if(intent==null||intent.getData()==null||!"asterion-presence".equals(intent.getData().getScheme())
+            ||!notificationGeneration.equals(intent.getData().getSchemeSpecificPart())
+            ||!settings.getBoolean("visible",false))return START_NOT_STICKY;
+        if(HIDE.equals(action))hide();else if(QUIET.equals(action))setQuiet(!settings.getBoolean("quiet",false));
+        else if(OBSERVE.equals(action))observeScreen();
+        return START_NOT_STICKY;
     }
     private void setQuiet(boolean quiet){
         settings.edit().putBoolean("quiet",quiet).apply();
