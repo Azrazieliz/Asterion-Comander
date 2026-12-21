@@ -21,7 +21,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     });
     private final AlertDialog dialog;
     private final TextView readiness,state,heard;
-    private final Button start,wakeButton,finish,stop,grant;
+    private final Button start,wakeButton,finish,stop,grant,review;
     private final android.widget.EditText wakeWord;
     private NativeWakeGate wake;
     private final android.widget.CheckBox micEnabled;
@@ -59,6 +59,19 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         wakeButton=new Button(owner);wakeButton.setText("Listen for wake phrase once");wakeButton.setEnabled(false);content.addView(wakeButton);
         finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
         stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
+        review=new Button(owner);review.setText("Open Chat to review");review.setVisibility(android.view.View.GONE);
+        content.addView(review);
+        review.setOnClickListener(v->{
+            if(closed||runtime!=null)return;
+            close();
+            // Navigate only. The existing proposal and its exact approval live
+            // in Chat; the microphone, wake cue and this button authorize nothing.
+            if(!(owner instanceof AssistantActivity))try{
+                owner.startActivity(new android.content.Intent(owner,AssistantActivity.class));
+            }catch(RuntimeException unavailable){
+                android.widget.Toast.makeText(owner,"Open Chat in Control to review the request.",android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
         android.widget.ScrollView scroll=new android.widget.ScrollView(owner);scroll.addView(content);
         dialog=new AlertDialog.Builder(owner).setTitle("Native speech").setView(scroll).setNegativeButton("Close",null).create();
         dialog.setOnDismissListener(d->close());
@@ -116,7 +129,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             if(!binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))
                 throw new SecurityException("Voice language changed");
             if(requestedWake!=null&&!"en".equals(binding.language()))return;
-            wake=requestedWake;
+            review.setVisibility(android.view.View.GONE);wake=requestedWake;
             NativeVoiceRuntime next=wake==null?NativeVoiceControl.accepted(owner,binding,microphone,this):
                 NativeVoiceControl.acceptedWake(owner,binding,microphone,this,wake);
             runtime=next;
@@ -163,12 +176,13 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             case FAILED,STOPPED,INTERRUPTED -> {
                 String reason=status.reason();
                 boolean uncertain=status.microphoneStateUncertain();
-                retireRuntime();
+                boolean needsReview=!uncertain&&status.state()==NativeVoiceRuntime.State.STOPPED&&"owner_review_required".equals(reason);
+                retireRuntime();review.setVisibility(needsReview?android.view.View.VISIBLE:android.view.View.GONE);
                 state.setText(uncertain?"Microphone stop unconfirmed. Stop and review device access before another turn.":
                     ("completed".equals(reason)?"Device-reported playback drained.":
                       "wake_not_matched".equals(reason)?"Wake phrase not recognized. No request submitted.":
                       "wake_without_command".equals(reason)?"Heard the wake phrase but no request. Microphone closed.":
-                      "action_review_required".equals(reason)?"Review the proposed action in Chat. No action was authorized by voice.":"Native turn ended: "+reason));
+                      needsReview?"Review the proposed action in Chat. No action was authorized by voice.":"Native turn ended: "+reason));
                 if(!"completed".equals(reason))heard.setText("");
                 refreshBinding();
             }

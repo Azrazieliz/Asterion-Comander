@@ -74,7 +74,9 @@ final class NativeVoiceControl {
                 @Override public void completed(String answer, boolean reviewRequired) {
                     if (currentEpoch != epoch) return;
                     currentEpoch = 0;
-                    if (reviewRequired) reply.failed("action_review_required");
+                    // This is an ordinary canonical proposal awaiting owner review,
+                    // not a transport failure and never permission to execute it.
+                    if (reviewRequired) reply.reviewRequired();
                     else {
                         String prose=NativeReadbackText.prose(answer);
                         if(VoiceReplyPolicy.hasSpeechText(prose))reply.complete(prose);
