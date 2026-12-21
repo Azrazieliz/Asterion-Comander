@@ -107,6 +107,8 @@ android {
         // WP09 may stage libc++_shared.so; retain its verified exact bytes.
         keepDebugSymbols += ['**/libc++_shared.so']
       }
+      // These vendor bytes are independently pinned in the owner APK verification.
+      keepDebugSymbols += ['**/libtor.so', '**/libwg-go.so', '**/libwg-quick.so', '**/libwg.so']
       keepDebugSymbols += ['**/libasterion_llm.so', '**/libcontrol_intelligence.so', '**/libasterion_accel.so', '**/libQnn*.so']
     }
   }

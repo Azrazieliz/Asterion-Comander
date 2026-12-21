@@ -11,6 +11,7 @@ import shutil
 import struct
 import subprocess
 import zipfile
+from control_network_package import verify_packaged_engines
 from verify_control_wp09 import verify as verify_foundation
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PUBLIC={"libc.so","libm.so","libdl.so","liblog.so","libandroid.so","libvulkan.so","libz.so","libOpenCL.so","libcdsprpc.so","libadsprpc.so","libGLESv2.so","libGLESv3.so","libEGL.so","libjnigraphics.so","libmediandk.so","libaaudio.so","libnativewindow.so"}
@@ -32,7 +33,7 @@ def sha(path):
     with path.open("rb") as source:return hashlib.file_digest(source,"sha256").hexdigest()
 def source_inventory():
     paths=[p for p in (ROOT/"native/control-intelligence").rglob("*") if p.is_file() and "target" not in p.relative_to(ROOT/"native/control-intelligence").parts and p.suffix in (".rs",".toml",".lock",".json")]
-    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
+    paths += [ROOT/"scripts"/name for name in ("build_control_native.py","control_native_delivery.py","control_network_package.py","control_owner_native_abi_plan.py","verify_control_wp09.py","control_self_source.py")]
     return [{"path":p.relative_to(ROOT).as_posix(),"sha256":sha(p)} for p in sorted(paths)]
 def inspect_elf(path,abi,tool):
     header=subprocess.check_output([str(tool),"-h",str(path)],text=True);dynamic=subprocess.check_output([str(tool),"-d",str(path)],text=True)
@@ -372,7 +373,8 @@ def verify_apk(apk,directory,apksigner,aapt,version_code,version_name,readelf=No
     with zipfile.ZipFile(apk) as archive:
         dex_envelope = verify_native_members(archive, manifest["files"], staged_abis=report["abis"],
                                              require_app_code=True)
-    return dict(report, signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
+        network_engines = verify_packaged_engines(archive, report["abis"])
+    return dict(report, packagedNetworkEngines=network_engines, signerSha256=certificate, apkSha256=sha(pathlib.Path(apk)), apkVerified=True,
                 apkNativeAbis=sorted(report["abis"]), primaryDexEnvelope=dex_envelope)
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest="command",required=True)
