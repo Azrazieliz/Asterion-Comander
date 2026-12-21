@@ -120,7 +120,13 @@ fn replace(s:&Interaction,rows:&[Atom],old:Option<&Value>)->Result<String,Value>
     let old=old.or_else(||(chosen["kind"]=="correction-target").then_some(&chosen["value"]));
     let candidates=s.knowledge.bases.iter().filter(|f|f.atom.predicate==row.predicate
         &&f.atom.arguments.len()==2&&f.atom.arguments[0]==row.arguments[0]
-        &&f.sources.len()==1&&["utterance:","transient:"].iter().any(|prefix|s.source.starts_with(*prefix)&&f.sources[0].starts_with(*prefix))
+        &&f.sources.first().is_some_and(|primary|{
+            ["utterance:","transient:"].iter().any(|prefix|s.source.starts_with(*prefix)&&primary.starts_with(*prefix))
+                // Context may supply independently sourced observations.
+                // Multi-root replacements are allowed only for a trusted
+                // native statement whose identity binds this primary source.
+                &&(f.sources.len()==1||f.epistemic==Epistemic::Trusted&&owner_statement_id(primary,&f.atom).is_ok_and(|id|id==f.id))
+        })
         &&old.is_none_or(|o|f.atom.arguments[1]==*o)).collect::<Vec<_>>();
     let previous=focus(s);
     let preferred=candidates.iter().filter(|f|previous.iter().any(|a|**a==json!(f.atom))).collect::<Vec<_>>();

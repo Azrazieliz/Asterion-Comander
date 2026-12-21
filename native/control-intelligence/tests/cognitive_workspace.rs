@@ -352,3 +352,48 @@ fn pronoun_and_name_clarification_converge_without_reusing_or_dropping_choices()
     assert_eq!(result["context"]["knowledge"]["bases"],subject["context"]["knowledge"]["bases"]);
     assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }
+
+#[test]
+fn a_clarified_assertion_retracts_with_its_original_or_disambiguation_sources(){
+    let original="utterance:typed/original";
+    let selection="utterance:typed/selection";
+    let focus_source="utterance:typed/focus";
+    let established=fact("independent","keep",json!(["cedar","the daily log"]),false,"independent/inspection");
+    let mut q=request("It keeps the daily log.",original);
+    q["facts"]=json!([established]);
+    q["discourse"]=json!({"source":focus_source,"independentFocus":true,"focus":[
+        atom("own",json!(["oak","cedar"]),false)
+    ]});
+    let pending=finish(q,20000);
+    assert_eq!(pending["blocker"]["kind"],"reference-resolution","{}",brief(&pending));
+    assert_eq!(pending["blocker"]["detail"]["options"],json!(["oak","cedar"]));
+    let mut clarified=request("Option 2.",selection);
+    for key in ["knowledge","discourse","nativeLearning"]{clarified[key]=pending["context"][key].clone();}
+    let result=finish(clarified,20000);
+    assert_eq!(result["meaning"]["act"],"assert","{}",brief(&result));
+    assert_eq!(result["answers"]["status"],"supported","{}",brief(&result));
+    let knowledge=result["context"]["knowledge"]["bases"].as_array().unwrap();
+    let retained=knowledge.iter().find(|row|row["id"]!="independent").unwrap();
+    assert_eq!(retained["atom"],established["atom"]);
+    assert_eq!(retained["sources"],json!([selection,focus_source,original]));
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    let mut correction=request("Actually the weekly log, not the daily log.","utterance:typed/correction");
+    for key in ["knowledge","discourse","nativeLearning"]{correction[key]=result["context"][key].clone();}
+    let revised=finish(correction,20000);
+    assert_eq!(revised["revisionReceipt"]["supersededFact"],retained["id"],"{}",brief(&revised));
+    let now=revised["context"]["knowledge"]["bases"].as_array().unwrap();
+    assert!(now.iter().any(|known|known["id"]=="independent"));
+    assert!(!now.iter().any(|known|known["id"]==retained["id"]));
+    for revoked in [original,selection,focus_source]{
+        let after=dispatch(json!({"operation":"cognition.interact","checkpoint":result["checkpoint"],
+            "removeSources":[revoked]})).unwrap();
+        let bases=after["context"]["knowledge"]["bases"].as_array().unwrap();
+        assert_eq!(bases.len(),1,"source {revoked}: {bases:?}");
+        assert_eq!(bases[0]["id"],"independent");
+        let mut check=request("Does Cedar keep the daily log?","utterance:typed/independent");
+        check["knowledge"]=after["context"]["knowledge"].clone();
+        let answer=finish(check,20000);
+        assert_eq!(answer["answers"]["status"],"supported","{}",brief(&answer));
+        assert_eq!(answer["answers"]["solutions"][0]["evidence"][0]["sources"],json!(["independent/inspection"]));
+    }
+}

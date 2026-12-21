@@ -95,6 +95,22 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
 fn reference_sources(record:&Value)->impl Iterator<Item=&str>{
     record["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str)
 }
+fn owner_statement_sources(s:&Interaction)->Vec<String>{
+    // The source of the accepted turn is first; selecting a referent does
+    // not make the selector a new, independently sufficient assertion.
+    let clarified=&s.meaning["clarifiedBy"];
+    let earlier=reference_sources(clarified).chain(clarified["source"].as_str())
+        .filter(|id|!id.is_empty()&&*id!=s.source)
+        .collect::<BTreeSet<_>>();
+    std::iter::once(s.source.clone()).chain(earlier.into_iter().map(str::to_owned)).collect()
+}
+fn owner_statement_id(source:&str,atom:&Atom)->Result<String,String>{
+    digest("control.utterance.fact",&json!({"source":source,"atom":atom}))
+}
+fn owner_statement_fact(s:&Interaction,atom:Atom)->Result<Fact,String>{
+    let id=owner_statement_id(&s.source,&atom)?;
+    Ok(Fact{id,atom,epistemic:Epistemic::Trusted,sources:owner_statement_sources(s),valid:Interval::default()})
+}
 fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if q.get("removeSources").is_none()&&q.get("removeRules").is_none(){return Ok(());}
     let removed:BTreeSet<String>=decode(q.get("removeSources").unwrap_or(&json!([])),"retracted source identities")?;
@@ -730,15 +746,15 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "assert"=>{
                     let mut facts=Vec::new();for atom in atoms(&s.meaning)?{
                         if let Err(e)=atom.validate(true){reject(s,"reference-resolution",json!({"detail":e,"atom":atom}));return Ok(());}
-                        let id=digest("control.utterance.fact",&json!({"source":s.source,"atom":atom}))?;
-                        if !s.knowledge.bases.iter().any(|f|f.id==id){facts.push(Fact{id,atom,epistemic:Epistemic::Trusted,sources:vec![s.source.clone()],valid:Interval::default()});}
+                        let fact=owner_statement_fact(s,atom)?;
+                        if !s.knowledge.bases.iter().any(|f|f.id==fact.id){facts.push(fact);}
                     }
                     dialogue::revise(s,facts)?;s.phase="reason".into();
                 },
                 "rule"=>{
                     let r=Rule{id:digest("control.utterance.rule",&json!({"source":s.source,"meaning":s.meaning}))?,
                         premises:decode(&s.meaning["premises"],"acquired conditional premises")?,conclusion:decode(&s.meaning["conclusion"],"acquired conditional conclusion")?,
-                        sources:vec![s.source.clone()],epistemic:Epistemic::Trusted};
+                        sources:owner_statement_sources(s),epistemic:Epistemic::Trusted};
                     if !s.knowledge.rules.iter().any(|old|old.id==r.id){s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),vec![],vec![r])?;}
                     s.phase="reason".into();
                 },
