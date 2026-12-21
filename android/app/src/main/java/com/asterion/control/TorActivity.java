@@ -37,13 +37,12 @@ import java.util.concurrent.Executors;
  * normal Browser profile, paired WSS, or ordinary download engine. */
 public final class TorActivity extends Activity {
     private static boolean directoryConfigured;
-    private static final String CHECK="https://check.torproject.org/";
-    private static final String CHECK_API="https://check.torproject.org/api/ip";
+    private static final String CHECK_API=TorProofPolicy.CHECK_URL;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private WebView web;
     private EditText address;
-    private TextView status,go;
+    private TextView status,go,routePanel;
     private TorService tor;
     private boolean bound,probing;
     private volatile boolean closed;
@@ -55,6 +54,7 @@ public final class TorActivity extends Activity {
     private int proxyPort=-1;
     private String privateProfile;
     private String pending;
+    private String failedPage;
     private int epoch;
     private int dp(float v){return DesignSystem.dp(this,v);}
     private final ServiceConnection connection=new ServiceConnection(){
@@ -102,9 +102,17 @@ public final class TorActivity extends Activity {
         status=DesignSystem.text(this,"Tor · Waiting for a verified circuit",13,DesignSystem.MUTED,false);
         status.setPadding(dp(12),dp(8),dp(12),dp(8));root.addView(status);
         FrameLayout viewport=new FrameLayout(this);root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
+        // The *same* WebView used for browsing must pass the official check.
+        // Cover it with an opaque native surface, including during rechecks:
+        // the proof response is infrastructure, not an owner document.
+        routePanel=DesignSystem.text(this,"Starting Tor. No website is open yet.",17,DesignSystem.TEXT,false);
+        routePanel.setBackgroundColor(DesignSystem.BG);routePanel.setGravity(Gravity.CENTER);
+        routePanel.setPadding(dp(20),dp(16),dp(20),dp(16));routePanel.setClickable(true);
+        routePanel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        viewport.addView(routePanel,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout nav=DesignSystem.horizontal(this);
         for(String label:new String[]{"Back","Verify","Close Tor"}){
-            Runnable action=label.equals("Back")?()->{if(ready&&web!=null&&web.canGoBack())web.goBack();}:
+            Runnable action=label.equals("Back")?this::previousSite:
                 label.equals("Verify")?()->{if(ready){suspendNavigation();probe();}}:this::finish;
             nav.addView(button(label,action),new LinearLayout.LayoutParams(0,dp(48),1));
         }root.addView(nav);setContentView(root);root.requestApplyInsets();
@@ -136,9 +144,18 @@ public final class TorActivity extends Activity {
                 @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,android.os.Message msg){return false;}
             });
             web.setWebViewClient(new WebViewClient(){
+                @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){
+                    if(closed)return;
+                    failedPage=null;
+                    // Covers redirects and traversals initiated by the page
+                    // itself, not just destinations dispatched by the address bar.
+                    cover(checkingWebView||TorProofPolicy.internalProof(url)?
+                        "Checking the Tor route…":"Opening the site through Tor…");
+                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){
                     if(checkingWebView)return !request.isForMainFrame()||!CHECK_API.equals(request.getUrl().toString());
-                    return !ready||TorAddressPolicy.resolve(request.getUrl().toString())==null||!request.isForMainFrame();
+                    return !ready||TorProofPolicy.internalProof(request.getUrl().toString())||
+                        TorAddressPolicy.resolve(request.getUrl().toString())==null||!request.isForMainFrame();
                 }
                 @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
                     boolean proof=checkingWebView&&request.isForMainFrame()&&CHECK_API.equals(request.getUrl().toString());
@@ -151,11 +168,25 @@ public final class TorActivity extends Activity {
                 @Override public void onReceivedError(WebView v,WebResourceRequest request,WebResourceError error){
                     if(request.isForMainFrame()){
                         if(checkingWebView){fail("Tor WebView exit check failed");return;}
+                        failedPage=request.getUrl().toString();
+                        cover("This site did not load. Check the address or go back.");
                         status.setText("Tor · Page could not load; no direct fallback");
                     }
                 }
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,WebResourceResponse response){
-                    if(checkingWebView&&request.isForMainFrame())fail("Tor proof HTTP error");
+                    if(!request.isForMainFrame())return;
+                    if(checkingWebView){fail("Tor proof HTTP error");return;}
+                    failedPage=request.getUrl().toString();
+                    cover("This site returned HTTP "+response.getStatusCode()+". Check the address or go back.");
+                    status.setText("Tor · Website returned an error");
+                }
+                @Override public void onPageCommitVisible(WebView v,String url){
+                    // onPageFinished alone does not guarantee that the next
+                    // frame no longer contains pixels from the proof document.
+                    if(v==web&&!java.util.Objects.equals(failedPage,url)&&TorProofPolicy.reveal(closed,ready,checkingWebView,url,v.getUrl(),TorAddressPolicy.resolve(url)!=null)){
+                        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                        routePanel.setVisibility(View.GONE);
+                    }
                 }
                 @Override public void onPageFinished(WebView v,String url){
                     if(checkingWebView){
@@ -180,16 +211,17 @@ public final class TorActivity extends Activity {
                                 ready=true;go.setEnabled(true);
                                 status.setText("Tor WebView exit verified · Restricted browser mode");
                                 if(pending!=null){String destination=pending;pending=null;navigate(destination);}
-                                else navigate(CHECK);
+                                else cover("Tor is ready. Enter an HTTPS or v3 .onion address above.");
                             }catch(Exception invalid){fail("Tor WebView proof unreadable");}
                         });
                         return;
                     }
-                    if(ready&&TorAddressPolicy.resolve(url)!=null){address.setText(url);status.setText("Tor WebView exit verified · Restricted browser mode");}
+                    if(!java.util.Objects.equals(failedPage,url)&&TorProofPolicy.reveal(closed,ready,checkingWebView,url,v.getUrl(),TorAddressPolicy.resolve(url)!=null)){address.setText(url);status.setText("Tor WebView exit verified · Restricted browser mode");}
                 }
             });
             web.setDownloadListener((u,a,d,m,l)->Toast.makeText(this,"Downloads disabled in isolated Tor mode",Toast.LENGTH_SHORT).show());
-            viewport.addView(web,new FrameLayout.LayoutParams(-1,-1));
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            viewport.addView(web,0,new FrameLayout.LayoutParams(-1,-1));
             // Bind the packaged native daemon in this SAME isolated process.
             // No exported Tor control endpoint and no new Android VPN service.
             started=SystemClock.elapsedRealtime();
@@ -210,9 +242,25 @@ public final class TorActivity extends Activity {
         DesignSystem.clickable(v,this,DesignSystem.SURFACE2,DesignSystem.EDGE,12);
         v.setContentDescription(title);v.setFocusable(true);v.setOnClickListener(w->action.run());return v;
     }
+    private void cover(String message){
+        if(routePanel!=null){
+            routePanel.setText(message);routePanel.setVisibility(View.VISIBLE);
+            if(web!=null)web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+    }
+    private void previousSite(){
+        if(!ready||closed||web==null)return;
+        WebBackForwardList history=web.copyBackForwardList();
+        int offset=TorProofPolicy.backOffset(history.getCurrentIndex(),i->{
+            WebHistoryItem item=history.getItemAtIndex(i);return item==null?null:item.getUrl();
+        },url->TorAddressPolicy.resolve(url)!=null);
+        if(offset==0){status.setText("Tor · No earlier site in this session");return;}
+        cover("Opening the earlier site through Tor…");web.goBackOrForward(offset);
+    }
     private void suspendNavigation(){
         String current=web.getUrl();
-        if(current!=null&&!CHECK_API.equals(current)&&TorAddressPolicy.resolve(current)!=null)pending=current;
+        if(current!=null&&!TorProofPolicy.internalProof(current)&&TorAddressPolicy.resolve(current)!=null)pending=current;
+        cover("Checking this Tor route before browsing continues…");
         ready=false;go.setEnabled(false);web.getSettings().setBlockNetworkLoads(true);web.stopLoading();
     }
     private void poll(){
@@ -281,12 +329,18 @@ public final class TorActivity extends Activity {
         if(!ready||closed||web==null){status.setText("Tor is not verified; navigation blocked");return;}
         String url=TorAddressPolicy.resolve(value);
         if(url==null){status.setText("Enter a valid HTTPS or v3 onion address");return;}
+        if(TorProofPolicy.internalProof(url)){
+            status.setText("Tor WebView exit verified · Restricted browser mode");
+            cover("Tor is ready. The verification result is shown above.");return;
+        }
+        cover("Opening the site through Tor…");
         address.clearFocus();android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
         web.loadUrl(url);
     }
     private void fail(String reason){
         ready=false;checkingWebView=false;closed=true;epoch++;ui.removeCallbacksAndMessages(null);go.setEnabled(false);status.setText(reason+" · No direct fallback");
+        cover("Tor is unavailable. Close Tor and reopen it to try again. There is no direct browsing fallback.");
         if(web!=null){web.getSettings().setBlockNetworkLoads(true);web.stopLoading();web.getSettings().setJavaScriptEnabled(false);}
         releaseService();
     }

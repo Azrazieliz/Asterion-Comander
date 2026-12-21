@@ -9,6 +9,28 @@ final class TorProofPolicy {
         return !closed&&"GET".equals(method)&&validDestination&&
             (checking?fixedProof:ready);
     }
+    static final String CHECK_URL="https://check.torproject.org/api/ip";
+    static boolean internalProof(String url){
+        if(url==null)return false;
+        try{
+            java.net.URI u=java.net.URI.create(url);
+            return "https".equalsIgnoreCase(u.getScheme())&&"check.torproject.org".equalsIgnoreCase(u.getHost())&&
+                (u.getPort()<0||u.getPort()==443)&&u.getRawUserInfo()==null&&
+                ("/api/ip".equals(u.getPath())||"/api/ip/".equals(u.getPath()));
+        }catch(IllegalArgumentException invalid){return false;}
+    }
+    static boolean reveal(boolean closed,boolean ready,boolean checking,String committed,String current,boolean allowed){
+        return !closed&&ready&&!checking&&allowed&&committed!=null&&committed.equals(current)&&!internalProof(committed);
+    }
+    static int backOffset(int current,java.util.function.IntFunction<String> visit,java.util.function.Predicate<String> allowed){
+        if(current<1)return 0;
+        String displayed=visit.apply(current);
+        for(int i=current-1;i>=0;i--){
+            String url=visit.apply(i);
+            if(url!=null&&!url.equals(displayed)&&!internalProof(url)&&allowed.test(url))return i-current;
+        }
+        return 0;
+    }
     static boolean isTor(boolean claim,String ip){
         if(!claim||ip==null||ip.isBlank()||ip.length()>45||ip.indexOf('%')>=0)return false;
         if(ip.indexOf(':')>=0){
