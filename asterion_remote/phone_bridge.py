@@ -112,9 +112,15 @@ def load() -> dict | None:
         except (ValueError, OSError, KeyError, HTTPException): return None
 
 def _read_only_phone_operation(path,method,payload):
-    # The existing Binder status endpoint uses POST to carry an exact ID.
-    # Only the literal non-cancelling contract is a re-routable observation.
+    # Several observations use POST only to carry an exact bound or identity.
+    # Re-route only the literal, non-mutating contracts.
     if method=="GET":return True
+    if method=="POST" and path=="/diagnostics/events":
+        if not isinstance(payload,dict) or set(payload)!={"since","limit"}:
+            return False
+        since,limit=payload["since"],payload["limit"]
+        return (type(since) is int and 0<=since<2**62 and
+                type(limit) is int and 1<=limit<=200)
     if method=="POST" and path=="/app-bridge/capabilities":
         pkg=payload.get("package") if isinstance(payload,dict) and set(payload)=={"package"} else None
         return isinstance(pkg,str) and len(pkg)<=180 and re.fullmatch(
