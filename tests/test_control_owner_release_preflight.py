@@ -47,7 +47,8 @@ class ControlOwnerPreflightTest(unittest.TestCase):
             self.assertFalse(preflight.original_key_entry(result))
 
     def run_with_fake_toolchain(self, base, *, sdk_package=preflight.SDK_PACKAGE,
-                                javac='javac 25.0.5.1', acknowledged='1', gradle_version=preflight.MINIMUM_GRADLE):
+                                javac='javac 25.0.5.1', acknowledged='1', gradle_version=preflight.MINIMUM_GRADLE,
+                                missing_gradle_file=None):
         env = {name:str(base/dir_name) for name,dir_name in {
             'JAVA_HOME':'jdk','GRADLE_HOME':'gradle','ANDROID_HOME':'sdk','ANDROID_NDK_HOME':'ndk',
             'QNN_SDK_ROOT':'qairt','ASTERION_CONTROL_PRIVATE_CELLULAR_ASSET':'private-endpoint',
@@ -57,7 +58,11 @@ class ControlOwnerPreflightTest(unittest.TestCase):
         def write(p, data='fixture'):
             path=base/p; path.parent.mkdir(parents=True,exist_ok=True);path.write_text(data)
         for p in ('bin/javac.exe','bin/java.exe','bin/jar.exe','bin/keytool.exe'):write('jdk/'+p)
-        write('gradle/bin/gradle.bat');write(f'gradle/lib/gradle-launcher-{gradle_version}.jar')
+        for name in ('bin/gradle.bat', f'lib/gradle-launcher-{gradle_version}.jar',
+                     f'lib/gradle-gradle-cli-main-{gradle_version}.jar',
+                     f'lib/agents/gradle-instrumentation-agent-{gradle_version}.jar'):
+            if name != missing_gradle_file:
+                write('gradle/'+name)
         platform='sdk/platforms/android-37.2';write(platform+'/android.jar');write(platform+'/source.properties')
         write(platform+'/package.xml', f'<repository><localPackage path="{sdk_package}"/></repository>')
         tools=f'sdk/build-tools/{preflight.BUILD_TOOLS}'
@@ -107,6 +112,13 @@ class ControlOwnerPreflightTest(unittest.TestCase):
                 javac='javac 17.0.19',acknowledged='true',gradle_version='9.3.1')
         self.assertEqual(set(r['missingOrInvalid']),{'installedSdkPlatform37_2','jdk25CompilerAndTools',
                          'licensedQairtOwnerAcknowledgementPresent','installedGradle9_6_0Layout'})
+
+    def test_partial_gradle_extraction_does_not_pass_layout(self):
+        for name in ('lib/gradle-gradle-cli-main-9.6.0.jar',
+                     'lib/agents/gradle-instrumentation-agent-9.6.0.jar'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                report = self.run_with_fake_toolchain(Path(temp), missing_gradle_file=name)
+                self.assertEqual(report['missingOrInvalid'], ['installedGradle9_6_0Layout'])
 
     def test_absence_returns_all_named_blockers_and_never_opens_signer(self):
         def no_key(*args): self.fail('No key configured, should not invoke keytool')

@@ -109,9 +109,13 @@ def inspect(root, revision, env, *, builds_dir=None, key_probe=run_local,
     check('jdk25CompilerAndTools', lambda: local_file(compiler) and local_file(keytool)
           and all(local_file(jdk / 'bin' / (name+exe)) for name in ('java','jar'))
           and re.fullmatch(r'javac 25(?:\.[0-9]+){0,3}(?:[-+][A-Za-z0-9._-]+)?',run([compiler,'-version']).strip()) is not None)
-    check('installedGradle9_6_0Layout', lambda: gradle is not None
-          and local_file(gradle / 'bin' / ('gradle'+script))
-          and local_file(gradle / 'lib' / f'gradle-launcher-{MINIMUM_GRADLE}.jar'))
+    # The official Unix and Windows scripts both load the CLI main and agent.
+    # A launcher JAR alone cannot distinguish an interrupted extraction.
+    check('installedGradle9_6_0Layout', lambda: gradle is not None and all(
+          local_file(gradle / name) for name in (
+              'bin/gradle'+script, f'lib/gradle-launcher-{MINIMUM_GRADLE}.jar',
+              f'lib/gradle-gradle-cli-main-{MINIMUM_GRADLE}.jar',
+              f'lib/agents/gradle-instrumentation-agent-{MINIMUM_GRADLE}.jar')))
     check('productionNdkProfileWithoutFixtures', lambda: env.get('ASTERION_ANDROID_HOST','') in ('','ndk')
           and env.get('ASTERION_PHONE_QUALIFICATION_FIXTURES','0') == '0')
     check('ndkArm64ToolchainInventory', lambda: ndk_tools is not None and all(
