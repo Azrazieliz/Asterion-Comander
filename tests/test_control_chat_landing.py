@@ -55,10 +55,12 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
     end = chat.index("    private void restoreSavedConversation(", start)
     # Exercise the actual view/lifecycle callbacks. Signed partner polling
     # has its own Binder boundary gate and is not part of this fixture.
-    before_watch=chat.index("    private final java.util.Set<String> watchingPartners=",start,end)
-    after_watch=chat.index("    private void detachChat()",before_watch,end)
-    bindings = (chat[start:before_watch]+chat[after_watch:end]).replace("android.graphics.Bitmap", "Object")
-    base = "class Base { protected void onStart(){} protected void onStop(){} }\n"
+    before_startup=chat.index("    // Independent from session.work:",start,end)
+    launch=chat.index("    @Override protected void onStart()",before_startup,end)
+    before_watch=chat.index("    private final java.util.Set<String> watchingPartners=",launch,end)
+    after_watch=chat.index("    @Override protected void onStop()",before_watch,end)
+    bindings = (chat[start:before_startup]+chat[launch:before_watch]+chat[after_watch:end]).replace("android.graphics.Bitmap", "Object")
+    base = "package com.asterion.control;\nclass Base { protected void onStart(){} protected void onStop(){} }\n"
     source = tmp_path / "ChatHost.java"
     source.write_text(base + r"""final class ChatHost extends Base {
     static class View {static final int VISIBLE=0,GONE=8;}
@@ -70,24 +72,19 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
         void setEnabled(boolean value){enabled=value;}
         void setImageBitmap(Object value){image=value;}
     }
-    static final class AssistantConversation {
-        static final class Message { Object actionRecord; }
-        final java.util.List<Message> messages=java.util.List.of();
-    }
     static final class ControlCognitionRuntime {
         static final ControlCognitionRuntime singleton=new ControlCognitionRuntime();
         int attached,detached;
-        static ControlCognitionRuntime get(ChatHost host){return singleton;}
         void attach(){attached++;}
         void detach(){detached++;}
     }
-    static final class Session {
-        final AssistantConversation conversation=new AssistantConversation();
-        void recoverNativeWork(ChatHost host){}
-    }
-    final Session session=new Session();
-    void watchPartner(AssistantConversation owner,AssistantConversation.Message m){throw new AssertionError();}
-    void notice(String notice){throw new AssertionError(notice);}
+    final AssistantChatStartup<ControlCognitionRuntime> chatStartup=new AssistantChatStartup<>(Runnable::run,Runnable::run,
+        new AssistantChatStartup.Host<>() {
+            public ControlCognitionRuntime open(){return ControlCognitionRuntime.singleton;}
+            public boolean nativeLoaded(){return true;}
+            public void attach(ControlCognitionRuntime runtime){runtime.attach();}
+            public void detach(ControlCognitionRuntime runtime){runtime.detach();}
+        },()->{});
     void closeSourceReview(){}
     static final class ElysiumCharacter { record Selected(String displayName) {} }
     static final class Picker {
@@ -129,8 +126,8 @@ def test_chat_character_binding_does_not_invent_or_retain_a_preview(tmp_path):
             throw new AssertionError("Chat did not release its runtime");
     }
 }""")
-    subprocess.run([javac, "-d", str(tmp_path), str(source)], check=True)
-    subprocess.run([java, "-cp", str(tmp_path), "ChatHost"], check=True)
+    subprocess.run([javac, "-d", str(tmp_path), str(SOURCES / "AssistantChatStartup.java"), str(source)], check=True)
+    subprocess.run([java, "-cp", str(tmp_path), "com.asterion.control.ChatHost"], check=True)
 
 
 def test_deferred_chat_restore_survives_rotation_without_replacing_new_input(tmp_path):
