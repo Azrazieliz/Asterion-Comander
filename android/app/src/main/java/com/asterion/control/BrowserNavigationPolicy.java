@@ -144,6 +144,7 @@ final class BrowserNavigationPolicy {
     // destinations and nested delimiters. Never strip its route.
     private static boolean safeFragmentRoute(String route){
         if(route.startsWith("!/"))route=route.substring(1);
+        if("/".equals(route))return true;
         if(!route.matches("/[\\p{L}\\p{N}_.~/-]{1,512}")||route.contains("//"))return false;
         if(PRIVATE_ROUTE.matcher(route.toLowerCase(Locale.ROOT)).find())return false;
         for(String segment:route.split("/"))

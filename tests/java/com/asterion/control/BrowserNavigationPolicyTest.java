@@ -85,6 +85,15 @@ public final class BrowserNavigationPolicyTest {
         equal(encoded,secondDraft.display(encoded));equal(true,secondDraft.typed()==null);
         firstDraft.edit("");equal("",firstDraft.typed());equal(0,firstDraft.start());
         firstDraft.clear();equal(encoded,firstDraft.display(encoded));equal(true,firstDraft.typed()==null);
+        // A single slash denotes the root of a hash-based application, not
+        // a missing route. Keep the original query/fragment spelling.
+        for(String suffix:new String[]{"#/", "#!/", "#/?page=2&lang=fr", "#!/?q=R%26D"}){
+            String root="https://reader.example.test/app?view=grid"+suffix;
+            equal(root,BrowserNavigationPolicy.committedSessionUrl(root,root,null));
+            equal(root,BrowserNavigationPolicy.sessionUrl(BrowserNavigationPolicy.sessionUrl(root)));
+        }
+        for(String suffix:new String[]{"#/?access_token=secret","#//","#//!bad","#/../login","#/?q=x&"})
+            equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/"+suffix));
         String hashbangQuery="https://reader.example.test/#!/library/volume-3?tag=Fate%20Grand%20Order&page=2";
         equal(hashbangQuery,BrowserNavigationPolicy.sessionUrl(hashbangQuery));
         equal(home,BrowserNavigationPolicy.sessionUrl("https://reader.example.test/#/auth/callback?page=1"));

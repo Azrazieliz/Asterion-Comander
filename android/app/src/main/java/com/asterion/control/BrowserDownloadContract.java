@@ -28,10 +28,26 @@ final class BrowserDownloadContract {
     static String authenticatedRedirect(String requested,String location,String ownerOrigin){
         if(!supportedUrl(requested)||location==null||location.isBlank()||location.length()>3500)return null;
         try{
-            String next=java.net.URI.create(requested).resolve(location).toASCIIString();
-            if(!supportedUrl(next)||!ownerOrigin.equals(httpsOriginOf(next)))return null;
+            java.net.URI base=java.net.URI.create(requested),target=java.net.URI.create(location);
+            String current=withoutFragment(base.toASCIIString()),next;
+            if(target.getScheme()==null&&target.getRawAuthority()==null&&"".equals(target.getRawPath())){
+                // java.net.URI.resolve("?x") incorrectly drops the last path
+                // segment. Keep the raw path; never decode an escaped slash.
+                if(target.getRawQuery()==null)return null;
+                int query=current.indexOf('?');
+                next=(query<0?current:current.substring(0,query))+"?"+target.getRawQuery();
+                next=java.net.URI.create(next).toASCIIString();
+            }else{
+                next=withoutFragment(base.resolve(target).toASCIIString());
+            }
+            // Fragments are not sent to the server. A same-resource redirect
+            // cannot advance the save, so don't reissue an authenticated GET.
+            if(current.equals(next)||!supportedUrl(next)||!ownerOrigin.equals(httpsOriginOf(next)))return null;
             return next;
         }catch(IllegalArgumentException invalid){return null;}
+    }
+    private static String withoutFragment(String url){
+        int hash=url.indexOf('#');return hash<0?url:url.substring(0,hash);
     }
     static String httpsOriginOf(String url){
         if(!supportedUrl(url))return "";

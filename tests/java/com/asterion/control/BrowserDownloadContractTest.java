@@ -48,6 +48,17 @@ public final class BrowserDownloadContractTest {
         expect(origin.equals(BrowserDownloadContract.httpsOriginOf("https://EXAMPLE.COM:443/file")),true);
         expect((origin+"/dir/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"file",origin)),true);
         expect((origin+":443/file").equals(BrowserDownloadContract.authenticatedRedirect(original,"https://example.com:443/file",origin)),true);
+        // A Location containing only a query inherits the complete raw
+        // request path, NOT its parent directory (RFC 3986 section 5.2.2).
+        String encodedPath=origin+"/dir/caf%C3%A9%2Fnotes";
+        expect((encodedPath+"?download=1&name=R%26D").equals(BrowserDownloadContract.authenticatedRedirect(
+            encodedPath+"?preview=1#old","?download=1&name=R%26D",origin)),true);
+        expect((origin+"?download=1").equals(BrowserDownloadContract.authenticatedRedirect(
+            origin+"?preview=1","?download=1",origin)),true);
+        expect((encodedPath+"?").equals(BrowserDownloadContract.authenticatedRedirect(
+            encodedPath+"?preview=1","?",origin)),true);
+        expect(BrowserDownloadContract.authenticatedRedirect(original,"#again",origin)==null,true);
+        expect(BrowserDownloadContract.authenticatedRedirect(original+"?download=1","?download=1",origin)==null,true);
         for(String target:new String[]{"//cdn.example.com/file","https://example.com:8443/file","http://example.com/file",
             "https://example.com@evil.example/file","https://evil.example/?example.com","data:text/plain,file","\\evil.example",""}){
             expect(BrowserDownloadContract.authenticatedRedirect(original,target,origin)==null,true);
