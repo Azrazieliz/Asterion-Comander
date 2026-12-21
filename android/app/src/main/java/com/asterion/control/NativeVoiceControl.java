@@ -42,6 +42,10 @@ final class NativeVoiceControl {
         refreshMicrophonePermission(owner,runtime);
         return runtime;
     }
+    static NativeVoiceRuntime acceptedWake(Context context,NativeVoiceKernelEngine.ActiveBinding binding,
+            NativeVoiceRuntime.Capture capture,NativeVoiceRuntime.Listener listener,NativeWakeGate wake){
+        return accepted(context,binding,capture,listener,wake.guard(new CanonicalDialogue(context.getApplicationContext())));
+    }
     /** Separate synthesis-only host. It cannot admit recording, microphone
      * access or a canonical dialogue; it does not request audio focus. */
     static NativeVoiceRuntime readback(NativeVoiceRuntime.Listener listener){

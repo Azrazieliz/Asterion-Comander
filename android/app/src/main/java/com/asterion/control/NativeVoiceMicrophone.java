@@ -30,10 +30,11 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
     private boolean closed,uncertain;
     private static final class Session{
         final NativeVoiceRuntime runtime;final long epoch;
-        final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;
+        final NativeVoiceKernelEngine.ActiveBinding binding;final BooleanSupplier owner;final NativeWakeGate.Endpoint endpoint;
         volatile boolean retired,finish;
         AudioRecord record;int route=-1,bufferFrames;long readFrames,lastDeviceFrame=-1,lastDeviceTime=-1;
-        Session(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner){
+        Session(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
+            endpoint=detectEnd?new NativeWakeGate.Endpoint(binding.rate(),binding.channels()):null;
             this.runtime=runtime;this.epoch=epoch;this.binding=binding;this.owner=owner;
         }
     }
@@ -62,11 +63,12 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
         if(s.retired||!s.owner.getAsBoolean()||!available(context))
             throw new SecurityException("Microphone authority or owner voice route ended");
     }
-    void begin(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner){
+    void begin(NativeVoiceRuntime runtime,long epoch,NativeVoiceKernelEngine.ActiveBinding binding,BooleanSupplier owner,boolean detectEnd){
+        Session s=new Session(runtime,epoch,binding,owner,detectEnd);
         synchronized(gate){
             if(closed||uncertain||session!=null||!DEVICE.compareAndSet(null,this))
                 throw new IllegalStateException("Another microphone generation or an unconfirmed stop is present");
-            Session s=new Session(runtime,epoch,binding,owner);session=s;
+            session=s;
             try{worker.execute(()->run(s));}
             catch(RuntimeException rejected){session=null;DEVICE.compareAndSet(this,null);throw rejected;}
         }
@@ -159,13 +161,19 @@ final class NativeVoiceMicrophone implements NativeVoiceRuntime.Capture,AutoClos
                         return read;
                     }
                 }
-            },(first,pcm)->s.runtime.input(s.epoch,first,pcm),s.binding.rate(),s.binding.channels(),
-                Math.multiplyExact(s.binding.maximumSeconds(),s.binding.rate()),s.bufferFrames,
+            },(first,pcm)->{
+                if(!s.runtime.input(s.epoch,first,pcm))return false;
+                // Inspect original samples only after this exact chunk was
+                // accepted. Backpressure retries never double-count time.
+                if(s.endpoint!=null&&s.endpoint.accept(pcm))s.finish=true;
+                return true;
+            },s.binding.rate(),s.binding.channels(),
+                Math.multiplyExact(s.endpoint==null?s.binding.maximumSeconds():Math.min(30L,s.binding.maximumSeconds()),s.binding.rate()),s.bufferFrames,
                 ()->s.retired,()->s.finish,System::nanoTime,()->Thread.sleep(2));
             if(result.outcome()!=NativeVoiceInputPump.Outcome.RETIRED&&!s.retired){
                 ownerCheck(s);
-                // Only an explicit owner endpoint admits a nontruncated
-                // utterance. The existing model source extent stays binding.
+                // End from an owner gesture or the explicitly armed utterance
+                // detector. The model's absolute source extent remains binding.
                 s.runtime.finishInput(s.epoch,result.outcome()!=NativeVoiceInputPump.Outcome.OWNER_FINISHED);
             }
         }catch(InterruptedException stopped){

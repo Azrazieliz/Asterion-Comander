@@ -21,7 +21,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     });
     private final AlertDialog dialog;
     private final TextView readiness,state,heard;
-    private final Button start,finish,stop,grant;
+    private final Button start,wakeButton,finish,stop,grant;
+    private final android.widget.EditText wakeWord;
+    private NativeWakeGate wake;
     private final android.widget.CheckBox micEnabled;
     private final NativeVoiceMicrophone microphone;
     private volatile boolean closed;
@@ -50,6 +52,11 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             android.widget.Toast.makeText(owner,"After granting access, reopen Native conversation and choose Start.",android.widget.Toast.LENGTH_LONG).show();
         });
         start=new Button(owner);start.setText("Start native turn");start.setEnabled(false);content.addView(start);
+        content.addView(DesignSystem.text(owner,"Optional one-utterance wake: start with this phrase and your request, then pause. Recording stops after one utterance, at 30 seconds, or at the model's earlier limit. Unknown phrases may not be recognized. No background listening, speaker authentication or automatic re-arm.",14,DesignSystem.MUTED,false));
+        wakeWord=new android.widget.EditText(owner);wakeWord.setSingleLine(true);wakeWord.setSaveEnabled(false);
+        wakeWord.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(96)});
+        wakeWord.setContentDescription("Wake phrase, one to three words");wakeWord.setText("Asterion");content.addView(wakeWord);
+        wakeButton=new Button(owner);wakeButton.setText("Listen for wake phrase once");wakeButton.setEnabled(false);content.addView(wakeButton);
         finish=new Button(owner);finish.setText("Finish listening");finish.setEnabled(false);content.addView(finish);
         stop=new Button(owner);stop.setText("Stop / interrupt");stop.setEnabled(false);content.addView(stop);
         android.widget.ScrollView scroll=new android.widget.ScrollView(owner);scroll.addView(content);
@@ -67,10 +74,14 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
             }
             updateStart();
         });
-        start.setOnClickListener(v->start());
+        start.setOnClickListener(v->start(null));
+        wakeButton.setOnClickListener(v->{
+            try{start(new NativeWakeGate(wakeWord.getText().toString()));}
+            catch(IllegalArgumentException invalid){state.setText("Choose one to three words for the wake phrase.");}
+        });
         finish.setOnClickListener(v->{if(runtime!=null){microphone.finish(epoch);finish.setEnabled(false);state.setText("Closing the owner utterance…");}});
         stop.setOnClickListener(v->{if(runtime!=null)runtime.stop();});
-        dialog.show();refreshBinding();
+        content.setFocusableInTouchMode(true);content.requestFocus();dialog.show();refreshBinding();
     }
     private void refreshBinding(){
         if(closed)return;
@@ -93,22 +104,26 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     private boolean voiceAllowed(){return !closed&&NativeVoiceMicrophone.available(owner);}
     private void updateStart(){
         boolean allowed=voiceAllowed()&&binding!=null&&runtime==null&&microphone.canBegin();
-        start.setEnabled(allowed);
+        start.setEnabled(allowed);wakeButton.setEnabled(allowed&&binding.language().equals("en"));
+        wakeWord.setEnabled(runtime==null);
         grant.setVisibility(!closed&&binding!=null&&!NativeVoiceMicrophone.permission(owner)?android.view.View.VISIBLE:android.view.View.GONE);
         if(binding!=null&&runtime==null&&!allowed)
             state.setText("Microphone permission, mute state, native route or another voice session prevents recording. Review sensor permissions and stop other voice sessions.");
     }
-    private void start(){
+    private void start(NativeWakeGate requestedWake){
         if(closed||runtime!=null||binding==null||!voiceAllowed()||!microphone.canBegin())return;
         try{
             if(!binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(owner))))
                 throw new SecurityException("Voice language changed");
-            NativeVoiceRuntime next=NativeVoiceControl.accepted(owner,binding,microphone,this);
+            if(requestedWake!=null&&!"en".equals(binding.language()))return;
+            wake=requestedWake;
+            NativeVoiceRuntime next=wake==null?NativeVoiceControl.accepted(owner,binding,microphone,this):
+                NativeVoiceControl.acceptedWake(owner,binding,microphone,this,wake);
             runtime=next;
             next.selectVoice("asterion.experimental.formant",true);
             epoch=next.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
-            start.setEnabled(false);stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
-            microphone.begin(next,epoch,binding,this::voiceAllowed);
+            start.setEnabled(false);wakeButton.setEnabled(false);wakeWord.setEnabled(false);stop.setEnabled(true);heard.setText("");state.setText("Opening exact accepted native speech session…");
+            microphone.begin(next,epoch,binding,this::voiceAllowed,wake!=null);
             ui.post(monitor);
         }catch(RuntimeException failed){retireRuntime();state.setText("Native voice turn could not open. No fallback was used.");refreshBinding();}
     }
@@ -127,6 +142,10 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     @Override public void recognized(long turn,NativeVoiceRuntime.Recognition result){
         if(closed||runtime==null||turn!=epoch)return;
         // The runtime has already rechecked the current accepted lease.
+        if(wake!=null){
+            String command=result.acquired()&&result.finalSegment()?wake.command(result.transcript()):null;
+            heard.setText(command==null||command.isEmpty()?"":"Accepted wake request: "+command);return;
+        }
         heard.setText(result.acquired()&&result.finalSegment()&&result.transcript()!=null?
             "Accepted candidate transcript: "+result.transcript():"No accepted complete transcript. No dialogue submitted.");
     }
@@ -134,7 +153,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
         if(closed||runtime==null||status.epoch()!=epoch)return;
         switch(status.state()){
             case LISTENING -> {
-                state.setText(status.microphoneActive()?"Listening locally. Finish when you have spoken.":"Waiting for native model and exact microphone route.");
+                state.setText(status.microphoneActive()?(wake==null?"Listening locally. Finish when you have spoken.":
+                    "Listening once. Say “"+wake.cue+"” and your request, then pause.") :"Waiting for native model and exact microphone route.");
                 finish.setEnabled(status.microphoneActive());stop.setEnabled(true);
             }
             case PROCESSING -> {state.setText(status.microphoneStateUncertain()?"Microphone closure unconfirmed.":
@@ -146,6 +166,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
                 retireRuntime();
                 state.setText(uncertain?"Microphone stop unconfirmed. Stop and review device access before another turn.":
                     ("completed".equals(reason)?"Device-reported playback drained.":
+                      "wake_not_matched".equals(reason)?"Wake phrase not recognized. No request submitted.":
+                      "wake_without_command".equals(reason)?"Heard the wake phrase but no request. Microphone closed.":
                       "action_review_required".equals(reason)?"Review the proposed action in Chat. No action was authorized by voice.":"Native turn ended: "+reason));
                 if(!"completed".equals(reason))heard.setText("");
                 refreshBinding();
@@ -154,7 +176,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable,NativeVoiceRuntime.Lis
     }
     private void retireRuntime(){
         ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
-        NativeVoiceRuntime old=runtime;runtime=null;epoch=0;
+        NativeVoiceRuntime old=runtime;runtime=null;epoch=0;wake=null;
         if(old!=null)old.close();
     }
     @Override public void close(){
