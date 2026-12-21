@@ -17,13 +17,16 @@ class OwnerOnboardingTests(unittest.TestCase):
 
     def test_home_has_direct_routes_without_duplicated_web_tabs(self):
         s=self.source
+        home=s.split("private View scrollHome()",1)[1].split("private TextView smallMetric(",1)[0]
         for direct in (
-            '"Add app","devices",this::showAppBridgeApprovals',
-            '"Health","activity",()->show(2)',
-            '"Permissions","shield",this::showPermissionsHub',
-            '"Tools","settings",()->show(4)',
+            '"Assistant","Continue a conversation or start a task",this::showPhoneAiChat',
+            'startActivity(new Intent(this,BrowserActivity.class))',
+            '"Open remote desktop","monitor",true,()->showRemoteSection("desktop")',
+            '"Connection settings","Pair, manage access, or repair a connection",()->show(3)',
         ):
-            self.assertIn(direct,s)
+            self.assertIn(direct,home)
+        self.assertIn('"Manage applications","Installed apps and authorized integrations",this::showAppBridgeApprovals',s)
+        self.assertIn('"Android permissions","Review grants and running services",this::showPermissionsHub',s)
         self.assertIn('showRemoteSection("diagnostics")',s)
 
     def test_installed_apps_are_searchable_and_tappable(self):
@@ -67,7 +70,12 @@ class OwnerOnboardingTests(unittest.TestCase):
         self.assertIn("Settings.ACTION_APP_NOTIFICATION_SETTINGS",permissions)
         self.assertIn("HUB_SETTINGS_REQUEST",s)
         self.assertIn("ControlPermissionMatrix.status(this)",permissions)
-        self.assertIn('setAction("STOP")',permissions)
+        self.assertIn("if(currentShare!=expectedShareSession)",permissions)
+        self.assertIn("CaptureService.stopIntent(this,expectedShareSession)",permissions)
+        capture=JAVA.with_name("CaptureService.java").read_text("utf8")
+        stop=capture.split("static Intent stopIntent(",1)[1].split("static boolean sameStopSession(",1)[0]
+        self.assertIn('setAction("STOP")',stop)
+        self.assertIn("putExtra(STOP_SESSION,session)",stop)
         self.assertIn("returnToPermissionHubAfterCapture=true;beginCapture();",permissions)
         self.assertIn("HUB_MICROPHONE_REQUEST",permissions)
         self.assertIn("HUB_NOTIFICATION_REQUEST",permissions)

@@ -85,7 +85,9 @@ def test_encrypted_memory_contract_and_owner_review_controls():
     assert 'setKeySize(256)' in code
     assert 'if(!explicitlyOwnerApproved)' in code
     assert 'db.delete("memory","id=?",new String[]{id})' in code
-    assert 'SELECT id,project,origin,nonce,payload' in code
+    assert 'SELECT id,project,origin,nonce,length(payload),created_ms FROM memory' in code
+    assert 'SELECT substr(payload,?,?)' in code
+    assert 'readMemory(db,secret,cursor)' in code
     assert "ControlAssistantMemory.relevant(context,userPrompt,project)" in model
     assert "ControlAssistantMemory.remember" in ui
     assert "ControlAssistantMemory.recent" in ui

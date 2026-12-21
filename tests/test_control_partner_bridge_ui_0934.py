@@ -51,7 +51,14 @@ class PartnerOwnerUiTests(unittest.TestCase):
         snippet=s.split('private void beginDefaultRegionalExit()',1)[1].split(
             'private void clearPendingExitCheck()',1)[0]
         self.assertIn('ipify and Cloudflare before and after connecting',s)
-        self.assertNotIn('.setPositiveButton(',snippet)
+        preflight=snippet.split("private void prepareManagedRegionalExit",1)[0]
+        self.assertNotIn('.setPositiveButton(',preflight)
+        self.assertIn('confirmImportedProviderWithoutBaseline(imported);return;',preflight)
+        fallback=snippet.split("private void confirmImportedProviderWithoutBaseline",1)[1].split(
+            "private void continueDefaultRegionalExit",1)[0]
+        self.assertIn('cannot prove a country change or IP replacement',fallback)
+        self.assertIn('.setNegativeButton("Cancel"',fallback)
+        self.assertLess(fallback.index('.setPositiveButton("Connect"'),fallback.index("requestVpnConsentAndConnect();"))
         self.assertIn('ControlPrivateVpn.prepareRegionalDefault',snippet)
         self.assertNotIn('ControlFreeVpnProvisioner.enroll',s)
         consent=s.split('private void requestVpnConsentAndConnect()',1)[1].split('private TextView serviceLine',1)[0]

@@ -20,8 +20,10 @@ class PhoneHeadTests(unittest.TestCase):
     def test_model_runs_only_in_phone(self):
         self.assertIn('new Intent(this,AssistantActivity.class)',MAIN)
         self.assertIn('session.send(this,prompt)',WORKSPACE)
-        self.assertIn('OnDeviceLlm.generate(app,project,messages,',SESSION)
-        self.assertIn('OnDeviceLlm.generate(ctx,prompt,job.request)',JOBS)
+        self.assertIn('runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts)',SESSION)
+        self.assertNotIn('OnDeviceLlm.generate(app,project,messages,',SESSION)
+        # Keep the previous local model integrity checks as historical
+        # source checks, not as requirements for the native release.
         self.assertIn("System.loadLibrary(\"asterion_llm\")",LOCAL)
         self.assertIn('byte[] output=nativeGenerate(systemText.getBytes(StandardCharsets.UTF_8),roles,content,',LOCAL)
         self.assertIn('outputBudget,contextBudget,stream,references.toArray(new byte[0][]))',LOCAL)
@@ -47,7 +49,7 @@ class PhoneHeadTests(unittest.TestCase):
         self.assertNotIn('prefs.getString("url"',block)
         self.assertNotIn('prefs.getString("token"',block)
         self.assertIn('showRemoteSection("diagnostics")',block)
-    def test_real_model_hard_release_gate(self):
+    def test_historical_0941_model_builder_checks_exact_payloads(self):
         code=int(re.search(r"versionCode (\d+)",GRADLE).group(1))
         version=re.search(r"versionName '([0-9.]+)'",GRADLE).group(1)
         self.assertGreaterEqual(code,938)
@@ -93,7 +95,8 @@ class PhoneHeadTests(unittest.TestCase):
         self.assertIn("test_scope",net)
         self.assertIn("private void showVpnVerification()",MAIN)
         self.assertIn("ControlVpnVerification.measure(",MAIN)
-        self.assertIn("Exit country, automatic address rotation, and a 75% speed ratio",MAIN)
+        self.assertIn("25% loss sample threshold",MAIN)
+        self.assertIn("short_sample_within_25_percent_loss",MAIN)
         self.assertIn("External DNS leakage, leak-free IPv6 routing, provider trust, exit country, IP rotation and sustained throughput are NOT certified.",MAIN)
         self.assertNotIn("ControlVpnVerification.measure(",(ROOT/
             "android/app/src/main/java/com/asterion/control/ControlPrivateVpn.java"
@@ -108,9 +111,12 @@ class PhoneHeadTests(unittest.TestCase):
 
     def test_phone_ai_can_cancel_expensive_decode(self):
         self.assertIn("session.cancel()",WORKSPACE)
-        self.assertIn('c.running()||session.importingModel()?"Stop response":"Send message"',WORKSPACE)
-        self.assertIn("OnDeviceLlm.cancel(activeRequest)",SESSION)
-        self.assertIn("OnDeviceLlm.cancel(job.request)",JOBS)
+        self.assertIn('session.conversation.running()||session.importingModel()',WORKSPACE)
+        self.assertIn('session.importingModel()?"Stop import":stopping?"Stop response":"Send message"',WORKSPACE)
+        self.assertIn("nativeRequests.cancel(activeRequest)",SESSION)
+        self.assertIn("runtime.cancelInvocation(activeNativeInvocation)",SESSION)
+        runtime=(JAVA/"ControlCognitionRuntime.java").read_text("utf8")
+        self.assertIn('"foundation.cancel"',runtime)
         self.assertIn("nativeCancel()",LOCAL)
         self.assertIn("nativeResetCancel()",LOCAL)
         self.assertIn("on_device_inference_already_running",GATE)

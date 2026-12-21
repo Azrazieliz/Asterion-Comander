@@ -43,7 +43,10 @@ class VisibleNativeChoices(unittest.TestCase):
         self.assertIn("scroll.addView(body)",workspace)
         self.assertIn("dialog.setContentView(root)",workspace)
         self.assertIn("dialog.show()",workspace)
-        self.assertIn("row.setOnClickListener(w->{page.dialog.dismiss();openPermissionStep(index);})",self.permissions)
+        click=self.permissions.split("row.setOnClickListener(w->{",1)[1].split("});page.add",1)[0]
+        self.assertLess(click.index("!hubMicrophoneCurrent(page,mic)"),click.index("page.dialog.dismiss()"))
+        self.assertIn("if(mic==HubMicrophone.UNKNOWN)showPermissionsHub()",click)
+        self.assertIn("else openPermissionStep(index,shareSession);",click)
         self.assertIn("page.add(page.body,row)",self.permissions)
         self.assertIn("row.setContentDescription",self.permissions)
         expected=("Remote touch","Screen sharing","Notifications","Microphone",
@@ -51,7 +54,7 @@ class VisibleNativeChoices(unittest.TestCase):
                   "WireGuard VPN","Android app settings")
         for i,title in enumerate(expected):
             self.assertIn(f'permissionRow(page,{i},"{title}"',self.permissions)
-        self.assertEqual(self.permissions.count("permissionRow(page,"),len(expected))
+        self.assertEqual(self.permissions.split("private void permissionRow(",1)[0].count("permissionRow(page,"),len(expected))
         self.assertIn("ControlPermissionMatrix.status(this)",self.permissions)
         self.assertIn('page.topAction("Refresh",()->{page.dialog.dismiss();showPermissionsHub();})',self.permissions)
         source=JAVA.read_text("utf8")

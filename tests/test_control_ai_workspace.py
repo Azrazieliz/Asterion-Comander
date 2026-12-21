@@ -229,7 +229,7 @@ def test_reviewed_research_sources_are_required_verified_native_references(tmp_p
     assert 'record.put("research_selection"' in memory
 
 
-def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_gate():
+def test_historical_native_image_engine_is_not_a_fallback_in_current_chat():
     native=(ROOT/"android/app/src/main/cpp/native_vision.cpp").read_text(encoding="utf-8")
     cmake=(ROOT/"android/app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
     llm=(JAVA/"OnDeviceLlm.java").read_text(encoding="utf-8")
@@ -250,7 +250,9 @@ def test_native_image_mode_uses_actual_pixels_signed_weights_and_same_inference_
     assert 'projector_identity_mismatch' in profile and 'visual_text_artifact_collision' in profile
     assert 'response.visual=image!=null' in session
     assert '!message.visual' in session
-    assert 'visual.evidence' in session
+    assert 'native_visual_understanding_not_acquired' in session
+    assert 'OnDeviceLlm.generateImage' not in session
+    assert 'visual.evidence' not in session
 
 def test_history_title_search_keeps_query_and_exact_older_cursor():
     memory=(JAVA/'ControlAssistantMemory.java').read_text(encoding='utf-8')
