@@ -242,7 +242,8 @@ public final class ControlCognitivePresentation {
             if(proposal!=null)return new Reply(proposal,"completed");
             message="I couldn’t match the proposed details to the signed action. Nothing was submitted. Ask for the action again.";
         }else if(taskState(result,"awaiting-action")){
-            message="A plan is ready. It still needs authorized execution and an observed outcome.";
+            String draft=verifiedPlanProposal(result,answers);
+            message=draft==null?"A plan is ready. It still needs authorized execution and an observed outcome.":draft;
         }else if(conflict){
             message="The available evidence conflicts. I can’t give a reliable answer.";
         }else if("unknown".equals(status)){
@@ -607,6 +608,27 @@ public final class ControlCognitivePresentation {
             }
         }
         return true;
+    }
+    private static String verifiedPlanProposal(JSONObject result,JSONObject answers){
+        if(answers==null||!"plan-proposal".equals(answers.opt("status"))||!Boolean.TRUE.equals(answers.opt("symbolicallyVerified"))||
+            !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(answers.opt("predictedGoalIsObserved"))||
+            !Boolean.FALSE.equals(result.opt("objectiveComplete"))||!INTERACTION.equals(result.opt("schema")))return null;
+        JSONObject plan=result.optJSONObject("plan"),proof=plan==null?null:plan.optJSONObject("verification");
+        if(plan==null||!"plan_found".equals(plan.opt("state"))||!Boolean.FALSE.equals(plan.opt("hostAuthorityGranted"))||proof==null||
+            !Boolean.TRUE.equals(proof.opt("verified"))||!Boolean.FALSE.equals(proof.opt("executionObserved")))return null;
+        JSONArray steps=plan.optJSONArray("plan");if(steps==null||proof.optInt("steps",-1)!=steps.length())return null;
+        boolean conditional=Boolean.TRUE.equals(answers.opt("conditional"));
+        StringBuilder text=new StringBuilder(conditional?"Conditional plan (independently replayed in the native model):":"Proposed plan (independently replayed in the native model):");
+        for(int i=0;i<steps.length();i++){
+            JSONObject row=steps.optJSONObject(i);if(row==null||!row.has("action")||row.optJSONArray("sources")==null)return null;
+            Object action=row.opt("action");String description=action instanceof String?(String)action:String.valueOf(action);
+            text.append('\n').append(i+1).append(". ").append(description);
+        }
+        if(steps.length()==0)text.append("\nThe supplied planning conditions already satisfy the goal.");
+        if("source-conditional".equals(answers.opt("planningProjection")))text.append("\nThis route needs attributed source conditions that are not established observations.");
+        if(conditional)text.append("\nThe source conditions or learned transitions may be incomplete.");
+        text.append("\nNothing was executed; the actual outcome still needs authorized action and observation.");
+        return inertAnswer(text.toString());
     }
     private static String reviewableProposal(JSONObject result,JSONObject answers){
         if(!INTERACTION.equals(result.opt("schema"))||!"awaiting-action".equals(result.opt("state"))

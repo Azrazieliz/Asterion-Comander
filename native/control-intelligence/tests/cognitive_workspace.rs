@@ -82,6 +82,15 @@ fn learned_transition_plan_waits_for_actual_execution_observation(){
     let result=finish(q,20000);assert_eq!(result["state"],"awaiting-action","{}",brief(&result));assert_eq!(result["objectiveComplete"],false);
     assert_eq!(result["plan"]["verification"]["verified"],true);assert_eq!(result["plan"]["parallelism"]["state"],"decomposed");
     assert_eq!(result["plan"]["hostAuthorityGranted"],false);assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(result["answers"]["status"],"plan-proposal");assert_eq!(result["answers"]["conditional"],true);
+    let mut conditional=request("Use Nexus.","goal/conditional-plan");
+    let mut claim=fact("availability-claim","available",json!(["nexus"]),false,"project/conditional-source");claim["epistemic"]=json!("hypothesis");
+    conditional["facts"]=json!([claim]);conditional["operators"]=json!([learned["operator"]]);
+    let draft=finish(conditional,20000);
+    assert_eq!(draft["state"],"awaiting-action","{}",brief(&draft));assert_eq!(draft["answers"]["planningProjection"],"source-conditional");
+    assert_eq!(draft["answers"]["factualSearchUnresolved"],true);assert_eq!(draft["answers"]["initialEvidence"]["premisesConsidered"][0]["sources"],json!(["project/conditional-source"]));
+    assert_eq!(draft["context"]["knowledge"]["bases"][0]["epistemic"],"hypothesis");assert_eq!(draft["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(draft["objectiveComplete"],false);
 }
 #[test]
 fn source_deletion_purges_pending_values_and_preserves_independent_evidence(){

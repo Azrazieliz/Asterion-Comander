@@ -1136,6 +1136,34 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         _=>return continue_step(s,grant,time,cancel),
     }Ok(())
 }
+/// A planning world uses only supported observed facts initially. A second,
+/// explicitly conditional search may use attributed hypotheses without
+/// promoting them into the actual world or silently choosing contradictions.
+fn planning_context(s:&Interaction,time:Option<i64>,conditional:bool)->Result<(Vec<Atom>,Value),String>{
+    // Grounded belief identities allow a single indexed pass instead of
+    // rescanning the entire semantic closure for each planning premise.
+    let mut support:BTreeMap<String,(Atom,BTreeSet<String>,BTreeSet<String>)>=BTreeMap::new();
+    for belief in s.knowledge.beliefs.iter().flatten(){
+        if !belief.valid.contains(time){continue;}
+        belief.atom.validate(true)?;
+        let entry=support.entry(belief.atom.key()).or_insert_with(||(belief.atom.clone(),BTreeSet::new(),BTreeSet::new()));
+        if belief.epistemic.conditional(){entry.2.extend(belief.sources.iter().cloned());}else{entry.1.extend(belief.sources.iter().cloned());}
+    }
+    let mut initial=Vec::new();let mut evidence=Vec::new();let mut conflicts=Vec::new();
+    for (atom,actual,hypothesis) in support.values(){
+        let opposite=support.get(&atom.opposite().key());
+        let contrary_actual=opposite.is_some_and(|(_,a,_)|!a.is_empty());
+        let contrary_conditional=opposite.is_some_and(|(_,_,h)|!h.is_empty());
+        let (sources,is_conditional)=if !actual.is_empty(){
+            if contrary_actual{conflicts.push(atom.clone());continue;}(actual,false)
+        }else if conditional&&!hypothesis.is_empty(){
+            if contrary_actual||contrary_conditional{conflicts.push(atom.clone());continue;}(hypothesis,true)
+        }else{continue;};
+        initial.push(atom.clone());evidence.push(json!({"atom":atom,"sources":sources,"conditional":is_conditional}));
+    }
+    Ok((initial,json!({"premisesConsidered":evidence,"conflictingPremisesExcluded":conflicts,"sourceConditional":conditional,
+        "conditionalPremisesAreObservations":false})))
+}
 fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
         "verify"=>{
@@ -1226,15 +1254,34 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else if result["complete"]==true{s.pending=None;s.phase="realize".into();s.blocker=Value::Null;}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
         },
         "plan"=>{
-            let initial=s.knowledge.beliefs.iter().flatten().filter(|b|!b.epistemic.conditional()&&b.valid.contains(time))
-                .filter(|b|s.knowledge.query(&b.atom,time).is_ok_and(|r|r["status"]=="supported")).map(|b|b.atom.clone()).collect::<Vec<_>>();
+            let conditional=s.answers["planningProjection"]=="source-conditional";
+            let (initial,evidence)=planning_context(s,time,conditional)?;
             let mut request=json!({"operation":"cognition.plan.search","initial":initial,"goal":atoms(&s.meaning)?,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)});
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=planning::execute_cancelable(&request,cancel)?;
             experience(s,"plan.search",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(result["state"]=="plan_found"),result["missingCompetence"].clone());
             if result["state"]=="suspended"{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
-            else{s.pending=None;s.plan=result.clone();if result["state"]=="plan_found"{s.phase="awaiting-action".into();}else if result["state"]=="unresolved"{s.phase="regress".into();s.blocker=Value::Null;}else{reject(s,"transition-evidence",result);}}
+            else{
+                s.pending=None;s.plan=result.clone();s.plan["initialEvidence"]=evidence.clone();
+                if result["state"]=="plan_found"{
+                    let ids=result["plan"].as_array().into_iter().flatten().filter_map(|step|step["operator"].as_str()).collect::<BTreeSet<_>>();
+                    let unqualified=s.operators.iter().filter(|op|ids.contains(op.id.as_str())&&!op.independently_qualified).map(|op|op.id.clone()).collect::<Vec<_>>();
+                    let source_conditional=evidence["premisesConsidered"].as_array().is_some_and(|rows|rows.iter().any(|row|row["conditional"]==true));
+                    s.answers=json!({"status":"plan-proposal","planningProjection":if conditional{"source-conditional"}else{"observed"},
+                        "factualSearchUnresolved":conditional,"conditional":source_conditional||!unqualified.is_empty(),"unqualifiedTransitionHypotheses":unqualified,
+                        "predictedGoalIsObserved":false,"externalEffectsAuthorized":false,"symbolicallyVerified":result["verification"]["verified"],"initialEvidence":evidence});
+                    s.phase="awaiting-action".into();
+                }else if result["state"]=="unresolved"{
+                    // If the actual observations do not support a route, an
+                    // attributed document or knowledge hypothesis can support
+                    // a separate draft, but never an actual execution claim.
+                    let (_,alternative)=planning_context(s,time,true)?;
+                    if !conditional&&alternative["premisesConsidered"].as_array().is_some_and(|rows|rows.iter().any(|row|row["conditional"]==true)){
+                        s.answers=json!({"planningProjection":"source-conditional","factualSearchUnresolved":true});s.blocker=Value::Null;
+                    }else{s.phase="regress".into();s.blocker=Value::Null;}
+                }else{reject(s,"transition-evidence",result);}
+            }
         },
         "regress"=>{
             let mut request=json!({"operation":"cognition.plan.regress","initial":s.plan["checkpoint"]["initial"],"goal":atoms(&s.meaning)?,"operators":s.operators,
