@@ -34,6 +34,21 @@ pub fn contract()->Value{json!({
     "optimizer":"Adam beta1 .9 beta2 .999 eps 1e-8 global clip 5; one update per batch",
     "decoder":super::prefix_beam::CONTRACT,"qualification":"unaccepted development only"
 })}
+/// Architecture identity is immutable during fitting and independent scoring.
+/// Legacy candidates omit this field and retain their exact /2 contract.
+#[derive(Clone,Copy,Debug,Default,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="kebab-case")]
+pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1}
+impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}}
+pub fn contract_for(spec:&Spec)->Value{
+    let mut value=contract();
+    if spec.encoder_profile==EncoderProfile::InputConditionedLeakV1{
+        value["encoderProfile"]=json!("input-conditioned-leak-v1");
+        value["encoder"]=json!("dense recurrent tanh proposal; learned bounded per-unit input-conditioned persistence; output from persistent state");
+        value["gateParameterization"]=json!("min .05 + .90 sigmoid(static bias + per-unit dot(current observed acoustic features)); zero initialized conditional weights; exact gradient through current feature and previous-state mixture");
+    }
+    value
+}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
 pub struct Spec {
@@ -41,6 +56,8 @@ pub struct Spec {
     pub beam_width:usize,pub maximum_tokens:usize,
     /// Engineering candidate refusal, not empirical calibration.
     pub minimum_sequence_margin:f64,
+    #[serde(default,skip_serializing_if="EncoderProfile::is_static")]
+    pub encoder_profile:EncoderProfile,
     #[serde(default,skip_serializing_if="Profile::is_original")]
     pub audio_profile:Profile,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -93,15 +110,17 @@ impl Frontend{
     }
 }
 #[derive(Clone,Copy)]
-struct Layout{h:usize,c:usize,rec:usize,bias:usize,gate:usize,out:usize,out_bias:usize,n:usize}
+struct Layout{h:usize,c:usize,rec:usize,bias:usize,gate:usize,gate_input:Option<usize>,out:usize,out_bias:usize,n:usize}
 impl Layout{
     fn new(s:&Spec)->Self{let h=s.hidden;let c=s.vocabulary.len();let rec=h*DIM;let bias=rec+h*h;let gate=bias+h;
-        let out=gate+h;let out_bias=out+c*h;let n=out_bias+c;Self{h,c,rec,bias,gate,out,out_bias,n}}
+        let gate_input=if s.encoder_profile==EncoderProfile::InputConditionedLeakV1{Some(gate+h)}else{None};
+        let out=gate+h+if gate_input.is_some(){h*DIM}else{0};
+        let out_bias=out+c*h;let n=out_bias+c;Self{h,c,rec,bias,gate,gate_input,out,out_bias,n}}
 }
 #[derive(Clone)]
 pub struct Model{pub spec:Spec,pub evidence_sha256:String,pub training_updates:u64,weights:Vec<f64>}
 #[derive(Clone)]
-struct Step{x:Vec<f64>,prev:Vec<f64>,proposal:Vec<f64>,state:Vec<f64>,logits:Vec<f64>}
+struct Step{x:Vec<f64>,prev:Vec<f64>,proposal:Vec<f64>,gate_sigmoid:Vec<f64>,state:Vec<f64>,logits:Vec<f64>}
 impl Model{
     pub fn new(spec:Spec)->Result<Self,String>{
         spec.validate()?;if spec.confidence_gate.is_some(){return Err("E_CTC_CALIBRATION: new fitting models cannot inherit a gate".into());}let l=Layout::new(&spec);
@@ -134,16 +153,18 @@ impl Model{
     }
     fn step(&self,x:Vec<f64>,prev:Vec<f64>)->Step{
         let l=Layout::new(&self.spec);let w=&self.weights;
-        let mut proposal=vec![0.0;l.h];let mut state=vec![0.0;l.h];
+        let mut proposal=vec![0.0;l.h];let mut state=vec![0.0;l.h];let mut gate_sigmoid=vec![0.0;l.h];
         for j in 0..l.h{
             let z=w[l.bias+j]+w[j*DIM..(j+1)*DIM].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()
                 +w[l.rec+j*l.h..l.rec+(j+1)*l.h].iter().zip(&prev).map(|(a,b)|a*b).sum::<f64>();
-            proposal[j]=z.tanh();let g=MIN_GATE+GATE_RANGE*sigmoid(w[l.gate+j]);
+            proposal[j]=z.tanh();
+            let gate_logit=w[l.gate+j]+l.gate_input.map(|offset|w[offset+j*DIM..offset+(j+1)*DIM].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()).unwrap_or(0.0);
+            gate_sigmoid[j]=sigmoid(gate_logit);let g=MIN_GATE+GATE_RANGE*gate_sigmoid[j];
             state[j]=g*prev[j]+(1.0-g)*proposal[j];
         }
         let logits=(0..l.c).map(|k|w[l.out_bias+k]+w[l.out+k*l.h..l.out+(k+1)*l.h].iter().zip(&state)
             .map(|(a,b)|a*b).sum::<f64>()).collect();
-        Step{x,prev,proposal,state,logits}
+        Step{x,prev,proposal,gate_sigmoid,state,logits}
     }
     fn gradient(&self,xs:Vec<Vec<f64>>,target:&[usize])->Result<(f64,Vec<f64>,Value),String>{
         if xs.is_empty()||xs.len()>MAX_FRAMES||xs.iter().any(|x|x.len()!=DIM||x.iter().any(|v|!v.is_finite())){
@@ -160,8 +181,10 @@ impl Model{
                 for j in 0..l.h{gradient[l.out+k*l.h+j]+=d*s.state[j];carry[j]+=d*self.weights[l.out+k*l.h+j];}}
             let mut backward=vec![0.0;l.h];
             for j in 0..l.h{
-                let sig=sigmoid(self.weights[l.gate+j]);let gate=MIN_GATE+GATE_RANGE*sig;
-                gradient[l.gate+j]+=carry[j]*(s.prev[j]-s.proposal[j])*GATE_RANGE*sig*(1.0-sig);
+                let sig=s.gate_sigmoid[j];let gate=MIN_GATE+GATE_RANGE*sig;
+                let dg=carry[j]*(s.prev[j]-s.proposal[j])*GATE_RANGE*sig*(1.0-sig);
+                gradient[l.gate+j]+=dg;
+                if let Some(offset)=l.gate_input{for k in 0..DIM{gradient[offset+j*DIM+k]+=dg*s.x[k];}}
                 backward[j]+=carry[j]*gate;
                 let dz=carry[j]*(1.0-gate)*(1.0-s.proposal[j]*s.proposal[j]);
                 gradient[l.bias+j]+=dz;
@@ -456,7 +479,7 @@ fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Va
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k,confidence_gate:None}}
+    fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,encoder_profile:EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None}}
     #[test]fn historical_libri_aliases_cannot_hide_work_or_speaker(){
         let mut e=Evidence{id:"other-recording".into(),source_root:"openslr:12:original".into(),
             source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),transcript_sha256:"c".repeat(64),
@@ -489,6 +512,22 @@ mod tests{
             m.weights[i]=old-1e-5;let b=m.gradient(xs.clone(),&[1,1]).unwrap().0;m.weights[i]=old;
             assert!(((a-b)/2e-5-g[i]).abs()<1e-5,"parameter {i}");
         }
+    }
+    #[test]fn conditioned_gate_gradient_and_profile_identity(){
+        let legacy=Model::new(spec()).unwrap();let mut profile=spec();profile.encoder_profile=EncoderProfile::InputConditionedLeakV1;
+        let mut model=Model::new(profile).unwrap();let layout=Layout::new(&model.spec);let offset=layout.gate_input.unwrap();
+        let xs:Vec<Vec<f64>>=(0..6).map(|t|(0..DIM).map(|i|((i+t*7)as f64*0.17).sin()*0.3).collect()).collect();
+        let input=xs[0].clone();let prior=vec![0.12;layout.h];
+        assert_eq!(legacy.step(input.clone(),prior.clone()).logits,model.step(input,prior).logits);
+        assert_ne!(contract_for(&legacy.spec),contract_for(&model.spec));
+        let (_,g,_)=model.gradient(xs.clone(),&[1,1]).unwrap();
+        let i=(offset..layout.out).max_by(|a,b|g[*a].abs().total_cmp(&g[*b].abs())).unwrap();
+        assert!(g[i].abs()>1e-8);
+        let old=model.weights[i];model.weights[i]=old+1e-5;let a=model.gradient(xs.clone(),&[1,1]).unwrap().0;
+        model.weights[i]=old-1e-5;let b=model.gradient(xs,&[1,1]).unwrap().0;model.weights[i]=old;
+        assert!(((a-b)/2e-5-g[i]).abs()<1e-5);
+        let pcm:Vec<i16>=(0..1301).map(|i|((i as f64*0.12).sin()*10000.0)as i16).collect();
+        assert_eq!(infer_pcm(&model,&pcm,1301).unwrap(),infer_pcm(&model,&pcm,73).unwrap());
     }
     #[test]fn inference_is_chunk_invariant_with_non_silent_tail(){
         let m=Model::new(spec()).unwrap();

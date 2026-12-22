@@ -19,7 +19,7 @@ pub struct GrammarFit {
 fn identity(rows:&Value,policy:&Value)->Result<String>{
     let mut criteria=policy.clone();object(&criteria)?;
     criteria.as_object_mut().unwrap().retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
-    crate::operative::digest("linguistic-fitting-input",&json!({"observations":rows,"criteria":criteria}))
+    crate::operative::digest_borrowed_object("linguistic-fitting-input",&[("observations",rows),("criteria",&criteria)])
 }
 impl GrammarFit {
     pub fn start(rows:&Value,policy:&Value,budget:&mut Budget,c:&AtomicBool)->Result<Self>{

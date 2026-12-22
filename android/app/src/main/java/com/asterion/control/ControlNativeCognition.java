@@ -499,7 +499,10 @@ final class ControlNativeCognition {
         }
         if(request==null){
             if(original.has("checkpoint")||original.has("generationCheckpoint")||original.has("rebaseContext")||original.has("nativeLearning")||original.has("discourse"))throw new SecurityException("caller_cannot_supply_authenticated_continuation");
-            request=copy(original);}
+            // The first retained-corpus quantum is hydrated just like a
+            // resumed one. Do not copy the large original documents merely
+            // to replace the duplicate with the same host-owned reference.
+            request=ControlCorpusAcquisition.retained(original)?typedCursor(original,"checkpoint",null,true,false):copy(original);}
         request.put("requestId",original.getString("requestId"));
         if(ControlCorpusAcquisition.retained(original)){
             // Resumable corpus cursor carries only the host's immutable

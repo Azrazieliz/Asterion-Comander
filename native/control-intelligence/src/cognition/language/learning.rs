@@ -75,7 +75,9 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
     // remain pinned; physical maxima are not a lifetime capability ceiling.
     let mut criteria=request["policy"].clone();let fields=criteria.as_object_mut().ok_or("E_LANGUAGE_INPUT: acquisition policy")?;
     fields.retain(|key,_|!key.starts_with("maximum")&&key!="grammarLimits");
-    let identity=digest("control-language-learning-input",&json!({"documents":documents,"observations":observations,"criteria":criteria}))?;
+    let absent=Value::Null;
+    let identity=asterion_store::operative::digest_borrowed_object("control-language-learning-input",
+        &[("documents",documents.unwrap_or(&absent)),("observations",observations.unwrap_or(&absent)),("criteria",&criteria)]).map_err(|e|e.to_string())?;
     let mut state=if let Some(value)=checkpoint{
         let mut state:State=serde_json::from_value(value).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
         if !state.observations.is_array()||state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
@@ -195,7 +197,15 @@ fn learn_with_checkpoint(request:&Value,checkpoint:Option<Value>,cancel:&AtomicB
                 if parsed["state"]=="suspended"{
                     let checkpoint=parsed.get("checkpoint").filter(|v|!v.is_null()).cloned().ok_or("E_LANGUAGE_LEARNING: selection suspension lost continuation")?;
                     resident=resident.saturating_sub(previous).saturating_add(bytes(&checkpoint)?);state.selection_checkpoint=Some(checkpoint);
-                    diagnostic=parsed.get("verificationDiagnostic").and_then(Value::as_str).map(str::to_owned);suspension=Some(if parsed["suspension"]=="work"{"work"}else{"selection-resource"});charge(&mut state,&mut consumed,used)?;break;
+                    diagnostic=parsed.get("verificationDiagnostic").and_then(Value::as_str).map(str::to_owned);
+                    // The child chart can refuse memory or acknowledge cancellation
+                    // without a separate verification diagnostic. Preserve those
+                    // exact stops; a primitive renewal cannot resolve either.
+                    suspension=Some(match parsed["suspension"].as_str(){
+                        Some("work")=>"work",Some("memory")=>"memory",Some("cancelled")=>"cancelled",
+                        _=>"selection-resource",
+                    });
+                    charge(&mut state,&mut consumed,used)?;break;
                 }
                 let result=json!({"observation":row["id"],"sourceWork":row["sourceWork"],"exact":parsed["state"]=="understood"&&parsed["interpretations"][0]["meaning"]==*expected,"result":parsed});
                 resident=resident.saturating_sub(previous).saturating_add(bytes(&result)?);state.selection_checkpoint=None;state.selection.push(result);state.selection_cursor+=1;charge(&mut state,&mut consumed,used)?;

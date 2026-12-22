@@ -13,7 +13,7 @@ const MAX_HEADER:usize=64*1024;
 const MAX_MANIFEST:usize=64*1024;
 fn hash(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}
 fn json_bytes<T:Serialize>(v:&T)->Result<Vec<u8>,String>{serde_json::to_vec(v).map_err(|e|e.to_string())}
-fn contract_hash()->Result<String,String>{Ok(sha256(&json_bytes(&temporal::contract())?))}
+fn contract_hash(spec:&Spec)->Result<String,String>{Ok(sha256(&json_bytes(&temporal::contract_for(spec))?))}
 fn require_pin(bytes:&[u8],pin:&str)->Result<(),String>{if !hash(pin)||sha256(bytes)!=pin{Err("E_ACOUSTIC_HASH: exact artifact bytes required".into())}else{Ok(())}}
 fn pack<T:Serialize>(magic:&[u8;8],header:&T,values:impl Iterator<Item=f64>,limit:usize)->Result<Vec<u8>,String>{
     let header=json_bytes(header)?;
@@ -44,13 +44,13 @@ fn source_contract_pin(spec:&Spec)->Result<Option<String>,String>{
 }
 pub fn inference_bytes(model:&Model)->Result<Vec<u8>,String>{
     model.validate()?;
-    let header=ModelHeader{schema:temporal::SCHEMA.into(),contract_sha256:contract_hash()?,spec:model.spec.clone(),
+    let header=ModelHeader{schema:temporal::SCHEMA.into(),contract_sha256:contract_hash(&model.spec)?,spec:model.spec.clone(),
         evidence_sha256:model.evidence_sha256.clone(),training_updates:model.training_updates,parameters:model.parameters().len(),source_profile_contract_sha256:source_contract_pin(&model.spec)?};
     pack(MODEL_MAGIC,&header,model.parameters().iter().copied(),MAX_MODEL)
 }
 pub fn decode_model(bytes:&[u8],pin:&str)->Result<Model,String>{
     require_pin(bytes,pin)?;let (h,raw):(ModelHeader,_)=unpack(bytes,MODEL_MAGIC,MAX_MODEL)?;
-    if h.schema!=temporal::SCHEMA||h.contract_sha256!=contract_hash()?||!hash(&h.evidence_sha256){
+    if h.schema!=temporal::SCHEMA||h.contract_sha256!=contract_hash(&h.spec)?||!hash(&h.evidence_sha256){
         return Err("E_ACOUSTIC_PROFILE: native temporal contract mismatch".into());
     }
     h.spec.validate()?;
@@ -143,7 +143,13 @@ pub fn load(dir:&Path,manifest_pin:&str)->Result<(Trainer,Manifest),String>{
 mod tests{
     use super::*;
     #[test]fn inference_optimizer_separate_and_tamper_refused(){
-        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
+        let spec=Spec{language:"fr".into(),vocabulary:vec!["".into(),"é".into(),"a".into()],hidden:16,seed:1,beam_width:8,maximum_tokens:64,minimum_sequence_margin:1.0,encoder_profile:temporal::EncoderProfile::StaticLeakV1,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
+        let mut conditioned=spec.clone();conditioned.encoder_profile=temporal::EncoderProfile::InputConditionedLeakV1;
+        let candidate=Model::new(conditioned).unwrap();
+        let blob=inference_bytes(&candidate).unwrap();let restored=decode_model(&blob,&sha256(&blob)).unwrap();
+        assert_eq!(restored.spec,candidate.spec);assert_eq!(restored.parameters(),candidate.parameters());
+        assert_ne!(contract_hash(&spec).unwrap(),contract_hash(&candidate.spec).unwrap());
+        assert_eq!(contract_hash(&spec).unwrap(),sha256(&json_bytes(&temporal::contract()).unwrap()));
         let t=Trainer::new(spec,"a".repeat(64),"b".repeat(64)).unwrap();
         let base=tempfile::tempdir().unwrap();let dir=base.path().join("checkpoint");
         let p=save(&dir,&t,None,&json!({"state":"uninitialized"})).unwrap();

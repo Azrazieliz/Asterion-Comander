@@ -27,6 +27,9 @@ pub fn canonical(value: &Value) -> Result<Vec<u8>> {
 /// Same canonical bytes as the normalized JSON projection, streamed without a
 /// second complete tree. Only normalized object keys and one string are live.
 pub fn write_canonical(value:&Value,writer:&mut impl std::io::Write)->Result<()>{
+    write_canonical_at_depth(value,writer,0)
+}
+fn write_canonical_at_depth(value:&Value,writer:&mut impl std::io::Write,depth:usize)->Result<()>{
     fn write(value:&Value,writer:&mut impl std::io::Write,depth:usize)->Result<()>{
         if depth>128{return Err("E_LIMIT: canonical request depth".into());}
         match value{
@@ -45,7 +48,45 @@ pub fn write_canonical(value:&Value,writer:&mut impl std::io::Write)->Result<()>
                 serde_json::to_writer(&mut *writer,&if value==0.0{0.0}else{value})?;},
             value=>serde_json::to_writer(&mut *writer,value)?,
         }Ok(())
-    }write(value,writer,0)
+    }write(value,writer,depth)
+}
+/// Domain identity for a schema object whose fields are already borrowed
+/// from retained evidence. ASCII schema keys do not need NFC allocation.
+/// The canonical depth, member ordering, special numbers and Unicode values
+/// use the same writer as an ordinary owned object. No second corpus DOM.
+pub fn digest_borrowed_object(domain:&str,fields:&[(&str,&Value)])->Result<String>{
+    use std::io::Write;
+    let mut keys=BTreeMap::new();
+    for &(key,value) in fields{
+        if !key.is_ascii()||keys.insert(key,value).is_some(){return Err("E_ENCODING: unique ASCII borrowed schema keys required".into());}
+    }
+    fn emit(keys:&BTreeMap<&str,&Value>,out:&mut impl Write)->Result<()>{
+        out.write_all(b"{")?;
+        for (index,(key,value)) in keys.iter().enumerate(){
+            if index!=0{out.write_all(b",")?;}
+            serde_json::to_writer(&mut *out,key)?;out.write_all(b":")?;
+            write_canonical_at_depth(value,out,1)?;
+        }
+        out.write_all(b"}")?;Ok(())
+    }
+    #[derive(Default)]struct Count(u64);
+    impl Write for Count{
+        fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("E_LIMIT: canonical byte extent"))?;Ok(bytes.len())}
+        fn flush(&mut self)->std::io::Result<()>{Ok(())}
+    }
+    struct HashWrite{hash:Sha256,left:u64}
+    impl Write for HashWrite{
+        fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{
+            self.left=self.left.checked_sub(bytes.len()as u64).ok_or_else(||std::io::Error::other("E_LIMIT: canonical extent"))?;
+            self.hash.update(bytes);Ok(bytes.len())
+        }
+        fn flush(&mut self)->std::io::Result<()>{Ok(())}
+    }
+    let mut count=Count::default();emit(&keys,&mut count)?;
+    let mut writer=HashWrite{hash:request_digest_prefix(domain,count.0),left:count.0};
+    emit(&keys,&mut writer)?;
+    if writer.left!=0{return Err("E_INTEGRITY: canonical output did not match extent".into());}
+    Ok(format!("{:x}",writer.hash.finalize()))
 }
 /// Bound only the peak temporary canonical writer state. The caller separately
 /// accounts for the resident input document. Arrays are streamed: their
@@ -514,4 +555,16 @@ mod scoped_memory_fixtures{
         assert!(budget.charge(1,1).is_err());
     }
 
+}
+
+#[cfg(test)]
+mod borrowed_identity_tests {
+    use super::*;
+    #[test]fn borrowed_schema_digest_is_identical_to_owned(){
+        let rows=json!([{"text":"e\u{0301} 日本語","negativeZero":-0.0,"nested":[null,true,{"b":2,"a":1}]}]);
+        let criteria=json!({"minimum":1.0,"protected":true});
+        let owned=json!({"observations":rows,"criteria":criteria});
+        assert_eq!(digest("linguistic-fitting-input",&owned).unwrap(),digest_borrowed_object("linguistic-fitting-input",&[("observations",&rows),("criteria",&criteria)]).unwrap());
+        assert!(digest_borrowed_object("domain",&[("x",&rows),("x",&criteria)]).is_err());
+    }
 }

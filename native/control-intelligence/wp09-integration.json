@@ -151,6 +151,12 @@
       "integratedSha256": "90261262ef32f7a36a08ba2bbf8465693c1b62d386fae340e89503dd0ef3ed2d",
       "compilerError": "E0432",
       "correction": "Qualify the existing owned_mechanics module alias separately from the grouped relative imports. No numerical or authority behavior changed."
+    },
+    {
+      "path": "native/src/operative/mod.rs",
+      "originalSha256": "599b7ff0804502bd78cd4ab558666137b16193a7a6f93b86d0474a96138e3f69",
+      "integratedSha256": "9990da53a57fb58c77bd826c55f3385e9c55a908e8739af1eb78097d95ab54ef",
+      "correction": "Stream exact canonical identity of borrowed ASCII-schema object fields without duplicating original retained corpus JSON; identical canonical ordering, normalization, depth and digest prefix; no authority or criteria change."
     }
   ],
   "initialCheck": {
@@ -252,10 +258,14 @@
       },
       {
         "path": "native/src/native_linguistic_fitting.rs",
-        "integratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+        "integratedSha256": "67ed065aa83298ac12d29c958465c52fe90ad89d7b4abfa0a26e023a9852ce4c",
         "originalSha256": null,
         "producer": "External generic mechanism development",
-        "mode": "100644"
+        "mode": "100644",
+        "controlCorrection": {
+          "priorIntegratedSha256": "e59f098a1b56cdfe0de6a75f8626692d0df8a9334c71b9faa837a19636afc9e2",
+          "correction": "Pin original observations using borrowed canonical digest instead of allocating a redundant original corpus DOM; exact prior fitting identity unchanged."
+        }
       }
     ]
   }

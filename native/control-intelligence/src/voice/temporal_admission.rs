@@ -151,7 +151,7 @@ impl Registry{
         let model=temporal_artifact::decode_model(bytes,&record.artifact_sha256)?;
         if model.training_updates==0||model.spec.confidence_gate.is_none()||record.language!=model.spec.language||record.evidence_sha256!=model.evidence_sha256
             ||record.audio_profile!=model.spec.audio_profile.id()
-            ||record.temporal_contract_sha256!=digest(&temporal::contract())?
+            ||record.temporal_contract_sha256!=digest(&temporal::contract_for(&model.spec))?
             ||record.spec_sha256!=digest(&model.spec)?||record.vocabulary_sha256!=digest(&model.spec.vocabulary)?{
             return Err("E_ACCEPTANCE_BINDING: signed scope does not bind this trained model".into());
         }
@@ -283,7 +283,7 @@ mod tests{
     }
     fn fixture()->(Vec<u8>,Acceptance){
         // Synthetic fitted marker exercises admission mechanics only, not competence.
-        let spec=temporal::Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into()],hidden:16,seed:1,beam_width:2,maximum_tokens:8,minimum_sequence_margin:1.0,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
+        let spec=temporal::Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into()],hidden:16,seed:1,beam_width:2,maximum_tokens:8,minimum_sequence_margin:1.0,encoder_profile:temporal::EncoderProfile::StaticLeakV1,audio_profile:super::super::source_profile::Profile::Original16k,confidence_gate:None};
         let m=Model::new(spec.clone()).unwrap();let m=Model::from_parameters(spec,"2".repeat(64),1,m.parameters().to_vec()).unwrap();
         let gate=super::super::temporal_confidence::Gate::fixture();let base=gate.base_artifact_sha256.clone();let m=m.with_gate(gate,&base).unwrap();
         let bytes=temporal_artifact::inference_bytes(&m).unwrap();let clock=now().unwrap();

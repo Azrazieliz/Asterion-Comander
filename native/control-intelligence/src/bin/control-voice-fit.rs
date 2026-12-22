@@ -73,7 +73,7 @@ mod tests{
     use std::sync::atomic::AtomicBool;
     fn spec()->Spec{
         Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:1,
-            beam_width:4,maximum_tokens:64,minimum_sequence_margin:1.0,audio_profile:Profile::Original16k,confidence_gate:None}
+            beam_width:4,maximum_tokens:64,minimum_sequence_margin:1.0,encoder_profile:control_intelligence::voice::temporal::EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None}
     }
     fn evidence(id:&str,kind:&str)->Evidence{
         Evidence{id:id.into(),source_root:"owner-local-test".into(),source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),
