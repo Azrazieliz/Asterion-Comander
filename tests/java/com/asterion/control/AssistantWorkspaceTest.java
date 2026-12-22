@@ -164,6 +164,21 @@ public final class AssistantWorkspaceTest {
         equal(submitted.observed("arbitrary text").observation,"outcome_unknown");
         c.messages.get(c.messages.size()-1).actionRecord=submitted;
         equal(c.fork().messages.get(c.messages.size()-1).actionRecord.requestId,submitted.requestId);
+        AssistantConversation persistent=new AssistantConversation();
+        AssistantProjectSelection.WorkRef pin=new AssistantProjectSelection.WorkRef("12345678-1234-1234-1234-123456789abc","Acquired native model","a".repeat(64),"b".repeat(64));
+        persistent.selectNativeModel(pin);truth(persistent.recoverable());
+        long firstModel=persistent.begin("First native objective");
+        equal(persistent.messages.get(0).reviewedSources.work.get(0),pin);
+        truth(persistent.pendingReviewedSources==null&&persistent.selectedNativeModel.equals(pin));
+        truth(persistent.update(firstModel,"First result","completed"));
+        persistent.selectSource("document-1","Original.txt");long secondModel=persistent.begin("Read this too");
+        equal(persistent.messages.get(2).sourceId,"document-1");
+        equal(persistent.messages.get(2).reviewedSources.work.get(0),pin);
+        truth(persistent.update(secondModel,"Second result","completed"));
+        equal(persistent.fork().selectedNativeModel,pin);
+        persistent.selectNativeModel(null);long thirdModel=persistent.begin("Default model again");
+        truth(persistent.messages.get(4).reviewedSources==null&&persistent.selectedNativeModel==null);
+        truth(persistent.update(thirdModel,"Default result","completed"));
         System.out.println(checks+" assistant output and conversation behavior assertions passed; no model/device acceptance claimed");
     }
 }

@@ -64,6 +64,7 @@ final class DetachHost {
     void notice(String value){notice=value;}
     void save(DetachHost owner){saves++;persistenceIssue=fail?"Not saved.":"";}
     void changed(){changed++;render();}
+    void clearReviewedContext(AssistantConversation owner){/* explicit host double; no native inference */}
     View control(String name,Runnable action){View v=new View();v.setOnClickListener(w->action.run());return v;}
     DetachHost(){
 """ + create + r"""
@@ -120,11 +121,20 @@ final class DetachHost {
     }
     public static void main(String[] args){
         new DetachHost().exercise(true);new DetachHost().exercise(false);
+        DetachHost h=new DetachHost();var owner=h.conversation;
+        var pin=new AssistantProjectSelection.WorkRef(UUID.randomUUID().toString(),"Reviewed acquired model","a".repeat(64),"b".repeat(64));
+        owner.selectNativeModel(pin);h.render();
+        check(h.selectedDocument.visibility==View.VISIBLE&&h.selectedDocument.desc.contains("Reviewed model"),"Persistent model choice is not visible or detachable");
+        var tap=h.selectedDocument.capture();h.fail=true;tap.run();
+        check(owner.selectedNativeModel.equals(pin),"Failed save lost persistent model pin");
+        h.fail=false;tap.run();
+        check(owner.selectedNativeModel==null&&h.selectedDocument.visibility==View.GONE,"Detach did not clear reviewed model identity");
+
     }
 }
 """, encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+                "AssistantInterfaceState", "AssistantProjectSelection", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, source, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DetachHost"],

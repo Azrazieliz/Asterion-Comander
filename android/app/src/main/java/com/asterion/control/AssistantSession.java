@@ -58,14 +58,15 @@ final class AssistantSession {
         boolean previousCustomized=owner.titleCustomized;
         AssistantResearchSelection previousSelection=owner.researchSelection;
         AssistantProjectSelection previousReviewed=owner.pendingReviewedSources;
+        AssistantProjectSelection.WorkRef previousModel=owner.selectedNativeModel;
         if(title!=null){owner.title=title;owner.titleCustomized=true;}
         if(project!=null&&!project.equals(previousProject)){
-            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;
+            owner.project=project;owner.pendingSourceId="";owner.pendingSourceName="";owner.researchSelection=null;owner.pendingReviewedSources=null;owner.selectedNativeModel=null;
         }
         try{ControlAssistantMemory.saveConversation(context,owner);}
         catch(Exception failure){
             owner.title=previousTitle;owner.titleCustomized=previousCustomized;owner.project=previousProject;
-            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;
+            owner.pendingSourceId=previousSource;owner.pendingSourceName=previousName;owner.researchSelection=previousSelection;owner.pendingReviewedSources=previousReviewed;owner.selectedNativeModel=previousModel;
             return false;
         }
         if(!previousProject.equals(owner.project))clearReviewedContext(owner);

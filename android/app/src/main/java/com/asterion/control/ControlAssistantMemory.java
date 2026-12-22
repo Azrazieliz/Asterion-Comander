@@ -416,6 +416,11 @@ final class ControlAssistantMemory {
             JSONObject record=new JSONObject().put("title",conversation.title).put("title_customized",conversation.titleCustomized).put("project",conversation.project)
                 .put("pending_source",conversation.pendingSourceId).put("pending_source_name",conversation.pendingSourceName)
                 .put("draft",conversation.draft()).put("messages",messages);
+            if(conversation.selectedNativeModel!=null){
+                AssistantProjectSelection.WorkRef model=conversation.selectedNativeModel;
+                record.put("selected_native_model",new JSONObject().put("project",conversation.project).put("taskId",model.taskId())
+                    .put("name",model.name()).put("resultDigest",model.resultDigest()).put("modelRevision",model.modelRevision()));
+            }
             if(conversation.pendingReviewedSources!=null){
                 if(!conversation.project.equals(conversation.pendingReviewedSources.project))throw new SecurityException("selected_document_scope");
                 record.put("pending_reviewed_sources",encodeReviewedSelection(conversation.pendingReviewedSources));
@@ -493,8 +498,17 @@ final class ControlAssistantMemory {
                 out.restoreDraft(saved.optString("draft",""));
                 out.pendingSourceId=saved.optString("pending_source");out.pendingSourceName=saved.optString("pending_source_name");
                 out.pendingReviewedSources=decodeReviewedSelection(saved.optJSONObject("pending_reviewed_sources"));
-                if(out.pendingReviewedSources!=null&&(!out.project.equals(out.pendingReviewedSources.project)||!out.pendingSourceId.isEmpty()))
+                if(out.pendingReviewedSources!=null&&!out.project.equals(out.pendingReviewedSources.project))
                     throw new SecurityException("stored_project_selection_scope");
+                JSONObject selectedModel=saved.optJSONObject("selected_native_model");
+                if(selectedModel!=null){
+                    if(!out.project.equals(selectedModel.getString("project")))throw new SecurityException("stored_native_model_scope");
+                    AssistantProjectSelection.WorkRef pin=new AssistantProjectSelection.WorkRef(selectedModel.getString("taskId"),selectedModel.getString("name"),
+                        selectedModel.getString("resultDigest"),selectedModel.getString("modelRevision"));
+                    if(!pin.modelSelected())throw new SecurityException("stored_native_model_identity");
+                    new AssistantProjectSelection(out.project,java.util.List.of(),java.util.List.of(),java.util.List.of(pin));
+                    out.selectedNativeModel=pin;
+                }
                 JSONObject selection=saved.optJSONObject("research_selection");
                 if(selection!=null&&BrowserResearchText.PROJECT.equals(out.project)){
                     ArrayList<String> ids=new ArrayList<>(),digests=new ArrayList<>();

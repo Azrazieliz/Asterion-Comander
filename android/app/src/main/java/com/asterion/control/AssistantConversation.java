@@ -35,6 +35,25 @@ final class AssistantConversation {
     String pendingSourceId="",pendingSourceName="";
     AssistantResearchSelection researchSelection;
     AssistantProjectSelection pendingReviewedSources;
+    // Durable choice is an exact Work identity, never copied model bytes.
+    // Every use re-enters the reviewed, revocable, no-action conversation lane.
+    AssistantProjectSelection.WorkRef selectedNativeModel;
+    void selectNativeModel(AssistantProjectSelection.WorkRef selected){
+        if(running())throw new IllegalStateException("conversation_busy");
+        if(selected!=null){
+            if(!selected.modelSelected())throw new IllegalArgumentException("reviewed_native_model_required");
+            new AssistantProjectSelection(project,java.util.List.of(),java.util.List.of(),java.util.List.of(selected));
+        }
+        selectedNativeModel=selected;revision++;
+    }
+    private AssistantProjectSelection sourcesForQuestion(){
+        AssistantProjectSelection selection=pendingReviewedSources;
+        if(selectedNativeModel==null||selection!=null&&selection.work.stream().anyMatch(AssistantProjectSelection.WorkRef::modelSelected))return selection;
+        java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>(selection==null?java.util.List.of():selection.work);
+        work.removeIf(ref->ref.taskId().equals(selectedNativeModel.taskId()));
+        work.add(selectedNativeModel);
+        return new AssistantProjectSelection(project,selection==null?java.util.List.of():selection.refs,selection==null?java.util.List.of():selection.repositories,work);
+    }
     void selectSource(String id,String name){
         if(running())throw new IllegalStateException("conversation_busy");
         pendingSourceId=id;pendingSourceName=name;pendingReviewedSources=null;revision++;
@@ -51,7 +70,7 @@ final class AssistantConversation {
     String draft(){return draft;}
     long draftVersion(){return draftVersion;}
     boolean unsavedDraftChange(){return draftDirty;}
-    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null;}
+    boolean recoverable(){return titleCustomized||!"General".equals(project)||!messages.isEmpty()||!pendingSourceId.isEmpty()||!draft.isEmpty()||researchSelection!=null||pendingReviewedSources!=null||selectedNativeModel!=null;}
     void replaceDraft(String value){
         if(value==null)throw new IllegalArgumentException("draft_size");
         if(!value.equals(draft)){draft=value;draftVersion++;draftDirty=true;}
@@ -63,8 +82,10 @@ final class AssistantConversation {
     }
     private void restoreSource(Message message){
         if(!message.sourceId.isEmpty()&&!project.equals(message.sourceProject))throw new IllegalStateException("selected_document_scope");
-        if(message.reviewedSources!=null)selectReviewedSources(message.reviewedSources);
-        else selectSource(message.sourceId,message.sourceName);
+        if(message.reviewedSources!=null){
+            selectReviewedSources(message.reviewedSources);
+            if(!message.sourceId.isEmpty()){pendingSourceId=message.sourceId;pendingSourceName=message.sourceName;}
+        }else selectSource(message.sourceId,message.sourceName);
     }
     final List<Message> messages=new ArrayList<>();
     long revision=0;
@@ -77,7 +98,7 @@ final class AssistantConversation {
         Message question=new Message(UUID.randomUUID().toString(),"user",text,"completed");
         question.sourceId=pendingSourceId;question.sourceName=pendingSourceName;
         question.sourceProject=pendingSourceId.isEmpty()?"":project;
-        question.reviewedSources=pendingReviewedSources;
+        question.reviewedSources=sourcesForQuestion();
         pendingSourceId="";pendingSourceName="";pendingReviewedSources=null;
         messages.add(question);
         messages.add(new Message(UUID.randomUUID().toString(),"assistant","","running"));
@@ -91,7 +112,7 @@ final class AssistantConversation {
     }
     AssistantConversation fork(){
         AssistantConversation copy=new AssistantConversation();
-        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;
+        copy.pendingSourceId=pendingSourceId;copy.pendingSourceName=pendingSourceName;copy.pendingReviewedSources=pendingReviewedSources;copy.selectedNativeModel=selectedNativeModel;
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;cloned.reviewedSources=m.reviewedSources;

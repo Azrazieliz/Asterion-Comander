@@ -695,28 +695,31 @@ public final class AssistantActivity extends Activity {
         AssistantResearchSelection captures=owner.researchSelection;
         String id=owner.pendingSourceId,name=owner.pendingSourceName;
         AssistantProjectSelection reviewed=owner.pendingReviewedSources;
+        AssistantProjectSelection.WorkRef model=owner.selectedNativeModel;
         long revision=owner.revision;
-        boolean documents=!id.isEmpty()||reviewed!=null;
+        boolean documents=!id.isEmpty()||reviewed!=null||model!=null;
         boolean attached=captures!=null||documents;
-        String documentLabel=reviewed!=null?reviewed.summary():name;
+        String documentLabel=reviewed!=null?(name.isEmpty()?reviewed.summary():name+" + "+reviewed.summary()):name;
+        if(model!=null&&(reviewed==null||reviewed.work.stream().noneMatch(AssistantProjectSelection.WorkRef::modelSelected)))
+            documentLabel+=(documentLabel.isEmpty()?"":" + ")+"Reviewed model: "+model.name();
         String label=captures==null?documentLabel:captures.ids.size()+" browser captures"+(documents?" + "+documentLabel:"");
         selectedDocument.setVisibility(attached?View.VISIBLE:View.GONE);
         selectedDocument.setText(attached?label+"   ×":"");
         selectedDocument.setContentDescription(!attached?"":captures==null?"Remove "+documentLabel:"Detach "+label);
         selectedDocument.setOnClickListener(!attached?null:v->{
             if(!alive||session.conversation!=owner||owner.revision!=revision||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
-                !owner.pendingSourceId.equals(id)||!idle())return;
+                owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id)||!idle())return;
             // Editing the draft since render is normal. Once a dialog opens,
             // however, its confirmation must still refer to that exact draft.
             AssistantConversation.Review review=owner.review();
             Runnable detach=()->{
                 if(!managementCurrent(review)||owner.researchSelection!=captures||owner.pendingReviewedSources!=reviewed||
-                    !owner.pendingSourceId.equals(id))return;
+                    owner.selectedNativeModel!=model||!owner.pendingSourceId.equals(id))return;
                 if(captures!=null)owner.researchSelection=null;
-                else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;}
+                else{owner.pendingSourceId="";owner.pendingSourceName="";owner.pendingReviewedSources=null;owner.selectedNativeModel=null;}
                 session.save(this);
                 if(!session.persistenceIssue.isEmpty()){
-                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;
+                    owner.researchSelection=captures;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.pendingReviewedSources=reviewed;owner.selectedNativeModel=model;
                     notice("Could not save this change. Your source and draft were kept.");return;
                 }
                 owner.revision++;session.clearReviewedContext(owner);
@@ -741,9 +744,9 @@ public final class AssistantActivity extends Activity {
                 if(!session.updateConversationMetadata(this,review,null,value))
                     notice("The project could not be saved. The conversation stayed in its original project.");
             };
-            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null&&owner.pendingReviewedSources==null){move.run();return;}
+            if(owner.pendingSourceId.isEmpty()&&owner.researchSelection==null&&owner.pendingReviewedSources==null&&owner.selectedNativeModel==null){move.run();return;}
             new AlertDialog.Builder(this).setTitle("Move conversation to "+value+"?")
-                .setMessage("Attachments selected for the next answer will be cleared. Imported files and past source references stay in their original project.")
+                .setMessage("Attachments and the reviewed model selected for this conversation will be cleared. Imported files and past source references stay in their original project.")
                 .setNegativeButton("Stay here",null).setPositiveButton("Move",(d,w)->move.run()).show();
         });
     }
@@ -1899,13 +1902,16 @@ public final class AssistantActivity extends Activity {
                                 JSONObject picked=which==0?null:choices.getJSONObject(which-1);
                                 if(prior!=null)for(AssistantProjectSelection.WorkRef ref:prior.work)
                                     if(!ref.modelSelected()&&(picked==null||!ref.taskId().equals(picked.getString("taskId"))))work.add(ref);
-                                if(picked!=null)work.add(new AssistantProjectSelection.WorkRef(picked.getString("taskId"),picked.getString("name"),picked.getString("resultDigest"),picked.getString("revision")));
+                                AssistantProjectSelection.WorkRef priorModel=owner.selectedNativeModel;
+                                AssistantProjectSelection.WorkRef newModel=picked==null?null:new AssistantProjectSelection.WorkRef(picked.getString("taskId"),picked.getString("name"),picked.getString("resultDigest"),picked.getString("revision"));
+                                if(newModel!=null)work.add(newModel);
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                owner.selectReviewedSources(documents.isEmpty()&&repositories.isEmpty()&&work.isEmpty()?null:new AssistantProjectSelection(scope,documents,repositories,work));session.save(this);
+                                owner.selectReviewedSources(documents.isEmpty()&&repositories.isEmpty()&&work.isEmpty()?null:new AssistantProjectSelection(scope,documents,repositories,work));
+                                owner.selectNativeModel(newModel);session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
-                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;notice("Could not save your selection. Previous attachments were kept.");
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;owner.selectedNativeModel=priorModel;notice("Could not save your selection. Previous attachments were kept.");
                                 }else if(picked==null)session.clearReviewedContext(owner);
-                                else notice("Reviewed model selected for the next objective and its live follow-ups. No default model activation.");
+                                else notice("Reviewed model selected for this conversation until you clear it. Sources are rechecked every turn; no default activation.");
                                 render();composer.requestFocus();
                             }catch(Exception invalid){notice("The exact acquired model could not be selected.");}
                         }).setNegativeButton("Cancel",null).show();
