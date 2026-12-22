@@ -738,6 +738,16 @@ public final class ControlCognitionActivity extends Activity {
                 });
             }
         }
+        if(operation.startsWith("cognition.language.")&&WorkLinks.published(task)&&result instanceof JSONObject report&&
+                ("completed".equals(status)||"blocked".equals(status))&&!task.optBoolean("workerActive",false)&&!"suspended".equals(report.opt("state"))){
+            JSONObject model=report.optJSONObject("model");
+            if(model!=null&&"asterion.control.language/1".equals(model.opt("schema"))&&model.optString("revision","").matches("[a-f0-9]{64}")){
+                String revision=model.optString("revision","");
+                addAction(actions,"Evaluate native model",()->{
+                    if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)trialLanguageModel(id,revision);
+                });
+            }
+        }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -1746,6 +1756,21 @@ public final class ControlCognitionActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
+    private void trialLanguageModel(String taskId,String revision){
+        LinearLayout form=DesignSystem.vertical(this);form.setPadding(dp(20),dp(10),dp(20),dp(10));
+        form.addView(text("Test this exact retained native model on a new objective. The trial uses the ordinary reasoning engine in isolated Native Work. It will not install or activate this model, learn from selection answers, or execute external actions.",14,DesignSystem.MUTED,false));
+        EditText objective=editor("New objective or question",true),language=editor("Language code (auto, en, fr, ja…)",false);language.setText("auto");
+        form.addView(objective);form.addView(language);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Evaluate exact native candidate").setView(form)
+            .setNegativeButton("Cancel",null).setPositiveButton("Run isolated trial",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String text=objective.getText().toString().strip(),locale=language.getText().toString().strip().toLowerCase(Locale.ROOT);
+            if(text.isBlank()||!locale.matches("auto|[a-z]{2,3}")){showNotice("Enter a new objective and a valid language code.");return;}
+            dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitLanguageTrial(taskId,revision,text,locale)),
+                r->{select("Work");toast("Isolated native model trial queued");refresh();});
+        }));
+        dialog.show();
+    }
     private void repositoryTask(){
         JSONObject sources=state.optJSONObject("sources");ArrayList<RepositoryChoice> choices=new ArrayList<>();
         if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){

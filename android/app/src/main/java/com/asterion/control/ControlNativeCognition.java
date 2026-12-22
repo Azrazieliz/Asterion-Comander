@@ -485,12 +485,12 @@ final class ControlNativeCognition {
     // Avoid reserializing the hydrated original corpus or superseded DOM
     // checkpoint before discarding them from the next durable cursor.
     private static JSONObject typedCursor(JSONObject previous,String field,JSONObject successor,
-                                          boolean retainedCorpus,boolean retainedDocument,boolean retainedRepository)throws Exception{
-        if(!retainedCorpus&&!retainedDocument&&!retainedRepository)return copy(previous);
+                                          boolean retainedCorpus,boolean retainedDocument,boolean retainedRepository,boolean retainedTrial)throws Exception{
+        if(!retainedCorpus&&!retainedDocument&&!retainedRepository&&!retainedTrial)return copy(previous);
         JSONObject next=new JSONObject();
         for(java.util.Iterator<String> keys=previous.keys();keys.hasNext();){
             String key=keys.next();
-            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))||(retainedRepository&&"snapshot".equals(key))
+            if((retainedCorpus&&"documents".equals(key))||(retainedDocument&&"sourceText".equals(key))||(retainedRepository&&"snapshot".equals(key))||(retainedTrial&&"model".equals(key))
                 ||(successor!=null&&field.equals(key)))continue;
             Object value=previous.get(key);
             next.put(key,value instanceof JSONObject object?copy(object):
@@ -523,8 +523,8 @@ final class ControlNativeCognition {
             // The first retained-corpus quantum is hydrated just like a
             // resumed one. Do not copy the large original documents merely
             // to replace the duplicate with the same host-owned reference.
-            request=(ControlCorpusAcquisition.retained(original)||ControlRepositoryAcquisition.retained(original))?
-                typedCursor(original,"checkpoint",null,ControlCorpusAcquisition.retained(original),false,ControlRepositoryAcquisition.retained(original)):copy(original);}
+            request=(ControlCorpusAcquisition.retained(original)||ControlRepositoryAcquisition.retained(original)||ControlLanguageTrial.retained(original))?
+                typedCursor(original,"checkpoint",null,ControlCorpusAcquisition.retained(original),false,ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original)):copy(original);}
         request.put("requestId",original.getString("requestId"));
         if(ControlCorpusAcquisition.retained(original)){
             // Resumable corpus cursor carries only the host's immutable
@@ -532,6 +532,16 @@ final class ControlNativeCognition {
             request.put("documents",original.getJSONArray("documents"));
         }
         if(ControlRepositoryAcquisition.retained(original))request.put("snapshot",original.getJSONObject("snapshot"));
+        if(ControlLanguageTrial.retained(original)){
+            JSONObject model=original.getJSONObject("model"),cursor=request.optJSONObject("checkpoint");
+            if(cursor!=null){
+                JSONObject state=cursor.getJSONObject("value");
+                if(state.has("model")&&!original.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(state.getJSONObject("model"))))
+                    throw new SecurityException("retained_language_trial_changed_model");
+                state.put("model",model); // Restores exact native checkpoint digest.
+            }
+            request.put("model",model);
+        }
         long reservation=original.optLong("memory_bytes",32L<<20);
         // The serialized cursor's grant describes the previous quantum, not
         // the authority for this one. Derive defaults from the newly admitted
@@ -549,9 +559,24 @@ final class ControlNativeCognition {
             boolean unfinished="suspended".equals(state)||(!result.optBoolean("complete",true)&&state.isEmpty());
             String field="cognition.language.realize".equals(operation)?"generationCheckpoint":"checkpoint";
             JSONObject checkpoint=result.optJSONObject(field);
+            if(ControlLanguageTrial.retained(original)){
+                JSONObject context=result.optJSONObject("context");
+                if(checkpoint==null||context==null||!original.getString("candidateRevision").equals(context.opt("modelRevision")))
+                    throw new SecurityException("retained_language_trial_revision_changed");
+            }
             JSONObject next=typedCursor(request,field,checkpoint,ControlCorpusAcquisition.retained(original),
-                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")),ControlRepositoryAcquisition.retained(original));
-            if(checkpoint!=null){next.put(field,checkpoint);
+                checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")),ControlRepositoryAcquisition.retained(original),ControlLanguageTrial.retained(original));
+            if(checkpoint!=null){
+                if(ControlLanguageTrial.retained(original)){
+                    JSONObject checkpointState=checkpoint.getJSONObject("value"),model=checkpointState.getJSONObject("model");
+                    if(!original.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(model)))
+                        throw new SecurityException("retained_language_trial_changed_model");
+                    // Exact model bytes are rehydrated from the retained
+                    // candidate before each continuation, not copied into
+                    // the encrypted task cursor or accepted from a caller.
+                    checkpointState.remove("model");
+                }
+                next.put(field,checkpoint);
                 if(operation.equals("cognition.program.run")||operation.equals("cognition.program.start"))next.put("operation","cognition.program.resume");
                 if(operation.equals("cognition.engineering.construct")||operation.equals("cognition.engineering.repair")||operation.equals("cognition.engineering.refine"))next.put("operation","cognition.engineering.resume");
                 if(operation.equals("cognition.engineering.evaluate"))next.put("operation","cognition.engineering.evaluate.resume");
@@ -568,6 +593,7 @@ final class ControlNativeCognition {
                 next.remove("sourceText");
             if(ControlCorpusAcquisition.retained(original))next.remove("documents");
             if(ControlRepositoryAcquisition.retained(original))next.remove("snapshot");
+            if(ControlLanguageTrial.retained(original))next.remove("model");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);
