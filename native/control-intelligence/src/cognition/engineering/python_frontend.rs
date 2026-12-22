@@ -1526,7 +1526,7 @@ pub(crate) fn import(request: &Value) -> Result<Value, String> {
         "replacementKind":if expression_span{"return-expression"}else{"function-statements"},"programDigest":digest("control.engineering.source",&compiled)?,
         "profile":"pure JSON value functions; SSA locals, owned record mutation, conditions, finite collection loops, comprehensions, lexical lambdas, same-frame local helpers, recursive owned calls, explicit omitted-Ellipsis arguments, bounded exact-integer arithmetic; tuple values are JSON projections",
         "optimization":{"lexicalContinuationLifting":true,"liftedContinuations":compiler.lifted},
-        "parserAuthority":"host CPython AST and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
+        "parserAuthority":"supplied Python syntax projection and source spans; semantic lowering performed natively","sourceAstAuthenticatedByThisOperation":false});
     Ok(
         json!({"state":"imported","program":compiled,"binding":binding,"dependencies":compiler.used,"recognizedCompilerRuntime":compiler.intrinsics,
         "sourceSemanticLoweringPerformed":true,"sourceProfileComplete":false,"generalPythonComprehension":false,

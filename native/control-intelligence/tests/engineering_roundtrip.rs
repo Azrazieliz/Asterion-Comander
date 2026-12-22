@@ -316,11 +316,13 @@ fn original_asterion_cross_file_constructor_closure_produces_an_executable() {
             construction.as_str(),
         ),
     ];
-    let linked = engineering::execute_cancelable(
-        &repository_request(&definitions, "asterion.owned.construction_native", "flat"),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
+    let host_request=repository_request(&definitions,"asterion.owned.construction_native","flat");
+    let host=engineering::execute_cancelable(&host_request,&AtomicBool::new(false)).unwrap();
+    let mut native_request=host_request;
+    for file in native_request["snapshot"]["files"].as_array_mut().unwrap(){file.as_object_mut().unwrap().remove("syntax");}
+    let linked=engineering::execute_cancelable(&native_request,&AtomicBool::new(false)).unwrap();
+    assert_eq!(linked["nativeParsedSourceUnits"],2);
+    assert_eq!(linked["program"],host["program"]);
     assert_eq!(linked["semanticallyReachedSourceUnits"], 2);
     let expression = run(
         &linked["program"],

@@ -891,11 +891,9 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
         let unit = &units[module];
         line_offsets.insert(module.clone(), lines);
         joined.push_str(unit.source);
-        if !unit.source.ends_with('\n') {
-            joined.push('\n');
-        }
-        lines += unit.source.bytes().filter(|b| *b == b'\n').count() as u64
-            + u64::from(!unit.source.ends_with('\n'));
+        let terminated=unit.source.ends_with('\n')||unit.source.ends_with('\r');
+        if !unit.source.ends_with('\n') {joined.push('\n');}
+        lines += super::python_syntax::line_starts(unit.source).len().saturating_sub(1) as u64 + u64::from(!terminated);
         closure.push(json!({"module":module,"path":unit.path,"sourceSha256":unit.sha256}));
     }
     let dependency_routes = linker.routes.values().map(|route| {

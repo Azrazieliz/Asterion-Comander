@@ -7,6 +7,7 @@ use super::*;
 struct Source{
     source_root:String,source_revision:String,source_sha256:String,kind:String,text:String,
     #[serde(default,skip_serializing_if="Option::is_none")] language:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] label:Option<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] facts:Vec<Fact>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
 }
@@ -78,6 +79,64 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let parent=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
     let available=memory.saturating_sub(parent);
     if available==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
+    if kind=="code-source"{
+        // Syntactic observations belong to the same truth-maintenance context
+        // as documents, images and prior dialogue. They are never authority to
+        // execute code or assertions about dynamic runtime behavior.
+        let language=source.language.as_deref().ok_or("E_EVIDENCE: reviewed code language missing")?;
+        let analysis=crate::reasoning::execute_cancelable(&json!({"operation":"reasoning.analyze_source",
+            "files":[{"path":root,"language":language,"source":source.text,"revision":revision}],
+            "memory_bytes":available}),cancel);
+        let result=match analysis {
+            Ok(result)=>result,
+            Err(error) if error.starts_with("E_RESOURCE")=>{
+                s.blocker=json!({"kind":"memory","detail":error,"minimumMemoryBytes":memory.saturating_mul(2)});
+                return Ok(());
+            },
+            Err(error) if error.starts_with("E_CANCELLED")=>return Err(error),
+            Err(error)=>{
+                s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+                    "assertionCount":0,"ruleCount":0,"unresolvedSpans":1,"basis":"native source analysis unresolved",
+                    "detail":error,"sourceTruthIndependentlyEstablished":false}));
+                s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
+            }
+        };
+        let file=result["files"].as_array().and_then(|v|v.first()).ok_or("E_EVIDENCE: source structure identity")?;
+        if file["source_sha256"]!=sha||file["path"]!=root||result["external_intelligence_used"]!=false{
+            return Err("E_EVIDENCE: source analysis identity mismatch".into());
+        }
+        let mut facts=Vec::new();
+        let mut add=|predicate:&str,arguments:Vec<Value>|->Result<(),String>{
+            let atom=Atom{predicate:predicate.into(),arguments,negative:false};
+            let id=digest("control.reviewed-source-observation",&json!({"root":root,"atom":atom}))?;
+            if !facts.iter().any(|f:&Fact|f.id==id){
+                facts.push(Fact{id,atom,epistemic:Epistemic::Observed,sources:vec![root.clone()],valid:Interval::default()});
+            }
+            Ok(())
+        };
+        if let Some(label)=&source.label{add("reviewed_source_label",vec![json!(root),json!(label)])?;}
+        for symbol in file["symbols"].as_array().into_iter().flatten(){
+            add("declares",vec![json!(root),symbol["name"].clone(),symbol["kind"].clone()])?;
+            add("declaration_line",vec![symbol["name"].clone(),symbol["line"].clone(),json!(root)])?;
+        }
+        for dependency in result["dependencies"].as_array().into_iter().flatten(){
+            add("imports",vec![json!(root),dependency["target"].clone()])?;
+        }
+        for call in result["calls"].as_array().into_iter().flatten(){
+            // The context can reason about written call sites, even when
+            // dynamic dispatch and actual reachability remain unknown.
+            add("contains_call_site",vec![json!(root),call["target"].clone(),call["line"].clone()])?;
+        }
+        let count=facts.len();
+        if crate::cognition::engineering::resident_bytes(&encode(&facts)?)?.saturating_mul(8)>available{
+            s.blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2)});return Ok(());
+        }
+        integrate(s,facts,vec![])?;
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
+            "assertionCount":count,"ruleCount":0,"unresolvedSpans":0,"basis":"native exact source structure; unresolved runtime semantics",
+            "sourceTruthIndependentlyEstablished":false}));
+        s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
+    }
     let mut q=json!({"operation":"cognition.language.document.acquire","grant":{"work":grant["work"],"memoryBytes":available}});
     if let Some(pending)=&s.evidence.pending{q["checkpoint"]=pending.clone();}
     else{

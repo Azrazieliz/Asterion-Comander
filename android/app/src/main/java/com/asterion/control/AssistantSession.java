@@ -197,7 +197,7 @@ final class AssistantSession {
                     if(priorCurrent)evidence.inherit(priorValidation);
                     if(!source.sourceId.isEmpty()){
                         if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
-                        evidence.document(project,source.sourceId);
+                        evidence.document(project,source.sourceId,source.sourceName);
                     }
                     evidence.captures(captures);
                     if(image!=null){

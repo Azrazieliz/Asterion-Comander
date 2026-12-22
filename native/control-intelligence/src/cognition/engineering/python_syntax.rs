@@ -4,13 +4,26 @@ use rustpython_parser::{ast, Parse};
 use rustpython_parser::text_size::TextRange;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use unicode_normalization::UnicodeNormalization;
 
-struct Locations { starts: Vec<usize> }
+pub(crate) fn line_starts(source:&str)->Vec<usize>{
+    let bytes=source.as_bytes();let mut starts=vec![0];let mut i=0;
+    while i<bytes.len(){
+        if bytes[i]==b'\r'{i+=1;if bytes.get(i)==Some(&b'\n'){i+=1;}starts.push(i);}
+        else if bytes[i]==b'\n'{i+=1;starts.push(i);}
+        else{i+=1;}
+    }
+    starts
+}
+struct Locations { starts: Vec<usize>,depth:std::cell::Cell<usize>,exceeded:std::cell::Cell<bool> }
 impl Locations {
     fn new(source: &str) -> Self {
-        let mut starts = vec![0];
-        starts.extend(source.bytes().enumerate().filter_map(|(i,b)| (b == b'\n').then_some(i+1)));
-        Self { starts }
+        Self { starts:line_starts(source),depth:std::cell::Cell::new(0),exceeded:std::cell::Cell::new(false) }
+    }
+    fn bounded(&self,f:impl FnOnce()->Value)->Value{
+        let depth=self.depth.get();
+        if depth>=128{self.exceeded.set(true);return Value::Null;}
+        self.depth.set(depth+1);let result=f();self.depth.set(depth);result
     }
     fn point(&self, pos: usize) -> (usize,usize) {
         let line = self.starts.partition_point(|start| *start <= pos) - 1;
@@ -32,7 +45,7 @@ impl<T: Project> Project for Box<T> { fn project(&self, l: &Locations) -> Value 
 impl<T: Project> Project for Option<T> { fn project(&self, l: &Locations) -> Value { self.as_ref().map(|v| v.project(l)).unwrap_or(Value::Null) } }
 impl<T: Project> Project for Vec<T> { fn project(&self, l: &Locations) -> Value { Value::Array(self.iter().map(|v| v.project(l)).collect()) } }
 impl Project for String { fn project(&self, _: &Locations) -> Value { json!(self) } }
-impl Project for ast::Identifier { fn project(&self, _: &Locations) -> Value { json!(self.as_str()) } }
+impl Project for ast::Identifier { fn project(&self, _: &Locations) -> Value { json!(self.as_str().nfkc().collect::<String>()) } }
 impl Project for bool { fn project(&self, _: &Locations) -> Value { json!(u8::from(*self)) } }
 impl Project for ast::ConversionFlag { fn project(&self, _: &Locations) -> Value { json!(*self as i8) } }
 impl Project for ast::Int { fn project(&self, _: &Locations) -> Value { json!(self.to_u32()) } }
@@ -72,11 +85,11 @@ impl Project for ast::Operator { fn project(&self, _: &Locations) -> Value { jso
 impl Project for ast::UnaryOp { fn project(&self, _: &Locations) -> Value { json!({"_type":format!("{self:?}")}) } }
 impl Project for ast::CmpOp { fn project(&self, _: &Locations) -> Value { json!({"_type":format!("{self:?}")}) } }
 impl Project for ast::ExprContext { fn project(&self, _: &Locations) -> Value { json!({"_type":format!("{self:?}")}) } }
-impl Project for ast::Stmt { fn project(&self,l:&Locations)->Value {match self {Self::FunctionDef(x)=>x.project(l),Self::AsyncFunctionDef(x)=>x.project(l),Self::ClassDef(x)=>x.project(l),Self::Return(x)=>x.project(l),Self::Delete(x)=>x.project(l),Self::Assign(x)=>x.project(l),Self::TypeAlias(x)=>x.project(l),Self::AugAssign(x)=>x.project(l),Self::AnnAssign(x)=>x.project(l),Self::For(x)=>x.project(l),Self::AsyncFor(x)=>x.project(l),Self::While(x)=>x.project(l),Self::If(x)=>x.project(l),Self::With(x)=>x.project(l),Self::AsyncWith(x)=>x.project(l),Self::Match(x)=>x.project(l),Self::Raise(x)=>x.project(l),Self::Try(x)=>x.project(l),Self::TryStar(x)=>x.project(l),Self::Assert(x)=>x.project(l),Self::Import(x)=>x.project(l),Self::ImportFrom(x)=>x.project(l),Self::Global(x)=>x.project(l),Self::Nonlocal(x)=>x.project(l),Self::Expr(x)=>x.project(l),Self::Pass(x)=>x.project(l),Self::Break(x)=>x.project(l),Self::Continue(x)=>x.project(l),}}}
-impl Project for ast::Expr { fn project(&self,l:&Locations)->Value {match self {Self::BoolOp(x)=>x.project(l),Self::NamedExpr(x)=>x.project(l),Self::BinOp(x)=>x.project(l),Self::UnaryOp(x)=>x.project(l),Self::Lambda(x)=>x.project(l),Self::IfExp(x)=>x.project(l),Self::Dict(x)=>x.project(l),Self::Set(x)=>x.project(l),Self::ListComp(x)=>x.project(l),Self::SetComp(x)=>x.project(l),Self::DictComp(x)=>x.project(l),Self::GeneratorExp(x)=>x.project(l),Self::Await(x)=>x.project(l),Self::Yield(x)=>x.project(l),Self::YieldFrom(x)=>x.project(l),Self::Compare(x)=>x.project(l),Self::Call(x)=>x.project(l),Self::FormattedValue(x)=>x.project(l),Self::JoinedStr(x)=>x.project(l),Self::Constant(x)=>x.project(l),Self::Attribute(x)=>x.project(l),Self::Subscript(x)=>x.project(l),Self::Starred(x)=>x.project(l),Self::Name(x)=>x.project(l),Self::List(x)=>x.project(l),Self::Tuple(x)=>x.project(l),Self::Slice(x)=>x.project(l),}}}
-impl Project for ast::Pattern { fn project(&self,l:&Locations)->Value {match self {Self::MatchValue(x)=>x.project(l),Self::MatchSingleton(x)=>x.project(l),Self::MatchSequence(x)=>x.project(l),Self::MatchMapping(x)=>x.project(l),Self::MatchClass(x)=>x.project(l),Self::MatchStar(x)=>x.project(l),Self::MatchAs(x)=>x.project(l),Self::MatchOr(x)=>x.project(l),}}}
-impl Project for ast::TypeParam { fn project(&self,l:&Locations)->Value {match self {Self::TypeVar(x)=>x.project(l),Self::ParamSpec(x)=>x.project(l),Self::TypeVarTuple(x)=>x.project(l),}}}
-impl Project for ast::ExceptHandler { fn project(&self,l:&Locations)->Value {match self {Self::ExceptHandler(x)=>x.project(l),}}}
+impl Project for ast::Stmt { fn project(&self,l:&Locations)->Value {l.bounded(||match self {Self::FunctionDef(x)=>x.project(l),Self::AsyncFunctionDef(x)=>x.project(l),Self::ClassDef(x)=>x.project(l),Self::Return(x)=>x.project(l),Self::Delete(x)=>x.project(l),Self::Assign(x)=>x.project(l),Self::TypeAlias(x)=>x.project(l),Self::AugAssign(x)=>x.project(l),Self::AnnAssign(x)=>x.project(l),Self::For(x)=>x.project(l),Self::AsyncFor(x)=>x.project(l),Self::While(x)=>x.project(l),Self::If(x)=>x.project(l),Self::With(x)=>x.project(l),Self::AsyncWith(x)=>x.project(l),Self::Match(x)=>x.project(l),Self::Raise(x)=>x.project(l),Self::Try(x)=>x.project(l),Self::TryStar(x)=>x.project(l),Self::Assert(x)=>x.project(l),Self::Import(x)=>x.project(l),Self::ImportFrom(x)=>x.project(l),Self::Global(x)=>x.project(l),Self::Nonlocal(x)=>x.project(l),Self::Expr(x)=>x.project(l),Self::Pass(x)=>x.project(l),Self::Break(x)=>x.project(l),Self::Continue(x)=>x.project(l),})}}
+impl Project for ast::Expr { fn project(&self,l:&Locations)->Value {l.bounded(||match self {Self::BoolOp(x)=>x.project(l),Self::NamedExpr(x)=>x.project(l),Self::BinOp(x)=>x.project(l),Self::UnaryOp(x)=>x.project(l),Self::Lambda(x)=>x.project(l),Self::IfExp(x)=>x.project(l),Self::Dict(x)=>x.project(l),Self::Set(x)=>x.project(l),Self::ListComp(x)=>x.project(l),Self::SetComp(x)=>x.project(l),Self::DictComp(x)=>x.project(l),Self::GeneratorExp(x)=>x.project(l),Self::Await(x)=>x.project(l),Self::Yield(x)=>x.project(l),Self::YieldFrom(x)=>x.project(l),Self::Compare(x)=>x.project(l),Self::Call(x)=>x.project(l),Self::FormattedValue(x)=>x.project(l),Self::JoinedStr(x)=>x.project(l),Self::Constant(x)=>x.project(l),Self::Attribute(x)=>x.project(l),Self::Subscript(x)=>x.project(l),Self::Starred(x)=>x.project(l),Self::Name(x)=>x.project(l),Self::List(x)=>x.project(l),Self::Tuple(x)=>x.project(l),Self::Slice(x)=>x.project(l),})}}
+impl Project for ast::Pattern { fn project(&self,l:&Locations)->Value {l.bounded(||match self {Self::MatchValue(x)=>x.project(l),Self::MatchSingleton(x)=>x.project(l),Self::MatchSequence(x)=>x.project(l),Self::MatchMapping(x)=>x.project(l),Self::MatchClass(x)=>x.project(l),Self::MatchStar(x)=>x.project(l),Self::MatchAs(x)=>x.project(l),Self::MatchOr(x)=>x.project(l),})}}
+impl Project for ast::TypeParam { fn project(&self,l:&Locations)->Value {l.bounded(||match self {Self::TypeVar(x)=>x.project(l),Self::ParamSpec(x)=>x.project(l),Self::TypeVarTuple(x)=>x.project(l),})}}
+impl Project for ast::ExceptHandler { fn project(&self,l:&Locations)->Value {l.bounded(||match self {Self::ExceptHandler(x)=>x.project(l),})}}
 impl Project for ast::StmtFunctionDef { fn project(&self,l:&Locations)->Value { l.span("FunctionDef",self.range,json!({"name":self.name.project(l),"args":self.args.project(l),"body":self.body.project(l),"decorator_list":self.decorator_list.project(l),"returns":self.returns.project(l),"type_comment":self.type_comment.project(l),"type_params":self.type_params.project(l)})) } }
 impl Project for ast::StmtAsyncFunctionDef { fn project(&self,l:&Locations)->Value { l.span("AsyncFunctionDef",self.range,json!({"name":self.name.project(l),"args":self.args.project(l),"body":self.body.project(l),"decorator_list":self.decorator_list.project(l),"returns":self.returns.project(l),"type_comment":self.type_comment.project(l),"type_params":self.type_params.project(l)})) } }
 impl Project for ast::StmtClassDef { fn project(&self,l:&Locations)->Value { l.span("ClassDef",self.range,json!({"name":self.name.project(l),"bases":self.bases.project(l),"keywords":self.keywords.project(l),"body":self.body.project(l),"decorator_list":self.decorator_list.project(l),"type_params":self.type_params.project(l)})) } }
@@ -151,14 +164,16 @@ impl Project for ast::TypeParamTypeVar { fn project(&self,l:&Locations)->Value {
 impl Project for ast::TypeParamParamSpec { fn project(&self,l:&Locations)->Value { l.span("ParamSpec",self.range,json!({"name":self.name.project(l)})) } }
 impl Project for ast::TypeParamTypeVarTuple { fn project(&self,l:&Locations)->Value { l.span("TypeVarTuple",self.range,json!({"name":self.name.project(l)})) } }
 
-pub(super) fn module(source: &str, memory: u64) -> Result<Value,String> {
+pub(crate) fn module(source: &str, memory: u64) -> Result<Value,String> {
     // Syntax trees carry significant per-node allocation overhead. Admission
     // is based on the renewable caller memory grant, not a feature count.
     if (source.len() as u64).saturating_mul(64) > memory {
         return Err("E_RESOURCE: native Python parser memory admission".into());
     }
     let syntax = ast::Suite::parse(source, "<exact-source>").map_err(|e|format!("E_SYNTAX: native Python source: {e}"))?;
-    let projection = json!({"_type":"Module","body":syntax.project(&Locations::new(source)),"type_ignores":[]});
+    let locations=Locations::new(source);
+    let projection = json!({"_type":"Module","body":syntax.project(&locations),"type_ignores":[]});
+    if locations.exceeded.get(){return Err("E_RESOURCE: native Python syntax structural stack admission".into());}
     if super::resident_bytes(&projection)?.saturating_mul(4) > memory {
         return Err("E_RESOURCE: native Python syntax projection exceeds memory grant".into());
     }

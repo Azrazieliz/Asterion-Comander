@@ -38,7 +38,7 @@ final class ControlReviewedEvidence {
             out.append(String.format(Locale.ROOT,"%02x",b&255));
         return out.toString();
     }
-    private void addProject(String project,String id,String expected,String kind)throws Exception{
+    private void addProject(String project,String id,String expected,String kind,String language,String label)throws Exception{
         String original=ControlAssistantMemory.readProjectSource(app,project,id),digest=sha(original);
         if(expected!=null&&!expected.equals(digest))throw new SecurityException("reviewed_source_revision_changed");
         if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,id,digest))
@@ -47,14 +47,21 @@ final class ControlReviewedEvidence {
         if(!roots.add(root))return;
         String body="browser-capture".equals(kind)?original.substring(BrowserResearchText.validateCapture(original)):original;
         pins.add(new Pin(project,id,digest));
-        sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",digest)
-            .put("sourceSha256",sha(body)).put("kind",kind).put("text",body));
+        JSONObject evidence=new JSONObject().put("sourceRoot",root).put("sourceRevision",digest)
+            .put("sourceSha256",sha(body)).put("kind",kind).put("text",body);
+        if(!language.isEmpty())evidence.put("language",language);
+        if(!label.isEmpty())evidence.put("label",label);
+        sources.put(evidence);
     }
-    void document(String project,String id)throws Exception{if(!id.isEmpty())addProject(project,id,null,"document");}
+    void document(String project,String id,String name)throws Exception{
+        if(id.isEmpty())return;
+        String language=SourceStructureLookup.language(name);
+        addProject(project,id,null,language.isEmpty()?"document":"code-source",language,name);
+    }
     void captures(AssistantResearchSelection selected)throws Exception{
         if(selected==null)return;
         for(int i=0;i<selected.ids.size();i++)
-            addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture");
+            addProject(BrowserResearchText.PROJECT,selected.ids.get(i),selected.digests.get(i),"browser-capture","","");
     }
     private static JSONObject observed(String root,String name,long value)throws Exception{
         return new JSONObject().put("id",root+":"+name).put("atom",new JSONObject().put("predicate",name)

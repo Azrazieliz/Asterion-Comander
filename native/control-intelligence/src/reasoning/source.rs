@@ -352,6 +352,85 @@ fn symbols(
     out.sort_by_key(|s| s.index);
     out
 }
+// Python's exact native syntax is shared with the repository semantic linker.
+// Keep scope/call/import identities, not an entire duplicated AST, in the public graph.
+fn python_graph(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,Vec<Value>),String>{
+    let syntax=crate::cognition::engineering::python_syntax::module(source,memory)?;
+    let starts=crate::cognition::engineering::python_syntax::line_starts(source);
+    let point=|line:&Value,column:&Value|->Result<usize,String>{
+        let row=line.as_u64().and_then(|n|n.checked_sub(1)).ok_or("E_SOURCE: native syntax line")? as usize;
+        let base=*starts.get(row).ok_or("E_SOURCE: native syntax outside source")?;
+        let offset=column.as_u64().ok_or("E_SOURCE: native syntax byte column")? as usize;
+        base.checked_add(offset).filter(|n|*n<=source.len()&&source.is_char_boundary(*n)).ok_or("E_SOURCE: native syntax byte span".into())
+    };
+    let mut symbols=Vec::new();let mut calls=Vec::new();let mut imports=Vec::new();
+    let mut pending=vec![(&syntax,None::<String>,None::<String>)];
+    while let Some((node,parent,caller))=pending.pop(){
+        cancelled(cancel)?;
+        match node {
+            Value::Array(values)=>{for child in values.iter().rev(){pending.push((child,parent.clone(),caller.clone()));}},
+            Value::Object(fields)=>{
+                let typ=node["_type"].as_str().unwrap_or("");
+                let mut nested_parent=parent.clone();let mut nested_caller=caller.clone();
+                if matches!(typ,"FunctionDef"|"AsyncFunctionDef"|"ClassDef"){
+                    let name=node["name"].as_str().ok_or("E_SOURCE: native declaration identity")?;
+                    let begin=point(&node["lineno"],&node["col_offset"])?;
+                    let end=point(&node["end_lineno"],&node["end_col_offset"])?;
+                    if begin>=end{return Err("E_SOURCE: empty native declaration span".into());}
+                    let id=format!("{path}:{begin}:{name}");
+                    let kind=if typ=="ClassDef"{"class"}else{"function"};
+                    symbols.push(json!({"id":id,"name":name,"kind":kind,"path":path,"line":node["lineno"],
+                        "end_line":node["end_lineno"],"byte_start":begin,"byte_end":end,"parent":parent,"has_body":true,
+                        "syntaxKind":typ}));
+                    nested_parent=Some(id.clone());
+                    // A class body inside a callable is not attributed to the
+                    // outer callable as if its methods run at class definition.
+                    nested_caller=if kind=="function"{Some(id)}else{None};
+                }
+                if typ=="Call"{
+                    let func=&node["func"];
+                    let (target,qualifier)=match func["_type"].as_str().unwrap_or(""){
+                        "Name"=>(func["id"].as_str().unwrap_or("<name>"),Value::Null),
+                        "Attribute"=>{
+                            let value=&func["value"];
+                            let q=if value["_type"]=="Name"{value["id"].clone()}else{Value::Null};
+                            (func["attr"].as_str().unwrap_or("<attribute>"),q)
+                        },
+                        _=>("<dynamic callable>",Value::Null),
+                    };
+                    calls.push(json!({"caller":caller,"target":target,"qualifier":qualifier,"path":path,
+                        "line":node["lineno"],"evidence":"native parsed invocation syntax","resolution":"unresolved"}));
+                }
+                if typ=="Import"||typ=="ImportFrom"{
+                    if let Some(names)=node["names"].as_array(){
+                        for alias in names{
+                            let name=alias["name"].as_str().ok_or("E_SOURCE: native import alias")?;
+                            let target=if typ=="ImportFrom"{
+                                let level=node["level"].as_u64().unwrap_or(0) as usize;
+                                let module=node["module"].as_str().unwrap_or("");
+                                format!("{}{}{}{}", ".".repeat(level),module,if module.is_empty(){""}else{"."},name)
+                            }else{name.to_owned()};
+                            imports.push(json!({"path":path,"line":node["lineno"],"target":target,
+                                "alias":alias["asname"],"kind":typ,"evidence":"native parsed import declaration"}));
+                        }
+                    }
+                }
+                for (field,child) in fields.iter().rev(){
+                    // Decorators/defaults are evaluated in the enclosing scope.
+                    let (p,c)=if matches!(typ,"FunctionDef"|"AsyncFunctionDef"|"ClassDef")&&field!="body"{
+                        (&parent,&caller)
+                    }else{(&nested_parent,&nested_caller)};
+                    pending.push((child,p.clone(),c.clone()));
+                }
+            },
+            _=>{},
+        }
+    }
+    symbols.sort_by_key(|row|row["byte_start"].as_u64().unwrap_or(0));
+    calls.sort_by_key(|row|row["line"].as_u64().unwrap_or(0));
+    imports.sort_by_key(|row|row["line"].as_u64().unwrap_or(0));
+    Ok((symbols,calls,imports))
+}
 pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let files = array(request, "files")?;
     let target = request
@@ -417,7 +496,6 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
     let mut candidate = None;
     let mut range_rejection = None;
     let mut file_results = Vec::new();
-    let mut all = Vec::<Symbol>::new();
     let mut calls = Vec::<Value>::new();
     let mut dependencies = Vec::new();
     let mut paths = BTreeSet::new();
@@ -454,6 +532,15 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
                 );
             }
             java::admit(request, source, compare == Some(path))?;
+        }
+        if language=="python"{
+            let memory=request["memory_bytes"].as_u64().unwrap_or(64<<20);
+            let (symbols,mut parsed_calls,mut parsed_imports)=python_graph(source,path,memory,cancel)?;
+            calls.append(&mut parsed_calls);dependencies.append(&mut parsed_imports);
+            file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
+                "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
+                "parser":"native RustPython syntax","lexicalOnly":false,"semanticQualification":false}));
+            continue;
         }
         let ts = tokens(source, &language, cancel)?;
         let starts = std::iter::once(0)
@@ -525,14 +612,12 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":ts[s.start].line,"end_line":ts[s.end].line,"byte_start":ts[s.start].byte,"byte_end":ts[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()||language=="python"})}).collect::<Vec<_>>();
         let digest = asterion_store::persistence::hash(source.as_bytes());
         file_results.push(json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded}));
-        all.extend(ss);
     }
     for c in &mut calls {
         let target = c["target"].as_str().unwrap_or("");
-        let options = all
-            .iter()
-            .filter(|s| s.kind == "function" && s.name == target)
-            .map(|s| json!({"symbol":s.id,"path":s.path}))
+        let options = file_results.iter().flat_map(|f| f["symbols"].as_array().into_iter().flatten())
+            .filter(|s| s["kind"] == "function" && s["name"] == target)
+            .map(|s| json!({"symbol":s["id"],"path":s["path"]}))
             .collect::<Vec<_>>();
         c["resolution"] = json!(if options.is_empty() {
             "unresolved"

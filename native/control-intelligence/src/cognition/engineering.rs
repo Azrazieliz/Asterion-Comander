@@ -10,7 +10,7 @@ mod grammar;
 mod search;
 mod evaluation;
 mod python_source;
-mod python_syntax;
+pub(crate) mod python_syntax;
 mod python_frontend;
 mod repository;
 mod python_backend;

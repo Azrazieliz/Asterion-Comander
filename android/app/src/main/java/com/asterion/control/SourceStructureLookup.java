@@ -44,8 +44,9 @@ final class SourceStructureLookup {
         byte[] bytes=source.getBytes(StandardCharsets.UTF_8);
         JSONArray symbols=file.optJSONArray("symbols"),calls=receipt.optJSONArray("calls"),deps=receipt.optJSONArray("dependencies");
         if(symbols==null||calls==null||deps==null)return null;
-        StringBuilder out=new StringBuilder("Native source structure · ").append(language)
-            .append("\n").append(file.optInt("lines")).append(" lines · ").append(symbols.length()).append(" lexical declarations · ")
+        boolean parsed="native RustPython syntax".equals(file.optString("parser"));
+        StringBuilder out=new StringBuilder(parsed?"Native parsed source · ":"Native source structure · ").append(language)
+            .append("\n").append(file.optInt("lines")).append(" lines · ").append(symbols.length()).append(parsed?" parsed declarations · ":" lexical declarations · ")
             .append(calls.length()).append(" call sites · ").append(deps.length()).append(" dependency declarations");
         if(symbols.length()>0){
             out.append("\n\nDeclarations");
@@ -81,7 +82,7 @@ final class SourceStructureLookup {
                     .append(" · ").append(resolution);
             }
         }
-        out.append("\n\nExact selected source was inspected locally. This is lexical structure, not a proof of runtime behavior, compiler correctness or general software-engineering competence.");
+        out.append(parsed?"\n\nExact selected Python source was parsed locally. This is syntax evidence, not proof of dynamic runtime behavior or general software-engineering competence.":"\n\nExact selected source was inspected locally. This is lexical structure, not a proof of runtime behavior, compiler correctness or general software-engineering competence.");
         return new DocumentLookup.Answer(out.toString(),exactInventory(prompt));
     }
 }

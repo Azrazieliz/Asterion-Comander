@@ -18,11 +18,12 @@ pub(super) fn name(value:&Value)->Result<String,String>{
 }
 pub(super) fn offset(source:&str,line:&Value,column:&Value)->Result<usize,String>{
     let line=line.as_u64().filter(|n|*n>0).ok_or("E_SOURCE: Python line span")? as usize;
-    let column=column.as_u64().ok_or("E_SOURCE: Python byte column")? as usize;let mut start=0usize;
-    for(index,text)in source.split_inclusive('\n').enumerate(){
-        if index+1==line{let point=start.checked_add(column).filter(|n|*n<=start+text.len()&&source.is_char_boundary(*n)).ok_or("E_SOURCE: exact UTF-8 byte column")?;return Ok(point);}
-        start+=text.len();
-    }Err("E_SOURCE: Python span outside original bytes".into())
+    let column=column.as_u64().ok_or("E_SOURCE: Python byte column")? as usize;
+    let starts=super::python_syntax::line_starts(source);
+    let start=*starts.get(line-1).ok_or("E_SOURCE: Python span outside original bytes")?;
+    let limit=starts.get(line).copied().unwrap_or(source.len());
+    start.checked_add(column).filter(|n|*n<=limit&&source.is_char_boundary(*n))
+        .ok_or("E_SOURCE: exact UTF-8 byte column".into())
 }
 pub(crate) fn import(request:&Value)->Result<Value,String>{
     if request.get("definitions").is_some() {
