@@ -55,6 +55,37 @@ def source_file(root: Path, source: dict) -> Path:
     return f
 
 
+def chapter_metadata(root: Path, plan: dict) -> dict:
+    admission = plan.get("chapterMetadata")
+    if not isinstance(admission, dict) or not re.fullmatch(r"[a-f0-9]{64}", admission.get("sha256", "")):
+        raise ValueError("Exact original chapter, project, and Gutenberg book metadata required")
+    files = []
+    for field in ("file", "comparisonFile"):
+        name = admission[field]
+        if Path(name).name != name or name in ("", ".", ".."):
+            raise ValueError("Exact metadata basename required")
+        p = root / name
+        if p.is_symlink() or p.resolve().parent != root or sha_file(p) != admission["sha256"]:
+            raise ValueError("Original chapter metadata pin changed")
+        files.append(p)
+    if files[0] == files[1]:
+        raise ValueError("Two separately acquired exact metadata copies required")
+    mapping = {}
+    for line in files[0].read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith(";"):
+            continue
+        columns = [field.strip() for field in line.split("|", 7)]
+        if len(columns) < 6 or not all(columns[i].isdigit() for i in (0,1,4,5)):
+            raise ValueError("Original chapter metadata format changed")
+        chapter, speaker, subset, project, book = columns[0], columns[1], columns[3], columns[4], columns[5]
+        if chapter in mapping:
+            raise ValueError("Duplicate original chapter identity")
+        mapping[chapter] = (speaker, subset, project, book)
+    if not mapping:
+        raise ValueError("Original chapter metadata empty")
+    return mapping
+
+
 def selected_ids(parquet, speaker_limit: int, utterances_per_speaker: int) -> set[str]:
     """Metadata-only selection; never inspect waveform or reference labels."""
     if not isinstance(speaker_limit, int) or not isinstance(utterances_per_speaker, int) or min(speaker_limit, utterances_per_speaker) < 1:
@@ -110,7 +141,7 @@ def write_wav(path: Path, pcm: bytes) -> None:
         wav.writeframes(pcm)
 
 
-def prepare_partition(stage: Path, plan: dict, source: dict, parquet, ffmpeg: str):
+def prepare_partition(stage: Path, plan: dict, source: dict, parquet, ffmpeg: str, chapters: dict):
     partition = source["partition"]
     ids = selected_ids(parquet, source["speakerLimit"], source["utterancesPerSpeaker"])
     if not ids:
@@ -141,10 +172,22 @@ def prepare_partition(stage: Path, plan: dict, source: dict, parquet, ffmpeg: st
             if not isinstance(reference, str):
                 raise ValueError("Original text reference type changed")
             transcript = reference.encode("utf-8")
-            speaker, chapter, _ = map(int, IDENTITY.fullmatch(identity).groups())
-            base = {"id": identity, "partition": partition, "speakerId": f"librispeech-speaker:{speaker}",
-                    "sourceGroup": f"librispeech-chapter:{chapter}", "originalFlacSha256": flac_pin,
-                    "originalTranscriptSha256": sha_bytes(transcript), "sourceParquetSha256": source["sourceSha256"]}
+            speaker, chapter, _ = IDENTITY.fullmatch(identity).groups()
+            entry = chapters.get(chapter)
+            expected_subset = {"fit":"train-clean-100","calibration":"dev-clean","evaluation":"test-clean"}[partition]
+            if entry is None or entry[:2] != (speaker, expected_subset):
+                raise ValueError("Original utterance speaker or corpus subset differs from chapter metadata")
+            _, subset, project, book = entry
+            if (speaker in {"1580","6930","8455"} or book in {"108","2681","27067"} or
+                    identity in {"6930-75918-0000","8455-210777-0028","1580-141083-0051"}):
+                raise ValueError("Protected historical speech source intersects the frozen candidate cohort")
+            # Match the native permanent-exclusion identity namespace rather
+            # than inventing chapter-only aliases for the original works.
+            base = {"id": identity, "partition": partition, "speakerId": speaker,
+                    "sourceGroup": f"gutenberg:{book}", "librispeechChapterId": chapter,
+                    "librivoxProjectId": project,"gutenbergBookId": book,"originalSubset": subset,
+                    "originalFlacSha256": flac_pin, "originalTranscriptSha256": sha_bytes(transcript),
+                    "sourceParquetSha256": source["sourceSha256"],"chapterMetadataSha256":plan["chapterMetadata"]["sha256"]}
             try:
                 if not transcript or len(transcript) > MAX_REFERENCE_BYTES or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in reference):
                     raise ValueError("original reference exceeds exact native text extent")
@@ -159,7 +202,7 @@ def prepare_partition(stage: Path, plan: dict, source: dict, parquet, ffmpeg: st
             write_wav(wav_path, pcm)
             text_path.write_bytes(transcript)
             pcm_pin = sha_bytes(pcm)
-            source_root = f"openslr:12:{plan['sourceCommit']}:{source['sourceSha256']}:{identity}:{flac_pin}"
+            source_root = f"openslr/librispeech_asr@{plan['sourceCommit']}:{source['sourceSha256']}:{identity}:{flac_pin}:{plan['chapterMetadata']['sha256']}"
             accepted.append(base | {"sourceRoot": source_root, "sourceSha256": sha_file(wav_path), "pcmSha256": pcm_pin,
                                     "sourcePcmSha256": pcm_pin, "transcriptSha256": sha_bytes(transcript),
                                     "permissionId": f"openslr:12:cc-by-4.0:{partition}:{identity}", "kind": "human",
@@ -173,7 +216,7 @@ def prepare_partition(stage: Path, plan: dict, source: dict, parquet, ffmpeg: st
 
 def validate_partitions(rows: dict):
     identities = {partition: {field: {r[field] for r in records}
-                                for field in ("id","speakerId","sourceGroup","originalFlacSha256","sourceSha256","pcmSha256")}
+                                for field in ("id","speakerId","sourceGroup","librivoxProjectId","gutenbergBookId","originalFlacSha256","sourceSha256","pcmSha256")}
                   for partition, records in rows.items()}
     for partition, records in rows.items():
         if not records or len(identities[partition]["id"]) != len(records) or len(identities[partition]["pcmSha256"]) != len(records):
@@ -209,6 +252,7 @@ def main():
         raise ValueError("Frozen licensed original LibriSpeech cohort required")
     if {r["partition"] for r in plan["sources"]} != {"fit","calibration","evaluation"} or len(plan["sources"]) != 3:
         raise ValueError("Three exact disjoint original partitions required")
+    chapters = chapter_metadata(source_plan.parent, plan)
     output = args.output.resolve()
     if output.exists():
         raise ValueError("Independent new source cohort directory required")
@@ -218,7 +262,7 @@ def main():
         rows, rejected = {}, {}
         for source in plan["sources"]:
             original = source_file(source_plan.parent, source)
-            rows[source["partition"]], rejected[source["partition"]] = prepare_partition(stage, plan, source, pq.ParquetFile(original), args.ffmpeg)
+            rows[source["partition"]], rejected[source["partition"]] = prepare_partition(stage, plan, source, pq.ParquetFile(original), args.ffmpeg, chapters)
         validate_partitions(rows)
         permissions = {"schema": "asterion.control.acoustic-permissions/1", "authorizedSources":[
             {"permissionId":r["permissionId"],"sourceRoot":r["sourceRoot"],"sourceSha256":r["sourceSha256"],"permittedUse":"fit"}

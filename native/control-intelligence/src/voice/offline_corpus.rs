@@ -106,6 +106,10 @@ impl Plan{
         for row in &self.fit{
             row.evidence.validate(self.spec.audio_profile)?;
             let e=row.evidence.analysis();let raw=row.evidence.source_pcm_sha256();
+            // Reject the complete plan before any batch can fit if a later
+            // source intersects the immutable historical evaluation guard.
+            temporal::permanent_exclusion(e)?;
+            if raw!=e.pcm_sha256{let mut original=e.clone();original.pcm_sha256=raw.to_owned();temporal::permanent_exclusion(&original)?;}
             // The production fitting operator accepts actual human recording
             // metadata only. Synthetic engine fixtures cannot qualify a voice.
             if e.kind!="human"||

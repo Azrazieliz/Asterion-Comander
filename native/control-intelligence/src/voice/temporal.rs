@@ -353,7 +353,7 @@ impl Trainer{
 // Permanent historical exclusions independent of caller-supplied new manifests.
 // The existing source tool separately checks chapter, LibriVox project and
 // official book mappings; these identifiers are a defense in depth only.
-fn permanent_exclusion(e:&Evidence)->Result<(),String>{
+pub(super) fn permanent_exclusion(e:&Evidence)->Result<(),String>{
     const SPEAKERS:[&str;3]=["1580","6930","8455"];
     const WORKS:[&str;3]=["gutenberg:108","gutenberg:2681","gutenberg:27067"];
     const SOURCE:[&str;6]=[
@@ -362,11 +362,18 @@ fn permanent_exclusion(e:&Evidence)->Result<(),String>{
         "9f4ec23f805b2f9f67671a780864c8ea4d40d678da2edd65f8f24e799c085641","39de32493799e10c819e6fd6d297eaf1437a5653829b5e3d5da7831ec26eafe1"];
     const PCM:[&str;3]=["9afaada0c1b445dae8a3baae5bbaffdcedbd2c09eb66b86720b8045c854feefc",
         "02984e9efd81309838ad20b949be23156c97ea0035178065016e930d23128bc3","f8f3fe34e1b477bf2fc6fc565727ee8fd13c774bab41e87ac47ad2c73a1128cf"];
+    let libri=e.source_root.starts_with("openslr/librispeech_asr@")||e.source_root.starts_with("openslr:12:");
+    let speaker=e.speaker_id.strip_prefix("librispeech-speaker:").unwrap_or(&e.speaker_id);
     if SOURCE.contains(&e.source_sha256.as_str())||PCM.contains(&e.pcm_sha256.as_str())
-        ||(e.source_root.starts_with("openslr/librispeech_asr@")&&(SPEAKERS.contains(&e.speaker_id.as_str())
-            ||WORKS.contains(&e.source_group.as_str())||["6930-75918-0000","8455-210777-0028","1580-141083-0051"].contains(&e.id.as_str()))){
+        ||(libri&&(SPEAKERS.contains(&speaker)||WORKS.contains(&e.source_group.as_str())
+            ||["6930-75918-0000","8455-210777-0028","1580-141083-0051"].contains(&e.id.as_str()))){
         return Err("E_EVIDENCE_LEAKAGE: permanently excluded historical evaluation source".into());
-    }Ok(())
+    }
+    if libri&&(!speaker.bytes().all(|v|v.is_ascii_digit())||speaker.is_empty()
+        ||!e.source_group.strip_prefix("gutenberg:").is_some_and(|book|!book.is_empty()&&book.bytes().all(|v|v.is_ascii_digit()))){
+        return Err("E_CTC_EVIDENCE: original LibriSpeech speaker and Gutenberg work identities required".into());
+    }
+    Ok(())
 }
 
 /// One streaming candidate, independent of labels and training state.
@@ -450,6 +457,20 @@ fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Va
 mod tests{
     use super::*;
     fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k,confidence_gate:None}}
+    #[test]fn historical_libri_aliases_cannot_hide_work_or_speaker(){
+        let mut e=Evidence{id:"other-recording".into(),source_root:"openslr:12:original".into(),
+            source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),transcript_sha256:"c".repeat(64),
+            speaker_id:"librispeech-speaker:1580".into(),source_group:"gutenberg:111".into(),
+            permission_id:"metadata-only".into(),permitted_use:"fit".into(),kind:"human".into(),
+            start_sample:0,end_sample:640,label_kind:"utterance_text".into()};
+        assert!(permanent_exclusion(&e).unwrap_err().contains("permanently excluded"));
+        e.speaker_id="226".into();e.source_group="gutenberg:108".into();
+        assert!(permanent_exclusion(&e).unwrap_err().contains("permanently excluded"));
+        e.source_group="librispeech-chapter:123".into();
+        assert!(permanent_exclusion(&e).unwrap_err().contains("Gutenberg"));
+        e.source_root="openslr/librispeech_asr@verified".into();e.source_group="gutenberg:111".into();
+        assert!(permanent_exclusion(&e).is_ok());
+    }
     #[test]fn multilingual_candidate_profiles_do_not_install_recognition(){
         for (language,symbols) in [("de",vec!["","ä","ß"]),("ja",vec!["","あ","日"])]{
             let mut profile=spec();profile.language=language.into();profile.vocabulary=symbols.into_iter().map(str::to_owned).collect();
