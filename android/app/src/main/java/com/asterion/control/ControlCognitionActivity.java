@@ -756,6 +756,11 @@ public final class ControlCognitionActivity extends Activity {
             "indexed".equals(report.opt("state"))&&Boolean.TRUE.equals(report.opt("complete"))&&report.optString("snapshotDigest","").matches("[0-9a-f]{64}")&&!task.optBoolean("workerActive",false)){
             addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
+            addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
+        }
+        if(ControlRepositoryAcquisition.CONTRACT_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject contracts&&
+            "contracts-discovered".equals(contracts.opt("state"))&&Boolean.TRUE.equals(contracts.opt("complete"))&&contracts.optJSONArray("contracts")!=null&&contracts.optJSONArray("contracts").length()>1){
+            addAction(actions,"Repair from test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repairFromContracts(id,contracts);});
         }
         if(ControlRepositoryAcquisition.EXECUTE_OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject computation&&
             "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
@@ -1909,6 +1914,32 @@ public final class ControlCognitionActivity extends Activity {
                     result->{select("Work");toast("Native correction objective queued");refresh();});
             }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
         }));dialog.show();
+    }
+    private void repositoryContractsTask(String indexId,JSONObject index){
+        java.util.List<RepositoryEntry> entries=repositoryEntries(index);
+        ArrayList<RepositoryEntry> supported=new ArrayList<>();for(RepositoryEntry entry:entries)
+            if(!"rust".equals(entry.entry().opt("language")))supported.add(entry);
+        if(supported.isEmpty()){showNotice("No mapped source function in the currently admitted static assertion profile.");return;}
+        String[] names=new String[supported.size()];for(int i=0;i<names.length;i++)names[i]=supported.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Recover source-authored expected behavior").setItems(names,(d,i)->{
+            JSONObject entry=supported.get(i).entry();perform(()->new JSONObject().put("id",runtime.submitRepositoryContracts(indexId,index.getString("snapshotDigest"),entry)),
+                r->{select("Work");toast("Original test contract recovery queued");refresh();});
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void repairFromContracts(String taskId,JSONObject result){
+        JSONArray rows=result.optJSONArray("contracts");if(rows==null)return;
+        java.util.LinkedHashMap<String,String> sources=new java.util.LinkedHashMap<>();java.util.HashMap<String,Integer> counts=new java.util.HashMap<>();
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String root=row.optString("sourceRoot","");
+            sources.putIfAbsent(root,row.optString("sourcePath","Original test"));counts.merge(root,1,Integer::sum);}
+        if(sources.size()<2){showNotice("Separate original test files are required for fitting and held evaluation.");return;}
+        String[] roots=sources.keySet().toArray(String[]::new),labels=new String[roots.length];
+        for(int i=0;i<roots.length;i++)labels[i]=sources.get(roots[i])+" · "+counts.get(roots[i])+" expected behaviors";
+        new AlertDialog.Builder(this).setTitle("Choose the fitting contract source").setItems(labels,(d,i)->{
+            try{String digest=ControlCognitiveTasks.requestSha256(result);
+                perform(()->new JSONObject().put("id",runtime.submitContractRepair(taskId,digest,roots[i])),
+                    r->{select("Work");toast("Native repair queued; all other test sources held for evaluation");refresh();});
+            }catch(Exception invalid){showNotice("The original test contracts are no longer available.");}
+        }).setNegativeButton("Cancel",null).show();
     }
     private void repositoryExecutionGrounding(JSONObject task,JSONObject actual){
         JSONObject request=task.optJSONObject("request"),entry=request==null?null:request.optJSONObject("entry");

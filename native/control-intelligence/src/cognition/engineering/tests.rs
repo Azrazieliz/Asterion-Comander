@@ -562,3 +562,35 @@ fn original_rust_execution_and_fit_reject_impossible_named_argument_types(){
     assert_eq!(result["sourceExecutionObserved"],true);
     assert_eq!(result["publicationAuthorized"],false);
 }
+
+#[test]
+fn actual_original_assertions_supply_source_disjoint_contracts_without_test_execution_or_held_acquisition(){
+    let entry=json!({"module":"pkg.policy","symbol":"build"});
+    let snapshot=json!({"repositoryId":"owner/source-contracts","revision":"exact","files":[
+        {"path":"pkg/policy.py","module":"pkg.policy","source":"def build(name, *, ready=False):\n    return {\"name\": name, \"ready\": False}\n"},
+        {"path":"pkg/reference.py","module":"pkg.reference","source":"def sample():\n    return True\n"},
+        {"path":"tests/test_fit.py","module":"tests.test_fit","source":"from pkg.policy import build as make\ndef test_ready():\n    name = 'alpha'\n    assert make(name, ready=True) == {'name': 'alpha', 'ready': True}\n"},
+        {"path":"tests/test_held.py","module":"tests.test_held","source":"import pkg.policy as policy\ndef helper():\n    return True\ndef test_held():\n    assert {'name': 'beta', 'ready': True} == policy.build('beta', ready=True)\n"},
+        {"path":"tests/test_shadow.py","module":"tests.test_shadow","source":"from pkg.policy import build as make\ndef test_shadow():\n    make = 'not a callable'\n    assert make('ignored') == True\n"},
+        {"path":"tests/test_dynamic.py","module":"tests.test_dynamic","source":"from pkg.policy import *\ndef test_other():\n    assert build('ignored') == True\n"}]});
+    let mut scan=json!({"operation":"cognition.engineering.repository.contracts","snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":256<<20}});
+    let contracts=loop{let r=execute_cancelable(&scan,&stop()).unwrap();if r["complete"]==true{break r;}scan["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(contracts["state"],"contracts-discovered");
+    assert_eq!(contracts["contracts"].as_array().unwrap().len(),2,"{}",contracts["contracts"]);
+    let rows=contracts["contracts"].as_array().unwrap();
+    let fit=rows.iter().find(|r|r["sourcePath"]=="tests/test_fit.py").unwrap();
+    let held=rows.iter().find(|r|r["sourcePath"]=="tests/test_held.py").unwrap();
+    assert_eq!(fit["input"],json!({"name":"alpha","ready":true}));assert_eq!(held["input"],json!({"name":"beta","ready":true}));
+    assert_ne!(fit["sourceRoot"],held["sourceRoot"]);assert_eq!(fit["observedPass"],false);assert_eq!(held["observedPass"],false);
+    let case=|row:&Value,partition:&str|json!({"id":row["id"],"sourceRoot":row["sourceRoot"],"partition":partition,"input":row["input"],"output":row["output"]});
+    let mut repair=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
+        "automaticReferenceEntries":[{"module":"tests.test_held","symbol":"helper"},{"module":"pkg.reference","symbol":"sample"}],
+        "observations":[case(fit,"fit")],"checks":[{"entry":entry,"cases":[case(held,"evaluation")]}],
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let repaired=loop{let r=execute_cancelable(&repair,&stop()).unwrap();if r["complete"]==true{break r;}
+        repair["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert_eq!(repaired["state"],"repository-revision-assessed","{}",repaired["detail"]);
+    assert!(repaired["referenceDiscovery"].as_array().unwrap().iter().any(|r|r["entry"]["symbol"]=="helper"&&r["state"]=="not-linked"&&r["detail"].as_str().is_some_and(|s|s.contains("protected"))));
+    assert!(repaired["referenceDiscovery"].as_array().unwrap().iter().any(|r|r["entry"]["symbol"]=="sample"&&r["state"]=="linked"));
+    assert_eq!(repaired["publicationAuthorized"],false);
+}

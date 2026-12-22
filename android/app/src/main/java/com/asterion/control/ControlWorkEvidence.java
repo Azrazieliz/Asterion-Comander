@@ -16,6 +16,7 @@ final class ControlWorkEvidence {
                 if(ControlRepositoryAcquisition.retained(request)){
                     ControlRepositoryAcquisition.validateCurrent(store,request);
                     ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,request);
+                    ControlRepositoryAcquisition.validateContractCurrent(tasks,store,request);
                 }
                 if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(store,request);
                 if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(store,request);

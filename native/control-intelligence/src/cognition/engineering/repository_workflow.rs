@@ -125,11 +125,23 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 let linked=repository::import(&json!({"snapshot":q["snapshot"],"entry":entry,"grant":grant}),cancel);
                 match linked{
                     Ok(linked)=>{
-                        if *role=="target"{state["snapshotDigest"]=linked["snapshotDigest"].clone();state["baseProgram"]=linked["program"].clone();}
                         let root=format!("repository-closure:{}",linked["closureDigest"].as_str().ok_or("E_INVARIANT: source closure digest")?);
-                        let row=json!({"sourceRoot":root,"sourceDigest":linked["programDigest"],
-                            "sourceLineage":linked["sourceClosure"].as_array().into_iter().flatten().map(|u|format!("sha256:{}",u["sourceSha256"].as_str().unwrap_or(""))).collect::<Vec<_>>(),
-                            "program":linked["program"]});
+                        let lineage=linked["sourceClosure"].as_array().into_iter().flatten().map(|u|format!("sha256:{}",u["sourceSha256"].as_str().unwrap_or(""))).collect::<Vec<_>>();
+                        // Independently designated contract sources are not
+                        // training mechanisms. Preserve the actual fit frontier
+                        // without admitting any source closure that reaches them.
+                        let protected=q["checks"].as_array().into_iter().flatten().flat_map(|check|check["cases"].as_array().into_iter().flatten())
+                            .filter_map(|case|case["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
+                        if protected.contains(root.as_str())||lineage.iter().any(|source|protected.contains(source.as_str())){
+                            if *role!="discovered"{return Err("E_SCOPE: original fitting source overlaps protected repository assessment".into());}
+                            if state["referenceDiscovery"].is_null(){state["referenceDiscovery"]=json!([]);}
+                            state["referenceDiscovery"].as_array_mut().ok_or("E_CHECKPOINT: repository discovery receipt")?.push(json!({
+                                "entry":entry,"role":role,"state":"not-linked","detail":"protected original contract source excluded from fit acquisition"}));
+                            state["linkIndex"]=json!(cursor+1);
+                            return suspended(&state,Value::Null);
+                        }
+                        if *role=="target"{state["snapshotDigest"]=linked["snapshotDigest"].clone();state["baseProgram"]=linked["program"].clone();}
+                        let row=json!({"sourceRoot":root,"sourceDigest":linked["programDigest"],"sourceLineage":lineage,"program":linked["program"]});
                         if state["corpus"].is_null(){state["corpus"]=json!([]);}
                         if state["referenceDiscovery"].is_null(){state["referenceDiscovery"]=json!([]);}
                         let required=resident_bytes(&row)?.saturating_mul(3);

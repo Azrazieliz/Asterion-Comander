@@ -109,6 +109,7 @@ public final class ControlCognitionRuntime {
             if(ControlRepositoryAcquisition.retained(request)){
                 if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
+                ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
                 if(ControlRepositoryAcquisition.hasGroundingBase(request)){
                     if(request.has("model"))throw new SecurityException("retained_grounding_model_must_be_host_loaded");
@@ -133,14 +134,14 @@ public final class ControlCognitionRuntime {
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);}
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.verifyQuantum(quantum,ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request));
                     JSONObject returned=cognitiveQuantum(quantum);
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);}
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.Integration.retained(request))ControlLanguageTrial.validateModelLineage(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request);
@@ -436,6 +437,14 @@ public final class ControlCognitionRuntime {
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
     JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
+    String submitRepositoryContracts(String indexId,String digest,JSONObject entry)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.contractsRequest(tasks,cognition,indexId,digest,entry);
+        return submit(new JSONObject().put("objective","Recover exact original test contracts: "+entry.getString("symbol")).put("request",request),false,true);
+    }
+    String submitContractRepair(String contractId,String digest,String fitRoot)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.contractRepairRequest(tasks,cognition,contractId,digest,fitRoot);
+        return submit(new JSONObject().put("objective","Repair from original source-authored contracts: "+request.getJSONObject("entry").getString("symbol")).put("request",request),false,true);
+    }
     String submitRepositoryGrounding(String executionId,String digest,String name,String language,JSONArray evaluation)throws Exception{
         return submitRepositoryGrounding(executionId,digest,name,language,evaluation,"","");
     }
@@ -479,6 +488,7 @@ public final class ControlCognitionRuntime {
             if(!repositoryAuthority||request.has("snapshot"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
             ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
+            ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);
         }
         if(ControlLanguageTrial.retained(request)){
             if(!trialAuthority||request.has("model"))throw new SecurityException("retained_language_trial_requires_owner_admission");

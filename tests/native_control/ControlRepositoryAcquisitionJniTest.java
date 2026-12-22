@@ -136,6 +136,32 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(!repaired.getJSONObject("request").has("snapshot")&&!repairCursor.has("snapshot")&&!repaired.toString().contains(marker),"A retained repair duplicated unrelated original source bytes");
         denied=false;try{runtime.submit(new JSONObject().put("objective","Forged repair request").put("request",repaired.getJSONObject("request")));}catch(SecurityException expected){denied=true;}
         check(denied,"Generic submission admitted a retained source repair");
+        var fitTest=source(runtime,"repair/test_fit.py","repair.test_fit","from repair.policy import build as make\ndef test_fit():\n    assert make('alpha') == {'name':'alpha','ready':True}\n");
+        var heldTest=source(runtime,"repair/test_held.py","repair.test_held","from repair.policy import build\ndef helper():\n    return True\ndef test_held():\n    assert build('beta') == {'name':'beta','ready':True}\n");
+        String contractIndex=runtime.submitRetainedRepository("Repository integration","owner/contract-repo","commit-contracts",List.of(repairSource,reference,caller,fitTest,heldTest));
+        JSONObject contractIndexed=await(work,contractIndex).getJSONObject("result");
+        String contractTaskId=runtime.submitRepositoryContracts(contractIndex,contractIndexed.getString("snapshotDigest"),entry);
+        JSONObject contractTask=await(work,contractTaskId);
+        if(!contractTask.has("result"))throw new AssertionError("Original contract discovery failed: "+contractTask.opt("status")+" / "+contractTask.opt("error"));
+        JSONObject contracts=contractTask.getJSONObject("result");JSONArray cases=contracts.getJSONArray("contracts");
+        check(cases.length()==2&&"contracts-discovered".equals(contracts.opt("state"))&&!contracts.getBoolean("externalEffectsAuthorized"),
+            "Owner-retained original assertions were not recovered as source-authored contracts");
+        String fitRoot="";for(int i=0;i<cases.length();i++){JSONObject row=cases.getJSONObject(i);
+            check(!row.getBoolean("observedPass"),"Static contract falsely claimed test execution");
+            if(row.getString("sourcePath").equals("repair/test_fit.py"))fitRoot=row.getString("sourceRoot");}
+        check(!fitRoot.isEmpty(),"Exact fitting test source pin was lost");
+        String contractRepair=runtime.submitContractRepair(contractTaskId,ControlCognitiveTasks.requestSha256(contracts),fitRoot);
+        JSONObject contractRepaired=await(work,contractRepair).getJSONObject("result");
+        check("repository-revision-assessed".equals(contractRepaired.opt("state"))&&contractRepaired.getJSONObject("detail").getBoolean("declaredCasesPassed")&&!contractRepaired.getBoolean("publicationAuthorized"),
+            "Actual native repair did not use independently source-separated original test contracts: "+contractRepaired.opt("state"));
+        JSONObject derivedRequest=work.task(contractRepair).getJSONObject("request");
+        boolean forgedContracts=false;try{runtime.submit(new JSONObject().put("objective","Forged contract-derived request").put("request",derivedRequest));}
+        catch(SecurityException expected){forgedContracts=true;}check(forgedContracts,"Generic submission admitted a retained original source contract repair");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",heldTest.sourceId()));
+        boolean contractRevoked=false,derivedRevoked=false;
+        try{work.task(contractTaskId);}catch(IllegalArgumentException expected){contractRevoked=true;}
+        try{work.task(contractRepair);}catch(IllegalArgumentException expected){derivedRevoked=true;}
+        check(contractRevoked&&derivedRevoked,"Revoked held original test source left a contract or repair accessible");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");

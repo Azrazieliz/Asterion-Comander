@@ -24,6 +24,13 @@ public final class ControlCognitivePresentation {
         if(detail.length()<=budget)return detail;
         return lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryContractPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-contracts/1".equals(result.opt("schema")))return null;
+        JSONArray contracts=result.optJSONArray("contracts");
+        int count=contracts==null?0:contracts.length();
+        String text="Recovered "+count+" source-authored behavioral "+(count==1?"contract":"contracts")+". The original assertions were inspected, not executed.";
+        return limitText(text,budget);
+    }
     static String repositoryRepairPreview(JSONObject result,int budget){
         if(result==null||!"asterion.control.repository-repair-workflow/1".equals(result.opt("schema")))return null;
         String state=result.optString("state"),lead;
@@ -88,6 +95,7 @@ public final class ControlCognitivePresentation {
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
         String execution=repositoryExecutionPreview(result,budget);if(execution!=null)return execution;
+        String contracts=repositoryContractPreview(result,budget);if(contracts!=null)return contracts;
         String repair=repositoryRepairPreview(result,budget);
         if(repair==null&&nested!=null)repair=repositoryRepairPreview(nested,budget);
         if(repair!=null)return repair;

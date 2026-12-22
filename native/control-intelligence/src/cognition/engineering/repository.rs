@@ -99,7 +99,7 @@ fn source_name(node: &Value) -> Option<&str> {
 fn module_name(value: &str) -> bool {
     !value.is_empty() && value.split('.').all(|v| identifier(&json!(v)).is_ok())
 }
-fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result<String, String> {
+pub(super) fn resolve_module(current: &str, path: &str, module: &str, level: u64) -> Result<String, String> {
     if level == 0 {
         return Ok(module.into());
     }
