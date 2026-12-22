@@ -4,7 +4,7 @@
 use super::{contains_kanji,supports_kana_reading};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use std::collections::{BTreeMap,BTreeSet};
+use std::collections::{BTreeMap,BTreeSet,HashMap};
 use std::sync::atomic::{AtomicBool,Ordering};
 
 const SCHEMA:&str="asterion.control.japanese-lexeme-readings/1";
@@ -94,6 +94,7 @@ impl ReadingModel{
     /// immutable candidate is only consulted; no selected label updates it.
     pub(crate) fn evaluate(&self,observations:&[Value],cancel:&AtomicBool)->Result<Value,String>{
         let(mut exact,mut wrong,mut ambiguous,mut unknown)=(0u64,0u64,0u64,0u64);
+        let(mut lookup_exact,mut lookup_wrong,mut lookup_ambiguous,mut lookup_unknown)=(0u64,0u64,0u64,0u64);
         for row in observations{
             if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: Japanese reading selection".into());}
             if row["partition"]!="selection"||row["readingAuthority"]!="documented-UniDic-lForm-exact-annotated-base-form"{
@@ -101,6 +102,14 @@ impl ReadingModel{
             }
             let surface=row["surface"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: surface")?;
             let expected=row["originalLexemeReading"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: original reading")?;
+            // The independent corpus provides exact original token spans,
+            // not inferred segmentation. Measure exact lexical lookup and
+            // raw continuous planning separately instead of conflating them.
+            match self.entries.get(surface){
+                None=>lookup_unknown+=1,
+                Some(alternatives)if alternatives.len()!=1=>lookup_ambiguous+=1,
+                Some(alternatives)=>if alternatives[0].reading==expected{lookup_exact+=1;}else{lookup_wrong+=1;},
+            }
             match self.resolve(surface){
                 Ok(predicted)=>{if predicted==expected{exact+=1;}else{wrong+=1;}},
                 Err(error)if error.starts_with("E_PRONUNCIATION_AMBIGUOUS")=>ambiguous+=1,
@@ -112,7 +121,11 @@ impl ReadingModel{
         if count==0{return Err("E_PRONUNCIATION_EVALUATION: no independently aligned reading observations".into());}
         Ok(json!({"candidateRevision":self.revision,"observationCount":count,"exactReadingCount":exact,
             "wrongResolvedReadingCount":wrong,"ambiguousRefusals":ambiguous,"unacquiredRefusals":unknown,
-            "exactOriginalReadingFraction":exact as f64/count as f64,"selectionParametersUpdated":false,
+            "exactOriginalReadingFraction":exact as f64/count as f64,
+            "exactLexemeLookup":{"exactReadingCount":lookup_exact,"wrongResolvedReadingCount":lookup_wrong,
+                "ambiguousRefusals":lookup_ambiguous,"unacquiredRefusals":lookup_unknown,
+                "exactOriginalReadingFraction":lookup_exact as f64/count as f64},
+            "selectionParametersUpdated":false,
             "acousticIntelligibilityQualified":false,"pronunciationQualified":false,"activationAuthorized":false}))
     }
     /// Keep every original alternative for every surface present in this
@@ -134,35 +147,65 @@ impl ReadingModel{
         }
         Ok(self)
     }
-    /// Exact lexical lookup plus a bounded unique covering path. No longest
-    /// spelling heuristic can silently choose between two plausible readings.
-    /// Kana may pass through as observed; an unknown kanji must remain refused.
+    /// Distinct source segmentations only matter to speech when they
+    /// produce distinct reading strings. Intern each exact byte suffix as
+    /// (byte,next identity), so equivalent partitions collapse without
+    /// comparing or copying whole suffix strings and without hash-as-proof.
     pub(super) fn resolve(&self,text:&str)->Result<String,String>{
+        #[derive(Clone,Copy)]enum Path{Unavailable,Unique(usize),Ambiguous}
         let mut offsets:Vec<_>=text.char_indices().map(|(i,_)|i).collect();offsets.push(text.len());
-        let n=offsets.len()-1;let mut ways=vec![0u8;n+1];let mut next:Vec<Option<(usize,String)>>=vec![None;n];ways[n]=1;
+        let n=offsets.len()-1;let mut states=vec![Path::Unavailable;n+1];states[n]=Path::Unique(0);
+        // Node zero is the empty suffix. Intern keys compare both exact byte
+        // and successor identity; a hash collision cannot merge readings.
+        let mut nodes=vec![(0u8,0usize)];
+        let mut interned=HashMap::<(u8,usize),usize>::new();
+        fn offer(current:&mut Path,suffix:Path,reading:Option<&str>,nodes:&mut Vec<(u8,usize)>,interned:&mut HashMap<(u8,usize),usize>)->Result<bool,String>{
+            let next=match suffix{
+                Path::Unavailable=>return Ok(false),
+                Path::Ambiguous=>Path::Ambiguous,
+                Path::Unique(mut id)=>if let Some(reading)=reading{
+                    for byte in reading.bytes().rev(){
+                        let key=(byte,id);
+                        if let Some(found)=interned.get(&key){id=*found;continue;}
+                        nodes.try_reserve(1).map_err(|_|"E_RESOURCE: native reading path memory")?;
+                        interned.try_reserve(1).map_err(|_|"E_RESOURCE: native reading path index memory")?;
+                        id=nodes.len();nodes.push(key);interned.insert(key,id);
+                    }
+                    Path::Unique(id)
+                }else{Path::Ambiguous},
+            };
+            *current=match(*current,next){
+                (Path::Unavailable,path)=>path,
+                (path,Path::Unavailable)=>path,
+                (Path::Unique(a),Path::Unique(b))if a==b=>Path::Unique(a),
+                _=>Path::Ambiguous,
+            };
+            Ok(matches!(current,Path::Ambiguous))
+        }
         for i in (0..n).rev(){
             let tail=&text[offsets[i]..];let c=tail.chars().next().unwrap();
-            let mut add=|j:usize,reading:Option<String>|{
-                if ways[j]==0{return false;}
-                let count=if reading.is_none()||ways[j]>1{2}else{1};
-                if ways[i]==0&&count==1{next[i]=reading.map(|r|(j,r));}else{next[i]=None;}
-                ways[i]=ways[i].saturating_add(count).min(2);ways[i]>1
-            };
-            if super::is_kana_char(c){add(i+1,Some(c.to_string()));}
+            let mut answer=Path::Unavailable;
+            if super::is_kana_char(c){
+                let mut raw=[0;4];offer(&mut answer,states[i+1],Some(c.encode_utf8(&mut raw)),&mut nodes,&mut interned)?;
+            }
             let prefix=c.to_string();
             for (surface,alternatives) in self.entries.range(prefix.clone()..){
                 if !surface.starts_with(&prefix){break;}
                 if !tail.starts_with(surface){continue;}
                 let end=offsets[i]+surface.len();
                 let Ok(j)=offsets.binary_search(&end)else{continue;};
-                if add(j,(alternatives.len()==1).then(||alternatives[0].reading.clone())){break;}
+                if offer(&mut answer,states[j],(alternatives.len()==1).then(||alternatives[0].reading.as_str()),&mut nodes,&mut interned)?{break;}
             }
+            states[i]=answer;
         }
-        if ways[0]==0{return Err("E_PRONUNCIATION_UNACQUIRED: missing exact Japanese lexeme reading".into());}
-        if ways[0]>1{return Err("E_PRONUNCIATION_AMBIGUOUS: multiple admitted Japanese reading paths".into());}
-        let mut result=String::new();let mut i=0;
-        while i<n{let(j,reading)=next[i].as_ref().ok_or("E_INTERNAL: reading path lost")?;result.push_str(reading);i=*j;}
-        Ok(result)
+        let mut id=match states[0]{
+            Path::Unavailable=>return Err("E_PRONUNCIATION_UNACQUIRED: missing exact Japanese lexeme reading".into()),
+            Path::Ambiguous=>return Err("E_PRONUNCIATION_AMBIGUOUS: multiple admitted Japanese readings".into()),
+            Path::Unique(id)=>id,
+        };
+        let mut result=Vec::new();
+        while id!=0{let(byte,next)=nodes[id];result.try_reserve(1).map_err(|_|"E_RESOURCE: native reading output memory")?;result.push(byte);id=next;}
+        String::from_utf8(result).map_err(|_|"E_INTERNAL: invalid native reading bytes".into())
     }
 }
 

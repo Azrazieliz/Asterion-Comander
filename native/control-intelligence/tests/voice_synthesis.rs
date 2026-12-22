@@ -199,10 +199,10 @@ fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
         let hash=sha256(source.as_bytes());
         json!({"id":id,"sourceWork":id,"sourceRoots":[hash],"sourceSha256":hash,"partition":"fit","language":"ja","text":source})
     };
-    let a=document("fit-a",&[("日本語","ニホンゴ"),("生","セイ")]);
+    let a=document("fit-a",&[("日本語","ニホンゴ"),("日本","ニホン"),("語","ゴ"),("生","セイ")]);
     let b=document("fit-b",&[("生","ナマ"),("漢字","カンジ")]);
     let input=json!({"operation":"cognition.language.acquire_corpus_readings","documents":[a,b],"policy":{"maximumObservations":100}});
-    let learned=dispatch(input.clone()).unwrap();assert_eq!(learned["readingObservationCount"],4);
+    let learned=dispatch(input.clone()).unwrap();assert_eq!(learned["readingObservationCount"],6);
     assert_eq!(learned["generalLanguageQualified"],false);assert_eq!(learned["activationAuthorized"],false);
     let model=&learned["readingModel"];
     let result=pronunciation::plan_with_reading_candidate("日本語を",Language::Japanese,true,model).unwrap();
@@ -214,7 +214,7 @@ fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
     let projected=dispatch(json!({"operation":"cognition.language.project_readings","text":"日本語を","readingModel":model})).unwrap();
     let slice=&projected["readingCandidate"];
     assert_eq!(slice["parentRevision"],model["revision"]);
-    assert_eq!(slice["entries"].as_object().unwrap().len(),1);
+    assert_eq!(slice["entries"].as_object().unwrap().len(),3);
     assert!(pronunciation::plan_with_reading_candidate("漢字",Language::Japanese,true,slice).is_err());
     let p=pronunciation::plan_with_reading_candidate("日本語を",Language::Japanese,true,slice).unwrap();
     assert_eq!(p.acquired_readings[0].kana,"ニホンゴを");
@@ -245,6 +245,7 @@ fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
         "documents":[independent],"policy":{"maximumObservations":100}})).unwrap();
     let measured=&selection["readingSelection"];
     assert_eq!(measured["exactReadingCount"],1);assert_eq!(measured["ambiguousRefusals"],1);assert_eq!(measured["unacquiredRefusals"],1);
+    assert_eq!(measured["exactLexemeLookup"]["exactReadingCount"],1);
     assert_eq!(measured["candidateRevision"],model["revision"]);
     assert_eq!(measured["selectionParametersUpdated"],false);assert_eq!(selection["activationAuthorized"],false);
     let mut overlap=input["documents"][0].clone();overlap["partition"]=json!("selection");

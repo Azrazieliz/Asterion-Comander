@@ -81,10 +81,18 @@ def main():
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--checkpoint-sha256", required=True)
     parser.add_argument("--purpose", choices=("calibration","evaluation"), required=True)
+    parser.add_argument("--output-label", default="", help="Optional distinct candidate label; original manifests are never overwritten")
     parser.add_argument("--calibrated-dir", type=Path)
     parser.add_argument("--calibrated-manifest-sha256")
     args = parser.parse_args()
     root = args.cohort.resolve(strict=True)
+    if args.output_label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}",args.output_label):
+        raise ValueError("Exact bounded scoring candidate label required")
+    stem=args.purpose+("-"+args.output_label if args.output_label else "")
+    permissions_path=root/f"{stem}-score-permissions.json"
+    manifest_path=root/f"{stem}-score-manifest.json"
+    if permissions_path.exists() or manifest_path.exists():
+        raise ValueError("New scoring manifest and permission files required")
     audit = exact_json(root/"original-source-receipt.json",args.audit_sha256)
     if not audit["sourcePlan"]["chapterMetadata"]["bothExactCopiesIdentical"] or audit["activationAuthorized"] is not False:
         raise ValueError("Audited original work identities and unactivated source receipt required")
@@ -132,10 +140,6 @@ def main():
     elif args.calibrated_dir is not None or args.calibrated_manifest_sha256 is not None:
         raise ValueError("Calibration may observe only the complete uncalibrated fitted base")
     rows,permissions=score_rows(root,plan,audit,args.purpose)
-    permissions_path=root/f"{args.purpose}-score-permissions.json"
-    manifest_path=root/f"{args.purpose}-score-manifest.json"
-    if permissions_path.exists() or manifest_path.exists():
-        raise ValueError("New scoring manifest and permission files required")
     permission_pin=seal(permissions_path,permissions)
     manifest={"schema":"asterion.control.temporal-score-manifest/1","purpose":args.purpose,
               "fitPlanSha256":fit_pin,"baseManifestSha256":args.checkpoint_sha256,"artifactSha256":artifact,
