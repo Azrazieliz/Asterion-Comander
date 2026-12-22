@@ -3227,6 +3227,19 @@ public final class BrowserActivity extends Activity {
                 try{protection.allowSite(currentUrl,!protection.isAllowedSite(currentUrl));}
                 catch(Exception error){notice("Site exception unavailable");}
             });
+            if(!privateSite&&BrowserNavigationPolicy.isWeb(currentUrl)){
+                page.heading("Custom site rules");
+                if(!protection.ownerSiteRulesReadable()){
+                    page.add(page.body,page.text("Saved custom rules could not be read. They have not been overwritten.",13,DesignSystem.WARNING,false));
+                }else{
+                    page.row("shield","Manage custom rules",protection.ownerSiteRules(currentUrl).size()+" exact-host resource rules on this site",()->{
+                        if(current()!=tab||!currentUrl.equals(tab.committedUrl)||!currentUrl.equals(tab.web.getUrl())){
+                            page.dialog.dismiss();notice("The page changed. Open Shields again for the current site.");return;
+                        }
+                        showOwnerSiteRules(tab,currentUrl);
+                    });
+                }
+            }
             if(!loading&&protection.isUpdating())
                 page.add(page.body,page.text("Checking for updates…",13,DesignSystem.PURPLE,true));
             page.gap(10);page.add(page.body,page.text("Shields protects this browser, not other apps. Some ads can still appear, including ads built into videos.",12,DesignSystem.MUTED,false));
@@ -3243,6 +3256,51 @@ public final class BrowserActivity extends Activity {
         page.dialog.setOnDismissListener(ignored->protection.removeObserver(pageObserver));
         render.run();page.show();
         if(page.dialog.isShowing())protection.addObserver(pageObserver);
+    }
+
+    /** Owner-created, exact resource-host overrides in the existing shield.
+     * Never write private-tab history or allow a stale page to mutate rules. */
+    private void showOwnerSiteRules(BrowserTab tab,String boundPage){
+        OwnerWorkspace rulesPage=new OwnerWorkspace(this,"Custom site rules");
+        Runnable[] render={null};
+        java.util.function.BooleanSupplier valid=()->current()==tab&&tab.privateProfile==null&&
+            boundPage.equals(tab.committedUrl)&&boundPage.equals(tab.web.getUrl());
+        java.util.function.BiConsumer<String,Integer> change=(destination,decision)->{
+            if(!valid.getAsBoolean()){rulesPage.dialog.dismiss();notice("The page changed. Open Shields again.");return;}
+            try{
+                protection.changeOwnerSiteRule(boundPage,destination,decision);
+                render[0].run();notice("Rule saved. Refresh the site to apply it to loaded resources.");
+            }catch(RuntimeException problem){notice(problem.getMessage()==null?"Could not save rule":problem.getMessage());}
+        };
+        render[0]=()->{
+            rulesPage.body.removeAllViews();
+            rulesPage.add(rulesPage.body,rulesPage.text("Only "+android.net.Uri.parse(boundPage).getHost(),17,DesignSystem.TEXT,true));
+            rulesPage.add(rulesPage.body,rulesPage.text("Exact destination hostnames only. Other sites and subdomains are unchanged. Existing site-wide allowance takes priority. Allow rules override subscription resource blocks, not Android or popup permissions.",13,DesignSystem.MUTED,false));
+            if(!protection.isEnabled()||protection.isAllowedSite(boundPage))
+                rulesPage.add(rulesPage.body,rulesPage.text("Shields are off for this page. Saved custom rules are paused.",13,DesignSystem.WARNING,false));
+            rulesPage.heading("Add or replace a rule");
+            EditText input=new EditText(this);input.setSingleLine(true);input.setHint("ads.example.com");
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+            input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(253)});
+            rulesPage.add(rulesPage.body,input);
+            LinearLayout actions=DesignSystem.horizontal(this);
+            actions.addView(rulesPage.action("Block host",()->change.accept(input.getText().toString().trim(),BrowserOwnerSiteRules.BLOCK)),new LinearLayout.LayoutParams(0,-2,1));
+            actions.addView(rulesPage.action("Allow host",()->change.accept(input.getText().toString().trim(),BrowserOwnerSiteRules.ALLOW)),new LinearLayout.LayoutParams(0,-2,1));
+            rulesPage.add(rulesPage.body,actions);
+            rulesPage.heading("Saved rules");
+            List<BrowserOwnerSiteRules.Rule> saved=protection.ownerSiteRules(boundPage);
+            if(saved.isEmpty())rulesPage.add(rulesPage.body,rulesPage.text("No custom rules yet",14,DesignSystem.MUTED,false));
+            for(BrowserOwnerSiteRules.Rule rule:saved){
+                String decision=rule.decision()==BrowserOwnerSiteRules.BLOCK?"Blocked":"Allowed";
+                rulesPage.row("shield",rule.destination(),decision+" • Tap to remove",()->{
+                    new AlertDialog.Builder(this).setTitle("Remove custom rule?")
+                        .setMessage(rule.destination()+" will return to subscription filtering.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->change.accept(rule.destination(),BrowserOwnerSiteRules.INHERIT)).show();
+                });
+            }
+        };
+        if(!valid.getAsBoolean())return;
+        render[0].run();rulesPage.show();
     }
 
     /** Password vault is a purely local native screen, never AI or JavaScript. */

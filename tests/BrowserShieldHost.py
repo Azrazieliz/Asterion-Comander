@@ -42,9 +42,9 @@ public final class Handler {
     public boolean post(Runnable action){return Looper.dispatch(action);}
 }''')
     classes=['BrowserSiteBoundary','BrowserFilterBundle','BrowserNetworkRules','BrowserCosmeticFilters',
-             'BrowserFilterCacheStore','BrowserProtection','BrowserNavigationPolicy','TorAddressPolicy','TorRoutePolicy']
+             'BrowserFilterCacheStore','BrowserOwnerSiteRules','BrowserProtection','BrowserNavigationPolicy','TorAddressPolicy','TorRoutePolicy']
     cases=['BrowserOfflineShieldTest','BrowserHostIndexTest','BrowserFilterBundleTest','BrowserNetworkRulesTest',
-           'BrowserFilterCacheStoreTest','BrowserCosmeticFiltersTest','BrowserNavigationPolicyTest']
+           'BrowserFilterCacheStoreTest','BrowserCosmeticFiltersTest','BrowserOwnerSiteRulesTest','BrowserNavigationPolicyTest']
     if narrow:
         cases=['BrowserOfflineShieldTest','BrowserNetworkRulesTest']
     subprocess.run([*jdk,'-source','17','-target','17','-encoding','UTF-8','-proc:none','-d',temp,'-cp',jar,

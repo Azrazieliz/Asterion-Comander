@@ -62,6 +62,9 @@ final class BrowserProtection {
         return t;
     });
     private final SharedPreferences pref;
+    private static final String OWNER_RULES="ownerSiteRulesV1";
+    private volatile BrowserOwnerSiteRules ownerRules;
+    private final boolean ownerRulesReadable;
     private final File folder;
     private static BrowserProtection processPolicy;
     // Main-looper registrations, with explicit removal when a view owner closes.
@@ -153,6 +156,10 @@ final class BrowserProtection {
     BrowserProtection(SharedPreferences preferences,File cacheFolder,BrowserFilterBundle.Source assets){
         pref=Objects.requireNonNull(preferences);
         folder=Objects.requireNonNull(cacheFolder);
+        BrowserOwnerSiteRules restored;boolean readable;
+        try{restored=BrowserOwnerSiteRules.decode(pref.getString(OWNER_RULES,""));readable=true;}
+        catch(RuntimeException invalid){restored=BrowserOwnerSiteRules.empty();readable=false;}
+        ownerRules=restored;ownerRulesReadable=readable;
         active=new AtomicReference<>(new Rules(Origin.BASIC,0,0,"",new Builder(sites)));
         enabled=pref.getBoolean("enabled",true);
         if(assets==null){
@@ -230,12 +237,32 @@ final class BrowserProtection {
         pref.edit().putBoolean("allow:"+h,value).apply();
         stateChanged();
     }
+    boolean ownerSiteRulesReadable(){return ownerRulesReadable;}
+    List<BrowserOwnerSiteRules.Rule> ownerSiteRules(String page){return ownerRules.forSite(host(page));}
+    synchronized void changeOwnerSiteRule(String page,String destination,int decision){
+        if(!ownerRulesReadable)throw new IllegalStateException("Stored custom rules are unreadable. Existing settings have not been overwritten.");
+        String source=host(page);
+        BrowserOwnerSiteRules next=ownerRules.change(source,destination,decision);
+        // Commit before publishing the new in-memory generation. A failed
+        // write leaves the previous live policy intact and is reported to UI.
+        if(!pref.edit().putString(OWNER_RULES,next.encode()).commit())
+            throw new IllegalStateException("Custom rule could not be saved.");
+        ownerRules=next;stateChanged();
+    }
     private boolean blocks(String resource,String rulePage,String tabPage,String type,boolean navigation){
         // An owner exception for the visited site remains authoritative for
         // the entire tab, even when an embedded frame supplied the referrer.
         if(!enabled||isAllowedSite(tabPage))return false;
         String target=host(resource),origin=host(rulePage);
-        if(target.isEmpty()||origin.isEmpty())return false;
+        if(target.isEmpty())return false;
+        // Scope custom resource rules to the visible tab, not a referrer
+        // supplied by any embedded page. Explicit site allow above still wins.
+        int ownerDecision=ownerRules.decision(host(tabPage),target);
+        if(ownerDecision==BrowserOwnerSiteRules.BLOCK)return true;
+        // An allow only overrides subscription resource matching. Do not let
+        // a resource exception disable automatic cross-site redirect guards.
+        if(ownerDecision==BrowserOwnerSiteRules.ALLOW&&!navigation)return false;
+        if(origin.isEmpty())return false;
         Rules rules=active.get();
         // Whole-document exceptions need the document actually associated
         // with this view. A network referrer may be reduced by policy, and is
@@ -256,6 +283,10 @@ final class BrowserProtection {
     boolean blocksInitialPopup(String target,String opener,Map<String,String> headers){
         if(!enabled||!BrowserNavigationPolicy.isWeb(opener)||!BrowserNavigationPolicy.isWeb(target)||
             isAllowedSite(opener)||isAllowedSite(target))return false;
+        int ownerDecision=ownerRules.decision(host(opener),host(target));
+        // Explicit owner blocks may stop automatically created advertising
+        // windows, but an allow never grants a popup or bypasses its other guards.
+        if(ownerDecision==BrowserOwnerSiteRules.BLOCK)return true;
         Rules rules=active.get();
         if(rules.network.documentAllowed(opener)||rules.network.documentAllowed(target))return false;
         String frame=BrowserNavigationPolicy.observedHttpReferrer(headers);
