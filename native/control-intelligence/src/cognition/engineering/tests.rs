@@ -310,7 +310,7 @@ fn repository_workflow_acquires_from_references_repairs_and_assesses_held_caller
         {"path":"pkg/reference.py","module":"pkg.reference","source":reference},{"path":"pkg/caller.py","module":"pkg.caller","source":caller},
         {"path":"README.md","source":"Project source ownership remains unchanged.\n"}]});
     let mut request=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
-        "referenceEntries":[{"module":"pkg.reference","symbol":"sample"}],"observations":[row("repair-ready",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-other",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "referenceEntries":[],"automaticReferenceEntries":[{"module":"pkg.reference","symbol":"sample"}],"observations":[row("repair-ready",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-other",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
         "checks":[{"entry":entry,"cases":[{"sourceRoot":"held-target","id":"unseen-target","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]},
         {"entry":consumer,"cases":[{"sourceRoot":"held-caller","id":"unseen-caller","partition":"evaluation","input":{"name":"alpha"},"output":{"task":{"name":"alpha","ready":true}}}]}],
         "grant":{"steps":8,"executionSteps":128,"memoryBytes":256<<20}});
@@ -323,6 +323,7 @@ fn repository_workflow_acquires_from_references_repairs_and_assesses_held_caller
     };
     assert!(count>5);assert_eq!(result["state"],"repository-revision-assessed","{result}");
     assert_eq!(result["detail"]["declaredCasesPassed"],true);assert_eq!(result["assessment"].as_array().unwrap().len(),5);
+    assert!(result["referenceDiscovery"].as_array().unwrap().iter().any(|entry|entry["role"]=="discovered"&&entry["state"]=="linked"&&entry["entry"]["symbol"]=="sample"));
     assert_eq!(result["proposal"]["patch"]["sourcePath"],"pkg/policy.py");assert_eq!(result["publicationAuthorized"],false);
     let mut stale=request.clone();stale["snapshot"]["files"][3]["source"]=json!("changed readme");
     assert!(execute_cancelable(&stale,&stop()).unwrap_err().starts_with("E_REVISION:"));

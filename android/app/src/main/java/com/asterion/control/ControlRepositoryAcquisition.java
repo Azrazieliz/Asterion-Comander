@@ -78,6 +78,10 @@ final class ControlRepositoryAcquisition {
      * accept source bytes, forged pins, or a candidate publication command. */
     static JSONObject repairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,
                                     JSONObject entry,JSONArray references,JSONArray observations,JSONArray checks)throws Exception{
+        return repairRequest(tasks,store,indexTaskId,indexDigest,entry,references,observations,checks,references!=null&&references.length()==0);
+    }
+    static JSONObject repairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,
+                                    JSONObject entry,JSONArray references,JSONArray observations,JSONArray checks,boolean discover)throws Exception{
         JSONObject parent=tasks.task(indexTaskId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
         if(!OPERATION.equals(request.opt("operation"))||!retained(request)||result==null||!"indexed".equals(result.opt("state"))||
             !Boolean.TRUE.equals(result.opt("complete"))||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")||!indexDigest.equals(result.opt("snapshotDigest"))||
@@ -104,9 +108,41 @@ final class ControlRepositoryAcquisition {
         JSONObject repair=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
             repair.put(field,request.get(field));
-        return new JSONObject(repair.toString()).put("operation",REPAIR_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
+        JSONObject prepared=new JSONObject(repair.toString()).put("operation",REPAIR_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("referenceEntries",new JSONArray(references.toString()))
             .put("observations",new JSONArray(observations.toString())).put("checks",new JSONArray(checks.toString()));
+        if(discover)prepared.put("automaticReferenceEntries",discoverReferences(result,entry,modules,rustPaths));
+        return prepared;
+
+    }
+    /** Select possible mechanisms from the actual original index. These are
+     * only candidates; native linkage independently admits each pure closure. */
+    private static JSONArray discoverReferences(JSONObject index,JSONObject target,Set<String> modules,Set<String> rustPaths)throws Exception{
+        record Reference(JSONObject entry,int proximity,String key){}
+        java.util.ArrayList<Reference> candidates=new java.util.ArrayList<>();
+        Set<String> seen=new HashSet<>();seen.add(ControlCognitiveTasks.requestSha256(target));
+        JSONArray units=index.optJSONArray("units");
+        String targetPath=target.optString("path"),targetModule=target.optString("module");
+        for(int i=0;units!=null&&i<units.length();i++){
+            JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
+            String path=unit.optString("path"),module=unit.optString("module");boolean rust="rust".equals(unit.opt("language"));
+            if(rust?!rustPaths.contains(path):!modules.contains(module))continue;
+            JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
+            for(int j=0;symbols!=null&&j<symbols.length();j++){
+                JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind")))continue;
+                if(rust&&(!symbol.isNull("parent")||!Boolean.TRUE.equals(symbol.opt("has_body"))))continue;
+                JSONObject entry=new JSONObject().put("symbol",symbol.optString("name"));
+                if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                try{validateEntry(entry,modules,rustPaths);}catch(IllegalArgumentException invalid){continue;}
+                String key=ControlCognitiveTasks.requestSha256(entry);
+                if(!seen.add(key))continue;
+                int proximity=path.equals(targetPath)||!module.isEmpty()&&module.equals(targetModule)?0:
+                    rust=="rust".equals(target.opt("language"))?1:2;
+                candidates.add(new Reference(entry,proximity,path+":"+symbol.optString("name")));
+            }
+        }
+        candidates.sort(java.util.Comparator.comparingInt(Reference::proximity).thenComparing(Reference::key));
+        JSONArray out=new JSONArray();for(Reference candidate:candidates)out.put(candidate.entry());return out;
     }
     private static void validateEntry(JSONObject entry,Set<String> modules,Set<String> rustPaths)throws Exception{
         String symbol=entry.getString("symbol");

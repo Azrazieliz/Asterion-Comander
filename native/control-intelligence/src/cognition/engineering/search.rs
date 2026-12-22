@@ -49,6 +49,7 @@ struct Search {
     revisions: u64,
     #[serde(default)] absolute_tolerances: BTreeMap<String,f64>,
     #[serde(default)] priority_profile:u8,
+    #[serde(default)] emission_profile:u8,
 }
 
 fn seal(state: &Search) -> Result<Value, String> {
@@ -66,6 +67,7 @@ fn open(value: &Value) -> Result<Search, String> {
         state.trial.as_ref().is_some_and(|t|t.next_case > state.observations.len() || t.outputs.len() != t.next_case) {
         return Err("E_CHECKPOINT: engineering search cursor".into());
     }
+    if state.emission_profile>1{return Err("E_REVISION: unsupported engineering emission profile".into());}
     if state.priority_profile>1{return Err("E_REVISION: unsupported engineering frontier priority profile".into());}
     if state.priority_profile==0{
         // Legacy cursors retain every candidate, trial, observation and seen
@@ -151,8 +153,27 @@ fn take_frontier(state:&mut Search)->Option<SearchNode>{
 }
 fn emitted_program(state:&Search,body:Value)->Value{
     let mut emitted=state.source.clone().unwrap_or_else(||program(Value::Null,&state.grammar.functions));
+    if state.source.is_none()||state.emission_profile==0{emitted["body"]=body;if emitted.get("functions").is_some()||!state.grammar.functions.is_empty(){emitted["functions"]=json!(state.grammar.functions);}return emitted;}
+    // An acquired source grammar is evidence and a search vocabulary, not
+    // ownership of every helper it contains. Preserve all original helpers
+    // verbatim; include only new dependencies the proposed body actually calls.
+    let mut functions=emitted["functions"].as_object().cloned().unwrap_or_default();
+    let mut reached=BTreeSet::new();let mut pending=vec![&body];
+    while let Some(node)=pending.pop(){
+        if node["op"]=="const"{continue;}
+        if node["op"]=="call"{
+            if let Some(name)=node["name"].as_str(){
+                if reached.insert(name.to_owned()){
+                    if let Some(helper)=state.grammar.functions.get(name){
+                        functions.entry(name.to_owned()).or_insert_with(||helper.clone());pending.push(&helper["body"]);
+                    }
+                }
+            }
+        }
+        match node{Value::Array(items)=>pending.extend(items),Value::Object(fields)=>for(key,value)in fields{if node["op"]!="match"||key!="pattern"{pending.push(value);}},_=>{}}
+    }
     emitted["body"]=body;
-    if emitted.get("functions").is_some()||!state.grammar.functions.is_empty(){emitted["functions"]=json!(state.grammar.functions);}
+    if emitted.get("functions").is_some()||!functions.is_empty(){emitted["functions"]=Value::Object(functions);}
     emitted
 }
 
@@ -232,7 +253,7 @@ pub fn start_search(request:&Value,repair:bool)->Result<Value,String>{
     let absolute_tolerances=crate::cognition::induction::tolerances(request,&observations)?;
     let mut state=Search{schema:SCHEMA.into(),grammar,observations,source:None,baseline:None,frontier:BTreeMap::new(),expanding:None,
         expanded_nodes:vec![],reconsider:VecDeque::new(),trial:None,retest:VecDeque::new(),
-        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1};
+        seen:BTreeSet::new(),candidates:vec![],deferred:vec![],expanded:0,executed:0,rejected:0,invalid:0,native_steps:0,revisions:0,absolute_tolerances,priority_profile:1,emission_profile:1};
     if repair {
         let source=required(request,"program")?.clone();
         analysis::pure_closed(&source)?;

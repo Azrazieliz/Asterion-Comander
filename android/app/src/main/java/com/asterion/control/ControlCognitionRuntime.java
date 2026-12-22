@@ -360,7 +360,10 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective","Index repository "+repositoryId+" at "+revision).put("request",request),false,true);
     }
     String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks)throws Exception{
-        JSONObject request=ControlRepositoryAcquisition.repairRequest(tasks,cognition,indexTaskId,indexDigest,entry,referenceEntries,observations,checks);
+        return submitRepositoryRepair(indexTaskId,indexDigest,entry,referenceEntries,observations,checks,referenceEntries!=null&&referenceEntries.length()==0);
+    }
+    String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks,boolean discover)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.repairRequest(tasks,cognition,indexTaskId,indexDigest,entry,referenceEntries,observations,checks,discover);
         return submit(new JSONObject().put("objective","Propose repair of "+entry.optString("module",entry.optString("path"))+" · "+entry.getString("symbol")).put("request",request),false,true);
     }
     private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{return submit(specification,corpusAuthority,false);}

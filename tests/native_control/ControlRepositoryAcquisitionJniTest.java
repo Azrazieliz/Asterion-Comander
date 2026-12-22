@@ -128,9 +128,11 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONArray rustRefs=new JSONArray().put(new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","reference"));
         JSONArray rustCases=new JSONArray().put(new JSONObject().put("entry",rustEntry).put("cases",new JSONArray().put(observation("held-rust-target","evaluation","élan",false))))
             .put(new JSONObject().put("entry",rustCaller).put("cases",new JSONArray().put(observation("held-rust-caller","evaluation","alpha",true))));
-        String rustRepair=runtime.submitRepositoryRepair(rustIndex,rustIndexResult.getString("snapshotDigest"),rustEntry,rustRefs,fit,rustCases);
+        String rustRepair=runtime.submitRepositoryRepair(rustIndex,rustIndexResult.getString("snapshotDigest"),rustEntry,new JSONArray(),fit,rustCases);
         JSONObject rustTask=await(work,rustRepair),rustReport=rustTask.getJSONObject("result");
         check("repository-revision-assessed".equals(rustReport.opt("state"))&&rustReport.getJSONObject("detail").getBoolean("declaredCasesPassed"),"Native mixed repository Rust repair not assessed: "+rustReport);
+        check(rustTask.getJSONObject("request").getJSONArray("automaticReferenceEntries").length()>0&&
+            rustReport.getJSONArray("referenceDiscovery").toString().contains("\"role\":\"discovered\""),"Native work did not acquire an automatically discovered retained reference");
         check("src/task.rs".equals(rustReport.getJSONObject("proposal").getJSONObject("patch").opt("sourcePath"))&&rustReport.getJSONArray("assessment").length()==5&&!rustReport.getBoolean("publicationAuthorized"),"Rust proposal lost source identity or assessment scope");
         check(!rustTask.getJSONObject("request").has("snapshot")&&!rustTask.toString().contains(marker),"A retained Rust repair duplicated unrelated original source bytes");
         JSONObject affect=runtime.snapshot().getJSONObject("affect");

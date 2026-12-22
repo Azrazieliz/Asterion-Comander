@@ -1831,8 +1831,9 @@ public final class ControlCognitionActivity extends Activity {
         String[] names=functions.toArray(String[]::new);final int[] selected={0};
         TextView target=text("Target: "+names[0],14,DesignSystem.TEXT,true);form.addView(target);
         form.addView(button("Choose target function",()->new AlertDialog.Builder(this).setTitle("Target function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;target.setText("Target: "+names[i]);d.dismiss();}).setNegativeButton("Cancel",null).show()));
-        boolean[] chosen=new boolean[names.length];TextView referenceLabel=text("Reference functions: target only",13,DesignSystem.MUTED,false);form.addView(referenceLabel);
-        form.addView(button("Select reusable reference functions",()->new AlertDialog.Builder(this).setTitle("Original source references").setMultiChoiceItems(names,chosen,(d,i,on)->chosen[i]=on).setPositiveButton("Done",(d,w)->{int count=0;for(boolean value:chosen)if(value)count++;referenceLabel.setText(count==0?"Reference functions: target only":"Reference functions: "+count+" selected");}).show()));
+        boolean[] chosen=new boolean[names.length];TextView referenceLabel=text("Manually selected references: none",13,DesignSystem.MUTED,false);form.addView(referenceLabel);
+        android.widget.CheckBox discover=new android.widget.CheckBox(this);discover.setText("Discover additional reusable mechanisms from the indexed snapshot");discover.setTextColor(DesignSystem.TEXT);discover.setChecked(true);form.addView(discover);
+        form.addView(button("Select reusable reference functions",()->new AlertDialog.Builder(this).setTitle("Original source references").setMultiChoiceItems(names,chosen,(d,i,on)->chosen[i]=on).setPositiveButton("Done",(d,w)->{int count=0;for(boolean value:chosen)if(value)count++;referenceLabel.setText(count==0?"Manually selected references: none":"Reference functions: "+count+" selected");}).show()));
         gap(form,12);form.addView(text("Observed failures / correct outputs",14,DesignSystem.TEXT,true));
         EditText fit=editor("JSON observations: id, sourceRoot, input, output, partition (fit)",true);form.addView(fit);
         gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
@@ -1844,7 +1845,7 @@ public final class ControlCognitionActivity extends Activity {
                 JSONObject entry=sourceEntries.get(selected[0]);JSONArray refs=new JSONArray();for(int i=0;i<names.length;i++)if(chosen[i]&&i!=selected[0])refs.put(sourceEntries.get(i));
                 JSONArray observations=new JSONArray(fit.getText().toString()),checks=new JSONArray(independent.getText().toString());
                 if(observations.length()==0||checks.length()==0){showNotice("Provide observed failures and independent assessment cases.");return;}
-                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryRepair(indexTaskId,index.getString("snapshotDigest"),entry,refs,observations,checks)),r->{select("Work");toast("Native repository repair queued");refresh();});
+                boolean autoReferences=discover.isChecked();dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryRepair(indexTaskId,index.getString("snapshotDigest"),entry,refs,observations,checks,autoReferences)),r->{select("Work");toast("Native repository repair queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid JSON arrays for the fit and independent evidence.");}
         }));dialog.show();
     }
