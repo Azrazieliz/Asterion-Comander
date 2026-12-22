@@ -65,8 +65,9 @@ final class AssistantResearchSelection {
                 throw new IllegalStateException("selected_research_source_changed");
             if(!text.startsWith("Browser source capture\n"))
                 throw new IllegalStateException("selected_source_not_browser_capture");
-            int headerEnd=text.indexOf("\n\n");
-            if(headerEnd<1||headerEnd>2400)throw new IllegalStateException("selected_research_source_metadata_invalid");
+            int headerEnd;
+            try{headerEnd=BrowserResearchText.validateCapture(text)-2;}
+            catch(Exception invalid){throw new IllegalStateException("selected_research_source_metadata_invalid",invalid);}
             String metadata=text.substring(0,headerEnd);
             String excerpt=BrowserResearchText.excerpt(text,term);
             String label="S"+(i+1),span=excerpt.startsWith("Exact record UTF-16 [")?excerpt.substring(0,excerpt.indexOf('\n')):"No literal match";
@@ -92,13 +93,10 @@ final class AssistantResearchSelection {
         StringBuilder details=new StringBuilder();
         for(int i=0;i<records.size();i++){
             String record=records.get(i),label="S"+(i+1);
+            // resolve() verified these exact immutable String records before adding them.
             int header=record.indexOf("\n\n");
             String[] fields=record.substring(0,header).split("\n");
             String urlPrefix="URL (query/fragment removed): ";
-            if(fields.length!=6||!fields[1].startsWith(urlPrefix)||
-                !fields[4].equals("Visible text SHA-256: "+BrowserResearchText.sha(record.substring(header+2)))||
-                record.length()-header-2>BrowserResearchText.LIMIT)
-                throw new IllegalStateException("selected_research_source_metadata_invalid");
             int from=header+2,count=0,displayed=0;
             StringBuilder sample=new StringBuilder();
             var boundary=sentenceEnd.matcher(record).region(from,record.length());

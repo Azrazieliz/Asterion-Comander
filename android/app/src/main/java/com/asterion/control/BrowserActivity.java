@@ -2080,8 +2080,8 @@ public final class BrowserActivity extends Activity {
         // A reload can replace the reviewed document without changing its
         // URL. A pin must still belong to this navigation at both callbacks.
         long captureEpoch=tab.navigationEpoch;
-        String js="(function(){return JSON.stringify({url:location.href,title:document.title,"+
-            "text:document.body?document.body.innerText.slice(0,32000):''," +
+        String js="(function(){const visible=document.body?document.body.innerText:'';return JSON.stringify({url:location.href,title:document.title,"+
+            "text:visible.slice(0,32000),original_utf16_length:visible.length," +
             "captured_utc:new Date().toISOString(),method:'visible_dom_text'});})()";
         tab.web.evaluateJavascript(js, encoded -> {
             try {
@@ -2092,19 +2092,24 @@ public final class BrowserActivity extends Activity {
                     !expected.equals(tab.web.getUrl())||!expected.equals(record.optString("url"))){
                     notice("Page changed during capture; retry.");return;
                 }
-                String text=record.optString("text","");
+                String raw=record.optString("text","");
+                Object extent=record.opt("original_utf16_length");
+                if(!(extent instanceof Integer||extent instanceof Long))throw new IllegalArgumentException("Invalid DOM extent");
+                long observed=((Number)extent).longValue();
+                String text=BrowserResearchText.visiblePrefix(raw,observed);
                 if(text.isBlank()){notice("This page has no extractable visible text");return;}
                 if(pin){
                     String safe=BrowserNavigationPolicy.sessionUrl(expected);
                     if(BrowserNavigationPolicy.HOME.equals(safe))throw new IllegalArgumentException("Invalid capture URL");
-                    String title=record.optString("title","Page").replaceAll("[\\p{Cntrl}]"," ").strip();
+                    String title=record.optString("title","Page").replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]"," ").strip();
                     title=BrowserResearchText.completePrefix(title,120);
                     if(title.isEmpty())title="Page";
-                    String capture=BrowserResearchText.capture(safe,title,text,System.currentTimeMillis());
+                    String capture=BrowserResearchText.capture(safe,title,raw,observed,System.currentTimeMillis());
                     final String label=title;
                     new AlertDialog.Builder(this).setTitle("Pin page to research board")
                         .setMessage("Recorded URL: "+BrowserResearchText.recordedUrl(safe)+"\n\n"+BrowserResearchText.completePrefix(text,500)+
-                            "\n\nAn encrypted local copy will be retained. Website text may contain private information. Query and fragment are excluded from the recorded URL.")
+                            "\n\n"+BrowserResearchText.coverage(text.length(),observed)+
+                            " An encrypted local copy will be retained. Website text may contain private information. Query and fragment are excluded from the recorded URL.")
                         .setPositiveButton("Pin source",(d,w)->{
                             if(!isFinishing()&&!isDestroyed()&&current()==tab&&tab.navigationEpoch==captureEpoch&&
                                 expected.equals(tab.committedUrl)&&expected.equals(tab.web.getUrl()))
@@ -2117,10 +2122,13 @@ public final class BrowserActivity extends Activity {
                     text.getBytes(StandardCharsets.UTF_8));
                 StringBuilder hash=new StringBuilder();
                 for(byte b:digest)hash.append(String.format("%02x",b & 255));
+                record.put("text",text);
+                record.put("captured_utf16_length",text.length());
+                record.put("truncated",text.length()<observed);
                 record.put("content_sha256",hash.toString());
-                String preview=text.substring(0,Math.min(3500,text.length()));
+                String preview=BrowserResearchText.completePrefix(text,3500);
                 new AlertDialog.Builder(this).setTitle(record.optString("title","Page text"))
-                    .setMessage(preview+"\n\n"+text.length()+" characters • DOM extraction\n"+
+                    .setMessage(preview+"\n\n"+BrowserResearchText.coverage(text.length(),observed)+"\n"+
                         "SHA-256: "+hash)
                     .setPositiveButton("Copy text",(d,w)->copy("Page text",text,tab.privateProfile!=null))
                     .setNeutralButton("Copy evidence",(d,w)->copy("Page evidence",record.toString(),

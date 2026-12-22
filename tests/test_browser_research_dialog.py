@@ -268,6 +268,7 @@ class ReviewPin {
     BrowserTab current(){return tab;}
     java.util.function.Consumer<String> ready;
     String captured,generatedTitle="Example",generatedBody=BODY;
+    long generatedExtent=-1;
     void evaluateJavascript(String ignored,java.util.function.Consumer<String> result){
         captured=tab.committedUrl;ready=result;
     }
@@ -276,6 +277,7 @@ class ReviewPin {
         JSONObject(String ignored){}
         String optString(String key){return captured;}
         String optString(String key,String fallback){return key.equals("title")?generatedTitle:generatedBody;}
+        Object opt(String key){return key.equals("original_utf16_length")?Long.valueOf(generatedExtent<0?generatedBody.length():generatedExtent):null;}
     }
     boolean isFinishing(){return false;}
     boolean isDestroyed(){return false;}
@@ -324,14 +326,16 @@ class ReviewPin {
         if(limit==120)generatedTitle=sample;
         if(limit==500)generatedBody=sample;
         // Match the existing DOM slice in UTF-16 units. No extra text is requested.
-        if(limit==32000)generatedBody=sample.substring(0,32000);
+        if(limit==32000){generatedBody=sample.substring(0,32000);generatedExtent=sample.length();}
         captureVisiblePage(true);ready.accept("generated");accept.run(null,0);
         String report=sent.get("capture");
         ProjectSourceText saved=new ProjectSourceText(sent.get("source_name"),
             report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if(!saved.text.equals(report)||!saved.name.equals(title)||!saved.text.contains("\nTitle: "+title+"\n")||
            !saved.text.endsWith("\n\n"+body)||!saved.text.contains("Visible text SHA-256: "+BrowserResearchText.sha(body))||
-           !review.contains(BASE+"\n\n"+preview+"\n\n"))failed.add("UTF-16 "+limit+" fits="+fits);
+           !review.contains(BASE+"\n\n"+preview+"\n\n")||
+           (limit==32000&&(!saved.text.contains("retained "+body.length()+" of "+sample.length()+" observed UTF-16 characters; truncated prefix")||
+                              !review.contains("Captured prefix: "+body.length()+" of "+sample.length()))))failed.add("UTF-16 "+limit+" fits="+fits);
     }
     public static void main(String[] args)throws Exception{
         for(int limit:new int[]{120,500,32000})for(boolean fits:new boolean[]{false,true})
