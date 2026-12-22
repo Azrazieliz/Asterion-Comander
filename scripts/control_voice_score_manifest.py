@@ -77,6 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cohort", type=Path, required=True)
     parser.add_argument("--audit-sha256", required=True)
+    parser.add_argument("--fit-plan", default="native-fit-plan.json", help="Exact cohort-relative completed native fit plan")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--checkpoint-sha256", required=True)
     parser.add_argument("--purpose", choices=("calibration","evaluation"), required=True)
@@ -87,7 +88,7 @@ def main():
     audit = exact_json(root/"original-source-receipt.json",args.audit_sha256)
     if not audit["sourcePlan"]["chapterMetadata"]["bothExactCopiesIdentical"] or audit["activationAuthorized"] is not False:
         raise ValueError("Audited original work identities and unactivated source receipt required")
-    fit_path = root/"native-fit-plan.json"
+    fit_path = within(root,args.fit_plan)
     fit_pin = sha(fit_path)
     plan = json.loads(fit_path.read_text(encoding="utf-8"))
     if plan["permissionManifestSha256"] != sha(root/"fit-permissions.json"):
