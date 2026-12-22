@@ -107,6 +107,24 @@ public final class ControlConversationPresentationTest {
             }
             check(expected.equals(ControlCognitivePresentation.render(exact,expected.length())),"Exact fit shortened");
         }
+        JSONObject translated=result("answered","translated",true).put("answer","Nexus utilise memory.").put("responseLanguage","fr")
+            .put("meaning",new JSONObject().put("act","translate").put("targetLanguage","fr"))
+            .put("grounding",new JSONObject().put("worldEffectsExecuted",false));
+        translated.getJSONObject("answers").put("targetLanguage","fr").put("semanticTransfer",true)
+            .put("worldFactsAsserted",false).put("generalTranslationQualified",false);
+        check("Nexus utilise memory.".equals(ControlCognitiveResult.reply("cognition.converse",translated).text())&&
+            "completed".equals(ControlCognitiveResult.reply("cognition.interact",translated).state()),"Verified native translation hidden from Chat");
+        JSONObject unverifiedTranslation=new JSONObject(translated.toString());
+        unverifiedTranslation.getJSONObject("answers").put("semanticTransfer",false);
+        check(!ControlCognitiveResult.reply("cognition.converse",unverifiedTranslation).text().contains("Nexus utilise memory."),"Unverified translation displayed");
+        JSONObject inventory=result("answered","capability-inventory",true).put("answer","Available mechanisms: exact arithmetic.")
+            .put("meaning",new JSONObject().put("act","invoke")).put("plan",new JSONObject().put("kind","catalog").put("resource","capabilities"))
+            .put("grounding",new JSONObject().put("worldEffectsExecuted",false));
+        inventory.getJSONObject("answers").put("observedAtMs",123L).put("independentlyQualified",false).put("externalEffectsAuthorized",false);
+        check("completed".equals(ControlCognitiveResult.reply("cognition.interact",inventory).state())&&
+            ControlCognitiveResult.reply("cognition.interact",inventory).text().equals(inventory.getString("answer")),"Live catalog hidden from Chat");
+        inventory.getJSONObject("answers").put("independentlyQualified",true);
+        check(!ControlCognitiveResult.reply("cognition.interact",inventory).text().contains("Available mechanisms"),"Capability presentation exaggerated qualification");
         JSONObject rule=result("answered","attributed-rule-retained",true).put("answer",JSONObject.NULL);
         check(ControlCognitiveResult.render("cognition.converse",rule).contains("attributed"),"Rule promoted to an observed fact");
         JSONObject bare=new JSONObject().put("state","paused").put("objectiveComplete",false).put("taskId","synthetic");

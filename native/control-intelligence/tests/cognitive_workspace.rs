@@ -843,3 +843,22 @@ fn capability_questions_request_a_live_catalog_without_inventing_ability(){
         assert_eq!(r["grounding"]["worldEffectsExecuted"],false);
     }
 }
+
+#[test]
+fn explicit_chat_translation_preserves_meaning_without_asserting_source(){
+    let r=finish(request("Translate \"Nexus uses memory.\" into French.","utterance:translation"),500);
+    assert_eq!(r["state"],"answered","{}",brief(&r));
+    assert_eq!(r["answer"],"Nexus utilise memory.");
+    assert_eq!(r["responseLanguage"],"fr");
+    assert_eq!(r["answers"]["generalTranslationQualified"],false);
+    assert_eq!(r["answers"]["worldFactsAsserted"],false);
+    assert_eq!(r["context"]["knowledge"]["bases"],json!([]));
+    assert_eq!(r["interpretations"][0]["surfaceText"],"Nexus uses memory.");
+    assert_eq!(r["interpretations"][0]["utteranceSurfaceReplayed"],false);
+    let alternative=finish(request("Translate to French: Nexus uses memory.","utterance:translation-colon"),100000);
+    assert_eq!(alternative["answer"],r["answer"]);
+    assert_eq!(alternative["context"]["knowledge"]["bases"],json!([]));
+    let unavailable=finish(request("Translate \"Unknown qzx.\" into French.","utterance:translation-unknown"),100000);
+    assert_eq!(unavailable["objectiveComplete"],false);
+    assert_eq!(unavailable["context"]["knowledge"]["bases"],json!([]));
+}

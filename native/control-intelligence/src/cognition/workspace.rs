@@ -43,7 +43,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{
@@ -133,7 +133,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=s.meaning["act"]=="formal-computation"||s.meaning["composition"]==LEARNED_CONTEXT||
+    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"))||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     if removed.contains(&s.source){s.text.clear();s.source.clear();s.meaning=Value::Null;s.input_bindings.clear();s.phase="deleted".into();}
@@ -168,7 +168,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
-        s.meaning["act"]=="formal-computation"||s.meaning["act"]=="invoke"||s.phase=="adapt"||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"))||s.phase=="adapt"||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -199,6 +199,39 @@ fn experience(s:&mut Interaction,mechanism:&str,work:u64,resolved:Option<bool>,g
     s.total_work=s.total_work.saturating_add(work);
 }
 fn reject(s:&mut Interaction,kind:&str,detail:Value){s.phase="blocked".into();s.blocker=json!({"kind":kind,"detail":detail});}
+
+// A translation is a pure request about explicit source text, not an
+// instruction contained in that text. Preserve the source byte-for-byte,
+// apart from the delimiters introduced by the request itself.
+fn translation_request(raw:&str)->Option<Value>{
+    let original=raw.trim();
+    let lower=original.to_ascii_lowercase();
+    let prefix=["translate ","please translate ","can you translate ","could you translate "]
+        .into_iter().find(|p|lower.starts_with(p))?;
+    let body=&original[prefix.len()..];
+    let folded=body.to_ascii_lowercase();
+    let (source,requested)=if let Some(lead)=["into ","to "].into_iter().find(|lead|folded.starts_with(lead)){
+        let at=body.find(':')?;
+        (&body[at+1..],&folded[lead.len()..at])
+    }else{
+        let (at,separator)=[" into "," to "].into_iter().filter_map(|separator|folded.rfind(separator).map(|at|(at,separator))).max_by_key(|(at,_)|*at)?;
+        (&body[..at],&folded[at+separator.len()..])
+    };
+    let source=source.trim();
+    let source=if let Some(source)=source.strip_prefix('"'){source.strip_suffix('"')?}
+        else if let Some(source)=source.strip_prefix('“'){source.strip_suffix('”')?}
+        else if let Some(source)=source.strip_prefix('«'){source.strip_suffix('»')?.trim()}
+        else{source};
+    if source.is_empty()||matches!(source.to_ascii_lowercase().as_str(),"it"|"that"|"the result"|"this"){return None;}
+    let requested=requested.trim().trim_end_matches(['.','?','!']).trim();
+    let target=match requested{
+        "english"=>"en","french"|"français"=>"fr","japanese"=>"ja","german"|"deutsch"=>"de",
+        "spanish"=>"es","italian"=>"it","portuguese"=>"pt","chinese"=>"zh","korean"=>"ko",
+        tag if (2..=3).contains(&tag.len())&&tag.bytes().all(|b|b.is_ascii_lowercase())=>tag,
+        _=>return None,
+    };
+    Some(json!({"act":"translate","sourceText":source,"targetLanguage":target,"composition":"explicit-source-language-transfer/1"}))
+}
 
 // Only normalize the conversational surface. Keep the original text for
 // evidence, input binding and formal evaluation. The chart must still replay
@@ -696,6 +729,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if french{s.language="fr".into();}
                     s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent});
                     s.phase="formal".into();s.blocker=Value::Null;
+                }else if let Some(meaning)=translation_request(&s.text){
+                    s.meaning=meaning;s.phase="translate".into();s.blocker=Value::Null;
                 }else if !calls::interpret(s)&&!clarify_source_edit(s){
                     let composed=if compose_english_answer_roles(s){
                         experience(s,"semantic.english-role-composition",1,Some(true),Value::Null);true
@@ -713,6 +748,41 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 }
             }
             else{reject(s,"linguistic-evidence",result);}
+        },
+        "translate"=>{
+            let mut request=json!({"model":s.model,"text":s.meaning["sourceText"],
+                "targetLanguage":s.meaning["targetLanguage"],"grant":grant});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=language::translate(&request,cancel)?;
+            let used=result["progress"]["grantWork"].as_u64().ok_or("E_LANGUAGE_TRANSLATION: missing native work receipt")?;
+            if used>grant["work"].as_u64().unwrap_or(0){return Err("E_RESOURCE: native translation exceeded grant".into());}
+            let realized=result["state"]=="realized"&&result["semanticTransfer"]==true&&
+                result["source"]["state"]=="understood"&&result["source"]["interpretations"].as_array().is_some_and(|r|r.len()==1)&&
+                result["source"]["interpretations"][0]["surfaceReplayed"]==true&&
+                result["translation"]["text"].as_str().is_some_and(|text|!text.is_empty())&&result["worldFactsAsserted"]==false;
+            experience(s,"language.translate",used,(result["state"]!="suspended").then_some(realized),Value::Null);
+            if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());
+                s.blocker=json!({"kind":result["suspension"],"policyBoundary":result["policyBoundary"]});
+            }else if realized{
+                s.interpretations=result["source"]["interpretations"].clone();
+                // Surface replay proved the selected literal, not the entire
+                // surrounding instruction. Make that scope explicit.
+                if let Some(reading)=s.interpretations.get_mut(0){
+                    reading["surfaceScope"]=json!("explicit-translation-source");
+                    reading["surfaceText"]=s.meaning["sourceText"].clone();
+                    reading["utteranceSurfaceReplayed"]=json!(false);
+                }
+                s.responses.push(result["translation"].clone());
+                s.answers=json!({"status":"translated","semanticTransfer":true,
+                    "sourceLanguage":result["source"]["interpretations"][0]["tree"]["nodes"].as_array()
+                        .and_then(|nodes|nodes.iter().find(|node|node["id"]==result["source"]["interpretations"][0]["tree"]["root"]))
+                        .map(|node|node["features"]["language"].clone()),
+                    "targetLanguage":s.meaning["targetLanguage"],"generalTranslationQualified":false,"worldFactsAsserted":false});
+                s.language=nonempty(&s.meaning,"targetLanguage")?;
+                s.pending=None;s.blocker=Value::Null;s.phase="done".into();
+            }else{reject(s,"translation-evidence",json!({"state":result["state"],"reason":result["suspension"],
+                "generalTranslationQualified":false}));}
         },
         "formal"=>{
             // Preserve the actual WP09 source compiler/evaluator. Successful full
@@ -1006,7 +1076,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"learning-updated"));
+    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"learning-updated"|"translated"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the

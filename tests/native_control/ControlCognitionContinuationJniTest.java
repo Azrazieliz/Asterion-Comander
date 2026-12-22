@@ -163,6 +163,14 @@ public final class ControlCognitionContinuationJniTest {
         check(french.getBoolean("objectiveComplete"),"French acquisition was disconnected from normal chat");
         JSONObject frenchReply=runtime.converse(request("Quels objets conserve Astra ?","conversation-b").put("language","auto"),()->false);
         check(frenchReply.getString("answer").equals("Astra conserve memory."),"French semantic roles or retained context changed");
+        JSONObject translation=runtime.converse(request("Translate \"Nexus uses memory.\" into French.","translation-only"),()->false);
+        check(translation.getBoolean("objectiveComplete")&&"Nexus utilise memory.".equals(translation.opt("answer"))&&
+            "fr".equals(translation.opt("responseLanguage")),"Normal Chat failed actual acquired native translation");
+        check("completed".equals(ControlCognitiveResult.reply("cognition.converse",translation).state())&&
+            ControlCognitiveResult.reply("cognition.converse",translation).text().equals(translation.getString("answer")),
+            "The actual translated receipt was not displayed by the production conversation renderer");
+        check(translation.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").length()==0&&
+            !translation.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Translation asserted source content or executed an effect");
         JSONObject inventory=runtime.execute(new JSONObject().put("operation","control.capabilities.read")
             .put("project","Cognitive integration").put("conversation_id","conversation-a"));
         check(inventory.getBoolean("runtimeLoaded")&&!inventory.getBoolean("independentlyQualified"),
@@ -174,6 +182,9 @@ public final class ControlCognitionContinuationJniTest {
         JSONObject capabilityReply=runtime.converse(request("What can you do?","conversation-a"),()->false);
         check(capabilityReply.getBoolean("objectiveComplete")&&"capability-inventory".equals(capabilityReply.getJSONObject("answers").opt("status"))&&
             capabilityReply.getString("answer").contains("Native conversational voice (not acquired)"),"Native Chat did not deliver the live capability inventory");
+        check("completed".equals(ControlCognitiveResult.reply("cognition.converse",capabilityReply).state())&&
+            ControlCognitiveResult.reply("cognition.converse",capabilityReply).text().equals(capabilityReply.getString("answer")),
+            "The actual capability receipt was not displayed by the production conversation renderer");
         check(!capabilityReply.getJSONObject("answers").getBoolean("independentlyQualified")&&
             !capabilityReply.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Capability inquiry granted unearned qualification or effect");
         JSONObject empty=runtime.execute(new JSONObject().put("operation","control.capabilities.read")

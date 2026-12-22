@@ -194,9 +194,24 @@ public final class ControlCognitivePresentation {
                     if(exact!=null)return completedQueryReply(envelope,result,answers,exact,historyOff);
                 }
             }
+            JSONObject grounding=result.optJSONObject("grounding"),plan=result.optJSONObject("plan");
+            boolean noEffects=grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            if("translated".equals(status)&&answer!=null&&meaning!=null&&"translate".equals(meaning.opt("act"))&&
+                noEffects&&Boolean.TRUE.equals(answers.opt("semanticTransfer"))&&Boolean.FALSE.equals(answers.opt("worldFactsAsserted"))&&
+                Boolean.FALSE.equals(answers.opt("generalTranslationQualified"))&&answers.opt("targetLanguage") instanceof String target&&
+                target.equals(result.opt("responseLanguage"))&&target.equals(meaning.opt("targetLanguage")))
+                return new Reply(answer,"completed");
+            if("capability-inventory".equals(status)&&answer!=null&&meaning!=null&&"invoke".equals(meaning.opt("act"))&&
+                plan!=null&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))&&noEffects&&
+                Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(answers.opt("independentlyQualified"))&&
+                answers.opt("observedAtMs") instanceof Number)
+                return new Reply(answer,"completed");
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 answer!=null)return completedQueryReply(envelope,result,answers,answer,historyOff);
             message="No complete answer was established.";
+        }else if("translation-evidence".equals(kind)&&INTERACTION.equals(result.opt("schema"))&&
+                "unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
+            message="I couldn’t verify a complete translation with the acquired language knowledge.";
         }else if("undefined-division".equals(kind)&&INTERACTION.equals(result.opt("schema"))
                 &&"unresolved".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
             message="Division by zero is undefined. Check the divisor and try again.";
