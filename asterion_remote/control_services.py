@@ -27,11 +27,13 @@ class ScriptRun(BaseModel):
     script_id: str = Field(min_length=1, max_length=80)
     arguments: list[str] = Field(default_factory=list, max_length=32)
     cwd: str = "."
+    request_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
 class BatchRequest(BaseModel):
     jobs: list[ScriptRun] = Field(min_length=1, max_length=16)
     mode: str = Field(default="parallel", pattern="^(parallel|sequential)$")
+    request_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
 def safe_script(script_id: str) -> Path:

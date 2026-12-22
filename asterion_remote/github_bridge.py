@@ -5,6 +5,8 @@ Only operate the private repo explicitly owned by the user; no public endpoints.
 import base64, hashlib, io, json, os, re, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from .command_contract import PC_COMMAND_MAX_CHARS
+from .durable_commands import command_fingerprint
+from .command_intents import native_command_id, script_binding, SCRIPT_OPS, SCRIPT_BATCH
 
 REPO=os.environ.get('ASTERION_BRIDGE_REPO','Azrazieliz/Asterion-Control-Bridge')
 GH='https://api.github.com/repos/'+REPO
@@ -299,10 +301,39 @@ def folder_operation_body(request):
     return dict(args,request_id=ident)
 
 
+def pc_execution_binding(request):
+    operation=request["op"];bridge_id=request.get("id")
+    if not isinstance(bridge_id,str) or not NAME.fullmatch(bridge_id):
+        raise ValueError("Invalid authorized Bridge command identity")
+    args=request.get("params",{})
+    if operation in SCRIPT_OPS:
+        return script_binding(bridge_id,operation,args)
+    if operation!="pc_command" or not isinstance(args,dict) or set(args)-{"command","cwd","request_id"}:
+        raise ValueError("Invalid native command arguments")
+    command,cwd=args.get("command"),args.get("cwd",".")
+    if not isinstance(command,str) or not 1<=len(command)<=PC_COMMAND_MAX_CHARS:
+        raise ValueError(f"Command must contain 1–{PC_COMMAND_MAX_CHARS} characters")
+    if not isinstance(cwd,str) or not 1<=len(cwd)<=4096 or "\x00" in cwd:
+        raise ValueError("Invalid authorized working directory")
+    identity=native_command_id(bridge_id,operation)
+    if "request_id" in args and args["request_id"]!=identity:
+        raise ValueError("Native command identity differs from Bridge admission")
+    return {"id":identity,"request_fingerprint":command_fingerprint(command,cwd)}
+
+
 def run(request,key):
     op=request['op']
     args=request.get('params',{})
     if not isinstance(args,dict): raise ValueError('Invalid arguments')
+    if op in SCRIPT_OPS or op=="pc_command" and request.get("id") is not None:
+        binding=pc_execution_binding(request)
+        return pc(ALLOWED[op][1],key,"POST",dict(args,request_id=binding["id"]))
+    if op=="pc_script_batch_status":
+        ident=args.get("batch_id")
+        if set(args)!={"batch_id"} or not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident):
+            raise ValueError("Invalid retained saved-script batch identity")
+        return pc("/api/v1/internal/scripts/batch/"+ident,key)
+
     # Explicit Windows archive preparation/restoration. Reuse the local
     # authorized folder job; no shell, arbitrary phone URI or new transfer
     # protocol. The subsequent archive transfer is separately authorized.

@@ -127,3 +127,33 @@ def test_command_stop_acknowledges_only_finished_process(monkeypatch):
         CREATE_NO_WINDOW=0, TimeoutExpired=__import__('subprocess').TimeoutExpired))
     assert api.stop_command('test-job') == {'ok': True}
     assert proc.finished is True
+
+
+def test_sequential_saved_script_batch_retains_exact_authorized_identity(tmp_path,monkeypatch):
+    from asterion_remote import app as mod
+    import time
+    monkeypatch.setattr(service,"SCRIPT_ROOT",tmp_path)
+    monkeypatch.setattr(mod,"RUNTIME",tmp_path/"runtime")
+    monkeypatch.setattr(mod,"ALLOW_SHELL",True)
+    (tmp_path/"first.py").write_text('print("first")')
+    (tmp_path/"second.py").write_text('print("second")')
+    payload={"request_id":"4"*32,"mode":"sequential",
+             "jobs":[{"script_id":"first"},{"script_id":"second"}]}
+    with TestClient(app) as c:
+        unauthorized=c.post("/api/v1/internal/scripts/batch",json=payload)
+        assert unauthorized.status_code==401
+        first=c.post("/api/v1/internal/scripts/batch",json=payload,headers=AUTH)
+        assert first.status_code==200,first.text
+        assert first.json()["id"]==payload["request_id"]
+        repeated=c.post("/api/v1/internal/scripts/batch",json=payload,headers=AUTH)
+        assert repeated.status_code==200
+        assert [x["id"] for x in repeated.json()["jobs"]]==[x["id"] for x in first.json()["jobs"]]
+        for _ in range(200):
+            result=c.get("/api/v1/internal/scripts/batch/"+payload["request_id"],headers=AUTH).json()
+            if result["phase"] in ("finished","failed","cancelled","outcome_unknown"):break
+            time.sleep(.025)
+        assert result["phase"]=="finished",result
+        assert all(child["exit_code"]==0 for child in result["jobs"])
+        (tmp_path/"second.py").write_text('print("changed")')
+        conflict=c.post("/api/v1/internal/scripts/batch",json=payload,headers=AUTH)
+        assert conflict.status_code==409

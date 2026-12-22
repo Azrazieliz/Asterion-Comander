@@ -9,6 +9,7 @@ from pathlib import Path
 from . import github_bridge
 from .github_bridge import NAME,local_token,run
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
+from .command_intents import SCRIPT_OPS, SCRIPT_BATCH, native_command_id, batch_outcome
 
 REPO='Azrazieliz/Asterion-Control-Bridge'
 URL='https://github.com/'+REPO+'.git'
@@ -97,7 +98,8 @@ TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_resume","p
 RESUME_OPERATIONS=frozenset(("phone_transfer_resume","phone_export_resume"))
 PRECOMMITTED_TRANSFER_OPERATIONS=frozenset(("phone_transfer_start","phone_transfer_batch_start"))
 FOLDER_OPERATION="pc_folder_operation_start"
-PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}
+COMMAND_OPERATIONS=SCRIPT_OPS|{"pc_command"}
+PRECOMMITTED_OPERATIONS=PRECOMMITTED_TRANSFER_OPERATIONS|{FOLDER_OPERATION}|COMMAND_OPERATIONS
 FOLDER_STATES=frozenset(("queued","packing","verifying","restoring","completed","failed","cancelled","outcome_unknown"))
 REVERSE_OPERATIONS=frozenset(("phone_export_receive","phone_export_resume"))
 TRANSFER_STATES=frozenset(("queued","hashing","starting","transferring","verifying","publishing","cancelling",
@@ -239,6 +241,23 @@ def _batch_summary(job,expected):
     return {"files_total":count,"files_verified":verified,"size":total,"bytes_sent":sent,"children":children}
 
 
+def _command_receipt_matches(binding,response,operation):
+    if (not isinstance(binding,dict) or not isinstance(response,dict)
+            or not _native_id(binding.get("id")) or response.get("id")!=binding["id"]
+            or not isinstance(binding.get("request_fingerprint"),str)
+            or not re.fullmatch(r"[a-f0-9]{64}",binding["request_fingerprint"])
+            or response.get("request_fingerprint")!=binding["request_fingerprint"]
+            or type(response.get("durable_contract")) is not int or response["durable_contract"]!=1):
+        return False
+    if operation==SCRIPT_BATCH:
+        return (response.get("kind")=="command_batch" and response.get("mode")==binding.get("mode")
+                and response.get("phase") in ("claimed","running","finished","failed","cancelled","outcome_unknown")
+                and isinstance(response.get("jobs"),list) and len(response["jobs"])==binding.get("children_total"))
+    return (response.get("phase") in ("claimed","recording","running","finished","failed","cancelled","outcome_unknown")
+            and type(response.get("stop_requested")) is bool
+            and (response.get("exit_code") is None or type(response["exit_code"]) is int))
+
+
 def reconcile_jobs(key,pending,*,publish_now=True):
     """Preserve uncertain execution without replaying side-effecting commands."""
     changed=[]
@@ -247,6 +266,37 @@ def reconcile_jobs(key,pending,*,publish_now=True):
             changed.append(Path('results')/(identity+'.json'))
     for path,receipt in pending:
         identity=path.stem
+        operation=receipt.get("operation")
+        if operation in COMMAND_OPERATIONS:
+            binding=receipt.get("result")
+            if not isinstance(binding,dict) or binding.get("id")!=native_command_id(identity,operation):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Original command binding unavailable"));continue
+            expected=binding["id"]
+            try:
+                job=run({"op":"pc_script_batch_status","params":{"batch_id":expected}} if operation==SCRIPT_BATCH
+                        else {"op":"pc_job_status","params":{"job_id":expected}},key)
+            except urllib.error.HTTPError as exc:
+                if exc.code==404:
+                    record(identity,dict(receipt,ok=False,status="uncertain",error="Original command receipt unavailable; no replay"))
+                continue
+            except Exception:
+                continue
+            if not _command_receipt_matches(binding,job,operation):
+                record(identity,dict(receipt,ok=False,status="uncertain",error="Exact native command receipt identity unverified; no replay"));continue
+            if operation==SCRIPT_BATCH:
+                state,children=batch_outcome(binding,job)
+                if state=="pending":continue
+                result={**binding,"phase":job["phase"],"children":children}
+            else:
+                phase=job["phase"]
+                if phase in ("claimed","recording","running"):continue
+                code=job.get("exit_code")
+                state=("complete" if phase=="finished" and type(code) is int and code==0 and job["stop_requested"] is False
+                       else "error" if phase in ("failed","cancelled") or phase=="finished" and type(code) is int else "uncertain")
+                result={**binding,"phase":phase,"exit_code":code,"output_tail":str(job.get("output",""))[-1600:]}
+            record(identity,dict(receipt,ok=state=="complete",status=state,result=result,
+                error="" if state=="complete" else "Native command did not produce verified successful completion"))
+            continue
         if receipt.get("operation")==FOLDER_OPERATION:
             expected=github_bridge.folder_operation_request_id({"id":identity})
             binding=receipt.get("result")
@@ -764,7 +814,9 @@ def cycle(key):
             task=json.loads(request.read_text('utf8'))
             if not isinstance(task,dict) or task.get('id')!=identity or not isinstance(task.get('op'),str):
                 raise ValueError('Invalid request identity')
-            if task['op']=='phone_transfer_start':
+            if task['op'] in COMMAND_OPERATIONS:
+                marker.update(operation=task['op'],result=github_bridge.pc_execution_binding(task))
+            elif task['op']=='phone_transfer_start':
                 native_id=github_bridge.forward_transfer_request_id(task)
                 marker.update(operation='phone_transfer_start',result={'id':native_id})
             elif task["op"] in RESUME_OPERATIONS:
@@ -792,12 +844,16 @@ def cycle(key):
             response=run(task,key)
             transfer=task['op'] in TRANSFER_OPERATIONS
             folder=task['op']==FOLDER_OPERATION
-            asynchronous=task['op']=='pc_command' or transfer or folder
+            command=task['op'] in COMMAND_OPERATIONS
+            asynchronous=command or transfer or folder
             expected=FOLDER_STATES if folder else TRANSFER_STATES if transfer else frozenset(("running",))
             observed=response.get("id") if isinstance(response,dict) else None
             phase=response.get("state" if folder else "status") if isinstance(response,dict) else None
             accepted=(asynchronous and isinstance(phase,str) and phase in expected and _native_id(observed)
                 and (task['op'] not in REVERSE_OPERATIONS or response.get('direction')=='phone_to_pc'))
+            if command:
+                accepted=_command_receipt_matches(marker.get("result"),response,task["op"])
+                if accepted:response={**marker["result"],"phase":response["phase"]}
             if accepted and task["op"] in ("phone_transfer_start","phone_transfer_resume"):
                 accepted=response.get("direction","pc_to_phone")=="pc_to_phone"
             if "result" in marker and _native_id(observed) and observed!=marker["result"]["id"]:
@@ -825,7 +881,7 @@ def cycle(key):
                 reply={'id':identity,'ok':True,
                        'status':'accepted' if accepted else 'complete',
                        'result':response}
-            if accepted and (transfer or folder):
+            if accepted and (command or transfer or folder):
                 reply['operation']=task['op']
             reply['elapsed_ms']=round((time.monotonic()-started)*1000)
         except urllib.error.HTTPError as exc:

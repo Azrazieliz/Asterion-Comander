@@ -24,6 +24,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .command_contract import PC_COMMAND_MAX_CHARS
+from .durable_commands import DurableJobs, JobMissing, JobConflict, JobCapacity, JobUnavailable, command_fingerprint, script_source_pin
+from .command_intents import script_intent, script_batch_intent, script_fingerprint
 from .security import configured_token, require_token
 from .lan_renewal import Renewal, renew
 from .native_routes import router as phone_router
@@ -37,7 +39,7 @@ from .browser_crawler import router as browser_crawler_router
 from .owner_apk_delivery import router as owner_apk_delivery_router
 from .pairing import router as pairing_router, start_discovery, stop_discovery, create_code
 from .live_stream import install_stream
-from .control_services import ScriptRun, BatchRequest, script_command, script_list, host_health
+from .control_services import ScriptRun, BatchRequest, safe_script, script_command, script_list, host_health
 
 ROOT = Path(os.getenv('ASTERION_REMOTE_ROOT', str(Path.home()))).expanduser().resolve()
 EXTRA_ROOTS = [Path(x).expanduser().resolve() for x in os.getenv('ASTERION_ALLOWED_ROOTS', '').split(os.pathsep) if x.strip()]
@@ -48,7 +50,11 @@ ADB_EXE = os.getenv('ASTERION_ADB', 'adb')
 MAX_READ = 2_000_000
 MAX_UPLOAD = int(os.getenv('ASTERION_UPLOAD_LIMIT_BYTES', '0'))  # 0 disables size limit; streamed to disk
 COMMAND_LOCK = Lock()
+# Legacy handles remain readable/stoppable during an in-process migration;
+# every new command uses the single durable recorder, never both launchers.
 COMMANDS: dict[str, dict] = {}
+_COMMAND_STORE_LOCK=Lock()
+_COMMAND_STORE=None
 STATIC = Path(__file__).parent / 'static'
 
 app = FastAPI(title='Asterion Control', version='0.8.0', docs_url='/docs', redoc_url=None)
@@ -348,37 +354,58 @@ def search_files(q: str = Query(min_length=1, max_length=120), path: str = '.', 
 class CommandRequest(BaseModel):
     command: str = Field(min_length=1, max_length=PC_COMMAND_MAX_CHARS)
     cwd: str = '.'
+    request_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+
+
+def _command_store():
+    global _COMMAND_STORE
+    with _COMMAND_STORE_LOCK:
+        if _COMMAND_STORE is None or _COMMAND_STORE.root != RUNTIME.resolve():
+            _COMMAND_STORE=DurableJobs(RUNTIME)
+        return _COMMAND_STORE
+
+
+def _require_legacy_commands_drained():
+    with COMMAND_LOCK:
+        if any(row["proc"].poll() is None for row in COMMANDS.values()):
+            raise HTTPException(409,"Legacy managed work must settle before admitting durable commands")
+
+
+def _command_call(operation):
+    try:
+        return operation(_command_store())
+    except JobMissing as exc:
+        raise HTTPException(404,str(exc)) from exc
+    except JobConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    except JobCapacity as exc:
+        raise HTTPException(429,str(exc),headers={'Retry-After':'10'}) from exc
+    except JobUnavailable as exc:
+        raise HTTPException(503,str(exc)) from exc
 
 
 @app.post('/api/v1/commands', dependencies=[Depends(require_token)])
 def launch_command(data: CommandRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
+    cwd=safe_path(data.cwd)
     if not cwd.is_dir():
         raise HTTPException(404, 'Working directory not found')
-    with COMMAND_LOCK:
-        if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
-            raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
-        jobid = uuid.uuid4().hex
-        logs = RUNTIME / 'processes'
-        logs.mkdir(parents=True, exist_ok=True)
-        logfile = logs / f'{jobid}.log'
-        with logfile.open('wb') as out:
-            proc = subprocess.Popen(data.command, shell=True, cwd=cwd, stdout=out,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != 'nt',
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time()}
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
+    _require_legacy_commands_drained()
+    return _command_call(lambda store:store.submit(
+        {"kind":"shell","command":data.command,"cwd":str(cwd)},
+        data.request_id,command_fingerprint(data.command,data.cwd)))
 
 
 @app.get('/api/v1/commands', dependencies=[Depends(require_token)])
-def list_commands():
+def list_commands(limit: Annotated[int, Query(ge=1,le=1000)] = 200,
+                  before: Annotated[str | None, Query(pattern=r'^[a-f0-9]{32}$')] = None):
+    result=_command_call(lambda store:store.inventory(limit,before))
     with COMMAND_LOCK:
-        return {'items': [{'id': k, 'pid': v['proc'].pid,
-                           'status': 'running' if v['proc'].poll() is None else 'finished'}
-                          for k, v in COMMANDS.items()]}
+        legacy=[{"id":key,"pid":row["proc"].pid,"status":"running" if row["proc"].poll() is None else "finished",
+                 "legacy_handle":True} for key,row in COMMANDS.items()]
+    if before is None:result["items"]=legacy+result["items"]
+    return result
 
 
 @app.get('/api/v1/commands/{jobid}', dependencies=[Depends(require_token)])
@@ -386,7 +413,7 @@ def command_status(jobid: str):
     with COMMAND_LOCK:
         row = COMMANDS.get(jobid)
     if not row:
-        raise HTTPException(404, 'Unknown job')
+        return _command_call(lambda store:store.status(jobid))
     proc, log = row['proc'], row['log']
     with log.open('rb') as f:
         f.seek(max(0, log.stat().st_size - 64000))
@@ -400,7 +427,10 @@ def stop_command(jobid: str):
     with COMMAND_LOCK:
         row = COMMANDS.get(jobid)
     if not row:
-        raise HTTPException(404, 'Unknown job')
+        result=_command_call(lambda store:store.stop(jobid))
+        if result.get("ok") is not True:
+            raise HTTPException(409,"Stop retained; exact terminal receipt not yet available")
+        return result
     if row['proc'].poll() is None:
         if os.name == 'nt':
             try:
@@ -432,52 +462,62 @@ def internal_scripts():
     return {'items': script_list()}
 
 
+def _saved_script_spec(data,cwd):
+    path=safe_script(data.script_id)
+    argv=script_command(data.script_id,data.arguments)
+    if str(path) not in argv:raise HTTPException(409,"Saved script identity changed during admission")
+    try:pin=script_source_pin(path)
+    except (OSError,ValueError) as exc:raise HTTPException(409,"Saved script revision unavailable") from exc
+    return {"kind":"argv","command":argv,"cwd":str(cwd),"source_pin":pin}
+
+
 @app.post('/api/v1/internal/scripts/run', dependencies=[Depends(require_token)])
 def run_saved_script(data: ScriptRun):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    cwd = safe_path(data.cwd)
+    cwd=safe_path(data.cwd)
     if not cwd.is_dir():
         raise HTTPException(404, 'Working directory not found')
-    return _launch_argv(script_command(data.script_id, data.arguments), cwd)
+    try:intent=script_intent(data.model_dump(exclude={'request_id'}))
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    _require_legacy_commands_drained()
+    return _command_call(lambda store:store.submit(
+        _saved_script_spec(data,cwd),
+        data.request_id,script_fingerprint(intent)))
 
 
 @app.post('/api/v1/internal/scripts/batch', dependencies=[Depends(require_token)])
 def run_saved_scripts(data: BatchRequest):
     if not ALLOW_SHELL:
         raise HTTPException(403, 'Shell disabled: set ASTERION_ALLOW_SHELL=1')
-    # The existing process limit is deliberately respected. Sequence mode
-    # is an explicit chain of batch jobs, not an implicit autonomous agent.
-    if data.mode == 'parallel' and len(data.jobs) > 4:
-        raise HTTPException(422, 'At most four simultaneous jobs supported')
-    cmds = []
+    if any(job.request_id is not None for job in data.jobs):
+        raise HTTPException(422,'Child identities are owned by the exact batch')
+    try:intent=script_batch_intent({'mode':data.mode,'jobs':[job.model_dump(exclude={'request_id'}) for job in data.jobs]})
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    cmds=[]
     for job in data.jobs:
-        cwd = safe_path(job.cwd)
+        cwd=safe_path(job.cwd)
         if not cwd.is_dir():
             raise HTTPException(404, 'Working directory not found')
-        cmds.append((script_command(job.script_id, job.arguments), cwd))
-    if data.mode == 'sequential':
-        # For durable unattended chaining, use a single explicitly-authored
-        # Python script; sequential service orchestration is not yet implemented.
-        raise HTTPException(501, 'Sequential batches not implemented; use a saved wrapper script')
-    return {'jobs': [_launch_argv(argv, cwd) for argv,cwd in cmds]}
+        cmds.append(_saved_script_spec(job,cwd))
+    _require_legacy_commands_drained()
+    return _command_call(lambda store:store.submit_batch(cmds,data.mode,data.request_id,script_fingerprint(intent,True)))
 
 
-def _launch_argv(argv: list[str], cwd: Path) -> dict:
-    with COMMAND_LOCK:
-        if sum(1 for row in COMMANDS.values() if row['proc'].poll() is None) >= 4:
-            raise HTTPException(429, 'Maximum four active shell jobs', headers={'Retry-After':'10'})
-        jobid = uuid.uuid4().hex
-        logs = RUNTIME / 'processes'
-        logs.mkdir(parents=True, exist_ok=True)
-        logfile = logs / f'{jobid}.log'
-        with logfile.open('wb') as out:
-            proc = subprocess.Popen(argv, shell=False, cwd=cwd, stdout=out,
-                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                    start_new_session=os.name != 'nt',
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        COMMANDS[jobid] = {'proc': proc, 'log': logfile, 'started': time.time(), 'argv': argv}
-    return {'id': jobid, 'pid': proc.pid, 'status': 'running'}
+@app.get('/api/v1/internal/scripts/batch/{batch_id}', dependencies=[Depends(require_token)])
+def saved_batch_status(batch_id: str):
+    return _command_call(lambda store:store.batch_status(batch_id))
+
+
+@app.post('/api/v1/internal/scripts/batch/{batch_id}/stop', dependencies=[Depends(require_token)])
+def saved_batch_stop(batch_id: str):
+    return _command_call(lambda store:store.stop_batch(batch_id))
+
+
+def _launch_argv(argv: list[str], cwd: Path, request_id=None) -> dict:
+    _require_legacy_commands_drained()
+    return _command_call(lambda store:store.submit(
+        {"kind":"argv","command":argv,"cwd":str(cwd)},request_id))
 
 
 # Real Windows performance actions only touch jobs launched and tracked by Control.
@@ -497,6 +537,10 @@ def managed_performance_status():
                     'id': key, 'pid': proc.pid, 'running': True,
                     'priority_reduced_by_control': '_perf_saved_priority' in item
                 })
+    inventory=_command_call(lambda store:store.inventory())
+    rows.extend({"id":row["id"],"pid":row["pid"],"running":True,
+                 "priority_reduced_by_control":row["priority_reduced_by_control"]}
+                for row in inventory["items"] if row["phase"]=="running")
     return {
         'ok': True, 'managed_jobs_running': len(rows), 'jobs': rows,
         'adjustment_supported': os.name == 'nt',
@@ -543,6 +587,8 @@ def manage_performance_priority(data: ManagedJobPriority):
                     skipped.append({'id': key, 'reason': 'not_managed'})
             except (psutil.NoSuchProcess, psutil.AccessDenied, OSError) as exc:
                 skipped.append({'id': key, 'reason': type(exc).__name__})
+    durable=_command_call(lambda store:store.request_priority(data.mode))
+    applied.extend(durable["applied"]);skipped.extend(durable["skipped"])
     return {
         'ok': True, 'mode': data.mode,
         'applied': applied, 'skipped': skipped,

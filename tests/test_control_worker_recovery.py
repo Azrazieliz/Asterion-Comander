@@ -85,16 +85,19 @@ def test_native_async_job_requires_real_exit_receipt(tmp_path, monkeypatch, exit
         "id": "owner-approved-build", "op": "pc_command",
         "params": {"command": "powershell.exe -File safe.ps1"},
     }), encoding="utf8")
-    jobid = "a" * 32
+    binding = control.github_bridge.pc_execution_binding(json.loads(command.read_text(encoding="utf8")))
+    jobid = binding["id"]
     calls = []
 
     def dispatch(request, key):
         calls.append(request["op"])
         if request["op"] == "pc_command":
-            return {"id": jobid, "status": "running"}
+            return {**binding, "status": "running", "phase": "running", "durable_contract": 1,
+                    "stop_requested": False, "exit_code": None}
         if request["op"] == "pc_job_status":
-            return {"id": jobid, "status": "finished", "exit_code": exit_code,
-                    "output": "Execution evidence"}
+            assert request["params"]["job_id"] == jobid
+            return {**binding, "status": "finished", "phase": "finished", "exit_code": exit_code,
+                    "durable_contract":1, "stop_requested":False, "output": "Execution evidence"}
         raise AssertionError(request)
 
     monkeypatch.setattr(control, "run", dispatch)
@@ -244,3 +247,39 @@ def test_reconciled_and_new_receipts_share_one_publication(tmp_path,monkeypatch)
         if task["op"]=="pc_job_status" else {"ok":True})
     assert control.cycle("redacted")==1
     assert len(published)==1 and len(published[0])==4
+
+def test_precommitted_command_lost_ack_reconciles_exact_job_without_replay(tmp_path,monkeypatch):
+    active=prepare(tmp_path,monkeypatch)
+    request={"id":"exact-owner-command","op":"pc_command","params":{"command":"echo safe"}}
+    (active/"exact-owner-command.json").write_text(json.dumps(request),encoding="utf8")
+    binding=control.github_bridge.pc_execution_binding(request)
+    calls=[]
+    def dispatch(item,key):
+        calls.append(item["op"])
+        if item["op"]=="pc_command":raise TimeoutError("Lost acknowledgement")
+        assert item["op"]=="pc_job_status" and item["params"]["job_id"]==binding["id"]
+        return {**binding,"status":"finished","phase":"finished","durable_contract":1,
+                "stop_requested":False,"exit_code":0,"output":"fixture"}
+    monkeypatch.setattr(control,"run",dispatch)
+    assert control.cycle("private-key")==1
+    assert control.cycle("private-key")==0
+    receipt=json.loads((tmp_path/"results"/"exact-owner-command.json").read_text())
+    assert receipt["status"]=="complete" and receipt["ok"] is True
+    assert calls==["pc_command","pc_job_status"]
+
+
+def test_precommitted_command_rejects_mismatched_fingerprint(tmp_path,monkeypatch):
+    active=prepare(tmp_path,monkeypatch)
+    request={"id":"different-receipt","op":"pc_command","params":{"command":"echo safe"}}
+    (active/"different-receipt.json").write_text(json.dumps(request),encoding="utf8")
+    binding=control.github_bridge.pc_execution_binding(request)
+    calls=[]
+    def dispatch(item,key):
+        calls.append(item["op"])
+        return {**binding,"request_fingerprint":"0"*64,"status":"finished","phase":"finished",
+                "durable_contract":1,"stop_requested":False,"exit_code":0}
+    monkeypatch.setattr(control,"run",dispatch)
+    control.cycle("private-key");control.cycle("private-key")
+    receipt=json.loads((tmp_path/"results"/"different-receipt.json").read_text())
+    assert receipt["status"]=="uncertain" and receipt["ok"] is False
+    assert calls==["pc_command","pc_job_status"]
