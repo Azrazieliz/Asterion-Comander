@@ -1050,6 +1050,22 @@ fn acquired_compositional_objective_selects_and_executes_a_grounded_concept(){
     assert_eq!(result["answers"]["result"],json!({"task":"summarize","item":"alpha"}));
     assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
     assert_eq!(result["objectiveComplete"],true);
+    let steps=json!([
+        {"id":"first","lexeme":"review-fixture:review","programDigest":review["programDigest"],"evidenceDigest":review["evidenceDigest"],"input":"alpha"},
+        {"id":"second","lexeme":"review-fixture:summarize","programDigest":summarize["programDigest"],"evidenceDigest":summarize["evidenceDigest"],
+            "input":{"kind":"prior-concept-result","step":"first","path":"/item"}}
+    ]);
+    let mut composed=json!({"operation":"cognition.language.compose_grounded","model":acquired["model"],"steps":steps,"grant":{"steps":1,"memoryBytes":268435456u64}});
+    let mut invalid=composed.clone();invalid["steps"][0]["input"]=json!({"kind":"prior-concept-result","step":"second"});
+    assert!(dispatch(invalid).is_err());
+    let mut renewals=0;
+    let combined=loop{let r=dispatch(composed.clone()).unwrap();renewals+=1;
+        if r["state"]!="suspended"{break r;}composed["checkpoint"]=r["checkpoint"].clone();assert!(renewals<100);};
+    assert!(renewals>1);assert_eq!(combined["state"],"completed");
+    assert_eq!(combined["result"],json!({"task":"summarize","item":"alpha"}));
+    assert_eq!(combined["stepResults"]["first"],json!({"task":"review","item":"alpha"}));
+    assert_eq!(combined["receipts"].as_array().unwrap().len(),2);
+    assert_eq!(combined["externalEffectsAuthorized"],false);
     let mut unknown=request("Review UnseenArtifact.","owner/unfamiliar-lexical-object");unknown["model"]=acquired["model"].clone();
     let partial=finish(unknown,20000);
     assert_ne!(partial["answers"]["status"],"grounded-concept-computed");

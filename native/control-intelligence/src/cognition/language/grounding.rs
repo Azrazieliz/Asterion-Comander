@@ -161,3 +161,132 @@ pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "checkpoint":{"schema":"asterion.control.grounded-application/1","binding":binding,"machine":result["checkpoint"]},
         "programDigest":meaning["programDigest"],"evidenceDigest":meaning["evidenceDigest"],"sourceEvidence":candidates[0].sources,"externalEffectsAuthorized":false}))
 }
+
+/// A general composition of independently grounded pure operational concepts.
+/// Inputs may reference completed predecessor values by standard JSON pointer.
+/// No program is transported by a request and no external action is possible.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct CompositionState{
+    schema:String,binding:String,cursor:usize,values:BTreeMap<String,Value>,receipts:Vec<Value>,
+    pending:Option<Value>,sources:BTreeSet<String>,native_steps:u64,digest:String,
+}
+fn seal_composition(state:&mut CompositionState)->Result<(),String>{
+    state.digest.clear();state.digest=digest("control-grounded-composition-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())
+}
+fn prior_reference(value:&Value)->Result<Option<(&str,&str)>,String>{
+    if value["kind"]!="prior-concept-result"{return Ok(None);}
+    if value.as_object().is_none_or(|o|o.keys().any(|k|!matches!(k.as_str(),"kind"|"step"|"path"))){
+        return Err("E_LANGUAGE_GROUNDING: exact prior-result reference shape".into());
+    }
+    let step=text(value,"step")?;let path=value.get("path").map(|v|v.as_str().ok_or("E_LANGUAGE_GROUNDING: result pointer text")).transpose()?.unwrap_or("");
+    if !path.is_empty()&&!path.starts_with('/'){return Err("E_LANGUAGE_GROUNDING: result pointer must be relative JSON pointer".into());}
+    let mut chars=path.chars();
+    while let Some(c)=chars.next(){if c=='~'&&!matches!(chars.next(),Some('0'|'1')){return Err("E_LANGUAGE_GROUNDING: invalid JSON pointer escape".into());}}
+    Ok(Some((step,path)))
+}
+fn validate_composition_input(value:&Value,prior:&BTreeSet<String>)->Result<(),String>{
+    if !crate::cognition::semantic::variables(value).is_empty(){return Err("E_LANGUAGE_GROUNDING: composition input requires grounded values".into());}
+    let mut pending=vec![value];
+    while let Some(value)=pending.pop(){
+        if let Some((step,_))=prior_reference(value)?{
+            if !prior.contains(step){return Err("E_LANGUAGE_GROUNDING: result reference must target a completed predecessor".into());}
+            continue;
+        }
+        if value["kind"]=="unresolved-lexical-reference"{
+            return Err("E_LANGUAGE_GROUNDING: composition input requires grounded values".into());
+        }
+        match value{Value::Array(v)=>pending.extend(v),Value::Object(v)=>pending.extend(v.values()),_=>{}}
+    }
+    Ok(())
+}
+fn resolve_composition_input(value:&Value,results:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
+    if depth>256{return Err("E_RESOURCE: grounded composition JSON stack admission".into());}
+    if let Some((step,path))=prior_reference(value)?{
+        return results.get(step).and_then(|v|v.pointer(path)).cloned().ok_or("E_LANGUAGE_GROUNDING: predecessor result path unavailable".into());
+    }
+    Ok(match value{
+        Value::Array(values)=>Value::Array(values.iter().map(|v|resolve_composition_input(v,results,depth+1)).collect::<Result<Vec<_>,_>>()?),
+        Value::Object(values)=>Value::Object(values.iter().map(|(k,v)|Ok((k.clone(),resolve_composition_input(v,results,depth+1)?))).collect::<Result<serde_json::Map<String,Value>,String>>()?),
+        _=>value.clone(),
+    })
+}
+pub(super) fn compose(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let model=read_model(request)?;
+    let steps=array(request,"steps")?;
+    if steps.is_empty(){return Err("E_LANGUAGE_GROUNDING: nonempty composition steps".into());}
+    let mut prior=BTreeSet::new();
+    for step in steps{
+        let id=text(step,"id")?;
+        if prior.contains(id){return Err("E_LANGUAGE_GROUNDING: duplicate composition step identity".into());}
+        for field in ["lexeme","programDigest","evidenceDigest"]{text(step,field)?;}
+        validate_composition_input(step.get("input").ok_or("E_LANGUAGE_GROUNDING: composition step input")?,&prior)?;
+        prior.insert(id.into());
+    }
+    let result_step=request["resultStep"].as_str().unwrap_or(text(steps.last().unwrap(),"id")?);
+    if !prior.contains(result_step){return Err("E_LANGUAGE_GROUNDING: selected result step absent".into());}
+    let binding=digest("control-grounded-composition-input",&json!({"model":model.revision,"steps":steps,"resultStep":result_step}))?;
+    let mut state=if let Some(cp)=request.get("checkpoint"){
+        let mut state:CompositionState=serde_json::from_value(cp.clone()).map_err(|e|format!("E_CHECKPOINT: grounded composition: {e}"))?;
+        let pin=state.digest.clone();seal_composition(&mut state)?;
+        if state.schema!="asterion.control.grounded-composition/1"||pin!=state.digest||state.binding!=binding||state.cursor>steps.len()||
+            state.receipts.len()!=state.cursor||state.values.len()!=state.cursor||
+            steps[..state.cursor].iter().zip(&state.receipts).any(|(step,receipt)|step["id"]!=receipt["id"]||
+                step["programDigest"]!=receipt["programDigest"]||step["evidenceDigest"]!=receipt["evidenceDigest"]||
+                !state.values.contains_key(step["id"].as_str().unwrap_or(""))){
+            return Err("E_LANGUAGE_GROUNDING: changed or invalid composition continuation".into());
+        }
+        state
+    }else{CompositionState{schema:"asterion.control.grounded-composition/1".into(),binding,cursor:0,values:BTreeMap::new(),receipts:vec![],pending:None,sources:BTreeSet::new(),native_steps:0,digest:String::new()}};
+    let limit=request["grant"]["steps"].as_u64().unwrap_or(10000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+    if limit==0||memory==0{return Err("E_RESOURCE: positive renewable composition grants required".into());}
+    let mut used=0;let mut blocker=Value::Null;let mut rejected=false;
+    while state.cursor<steps.len()&&used<limit{
+        if cancel.load(std::sync::atomic::Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+        let retained=bytes(&state)?.saturating_add(bytes(request)?);
+        if retained>=memory{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});break;}
+        let step=&steps[state.cursor];
+        let input=match resolve_composition_input(&step["input"],&state.values,0){
+            Ok(input)=>input,
+            Err(error)=>{blocker=json!({"kind":"operand-reference","step":step["id"],"detail":error});rejected=true;break;}
+        };
+        let mut invocation=json!({"operation":"cognition.language.apply_grounded","model":request["model"],"lexeme":step["lexeme"],
+            "programDigest":step["programDigest"],"evidenceDigest":step["evidenceDigest"],"input":input,
+            "grant":{"steps":limit-used,"memoryBytes":memory-retained}});
+        if let Some(cp)=&state.pending{invocation["checkpoint"]=cp.clone();}
+        let result=match apply(&invocation,cancel){
+            Ok(result)=>result,
+            Err(error) if error.starts_with("E_CANCELLED")=>{blocker=json!({"kind":"interrupted"});break;},
+            Err(error) if error.starts_with("E_RESOURCE")=>{blocker=json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error});break;},
+            Err(error)=>{blocker=json!({"kind":"operational-concept-evidence","step":step["id"],"detail":error});rejected=true;break;}
+        };
+        let native_steps=result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0);
+        state.native_steps=state.native_steps.checked_add(native_steps).ok_or("E_RESOURCE: grounded composition counter")?;
+        let charge=if result["state"]=="completed"{native_steps.max(1)}else{native_steps};
+        if charge>limit-used{return Err("E_INVARIANT: grounded concept exceeded its admitted work".into());}
+        used+=charge;
+        if result["state"]=="suspended"{
+            state.pending=Some(result["checkpoint"].clone());
+            blocker=reserved_blocker(result["blocker"].clone(),retained);
+            break;
+        }
+        if result["state"]!="completed"||result["programDigest"]!=step["programDigest"]||result["evidenceDigest"]!=step["evidenceDigest"]||result["externalEffectsAuthorized"]!=false{
+            blocker=json!({"kind":"operational-concept-evidence","step":step["id"],"state":result["state"],"alternatives":result["alternatives"]});rejected=true;break;
+        }
+        let sources=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded composition source attribution")?;
+        if sources.is_empty(){return Err("E_EVIDENCE: grounded composition has no original source evidence".into());}
+        for source in sources{state.sources.insert(source.as_str().ok_or("E_EVIDENCE: grounded composition source identity")?.into());}
+        state.values.insert(text(step,"id")?.into(),result["result"].clone());
+        state.receipts.push(json!({"id":step["id"],"programDigest":step["programDigest"],"evidenceDigest":step["evidenceDigest"],
+            "receipt":result["receipt"],"sourceEvidence":sources,"externalEffectsAuthorized":false}));
+        state.pending=None;state.cursor+=1;
+    }
+    let complete=state.cursor==steps.len();
+    let result=if complete{state.values[result_step].clone()}else{Value::Null};
+    seal_composition(&mut state)?;
+    Ok(json!({"state":if complete{"completed"}else if rejected{"unresolved"}else{"suspended"},
+        "complete":complete,"objectiveComplete":complete,"result":result,"compositionDigest":state.binding,"stepResults":state.values,
+        "receipts":state.receipts,"sourceEvidence":state.sources,"blocker":blocker,
+        "progress":{"workThisGrant":used,"nativeStepsTotal":state.native_steps,"conceptsCompleted":state.cursor,"conceptsRequired":steps.len(),"previousWorkReplayed":0},
+        "checkpoint":state,"externalEffectsAuthorized":false,"generalConceptualUnderstandingQualified":false}))
+}
