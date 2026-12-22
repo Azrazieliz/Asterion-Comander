@@ -1289,6 +1289,17 @@ fn acquired_input_topology_supports_general_nested_record_and_array_composition(
     let topology=&meaning["observedFitInputShapes"];
     assert_eq!(topology[0]["Object"]["request"]["Object"]["values"]["Array"],json!(["Slot","Slot"]));
     assert!(!topology.to_string().contains("alpha")); // no fitted input contents retained
+    let mut prior=request("Lin keeps blue ink.","utterance:retained-discourse-after-grounding");prior["model"]=acquired["model"].clone();
+    let prior=finish(prior,20000);
+    assert_eq!(prior["answers"]["status"],"supported","{}",brief(&prior));
+    let mut correction=request("Actually, Lin keeps green ink rather than blue ink.","utterance:retained-discourse-correction");
+    correction["model"]=acquired["model"].clone();for field in ["knowledge","discourse","nativeLearning"]{correction[field]=prior["context"][field].clone();}
+    let correction=finish(correction,20000);
+    let bases=correction["context"]["knowledge"]["bases"].as_array().unwrap();
+    assert_eq!(bases.len(),1,"{}",brief(&correction));
+    assert_eq!(bases[0]["atom"],atom("keep",json!(["lin","green ink"]),false),"{}",brief(&correction));
+    assert_eq!(correction["context"]["modelRevision"],acquired["model"]["revision"]);
+
     let mut goal=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired["model"],"inputs":["beta",4,9],
         "target":{"task":"beta","first":4,"second":9},"sourceRoot":"owner/new-nested-objective",
         "grant":{"steps":5,"executionSteps":128,"memoryBytes":256<<20}});

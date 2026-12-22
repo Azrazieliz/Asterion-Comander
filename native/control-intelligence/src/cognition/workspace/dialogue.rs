@@ -759,8 +759,53 @@ fn missing_relation(s:&Interaction)->Option<Value>{
     Some(json!({"form":form,"arguments":[entity,{"var":"object"}],"negative":contracted||explicit,"source":s.source}))
 }
 
+fn exact_surface_in(raw:&str,surface:&str)->bool{
+    let form=surface.to_lowercase();if form.is_empty(){return false;}
+    raw.match_indices(&form).any(|(start,found)|{
+        let end=start+found.len();
+        !raw[..start].chars().next_back().is_some_and(char::is_alphanumeric)&&
+            !raw[end..].chars().next().is_some_and(char::is_alphanumeric)
+    })
+}
+/// Lexical acquisition does not replace the original discourse mechanism.
+/// Admit it only when the exact original structural/lexical evidence remains
+/// intact and the current text does not invoke an added lexical surface.
+/// New learned syntax or competing readings are never overruled by fallback.
+fn original_discourse_retained(current:&Value,base:&Value,text:&str)->bool{
+    if current["revision"]==base["revision"]{return true;}
+    if current["schema"]!=base["schema"]||current["rootCategories"]!=base["rootCategories"]||
+        current["ruleMeanings"]!=base["ruleMeanings"]||current["attachmentOrder"]!=base["attachmentOrder"]{return false;}
+    for field in ["evidence","sourceWorks"]{
+        let(Some(old),Some(now))=(base[field].as_array(),current[field].as_array())else{return false;};
+        let now=now.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+        if old.iter().any(|v|v.as_str().is_none_or(|v|!now.contains(v))){return false;}
+    }
+    let(Some(old),Some(now))=(base["grammar"].as_object(),current["grammar"].as_object())else{return false;};
+    if old.len()!=now.len()||old.iter().any(|(key,value)|!matches!(key.as_str(),"revision"|"lexemes"|"featureDomains")&&now.get(key)!=Some(value)){return false;}
+    let(Some(old_domains),Some(now_domains))=(base["grammar"]["featureDomains"].as_object(),current["grammar"]["featureDomains"].as_object())else{return false;};
+    if old_domains.len()!=now_domains.len()||old_domains.iter().any(|(key,value)|{
+        let(Some(old),Some(now))=(value.as_array(),now_domains.get(key).and_then(Value::as_array))else{return true;};
+        old.iter().any(|v|!now.contains(v))
+    }){return false;}
+    let(Some(old_meanings),Some(now_meanings))=(base["lexicalMeanings"].as_object(),current["lexicalMeanings"].as_object())else{return false;};
+    if old_meanings.iter().any(|(key,value)|now_meanings.get(key)!=Some(value)){return false;}
+    let(Some(old_lexemes),Some(now_lexemes))=(base["grammar"]["lexemes"].as_array(),current["grammar"]["lexemes"].as_array())else{return false;};
+    let mut index=BTreeMap::new();for row in now_lexemes{
+        let Some(id)=row["id"].as_str()else{return false;};
+        if index.insert(id,row).is_some(){return false;}
+    }
+    let mut original=BTreeSet::new();
+    for row in old_lexemes{
+        let Some(id)=row["id"].as_str()else{return false;};
+        if index.get(id).copied()!=Some(row){return false;}original.insert(id);
+    }
+    let raw=text.to_lowercase();
+    for (id,row) in index{if !original.contains(id)&&row["forms"].as_array().into_iter().flatten().any(|form|
+        form["text"].as_str().is_some_and(|surface|exact_surface_in(&raw,surface))){return false;}}
+    true
+}
 pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
-    if !matches!(s.language.as_str(),"en"|"auto")||s.model["revision"]!=language::bootstrap_model(cancel)?["revision"]{return Ok(false);}
+    if !matches!(s.language.as_str(),"en"|"auto")||!original_discourse_retained(&s.model,&language::bootstrap_model(cancel)?,&s.text){return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
     if let Some(object)=s.discourse.as_object_mut(){object.remove("namedReferences");}
     let resolving=clarification(s);
