@@ -156,6 +156,48 @@ def invoke(kernel: Path, request, timeout: int, directory: Path):
     return response["result"]
 
 
+def retained_receipt(directory: Path, expected: str | None = None):
+    pointer = json.loads(local_file(directory, "latest.json").read_text(encoding="utf-8"))
+    receipt_path = local_file(directory, pointer["receipt"])
+    receipt_sha = digest(receipt_path)
+    if receipt_sha != pointer["receiptSha256"] or (expected is not None and receipt_sha != expected):
+        raise ValueError("Retained corpus receipt changed")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    if receipt.get("schema") != "asterion.control.local-corpus-learning-receipt/1":
+        raise ValueError("Original native acquisition receipt required")
+    return receipt_sha, receipt
+
+
+def retained_checkpoint(directory: Path, receipt):
+    checkpoint = local_file(directory, receipt["checkpointFile"])
+    if digest(checkpoint) != receipt["checkpointSha256"]:
+        raise ValueError("Retained native learning cursor changed")
+    return json.loads(checkpoint.read_text(encoding="utf-8"))
+
+
+def fork_candidate(parent: Path, expected: str, provenance, directory: Path):
+    # A successor never mutates the predecessor, and cannot change the
+    # original corpus or held-out criteria. Native checkpoint validation
+    # independently rejects an incompatible successor before publication.
+    parent = parent.resolve(strict=True)
+    if parent == directory or parent in directory.parents or directory in parent.parents:
+        raise ValueError("Independent successor directory required")
+    receipt_sha, receipt = retained_receipt(parent, expected)
+    if receipt.get("state") != "suspended" or receipt.get("activationAuthorized") is not False:
+        raise ValueError("Only a non-activated suspended original acquisition can be forked")
+    old = receipt["provenance"]
+    for field in ("manifestSha256", "language", "policySha256"):
+        if old.get(field) != provenance.get(field):
+            raise ValueError("Fork cannot change original corpus, language or acceptance policy")
+    if old.get("kernelSha256") == provenance.get("kernelSha256"):
+        raise ValueError("Unchanged kernel must resume its original directory")
+    checkpoint = retained_checkpoint(parent, receipt)
+    origin = {"receiptSha256": receipt_sha, "checkpointSha256": receipt["checkpointSha256"],
+              "provenance": old, "generation": receipt["generation"], "progress": receipt["progress"],
+              "scope": "independent successor; native checkpoint compatibility required; no activation"}
+    return checkpoint, origin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", required=True, type=Path)
@@ -167,9 +209,14 @@ def main():
     parser.add_argument("--primitive-work", type=int, default=50_000_000)
     parser.add_argument("--grants", type=int, default=1)
     parser.add_argument("--timeout-seconds", type=int, default=300)
+    parser.add_argument("--fork-from", type=Path, help="Explicit independent successor of a suspended native corpus run")
+    parser.add_argument("--parent-receipt-sha256", help="Exact immutable predecessor receipt, required with --fork-from")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z]{2,3}", args.language) or min(args.memory_mib,args.work,args.primitive_work,args.grants,args.timeout_seconds) < 1:
         parser.error("Explicit positive renewable physical grants and language are required")
+    if (args.fork_from is None) != (args.parent_receipt_sha256 is None) or (
+            args.parent_receipt_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", args.parent_receipt_sha256)):
+        parser.error("Fork requires both predecessor directory and exact receipt digest")
     kernel = args.kernel.resolve(strict=True)
     manifest = args.manifest.resolve(strict=True)
     directory = args.output.resolve()
@@ -193,23 +240,22 @@ def main():
         latest = directory / "latest.json"
         previous = None
         generation = 0
+        forked_from = None
         if latest.exists():
-            pointer = json.loads(latest.read_text(encoding="utf-8"))
-            receipt_path = local_file(directory, pointer["receipt"])
-            previous = digest(receipt_path)
-            if previous != pointer["receiptSha256"]:
-                raise ValueError("Retained corpus receipt changed")
-            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if args.fork_from is not None:
+                raise ValueError("A published successor must resume its own exact provenance")
+            previous, receipt = retained_receipt(directory)
             if receipt["provenance"] != provenance:
                 raise ValueError("Original corpus, policy or native build changed")
             generation = receipt["generation"]
+            forked_from = receipt.get("forkedFrom")
             if receipt["state"] != "suspended":
                 print(json.dumps({"state": receipt["state"], "receiptSha256": previous, "alreadySettled": True}))
                 return
-            checkpoint = local_file(directory, receipt["checkpointFile"])
-            if digest(checkpoint) != receipt["checkpointSha256"]:
-                raise ValueError("Retained native learning cursor changed")
-            request["checkpoint"] = json.loads(checkpoint.read_text(encoding="utf-8"))
+            request["checkpoint"] = retained_checkpoint(directory, receipt)
+        elif args.fork_from is not None:
+            request["checkpoint"], forked_from = fork_candidate(args.fork_from, args.parent_receipt_sha256, provenance, directory)
+            previous = forked_from["receiptSha256"]
         for _ in range(args.grants):
             current = kernel.stat()
             if (current.st_dev,current.st_ino,current.st_size,current.st_mtime_ns) != (identity.st_dev,identity.st_ino,identity.st_size,identity.st_mtime_ns):
@@ -226,6 +272,10 @@ def main():
                        "suspension": result.get("suspension"), "diagnostic": result.get("diagnostic"),
                        "grant": request["grant"], "wallSeconds": time.monotonic() - started,
                        "generalLanguageQualified": False, "worldFactsAsserted": False, "activationAuthorized": False}
+            if forked_from is not None:
+                receipt["forkedFrom"] = forked_from
+                if result["progress"].get("totalWork", -1) < forked_from["progress"]["totalWork"]:
+                    raise ValueError("Successor lost committed original-source work")
             if result["state"] == "suspended":
                 checkpoint = result["checkpoint"]
                 filename = f"checkpoint-{suffix}.json"
