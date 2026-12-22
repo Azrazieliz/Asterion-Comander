@@ -361,7 +361,7 @@ public final class ControlCognitionRuntime {
     }
     String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.repairRequest(tasks,cognition,indexTaskId,indexDigest,entry,referenceEntries,observations,checks);
-        return submit(new JSONObject().put("objective","Propose repair of "+entry.getString("module")+"."+entry.getString("symbol")).put("request",request),false,true);
+        return submit(new JSONObject().put("objective","Propose repair of "+entry.optString("module",entry.optString("path"))+" · "+entry.getString("symbol")).put("request",request),false,true);
     }
     private String submit(JSONObject specification,boolean corpusAuthority)throws Exception{return submit(specification,corpusAuthority,false);}
     String submitLanguageTrial(String taskId,String revision,String objective,String language)throws Exception{

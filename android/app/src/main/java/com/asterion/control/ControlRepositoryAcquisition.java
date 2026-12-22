@@ -87,14 +87,17 @@ final class ControlRepositoryAcquisition {
         validateCurrent(store,request);
         if(entry==null||references==null||observations==null||observations.length()==0||checks==null||checks.length()==0)
             throw new IllegalArgumentException("Select an entry and provide fit observations and independent checks");
-        Set<String> modules=new HashSet<>();JSONArray originalRefs=request.getJSONArray("repositoryReferences");
-        for(int i=0;i<originalRefs.length();i++){String module=originalRefs.getJSONObject(i).optString("module","");if(!module.isEmpty())modules.add(module);}
-        validateEntry(entry,modules);
-        for(int i=0;i<references.length();i++)validateEntry(references.getJSONObject(i),modules);
+        Set<String> modules=new HashSet<>(),rustPaths=new HashSet<>();JSONArray originalRefs=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<originalRefs.length();i++){
+            JSONObject ref=originalRefs.getJSONObject(i);String module=ref.optString("module",""),path=ref.getString("path");
+            if(!module.isEmpty())modules.add(module);if(path.endsWith(".rs"))rustPaths.add(path);
+        }
+        validateEntry(entry,modules,rustPaths);
+        for(int i=0;i<references.length();i++)validateEntry(references.getJSONObject(i),modules,rustPaths);
         boolean target=false;
         for(int i=0;i<checks.length();i++){
-            JSONObject row=checks.getJSONObject(i),selected=row.getJSONObject("entry");validateEntry(selected,modules);
-            if(selected.getString("module").equals(entry.getString("module"))&&selected.getString("symbol").equals(entry.getString("symbol")))target=true;
+            JSONObject row=checks.getJSONObject(i),selected=row.getJSONObject("entry");validateEntry(selected,modules,rustPaths);
+            if(ControlCognitiveTasks.requestSha256(selected).equals(ControlCognitiveTasks.requestSha256(entry)))target=true;
             if(row.getJSONArray("cases").length()==0)throw new IllegalArgumentException("Every selected assessment entry needs independent cases");
         }
         if(!target)throw new IllegalArgumentException("Include independent assessment cases for the target function");
@@ -105,9 +108,12 @@ final class ControlRepositoryAcquisition {
             .put("entry",new JSONObject(entry.toString())).put("referenceEntries",new JSONArray(references.toString()))
             .put("observations",new JSONArray(observations.toString())).put("checks",new JSONArray(checks.toString()));
     }
-    private static void validateEntry(JSONObject entry,Set<String> modules)throws Exception{
-        String module=entry.getString("module"),symbol=entry.getString("symbol");
-        if(entry.length()!=2||!modules.contains(module)||!moduleName(symbol)||symbol.contains("."))
+    private static void validateEntry(JSONObject entry,Set<String> modules,Set<String> rustPaths)throws Exception{
+        String symbol=entry.getString("symbol");
+        if(!moduleName(symbol)||symbol.contains("."))throw new IllegalArgumentException("Choose a named original function");
+        if("rust".equals(entry.opt("language"))){
+            if(entry.length()!=3||!rustPaths.contains(entry.getString("path")))throw new IllegalArgumentException("Choose a function in an exact retained Rust source unit");
+        }else if(entry.length()!=2||!modules.contains(entry.getString("module")))
             throw new IllegalArgumentException("Choose a named function in an explicitly mapped original Python module");
     }
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{

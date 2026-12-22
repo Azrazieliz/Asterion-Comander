@@ -1795,15 +1795,21 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void repositoryRepairTask(String indexTaskId,JSONObject index){
         LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));
-        ArrayList<String> functions=new ArrayList<>();JSONArray units=index.optJSONArray("units");
+        ArrayList<String> functions=new ArrayList<>();ArrayList<JSONObject> sourceEntries=new ArrayList<>();JSONArray units=index.optJSONArray("units");
         if(units!=null)for(int i=0;i<units.length();i++){
             JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
-            String module=unit.optString("module","");JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
-            if(module.isBlank()||symbols==null)continue;
-            for(int j=0;j<symbols.length();j++){JSONObject symbol=symbols.optJSONObject(j);if(symbol!=null&&"function".equals(symbol.opt("kind"))&&!symbol.optString("name","").isBlank()){
-                String qualified=module+":"+symbol.optString("name");if(!functions.contains(qualified))functions.add(qualified);}}
+            String module=unit.optString("module",""),path=unit.optString("path","");boolean rust="rust".equals(unit.opt("language"));
+            JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
+            if((!rust&&module.isBlank())||symbols==null)continue;
+            for(int j=0;j<symbols.length();j++){JSONObject symbol=symbols.optJSONObject(j);if(symbol==null||!"function".equals(symbol.opt("kind"))||symbol.optString("name","").isBlank())continue;
+                if(rust&&(!symbol.isNull("parent")||!Boolean.TRUE.equals(symbol.opt("has_body"))))continue;
+                String name=symbol.optString("name"),label=(rust?path:module)+" · "+name;
+                if(functions.contains(label))continue;
+                try{JSONObject entry=new JSONObject().put("symbol",name);if(rust)entry.put("language","rust").put("path",path);else entry.put("module",module);
+                    functions.add(label);sourceEntries.add(entry);}catch(Exception invalid){/* malformed index row cannot be selected */}
+            }
         }
-        if(functions.isEmpty()){showNotice("This index has no mapped Python function available for native repair yet.");return;}
+        if(functions.isEmpty()){showNotice("This index has no mapped Python or owned Rust function available for native repair yet.");return;}
         String[] names=functions.toArray(String[]::new);final int[] selected={0};
         TextView target=text("Target: "+names[0],14,DesignSystem.TEXT,true);form.addView(target);
         form.addView(button("Choose target function",()->new AlertDialog.Builder(this).setTitle("Target function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;target.setText("Target: "+names[i]);d.dismiss();}).setNegativeButton("Cancel",null).show()));
@@ -1812,20 +1818,17 @@ public final class ControlCognitionActivity extends Activity {
         gap(form,12);form.addView(text("Observed failures / correct outputs",14,DesignSystem.TEXT,true));
         EditText fit=editor("JSON observations: id, sourceRoot, input, output, partition (fit)",true);form.addView(fit);
         gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
-        EditText independent=editor("JSON checks: entry {module, symbol}, cases [id, sourceRoot, input, output, partition (evaluation or retention)]",true);form.addView(independent);
+        EditText independent=editor("JSON checks: entry {module, symbol} or Rust {language, path, symbol}; cases [id, sourceRoot, input, output, partition]",true);form.addView(independent);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Prepare repository repair").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Run repair",null).create();
         dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
-                JSONObject entry=repositoryEntry(names[selected[0]]);JSONArray refs=new JSONArray();for(int i=0;i<names.length;i++)if(chosen[i]&&i!=selected[0])refs.put(repositoryEntry(names[i]));
+                JSONObject entry=sourceEntries.get(selected[0]);JSONArray refs=new JSONArray();for(int i=0;i<names.length;i++)if(chosen[i]&&i!=selected[0])refs.put(sourceEntries.get(i));
                 JSONArray observations=new JSONArray(fit.getText().toString()),checks=new JSONArray(independent.getText().toString());
                 if(observations.length()==0||checks.length()==0){showNotice("Provide observed failures and independent assessment cases.");return;}
                 dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryRepair(indexTaskId,index.getString("snapshotDigest"),entry,refs,observations,checks)),r->{select("Work");toast("Native repository repair queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid JSON arrays for the fit and independent evidence.");}
         }));dialog.show();
-    }
-    private static JSONObject repositoryEntry(String value)throws Exception{
-        int colon=value.indexOf(':');return new JSONObject().put("module",value.substring(0,colon)).put("symbol",value.substring(colon+1));
     }
     private void repositoryTask(){
         JSONObject sources=state.optJSONObject("sources");ArrayList<RepositoryChoice> choices=new ArrayList<>();

@@ -116,6 +116,25 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");
+        // The same Native Work workflow now handles module-local Rust source
+        // without assigning a synthetic Python module identity to it.
+        String rustSource="use serde_json::{json, Value};\nfn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }\nfn build(name: &str) -> Value { pack(name, false) }\nfn compose(name: &str) -> Value { json!({\"task\": build(name)}) }\nfn reference() -> Value { json!(true) }\n";
+        var rust=source(runtime,"src/task.rs",null,rustSource);
+        var other=source(runtime,"src/Unrelated.java",null,"// "+marker+"\nclass Unrelated { int untouched(){return 1;} }\n");
+        String rustIndex=runtime.submitRetainedRepository("Repository integration","owner/mixed-rust","commit-three",List.of(rust,other));
+        JSONObject rustIndexed=await(work,rustIndex),rustIndexResult=rustIndexed.getJSONObject("result");
+        check("indexed".equals(rustIndexResult.opt("state"))&&rustIndexResult.getBoolean("complete"),"Mixed Rust source index did not finish");
+        JSONObject rustEntry=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","build"),rustCaller=new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","compose");
+        JSONArray rustRefs=new JSONArray().put(new JSONObject().put("language","rust").put("path","src/task.rs").put("symbol","reference"));
+        JSONArray rustCases=new JSONArray().put(new JSONObject().put("entry",rustEntry).put("cases",new JSONArray().put(observation("held-rust-target","evaluation","élan",false))))
+            .put(new JSONObject().put("entry",rustCaller).put("cases",new JSONArray().put(observation("held-rust-caller","evaluation","alpha",true))));
+        String rustRepair=runtime.submitRepositoryRepair(rustIndex,rustIndexResult.getString("snapshotDigest"),rustEntry,rustRefs,fit,rustCases);
+        JSONObject rustTask=await(work,rustRepair),rustReport=rustTask.getJSONObject("result");
+        check("repository-revision-assessed".equals(rustReport.opt("state"))&&rustReport.getJSONObject("detail").getBoolean("declaredCasesPassed"),"Native mixed repository Rust repair not assessed: "+rustReport);
+        check("src/task.rs".equals(rustReport.getJSONObject("proposal").getJSONObject("patch").opt("sourcePath"))&&rustReport.getJSONArray("assessment").length()==5&&!rustReport.getBoolean("publicationAuthorized"),"Rust proposal lost source identity or assessment scope");
+        check(!rustTask.getJSONObject("request").has("snapshot")&&!rustTask.toString().contains(marker),"A retained Rust repair duplicated unrelated original source bytes");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
+        removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }
