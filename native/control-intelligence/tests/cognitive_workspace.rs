@@ -1118,7 +1118,9 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
         ("archive","ArchiveMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{"kind":{"op":"const","value":"archive"},"previousTask":{"op":"input","path":"/task"},"payload":{"op":"input","path":"/item"}}}}),
             json!({"task":"prepare","item":"one"}),json!({"kind":"archive","previousTask":"prepare","payload":"one"}),json!({"task":"verify","item":"two"}),json!({"kind":"archive","previousTask":"verify","payload":"two"})),
         ("ready","ReadyMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"and","items":[{"op":"compare","operator":"eq","args":[{"op":"input","path":"/kind"},{"op":"const","value":"archive"}]},{"op":"compare","operator":"eq","args":[{"op":"input","path":"/previousTask"},{"op":"const","value":"review"}]}]}}),
-            json!({"kind":"archive","previousTask":"review","payload":"one"}),json!(true),json!({"kind":"archive","previousTask":"prepare","payload":"two"}),json!(false))
+            json!({"kind":"archive","previousTask":"review","payload":"one"}),json!(true),json!({"kind":"archive","previousTask":"prepare","payload":"two"}),json!(false)),
+        ("correct-payload","PayloadMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"compare","operator":"eq","args":[{"op":"input","path":"/payload"},{"op":"const","value":"alpha"}]}}),
+            json!({"payload":"alpha"}),json!(true),json!({"payload":"beta"}),json!(false))
     ]{
         let fit_root=format!("fit-operation-{name}");let eval_root=format!("held-operation-{name}");
         let mut q=json!({"operation":"cognition.language.ground","model":acquired,"lexicalEvidence":[{"sourceWork":format!("lexical-{name}"),"sourceRoots":[fit_root],"text":form,"lexicalSpan":[0,form.chars().count()],"lexeme":format!("goal-fixture:{name}"),"lemma":form.to_lowercase(),"language":"en","category":"utterance","features":{"language":"en"}}],
@@ -1149,4 +1151,18 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
     assert_eq!(assessed["replayEvidence"]["criterionIndependentReplay"]["result"],true);
     assert!(assessed["discoveredComposition"].as_array().unwrap().iter().all(|step|step["lexeme"]!="goal-fixture:ready"));
     assert_eq!(assessed["externalEffectsAuthorized"],false);
+    let payload=&acquired["lexicalMeanings"]["goal-fixture:correct-payload"][0]["value"];
+    let mut conjunction=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha","beta"],
+        "criteria":[predicate["criterion"],{"lexeme":"goal-fixture:correct-payload","programDigest":payload["programDigest"],"evidenceDigest":payload["evidenceDigest"],"expected":true}],
+        "sourceRoot":"owner/grounded-multiple-constraints","grant":{"steps":3,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut suspended=0;let joined=loop{let r=dispatch(conjunction.clone()).unwrap();if r["state"]!="suspended"{break r;}
+        conjunction["checkpoint"]=r["checkpoint"].clone();suspended+=1;assert!(suspended<4000,"{}",r["progress"]);};
+    assert!(suspended>1);assert_eq!(joined["state"],"goal-achieved");
+    assert_eq!(joined["result"],json!({"kind":"archive","previousTask":"review","payload":"alpha"}));
+    assert_eq!(joined["goalCriteriaIndependentlyReplayed"],2);
+    assert_eq!(joined["replayEvidence"]["criteriaIndependentReplay"].as_array().unwrap().len(),2);
+    assert!(joined["discoveredComposition"].as_array().unwrap().iter().all(|step|!["goal-fixture:ready","goal-fixture:correct-payload"].contains(&step["lexeme"].as_str().unwrap())));
+    assert!(joined["sourceEvidence"].as_array().unwrap().contains(&json!("held-operation-correct-payload")));
+    assert_eq!(joined["externalEffectsAuthorized"],false);
+
 }
