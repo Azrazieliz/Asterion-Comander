@@ -312,6 +312,23 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         let result=loop{let r=learn(&resumed).unwrap();if r["complete"]==true{break r;}resumed=json!({"operation":"cognition.plan.learn","checkpoint":r["checkpoint"],"workGrant":1});rounds+=1;assert!(rounds<200);};
         assert_eq!(result["operator"],single["operator"]);assert_eq!(result["validation"],single["validation"]);assert_eq!(result["progress"]["workTotal"],single["progress"]["workTotal"]);
     }
+    #[test]fn action_role_alignment_generalizes_unshared_context_and_rejects_ambiguous_effects(){
+        let observed=|id:&str,project:&str,unit:&str,extra:&str|{
+            let pending=a("pending_revision",json!([project,unit]));let verified=a("verified_revision",json!([project,unit]));
+            let ancillary=a(extra,json!([project]));
+            json!({"id":id,"source":format!("observed/{id}"),"action":{"verify":project},"before":[pending,ancillary.clone()],"after":[verified,ancillary]})
+        };
+        let fit=vec![observed("one","project-a","alpha","network_ready"),observed("two","project-b","beta","local_cache")];
+        let held=observed("three","project-c","gamma","review_pending");
+        let learned=learn(&json!({"observations":fit,"validation":[held.clone()]})).unwrap();
+        assert_eq!(learned["state"],"generalized-and-validated-on-supplied-evidence");
+        assert_eq!(learned["alignment"]["unsharedPreconditionOccurrences"],2);assert_eq!(learned["alignment"]["omittedContextProvenIrrelevant"],false);
+        assert_eq!(learned["fitReplay"].as_array().unwrap().len(),2);assert_eq!(learned["allMatchingBindingsChecked"],true);
+        let mut ambiguous=held;ambiguous["id"]=json!("ambiguous");ambiguous["source"]=json!("held/ambiguity");
+        let other=a("pending_revision",json!(["project-c","other"]));ambiguous["before"].as_array_mut().unwrap().push(json!(other));ambiguous["after"].as_array_mut().unwrap().push(json!(other));
+        let rejected=learn(&json!({"observations":fit,"validation":[ambiguous]})).unwrap();
+        assert_eq!(rejected["state"],"hypothesis-refuted");assert_eq!(rejected["validation"][0]["predictedTransitionMatches"],false);assert_eq!(rejected["hostAuthorityGranted"],false);
+    }
     #[test]fn wide_integer_constraint_uses_actual_wp09_numeric_order(){
         let mut op=Operator{id:"wider".into(),action:json!("accept"),preconditions:vec![],add:vec![],delete:vec![],sources:vec!["test/order".into()],constraints:vec![Constraint{relation:"greater".into(),left:json!(18446744073709551615u64),right:json!(18446744073709551614u64)}],independently_qualified:false};
         assert!(constraints_hold(&op,&Bindings::new()).unwrap());op.constraints[0].relation="less".into();assert!(!constraints_hold(&op,&Bindings::new()).unwrap());
