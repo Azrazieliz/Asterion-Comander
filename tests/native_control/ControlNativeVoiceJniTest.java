@@ -80,6 +80,10 @@ public final class ControlNativeVoiceJniTest {
         rejects("E_ACCEPTANCE_HOST", NativeVoiceKernelEngine::activeBinding);
         var absent = NativeVoiceKernelEngine.forAcceptedModel("1".repeat(64), "2".repeat(64), "en");
         rejects("E_ACCEPTANCE_HOST", () -> absent.open(16000, 1, "en"));
+        for(String language:new String[]{"de","ja"}){
+            var unaccepted=NativeVoiceKernelEngine.forAcceptedModel("1".repeat(64),"2".repeat(64),language);
+            rejects("E_ACCEPTANCE_HOST",()->unaccepted.open(16000,1,language));
+        }
         measurements.put(new JSONObject().put("case", "native_recognition_admission_unprovisioned")
             .put("activeSelection", false).put("acceptedSessionOpened", false).put("recognitionAcquired", false));
         rejects("E_PERMISSION", () -> NativeControlKernel.call(new JSONObject().put("operation", "voice.open").put("trustedHost", true)));

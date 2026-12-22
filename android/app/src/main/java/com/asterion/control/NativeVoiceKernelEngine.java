@@ -48,7 +48,7 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
     }
     static NativeVoiceKernelEngine forAcceptedModel(String acceptanceId, String artifactSha256, String language, String audioProfile) {
         if (acceptanceId == null || !acceptanceId.matches("[0-9a-f]{64}") || artifactSha256 == null
-                || !artifactSha256.matches("[0-9a-f]{64}") || !("en".equals(language) || "fr".equals(language)))
+                || !artifactSha256.matches("[0-9a-f]{64}") || !("en".equals(language) || "fr".equals(language) || "de".equals(language) || "ja".equals(language)))
             throw new IllegalArgumentException("E_ACCEPTANCE_SCOPE: exact accepted binding required");
         int[] format = switch (audioProfile) {
             case "pcm-s16le-mono-16000/1" -> new int[]{16000,1};

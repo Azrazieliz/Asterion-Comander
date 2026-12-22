@@ -50,8 +50,9 @@ fn bounded(q:&Value,key:&str,default:u64,min:u64,max:u64)->Result<u64,String>{
 }
 fn language(q:&Value)->Result<String,String>{
     match q["language"].as_str().unwrap_or("und") {
-        "en"|"en-US"|"en-GB"=>Ok("en".into()), "fr"|"fr-FR"=>Ok("fr".into()), "und"=>Ok("und".into()),
-        _=>Err("E_UNSUPPORTED: explicit voice language must be en, fr, or und; no automatic detection is acquired".into())
+        "en"|"en-US"|"en-GB"=>Ok("en".into()), "fr"|"fr-FR"=>Ok("fr".into()),
+        "de"|"de-DE"=>Ok("de".into()), "ja"|"ja-JP"=>Ok("ja".into()), "und"=>Ok("und".into()),
+        _=>Err("E_UNSUPPORTED: explicit native acoustic language required; no automatic detection is acquired".into())
     }
 }
 fn lookup(q:&Value)->Result<(u64,Arc<Slot>),String>{

@@ -15,6 +15,8 @@ pub const MAX_FRAMES:usize=1500;
 pub const MAX_BATCH:usize=8;
 pub const MAX_BATCH_FRAMES:usize=6000;
 pub const MAX_EVIDENCE:usize=50_000;
+/// Explicit acoustic candidate profiles; not accepted recognition or language detection.
+pub const CANDIDATE_LANGUAGES:[&str;4]=["en","fr","de","ja"];
 const MIN_GATE:f64=0.05;
 const GATE_RANGE:f64=0.90;
 fn hash(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}
@@ -46,7 +48,7 @@ pub struct Spec {
 }
 impl Spec{
     pub fn validate(&self)->Result<(),String>{
-        if !["en","fr"].contains(&self.language.as_str())||!(16..=128).contains(&self.hidden)||self.seed==0
+        if !CANDIDATE_LANGUAGES.contains(&self.language.as_str())||!(16..=128).contains(&self.hidden)||self.seed==0
             ||!(2..=96).contains(&self.vocabulary.len())||!self.vocabulary[0].is_empty()
             ||self.vocabulary.iter().skip(1).any(|s|s.chars().count()!=1||s.chars().any(char::is_control))
             ||self.vocabulary.iter().collect::<BTreeSet<_>>().len()!=self.vocabulary.len()
@@ -448,6 +450,16 @@ fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Va
 mod tests{
     use super::*;
     fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,audio_profile:Profile::Original16k,confidence_gate:None}}
+    #[test]fn multilingual_candidate_profiles_do_not_install_recognition(){
+        for (language,symbols) in [("de",vec!["","ä","ß"]),("ja",vec!["","あ","日"])]{
+            let mut profile=spec();profile.language=language.into();profile.vocabulary=symbols.into_iter().map(str::to_owned).collect();
+            let model=Model::new(profile).unwrap();
+            assert_eq!(model.spec.language,language);
+            assert_eq!(model.training_updates,0);
+            assert!(model.spec.confidence_gate.is_none());
+        }
+        let mut unknown=spec();unknown.language="und".into();assert!(Model::new(unknown).is_err());
+    }
     #[test]fn recurrent_and_gate_gradient_matches_finite_difference(){
         let mut m=Model::new(spec()).unwrap();let xs:Vec<Vec<f64>>=(0..5).map(|t|(0..DIM).map(|i|((i+t*7)as f64*0.17).sin()*0.3).collect()).collect();
         let(_,g,_)=m.gradient(xs.clone(),&[1,1]).unwrap();let l=Layout::new(&m.spec);
