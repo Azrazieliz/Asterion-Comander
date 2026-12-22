@@ -62,7 +62,14 @@ import android.content.Context;import org.json.JSONObject;import java.util.List;
 final class ControlNativeActions{
     static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,
             ControlNativeCognition.Kernel kernel,List<AssistantActionRecord> live){
-        if("awaiting-action".equals(result.opt("state")))throw new AssertionError("Unexpected action resolution in runtime-only fixture");
+        if("awaiting-action".equals(result.opt("state"))){
+            JSONObject plan=result.optJSONObject("plan");
+            if(plan!=null&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))){
+                try{return ControlCapabilityReadout.resolve(owner,result,kernel);}
+                catch(Exception unavailable){throw new IllegalStateException(unavailable);}
+            }
+            throw new AssertionError("Unexpected action resolution in runtime-only fixture");
+        }
         return result;
     }
     static JSONObject editSelectedSource(ControlCognitiveStore store,JSONObject owner,ControlNativeCognition.Kernel kernel){
@@ -91,7 +98,7 @@ def test_real_runtime_task_memory_and_cancellation_orchestration(tmp_path):
         sources.append(str(target))
     base = ROOT / "android/app/src/main/java/com/asterion/control"
     sources += [str(base / (name + ".java")) for name in (
-        "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy",
+        "ControlCognitionRuntime", "ControlNativeCognition", "AssistantActionRecord", "ControlCognitiveStore", "ControlAffect", "ControlCognitiveTasks", "ControlAttentionPolicy", "ControlCapabilityReadout",
         "AssistantPartnerEvidence", "PartnerDispatchPolicy",
     )]
     sources.append(str(Path(__file__).with_name("ControlRuntimeIntegrationTest.java")))

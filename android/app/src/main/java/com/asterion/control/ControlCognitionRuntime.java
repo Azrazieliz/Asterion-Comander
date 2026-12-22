@@ -315,6 +315,7 @@ public final class ControlCognitionRuntime {
         ControlCognitiveTasks.Execution execution=currentExecution.get();if(execution!=null)execution.checkCancelled();
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
+            case "control.capabilities.read":return readCapabilities(request);
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30),request.optString("conversation_id","")));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
             case "work.acquire.advance":{
@@ -982,6 +983,24 @@ public final class ControlCognitionRuntime {
                 .put("native",nativeState).put("capabilities",capabilities(state,work)).put("evolution",evolutionResults(work)).put("persistence_issue",persistenceIssue).put("observed_at_ms",System.currentTimeMillis());
         }catch(Exception failure){try{return new JSONObject().put("error","Cognitive state unavailable").put("tasks",new JSONArray()).put("memory",new JSONArray()).put("capabilities",new JSONArray()).put("native",nativeState);}
             catch(Exception impossible){throw new IllegalStateException(impossible);}}
+    }
+    /** The conversational capability inventory reports only operation
+     * metadata and receipts from the requesting conversation's exact scope.
+     * It never returns other task text, results, skill records or sources. */
+    private JSONObject readCapabilities(JSONObject request)throws Exception{
+        String conversation=request.optString("conversation_id",""),project=request.optString("project","General");
+        if(conversation.isBlank())throw new SecurityException("capability_conversation_scope_required");
+        JSONArray scoped=new JSONArray(),all=tasks.snapshot().optJSONArray("tasks");
+        if(all!=null)for(int i=0;i<all.length();i++){
+            JSONObject task=all.optJSONObject(i),owner=task==null?null:task.optJSONObject("request");
+            if(owner!=null&&conversation.equals(owner.optString("conversation_id"))&&
+                project.equals(owner.optString("project","General")))scoped.put(task);
+        }
+        return new JSONObject().put("schema","asterion.control.capability-inventory/1")
+            .put("runtimeLoaded",NativeControlKernel.available())
+            .put("observedAtMs",System.currentTimeMillis())
+            .put("capabilities",capabilities(new JSONObject(),new JSONObject().put("tasks",scoped)))
+            .put("independentlyQualified",false).put("externalEffectsAuthorized",false);
     }
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},

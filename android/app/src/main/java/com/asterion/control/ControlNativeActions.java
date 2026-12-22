@@ -903,6 +903,7 @@ final class ControlNativeActions {
     }
     private static JSONObject catalog(ControlCognitiveStore store,JSONObject owner,JSONObject plan,
                                       JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
+        if("capabilities".equals(plan.opt("resource")))return ControlCapabilityReadout.resolve(owner,result,invoke);
         java.util.SortedSet<String> lines=new java.util.TreeSet<>();
         if("skills".equals(plan.opt("resource"))){
             JSONObject rows=store.metadataSnapshot().getJSONObject("records");
@@ -912,7 +913,7 @@ final class ControlNativeActions {
                     lines.add(descriptor.getString("skill_id")+" · "+describeDomain(descriptor.getJSONObject("domain"))+
                         " · revision "+descriptor.getString("expectedRevision"));
             }
-        }else{
+        }else if("plugins".equals(plan.opt("resource"))){
             JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
             for(int i=0;i<apps.length();i++){
                 JSONObject row=apps.getJSONObject(i);
@@ -930,6 +931,7 @@ final class ControlNativeActions {
                 catch(Exception unavailable){lines.add(pkg+" · capabilities unavailable");}
             }
         }
+        else return unresolved(result,"Unknown catalog resource");
         return delivered(result,"catalog",lines.isEmpty()?"No matching entries in the current scope.":String.join("\n",lines));
     }
     private static JSONObject proposal(Context app,JSONObject plan,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{

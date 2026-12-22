@@ -832,3 +832,14 @@ fn document_acquisition_batches_spans_within_quantum_without_changing_evidence()
     assert_eq!(slow["facts"],fast["facts"]);
     assert_eq!(slow["rules"],fast["rules"]);
 }
+
+#[test]
+fn capability_questions_request_a_live_catalog_without_inventing_ability(){
+    for surface in ["What can you do?","What are your capabilities?","Describe your abilities."]{
+        let r=finish(request(surface,"utterance:capability-question"),100000);
+        assert_eq!(r["state"],"awaiting-action","{}",brief(&r));
+        assert_eq!(r["plan"],json!({"kind":"catalog","resource":"capabilities"}));
+        assert_eq!(r["objectiveComplete"],false);
+        assert_eq!(r["grounding"]["worldEffectsExecuted"],false);
+    }
+}

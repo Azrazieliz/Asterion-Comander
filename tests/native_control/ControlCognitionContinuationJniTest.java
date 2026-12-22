@@ -163,6 +163,24 @@ public final class ControlCognitionContinuationJniTest {
         check(french.getBoolean("objectiveComplete"),"French acquisition was disconnected from normal chat");
         JSONObject frenchReply=runtime.converse(request("Quels objets conserve Astra ?","conversation-b").put("language","auto"),()->false);
         check(frenchReply.getString("answer").equals("Astra conserve memory."),"French semantic roles or retained context changed");
+        JSONObject inventory=runtime.execute(new JSONObject().put("operation","control.capabilities.read")
+            .put("project","Cognitive integration").put("conversation_id","conversation-a"));
+        check(inventory.getBoolean("runtimeLoaded")&&!inventory.getBoolean("independentlyQualified"),
+            "Live capability inventory overstated native availability");
+        String capabilityText=ControlCapabilityReadout.render(inventory);
+        check(capabilityText!=null&&capabilityText.contains("Exact linear constraints")&&
+            capabilityText.contains("Native conversational voice (not acquired)")&&
+            !capabilityText.contains("Astra conserve memory"),"Capability readout lost limits or exposed unrelated text");
+        JSONObject capabilityReply=runtime.converse(request("What can you do?","conversation-a"),()->false);
+        check(capabilityReply.getBoolean("objectiveComplete")&&"capability-inventory".equals(capabilityReply.getJSONObject("answers").opt("status"))&&
+            capabilityReply.getString("answer").contains("Native conversational voice (not acquired)"),"Native Chat did not deliver the live capability inventory");
+        check(!capabilityReply.getJSONObject("answers").getBoolean("independentlyQualified")&&
+            !capabilityReply.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Capability inquiry granted unearned qualification or effect");
+        JSONObject empty=runtime.execute(new JSONObject().put("operation","control.capabilities.read")
+            .put("project","Cognitive integration").put("conversation_id","empty-capability-scope"));
+        for(int i=0;i<empty.getJSONArray("capabilities").length();i++)
+            check(empty.getJSONArray("capabilities").getJSONObject(i).getInt("executed_task_receipts")==0,
+                "Unrelated task receipts crossed the catalog scope");
         int records=runtime.snapshot().getJSONObject("records").length();
         JSONObject readOnly=request("17 * 19","bridge-job-fixture").put("objectiveId","local-pure-question");
         JSONObject job=runtime.answerTextJob(readOnly,()->false);

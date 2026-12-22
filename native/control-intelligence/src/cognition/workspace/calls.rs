@@ -132,6 +132,15 @@ fn parse(s:&Interaction)->Option<Value>{
     let parts=body.split_whitespace().collect::<Vec<_>>();
     if let Some(plan)=partner_observation(&parts){return Some(plan);}
     match parts.as_slice(){
+        // This is a read-only request for the live host capability catalog,
+        // not an assertion that any particular competence has been acquired.
+        ["what","can","you","do"]|["what","can","you","help","me","with"]|
+        ["what","are","your","capabilities"|"abilities"]|
+        ["show"|"list"|"describe","your","capabilities"|"abilities"]|
+        ["que","peux-tu","faire"]|["quelles","sont","tes","capacités"]|
+        ["montre"|"liste","tes","capacités"]=>{
+            return Some(json!({"kind":"catalog","resource":"capabilities"}));
+        }
         ["show"|"list","the","skills"|"plugins"]|["show"|"list","skills"|"plugins"]=>{
             return Some(json!({"kind":"catalog","resource":parts.last()?}));
         }
