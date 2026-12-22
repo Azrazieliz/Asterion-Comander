@@ -1917,8 +1917,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void repositoryContractsTask(String indexId,JSONObject index){
         java.util.List<RepositoryEntry> entries=repositoryEntries(index);
-        ArrayList<RepositoryEntry> supported=new ArrayList<>();for(RepositoryEntry entry:entries)
-            if(!"rust".equals(entry.entry().opt("language")))supported.add(entry);
+        ArrayList<RepositoryEntry> supported=new ArrayList<>(entries);
         if(supported.isEmpty()){showNotice("No mapped source function in the currently admitted static assertion profile.");return;}
         String[] names=new String[supported.size()];for(int i=0;i<names.length;i++)names[i]=supported.get(i).label();
         new AlertDialog.Builder(this).setTitle("Recover source-authored expected behavior").setItems(names,(d,i)->{

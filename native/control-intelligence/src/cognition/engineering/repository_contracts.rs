@@ -140,6 +140,67 @@ fn python_contracts(source:&str,path:&str,module:&str,entry:&Value,binding:&Valu
     }
     Ok(result)
 }
+fn rust_call_parts<'a>(expr:&'a syn::Expr,locals:&BTreeMap<String,Value>)->Option<(Vec<String>,&'a syn::ExprCall)>{
+    let syn::Expr::Call(call)=expr else{return None;};let syn::Expr::Path(path)=call.func.as_ref()else{return None;};
+    if path.qself.is_some()||path.path.segments.iter().any(|s|!s.arguments.is_empty()){return None;}
+    let parts=path.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>();
+    if parts.first().is_none_or(|name|locals.contains_key(name)){return None;}Some((parts,call))
+}
+fn rust_contracts(snapshot:&Value,source:&str,path:&str,entry:&Value,binding:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+    use syn::{Item,Stmt,Expr,Pat,spanned::Spanned,parse::Parser};
+    crate::reasoning::source::admit_rust_source(source,memory,cancel)?;
+    let file=syn::parse_file(source).map_err(|error|format!("E_SYNTAX: original Rust contract source: {error}"))?;
+    let mut imports=BTreeMap::new();let mut shadow_json=false;let mut shadow_assert=false;
+    for item in &file.items{
+        match item{Item::Use(u)=>super::rust_source::uses(&u.tree,"",&mut imports),
+            Item::Macro(m)=>{shadow_json|=m.ident.as_ref().is_some_and(|id|id=="json");shadow_assert|=m.ident.as_ref().is_some_and(|id|id=="assert_eq");},
+            Item::Mod(m) if m.ident=="serde_json"||m.ident=="std"=>return Ok(vec![]),_=>{}}
+    }
+    shadow_assert|=imports.contains_key("assert_eq");
+    let parameters=binding["parameters"].as_array().ok_or("E_INVARIANT: original Rust contract argument names")?;
+    let mut pending=Vec::new();let mut call_paths=vec![];let sha=python_source::raw_digest(source);
+    for item in &file.items{
+        if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original Rust contract discovery".into());}
+        let Item::Fn(function)=item else{continue;};
+        if !function.attrs.iter().any(|a|a.path().is_ident("test"))||
+            function.attrs.iter().any(|a|!["test","doc","allow","warn","deny","forbid"].contains(&super::rust_source::path(a.path()).as_str()))||
+            !function.sig.inputs.is_empty()||function.sig.asyncness.is_some()||function.sig.unsafety.is_some(){continue;}
+        let mut locals=BTreeMap::new();let mut cases=Vec::new();let mut supported=true;
+        for statement in &function.block.stmts{
+            if let Stmt::Local(local)=statement{
+                let Pat::Ident(id)=&local.pat else{supported=false;break;};
+                if id.mutability.is_some()||id.by_ref.is_some()||id.subpat.is_some(){supported=false;break;}
+                let Some(init)=local.init.as_ref().filter(|row|row.diverge.is_none())else{supported=false;break;};
+                let Some(value)=super::rust_source::contract_literal(&init.expr,&imports,&locals,shadow_json)else{supported=false;break;};
+                locals.insert(id.ident.to_string(),value);continue;
+            }
+            let mac=match statement{Stmt::Macro(m)=>&m.mac,Stmt::Expr(Expr::Macro(m),_)=>&m.mac,_=>{supported=false;break;}};
+            let alias=super::rust_source::path(&mac.path);
+            if alias!="std::assert_eq"&&(alias!="assert_eq"||shadow_assert){supported=false;break;}
+            let Ok(args)=syn::punctuated::Punctuated::<Expr,syn::Token![,]>::parse_terminated.parse2(mac.tokens.clone())else{supported=false;break;};
+            if args.len()!=2{supported=false;break;}
+            let (left,right)=(&args[0],&args[1]);
+            let (parts,call,output)=if let Some((parts,call))=rust_call_parts(left,&locals){
+                (parts,call,right)
+            }else if let Some((parts,call))=rust_call_parts(right,&locals){(parts,call,left)}else{continue;};
+            if call.args.len()!=parameters.len(){continue;}
+            let Some(values)=call.args.iter().map(|arg|super::rust_source::contract_literal(arg,&imports,&locals,shadow_json)).collect::<Option<Vec<_>>>()else{continue;};
+            let Some(output)=super::rust_source::contract_literal(output,&imports,&locals,shadow_json)else{continue;};
+            let input=Value::Object(parameters.iter().zip(values).map(|(key,value)|Ok((key.as_str().ok_or("E_INVARIANT: trusted original Rust parameter name")?.to_owned(),value))).collect::<Result<_,String>>()?);
+            if super::rust_repository::validate_inputs(snapshot,entry,std::iter::once(&input)).is_err(){continue;}
+            let span=mac.span().byte_range();let Some(original)=source.get(span.clone())else{return Err("E_SOURCE: original Rust assertion byte span".into());};
+            let id=digest("control.engineering.original-assertion",&json!({"path":path,"sourceSha256":sha,"startByte":span.start,"endByte":span.end,"entry":entry,"input":input,"output":output}))?;
+            cases.push((parts,json!({"id":id,"sourceRoot":format!("sha256:{sha}"),"sourcePath":path,"sourceSha256":sha,"assertionSha256":python_source::raw_digest(original),
+                "startByte":span.start,"endByte":span.end,"sourceFunction":function.sig.ident.to_string(),"entry":entry,"input":input,"output":output,
+                "authority":"statically declared exact expected behavior under an original test module path; not a test execution or independent pass receipt",
+                "runtimeBindingEstablished":false,"observedPass":false,"publicationAuthorized":false})));
+        }
+        if supported{for (parts,case) in cases{call_paths.push(parts.clone());pending.push((parts,case));}}
+    }
+    if pending.is_empty(){return Ok(vec![]);}
+    let routes=super::rust_linker::contract_routes(snapshot,path,&nonempty(entry,"path")?,&nonempty(entry,"symbol")?,&call_paths,memory,cancel)?;
+    Ok(pending.into_iter().filter_map(|(parts,case)|routes.contains(&parts.join("::")).then_some(case)).collect())
+}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
     Ok(json!({"state":"suspended","complete":false,"objectiveComplete":false,"blocker":blocker,
         "checkpoint":{"state":state,"digest":digest("control.engineering.repository-contract-cursor",state)?},
@@ -160,7 +221,12 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
     let Some(available)=memory.checked_sub(reserve).filter(|m|*m>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));};
     if state["phase"]=="link"{
-        let linked=repository::import(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"grant":{"memoryBytes":available}}),cancel)?;
+        let linked=match repository::import(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"grant":{"memoryBytes":available}}),cancel){
+            Ok(linked)=>linked,
+            Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
+            Err(error) if error.starts_with("E_RESOURCE:")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(available.saturating_mul(2)),"detail":error})),
+            Err(error)=>return Err(error),
+        };
         state["targetBinding"]=linked["originalEntryBinding"].clone();state["snapshotDigest"]=linked["snapshotDigest"].clone();state["programDigest"]=linked["programDigest"].clone();
         state["phase"]=json!("scan");return suspended(&state,Value::Null);
     }
@@ -189,6 +255,15 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 Err(error) if error.starts_with("E_SYNTAX:")=>{status="source-syntax-unresolved".into();},
                 Err(error)=>return Err(error),
             }
+        }
+    }
+    if q["entry"]["language"]=="rust"&&path.ends_with(".rs")&&state["targetBinding"]["sourcePath"]!=path{
+        match rust_contracts(&q["snapshot"],row["source"].as_str().ok_or("E_SOURCE: original Rust contract bytes")?,&path,&q["entry"],&state["targetBinding"],available,cancel){
+            Ok(cases)=>{found=cases;status="scanned-static-rust-assertions".into();},
+            Err(error) if error.starts_with("E_CANCELLED:")=>return suspended(&state,json!({"kind":"interrupted"})),
+            Err(error) if error.starts_with("E_RESOURCE:")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(available.saturating_mul(2)),"detail":error})),
+            Err(error) if error.starts_with("E_SYNTAX:")||error.starts_with("E_DEPENDENCY:")||error.starts_with("E_SCOPE:")=>{status=format!("source-contract-route-unresolved: {error}");},
+            Err(error)=>return Err(error),
         }
     }
     let size=resident_bytes(&json!(found))?.saturating_mul(2);

@@ -594,3 +594,32 @@ fn actual_original_assertions_supply_source_disjoint_contracts_without_test_exec
     assert!(repaired["referenceDiscovery"].as_array().unwrap().iter().any(|r|r["entry"]["symbol"]=="sample"&&r["state"]=="linked"));
     assert_eq!(repaired["publicationAuthorized"],false);
 }
+
+#[test]
+fn rust_contracts_resolve_actual_test_only_module_routes_and_keep_protected_sources_out_of_fit(){
+    let entry=json!({"language":"rust","path":"src/policy.rs","symbol":"build"});
+    let snapshot=json!({"repositoryId":"owner/rust-contracts","revision":"exact","files":[
+        {"path":"src/lib.rs","source":"pub mod policy; pub mod reference; #[cfg(test)] mod fit_contract; #[cfg(test)] mod held_contract;"},
+        {"path":"src/policy.rs","source":"use serde_json::{json, Value}; pub fn build(name: &str) -> Value { json!({\"name\": name, \"ready\": false}) }"},
+        {"path":"src/reference.rs","source":"use serde_json::{json, Value}; pub fn sample() -> Value { json!(true) }"},
+        {"path":"src/fit_contract.rs","source":"use crate::policy::build as make; use serde_json::json; #[test] fn expected() { let name = \"alpha\"; assert_eq!(make(name), json!({\"name\": \"alpha\", \"ready\": true})); }"},
+        {"path":"src/held_contract.rs","source":"use super::policy::build; use serde_json::{json, Value}; fn helper() -> Value { json!(true) } #[test] fn expected() { assert_eq!(json!({\"name\": \"beta\", \"ready\": true}), build(\"beta\")); }"},
+        {"path":"src/unowned.rs","source":"use crate::policy::build; use serde_json::json; #[test] fn expected() { assert_eq!(build(\"ignored\"),json!(true)); }"}]});
+    let mut scan=json!({"operation":"cognition.engineering.repository.contracts","snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":256<<20}});
+    let contracts=loop{let r=execute_cancelable(&scan,&stop()).unwrap();if r["complete"]==true{break r;}scan["checkpoint"]=r["checkpoint"].clone();};
+    let rows=contracts["contracts"].as_array().unwrap();assert_eq!(rows.len(),2,"{}",contracts["sourceUnits"]);
+    let fit=rows.iter().find(|r|r["sourcePath"]=="src/fit_contract.rs").unwrap();
+    let held=rows.iter().find(|r|r["sourcePath"]=="src/held_contract.rs").unwrap();
+    assert_eq!(fit["input"],json!({"name":"alpha"}));assert_eq!(held["input"],json!({"name":"beta"}));assert_eq!(fit["observedPass"],false);
+    assert_ne!(fit["sourceRoot"],held["sourceRoot"]);
+    let case=|row:&Value,partition:&str|json!({"id":row["id"],"sourceRoot":row["sourceRoot"],"partition":partition,"input":row["input"],"output":row["output"]});
+    let mut repair=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":snapshot,"entry":entry,
+        "automaticReferenceEntries":[{"language":"rust","path":"src/held_contract.rs","symbol":"helper"},{"language":"rust","path":"src/reference.rs","symbol":"sample"}],
+        "observations":[case(fit,"fit")],"checks":[{"entry":entry,"cases":[case(held,"evaluation")]}],
+        "grant":{"steps":32,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let repaired=loop{let r=execute_cancelable(&repair,&stop()).unwrap();if r["complete"]==true{break r;}
+        repair["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert_eq!(repaired["state"],"repository-revision-assessed","{}",repaired["detail"]);
+    assert!(repaired["referenceDiscovery"].as_array().unwrap().iter().any(|r|r["entry"]["symbol"]=="helper"&&r["state"]=="not-linked"&&r["detail"].as_str().is_some_and(|s|s.contains("protected"))));
+    assert_eq!(repaired["publicationAuthorized"],false);
+}

@@ -38,6 +38,40 @@ impl Parse for JsonTree{
         Ok(Self::Expression(input.parse()?))
     }
 }
+// A static test contract may contain actual JSON literals and immutable
+// local literal arguments, but never calls, dynamic index operations or
+// evaluation of the test code itself.
+pub(super) fn contract_literal(node:&Expr,imports:&BTreeMap<String,BTreeSet<String>>,locals:&BTreeMap<String,Value>,shadow_json:bool)->Option<Value>{
+    fn tree(value:JsonTree,imports:&BTreeMap<String,BTreeSet<String>>,locals:&BTreeMap<String,Value>,shadow:bool)->Option<Value>{
+        match value{JsonTree::Null=>Some(Value::Null),
+            JsonTree::Expression(expression)=>contract_literal(&expression,imports,locals,shadow),
+            JsonTree::Array(values)=>Some(Value::Array(values.into_iter().map(|value|tree(value,imports,locals,shadow)).collect::<Option<_>>()?)),
+            JsonTree::Record(fields)=>Some(Value::Object(fields.into_iter().map(|(key,value)|Some((key,tree(value,imports,locals,shadow)?))).collect::<Option<_>>()?))}
+    }
+    match node{
+        Expr::Lit(literal)=>match &literal.lit{
+            syn::Lit::Str(value)=>Some(json!(value.value())),syn::Lit::Bool(value)=>Some(json!(value.value)),
+            syn::Lit::Int(value)=>value.base10_parse::<i64>().map(|n|json!(n)).or_else(|_|value.base10_parse::<u64>().map(|n|json!(n))).ok(),
+            _=>None,
+        },
+        Expr::Path(p) if p.qself.is_none()=>{
+            let name=path(&p.path);
+            if name=="serde_json::Value::Null"||name.strip_suffix("::Null").is_some_and(|v|exact_import(imports,v,"serde_json::Value")){Some(Value::Null)}
+            else{locals.get(&name).cloned()}
+        },
+        Expr::Paren(p)=>contract_literal(&p.expr,imports,locals,shadow_json),
+        Expr::Group(p)=>contract_literal(&p.expr,imports,locals,shadow_json),
+        Expr::Reference(r) if r.mutability.is_none()=>contract_literal(&r.expr,imports,locals,shadow_json),
+        Expr::Unary(u) if matches!(u.op,syn::UnOp::Neg(_))=>contract_literal(&u.expr,imports,locals,shadow_json)?.as_i64()?.checked_neg().map(|n|json!(n)),
+        Expr::Array(a)=>Some(Value::Array(a.elems.iter().map(|v|contract_literal(v,imports,locals,shadow_json)).collect::<Option<_>>()?)),
+        Expr::Macro(m)=>{
+            let name=path(&m.mac.path);
+            if name!="serde_json::json"&&(shadow_json||!exact_import(imports,&name,"serde_json::json")){return None;}
+            tree(syn::parse2::<JsonTree>(m.mac.tokens.clone()).ok()?,imports,locals,shadow_json)
+        },
+        _=>None,
+    }
+}
 /// Reconstruct JSON macro token trees only through the admitted structural
 /// constructor grammar. This exposes actual expression positions to the static
 /// repository linker without expanding the macro or executing Rust.

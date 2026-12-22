@@ -165,6 +165,27 @@ public final class ControlRepositoryAcquisitionJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
         removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked reference left dependent repair accessible");
+        var crateRoot=source(runtime,"src/lib.rs",null,"pub mod policy; pub mod reference; #[cfg(test)] mod fit_contract; #[cfg(test)] mod held_contract;");
+        var rustPolicy=source(runtime,"src/policy.rs",null,"use serde_json::{json, Value}; pub fn build(name: &str) -> Value { json!({\"name\": name, \"ready\": false}) }");
+        var rustReference=source(runtime,"src/reference.rs",null,"use serde_json::{json, Value}; pub fn sample() -> Value { json!(true) }");
+        var rustFit=source(runtime,"src/fit_contract.rs",null,"use crate::policy::build as make; use serde_json::json; #[test] fn expected() { assert_eq!(make(\"alpha\"), json!({\"name\": \"alpha\", \"ready\": true})); }");
+        var rustHeld=source(runtime,"src/held_contract.rs",null,"use super::policy::build; use serde_json::json; #[test] fn expected() { assert_eq!(json!({\"name\": \"beta\", \"ready\": true}), build(\"beta\")); }");
+        String rustContractIndex=runtime.submitRetainedRepository("Repository integration","owner/rust-contract-repo","commit-rust-contracts",List.of(crateRoot,rustPolicy,rustReference,rustFit,rustHeld));
+        JSONObject rustContractIndexed=await(work,rustContractIndex).getJSONObject("result");
+        JSONObject rustContractEntry=new JSONObject().put("language","rust").put("path","src/policy.rs").put("symbol","build");
+        String rustContractTaskId=runtime.submitRepositoryContracts(rustContractIndex,rustContractIndexed.getString("snapshotDigest"),rustContractEntry);
+        JSONObject rustContractResult=await(work,rustContractTaskId).getJSONObject("result");JSONArray rustContractRows=rustContractResult.getJSONArray("contracts");
+        check(rustContractRows.length()==2&&"contracts-discovered".equals(rustContractResult.opt("state")),"Actual Rust test-only module contracts were not recovered");
+        String rustFitRoot="";for(int i=0;i<rustContractRows.length();i++){JSONObject row=rustContractRows.getJSONObject(i);
+            if(row.getString("sourcePath").equals("src/fit_contract.rs"))rustFitRoot=row.getString("sourceRoot");}
+        check(!rustFitRoot.isEmpty(),"Rust original fitting contract source identity missing");
+        String rustContractRepair=runtime.submitContractRepair(rustContractTaskId,ControlCognitiveTasks.requestSha256(rustContractResult),rustFitRoot);
+        JSONObject rustContractRepaired=await(work,rustContractRepair).getJSONObject("result");
+        check("repository-revision-assessed".equals(rustContractRepaired.opt("state"))&&rustContractRepaired.getJSONObject("detail").getBoolean("declaredCasesPassed")&&!rustContractRepaired.getBoolean("publicationAuthorized"),
+            "Native Rust repair did not use independently source-separated original assertions");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",rustHeld.sourceId()));
+        boolean rustContractRevoked=false;try{work.task(rustContractRepair);}catch(IllegalArgumentException expected){rustContractRevoked=true;}
+        check(rustContractRevoked,"Revoked original Rust test contract left repair accessible");
         // The same Native Work workflow now handles module-local Rust source
         // without assigning a synthetic Python module identity to it.
         String rustSource="use serde_json::{json, Value};\nfn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }\nfn build(name: &str) -> Value { pack(name, false) }\nfn compose(name: &str) -> Value { json!({\"task\": build(name)}) }\nfn reference() -> Value { json!(true) }\n";

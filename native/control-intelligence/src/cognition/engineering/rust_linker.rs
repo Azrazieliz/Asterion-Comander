@@ -21,13 +21,17 @@ impl<'a> Unit<'a>{
             memory.set(memory.get().saturating_sub(charge));syn::parse_file(self.source).map_err(|e|format!("E_SOURCE: Rust module {} syntax: {e}",self.path))
         }).as_ref().map_err(Clone::clone)
     }
-    fn meta(&self,memory:&Cell<u64>,cancel:&AtomicBool)->Result<&Metadata,String>{
+    fn meta(&self,memory:&Cell<u64>,cancel:&AtomicBool,include_tests:bool)->Result<&Metadata,String>{
         self.meta.get_or_init(||{let file=self.file(memory,cancel)?;let mut result=Metadata::default();
+            let mut module_declarations=BTreeMap::<String,usize>::new();
+            for item in &file.items{if let Item::Mod(m)=item{*module_declarations.entry(m.ident.to_string()).or_default()+=1;}}
             for (index,item) in file.items.iter().enumerate(){match item{
                 Item::Use(u)=>rust_source::uses(&u.tree,"",&mut result.imports),
                 Item::Fn(f)=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
                 Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON ownership".into()),
-                Item::Mod(m) if m.content.is_none()&&m.attrs.iter().all(|a|["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str()))=>{result.external_modules.insert(m.ident.to_string());},
+                Item::Mod(m) if m.content.is_none()&&module_declarations.get(&m.ident.to_string())==Some(&1)&&m.attrs.iter().all(|a|
+                    ["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str())||
+                    include_tests&&a.path().is_ident("cfg")&&a.parse_args::<syn::Ident>().is_ok_and(|id|id=="test"))=>{result.external_modules.insert(m.ident.to_string());},
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>result.shadow_json=true,
                 Item::Type(t) if t.ident=="Value"=>result.shadow_value=true,Item::Struct(t) if t.ident=="Value"=>result.shadow_value=true,Item::Enum(t) if t.ident=="Value"=>result.shadow_value=true,
                 _=>{}
@@ -38,7 +42,7 @@ impl<'a> Unit<'a>{
     }
 }
 struct Link<'a>{units:BTreeMap<String,Unit<'a>>,memory:Cell<u64>,cancel:&'a AtomicBool,verified:RefCell<BTreeSet<String>>,
-    pending:BTreeSet<(String,String)>,routes:Vec<Value>}
+    pending:BTreeSet<(String,String)>,routes:Vec<Value>,include_tests:bool}
 fn qualified(module:&str,symbol:&str)->String{format!("_asterion_rust_{}_{}",&raw_digest(module)[..20],symbol.strip_prefix("r#").unwrap_or(symbol))}
 impl<'a> Link<'a>{
     fn unit(&self,module:&str)->Result<&Unit<'a>,String>{
@@ -47,14 +51,14 @@ impl<'a> Link<'a>{
         if !self.verified.borrow().contains(module){
             if module!="crate"{
                 let (parent,child)=module.rsplit_once("::").ok_or("E_SCOPE: Rust module ancestry")?;
-                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel)?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
+                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel,self.include_tests)?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
             }
             self.verified.borrow_mut().insert(module.into());
         }Ok(unit)
     }
-    fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel)}
+    fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel,self.include_tests)}
     fn function(&self,module:&str,symbol:&str)->Result<&ItemFn,String>{
-        let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel)?;
+        let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel,self.include_tests)?;
         if meta.ambiguous.contains(symbol){return Err("E_SCOPE: Rust conditional or duplicate function definition".into());}
         let index=*meta.functions.get(symbol).ok_or("E_DEPENDENCY: Rust owned function not declared")?;
         match &unit.file(&self.memory,self.cancel)?.items[index]{Item::Fn(f)=>Ok(f),_=>Err("E_INVARIANT: Rust declaration identity".into())}
@@ -124,7 +128,7 @@ impl VisitMut for Rewrite<'_,'_>{
 
 /// Only standard external-module paths under an original crate root are
 /// admitted. A duplicate lib/main root is not silently selected.
-pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+fn layout<'a>(snapshot:&'a Value,path:&str,memory:u64,cancel:&'a AtomicBool,include_tests:bool)->Result<(String,String,Link<'a>),String>{
     let rows=snapshot["files"].as_array().ok_or("E_SOURCE: exact Rust source units")?;
     let mut roots=rows.iter().filter_map(|row|{let root=row["path"].as_str()?;let (directory,name)=root.rsplit_once('/')?;
         if ["lib.rs","main.rs"].contains(&name)&&path.starts_with(&format!("{directory}/")){Some((directory.to_owned(),root.to_owned()))}else{None}}).collect::<Vec<_>>();
@@ -145,7 +149,28 @@ pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&At
         if units.insert(module,Unit{path:unit_path.into(),source,file:OnceCell::new(),meta:OnceCell::new()}).is_some(){return Err("E_SCOPE: duplicate original Rust module file paths".into());}
     }
     let module=entry_module.ok_or("E_DEPENDENCY: selected Rust source has no standard module identity")?;
-    let mut link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::from([(module.clone(),symbol.into())]),routes:vec![]};
+    let link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::new(),routes:vec![],include_tests};
+    Ok((root,module,link))
+}
+/// Static original call ownership for test contracts. The explicit test-only
+/// external module route is admitted here, never in production call linkage.
+pub(super) fn contract_routes(snapshot:&Value,path:&str,target_path:&str,target_symbol:&str,paths:&[Vec<String>],memory:u64,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
+    let(_,module,link)=layout(snapshot,path,memory,cancel,true)?;
+    let owner=link.units.iter().find(|(_,unit)|unit.path==target_path).map(|(module,_)|module.clone()).ok_or("E_DEPENDENCY: target is outside original test crate")?;
+    link.function(&owner,target_symbol)?;
+    let mut accepted=BTreeSet::new();
+    for path in paths{
+        match link.resolve(&module,path.clone(),&mut BTreeSet::new()){
+            Ok((resolved,symbol)) if resolved==owner&&symbol==target_symbol=>{accepted.insert(path.join("::"));},
+            Err(error) if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED")=>return Err(error),
+            _=>{},
+        }
+    }
+    Ok(accepted)
+}
+pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
+    let(root,module,mut link)=layout(snapshot,path,memory,cancel,false)?;
+    link.pending.insert((module.clone(),symbol.into()));
     let mut reached=BTreeSet::new();let mut symbols=Vec::new();let mut joined=String::new();let mut original_binding=Value::Null;
     while let Some((owner,name))=link.pending.pop_first(){
         if !reached.insert((owner.clone(),name.clone())){continue;}
