@@ -108,6 +108,7 @@ public final class ControlCognitionRuntime {
             }
             if(ControlRepositoryAcquisition.retained(request)){
                 if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
+                ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
             }
             if(ControlLanguageTrial.retained(request)){
@@ -124,13 +125,13 @@ public final class ControlCognitionRuntime {
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request))ControlRepositoryAcquisition.validateCurrent(cognition,request);
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.verifyQuantum(quantum,ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request));
                     JSONObject returned=cognitiveQuantum(quantum);
                     if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
                     if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(cognition,request);
-                    if(ControlRepositoryAcquisition.retained(request))ControlRepositoryAcquisition.validateCurrent(cognition,request);
+                    if(ControlRepositoryAcquisition.retained(request)){ControlRepositoryAcquisition.validateCurrent(cognition,request);ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);}
                     if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,cognition,request);
                     if(ControlLanguageTrial.TransitionTrial.retained(request))ControlLanguageTrial.TransitionTrial.current(tasks,cognition,request);
                     return returned;
@@ -408,6 +409,11 @@ public final class ControlCognitionRuntime {
         return submitRepositoryRepair(request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
+    String submitRepositoryGrounding(String executionId,String digest,String name,String language,JSONArray evaluation)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.groundingRequest(tasks,cognition,executionId,digest,name,language,evaluation);
+        return submit(new JSONObject().put("objective","Acquire reusable source mechanism: "+name).put("request",request)
+            .put("dependencies",new JSONArray().put(executionId)),false,true);
+    }
     String submitRepositoryRepair(String indexTaskId,String indexDigest,JSONObject entry,JSONArray referenceEntries,JSONArray observations,JSONArray checks)throws Exception{
         return submitRepositoryRepair(indexTaskId,indexDigest,entry,referenceEntries,observations,checks,referenceEntries!=null&&referenceEntries.length()==0);
     }
@@ -438,6 +444,7 @@ public final class ControlCognitionRuntime {
         if(ControlRepositoryAcquisition.retained(request)){
             if(!repositoryAuthority||request.has("snapshot"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
+            ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
         }
         if(ControlLanguageTrial.retained(request)){
             if(!trialAuthority||request.has("model"))throw new SecurityException("retained_language_trial_requires_owner_admission");

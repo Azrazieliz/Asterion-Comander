@@ -165,6 +165,24 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         check(observedValue&&retainedIndex&&!workReviewed.getBoolean("externalEffectsAuthorized"),
             "Shared conversation did not combine actual source index and exact computation result");
+        JSONArray independentMechanism=new JSONArray().put(new JSONObject().put("id","held-original-function").put("sourceRoot","independent:original-function")
+            .put("partition","evaluation").put("input",new JSONObject().put("name","separate observation"))
+            .put("output",new JSONObject().put("name","separate observation").put("ready",false)));
+        String groundingId=runtime.submitRepositoryGrounding(sourceRun,sourceRunDigest,"BuildRecord","en",independentMechanism);
+        JSONObject groundingTask=await(work,groundingId);
+        if(!groundingTask.has("result"))throw new AssertionError("Native grounding task did not return a result: "+groundingTask.opt("status")+" / "+groundingTask.opt("reason")+" / "+groundingTask.opt("error"));
+        JSONObject groundingResult=groundingTask.getJSONObject("result");
+        check("grounded-within-observations".equals(groundingResult.opt("state"))&&Boolean.TRUE.equals(groundingResult.opt("candidateDerivedFromOriginalSource")),
+            "Actual original source was not acquired as a native reusable concept: "+groundingResult.opt("state"));
+        check(groundingResult.getJSONObject("sourceIdentity").getString("programDigest").equals(sourceRunResult.getJSONObject("identity").getString("programDigest"))&&
+            !groundingResult.getBoolean("activationAuthorized")&&!groundingResult.getBoolean("externalEffectsAuthorized"),
+            "Grounded concept changed original program identity or acquired activation authority");
+        check(groundingTask.getJSONArray("dependencies").getString(0).equals(sourceRun)&&!groundingTask.getJSONObject("request").has("snapshot")&&
+            !groundingTask.toString().contains(marker),"Grounded concept lost original execution dependency or copied unrelated sources");
+        boolean forgedGrounding=false;
+        try{runtime.submit(new JSONObject().put("objective","Forged grounding request").put("request",groundingTask.getJSONObject("request")));}
+        catch(SecurityException expected){forgedGrounding=true;}
+        check(forgedGrounding,"Generic submission admitted a retained source grounding");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
@@ -189,6 +207,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean executionRevoked=false;try{work.task(sourceRun);}catch(IllegalArgumentException expected){executionRevoked=true;}
         check(executionRevoked,"Revoked repository source left the original source computation available");
         check(!runEvidence.lease().current(),"Revoked original execution left its reviewed Work result lease available");
+        boolean groundingRevoked=false;try{work.task(groundingId);}catch(IllegalArgumentException expected){groundingRevoked=true;}
+        check(groundingRevoked,"Revoked original execution left a dependent grounded concept available");
+
         boolean correctionRevoked=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);}
         catch(SecurityException|IllegalArgumentException expected){correctionRevoked=true;}

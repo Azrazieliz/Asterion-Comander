@@ -759,6 +759,7 @@ public final class ControlCognitionActivity extends Activity {
             "completed".equals(status)&&"repository-computed".equals(computation.opt("state"))&&Boolean.TRUE.equals(computation.opt("sourceExecutionObserved"))&&
             Boolean.FALSE.equals(computation.opt("ambientCodeExecuted"))&&request!=null){
             addAction(actions,"Correct this behavior",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionCorrection(task,computation);});
+            addAction(actions,"Learn reusable mechanism",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionGrounding(task,computation);});
         }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
@@ -1879,6 +1880,27 @@ public final class ControlCognitionActivity extends Activity {
                 dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryCorrection(executionId,digest,wanted,checks)),
                     result->{select("Work");toast("Native correction objective queued");refresh();});
             }catch(Exception invalid){showNotice("Provide an expected JSON result and independent target/caller checks.");}
+        }));dialog.show();
+    }
+    private void repositoryExecutionGrounding(JSONObject task,JSONObject actual){
+        JSONObject request=task.optJSONObject("request"),entry=request==null?null:request.optJSONObject("entry");
+        if(entry==null){showNotice("The original source computation is unavailable.");return;}
+        LinearLayout form=form();
+        form.addView(text("Acquire this exact source-linked computation as a reusable native mechanism. The observed original execution supplies fit evidence. Separate independent observations are required; no model is activated automatically.",14,DesignSystem.MUTED,false));
+        EditText name=editor("Mechanism name",false),language=editor("Language code",false),evaluation=editor("Independent cases: id, sourceRoot, input, output, partition (evaluation)",true);
+        name.setText(entry.optString("symbol",""));language.setText("en");form.addView(name);form.addView(language);
+        gap(form,12);form.addView(text("Observed original result",14,DesignSystem.TEXT,true));form.addView(text(summary(actual.opt("result"),2500),14,DesignSystem.TEXT,false));
+        gap(form,12);form.addView(text("Independent observations",14,DesignSystem.TEXT,true));form.addView(evaluation);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Acquire reusable source mechanism").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Acquire",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                String label=name.getText().toString().trim(),locale=language.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                JSONArray cases=new JSONArray(evaluation.getText().toString());
+                if(label.isEmpty()||!locale.matches("[a-z]{2,3}")||cases.length()==0){showNotice("Provide a name and separate independent observations.");return;}
+                String id=task.getString("id"),digest=ControlCognitiveTasks.requestSha256(actual);
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryGrounding(id,digest,label,locale,cases)),r->{select("Work");toast("Native reusable mechanism acquisition queued");refresh();});
+            }catch(Exception invalid){showNotice("Enter valid independent observation cases.");}
         }));dialog.show();
     }
     private void repositoryRepairTask(String indexTaskId,JSONObject index){

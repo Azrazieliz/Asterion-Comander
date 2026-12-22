@@ -19,6 +19,7 @@ mod repository;
 mod repository_revision;
 mod repository_workflow;
 mod repository_execution;
+pub(crate) mod repository_grounding;
 mod python_backend;
 mod python_scan;
 mod hygiene;

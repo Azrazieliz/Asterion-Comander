@@ -1305,3 +1305,49 @@ fn acquired_input_topology_supports_general_nested_record_and_array_composition(
     assert_eq!(next["reusedTemplate"],true);
     assert_eq!(next["externalEffectsAuthorized"],false);
 }
+
+#[test]
+fn repository_sources_become_independently_grounded_reusable_mechanisms_without_substitute_programs(){
+    let snapshot=json!({"repositoryId":"owner/project","revision":"exact","files":[
+        {"path":"pkg/prepare.py","module":"pkg.prepare","source":"def prepare(name):\n    return {\"name\": name}\n"},
+        {"path":"src/archive.rs","source":"use serde_json::{json, Value}; fn archive(record: Value) -> Value { json!({\"summary\": record}) }"}
+    ]});
+    let settle=|mut q:Value|{let mut rounds=0;loop{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);}};
+    let mut model=request("What does Control use?","owner/ground-repository-bootstrap")["model"].clone();
+    let mut last=Value::Null;
+    for (symbol,entry,fit,fit_out,held,held_out) in [
+        ("prepare",json!({"module":"pkg.prepare","symbol":"prepare"}),json!({"name":"alpha"}),json!({"name":"alpha"}),json!({"name":"gamma"}),json!({"name":"gamma"})),
+        ("archive",json!({"language":"rust","path":"src/archive.rs","symbol":"archive"}),json!({"record":{"name":"alpha"}}),json!({"summary":{"name":"alpha"}}),json!({"record":{"name":"gamma"}}),json!({"summary":{"name":"gamma"}}))
+    ]{
+        let linked=dispatch(json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry})).unwrap();
+        let label=format!("source-label:{symbol}");
+        let mut q=json!({"operation":"cognition.language.ground_repository","snapshot":snapshot,"entry":entry,"model":model,
+            "expectedSourceIdentity":{"entry":entry,"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"programDigest":linked["programDigest"]},
+            "sourceDependencies":["project:prepare","project:archive"],
+            "lexicalEvidence":[{"sourceWork":label,"sourceRoots":[label],"text":symbol,"lexicalSpan":[0,symbol.len()],"lexeme":format!("repo:{symbol}"),"lemma":symbol,"language":"en","category":"utterance","features":{"language":"en"}}],
+            "observations":[{"id":"fit","sourceRoot":format!("fit:{symbol}"),"partition":"fit","input":fit,"output":fit_out}],
+            "evaluation":[{"id":"held","sourceRoot":format!("held:{symbol}"),"partition":"evaluation","input":held,"output":held_out}],
+            "grant":{"steps":2,"executionSteps":128,"memoryBytes":256<<20}});
+        let mut overlap=q.clone();overlap["evaluation"][0]["sourceRoot"]=json!("project:prepare");assert!(dispatch(overlap).is_err());
+        let mut forged=q.clone();forged["candidates"]=json!([{"program":{"op":"const","value":true}}]);assert!(dispatch(forged).is_err());
+        let original=q.clone();let result=settle(q.take());
+        assert_eq!(result["schema"],"asterion.control.repository-grounded-concept/1");
+        assert_eq!(result["state"],"grounded-within-observations");
+        assert_eq!(result["candidateDerivedFromOriginalSource"],true);
+        assert_eq!(result["sourceIdentity"]["programDigest"],linked["programDigest"]);
+        assert_eq!(result["activationAuthorized"],false);
+        assert_eq!(result["externalEffectsAuthorized"],false);
+        let mut bad=original;bad["expectedSourceIdentity"]["programDigest"]=json!("wrong");
+        assert!(dispatch(bad).unwrap_err().starts_with("E_REVISION:"));
+        model=result["model"].clone();last=result;
+    }
+    assert!(last["model"]["lexicalMeanings"]["repo:prepare"].is_array());
+    let goal=settle(json!({"operation":"cognition.language.solve_grounded_goal","model":model,"inputs":["beta"],
+        "target":{"summary":{"name":"beta"}},"sourceRoot":"owner/new-repository-composition","grant":{"steps":10,"executionSteps":128,"memoryBytes":256<<20}}));
+    assert_eq!(goal["state"],"goal-achieved");
+    assert_eq!(goal["result"],json!({"summary":{"name":"beta"}}));
+    assert_eq!(goal["independentReplayVerified"],true);
+    let steps=goal["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2);
+    assert_eq!(steps[0]["lexeme"],"repo:prepare");assert_eq!(steps[1]["lexeme"],"repo:archive");
+    assert_eq!(goal["externalEffectsAuthorized"],false);
+}

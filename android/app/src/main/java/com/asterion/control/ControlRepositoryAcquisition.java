@@ -16,9 +16,10 @@ final class ControlRepositoryAcquisition {
     static final String OPERATION="cognition.engineering.repository.index";
     static final String REPAIR_OPERATION="cognition.engineering.repository.repair_workflow";
     static final String EXECUTE_OPERATION="cognition.engineering.repository.execute_workflow";
+    static final String GROUND_OPERATION="cognition.language.ground_repository";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation"))||EXECUTE_OPERATION.equals(request.opt("operation"))||GROUND_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -134,6 +135,51 @@ final class ControlRepositoryAcquisition {
             execution.put(field,request.get(field));
         return new JSONObject(execution.toString()).put("operation",EXECUTE_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
             .put("entry",new JSONObject(entry.toString())).put("input",input==null?JSONObject.NULL:input);
+    }
+    private static JSONObject checkedExecution(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String digest)throws Exception{
+        JSONObject task=tasks.task(id),request=task.optJSONObject("request"),result=task.optJSONObject("result");
+        if(request==null||result==null||!EXECUTE_OPERATION.equals(request.opt("operation"))||
+            !"completed".equals(task.opt("status"))||task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||
+            !task.optString("requestedControl","").isEmpty()||!"repository-computed".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("sourceExecutionObserved"))||!Boolean.FALSE.equals(result.opt("ambientCodeExecuted"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||digest==null||!digest.equals(ControlCognitiveTasks.requestSha256(result)))
+            throw new SecurityException("original_source_computation_revoked_or_changed");
+        validateCurrent(store,request);return task;
+    }
+    static JSONObject groundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String executionId,String digest,
+                                       String name,String language,JSONArray evaluation)throws Exception{
+        if(name==null||name.isBlank()||language==null||!language.matches("[a-z]{2,3}")||evaluation==null||evaluation.length()==0)
+            throw new IllegalArgumentException("Name the reusable mechanism and provide separate independent observations");
+        JSONObject task=checkedExecution(tasks,store,executionId,digest),prior=task.getJSONObject("request"),result=task.getJSONObject("result");
+        JSONObject entry=prior.getJSONObject("entry");
+        JSONObject next=executionRequest(tasks,store,prior.getString("indexedFromTaskId"),prior.getString("retainedIndexDigest"),entry,prior.get("input"));
+        next.remove("input");
+        String labelRoot="owner-repository-concept:"+java.util.UUID.randomUUID();
+        String lexeme="repository-concept:"+ControlCognitiveTasks.requestSha256(new JSONObject().put("entry",entry).put("snapshotDigest",result.getJSONObject("identity").getString("snapshotDigest")).put("name",name).put("language",language));
+        JSONObject label=new JSONObject().put("sourceWork",labelRoot).put("sourceRoots",new JSONArray().put(labelRoot)).put("text",name)
+            .put("lexicalSpan",new JSONArray().put(0).put(name.codePointCount(0,name.length()))).put("lexeme",lexeme)
+            .put("lemma",name.toLowerCase(Locale.ROOT)).put("language",language).put("category","utterance").put("features",new JSONObject().put("language",language));
+        JSONObject fit=new JSONObject().put("id","observed-original:"+digest).put("sourceRoot","execution:"+executionId+":"+digest)
+            .put("partition","fit").put("input",prior.get("input")).put("output",result.get("result"));
+        return next.put("operation",GROUND_OPERATION).put("groundedFromExecutionTaskId",executionId).put("groundedFromExecutionDigest",digest).put("expectedSourceIdentity",result.getJSONObject("identity"))
+            .put("lexicalEvidence",new JSONArray().put(label)).put("observations",new JSONArray().put(fit)).put("evaluation",new JSONArray(evaluation.toString()));
+    }
+    static void validateGroundingCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!GROUND_OPERATION.equals(request.opt("operation")))return;
+        JSONObject task=checkedExecution(tasks,store,request.getString("groundedFromExecutionTaskId"),request.getString("groundedFromExecutionDigest"));
+        JSONObject prior=task.getJSONObject("request"),result=task.getJSONObject("result"),fit=request.getJSONArray("observations").getJSONObject(0);
+        if(!request.getString("project").equals(prior.getString("project"))||
+            !request.getString("indexedFromTaskId").equals(prior.getString("indexedFromTaskId"))||
+            !request.getString("retainedIndexDigest").equals(prior.getString("retainedIndexDigest"))||
+            !ControlCognitiveTasks.requestSha256(request.getJSONObject("entry")).equals(ControlCognitiveTasks.requestSha256(prior.getJSONObject("entry")))||
+            !request.getString("repositoryRevision").equals(prior.getString("repositoryRevision"))||
+            request.getJSONArray("observations").length()!=1||!"fit".equals(fit.opt("partition"))||
+            !("execution:"+request.getString("groundedFromExecutionTaskId")+":"+request.getString("groundedFromExecutionDigest")).equals(fit.opt("sourceRoot"))||
+            !ControlCognitiveTasks.requestSha256(request.getJSONObject("expectedSourceIdentity")).equals(ControlCognitiveTasks.requestSha256(result.getJSONObject("identity")))||
+            !ControlCognitiveTasks.requestSha256(new JSONObject().put("input",fit.get("input")).put("output",fit.get("output")))
+            .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("input",prior.get("input")).put("output",result.get("result")))))
+            throw new SecurityException("repository_grounding_original_observation_changed");
+        validateCurrent(store,request);
     }
     /** Select possible mechanisms from the actual original index. These are
      * only candidates; native linkage independently admits each pure closure. */

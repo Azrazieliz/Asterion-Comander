@@ -30,6 +30,7 @@ final class ControlLanguageTrial {
             throw new IllegalArgumentException("Select an exact retained model and enter a new objective");
         JSONObject task=candidate(tasks,taskId,revision),model=task.getJSONObject("result").getJSONObject("model");
         JSONObject parent=task.getJSONObject("request");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,parent);
         String project=parent.optString("project","General"),digest=ControlCognitiveTasks.requestSha256(model);
         JSONObject provenance=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,model);
         String id="language-trial:"+UUID.randomUUID();
@@ -51,6 +52,7 @@ final class ControlLanguageTrial {
             throw new SecurityException("Owner-admitted native model trial required");
         JSONObject task=candidate(tasks,request.getString("candidateTaskId"),request.getString("candidateRevision"));
         JSONObject model=task.getJSONObject("result").getJSONObject("model");
+        ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,task.getJSONObject("request"));
         if(!request.getString("project").equals(task.getJSONObject("request").optString("project","General"))||
             !request.getString("candidateDigest").equals(ControlCognitiveTasks.requestSha256(model))||
             request.getLong("candidateBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)

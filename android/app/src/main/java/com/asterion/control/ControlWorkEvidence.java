@@ -12,7 +12,10 @@ final class ControlWorkEvidence {
         boolean current(){
             try{
                 if(!tasks.reviewedResultCurrent(id,digest,project,conversation))return false;
-                if(ControlRepositoryAcquisition.retained(request))ControlRepositoryAcquisition.validateCurrent(store,request);
+                if(ControlRepositoryAcquisition.retained(request)){
+                    ControlRepositoryAcquisition.validateCurrent(store,request);
+                    ControlRepositoryAcquisition.validateGroundingCurrent(tasks,store,request);
+                }
                 if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(store,request);
                 if(ControlCorpusAcquisition.retained(request))ControlCorpusAcquisition.validateCurrent(store,request);
                 if(ControlLanguageTrial.retained(request))ControlLanguageTrial.validateCurrent(tasks,store,request);
