@@ -692,8 +692,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             else if result["state"]=="unresolved"{
                 s.pending=None;
-                if let Some((source,inputs))=calculation::source(s){
-                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs});
+                if let Some(calculation::Calculation{source,inputs,french,percent})=calculation::source(s){
+                    if french{s.language="fr".into();}
+                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent});
                     s.phase="formal".into();s.blocker=Value::Null;
                 }else if !calls::interpret(s)&&!clarify_source_edit(s){
                     let composed=if compose_english_answer_roles(s){
@@ -721,12 +722,13 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let source=s.meaning["source"].as_str().unwrap_or(&s.text).to_owned();
             let request=json!({"operation":"foundation.evaluate","source":source});
-            let exact=s.meaning["composition"]=="numerical-expression"&&source.contains(['.','/']);
+            let exact=s.meaning["composition"]=="numerical-expression"&&calculation::needs_exact(&source);
             let evaluation=if exact{calculation::evaluate(&source,cancel,limit,memory)}
                 else{crate::foundation::evaluate_chat_source(&request,cancel,limit,memory)};
             match evaluation{
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
+                    let percent=s.meaning["percent"]==true;
                     let mut roots=s.meaning["operandSources"].as_array().cloned().unwrap_or_default();
                     s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],
                         "utteranceSource":s.source,"operandSources":roots});
@@ -741,7 +743,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     else if let Some(record)=s.discourse.as_object_mut(){record.remove("exactValueSource");}
                     s.discourse["lastInvocation"]=Value::Null;
                     s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
-                    let text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
+                    let mut text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
+                    if percent{
+                        s.answers["unit"]=json!("percent");
+                        s.meaning["unit"]=json!("percent");
+                        text.push('%');
+                    }
                     s.responses.push(json!({"state":"computed","text":text,"formalEvaluation":result,"naturalLanguageAcquired":false}));s.blocker=Value::Null;s.phase="done".into();
                 },
                 Err(error)=>{

@@ -668,3 +668,59 @@ fn reversed_object_contrasts_preserve_sibling_facts(){
         assert_eq!(r["context"]["knowledge"]["bases"],a["context"]["knowledge"]["bases"],"{text}");
     }
 }
+
+#[test]
+fn exact_integer_magnitude_and_intermediate_overflow_survive_followups(){
+    let big=finish(request("What is 9223372036854775807 + 1?","utterance:large/one"),20000);
+    assert_eq!(big["answer"],"9223372036854775808","{}",brief(&big));
+    assert_eq!(big["answers"]["sourceProfile"],"control-exact-rational/1");
+    let again=follow_up(&big,"Multiply it by 3.","utterance:large/two");
+    assert_eq!(again["answer"],"27670116110564327424","{}",brief(&again));
+    let small=follow_up(&again,"Subtract 27670116110564327420.","utterance:large/three");
+    assert_eq!(small["answers"]["result"],4);
+    let cancel=finish(request("Calculate 9000000000 * 8000000000 - 72000000000000000000","utterance:large/four"),20000);
+    assert_eq!(cancel["answer"],"0","{}",brief(&cancel));
+    let normal=finish(request("Calculate 30 * 70","utterance:large/small"),20000);
+    assert_eq!(normal["answers"]["sourceProfile"],"asterion-2-source-compatibility");
+}
+
+#[test]
+fn percentage_questions_and_changes_share_exact_results(){
+    for (i,(text,expected)) in [("What is 12.5% of 72?","9"),("Compute 7 percent of 250.","35/2"),
+        ("Increase 80 by 12.5%.","90"),("Decrease 80 by 12.5 percent.","70"),
+        ("What percentage of 16 is 3?","75/4%"),("What is 0% of 0?","0")].iter().enumerate(){
+        let r=finish(request(text,&format!("utterance:rate/{i}")),20000);
+        assert_eq!(r["answer"],*expected,"{text} {}",brief(&r));
+        assert_eq!(r["grounding"]["worldEffectsExecuted"],false);
+    }
+    let a=finish(request("3 / 7","utterance:rate/a"),20000);
+    let b=follow_up(&a,"Increase it by 40%.","utterance:rate/b");
+    assert_eq!(b["answer"],"3/5","{}",brief(&b));
+    let c=follow_up(&b,"What is 25% of that?","utterance:rate/c");
+    assert_eq!(c["answer"],"3/20","{}",brief(&c));
+    for text in ["What is 1,234% of 1?","Increase 5 by 20","What is 12%% of 72?","What percentage of 0 is 3?"]{
+        let r=finish(request(text,"utterance:rate/invalid"),20000);
+        assert_ne!(r["objectiveComplete"],true,"{text} {}",brief(&r));
+    }
+}
+
+#[test]
+fn french_decimal_commas_require_a_french_reading_and_keep_precision(){
+    let mut q=request("Combien font 2,5 × 4 ?","utterance:fr/first");q["language"]=json!("auto");
+    let mut r=finish(q,20000);
+    assert_eq!(r["answer"],"10","{}",brief(&r));
+    assert_eq!(r["responseLanguage"],"fr");
+    for (i,(text,expected)) in [("Divise le résultat par 3.","10/3"),("Ajoute 0,25.","43/12"),
+        ("Multiplie ça par 12.","43"),("Soustrais 3 du résultat.","40"),
+        ("Calcule 12,5 % de ce résultat.","5"),("Combien fait 7 divisé par 2 ?","7/2"),
+        ("Calcule (3,75 moins 0,25) fois 2.","7")].iter().enumerate(){
+        let mut q=request(text,&format!("utterance:fr/{i}"));q["language"]=json!("fr");
+        q["discourse"]=r["context"]["discourse"].clone();
+        r=finish(q,20000);
+        assert_eq!(r["answer"],*expected,"{text} {}",brief(&r));
+    }
+    for (lang,text) in [("en","Combien font 2,5 × 4 ?"),("auto","1,234 + 5"),("fr","Calcule 1,2,3 + 4"),("fr","Calculate 4 divided by 3")]{
+        let mut q=request(text,"utterance:fr/no");q["language"]=json!(lang);
+        assert_ne!(finish(q,20000)["objectiveComplete"],true,"{text}");
+    }
+}

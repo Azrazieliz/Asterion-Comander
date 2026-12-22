@@ -79,15 +79,72 @@ fn expression(text:&str,last:Option<&str>)->Option<String>{
     }
     (groups.is_empty()&&!expect&&seen).then_some(result)
 }
-pub(super) fn source(s:&Interaction)->Option<(String,BTreeSet<String>)>{
-    if !matches!(s.language.as_str(),"en"|"auto"){return None;}
-    let lower=s.text.trim().trim_end_matches(['.','?','!']).to_ascii_lowercase();
-    let mut body=lower.trim();
-    for intro in ["can you ","could you ","would you ","please ","and ","now ","then "]{
-        if let Some(tail)=body.strip_prefix(intro){body=tail.trim();}
+// A percentage is a ratio. Keep the denominator explicit so a fractional
+// change and its base are combined before any conversion to display text.
+fn percentage(text:&str,last:Option<&str>)->Option<String>{
+    let rate=|token:&str|operand(token.strip_suffix('%').or_else(||token.strip_suffix(" percent"))?,last);
+    if let Some((amount,base))=text.split_once(" of "){
+        return Some(format!("(({} / 100) * {})",rate(amount)?,operand(base,last)?));
     }
-    for intro in ["what is ","what's ","how much is ","calculate ","evaluate ","compute ","work out "]{
-        if let Some(tail)=body.strip_prefix(intro){body=tail.trim();break;}
+    let (verb,rest)=text.split_once(' ')?;
+    let op=match verb{"increase"=>"+","decrease"=>"-",_=>return None};
+    let (base,amount)=rest.split_once(" by ")?;
+    Some(format!("({} * ((100 {op} {}) / 100))",operand(base,last)?,rate(amount)?))
+}
+
+// Normalize only the bounded numerical grammar. A bare comma in auto
+// language can be a thousands separator and is not evidence of a decimal.
+fn french_body(text:&str)->Option<String>{
+    let mut body=text;
+    for prefix in ["et ","maintenant ","puis ","peux-tu ","combien font ","combien fait ","calcule ","évalue "]{
+        if let Some(rest)=body.strip_prefix(prefix){body=rest;}
+    }
+    let cleaned=body.replace("du résultat","de ça").replace("ce résultat","ça")
+        .replace("le résultat","ça").replace("divisé par","/").replace("multiplié par","*")
+        .replace("pour cent","%").replace(',',".");
+    let subtract=cleaned.starts_with("soustrais ");
+    let mut words=Vec::new();
+    for token in cleaned.split_whitespace(){
+        words.push(match token{
+            "ajoute"=>"add","soustrais"=>"subtract","multiplie"=>"multiply","divise"=>"divide",
+            "fois"=>"*","moins"=>"-","par"=>"by","à"=>"to","et"=>"and","ça"|"cela"=>"it",
+            "de" if subtract=>"from","de"=>"of","plus"|"double"|"triple"|"x"=>token,
+            _ if token.chars().all(|c|c.is_ascii_digit()||"+-−×*/÷().%".contains(c))=>token,
+            _=>return None,
+        });
+    }
+    Some(words.join(" "))
+}
+
+pub(super) struct Calculation{
+    pub source:String,pub inputs:BTreeSet<String>,pub french:bool,pub percent:bool,
+}
+
+pub(super) fn needs_exact(source:&str)->bool{
+    // For addition, subtraction and multiplication, the sum of input digit
+    // lengths bounds the magnitude of every intermediate. Keep WP09 for
+    // provably small integers and use arbitrary precision beyond that range.
+    source.contains(['.','/'])||source.bytes().filter(u8::is_ascii_digit).take(19).count()==19
+}
+
+pub(super) fn source(s:&Interaction)->Option<Calculation>{
+    if !matches!(s.language.as_str(),"en"|"fr"|"auto"){return None;}
+    let lower=s.text.trim().trim_end_matches(['.','?','!']).to_lowercase();
+    let normalized=lower.split_whitespace().collect::<Vec<_>>().join(" ");
+    let french=s.language=="fr"||(s.language=="auto"&&normalized.split_whitespace().any(|w|
+        matches!(w,"combien"|"calcule"|"évalue"|"ajoute"|"soustrais"|"multiplie"|"divise"|"fois"|"moins"|"résultat"|"divisé"|"multiplié"|"ça")));
+    let translated;
+    let mut body=normalized.as_str();
+    if french{
+        translated=french_body(body)?;
+        body=&translated;
+    }else{
+        for intro in ["can you ","could you ","would you ","please ","and ","now ","then "]{
+            if let Some(tail)=body.strip_prefix(intro){body=tail.trim();}
+        }
+        for intro in ["what is ","what's ","how much is ","calculate ","evaluate ","compute ","work out "]{
+            if let Some(tail)=body.strip_prefix(intro){body=tail.trim();break;}
+        }
     }
     let prior=&s.discourse["lastValue"];
     // An invocation may survive to allow a repeat even after a status
@@ -105,13 +162,21 @@ pub(super) fn source(s:&Interaction)->Option<(String,BTreeSet<String>)>{
     // parsing so independent expressions never inherit a previous answer.
     let last=prior_text.as_ref().map(|_|"@");
     let body=body.split_whitespace().collect::<Vec<_>>().join(" ").replace("multiplied by ","times ").replace("divided by ","/ ").replace("the previous result","it").replace("the result","it");
-    let template=command(&body,last).or_else(||expression(&body,last))?;
+    let percent=body.starts_with("what percentage of ");
+    let template=if let Some(rest)=body.strip_prefix("what percentage of "){
+        let (base,part)=pair(rest," is ",last)?;
+        format!("(({part} / {base}) * 100)")
+    }else{
+        percentage(&body,last).or_else(||command(&body,last)).or_else(||expression(&body,last))?
+    };
     let mut inputs=BTreeSet::new();
-    if !template.contains('@'){return Some((template,inputs));}
-    inputs.insert(s.discourse["lastValueSource"].as_str().filter(|v|!v.is_empty())?.to_owned());
-    inputs.extend(s.discourse["lastValueSources"].as_array().into_iter().flatten()
-        .filter_map(Value::as_str).map(str::to_owned));
-    Some((template.replace('@',&prior_text?),inputs))
+    let source=if template.contains('@'){
+        inputs.insert(s.discourse["lastValueSource"].as_str().filter(|v|!v.is_empty())?.to_owned());
+        inputs.extend(s.discourse["lastValueSources"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).map(str::to_owned));
+        template.replace('@',&prior_text?)
+    }else{template};
+    Some(Calculation{source,inputs,french,percent})
 }
 
 use num_bigint::BigInt;

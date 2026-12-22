@@ -266,6 +266,35 @@ public final class ControlCognitionContinuationJniTest {
             "Future admission retained a revoked source instead of surviving support");
         }
     }
+    private static void turnContinuity(ControlCognitionRuntime runtime)throws Exception{
+        String id="exact-chat";
+        JSONObject first=runtime.converse(request("Combien font 2,5 × 4 ?",id).put("language","auto"),()->false);
+        check("10".equals(first.optString("answer")),"Decimal comma did not reach the native evaluator");
+        JSONObject fraction=runtime.converse(request("Divise le résultat par 3.",id).put("language","fr"),()->false);
+        check("10/3".equals(fraction.optString("answer")),"Retained French calculation lost precision");
+        JSONObject changed=runtime.converse(request("Increase it by 20%.",id),()->false);
+        check("4".equals(changed.optString("answer")),"Cross-language result did not survive the Android store");
+        String source=first.getJSONObject("grounding").getString("utteranceSource");
+        check(changed.getJSONObject("context").getJSONArray("sourceDependencies").toString().contains(source),
+            "The original operand was lost during context publication");
+        JSONObject other=runtime.converse(request("Double it.","different-chat"),()->false);
+        check(!other.optBoolean("objectiveComplete"),"A scalar crossed conversation boundaries");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",source));
+        check(!runtime.snapshot().getJSONObject("records").has(changed.getString("contextRecordId")),
+            "The dependent result survived removal of its root");
+        JSONObject deleted=runtime.converse(request("Double it.",id),()->false);
+        check(!deleted.optBoolean("objectiveComplete"),"An erased operand resurfaced in a follow-up");
+        String name="excluded-chat";
+        runtime.converse(request("Lin keeps paper and blue ink and clay.",name),()->false);
+        runtime.converse(request("I meant not blue ink but green ink.",name),()->false);
+        JSONObject answer=runtime.converse(request("What else does Lin keep besides clay?",name),()->false);
+        String text=answer.optString("answer","");
+        check(text.contains("paper")&&text.contains("green ink")&&!text.contains("blue ink")&&!text.contains("clay"),
+            "A filtered correction was lost between Android Chat turns");
+        JSONObject count=runtime.converse(request("How many of them?",name),()->false);
+        check(count.getJSONObject("answers").getJSONObject("aggregate").getInt("count")==2,
+            "The stored follow-up lost its exclusion");
+    }
     private static void generalComputation(ControlCognitionRuntime runtime)throws Exception{
         for(Object invalid:new Object[]{1.5,new java.math.BigInteger("1208925819614629174706176")}){
             boolean rejected=false;try{runtime.submit(new JSONObject().put("objective","Invalid physical request must not be rounded")
@@ -299,7 +328,7 @@ public final class ControlCognitionContinuationJniTest {
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         durableQuantum();rebaseDeletionFence();Context context=new Context(Files.createTempDirectory("native-cognitive-runtime-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);conversation(runtime,context);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();turnContinuity(runtime);generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);conversation(runtime,context);
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("encryptedTaskReconstruction",true)
             .put("platformServices","explicit Android service and KeyStore doubles").put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }
