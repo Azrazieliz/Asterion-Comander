@@ -338,13 +338,15 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         functions.insert(name,signature);
     }}
-    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new(),lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
+    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new(),lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(candidate_projection_error)?;
     let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
     if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
     let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);
     let relinked=import(&json!({"source":revised,"sourcePath":q["sourcePath"],"entry":entry,"grant":q["grant"]}),cancel)?;
     let cases=required(q,"cases")?;let roots=required(candidate,"trainingRoots")?;
+    let rows=super::observations(cases,false)?;
+    validate_inputs(source,&entry,rows.iter().map(|row|&row.input))?;
     Ok(json!({"schema":"asterion.control.rust-source-repair-proposal/1","state":"source-proposed","sourcePath":q["sourcePath"],"entry":entry,
         "beforeSha256":raw_digest(source),"afterSha256":raw_digest(&revised),"replacementSource":revised,"patch":{"startByte":start,"endByte":end,"before":old,"after":replacement},
         "originalEntrySignaturePreserved":true,"originalOwnedHelpersPreserved":true,"nativeReconstructionReparsed":true,
@@ -370,6 +372,38 @@ fn original_signature(source:&str,symbol:&str)->Result<Vec<(String,Projection)>,
         let Pat::Ident(id)=arg.pat.as_ref()else{return Err("E_SCOPE: unsupported original Rust parameter".into());};
         Ok((id.ident.to_string(),projection(&arg.ty,&imports)?))
     }).collect()
+}
+/// Validate named JSON argument projections against the original signature,
+/// rather than executing an impossible Rust call through an untyped JSON AST.
+pub(super) fn validate_inputs<'a>(source:&str,symbol:&str,inputs:impl IntoIterator<Item=&'a Value>)->Result<Value,String>{
+    let signature=original_signature(source,symbol)?;
+    let mut profile=serde_json::Map::new();
+    for(name,ty) in &signature{profile.insert(name.clone(),json!(format!("{ty:?}")));}
+    for input in inputs{
+        let values=input.as_object().ok_or("E_TYPE: original Rust function input must be a named argument object")?;
+        for(name,ty) in &signature{
+            let value=values.get(name).ok_or_else(||format!("E_INPUT: original Rust parameter {name} is missing"))?;
+            let valid=match ty{
+                Projection::Value|Projection::BorrowedValue=>true,
+                Projection::Str|Projection::String=>value.is_string(),
+                Projection::Bool=>value.is_boolean(),
+                Projection::I64=>value.as_i64().is_some(),Projection::U64=>value.as_u64().is_some(),
+                Projection::I32=>value.as_i64().is_some_and(|v|i32::try_from(v).is_ok()),
+                Projection::U32=>value.as_u64().is_some_and(|v|u32::try_from(v).is_ok()),
+                Projection::Usize=>value.as_u64().is_some_and(|v|usize::try_from(v).is_ok()),
+            };
+            if !valid{return Err(format!("E_TYPE: original Rust parameter {name} is not representable as {ty:?}"));}
+        }
+    }
+    Ok(json!({"parameters":profile,"usizeBits":usize::BITS,"namedArgumentsValidated":true,"hostCompilerQualificationPending":true}))
+}
+fn candidate_projection_error(error:String)->String{
+    // At this point the original source and native program were pinned and
+    // validated. An inexpressible typed argument is a candidate refusal, not
+    // a stale source revision or a reason to consume final held evidence.
+    if error.starts_with("E_TYPE:")||error.starts_with("E_DEPENDENCY:"){
+        format!("{}{error}",super::repository_revision::CANDIDATE_REJECTION)
+    }else{super::repository_revision::candidate_error(error)}
 }
 /// Emit a linked native repair only through directly witnessed original Rust
 /// call paths. A newly invented import or a rewritten helper needs separate
@@ -407,7 +441,7 @@ pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,canc
         let types=original_signature(unit,&nonempty(symbol,"symbol")?)?.into_iter().map(|(_,ty)|ty).collect::<Vec<_>>();
         functions.insert(id.clone(),types);call_names.insert(id,name);
     }
-    let emitter=Emitter{parameters,functions,call_names,lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
+    let emitter=Emitter{parameters,functions,call_names,lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(candidate_projection_error)?;
     let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: original linked Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: original linked Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: original linked Rust body span")?;if binding["originalBody"]!=old{return Err("E_REVISION: original linked Rust body changed".into());}
     let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);

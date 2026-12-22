@@ -19,7 +19,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{
 fn completed(state:&Value,phase:&str,detail:Value)->Value{
     json!({"schema":"asterion.control.repository-repair-workflow/1","state":phase,"complete":true,"objectiveComplete":false,
         "detail":detail,"proposal":state["proposal"],"assessment":state["results"],"referenceDiscovery":state["referenceDiscovery"],"candidateSourceRejections":state.get("candidateSourceRejections").cloned().unwrap_or_else(||json!([])),
-        "candidateSelectionRejections":state.get("candidateSelectionRejections").cloned().unwrap_or_else(||json!([])),"selectionAssessment":state["selectionAssessment"],"publicationAuthorized":false,"externalEffectsAuthorized":false,
+        "candidateSelectionRejections":state.get("candidateSelectionRejections").cloned().unwrap_or_else(||json!([])),"selectionAssessment":state["selectionAssessment"],"rustFitInputProjection":state["rustFitInputProjection"],"publicationAuthorized":false,"externalEffectsAuthorized":false,
         "generalRepositoryQualification":false,"progress":{"stage":"complete","quanta":state["quanta"]}})
 }
 // Selection is opt-in. The existing final evaluation/retention rows
@@ -77,7 +77,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let input_pin=binding(q)?;
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
-        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||!matches!(state["schema"].as_str(),Some("asterion.control.repository-repair-cursor/1"|"asterion.control.repository-repair-cursor/2"|"asterion.control.repository-repair-cursor/3")){
+        if cursor["digest"]!=digest("control.engineering.repository-workflow-checkpoint",state)?||state["binding"]!=input_pin||!matches!(state["schema"].as_str(),Some("asterion.control.repository-repair-cursor/1"|"asterion.control.repository-repair-cursor/2"|"asterion.control.repository-repair-cursor/3"|"asterion.control.repository-repair-cursor/4")){
             return Err("E_REVISION: repository engineering cursor or original input changed".into());
         }state.clone()
     }else{
@@ -86,13 +86,17 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository snapshot")?.iter().any(|row|row.get("syntax").is_some()){
             return Err("E_SCOPE: repository workflow requires native syntax from exact sources".into());
         }
-        json!({"schema":"asterion.control.repository-repair-cursor/3","binding":input_pin,"phase":"link","quanta":0,"results":[]})
+        json!({"schema":"asterion.control.repository-repair-cursor/4","binding":input_pin,"phase":"link","quanta":0,"results":[]})
     };
-    state["schema"]=json!("asterion.control.repository-repair-cursor/3");
+    state["schema"]=json!("asterion.control.repository-repair-cursor/4");
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let reserve=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
     let Some(available)=memory.checked_sub(reserve).filter(|m|*m>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":reserve.saturating_add(1)}));};
+    if q["entry"]["language"]=="rust"&&state.get("rustFitInputProjection").is_none(){
+        let fit=super::observations(required(q,"observations")?,true)?;
+        state["rustFitInputProjection"]=super::rust_repository::validate_inputs(&q["snapshot"],&q["entry"],fit.iter().map(|row|&row.input))?;
+    }
     let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));grant["memoryBytes"]=json!(available);
     let phase=state["phase"].as_str().ok_or("E_CHECKPOINT: repository workflow stage")?.to_owned();
     state["quanta"]=json!(state["quanta"].as_u64().ok_or("E_CHECKPOINT: repository workflow quantum")?.checked_add(1).ok_or("E_RESOURCE: repository workflow counter")?);

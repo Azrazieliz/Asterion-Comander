@@ -528,3 +528,37 @@ fn rust_repair_preserves_sequential_local_values_and_typed_owned_calls(){
     }
     assert_eq!(proposal["publicationAuthorized"],false);
 }
+
+#[test]
+fn original_rust_execution_and_fit_reject_impossible_named_argument_types(){
+    let source="use serde_json::{json, Value};\nfn build(name: &str, active: bool, count: i32, other: Value) -> Value { json!({\"name\": name, \"active\": active, \"count\": count, \"other\": other}) }";
+    let entry=json!({"language":"rust","path":"src/task.rs","symbol":"build"});
+    let input=json!({"name":"alpha","active":true,"count":-7,"other":null});
+    let mut request=json!({"operation":"cognition.engineering.repository.execute_workflow",
+        "snapshot":{"repositoryId":"owner/source-input-projection","revision":"exact","files":[{"path":"src/task.rs","source":source}]},
+        "entry":entry,"input":input,"grant":{"steps":1,"memoryBytes":256<<20}});
+    for (field,invalid) in [("name",json!(77)),("active",json!("true")),("count",json!(2147483648u64)),("count",json!(1.5))]{
+        let mut bad=request.clone();bad["input"][field]=invalid;
+        let result=execute_cancelable(&bad,&stop()).unwrap();
+        assert_eq!(result["state"],"repository-computation-unresolved");
+        assert_eq!(result["sourceExecutionObserved"],false);
+        assert_eq!(result["blocker"]["kind"],"original-input-projection");
+    }
+    let mut missing=request.clone();missing["input"].as_object_mut().unwrap().remove("other");
+    assert_eq!(execute_cancelable(&missing,&stop()).unwrap()["blocker"]["kind"],"original-input-projection");
+    let mut bad_fit=json!({"operation":"cognition.engineering.repository.repair_workflow","snapshot":request["snapshot"],"entry":entry,
+        "observations":[row("bad-fit",json!({"name":"alpha","active":true,"count":-7,"other":null}),input.clone())],
+        "checks":[{"entry":entry,"cases":[{"id":"held","sourceRoot":"held:projection","partition":"evaluation","input":input,"output":input}]}]});
+    bad_fit["observations"][0]["input"]["count"]=json!(2147483648u64);
+    assert!(execute_cancelable(&bad_fit,&stop()).unwrap_err().starts_with("E_TYPE: original Rust parameter"));
+    let mut rounds=0;let result=loop{
+        let r=execute_cancelable(&request,&stop()).unwrap();if r["complete"]==true{break r;}
+        request["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<100);
+    };
+    assert_eq!(result["state"],"repository-computed");
+    assert_eq!(result["result"],input);
+    assert_eq!(result["rustInputProjection"]["namedArgumentsValidated"],true);
+    assert_eq!(result["rustInputProjection"]["parameters"]["count"],"I32");
+    assert_eq!(result["sourceExecutionObserved"],true);
+    assert_eq!(result["publicationAuthorized"],false);
+}

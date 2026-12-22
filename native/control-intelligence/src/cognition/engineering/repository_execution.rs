@@ -20,18 +20,27 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let mut state=if let Some(cursor)=q.get("checkpoint"){
         let state=required(cursor,"state")?;
         if cursor["digest"]!=digest("control.engineering.repository-execution-cursor",state)?||
-            state["schema"]!="asterion.control.repository-execution-cursor/1"||state["binding"]!=pin{
+            !matches!(state["schema"].as_str(),Some("asterion.control.repository-execution-cursor/1"|"asterion.control.repository-execution-cursor/2"))||state["binding"]!=pin{
             return Err("E_REVISION: original repository execution input or cursor changed".into());
         }state.clone()
     }else{
         if q["snapshot"]["files"].as_array().ok_or("E_SOURCE: repository snapshot required")?.iter().any(|f|f.get("syntax").is_some()){
             return Err("E_SCOPE: source execution requires native linkage from original bytes".into());}
-        json!({"schema":"asterion.control.repository-execution-cursor/1","binding":pin,"phase":"link","nativeSteps":0})
+        json!({"schema":"asterion.control.repository-execution-cursor/2","binding":pin,"phase":"link","nativeSteps":0})
     };
+    state["schema"]=json!("asterion.control.repository-execution-cursor/2");
     if cancel.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
     let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
     let Some(available)=memory.checked_sub(held).filter(|m|*m>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+    if q["entry"]["language"]=="rust"&&state.get("rustInputProjection").is_none(){
+        match super::rust_repository::validate_inputs(&q["snapshot"],&q["entry"],std::iter::once(required(q,"input")?)){
+            Ok(profile)=>state["rustInputProjection"]=profile,
+            Err(error)=>return Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":"repository-computation-unresolved",
+                "complete":true,"objectiveComplete":false,"blocked":true,"blocker":{"kind":"original-input-projection","detail":error},
+                "sourceExecutionObserved":false,"ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false})),
+        }
+    }
     if state["phase"]=="link"{
         let linked=match repository::import(&json!({"snapshot":q["snapshot"],"entry":q["entry"],"grant":{"memoryBytes":available}}),cancel){
             Ok(linked)=>linked,
@@ -60,7 +69,7 @@ pub(super) fn run(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let complete=result["state"]=="completed";
     Ok(json!({"schema":"asterion.control.repository-source-execution/1","state":if complete{"repository-computed"}else{"repository-computation-unresolved"},
         "complete":true,"objectiveComplete":complete,"blocked":!complete,"identity":state["identity"],
-        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,
+        "result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],"sourceExecutionObserved":complete,"rustInputProjection":state["rustInputProjection"],
         "scope":"original source-linked pure native program; no host-language runtime equivalence or publication",
         "ambientCodeExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"generalEngineeringQualified":false,
         "progress":{"stage":"complete","nativeStepsTotal":state["nativeSteps"]}}))

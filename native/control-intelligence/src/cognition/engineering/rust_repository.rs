@@ -20,6 +20,11 @@ fn available(input:&Value,memory:u64)->Result<u64,String>{memory.checked_sub(res
 fn target_source<'a>(snapshot:&'a Value,path:&str)->Result<&'a str,String>{
     snapshot["files"].as_array().into_iter().flatten().find(|row|row["path"]==path).and_then(|row|row["source"].as_str()).ok_or("E_SOURCE: original Rust module absent".into())
 }
+pub(super) fn validate_inputs<'a>(snapshot:&Value,entry:&Value,inputs:impl IntoIterator<Item=&'a Value>)->Result<Value,String>{
+    let path=nonempty(entry,"path")?;let symbol=nonempty(entry,"symbol")?;
+    if entry["language"]!="rust"||!path.ends_with(".rs")||!repository::path_ok(&path){return Err("E_SCOPE: original Rust input requires an exact source entry".into());}
+    rust_source::validate_inputs(target_source(snapshot,&path)?,&symbol,inputs)
+}
 pub(super) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let snapshot=required(q,"snapshot")?;let entry=required(q,"entry")?;
     let repo=nonempty(snapshot,"repositoryId")?;let revision=nonempty(snapshot,"revision")?;
@@ -75,6 +80,10 @@ pub(super) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     for check in checks{
         if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: Rust repository caller assessment preparation".into());}
         let target_entry=required(check,"entry")?;let cases=required(check,"cases")?;
+        if target_entry["language"]=="rust"{
+            let rows=super::observations(cases,false)?;
+            validate_inputs(snapshot,target_entry,rows.iter().map(|row|&row.input))?;
+        }
         if !seen.insert(digest("control.engineering.repository-check-entry",target_entry)?){return Err("E_EVIDENCE: duplicate Rust repository assessment entry".into());}
         let target=target_entry==entry;
         let old=if target{original.clone()}else{repository::import(&json!({"snapshot":snapshot,"entry":target_entry,"grant":{"memoryBytes":memory}}),cancel)?};
