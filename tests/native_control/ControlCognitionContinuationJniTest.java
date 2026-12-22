@@ -171,6 +171,16 @@ public final class ControlCognitionContinuationJniTest {
             "The actual translated receipt was not displayed by the production conversation renderer");
         check(translation.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases").length()==0&&
             !translation.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),"Translation asserted source content or executed an effect");
+        JSONObject duration=runtime.converse(request("Convert 2 hours to minutes","dimensional-chat"),()->false);
+        check(duration.getBoolean("objectiveComplete")&&"120 min".equals(duration.opt("answer"))&&
+            ControlCognitiveResult.reply("cognition.converse",duration).text().equals("120 min"),"Actual Chat dimensional conversion lost unit");
+        JSONObject seconds=runtime.converse(request("Convert it to seconds","dimensional-chat"),()->false);
+        check(seconds.getBoolean("objectiveComplete")&&"7200 s".equals(seconds.opt("answer")),"Retained dimensional source was not reused");
+        JSONObject otherQuantity=runtime.converse(request("Convert it to seconds","empty-dimensional-chat"),()->false);
+        check(!otherQuantity.optBoolean("objectiveComplete"),"Quantity crossed conversation scope");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",duration.getJSONObject("grounding").getString("utteranceSource")));
+        JSONObject deletedQuantity=runtime.converse(request("Convert it to seconds","dimensional-chat"),()->false);
+        check(!deletedQuantity.optBoolean("objectiveComplete"),"Revoked quantity resurfaced");
         JSONObject inventory=runtime.execute(new JSONObject().put("operation","control.capabilities.read")
             .put("project","Cognitive integration").put("conversation_id","conversation-a"));
         check(inventory.getBoolean("runtimeLoaded")&&!inventory.getBoolean("independentlyQualified"),

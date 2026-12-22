@@ -862,3 +862,40 @@ fn explicit_chat_translation_preserves_meaning_without_asserting_source(){
     assert_eq!(unavailable["objectiveComplete"],false);
     assert_eq!(unavailable["context"]["knowledge"]["bases"],json!([]));
 }
+
+#[test]
+fn dimensional_arithmetic_preserves_exact_units_and_rejects_incompatible_quantities(){
+    for (prompt,expected) in [
+        ("Calculate 3 m + 20 cm","16/5 m"),
+        ("Convert 120 km/h to m/s","100/3 m/s"),
+        ("What is the average speed for 120 km in 2 hours?","50/3 m/s"),
+        ("Calculate 3 m * 4 m","12 m^2"),
+        ("Convert 2 L to mL","2000 mL"),
+        ("Calculate 3 kg / 2 s","3/2 kg/s"),
+        ("Convert 2 kWh to J","7200000 J"),
+        ("Convert 6 kg*m/s^2 to N","6 N"),
+        ("How many centimeters are in 2 meters?","200 cm"),
+        ("Convertis 2 heures en minutes","120 min"),
+        ("Combien de mètres y a-t-il dans 2 kilomètres?","2000 m"),
+        ("Vitesse moyenne pour 120 km en 2 heures","50/3 m/s"),
+    ]{
+        let r=finish(request(prompt,"utterance:dimension"),100000);
+        assert_eq!(r["answer"],expected,"{prompt}: {}",brief(&r));
+        assert_eq!(r["answers"]["quantity"]["profile"],"native-dimensional/1");
+        assert_eq!(r["context"]["discourse"]["lastValue"],Value::Null);
+    }
+    let r=finish(request("Convert 2 hours to minutes","utterance:duration"),100000);
+    let next=finish(json!({"operation":"cognition.interact","model":model(),
+        "text":"Convert it to seconds","sourceId":"utterance:duration-conversion","language":"en",
+        "knowledge":r["context"]["knowledge"],"discourse":r["context"]["discourse"],"selfModel":r["context"]["selfModel"]}),100000);
+    assert_eq!(next["answer"],"7200 s");
+    assert!(next["context"]["sourceDependencies"].as_array().unwrap().contains(&json!("utterance:duration")));
+    let doubled=finish(json!({"operation":"cognition.interact","model":model(),
+        "text":"Double it","sourceId":"utterance:duration-double","language":"en",
+        "knowledge":r["context"]["knowledge"],"discourse":r["context"]["discourse"],"selfModel":r["context"]["selfModel"]}),100000);
+    assert_eq!(doubled["answer"],"240 min");
+    let ratio=finish(request("Calculate 2 m / 1 m","utterance:quantity-ratio"),100000);
+    assert_eq!(ratio["answer"],"2");assert_eq!(ratio["context"]["discourse"]["lastValue"],2);
+    let invalid=finish(request("Calculate 2 m + 3 s","utterance:incompatible"),100000);
+    assert_eq!(invalid["objectiveComplete"],false,"incompatible dimensions became a number");
+}

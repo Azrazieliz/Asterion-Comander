@@ -725,9 +725,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             else if result["state"]=="unresolved"{
                 s.pending=None;
-                if let Some(calculation::Calculation{source,inputs,french,percent})=calculation::source(s){
+                if let Some(calculation::Calculation{source,inputs,french,percent,quantity})=calculation::source(s,cancel){
                     if french{s.language="fr".into();}
-                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent});
+                    s.meaning=json!({"act":"formal-computation","source":source,"composition":"numerical-expression","operandSources":inputs,"percent":percent,"quantity":quantity});
                     s.phase="formal".into();s.blocker=Value::Null;
                 }else if let Some(meaning)=translation_request(&s.text){
                     s.meaning=meaning;s.phase="translate".into();s.blocker=Value::Null;
@@ -792,19 +792,29 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let source=s.meaning["source"].as_str().unwrap_or(&s.text).to_owned();
             let request=json!({"operation":"foundation.evaluate","source":source});
-            let exact=s.meaning["composition"]=="numerical-expression"&&calculation::needs_exact(&source);
+            let exact=s.meaning["composition"]=="numerical-expression"&&(s.meaning["quantity"].is_object()||calculation::needs_exact(&source));
             let evaluation=if exact{calculation::evaluate(&source,cancel,limit,memory)}
                 else{crate::foundation::evaluate_chat_source(&request,cancel,limit,memory)};
             match evaluation{
                 Ok(result)=>{
                     experience(s,"foundation.formal",result["receipt"]["steps"].as_u64().unwrap_or(1),Some(true),Value::Null);
                     let percent=s.meaning["percent"]==true;
+                    let quantity=s.meaning["quantity"].as_object().map(|_|s.meaning["quantity"].clone());
                     let mut roots=s.meaning["operandSources"].as_array().cloned().unwrap_or_default();
                     s.meaning=json!({"act":"formal-computation","source":source,"sourceProfile":result["sourceProfile"],
                         "utteranceSource":s.source,"operandSources":roots});
                     roots.push(json!(s.source));
                     if !s.discourse.is_object(){s.discourse=json!({});}
-                    s.discourse["lastValue"]=result["result"].clone();
+                    if let Some(unit)=&quantity{
+                        // A dimensionless exact ratio remains a legitimate
+                        // scalar; quantities with units cannot leak into an
+                        // ordinary scalar or skill operand.
+                        s.discourse["lastValue"]=if unit["dimension"]==json!([0,0,0])&&unit["unit"]=="1"{result["result"].clone()}else{Value::Null};
+                        s.discourse["lastQuantity"]=json!({"source":s.source,"value":result["result"],"unit":unit["unit"],"dimension":unit["dimension"]});
+                    }else{
+                        s.discourse["lastValue"]=result["result"].clone();
+                        if let Some(record)=s.discourse.as_object_mut(){record.remove("lastQuantity");}
+                    }
                     s.discourse["lastValueSources"]=Value::Array(roots);
                     // Only the completed native evaluation binds this value to
                     // an attributed turn for a later scoped skill invocation.
@@ -814,6 +824,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     s.discourse["lastInvocation"]=Value::Null;
                     s.answers=json!({"status":"formal-computed","result":result["result"],"receipt":result["receipt"],"sourceProfile":result["sourceProfile"],"naturalLanguageAcquired":false});
                     let mut text=result["result"].as_str().map(str::to_owned).unwrap_or_else(||result["result"].to_string());
+                    if let Some(unit)=quantity{
+                        s.answers["quantity"]=unit.clone();s.meaning["quantity"]=unit.clone();
+                        if let Some(label)=unit["unit"].as_str().filter(|label|*label!="1"){text.push(' ');text.push_str(label);}
+                    }
                     if percent{
                         s.answers["unit"]=json!("percent");
                         s.meaning["unit"]=json!("percent");
@@ -826,7 +840,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     if exact&&error=="E_ARITHMETIC: zero denominator"{
                         if let Some(record)=s.discourse.as_object_mut(){
                             for key in ["lastValue","lastValueSource","lastValueSources","exactValueSource",
-                                "lastValueConversation","lastValueProject"]{record.remove(key);}
+                                "lastValueConversation","lastValueProject","lastQuantity"]{record.remove(key);}
                         }
                         reject(s,"undefined-division",json!({"reason":"zero-denominator"}));
                         return Ok(());

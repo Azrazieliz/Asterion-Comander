@@ -2,6 +2,8 @@
 //! knowledge query. WP09 evaluates integer forms. The exact
 //! rational path also handles decimal literals and division without rounding.
 use super::*;
+#[path="quantity.rs"]
+mod quantity;
 
 fn numeric_literal(text:&str)->bool{
     let digits=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_digit());
@@ -117,7 +119,7 @@ fn french_body(text:&str)->Option<String>{
 }
 
 pub(super) struct Calculation{
-    pub source:String,pub inputs:BTreeSet<String>,pub french:bool,pub percent:bool,
+    pub source:String,pub inputs:BTreeSet<String>,pub french:bool,pub percent:bool,pub quantity:Option<Value>,
 }
 
 pub(super) fn needs_exact(source:&str)->bool{
@@ -127,8 +129,9 @@ pub(super) fn needs_exact(source:&str)->bool{
     source.contains(['.','/'])||source.bytes().filter(u8::is_ascii_digit).take(19).count()==19
 }
 
-pub(super) fn source(s:&Interaction)->Option<Calculation>{
+pub(super) fn source(s:&Interaction,cancel:&AtomicBool)->Option<Calculation>{
     if !matches!(s.language.as_str(),"en"|"fr"|"auto"){return None;}
+    if let Some(quantity)=quantity::source(s,cancel){return Some(quantity);}
     let lower=s.text.trim().trim_end_matches(['.','?','!']).to_lowercase();
     let normalized=lower.split_whitespace().collect::<Vec<_>>().join(" ");
     let french=s.language=="fr"||(s.language=="auto"&&normalized.split_whitespace().any(|w|
@@ -176,7 +179,7 @@ pub(super) fn source(s:&Interaction)->Option<Calculation>{
             .filter_map(Value::as_str).map(str::to_owned));
         template.replace('@',&prior_text?)
     }else{template};
-    Some(Calculation{source,inputs,french,percent})
+    Some(Calculation{source,inputs,french,percent,quantity:None})
 }
 
 use num_bigint::BigInt;
