@@ -515,6 +515,21 @@ pub(super) fn acquire_readings(request:&Value,cancel:&AtomicBool)->Result<Value,
         "canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false,"activationAuthorized":false}))
 }
 
+pub(super) fn evaluate_readings(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let documents=array(request,"documents")?;
+    let candidate=request.get("readingModel").ok_or("E_PRONUNCIATION_EVALUATION: original fit candidate required")?;
+    let model=crate::voice::pronunciation::ReadingModel::parse(candidate)?;
+    // Reject overlapping source metadata before the selection text is opened.
+    model.validate_selection_documents(documents)?;
+    let limit=request["policy"]["maximumObservations"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0)
+        .ok_or("E_LANGUAGE_INPUT: explicit reading selection admission")?;
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel,true)?;
+    let measurement=model.evaluate(&observations,cancel)?;
+    Ok(json!({"state":"measured_unaccepted","readingSelection":measurement,"corpusDocuments":receipts,
+        "unresolvedAlignments":issues,"selectionUsedToFit":false,"canonicalWrite":false,"generalLanguageQualified":false,
+        "worldFactsAsserted":false,"activationAuthorized":false}))
+}
+
 pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let documents=array(request,"documents")?;
     let limit=request["policy"]["maximumObservations"].as_u64().and_then(|value|usize::try_from(value).ok())

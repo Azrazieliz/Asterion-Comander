@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 mod multilingual;
 mod readings;
+pub(crate) use readings::ReadingModel;
 pub(crate) fn contains_kanji(value:&str)->bool{
     value.chars().any(|c|matches!(c,'々'|'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{20000}'..='\u{2fa1f}'))
 }

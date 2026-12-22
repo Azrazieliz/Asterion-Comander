@@ -237,6 +237,17 @@ fn original_fit_lexeme_readings_are_learned_and_ambiguity_is_not_guessed(){
 
     let mut tampered=model.clone();tampered["entries"]["日本語"][0]["reading"]=json!("ナマ");
     assert!(pronunciation::plan_with_reading_candidate("日本語",Language::Japanese,true,&tampered).is_err());
-    let mut mixed=input;mixed["documents"][1]["partition"]=json!("selection");
+    let mut mixed=input.clone();mixed["documents"][1]["partition"]=json!("selection");
     assert!(dispatch(mixed).is_err());
+    let mut independent=document("selection-c",&[("日本語","ニホンゴ"),("生","セイ"),("未習","ミシュウ")]);
+    independent["partition"]=json!("selection");
+    let selection=dispatch(json!({"operation":"cognition.language.evaluate_corpus_readings","readingModel":model,
+        "documents":[independent],"policy":{"maximumObservations":100}})).unwrap();
+    let measured=&selection["readingSelection"];
+    assert_eq!(measured["exactReadingCount"],1);assert_eq!(measured["ambiguousRefusals"],1);assert_eq!(measured["unacquiredRefusals"],1);
+    assert_eq!(measured["candidateRevision"],model["revision"]);
+    assert_eq!(measured["selectionParametersUpdated"],false);assert_eq!(selection["activationAuthorized"],false);
+    let mut overlap=input["documents"][0].clone();overlap["partition"]=json!("selection");
+    assert!(dispatch(json!({"operation":"cognition.language.evaluate_corpus_readings","readingModel":model,
+        "documents":[overlap],"policy":{"maximumObservations":100}})).is_err());
 }

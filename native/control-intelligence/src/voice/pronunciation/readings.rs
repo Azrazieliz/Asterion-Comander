@@ -13,7 +13,7 @@ const SCHEMA:&str="asterion.control.japanese-lexeme-readings/1";
 struct Alternative{reading:String,count:u64,source_roots:BTreeSet<String>,witness:Value}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(deny_unknown_fields,rename_all="camelCase")]
-pub(super) struct ReadingModel{
+pub(crate) struct ReadingModel{
     schema:String,language:String,revision:String,
     corpus_documents:Value,entries:BTreeMap<String,Vec<Alternative>>,
     pronunciation_qualified:bool,activation_authorized:bool,
@@ -66,9 +66,54 @@ impl ReadingModel{
         }
         Ok(())
     }
-    pub(super) fn parse(value:&Value)->Result<Self,String>{
+    pub(crate) fn parse(value:&Value)->Result<Self,String>{
         let model:Self=serde_json::from_value(value.clone()).map_err(|e|e.to_string())?;
         model.validate()?;Ok(model)
+    }
+    /// Evaluation may only open independently partitioned original source
+    /// identities, never a document or work that produced the candidate.
+    pub(crate) fn validate_selection_documents(&self,documents:&[Value])->Result<(),String>{
+        if self.parent_revision.is_some()||documents.is_empty(){return Err("E_PRONUNCIATION_EVALUATION: full immutable candidate and selection documents required".into());}
+        let mut ids=BTreeSet::new();let mut works=BTreeSet::new();let mut hashes=BTreeSet::new();
+        for row in self.corpus_documents.as_array().ok_or("E_PRONUNCIATION_EVIDENCE: original fit sources")?{
+            ids.insert(row["id"].as_str().ok_or("E_PRONUNCIATION_EVIDENCE: source id")?);
+            works.insert(row["sourceWork"].as_str().ok_or("E_PRONUNCIATION_EVIDENCE: source work")?);
+            hashes.insert(row["sourceSha256"].as_str().ok_or("E_PRONUNCIATION_EVIDENCE: source hash")?);
+        }
+        for row in documents{
+            if row["partition"]!="selection"||row["language"]!="ja"||
+                !ids.insert(row["id"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: source id")?)||
+                !works.insert(row["sourceWork"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: source work")?)||
+                !hashes.insert(row["sourceSha256"].as_str().filter(|v|hash(v)).ok_or("E_PRONUNCIATION_EVALUATION: source hash")?){
+                return Err("E_PRONUNCIATION_EVALUATION: disjoint Japanese selection identities required".into());
+            }
+        }
+        Ok(())
+    }
+    /// Exact lexical-label comparison, not acoustic intelligibility. The
+    /// immutable candidate is only consulted; no selected label updates it.
+    pub(crate) fn evaluate(&self,observations:&[Value],cancel:&AtomicBool)->Result<Value,String>{
+        let(mut exact,mut wrong,mut ambiguous,mut unknown)=(0u64,0u64,0u64,0u64);
+        for row in observations{
+            if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: Japanese reading selection".into());}
+            if row["partition"]!="selection"||row["readingAuthority"]!="documented-UniDic-lForm-exact-annotated-base-form"{
+                return Err("E_PRONUNCIATION_EVALUATION: independent original reading observation required".into());
+            }
+            let surface=row["surface"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: surface")?;
+            let expected=row["originalLexemeReading"].as_str().ok_or("E_PRONUNCIATION_EVALUATION: original reading")?;
+            match self.resolve(surface){
+                Ok(predicted)=>{if predicted==expected{exact+=1;}else{wrong+=1;}},
+                Err(error)if error.starts_with("E_PRONUNCIATION_AMBIGUOUS")=>ambiguous+=1,
+                Err(error)if error.starts_with("E_PRONUNCIATION_UNACQUIRED")=>unknown+=1,
+                Err(error)=>return Err(error),
+            }
+        }
+        let count=observations.len();
+        if count==0{return Err("E_PRONUNCIATION_EVALUATION: no independently aligned reading observations".into());}
+        Ok(json!({"candidateRevision":self.revision,"observationCount":count,"exactReadingCount":exact,
+            "wrongResolvedReadingCount":wrong,"ambiguousRefusals":ambiguous,"unacquiredRefusals":unknown,
+            "exactOriginalReadingFraction":exact as f64/count as f64,"selectionParametersUpdated":false,
+            "acousticIntelligibilityQualified":false,"pronunciationQualified":false,"activationAuthorized":false}))
     }
     /// Keep every original alternative for every surface present in this
     /// exact utterance. This is a deterministic evidence projection, not a

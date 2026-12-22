@@ -101,6 +101,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.import_conllu" => corpus::import(request, cancel),
         "cognition.language.import_corpus_lexical" => corpus::import_lexical(request, cancel),
         "cognition.language.acquire_corpus_readings" => corpus::acquire_readings(request,cancel),
+        "cognition.language.evaluate_corpus_readings" => corpus::evaluate_readings(request,cancel),
         "cognition.language.project_readings" => {
             let text=text(request,"text")?;
             let candidate=request.get("readingModel").ok_or("E_PRONUNCIATION_EVIDENCE: original reading candidate required")?;
