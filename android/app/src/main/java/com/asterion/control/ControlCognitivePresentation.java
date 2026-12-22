@@ -24,6 +24,19 @@ public final class ControlCognitivePresentation {
         if(detail.length()<=budget)return detail;
         return lead.length()<=budget?lead:budget==0?"":"…";
     }
+    static String repositoryRepairPreview(JSONObject result,int budget){
+        if(result==null||!"asterion.control.repository-repair-workflow/1".equals(result.opt("schema")))return null;
+        String state=result.optString("state"),lead;
+        JSONObject detail=result.optJSONObject("detail"),proposal=result.optJSONObject("proposal"),patch=proposal==null?null:proposal.optJSONObject("patch");
+        if("repository-revision-assessed".equals(state)&&detail!=null&&Boolean.TRUE.equals(detail.opt("declaredCasesPassed")))
+            lead="Native source repair passed the supplied independent target and caller checks.";
+        else if("repository-revision-rejected".equals(state))lead="Native source repair failed one or more independent checks.";
+        else if("original-satisfies-fit".equals(state))lead="The original function already matches the supplied observations. No repair was supported.";
+        else if("repository-repair-unresolved".equals(state))lead="No supported repair was found. More source mechanisms or evidence may be needed.";
+        else lead="Repository repair is not established.";
+        String description=lead+(patch==null?"":" Target: "+patch.optString("sourcePath","original module")+".")+" Original files remain unchanged. No publication or general engineering qualification.";
+        return description.length()<=budget?description:lead.length()<=budget?lead:budget==0?"":"…";
+    }
     /** Returns null when the caller's general structured presentation is needed. */
     public static String render(Object value,int maxChars){
         if(!(value instanceof JSONObject))return null;JSONObject result=(JSONObject)value;
@@ -47,6 +60,9 @@ public final class ControlCognitivePresentation {
             String hint="completed".equals(reply.state())?"Open Exact evidence for the full answer.":"No complete answer.";
             return hint.length()<=budget?hint:budget==0?"":"…";
         }
+        String repair=repositoryRepairPreview(result,budget);
+        if(repair==null&&nested!=null)repair=repositoryRepairPreview(nested,budget);
+        if(repair!=null)return repair;
         String reading=readingCandidatePreview(result,budget);
         if(reading==null&&nested!=null)reading=readingCandidatePreview(nested,budget);
         if(reading!=null)return reading;

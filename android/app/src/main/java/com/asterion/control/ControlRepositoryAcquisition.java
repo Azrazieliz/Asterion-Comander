@@ -14,9 +14,10 @@ import java.util.Set;
  * retains identities and a native structural cursor, not duplicated files. */
 final class ControlRepositoryAcquisition {
     static final String OPERATION="cognition.engineering.repository.index";
+    static final String REPAIR_OPERATION="cognition.engineering.repository.repair_workflow";
     record Selection(String sourceId,String sourceRevision,String sourceSha256,String path,String module){}
     private ControlRepositoryAcquisition(){}
-    static boolean retained(JSONObject request){return OPERATION.equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
+    static boolean retained(JSONObject request){return (OPERATION.equals(request.opt("operation"))||REPAIR_OPERATION.equals(request.opt("operation")))&&Boolean.TRUE.equals(request.opt("retainedRepository"));}
     private static String hash(String content)throws Exception{
         StringBuilder out=new StringBuilder(64);
         for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
@@ -71,6 +72,43 @@ final class ControlRepositoryAcquisition {
             .put("ownerRepositoryPermission",true).put("project",project).put("repositoryId",repositoryId).put("repositoryRevision",revision)
             .put("repositoryReferences",refs).put("repositoryBytes",bytes).put("largestRepositorySourceBytes",largest)
             .put("sourceDependencies",dependencies);
+    }
+    /** Reuse the owner's exact retained source selection from a finished index.
+     * Fit and independent checks are separately provided by the owner; never
+     * accept source bytes, forged pins, or a candidate publication command. */
+    static JSONObject repairRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexTaskId,String indexDigest,
+                                    JSONObject entry,JSONArray references,JSONArray observations,JSONArray checks)throws Exception{
+        JSONObject parent=tasks.task(indexTaskId),request=parent.getJSONObject("request"),result=parent.optJSONObject("result");
+        if(!OPERATION.equals(request.opt("operation"))||!retained(request)||result==null||!"indexed".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("complete"))||indexDigest==null||!indexDigest.matches("[0-9a-f]{64}")||!indexDigest.equals(result.opt("snapshotDigest"))||
+            parent.optBoolean("workerActive",false)||parent.optBoolean("deletionPending",false)||!parent.optString("requestedControl","").isEmpty()||
+            !("completed".equals(parent.opt("status"))||"blocked".equals(parent.opt("status"))))
+            throw new SecurityException("The selected repository index is no longer available");
+        validateCurrent(store,request);
+        if(entry==null||references==null||observations==null||observations.length()==0||checks==null||checks.length()==0)
+            throw new IllegalArgumentException("Select an entry and provide fit observations and independent checks");
+        Set<String> modules=new HashSet<>();JSONArray originalRefs=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<originalRefs.length();i++){String module=originalRefs.getJSONObject(i).optString("module","");if(!module.isEmpty())modules.add(module);}
+        validateEntry(entry,modules);
+        for(int i=0;i<references.length();i++)validateEntry(references.getJSONObject(i),modules);
+        boolean target=false;
+        for(int i=0;i<checks.length();i++){
+            JSONObject row=checks.getJSONObject(i),selected=row.getJSONObject("entry");validateEntry(selected,modules);
+            if(selected.getString("module").equals(entry.getString("module"))&&selected.getString("symbol").equals(entry.getString("symbol")))target=true;
+            if(row.getJSONArray("cases").length()==0)throw new IllegalArgumentException("Every selected assessment entry needs independent cases");
+        }
+        if(!target)throw new IllegalArgumentException("Include independent assessment cases for the target function");
+        JSONObject repair=new JSONObject();
+        for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})
+            repair.put(field,request.get(field));
+        return new JSONObject(repair.toString()).put("operation",REPAIR_OPERATION).put("indexedFromTaskId",indexTaskId).put("retainedIndexDigest",indexDigest)
+            .put("entry",new JSONObject(entry.toString())).put("referenceEntries",new JSONArray(references.toString()))
+            .put("observations",new JSONArray(observations.toString())).put("checks",new JSONArray(checks.toString()));
+    }
+    private static void validateEntry(JSONObject entry,Set<String> modules)throws Exception{
+        String module=entry.getString("module"),symbol=entry.getString("symbol");
+        if(entry.length()!=2||!modules.contains(module)||!moduleName(symbol)||symbol.contains("."))
+            throw new IllegalArgumentException("Choose a named function in an explicitly mapped original Python module");
     }
     static void validateCurrent(ControlCognitiveStore store,JSONObject request)throws Exception{
         if(!retained(request)||!Boolean.TRUE.equals(request.opt("ownerRepositoryPermission")))

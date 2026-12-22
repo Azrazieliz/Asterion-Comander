@@ -25,6 +25,18 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONObject row=runtime.snapshot().getJSONObject("sources").getJSONObject(id);
         return new ControlRepositoryAcquisition.Selection(id,row.getString("revision"),row.getString("sha256"),file,module);
     }
+    private static JSONObject await(ControlCognitiveTasks work,String id)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);JSONObject task=null;
+        while(System.nanoTime()<until){task=work.task(id);String status=task.optString("status");
+            if("completed".equals(status)||"failed".equals(status)||("blocked".equals(status)&&task.has("result")))return task;
+            Thread.sleep(10);}
+        throw new AssertionError("Retained native work did not settle: "+task);
+    }
+    private static JSONObject observation(String id,String partition,String name,boolean caller)throws Exception{
+        JSONObject output=new JSONObject().put("name",name).put("ready",true);
+        return new JSONObject().put("id",id).put("sourceRoot","original-evidence:"+id).put("partition",partition)
+            .put("input",new JSONObject().put("name",name)).put("output",caller?new JSONObject().put("task",output):output);
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
@@ -78,6 +90,32 @@ public final class ControlRepositoryAcquisitionJniTest {
         boolean removed=false;
         try{work.task(id);}catch(IllegalArgumentException expected){removed=true;}
         check(removed,"Revoked source left dependent repository work accessible");
+        // Actual native source acquisition, repair, reconstruction and held
+        // caller verification through Android's retained task/source path.
+        var repairSource=source(runtime,"repair/policy.py","repair.policy","def build(name):\n    return {\"name\": name, \"ready\": False}\n");
+        var reference=source(runtime,"repair/reference.py","repair.reference","# "+marker+"\ndef sample():\n    return True\n");
+        var caller=source(runtime,"repair/caller.py","repair.caller","from .policy import build\ndef compose(name):\n    return {\"task\": build(name)}\n");
+        String indexId=runtime.submitRetainedRepository("Repository integration","owner/repair","commit-two",List.of(repairSource,reference,caller));
+        JSONObject indexed=await(work,indexId);check("completed".equals(indexed.opt("status")),"Repair source index did not finish: "+indexed);
+        String digest=indexed.getJSONObject("result").getString("snapshotDigest");
+        JSONObject entry=new JSONObject().put("module","repair.policy").put("symbol","build"),consumer=new JSONObject().put("module","repair.caller").put("symbol","compose");
+        JSONArray refs=new JSONArray().put(new JSONObject().put("module","repair.reference").put("symbol","sample"));
+        JSONArray fit=new JSONArray().put(observation("fit-one","fit","delta",false)).put(observation("fit-two","fit","gamma",false));
+        JSONArray held=new JSONArray().put(new JSONObject().put("entry",entry).put("cases",new JSONArray().put(observation("held-target","evaluation","élan",false))))
+            .put(new JSONObject().put("entry",consumer).put("cases",new JSONArray().put(observation("held-caller","evaluation","alpha",true))));
+        denied=false;try{runtime.submitRepositoryRepair(indexId,"0".repeat(64),entry,refs,fit,held);}catch(SecurityException expected){denied=true;}
+        check(denied,"Changed index digest was accepted for a source repair");
+        String repairId=runtime.submitRepositoryRepair(indexId,digest,entry,refs,fit,held);
+        JSONObject repaired=await(work,repairId),report=repaired.getJSONObject("result");
+        check("repository-revision-assessed".equals(report.opt("state"))&&report.getJSONObject("detail").getBoolean("declaredCasesPassed"),"Native retained source repair was not assessed: "+report);
+        check(report.getJSONArray("assessment").length()==5&&!report.getBoolean("publicationAuthorized"),"Unexpected assessment or publication grant");
+        JSONObject repairCursor=repaired.getJSONObject("checkpoint").getJSONObject("nativeComputation");
+        check(!repaired.getJSONObject("request").has("snapshot")&&!repairCursor.has("snapshot")&&!repaired.toString().contains(marker),"A retained repair duplicated unrelated original source bytes");
+        denied=false;try{runtime.submit(new JSONObject().put("objective","Forged repair request").put("request",repaired.getJSONObject("request")));}catch(SecurityException expected){denied=true;}
+        check(denied,"Generic submission admitted a retained source repair");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",reference.sourceId()));
+        removed=false;try{work.task(repairId);}catch(IllegalArgumentException expected){removed=true;}
+        check(removed,"Revoked reference left dependent repair accessible");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

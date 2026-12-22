@@ -748,6 +748,10 @@ public final class ControlCognitionActivity extends Activity {
                 });
             }
         }
+        if(ControlRepositoryAcquisition.OPERATION.equals(operation)&&WorkLinks.published(task)&&result instanceof JSONObject report&&
+            "indexed".equals(report.opt("state"))&&Boolean.TRUE.equals(report.opt("complete"))&&report.optString("snapshotDigest","").matches("[0-9a-f]{64}")&&!task.optBoolean("workerActive",false)){
+            addAction(actions,"Propose repair",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryRepairTask(id,report);});
+        }
         addAction(actions,"Evidence",()->{
             if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)showEvidence(objective,task,new WorkEvidence(index));
         });
@@ -1771,6 +1775,40 @@ public final class ControlCognitionActivity extends Activity {
         }));
         dialog.show();
     }
+    private void repositoryRepairTask(String indexTaskId,JSONObject index){
+        LinearLayout form=form();form.addView(text("Use the exact indexed project sources to acquire mechanisms, find a repair from observed failures, reconstruct the original source and independently assess the revised function and its callers. Nothing is written to the repository.",14,DesignSystem.MUTED,false));
+        ArrayList<String> functions=new ArrayList<>();JSONArray units=index.optJSONArray("units");
+        if(units!=null)for(int i=0;i<units.length();i++){
+            JSONObject unit=units.optJSONObject(i);if(unit==null||!"indexed".equals(unit.opt("status")))continue;
+            String module=unit.optString("module","");JSONObject file=unit.optJSONObject("file");JSONArray symbols=file==null?null:file.optJSONArray("symbols");
+            if(module.isBlank()||symbols==null)continue;
+            for(int j=0;j<symbols.length();j++){JSONObject symbol=symbols.optJSONObject(j);if(symbol!=null&&"function".equals(symbol.opt("kind"))&&!symbol.optString("name","").isBlank()){
+                String qualified=module+":"+symbol.optString("name");if(!functions.contains(qualified))functions.add(qualified);}}
+        }
+        if(functions.isEmpty()){showNotice("This index has no mapped Python function available for native repair yet.");return;}
+        String[] names=functions.toArray(String[]::new);final int[] selected={0};
+        TextView target=text("Target: "+names[0],14,DesignSystem.TEXT,true);form.addView(target);
+        form.addView(button("Choose target function",()->new AlertDialog.Builder(this).setTitle("Target function").setSingleChoiceItems(names,selected[0],(d,i)->{selected[0]=i;target.setText("Target: "+names[i]);d.dismiss();}).setNegativeButton("Cancel",null).show()));
+        boolean[] chosen=new boolean[names.length];TextView referenceLabel=text("Reference functions: target only",13,DesignSystem.MUTED,false);form.addView(referenceLabel);
+        form.addView(button("Select reusable reference functions",()->new AlertDialog.Builder(this).setTitle("Original source references").setMultiChoiceItems(names,chosen,(d,i,on)->chosen[i]=on).setPositiveButton("Done",(d,w)->{int count=0;for(boolean value:chosen)if(value)count++;referenceLabel.setText(count==0?"Reference functions: target only":"Reference functions: "+count+" selected");}).show()));
+        gap(form,12);form.addView(text("Observed failures / correct outputs",14,DesignSystem.TEXT,true));
+        EditText fit=editor("JSON observations: id, sourceRoot, input, output, partition (fit)",true);form.addView(fit);
+        gap(form,12);form.addView(text("Independent target and downstream checks",14,DesignSystem.TEXT,true));
+        EditText independent=editor("JSON checks: entry {module, symbol}, cases [id, sourceRoot, input, output, partition (evaluation or retention)]",true);form.addView(independent);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Prepare repository repair").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Run repair",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                JSONObject entry=repositoryEntry(names[selected[0]]);JSONArray refs=new JSONArray();for(int i=0;i<names.length;i++)if(chosen[i]&&i!=selected[0])refs.put(repositoryEntry(names[i]));
+                JSONArray observations=new JSONArray(fit.getText().toString()),checks=new JSONArray(independent.getText().toString());
+                if(observations.length()==0||checks.length()==0){showNotice("Provide observed failures and independent assessment cases.");return;}
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryRepair(indexTaskId,index.getString("snapshotDigest"),entry,refs,observations,checks)),r->{select("Work");toast("Native repository repair queued");refresh();});
+            }catch(Exception invalid){showNotice("Enter valid JSON arrays for the fit and independent evidence.");}
+        }));dialog.show();
+    }
+    private static JSONObject repositoryEntry(String value)throws Exception{
+        int colon=value.indexOf(':');return new JSONObject().put("module",value.substring(0,colon)).put("symbol",value.substring(colon+1));
+    }
     private void repositoryTask(){
         JSONObject sources=state.optJSONObject("sources");ArrayList<RepositoryChoice> choices=new ArrayList<>();
         if(sources!=null)for(java.util.Iterator<String> it=sources.keys();it.hasNext();){
@@ -2380,6 +2418,10 @@ public final class ControlCognitionActivity extends Activity {
         }
         // A reviewed effect may be complete while its objective remains
         // blocked. The generic renderer otherwise labels it "Completed: Yes".
+        if(ControlRepositoryAcquisition.REPAIR_OPERATION.equals(operation)){
+            String repair=ControlCognitivePresentation.repositoryRepairPreview(result,limit);
+            if(repair!=null)return repair;
+        }
         boolean partial="reconciled_objective_incomplete".equals(task.opt("reason"));
         if(partial||result!=null&&Boolean.TRUE.equals(result.opt("completed"))&&Boolean.FALSE.equals(result.opt("objectiveComplete"))){
             JSONObject review=task.optJSONObject("reconciliation");
@@ -2397,7 +2439,7 @@ public final class ControlCognitionActivity extends Activity {
             &&(!value.has("blocked")||value.opt("blocked") instanceof Boolean);
     }
     private static String operationLabel(String operation){
-        switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";default:return human(operation);}
+        switch(operation){case "reasoning.solve_linear":return "Exact linear algebra";case "reasoning.analyze_source":return "Source structure";case "reasoning.deduce":return "Deduction and proof";case "reasoning.counterfactual":return "Counterfactual investigation";case "reasoning.synthesize":return "Program construction";case "competence.construct":return "Reusable mechanism construction";case "source.acquire":return "Knowledge acquisition";case "foundation.inspect":return "Native runtime inspection";case "cognition.engineering.repository.repair_workflow":return "Repository repair";default:return human(operation);}
     }
     private static String summary(Object value,int limit){String presentation=ControlCognitivePresentation.render(value,limit);if(presentation!=null)return trim(presentation,limit);StringBuilder out=new StringBuilder();describe(value,out,0,limit);return trim(out.toString().strip(),limit);}
     private static int fieldPriority(String key){switch(key){case "status":return 0;case "reason":return 1;case "error":return 2;case "result":return 3;case "source":return 4;case "verification":return 5;default:return 20;}}
