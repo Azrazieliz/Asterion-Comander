@@ -1941,6 +1941,10 @@ public final class ControlCognitionActivity extends Activity {
         String lead="Text saved in the General project. Deleting a conversation won’t remove this copy.\n"
             +"The JSON export saves the import report, not the original file.\n\nSource ID: "+id+"\nSHA-256: "+digest+"\n\n";
         JSONObject analysis=report.optJSONObject("analysis");
+        if("native_document_acquisition".equals(report.opt("analysis_status"))&&report.opt("analysis_task_id") instanceof String work&&!work.isBlank())
+            return lead+"Native conditional document acquisition is recorded in Native work. Interpretation and independent evidence remain separate.\nWork ID: "+work;
+        if("native_document_acquisition_unavailable".equals(report.opt("analysis_status")))
+            return lead+"The source is retained, but native document acquisition could not be admitted.";
         if("unavailable_for_this_source".equals(report.opt("analysis_status"))){
             if(analysis==null)return lead+"Structure analysis unavailable for this source.";
             lead+="Control flagged the analysis as unavailable despite returning these details.\n";

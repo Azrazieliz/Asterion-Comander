@@ -492,6 +492,11 @@ final class ControlNativeCognition {
                 if(operation.equals("cognition.acquire.scientific_models"))next.put("operation","cognition.science.resume");
                 if(operation.equals("cognition.acquire.reuse"))next.put("operation","cognition.engineering.acquire");
             }
+            // The native document cursor owns its original source. On a
+            // retained-source task keep the exact handle in the host request,
+            // not a second plaintext copy in the encrypted checkpoint.
+            if(checkpoint!=null&&"cognition.language.document.acquire".equals(operation)&&Boolean.TRUE.equals(request.opt("retainedDocument")))
+                next.remove("sourceText");
             JSONObject previous=request.optJSONObject(field);
             boolean advanced=unfinished&&!stalled(previous,checkpoint,result);
             boolean interrupted="interrupted".equals(state)||"cancelled".equals(state)||interruptedQuantum(result);

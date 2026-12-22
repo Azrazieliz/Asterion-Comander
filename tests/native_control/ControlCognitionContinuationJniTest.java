@@ -363,11 +363,33 @@ public final class ControlCognitionContinuationJniTest {
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",evidence));rows=runtime.snapshot().getJSONObject("records");
         for(String id:experiential)check(!rows.has(id),"Source deletion retained generic native affect or personality evidence");
     }
+    private static void retainedDocumentAcquisition(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject original=new JSONObject().put("operation","source.acquire").put("project","Native document acquisition")
+            .put("retention","project").put("title","notes.txt").put("language","en")
+            .put("content","Nexus uses memory. Unknown qzx.");
+        JSONObject imported=runtime.execute(original);
+        check("native_document_acquisition".equals(imported.opt("analysis_status")),
+            "Ordinary retained text did not enter the actual native acquisition queue: "+imported.optString("analysis_reason"));
+        String root=imported.getString("source_id"),work=imported.getString("analysis_task_id");
+        JSONObject task=terminal(tasks(runtime),work);
+        check(root.equals(task.getJSONObject("request").getString("sourceRoot"))&&!task.getJSONObject("request").has("sourceText"),
+            "The durable queue duplicated or substituted the original source");
+        JSONObject result=task.getJSONObject("result");
+        check(result.getBoolean("conditionalClaimsRetained")&&!result.getBoolean("objectiveComplete")&&
+            !result.getBoolean("sourceTruthIndependentlyEstablished"),"Native document acquisition invented qualification or failed to retain evidence");
+        String recordId=result.getString("conditionalRecordId");
+        JSONObject record=runtime.snapshot().getJSONObject("records").getJSONObject(recordId);
+        check("hypothesis".equals(record.opt("epistemic"))&&"native_document_claims".equals(record.opt("predicate"))&&
+            record.getJSONObject("value").getJSONArray("facts").length()>0,"Conditional native claims were not stored as hypotheses");
+        check(work.equals(runtime.execute(original).getString("analysis_task_id")),"Duplicate import spawned an unrelated task");
+        runtime.execute(new JSONObject().put("operation","source.delete").put("id",root));
+        check(!runtime.snapshot().getJSONObject("records").has(recordId),"Revoked native document claims survived deletion");
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library is unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
         durableQuantum();rebaseDeletionFence();Context context=new Context(Files.createTempDirectory("native-cognitive-runtime-").toFile());
-        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();turnContinuity(runtime);generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);conversation(runtime,context);
+        ControlCognitionRuntime runtime=ControlCognitionRuntime.get(context);runtime.attach();turnContinuity(runtime);generalComputation(runtime);transitiveSourceDeletion(runtime);independentlySupportedRecord(runtime);retainedDocumentAcquisition(runtime);conversation(runtime,context);
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("encryptedTaskReconstruction",true)
             .put("platformServices","explicit Android service and KeyStore doubles").put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

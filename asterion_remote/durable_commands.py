@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 
 from .bridge_worker_lock import worker_process_lock, WorkerAlreadyRunning
@@ -54,21 +54,81 @@ def fingerprint(value):
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
+def _source_pin_from_open(path,stream):
+    """Fingerprint one resolved regular file through the actual open handle."""
+    path=Path(path)
+    if path.resolve(strict=True)!=path or not path.is_file():
+        raise ValueError("Saved script path changed")
+    before=os.fstat(stream.fileno())
+    digest=hashlib.sha256()
+    for block in iter(lambda:stream.read(1024*1024),b""):digest.update(block)
+    after=os.fstat(stream.fileno())
+    latest=path.stat()
+    identity=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns)
+    if path.resolve(strict=True)!=path or identity(before)!=identity(after) or identity(after)!=identity(latest):
+        raise ValueError("Saved script changed while reading")
+    return {"path":str(path),"sha256":digest.hexdigest(),"size":before.st_size}
+
+
 def script_source_pin(path):
     """Fingerprint one resolved saved-script revision, not its surrounding directory."""
     path=Path(path)
     if path.resolve(strict=True)!=path or not path.is_file():
         raise ValueError("Saved script path changed")
     with path.open("rb") as stream:
-        before=os.fstat(stream.fileno())
-        digest=hashlib.sha256()
-        for block in iter(lambda:stream.read(1024*1024),b""):digest.update(block)
-        after=os.fstat(stream.fileno())
-    latest=path.stat()
-    identity=lambda value:(value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns)
-    if identity(before)!=identity(after) or identity(after)!=identity(latest):
-        raise ValueError("Saved script changed while reading")
-    return {"path":str(path),"sha256":digest.hexdigest(),"size":before.st_size}
+        return _source_pin_from_open(path,stream)
+
+
+@contextmanager
+def _windows_script_read(path):
+    """Keep write/delete sharing denied while the exact interpreter reads it.
+
+    CreateFileW's FILE_SHARE_READ mode allows ordinary interpreter reads but
+    fails if an existing writer/delete handle is incompatible. The sharing
+    contract remains active until this non-inheritable owner handle closes.
+    See Microsoft's CreateFileW sharing-mode documentation.
+    """
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes as w
+    api=ctypes.WinDLL("kernel32",use_last_error=True)
+    create=api.CreateFileW
+    create.argtypes=[w.LPCWSTR,w.DWORD,w.DWORD,ctypes.c_void_p,w.DWORD,w.DWORD,w.HANDLE]
+    create.restype=w.HANDLE
+    close=api.CloseHandle
+    close.argtypes=[w.HANDLE];close.restype=w.BOOL
+    handle=create(str(path),0x80000000,1,None,3,0x80,None)
+    if handle is None or handle==ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # The resulting descriptor owns the original Win32 handle.
+        fd=msvcrt.open_osfhandle(int(handle),os.O_RDONLY|os.O_BINARY|getattr(os,"O_NOINHERIT",0))
+    except BaseException:
+        close(handle);raise
+    try:
+        stream=os.fdopen(fd,"rb")
+    except BaseException:
+        os.close(fd);raise
+    with stream:
+        yield stream
+
+
+@contextmanager
+def script_execution_guard(pin):
+    """Verify and hold the exact saved-script handle for execution.
+
+    Non-Windows verification remains a checked read, not a mandatory lock
+    against other writers. On Windows, use the sharing contract throughout
+    interpreter lifetime; do not stage a different filename or alter cwd.
+    """
+    path=Path(pin["path"])
+    if path.resolve(strict=True)!=path:
+        raise ValueError("Saved script path changed")
+    opener=_windows_script_read(path) if os.name=="nt" else path.open("rb")
+    with opener as stream:
+        if _source_pin_from_open(path,stream)!=pin:
+            raise ValueError("Saved script source changed")
+        yield
 
 
 def command_fingerprint(command, cwd):
@@ -279,7 +339,7 @@ class DurableJobs:
                                 rejected=not receipt["executed"] and receipt.get("reason")=="script_source_changed"
                                 phase=("failed" if rejected else "cancelled" if current["stop"] or not receipt["executed"]
                                        else "finished")
-                                reason="Saved script source changed after admission" if rejected else "Recovered exact execution-host receipt"
+                                reason="Saved script revision could not be verified and held for execution" if rejected else "Recovered exact execution-host receipt"
                     if batch:
                         changed=db.execute("UPDATE batches SET phase=?,updated=? WHERE id=? AND phase=? AND updated=?",
                             (phase,time.time(),key,*observed)).rowcount
@@ -509,7 +569,7 @@ class DurableJobs:
                 log.flush()
                 os.fsync(log.fileno())
                 self.finish(key,"failed" if admission_failed else "cancelled" if stopping else "finished",code,
-                            error="Saved script source changed after admission" if admission_failed else None)
+                            error="Saved script revision could not be verified and held for execution" if admission_failed else None)
         except Exception as exc:
             if proc is not None:
                 try:
@@ -582,15 +642,25 @@ class DurableJobs:
         executed=not bool(row["stop"])
         reason="stop_before_admission" if not executed else None
         code=None
-        if executed and "source_pin" in spec:
-            try:exact=script_source_pin(spec["source_pin"]["path"])==spec["source_pin"]
-            except (OSError,ValueError,TypeError,KeyError):exact=False
-            if not exact:
-                executed=False;reason="script_source_changed"
-        if executed:
-            proc=subprocess.Popen(spec["command"],shell=spec["kind"]=="shell",cwd=spec["cwd"],
-                                  stdin=subprocess.DEVNULL)
-            code=proc.wait()
+        with ExitStack() as guards:
+            if executed and "source_pin" in spec:
+                try:guards.enter_context(script_execution_guard(spec["source_pin"]))
+                except (OSError,ValueError,TypeError,KeyError):
+                    executed=False;reason="script_source_changed"
+            if executed:
+                # The final stop decision and Popen have a single admission
+                # order in the durable ledger. A stop before this transaction
+                # cannot be lost while hashing or acquiring the script handle.
+                with self.transaction() as db:
+                    latest=self.row(db,key)
+                    if latest["phase"]!="running" or latest["pid"]!=os.getpid() or latest["digest"]!=row["digest"] or latest["execution_contract"]!=2:
+                        return
+                    if latest["stop"]:
+                        executed=False;reason="stop_before_admission"
+                    else:
+                        proc=subprocess.Popen(spec["command"],shell=spec["kind"]=="shell",cwd=spec["cwd"],
+                                              stdin=subprocess.DEVNULL)
+                if executed:code=proc.wait()
         result={"id":key,"request_fingerprint":row["digest"],"execution_host_pid":os.getpid(),
                 "executed":executed,"exit_code":code}
         if not executed:result["reason"]=reason

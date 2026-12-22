@@ -83,6 +83,29 @@ class DurableCommandTest(unittest.TestCase):
         self.assertEqual(result["jobs"][1]["phase"],"failed")
         self.assertFalse((self.root/"must-not-exist").exists())
 
+    def test_saved_script_handle_guard_refuses_revision_drift(self):
+        from asterion_remote.durable_commands import script_source_pin,script_execution_guard
+        path=self.root/"held-script.py";path.write_text("print('held')",encoding="utf-8")
+        pin=script_source_pin(path)
+        with script_execution_guard(pin):
+            self.assertEqual(script_source_pin(path),pin)
+        path.write_text("print('changed')",encoding="utf-8")
+        with self.assertRaises((ValueError,OSError)):
+            with script_execution_guard(pin):
+                self.fail("Changed script received an execution guard")
+
+    @unittest.skipUnless(os.name=="nt","Win32 file sharing requires Windows")
+    def test_windows_script_handle_denies_writers_and_renames_until_exit(self):
+        from asterion_remote.durable_commands import script_source_pin,script_execution_guard
+        path=self.root/"locked-script.py";path.write_text("print('owned')",encoding="utf-8")
+        pin=script_source_pin(path)
+        with script_execution_guard(pin):
+            self.assertEqual(path.read_text(encoding="utf-8"),"print('owned')")
+            with self.assertRaises(OSError):path.write_text("changed",encoding="utf-8")
+            with self.assertRaises(OSError):path.rename(path.with_suffix(".removed"))
+        path.write_text("print('after exit')",encoding="utf-8")
+        self.assertNotEqual(script_source_pin(path),pin)
+
     def test_submitter_exit_does_not_destroy_completion_receipt(self):
         key="e"*32
         script=("from asterion_remote.durable_commands import DurableJobs;import os,sys;"

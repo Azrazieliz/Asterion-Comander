@@ -96,12 +96,31 @@ public final class ControlCognitionRuntime {
         long began=android.os.SystemClock.elapsedRealtime();
         request.put("requestId",invocation);nativeCalls.put(execution.taskId(),invocation);currentExecution.set(execution);
         try{
+            if(ControlDocumentAcquisition.retained(request)){
+                if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
+                request.put("sourceText",ControlDocumentAcquisition.hydrate(cognition,request));
+            }
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
             JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
-                operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,this::cognitiveQuantum):
+                operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
+                    if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    JSONObject returned=cognitiveQuantum(quantum);
+                    if(ControlDocumentAcquisition.retained(request))ControlDocumentAcquisition.validateCurrent(cognition,request);
+                    return returned;
+                }):
                 operation.equals("ecosystem.invoke")?executePartnerTask(request,execution):execute(request);
             execution.checkCancelled();
+            if(ControlDocumentAcquisition.retained(request)&&!execution.nativeYieldRequested()){
+                JSONObject record=ControlDocumentAcquisition.conditionalRecord(request,result);
+                if(record!=null){
+                    ControlDocumentAcquisition.validateCurrent(cognition,request);execution.checkCancelled();
+                    String conversation=request.optString("conversation_id","");
+                    String scope=conversation.isEmpty()?"project:"+request.getString("project"):"conversation:"+conversation;
+                    JSONObject receipt=cognition.apply("memory.put",record,scope);
+                    result.put("conditionalClaimsRetained",true).put("conditionalRecordId",receipt.getJSONArray("affected").getString(0));
+                }
+            }
             if(operation.equals("competence.construct")&&!result.optBoolean("competence_acquired",false))
                 result.put("objectiveComplete",false).put("blocked",true).put("blockKind","independent_evidence");
             // A slice (including a terminally blocked one) is not completion.
@@ -230,6 +249,10 @@ public final class ControlCognitionRuntime {
         validateCognitiveGrants(specification.getJSONObject("request"),request);
         String operation=operation(request);requireDurableOperation(operation);
         if(operation.startsWith("cognition."))request.put("operation",operation);
+        if(ControlDocumentAcquisition.retained(request)){
+            if(request.has("sourceText"))throw new SecurityException("retained_document_source_must_be_host_loaded");
+            ControlDocumentAcquisition.hydrate(cognition,request);
+        }
         // This closure is host-authored, including for generic computations
         // whose input already contains copied values from retained records.
         request.remove("hostEvidenceDependencies");
@@ -292,6 +315,11 @@ public final class ControlCognitionRuntime {
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(ControlDocumentAcquisition.retained(request)&&!request.has("sourceText")){
+            long extent=request.optLong("sourceBytes",-1);
+            if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
+        }
         if(operation.startsWith("memory.")||operation.startsWith("world.")||operation.startsWith("presence.")||operation.equals("preferences")||
            operation.equals("experience")||operation.startsWith("source.")||operation.startsWith("architecture.")||operation.startsWith("ecosystem.")||operation.equals("conversation.delete"))return Math.max(8L<<20,bytes*8L);
         if(!(operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.startsWith("foundation.")||operation.startsWith("evolution.")||operation.equals("competence.construct")||operation.equals(SCREEN_SAMPLE)))return -1;
@@ -722,9 +750,28 @@ public final class ControlCognitionRuntime {
             .put("source_ids",new JSONArray().put(id)).put("importance",.65),scope);
         JSONObject result=new JSONObject().put("source_id",id).put("sha256",digest).put("retention",retention).put("receipt",receipt)
             .put("understanding","exact source retained; inferred semantics require separate evidence");
-        if(NativeControlKernel.available()&&request.optBoolean("analyze_source",true)){
+        String language=request.optString("language","text");
+        if("text".equals(language)||language.isEmpty()){
+            String detected=SourceStructureLookup.language(request.optString("title",""));
+            if(!detected.isEmpty())language=detected;
+        }
+        if(NativeControlKernel.available()&&request.optBoolean("analyze_source",true)&&
+            ("text".equals(language)||"auto".equals(language)||language.matches("[a-z]{2,3}"))&&
+            !java.util.Set.of("cpp","c").contains(language)){
+            try{
+                JSONObject acquisition=ControlDocumentAcquisition.request(id,project,independent?"":conversation,
+                    source.getString("revision"),digest,content.getBytes(StandardCharsets.UTF_8).length,language);
+                String task=queueDocumentAcquisition(acquisition);
+                result.put("analysis_status","native_document_acquisition").put("analysis_task_id",task);
+            }catch(InterruptedException stopped){throw stopped;}
+            catch(Exception unavailable){
+                String reason=unavailable.getMessage();
+                result.put("analysis_status","native_document_acquisition_unavailable")
+                    .put("analysis_reason",reason!=null&&reason.matches("[a-z_]{1,100}")?reason:unavailable.getClass().getSimpleName());
+            }
+        }else if(NativeControlKernel.available()&&request.optBoolean("analyze_source",true)){
             JSONObject analysisRequest=new JSONObject().put("operation","reasoning.analyze_source").put("files",new JSONArray().put(new JSONObject().put("source",content)
-                .put("language",request.optString("language","text")).put("path",request.optString("title","source")).put("revision",request.optString("revision",digest))));
+                .put("language",language).put("path",request.optString("title","source")).put("revision",request.optString("revision",digest))));
             if(request.has("requestId"))analysisRequest.put("requestId",request.getString("requestId"));if(request.has("memory_bytes"))analysisRequest.put("memory_bytes",request.getLong("memory_bytes"));
             try{JSONObject analysis=nativeCall(analysisRequest);result.put("analysis",analysis);
                 cognition.apply("memory.put",new JSONObject().put("project",project).put("subject",id).put("predicate","source_structure").put("value",analysis).put("text",analysis.toString())
@@ -732,6 +779,28 @@ public final class ControlCognitionRuntime {
             }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){result.put("analysis_status","unavailable_for_this_source");}
         }
         changed();return result;
+    }
+    private synchronized String queueDocumentAcquisition(JSONObject request)throws Exception{
+        String id="document-acquire:"+sha256(canonical(new JSONArray().put(request.getString("sourceRoot"))
+            .put(request.getString("sourceSha256")).put(request.optString("language","auto"))));
+        JSONObject existing=null;
+        try{existing=tasks.task(id);}catch(IllegalArgumentException absent){
+            if(!"unknown_task".equals(absent.getMessage())&&!"task_not_found".equals(absent.getMessage()))throw absent;
+        }
+        if(existing!=null){
+            JSONObject saved=existing.getJSONObject("request");
+            if(!ControlDocumentAcquisition.retained(saved)||!request.getString("sourceRoot").equals(saved.opt("sourceRoot"))||
+                !request.getString("sourceRevision").equals(saved.opt("sourceRevision"))||
+                !request.getString("sourceSha256").equals(saved.opt("sourceSha256"))||
+                !request.getString("project").equals(saved.opt("project"))||
+                request.getLong("sourceBytes")!=saved.optLong("sourceBytes",-1)||
+                !request.optString("language","auto").equals(saved.optString("language","auto"))||
+                !request.optString("conversation_id","").equals(saved.optString("conversation_id","")))
+                throw new SecurityException("document_acquisition_identity_conflict");
+            return id;
+        }
+        return submit(new JSONObject().put("id",id).put("objective","Interpret selected source as conditional evidence")
+            .put("foreground",false).put("request",request));
     }
     private JSONObject observeScreen()throws Exception{
         // A sample is returned only to this immediate interaction. Neither the

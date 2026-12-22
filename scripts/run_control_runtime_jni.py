@@ -25,7 +25,7 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
         base=ROOT/"android/app/src/main/java/com/asterion/control"
         runtime_source=base/"ControlCognitionRuntime.java"
         runtime_source_sha=hashlib.sha256(runtime_source.read_bytes()).hexdigest()
-        sources.extend(str(base/(name+".java")) for name in ("ControlCognitionRuntime","ControlNativeCognition","AssistantActionRecord","ControlCognitiveStore","ControlAffect","ControlCognitiveTasks","ControlAttentionPolicy","ControlCapabilityReadout","ControlCognitivePresentation","ControlCognitiveResult","AssistantStructured","AssistantPartnerEvidence","PartnerDispatchPolicy","NativeControlKernel"))
+        sources.extend(str(base/(name+".java")) for name in ("ControlCognitionRuntime","ControlNativeCognition","AssistantActionRecord","ControlCognitiveStore","ControlAffect","ControlCognitiveTasks","ControlAttentionPolicy","ControlCapabilityReadout","ControlDocumentAcquisition","SourceStructureLookup","DocumentLookup","DocumentEvidence","ControlCognitivePresentation","ControlCognitiveResult","AssistantStructured","AssistantPartnerEvidence","PartnerDispatchPolicy","NativeControlKernel"))
         sources.append(str(ROOT/"tests/native_control/ControlRuntimeNativeJniTest.java"))
         if harness!="ControlRuntimeNativeJniTest":sources.append(str(ROOT/"tests/native_control"/(harness+".java")))
         production={str(pathlib.Path(path).relative_to(ROOT)):hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
@@ -52,6 +52,6 @@ def run(library,javac,java,json_jar,harness="ControlRuntimeNativeJniTest",report
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("library","javac","java","json-jar"):p.add_argument("--"+name,type=pathlib.Path,required=True)
-    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
+    p.add_argument("--harness",choices=["ControlRuntimeNativeJniTest","ControlCognitionContinuationJniTest","ControlCognitiveResourceRenewalTest","ControlCognitiveAdaptiveResourcesTest","ControlIntellectualAcquisitionJniTest","ControlDocumentAcquisitionJniTest"],default="ControlRuntimeNativeJniTest")
     p.add_argument("--report",type=pathlib.Path)
     a=p.parse_args();run(a.library,a.javac,a.java,a.json_jar,a.harness,a.report)
