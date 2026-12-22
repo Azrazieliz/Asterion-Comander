@@ -1037,8 +1037,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
             let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
-            let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],"target":s.meaning["target"],
+            let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
                 "sourceRoot":s.source,"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
+            for field in ["target","criterion"]{if let Some(value)=s.meaning.get(field){request[field]=value.clone();}}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=language::execute_cancelable(&request,cancel)?;let complete=result["complete"]==true;
             experience(s,"language.solve-grounded-goal",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["state"]!="suspended").then_some(complete),Value::Null);

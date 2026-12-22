@@ -1102,12 +1102,23 @@ fn unfamiliar_lexical_roles_bind_to_contextual_candidate_facts_without_acquiring
 
 #[test]
 fn native_goal_search_discovers_a_composition_of_independently_grounded_operations(){
-    let mut acquired=model();
+    let annotated=|id:&str,verb:&str,item:&str,partition:&str|{
+        let source=format!("{verb} {item}.");let entity=item.to_ascii_lowercase();let end=source.chars().count();let ve=verb.chars().count();let features=json!({"language":"en","number":"singular"});
+        json!({"id":id,"sourceWork":format!("goal-utterance-{id}"),"sourceRoots":[format!("original-goal-{id}")],"partition":partition,"language":"en","text":source,"events":[],
+            "tree":{"root":"objective","nodes":[{"id":"entity","category":"entity","features":features,"children":[],"lexeme":format!("goal-entity:{entity}"),"lemma":item,"language":"en","lexicalFeatures":features,"lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],"meaning":entity,"lexicalMeaning":entity},
+            {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"entity"}],"lexeme":format!("goal-verb:{}",verb.to_lowercase()),"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,"lexicalSpan":[0,ve],"spans":[[0,end]],
+            "meaning":{"act":"discover-composition","inputs":[entity],"target":{"kind":"archive","previousTask":"review","payload":entity}},"lexicalMeaning":"archive","semanticAlignment":{"/inputs/0":"object","/target/kind":"$lexical","/target/payload":"object"}}]}})
+    };
+    let language=dispatch(json!({"operation":"cognition.language.acquire","observations":[annotated("a","Archive","Alpha","fit"),annotated("b","Prepare","Beta","fit"),annotated("held","Archive","Beta","selection")],
+        "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.0,"grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
+    assert!(language["semanticSelection"].as_array().unwrap().iter().all(|row|row["exact"]==true));let mut acquired=language["model"].clone();
     for (name,form,program,first,first_output,held,held_output) in [
         ("review","ReviewMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{"task":{"op":"const","value":"review"},"item":{"op":"input"}}}}),
             json!("original"),json!({"task":"review","item":"original"}),json!("independent"),json!({"task":"review","item":"independent"})),
         ("archive","ArchiveMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{"kind":{"op":"const","value":"archive"},"previousTask":{"op":"input","path":"/task"},"payload":{"op":"input","path":"/item"}}}}),
-            json!({"task":"prepare","item":"one"}),json!({"kind":"archive","previousTask":"prepare","payload":"one"}),json!({"task":"verify","item":"two"}),json!({"kind":"archive","previousTask":"verify","payload":"two"}))
+            json!({"task":"prepare","item":"one"}),json!({"kind":"archive","previousTask":"prepare","payload":"one"}),json!({"task":"verify","item":"two"}),json!({"kind":"archive","previousTask":"verify","payload":"two"})),
+        ("ready","ReadyMechanism",json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"and","items":[{"op":"compare","operator":"eq","args":[{"op":"input","path":"/kind"},{"op":"const","value":"archive"}]},{"op":"compare","operator":"eq","args":[{"op":"input","path":"/previousTask"},{"op":"const","value":"review"}]}]}}),
+            json!({"kind":"archive","previousTask":"review","payload":"one"}),json!(true),json!({"kind":"archive","previousTask":"prepare","payload":"two"}),json!(false))
     ]{
         let fit_root=format!("fit-operation-{name}");let eval_root=format!("held-operation-{name}");
         let mut q=json!({"operation":"cognition.language.ground","model":acquired,"lexicalEvidence":[{"sourceWork":format!("lexical-{name}"),"sourceRoots":[fit_root],"text":form,"lexicalSpan":[0,form.chars().count()],"lexeme":format!("goal-fixture:{name}"),"lemma":form.to_lowercase(),"language":"en","category":"utterance","features":{"language":"en"}}],
@@ -1116,12 +1127,26 @@ fn native_goal_search_discovers_a_composition_of_independently_grounded_operatio
         let result=loop{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
         assert_eq!(result["state"],"grounded-within-observations");acquired=result["model"].clone();
     }
-    let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
+    let mut goal_request=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
         "target":{"kind":"archive","previousTask":"review","payload":"alpha"},"sourceRoot":"owner/grounded-objective","grant":{"steps":3,"executionSteps":128,"memoryBytes":256<<20}});
-    let mut renewals=0;let result=loop{let r=dispatch(request.clone()).unwrap();if r["state"]!="suspended"{break r;}
-        request["checkpoint"]=r["checkpoint"].clone();renewals+=1;assert!(renewals<2000,"{}",r["progress"]);};
+    let mut renewals=0;let result=loop{let r=dispatch(goal_request.clone()).unwrap();if r["state"]!="suspended"{break r;}
+        goal_request["checkpoint"]=r["checkpoint"].clone();renewals+=1;assert!(renewals<2000,"{}",r["progress"]);};
     assert!(renewals>1);assert_eq!(result["state"],"goal-achieved","{result}");
-    assert_eq!(result["result"],request["target"]);assert_eq!(result["independentReplayVerified"],true);assert_eq!(result["externalEffectsAuthorized"],false);
+    assert_eq!(result["result"],goal_request["target"]);assert_eq!(result["independentReplayVerified"],true);assert_eq!(result["externalEffectsAuthorized"],false);
     let steps=result["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2,"{steps:?}");
     assert_eq!(steps[0]["lexeme"],"goal-fixture:review");assert_eq!(steps[1]["lexeme"],"goal-fixture:archive");assert_eq!(result["replayEvidence"]["receipts"].as_array().unwrap().len(),2);
+    let mut ordinary=request("Archive Beta.","owner/unfamiliar-language-goal");ordinary["model"]=acquired.clone();
+    let ordinary=finish(ordinary,20000);assert_eq!(ordinary["answers"]["status"],"grounded-concept-computed","{}",brief(&ordinary));
+    assert_eq!(ordinary["answers"]["result"],json!({"kind":"archive","previousTask":"review","payload":"beta"}));assert_eq!(ordinary["grounding"]["worldEffectsExecuted"],false);
+    let ready=&acquired["lexicalMeanings"]["goal-fixture:ready"][0]["value"];
+    let mut predicate=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired,"inputs":["alpha"],
+        "criterion":{"lexeme":"goal-fixture:ready","programDigest":ready["programDigest"],"evidenceDigest":ready["evidenceDigest"],"expected":true},
+        "sourceRoot":"owner/grounded-criterion","grant":{"steps":5,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let assessed=loop{let r=dispatch(predicate.clone()).unwrap();if r["state"]!="suspended"{break r;}
+        predicate["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert_eq!(assessed["state"],"goal-achieved","{assessed}");assert_eq!(assessed["goalCriterionIndependentlyReplayed"],true);
+    assert_eq!(assessed["result"]["kind"],"archive");assert_eq!(assessed["result"]["previousTask"],"review");
+    assert_eq!(assessed["replayEvidence"]["criterionIndependentReplay"]["result"],true);
+    assert!(assessed["discoveredComposition"].as_array().unwrap().iter().all(|step|step["lexeme"]!="goal-fixture:ready"));
+    assert_eq!(assessed["externalEffectsAuthorized"],false);
 }
