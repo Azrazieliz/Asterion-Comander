@@ -106,6 +106,7 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             if let Some(training)=candidate["trainingRoots"].as_array(){roots.extend(training.iter().filter_map(Value::as_str).map(str::to_owned));}
             let meaning=json!({"kind":"executable-concept","programDigest":program_digest,"program":candidate["program"],
                 "evidenceDigest":digest("control-grounded-concept-evidence",&json!({"fit":fit,"independent":evaluation}))?,
+                "observedFitInputShapes":super::goal_search::observed_input_shapes(&candidate["program"],&fit)?,
                 "qualification":"source-disjoint finite observation agreement; unrestricted meaning unqualified"});
             for source in array(request,"lexicalEvidence")?{
                 let mut row=source.clone();if row.get("meaning").is_some(){return Err("E_LANGUAGE_GROUNDING: lexical meaning must be inferred from executed candidate evidence".into());}

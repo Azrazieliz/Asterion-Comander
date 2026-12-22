@@ -1271,3 +1271,37 @@ fn exhausted_grounded_goal_returns_actual_unmet_criterion_as_acquisition_objecti
     assert_eq!(gap["unrestrictedImpossibilityEstablished"],false);assert_eq!(gap["externalEffectsAuthorized"],false);
     assert!(result["sourceEvidence"].as_array().unwrap().contains(&json!("held-checker")));
 }
+
+#[test]
+fn acquired_input_topology_supports_general_nested_record_and_array_composition(){
+    let base=request("What does Control use?","owner/nested-shape-bootstrap")["model"].clone();
+    let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{
+        "task":{"op":"input","path":"/request/meta/name"},"first":{"op":"input","path":"/request/values/0"},"second":{"op":"input","path":"/request/values/1"}}}});
+    let mut acquisition=json!({"operation":"cognition.language.ground","model":base,
+        "lexicalEvidence":[{"sourceWork":"nested-mechanism","sourceRoots":["fit:nested-structure"],"text":"Package","lexicalSpan":[0,7],"lexeme":"goal:package-nested","lemma":"package","language":"en","category":"utterance","features":{"language":"en"}}],
+        "candidates":[{"program":program}],
+        "observations":[{"id":"fit","sourceRoot":"fit:nested-structure","partition":"fit","input":{"request":{"meta":{"name":"alpha"},"values":[1,2]}},"output":{"task":"alpha","first":1,"second":2}}],
+        "evaluation":[{"id":"held","sourceRoot":"held:nested-structure","partition":"evaluation","input":{"request":{"meta":{"name":"gamma"},"values":[5,6,7]}},"output":{"task":"gamma","first":5,"second":6}}],
+        "grant":{"steps":50000,"executionSteps":50000,"memoryBytes":256<<20}});
+    let acquired=loop{let r=dispatch(acquisition.clone()).unwrap();if r["state"]!="suspended"{break r;}acquisition["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(acquired["state"],"grounded-within-observations");
+    let meaning=&acquired["model"]["lexicalMeanings"]["goal:package-nested"][0]["value"];
+    let topology=&meaning["observedFitInputShapes"];
+    assert_eq!(topology[0]["Object"]["request"]["Object"]["values"]["Array"],json!(["Slot","Slot"]));
+    assert!(!topology.to_string().contains("alpha")); // no fitted input contents retained
+    let mut goal=json!({"operation":"cognition.language.solve_grounded_goal","model":acquired["model"],"inputs":["beta",4,9],
+        "target":{"task":"beta","first":4,"second":9},"sourceRoot":"owner/new-nested-objective",
+        "grant":{"steps":5,"executionSteps":128,"memoryBytes":256<<20}});
+    let mut rounds=0;let result=loop{let r=dispatch(goal.clone()).unwrap();if r["state"]!="suspended"{break r;}goal["checkpoint"]=r["checkpoint"].clone();rounds+=1;assert!(rounds<2000,"{}",r["progress"]);};
+    assert_eq!(result["state"],"goal-achieved");
+    assert_eq!(result["result"],goal["target"]);
+    assert_eq!(result["discoveredComposition"][0]["input"],json!({"request":{"meta":{"name":"beta"},"values":[4,9]}}));
+    assert_eq!(result["independentReplayVerified"],true);
+    let mut next=json!({"operation":"cognition.language.reuse_grounded_goal","model":acquired["model"],"inputs":["delta",8,3],
+        "template":result["reusableTemplate"],"target":{"task":"delta","first":8,"second":3},"sourceRoot":"owner/new-nested-replay","grant":{"steps":5,"executionSteps":128,"memoryBytes":256<<20}});
+    let next=loop{let r=dispatch(next.clone()).unwrap();if r["state"]!="suspended"{break r;}next["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(next["state"],"goal-achieved");
+    assert_eq!(next["result"],json!({"task":"delta","first":8,"second":3}));
+    assert_eq!(next["reusedTemplate"],true);
+    assert_eq!(next["externalEffectsAuthorized"],false);
+}

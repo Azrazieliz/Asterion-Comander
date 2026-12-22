@@ -6,9 +6,68 @@ use super::*;
 use std::collections::BTreeSet;
 use crate::cognition::{engineering,semantic};
 
+// An executable concept's observed input topology is separate from its
+// example values. The native search can bind arbitrary newly observed
+// values at every leaf, including nested records and ordered arrays.
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,PartialOrd,Ord)]
+enum InputShape{Slot,Object(BTreeMap<String,InputShape>),Array(Vec<InputShape>)}
+impl InputShape{
+    fn arity(&self)->usize{match self{Self::Slot=>1,Self::Object(fields)=>fields.values().map(Self::arity).sum(),Self::Array(values)=>values.iter().map(Self::arity).sum()}}
+    fn nested(&self)->bool{match self{Self::Slot=>false,Self::Array(_)=>true,Self::Object(fields)=>fields.values().any(|s|!matches!(s,Self::Slot))}}
+    fn build(&self,lookup:&mut impl FnMut()->Result<Value,String>)->Result<Value,String>{
+        Ok(match self{Self::Slot=>lookup()?,Self::Object(fields)=>Value::Object(fields.iter().map(|(key,shape)|Ok((key.clone(),shape.build(lookup)?))).collect::<Result<_,String>>()?),
+            Self::Array(values)=>Value::Array(values.iter().map(|shape|shape.build(lookup)).collect::<Result<_,_>>()?)})
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
-enum Mode{Whole,Fields(Vec<String>),Constant}
-impl Mode{fn arity(&self)->usize{match self{Self::Whole=>1,Self::Fields(v)=>v.len(),Self::Constant=>0}}}
+enum Mode{Whole,Fields(Vec<String>),Constant,Structure(InputShape)}
+impl Mode{
+    fn arity(&self)->usize{match self{Self::Whole=>1,Self::Fields(v)=>v.len(),Self::Constant=>0,Self::Structure(shape)=>shape.arity()}}
+    fn build(&self,refs:&[usize],mut lookup:impl FnMut(usize)->Result<Value,String>)->Result<Value,String>{
+        if refs.len()!=self.arity(){return Err("E_CHECKPOINT: goal input shape".into());}
+        Ok(match self{
+            Self::Whole=>lookup(refs[0])?,Self::Constant=>Value::Null,
+            Self::Fields(fields)=>Value::Object(fields.iter().zip(refs).map(|(key,index)|Ok((key.clone(),lookup(*index)?))).collect::<Result<_,String>>()?),
+            Self::Structure(shape)=>{let mut refs=refs.iter();shape.build(&mut ||lookup(*refs.next().ok_or("E_CHECKPOINT: nested goal input leaf")?))?}
+        })
+    }
+}
+fn pointer_parts(path:&str)->Option<Vec<String>>{
+    if path.is_empty(){return Some(vec![]);}
+    path.strip_prefix('/')?.split('/').map(|part|{
+        let mut result=String::new();let mut chars=part.chars();
+        while let Some(c)=chars.next(){if c=='~'{match chars.next(){Some('0')=>result.push('~'),Some('1')=>result.push('/'),_=>return None}}else{result.push(c);}}
+        Some(result)
+    }).collect()
+}
+fn observed_shape(value:&Value,paths:&[&[String]])->Option<InputShape>{
+    if paths.iter().any(|path|path.is_empty()){return Some(InputShape::Slot);}
+    let mut groups=BTreeMap::<&str,Vec<&[String]>>::new();
+    for path in paths{let (part,tail)=path.split_first()?;groups.entry(part).or_default().push(tail);}
+    match value{
+        Value::Object(object)=>{
+            let fields=groups.into_iter().map(|(key,sub)|Some((key.to_owned(),observed_shape(object.get(key)?,&sub)?))).collect::<Option<BTreeMap<_,_>>>()?;
+            Some(InputShape::Object(fields))
+        },
+        Value::Array(array)=>{
+            // Preserve observed ordered extent; unreferenced elements are
+            // also bindable slots, never fabricated null/default values.
+            let mut slots=vec![InputShape::Slot;array.len()];
+            for(key,sub) in groups{let index=key.parse::<usize>().ok()?;if index.to_string()!=key{return None;}
+                *slots.get_mut(index)?=observed_shape(array.get(index)?,&sub)?;}
+            Some(InputShape::Array(slots))
+        },
+        _=>None,
+    }
+}
+pub(super) fn observed_input_shapes(program:&Value,fit:&[engineering::Observation])->Result<Value,String>{
+    let analysis=engineering::analyze_program(program,None)?;
+    let Some(paths)=analysis["inputPaths"].as_array().into_iter().flatten().map(|p|p.as_str().and_then(pointer_parts)).collect::<Option<Vec<_>>>()else{return Ok(json!([]));};
+    if paths.is_empty()||paths.iter().any(Vec::is_empty){return Ok(json!([]));}
+    let paths=paths.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let shapes=fit.iter().filter_map(|row|observed_shape(&row.input,&paths)).filter(|shape|shape.nested()&&shape.arity()>0).collect::<BTreeSet<_>>();
+    serde_json::to_value(shapes).map_err(|error|error.to_string())
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Concept{lexeme:String,program_digest:String,evidence_digest:String,modes:Vec<Mode>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -109,6 +168,11 @@ fn discover(model:&LanguageModel,goal:&Goal,cancel:&AtomicBool)->Result<Vec<Conc
             modes.push(Mode::Whole);
             let fields=paths.iter().map(|p|p.as_str().and_then(field_pointer)).collect::<Option<BTreeSet<_>>>();
             if let Some(fields)=fields.filter(|v|!v.is_empty()){modes.push(Mode::Fields(fields.into_iter().collect()));}
+            if let Some(shapes)=value.get("observedFitInputShapes"){
+                let shapes:Vec<InputShape>=serde_json::from_value(shapes.clone()).map_err(|error|format!("E_LANGUAGE_GROUNDING: observed concept input topology: {error}"))?;
+                for shape in shapes{let mode=Mode::Structure(shape);
+                    if mode.arity()>0&&!modes.contains(&mode){modes.push(mode);}}
+            }
         }
         catalog.push(Concept{lexeme:lexeme.clone(),program_digest:program,evidence_digest:evidence,modes});
     }}Ok(catalog)
@@ -132,9 +196,7 @@ impl Search{
     fn reference(&self,index:usize)->Result<&Value,String>{let r=self.refs.get(index).ok_or("E_CHECKPOINT: goal value reference")?;self.at(r)}
     fn at(&self,r:&Reference)->Result<&Value,String>{self.nodes.get(r.node).and_then(|n|n.value.pointer(&r.path)).ok_or("E_CHECKPOINT: goal value projection".into())}
     fn input(&self,mode:&Mode,refs:&[usize])->Result<Value,String>{
-        if refs.len()!=mode.arity(){return Err("E_CHECKPOINT: goal input shape".into());}
-        Ok(match mode{Mode::Whole=>self.reference(refs[0])?.clone(),Mode::Constant=>Value::Null,
-            Mode::Fields(fields)=>Value::Object(fields.iter().zip(refs).map(|(key,index)|Ok((key.clone(),self.reference(*index)?.clone()))).collect::<Result<serde_json::Map<_,_>,String>>()?)})
+        mode.build(refs,|index|Ok(self.reference(index)?.clone()))
     }
     fn add_node(&mut self,value:Value,derived:Option<Derivation>){let node=self.nodes.len();self.nodes.push(Node{value,derived});self.projections.push(Projection{reference:Reference{node,path:String::new()},registered:false,next_child:0});}
     fn project(&mut self,goal:&Goal)->Result<(),String>{
@@ -176,8 +238,7 @@ impl Search{
             if self.nodes[r.node].derived.is_some(){Ok(json!({"kind":"prior-concept-result","step":format!("goal-node-{}",r.node),"path":r.path}))}
             else if portable{Ok(json!({"kind":"goal-input","index":r.node,"path":r.path}))}else{Ok(self.at(r)?.clone())}};
         let mut steps=Vec::new();for node in needed{if let Some(d)=&self.nodes[node].derived{
-            let c=&self.catalog[d.concept];let input=match &d.mode{Mode::Whole=>reference(d.refs[0])?,Mode::Constant=>Value::Null,
-                Mode::Fields(fields)=>Value::Object(fields.iter().zip(&d.refs).map(|(k,id)|Ok((k.clone(),reference(*id)?))).collect::<Result<serde_json::Map<_,_>,String>>()?)};
+            let c=&self.catalog[d.concept];let input=d.mode.build(&d.refs,reference)?;
             steps.push(json!({"id":format!("goal-node-{node}"),"lexeme":c.lexeme,"programDigest":c.program_digest,"evidenceDigest":c.evidence_digest,"input":input}));
         }}Ok(steps)
     }
@@ -190,14 +251,14 @@ pub(super) fn solve(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let input_pin=binding(request,&model)?;
     let mut state=if let Some(cursor)=request.get("checkpoint"){
         let mut state:Search=serde_json::from_value(cursor.clone()).map_err(|e|format!("E_CHECKPOINT: native grounded goal {e}"))?;let pin=state.digest.clone();state.seal()?;
-        if state.schema!="asterion.control.grounded-goal/1"||pin!=state.digest||state.binding!=input_pin||state.extent>state.refs.len()||state.old_extent>state.extent||state.concept>state.catalog.len(){return Err("E_REVISION: grounded goal or cursor changed".into());}state.validate()?;
+        if !matches!(state.schema.as_str(),"asterion.control.grounded-goal/1"|"asterion.control.grounded-goal/2")||pin!=state.digest||state.binding!=input_pin||state.extent>state.refs.len()||state.old_extent>state.extent||state.concept>state.catalog.len(){return Err("E_REVISION: grounded goal or cursor changed".into());}state.validate()?;
         if state.criterion_replay_index>=goal.criteria().len().max(1)||state.criterion_replay_receipts.len()!=state.criterion_replay_index||
             state.check.as_ref().is_some_and(|c|c.criterion>=goal.criteria().len()||c.receipts.len()!=c.criterion)||
             state.best_partial.as_ref().is_some_and(|p|p.reference>=state.refs.len()||p.unmet>=goal.criteria().len()||p.satisfied.len()!=p.unmet){
             return Err("E_CHECKPOINT: native goal criterion progress".into());}
         state
     }else{
-        let mut state=Search{schema:"asterion.control.grounded-goal/1".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
+        let mut state=Search{schema:"asterion.control.grounded-goal/2".into(),binding:input_pin,catalog:discover(&model,&goal,cancel)?,nodes:vec![],refs:vec![],value_keys:BTreeMap::new(),projections:vec![],old_extent:0,extent:0,concept:0,mode:0,tuple:None,tested:BTreeSet::new(),trial:None,found:None,replay:None,verified:Value::Null,work:0,native_steps:0,trials:0,rejected:0,epochs:0,digest:String::new(),check:None,criterion_replay:None,criterion_first:Value::Null,replayed:Value::Null,criterion_rejected:0,replay_native_steps:0,criterion_replay_index:0,criterion_replay_receipts:vec![],best_partial:None};
         for value in inputs{state.add_node(value.clone(),None);}state
     };
     let steps=request["grant"]["steps"].as_u64().unwrap_or(4096);let execution=request["grant"]["executionSteps"].as_u64().unwrap_or(512);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
