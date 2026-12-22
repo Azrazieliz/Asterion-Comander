@@ -24,6 +24,7 @@ mod goal_search;
 #[path="language/parser.rs"] mod parser;
 #[path="language/translation.rs"] mod translation;
 #[path="language/learning.rs"] mod learning;
+#[path="language/integration.rs"] mod integration;
 #[path="language/document.rs"] mod document;
 
 pub type Features = BTreeMap<String, String>;
@@ -95,6 +96,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.solve_grounded_goal" => goal_search::solve(request,cancel),
         "cognition.language.reuse_grounded_goal" => goal_search::reuse(request,cancel),
         "cognition.language.learn" => learning::learn(request,cancel),
+        "cognition.language.integrate" => integration::integrate(request,cancel),
         "cognition.language.bootstrap" => bootstrap::bootstrap(request, cancel),
         "cognition.language.parse" => parse(request, cancel),
         "cognition.language.document.acquire" => document::acquire(request,cancel),

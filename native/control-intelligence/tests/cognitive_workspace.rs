@@ -1361,4 +1361,63 @@ fn repository_sources_become_independently_grounded_reusable_mechanisms_without_
     let steps=goal["discoveredComposition"].as_array().unwrap();assert_eq!(steps.len(),2);
     assert_eq!(steps[0]["lexeme"],"repo:prepare");assert_eq!(steps[1]["lexeme"],"repo:archive");
     assert_eq!(goal["externalEffectsAuthorized"],false);
+    let concept=&model["lexicalMeanings"]["repo:prepare"][0]["value"];
+    let aligned=|id:&str,verb:&str,item:&str,partition:&str|{
+        let text=format!("{verb} {item}.");let value=item.to_lowercase();let end=text.chars().count();let ve=verb.chars().count();
+        let features=json!({"language":"en","number":"singular"});
+        json!({"id":id,"sourceWork":format!("integration-work-{id}"),"sourceRoots":[format!("integration-root-{id}")],"partition":partition,"language":"en","text":text,"events":[],
+            "tree":{"root":"objective","nodes":[{"id":"object","category":"entity","features":features,"children":[],"lexeme":format!("integration-entity:{value}"),"lemma":item,"language":"en","lexicalFeatures":features,
+                "lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],"meaning":value,"lexicalMeaning":value},
+                {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"object"}],"lexeme":"repo:prepare","lemma":"prepare","language":"en","lexicalFeatures":features,
+                    "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":{"act":"apply-concept","concept":concept,"input":{"name":value}},"lexicalMeaning":concept,"semanticAlignment":{"/concept":"$lexical","/input/name":"object"}}]}})
+    };
+    let integrate=json!({"operation":"cognition.language.integrate","model":model,
+        "observations":[aligned("a","Prepare","Alpha","fit"),aligned("b","Arrange","Beta","fit"),aligned("held","Prepare","Beta","selection")],
+        "retention":[{"id":"retained-old","sourceRoot":"retention:original-general-language","text":"Control uses Knowledge.","language":"en","meaning":{"act":"assert","atoms":[atom("use",json!(["control","knowledge"]),false)]}}],
+        "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,"costScale":1000,"minimumSelectionExactFraction":1.0,
+            "grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}},
+        "grant":{"work":20000,"memoryBytes":256<<20}});
+    // Unconstrained synonymous forms do not establish which exact original
+    // wording is intended. Preserve the observed rejection, even when the
+    // semantic reading agreed. Do not weaken the independent surface gate.
+    let ambiguous=settle(integrate.clone());
+    assert_eq!(ambiguous["state"],"integration-rejected");
+    assert_eq!(ambiguous["fragmentSemanticSelectionExact"],true);
+    assert_eq!(ambiguous["fragmentSurfaceSelectionState"],"unresolved");
+    assert_eq!(ambiguous["model"]["revision"],model["revision"]);
+    assert_eq!(ambiguous["activationAuthorized"],false);
+    // Two genuinely different source-grounded interfaces carry their actual
+    // observed argument roles. The held instruction combines the acquired
+    // Prepare lexical form with an entity learned through Archive.
+    let framed=|id:&str,verb:&str,item:&str,partition:&str|{
+        let text=format!("{verb} {item}.");let value=item.to_lowercase();let end=text.chars().count();let ve=verb.chars().count();
+        let prepare=verb=="Prepare";let lexeme=if prepare{"repo:prepare"}else{"repo:archive"};
+        let concept=&model["lexicalMeanings"][lexeme][0]["value"];
+        let features=json!({"language":"en","number":"singular","operationalInput":if prepare{"name"}else{"record"}});
+        let entity_features=json!({"language":"en","number":"singular"});
+        let (input,path)=if prepare{(json!({"name":value}),"/input/name")}else{(json!({"record":{"name":value}}),"/input/record/name")};
+        let mut alignment=json!({"/concept":"$lexical"});alignment[path]=json!("object");
+        let roots=if partition=="fit"{
+            let mut roots=model["lexicalMeanings"][lexeme][0]["sources"].as_array().unwrap().clone();
+            roots.push(json!(format!("framed-root-{id}")));json!(roots)
+        }else{json!([format!("framed-root-{id}")])};
+        json!({"id":id,"sourceWork":format!("framed-work-{id}"),"sourceRoots":roots,"partition":partition,"language":"en","text":text,"events":[],
+            "tree":{"root":"objective","nodes":[{"id":"object","category":"entity","features":entity_features,"children":[],"lexeme":format!("framed-entity:{value}"),"lemma":item,"language":"en","lexicalFeatures":entity_features,
+                "lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],"meaning":value,"lexicalMeaning":value},
+                {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"object"}],"lexeme":lexeme,"lemma":verb.to_lowercase(),"language":"en","lexicalFeatures":features,
+                    "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":{"act":"apply-concept","concept":concept,"input":input},"lexicalMeaning":concept,"semanticAlignment":alignment}]}})
+    };
+    let mut positive=integrate;positive["observations"]=json!([framed("fit-a","Prepare","Alpha","fit"),framed("fit-b","Archive","Beta","fit"),framed("held","Prepare","Beta","selection")]);
+    let mut invalid_retention=positive.clone();invalid_retention["retention"][0]["meaning"]=json!({"act":"assert","atoms":[atom("use",json!(["control","wrong"]),false)]});
+    let rejected=settle(invalid_retention);assert_eq!(rejected["state"],"integration-rejected");assert_eq!(rejected["model"]["revision"],model["revision"]);
+    let merged=settle(positive);
+    assert_eq!(merged["state"],"integrated-within-observations","{}",json!({"state":merged["state"],"reason":merged["reason"],"baseline":merged["baselineRetention"],"retention":merged["mergedRetention"],"selection":merged["mergedSelection"],"fragment":merged["fragmentSelection"],"surface":merged["fragmentSurfaceSelection"],"surfaceState":merged["fragmentSurfaceSelectionState"],"semanticExact":merged["fragmentSemanticSelectionExact"]}));
+    assert_eq!(merged["independentRetentionPassed"],true);assert_eq!(merged["independentSelectionPassed"],true);
+    assert_eq!(merged["predecessorRevision"],model["revision"]);
+    assert!(merged["model"]["lexicalMeanings"]["repo:archive"].is_array());
+    assert_eq!(merged["activationAuthorized"],false);
+    let mut ordinary=request("Prepare Beta.","owner/ordinary-integrated-repository-objective");ordinary["model"]=merged["model"].clone();
+    let result=finish(ordinary,20000);
+    assert_eq!(result["answers"]["status"],"grounded-concept-computed","{}",brief(&result));
+    assert_eq!(result["answers"]["result"],json!({"name":"beta"}));assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
 }
