@@ -24,6 +24,19 @@ public final class ControlDocumentQuestionJniTest {
         require(!reading.text().contains("Unknown qzx"),"Unresolved unrelated source passage presented as evidence");
         require(DocumentLookup.nativeEvidence(source+" Changed",id,result)==null,"Changed source received prior answer");
         require(DocumentLookup.nativeEvidence(source,"other-source",result)==null,"Wrong source received prior answer");
+        String joinedSource="Nexus uses memory. Nexus uses source.";
+        JSONObject joinedRequest=new JSONObject(request.toString())
+            .put("sourceText",joinedSource).put("sourceSha256",DocumentLookup.sourceDigest(joinedSource))
+            .put("question","What does Nexus use?");
+        JSONObject joined=ControlNativeCognition.runTransientDocument(joinedRequest,NativeControlKernel::callAuthenticatedContinuation,
+            ()->false,null);
+        require("completed".equals(joined.opt("state")),"Open question unresolved: "+joined.opt("blocker"));
+        JSONObject joinedAnswer=joined.getJSONObject("answer");
+        require(joinedAnswer.getJSONArray("solutions").length()==0&&joinedAnswer.getJSONArray("conditionalSolutions").length()==2,
+            "Conditional bindings were not kept separate from trusted facts");
+        DocumentLookup.Answer joinedReading=DocumentLookup.nativeEvidence(joinedSource,id,joined);
+        require(joinedReading!=null&&!joinedReading.complete()&&joinedReading.text().contains("Nexus uses memory.")
+            &&joinedReading.text().contains("Nexus uses source."),"Shared conditional witnesses were not displayed");
         boolean stopped=false;
         try{ControlNativeCognition.runTransientDocument(request,q->{throw new AssertionError("Cancelled request dispatched");},()->true,null);}
         catch(InterruptedException expected){stopped=true;}

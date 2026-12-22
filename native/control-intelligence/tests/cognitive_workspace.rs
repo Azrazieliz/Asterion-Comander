@@ -767,3 +767,27 @@ fn document_question_replays_conditional_sources_through_native_dispatch(){
     request["sourceText"]=json!("Changed source.");
     assert!(dispatch(request).is_err());
 }
+
+#[test]
+fn document_open_question_returns_conditional_bindings_not_world_facts(){
+    use sha2::{Digest,Sha256};
+    let text="Nexus uses memory. Nexus uses source.";
+    let mut request=json!({"operation":"cognition.language.document.question",
+        "sourceRoot":"source:document-open-query","sourceRevision":"1","sourceText":text,
+        "sourceSha256":format!("{:x}",Sha256::digest(text.as_bytes())),"language":"en",
+        "model":model(),"question":"What does Nexus use?","questionSource":"source:open-question",
+        "questionLanguage":"en","grant":{"work":100000,"memoryBytes":268435456u64}});
+    let mut result=dispatch(request.clone()).unwrap();
+    for _ in 0..128{
+        if result["state"]!="suspended"{break;}
+        request["checkpoint"]=result["checkpoint"].clone();
+        result=dispatch(request.clone()).unwrap();
+    }
+    assert_eq!(result["state"],"completed","{}",result["blocker"]);
+    assert_eq!(result["answer"]["status"],"conditional");
+    assert_eq!(result["answer"]["solutions"],json!([]));
+    let rows=result["answer"]["conditionalSolutions"].as_array().unwrap();
+    let terms=rows.iter().map(|r|r["bindings"]["object"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(terms,std::collections::BTreeSet::from(["memory","source"]));
+    assert!(rows.iter().all(|r|r["sourceTruthIndependentlyEstablished"]==false));
+}

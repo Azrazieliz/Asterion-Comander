@@ -47,31 +47,45 @@ import java.io.*;
 public final class ParcelFileDescriptor implements AutoCloseable{
     private static final java.util.Map<FileDescriptor,Data> open=new java.util.concurrent.ConcurrentHashMap<>();
     private static final class Data {
-        final byte[] bytes;final Runnable after;
-        Data(byte[] bytes,Runnable after){this.bytes=bytes;this.after=after;}
-        int at;
+        final byte[] bytes;final Runnable after;final FileInputStream stage;
+        Data(byte[] bytes,Runnable after){this.bytes=bytes;this.after=after;stage=null;}
+        Data(FileInputStream stage){this.stage=stage;this.bytes=null;this.after=()->{};}
+        int at,refs;
     }
     private final FileDescriptor fd=new FileDescriptor();
     private final Data data;
+    private static volatile Data presented;
     public ParcelFileDescriptor(byte[] bytes,Runnable after){this(new Data(bytes,after));}
-    private ParcelFileDescriptor(Data data){this.data=data;open.put(fd,data);}
-    public long getStatSize(){return data.bytes.length;}
-    public int getFd(){return 9;}
+    private ParcelFileDescriptor(Data data){this.data=data;data.refs++;open.put(fd,data);}
+    public static final int MODE_READ_ONLY=1;
+    public static ParcelFileDescriptor open(File file,int mode)throws IOException{
+        if(mode!=MODE_READ_ONLY)throw new AssertionError();return new ParcelFileDescriptor(new Data(new FileInputStream(file)));
+    }
+    public long getStatSize(){try{return data.stage!=null?data.stage.getChannel().size():data.bytes.length;}catch(IOException e){return -1;}}
+    public int getFd(){presented=data;return 9;}
+    public static int presentedFirstByte()throws IOException{
+        Data value=presented;if(value==null)throw new AssertionError();
+        if(value.stage==null)return value.bytes[0]&255;
+        long at=value.stage.getChannel().position();value.stage.getChannel().position(0);
+        int result=value.stage.read();value.stage.getChannel().position(at);return result;
+    }
     public FileDescriptor getFileDescriptor(){return fd;}
     public static ParcelFileDescriptor dup(FileDescriptor fd){return new ParcelFileDescriptor(open.get(fd));}
-    public static void seek(FileDescriptor fd,long off){open.get(fd).at=(int)off;}
-    public void close()throws IOException{open.remove(fd);}
+    public static void seek(FileDescriptor fd,long off){Data data=open.get(fd);data.at=(int)off;
+        if(data.stage!=null)try{data.stage.getChannel().position(off);}catch(IOException e){throw new AssertionError(e);}}
+    public void close()throws IOException{if(open.remove(fd)!=null&&--data.refs==0&&data.stage!=null)data.stage.close();}
     public static class AutoCloseInputStream extends InputStream{
         private final ParcelFileDescriptor f;
         public AutoCloseInputStream(ParcelFileDescriptor file){f=file;}
-        public int read(byte[] b,int at,int limit){
+        public int read(byte[] b,int at,int limit)throws IOException{
+            if(f.data.stage!=null)return f.data.stage.read(b,at,limit);
             int n=Math.min(limit,f.data.bytes.length-f.data.at);
             if(n<=0)return -1;
             java.lang.System.arraycopy(f.data.bytes,f.data.at,b,at,n);f.data.at+=n;
             if(f.data.at==f.data.bytes.length)f.data.after.run();
             return n;
         }
-        public int read(){byte[] one=new byte[1];return read(one,0,1)<0?-1:one[0]&255;}
+        public int read()throws IOException{byte[] one=new byte[1];return read(one,0,1)<0?-1:one[0]&255;}
         public void close()throws IOException{f.close();}
     }
 }""",
@@ -79,7 +93,8 @@ public final class ParcelFileDescriptor implements AutoCloseable{
 public class Os{public static void lseek(java.io.FileDescriptor fd,long off,int whence){
     if(whence!=0||off!=0)throw new AssertionError();
     android.os.ParcelFileDescriptor.seek(fd,off);
-}}""",
+}
+}""",
     "android/system/OsConstants.java": "package android.system;public class OsConstants{public static final int SEEK_SET=0;}",
     "android/net/Uri.java": """package android.net;
 public record Uri(String value){
@@ -97,6 +112,7 @@ public class Context {
     public Context getApplicationContext(){return this;}
     public ContentResolver getContentResolver(){return resolver;}
     public PackageManager getPackageManager(){return pm;}
+    public java.io.File getCacheDir(){return new java.io.File(System.getProperty("java.io.tmpdir"));}
 }""",
     "android/content/pm/ActivityInfo.java": """package android.content.pm;
 public class ActivityInfo {public boolean exported=true;public String packageName="com.asterion.nexus";}""",
@@ -204,7 +220,7 @@ def scenario(tmp_path_factory):
 
 @pytest.mark.parametrize("case",[
     "exact", "original", "missing-owner-approval", "provider-changed", "wrong-contract",
-    "cancelled", "expired", "extra-data", "modified-bytes", "truncated-file",
+    "cancelled", "expired", "extra-data", "modified-bytes", "mutated-after-verification", "truncated-file",
     "other-revision", "out-of-scope", "revoked-before-project", "revoked-after-project",
     "late-revocation", "idle-revocation", "app-replaced", "background", "rotation",
     "float-linked", "float-revoke", "float-timeout", "float-lock", "float-dismiss",

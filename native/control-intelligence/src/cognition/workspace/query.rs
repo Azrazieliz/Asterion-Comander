@@ -2,11 +2,36 @@
 //! match is unknown; explicit contradictory witnesses remain visible.
 use super::*;
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub(in crate::cognition) enum Projection{Bindings,DistinctCount,GroundedAlternatives}
+pub(in crate::cognition) enum Projection{Bindings,DistinctCount,GroundedAlternatives,SourceConditional}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Candidate{atom:Atom,evidence:Value}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
-struct Summary{positive:Vec<Candidate>,negative:Vec<Candidate>,conditional:Vec<Candidate>,opposites:BTreeMap<String,Vec<Value>>}
+struct Summary{
+    positive:Vec<Candidate>,negative:Vec<Candidate>,conditional:Vec<Candidate>,opposites:BTreeMap<String,Vec<Value>>,
+    // A source-scoped query can join conditional witnesses, but they are
+    // never inserted into the trusted positive relation.
+    #[serde(default,skip_serializing_if="Vec::is_empty")] conditional_matches:Vec<usize>,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] conditional_opposites:BTreeMap<String,Vec<usize>>,
+}
+impl Summary{
+    fn candidate_count(&self,source:bool)->usize{
+        self.positive.len()+if source{self.conditional_matches.len()}else{0}
+    }
+    fn candidate(&self,index:usize,source:bool)->Option<(&Candidate,bool)>{
+        if let Some(row)=self.positive.get(index){return Some((row,false));}
+        if !source{return None;}
+        let conditional=*self.conditional_matches.get(index.checked_sub(self.positive.len())?)?;
+        self.conditional.get(conditional).map(|row|(row,true))
+    }
+    fn index_conditional(&mut self,position:usize){
+        let Some(row)=self.conditional.get(position)else{return;};
+        if row.evidence["supportsRequestedPolarity"]==true{
+            self.conditional_matches.push(position);
+        }else{
+            self.conditional_opposites.entry(row.atom.key()).or_default().push(position);
+        }
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct Solution{
     bindings:Bindings,
@@ -17,17 +42,19 @@ struct Solution{
 impl Solution{
     fn root()->Self{Self{bindings:Bindings::new(),witnesses:vec![]}}
 }
+fn false_value(value:&bool)->bool{!*value}
 const SCHEMA:&str="asterion.control.conjunctive-query/2";
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct State{
     schema:String,revision:String,queries:Vec<Atom>,time:Option<i64>,stage:String,slot:usize,query:usize,
     summaries:Vec<Summary>,solutions:Vec<Solution>,next:Vec<Solution>,solution:usize,candidate:usize,
     #[serde(default,skip_serializing_if="Option::is_none")] excluded:Option<Value>,
+    #[serde(default,skip_serializing_if="false_value")] source_conditional:bool,
     work:u64,
 }
 impl State{
-    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>)->Self{
-        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),stage:"scan".into(),slot:0,query:0,
+    fn start(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,excluded:Option<&Value>,projection:Projection)->Self{
+        Self{schema:SCHEMA.into(),revision:knowledge.revision.clone(),queries:queries.to_vec(),time,excluded:excluded.cloned(),source_conditional:projection==Projection::SourceConditional,stage:"scan".into(),slot:0,query:0,
             summaries:vec![Summary::default();queries.len()],solutions:vec![Solution::root()],next:vec![],solution:0,candidate:0,work:0}
     }
     fn migrate(&mut self)->bool{
@@ -36,6 +63,23 @@ impl State{
         if self.stage!="scan"{
             // V1 discarded contradicted rows too early. Keep the durable
             // belief scan results and rebuild only that incomplete join.
+            self.stage="join".into();self.query=0;self.solution=0;self.candidate=0;
+            self.solutions=vec![Solution::root()];self.next.clear();
+            return true;
+        }
+        false
+    }
+    fn migrate_source_projection(&mut self)->bool{
+        if self.source_conditional{return false;}
+        self.source_conditional=true;
+        // The predecessor source-question cursor retained every conditional
+        // witness but joined only trusted rows. Recover the exact indices
+        // from that verified scan without rescanning the original source.
+        for summary in &mut self.summaries{
+            summary.conditional_matches.clear();summary.conditional_opposites.clear();
+            for position in 0..summary.conditional.len(){summary.index_conditional(position);}
+        }
+        if self.stage!="scan"{
             self.stage="join".into();self.query=0;self.solution=0;self.candidate=0;
             self.solutions=vec![Solution::root()];self.next.clear();
             return true;
@@ -63,7 +107,10 @@ impl State{
                         if (same||opposite)&&!omitted{
                             let evidence=json!({"belief":b.id,"atom":b.atom,"bindings":if same{bindings}else{opposite_bindings},"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
                             let candidate=Candidate{atom:b.atom.clone(),evidence:evidence.clone()};
-                            if b.epistemic.conditional(){summary.conditional.push(candidate);}
+                            if b.epistemic.conditional(){
+                                let position=summary.conditional.len();summary.conditional.push(candidate);
+                                if self.source_conditional{summary.index_conditional(position);}
+                            }
                             else if same{summary.positive.push(candidate);}
                             else{summary.opposites.entry(b.atom.key()).or_default().push(evidence);summary.negative.push(candidate);}
                         }
@@ -73,9 +120,11 @@ impl State{
             "join"=>{
                 if self.query==self.queries.len(){self.stage="complete".into();}
                 else if self.solution==self.solutions.len(){self.solutions=std::mem::take(&mut self.next);self.solution=0;self.candidate=0;self.query+=1;}
-                else if self.candidate==self.summaries[self.query].positive.len(){self.solution+=1;self.candidate=0;}
+                else if self.candidate==self.summaries[self.query].candidate_count(self.source_conditional){self.solution+=1;self.candidate=0;}
                 else{
-                    let source=&self.solutions[self.solution];let candidate=&self.summaries[self.query].positive[self.candidate];let mut bindings=source.bindings.clone();
+                    let source=&self.solutions[self.solution];let (candidate,_)=self.summaries[self.query]
+                        .candidate(self.candidate,self.source_conditional).ok_or("E_CONTINUATION: missing indexed query candidate")?;
+                    let mut bindings=source.bindings.clone();
                     if semantic::unify_atom(&self.queries[self.query],&candidate.atom,&mut bindings)?{
                         let mut witnesses=source.witnesses.clone();witnesses.push(self.candidate);
                         self.next.push(Solution{bindings,witnesses});
@@ -103,7 +152,8 @@ impl State{
                 "closureComplete":closure,"absenceIsFalse":false}));
         }
         let count_bindings=projection==Projection::DistinctCount;
-        let mut supported=Vec::new();let mut conflicts=Vec::new();let mut seen=BTreeSet::new();
+        let mut supported=Vec::new();let mut conditional_solutions=Vec::new();
+        let mut conflicts=Vec::new();let mut seen=BTreeSet::new();
         let wanted=if count_bindings{self.queries.iter().flat_map(|atom|
             atom.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>()
         }else{BTreeSet::new()};
@@ -111,20 +161,38 @@ impl State{
         let mut exact_count=!wanted.is_empty();
         for row in &self.solutions{
             if row.witnesses.len()!=self.summaries.len(){return Err("E_CONTINUATION: incomplete joined evidence".into());}
-            let mut evidence=Vec::new();let mut contradicted=false;
+            let conditional_row=self.source_conditional&&row.witnesses.iter().zip(&self.summaries)
+                .any(|(&i,summary)|i>=summary.positive.len());
+            let mut evidence=Vec::new();let mut contrary=Vec::new();let mut contradicted=false;
             for (q,(&i,summary)) in row.witnesses.iter().zip(&self.summaries).enumerate(){
-                let candidate=summary.positive.get(i).ok_or("E_CONTINUATION: missing joined candidate")?;
+                let (candidate,_)=summary.candidate(i,self.source_conditional).ok_or("E_CONTINUATION: missing joined candidate")?;
                 evidence.push(&candidate.evidence);
                 // Only classify a conflict when this binding made it through
                 // the entire conjunction, not just the current prefix.
-                if let Some(opposite)=summary.opposites.get(&candidate.atom.opposite().key()){
-                    contradicted=true;
-                    let key=serde_json::to_string(&row.bindings).map_err(|error|error.to_string())?;
-                    if seen.insert((q,i,key)){
-                        conflicts.push(json!({"query":self.queries[q],"bindings":row.bindings,
-                            "positive":candidate.evidence,"negative":opposite}));
+                let opposite_key=candidate.atom.opposite().key();
+                if let Some(opposite)=summary.opposites.get(&opposite_key){
+                    if conditional_row{contrary.extend(opposite);}
+                    else{
+                        contradicted=true;
+                        let key=serde_json::to_string(&row.bindings).map_err(|error|error.to_string())?;
+                        if seen.insert((q,i,key)){
+                            conflicts.push(json!({"query":self.queries[q],"bindings":row.bindings,
+                                "positive":candidate.evidence,"negative":opposite}));
+                        }
                     }
                 }
+                if self.source_conditional{
+                    if let Some(indices)=summary.conditional_opposites.get(&opposite_key){
+                        for &position in indices{
+                            contrary.push(&summary.conditional.get(position).ok_or("E_CONTINUATION: conditional witness index")?.evidence);
+                        }
+                    }
+                }
+            }
+            if conditional_row{
+                conditional_solutions.push(json!({"bindings":row.bindings,"evidence":evidence,
+                    "contraryEvidence":contrary,"sourceTruthIndependentlyEstablished":false}));
+                continue;
             }
             if !contradicted{
                 if exact_count{
@@ -139,13 +207,19 @@ impl State{
             }
         }
         let status=if !conflicts.is_empty(){"inconsistent"}else if !supported.is_empty(){"supported"}
+            else if !conditional_solutions.is_empty(){"conditional"}
             else if summaries.iter().any(|a|a["status"]=="refuted"){"refuted"}else{"unknown"};
         let closure=knowledge.complete();
         let aggregate=if count_bindings&&closure&&status=="supported"&&exact_count&&!bindings_seen.is_empty(){
             json!({"operation":"count-distinct-bindings","count":bindings_seen.len(),"verifiedMatchesOnly":true})
         }else{Value::Null};
-        Ok(json!({"status":status,"conjuncts":summaries,"solutions":supported,"conflicts":conflicts,
-            "closureComplete":closure,"absenceIsFalse":false,"aggregate":aggregate}))
+        let mut answer=json!({"status":status,"conjuncts":summaries,"solutions":supported,"conflicts":conflicts,
+            "closureComplete":closure,"absenceIsFalse":false,"aggregate":aggregate});
+        if self.source_conditional{
+            answer["conditionalSolutions"]=json!(conditional_solutions);
+            answer["sourceTruthIndependentlyEstablished"]=json!(false);
+        }
+        Ok(answer)
     }
 }
 pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,
@@ -168,12 +242,14 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         if s.schema!=SCHEMA&&!matches!(s.stage.as_str(),"scan"|"join"|"complete"){
             return Err("E_CONTINUATION: legacy query phase".into());
         }
-        let restarted=s.migrate();
+        let mut restarted=s.migrate();
+        if projection==Projection::SourceConditional{restarted|=s.migrate_source_projection();}
+        else if s.source_conditional{return Err("E_CONTINUATION: source conditional projection changed".into());}
         if projection==Projection::GroundedAlternatives&&!matches!(s.stage.as_str(),"scan"|"complete"){
             return Err("E_CONTINUATION: alternative query has a conjunctive cursor".into());
         }
         (s,restarted)
-    }else{(State::start(knowledge,queries,time,excluded),false)};
+    }else{(State::start(knowledge,queries,time,excluded,projection),false)};
     let limit=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let start=s.work;
     let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut blocker=Value::Null;
     while s.stage!="complete"&&s.work-start<limit{
@@ -185,4 +261,33 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
     }
     let complete=s.stage=="complete";let answer=if complete{s.answer(knowledge,projection)?}else{Value::Null};
     Ok(json!({"complete":complete,"answer":answer,"checkpoint":s,"blocker":blocker,"progress":{"workThisGrant":s.work-start,"workTotal":s.work,"previousCandidatesReplayed":if restarted_join{Value::Null}else{json!(0)},"legacyJoinRestarted":restarted_join}}))
+}
+
+#[cfg(test)]
+mod conditional_join_tests{
+    use super::*;
+    #[test]
+    fn conditional_join_uses_shared_bindings_and_retains_contrary_source_evidence(){
+        let fact=|id:&str,relation:&str,subject:&str,object:&str,negative:bool|Fact{
+            id:id.into(),atom:Atom{predicate:relation.into(),arguments:vec![json!(subject),json!(object)],negative},
+            epistemic:Epistemic::Hypothesis,sources:vec![format!("source:{id}")],valid:Interval::default()};
+        let mut state=ReasonState::new(vec![fact("a","use","lin","paper",false),
+            fact("b","use","mira","paper",false),fact("c","keep","lin","glass",false),
+            fact("d","keep","kai","glass",false),fact("e","keep","lin","glass",true)],vec![]).unwrap();
+        while state.step().unwrap(){}
+        let query=vec![Atom{predicate:"use".into(),arguments:vec![json!({"var":"subject"}),json!("paper")],negative:false},
+                       Atom{predicate:"keep".into(),arguments:vec![json!({"var":"subject"}),json!("glass")],negative:false}];
+        let stop=AtomicBool::new(false);let grant=json!({"work":2,"memoryBytes":64<<20});
+        let mut result=execute(&state,&query,None,None,&grant,Projection::SourceConditional,None,&stop).unwrap();
+        while result["complete"]!=true{
+            result=execute(&state,&query,None,Some(&result["checkpoint"]),&grant,Projection::SourceConditional,None,&stop).unwrap();
+        }
+        let answer=&result["answer"];
+        assert_eq!(answer["status"],"conditional");
+        assert_eq!(answer["solutions"],json!([]));
+        assert_eq!(answer["conditionalSolutions"].as_array().unwrap().len(),1);
+        assert_eq!(answer["conditionalSolutions"][0]["bindings"]["subject"],"lin");
+        assert_eq!(answer["conditionalSolutions"][0]["contraryEvidence"].as_array().unwrap().len(),1);
+        assert_eq!(answer["conditionalSolutions"][0]["sourceTruthIndependentlyEstablished"],false);
+    }
 }

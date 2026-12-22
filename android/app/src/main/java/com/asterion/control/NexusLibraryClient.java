@@ -12,6 +12,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -132,42 +134,57 @@ final class NexusLibraryClient {
         public ParcelFileDescriptor open(CancellationSignal stop)throws Exception{
             NexusLibraryProtocol.Item item=resolve(stop);
             Uri uri=Uri.parse(grant.readAddress(item));
-            ParcelFileDescriptor file=null;
+            ParcelFileDescriptor pinned=null;
+            File temporary=null;
             boolean usable=false;
             try{
-                file=context.getContentResolver().openFileDescriptor(uri,"r",stop);
-                check(stop,false);
-                if(file==null||file.getStatSize()!=item.bytes)throw new IOException("Nexus extent changed");
-                // Verify the exact descriptor that will go to native code. Use
-                // a duplicate only to scope Java's read lifetime, never reopen
-                // a different source between hashing and rendering.
-                try(ParcelFileDescriptor.AutoCloseInputStream bytes=new ParcelFileDescriptor.AutoCloseInputStream(
-                    ParcelFileDescriptor.dup(file.getFileDescriptor()))){
-                    try{
-                        NexusVerifiedStream.verify(bytes,item.bytes,item.sha256,()->{
-                            stop.throwIfCanceled();
-                            if(terminal.get()||retired.get()||!grant.active(System.currentTimeMillis(),SystemClock.elapsedRealtime()))
-                                throw ended();
-                        });
-                    }catch(SecurityException mismatch){
-                        terminal.set(true);
-                        throw new ElysiumCharacterPicker.LibraryFailure("The Nexus file did not match the approved bytes. No Character was opened.");
-                    }
+                File dir=context.getCacheDir();
+                if(dir.getUsableSpace()<item.bytes)throw new IOException("Private storage unavailable for exact Character verification");
+                temporary=File.createTempFile("nexus-scope-",".stage",dir);
+                try(FileOutputStream output=new FileOutputStream(temporary);
+                    ParcelFileDescriptor remote=context.getContentResolver().openFileDescriptor(uri,"r",stop)){
+                    // Open an independent read-only handle and unlink the
+                    // empty staging name before any source bytes are written.
+                    // A provider can no longer mutate verified bytes between
+                    // digest verification and a later native render.
+                    pinned=ParcelFileDescriptor.open(temporary,ParcelFileDescriptor.MODE_READ_ONLY);
+                    if(!temporary.delete())throw new IOException("Could not unlink private Character staging name");
+                    check(stop,false);
+                    if(remote==null||(remote.getStatSize()>=0&&remote.getStatSize()!=item.bytes))
+                        throw new IOException("Nexus extent changed");
+                    if(stop!=null)stop.setOnCancelListener(()->{try{remote.close();}catch(IOException ignored){}});
+                    try(ParcelFileDescriptor.AutoCloseInputStream bytes=new ParcelFileDescriptor.AutoCloseInputStream(remote)){
+                        try{
+                            NexusVerifiedStream.copy(bytes,output,item.bytes,item.sha256,()->{
+                                if(stop!=null)stop.throwIfCanceled();
+                                if(terminal.get()||retired.get()||!grant.active(System.currentTimeMillis(),SystemClock.elapsedRealtime()))
+                                    throw ended();
+                            });
+                        }catch(SecurityException mismatch){
+                            terminal.set(true);
+                            throw new ElysiumCharacterPicker.LibraryFailure("The Nexus file did not match the approved bytes. No Character was opened.");
+                        }
+                    }finally{if(stop!=null)stop.setOnCancelListener(null);}
+                    output.getFD().sync();
                 }
                 check(stop,false);
-                resolve(stop); // Check the grant after the last byte, before native code sees it.
-                android.system.Os.lseek(file.getFileDescriptor(),0,android.system.OsConstants.SEEK_SET);
-                usable=true;return file;
+                resolve(stop); // Check the original live grant after the last byte.
+                if(pinned.getStatSize()!=item.bytes)throw new IOException("Verified Character staging extent changed");
+                android.system.Os.lseek(pinned.getFileDescriptor(),0,android.system.OsConstants.SEEK_SET);
+                usable=true;return pinned;
             }catch(ElysiumCharacterPicker.LibraryFailure refused){throw refused;}
             catch(SecurityException denied){throw ended();}
             catch(IOException unreadable){
-                // Only a new authoritative denial, not an IO failure, proves
-                // expiry, revocation or loss of the selected scope.
+                // Only an authoritative denial proves loss of scope.
                 try{resolve(stop);}
                 catch(ElysiumCharacterPicker.LibraryFailure refusal){throw refusal;}
-                catch(Exception unavailable){stop.throwIfCanceled();}
+                catch(Exception unavailable){if(stop!=null)stop.throwIfCanceled();}
                 throw new ElysiumCharacterPicker.LibraryFailure("The selected Nexus file is unreadable. No Character was opened.");
-            }finally{if(!usable&&file!=null)try{file.close();}catch(IOException ignored){}}
+            }finally{
+                if(!usable&&pinned!=null)try{pinned.close();}catch(IOException ignored){}
+                if(temporary!=null&&temporary.exists()&&!temporary.delete())
+                    throw new IOException("Could not remove empty Nexus staging name");
+            }
         }
         public String revision(){return selected==null?"":selected.revision;}
         public void confirm(CancellationSignal stop)throws Exception{resolve(stop);}

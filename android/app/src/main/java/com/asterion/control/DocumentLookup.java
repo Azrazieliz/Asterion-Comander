@@ -61,6 +61,16 @@ final class DocumentLookup {
             a.optJSONArray("arguments")!=null&&b.optJSONArray("arguments")!=null&&
             a.optJSONArray("arguments").toString().equals(b.optJSONArray("arguments").toString());
     }
+    private static void collectClaims(JSONArray rows,String id,List<ConditionalClaim> claims){
+        for(int j=0;rows!=null&&j<rows.length();j++){JSONObject proof=rows.optJSONObject(j);if(proof==null)continue;
+            JSONArray sources=proof.optJSONArray("sources");boolean fromSource=false;
+            for(int k=0;sources!=null&&k<sources.length();k++)if(id.equals(sources.optString(k)))fromSource=true;
+            JSONObject atom=proof.optJSONObject("atom");
+            if(fromSource&&proof.opt("supportsRequestedPolarity") instanceof Boolean polarity&&atom!=null&&
+                claims.stream().noneMatch(claim->claim.matching()==polarity&&sameAtom(claim.atom(),atom)))
+                claims.add(new ConditionalClaim(atom,polarity));
+        }
+    }
     /** Show only source passages whose replayed native atom appears in the
      * exact question receipt. Never promote a source claim to world truth. */
     static Answer nativeEvidence(String source,String id,JSONObject receipt)throws Exception{
@@ -76,13 +86,24 @@ final class DocumentLookup {
         JSONArray conjuncts=answer.optJSONArray("conjuncts"),records=document.optJSONArray("records");
         if(conjuncts==null||records==null)return null;
         List<ConditionalClaim> claims=new ArrayList<>();
-        for(int i=0;i<conjuncts.length();i++){JSONObject row=conjuncts.optJSONObject(i);if(row==null)continue;
-            JSONArray conditional=row.optJSONArray("conditional");if(conditional==null)continue;
-            for(int j=0;j<conditional.length();j++){JSONObject proof=conditional.optJSONObject(j);if(proof==null)continue;
-                JSONArray sources=proof.optJSONArray("sources");boolean fromSource=false;
-                for(int k=0;sources!=null&&k<sources.length();k++)if(id.equals(sources.optString(k)))fromSource=true;
-                if(fromSource&&proof.opt("supportsRequestedPolarity") instanceof Boolean polarity&&proof.optJSONObject("atom")!=null)
-                    claims.add(new ConditionalClaim(proof.optJSONObject("atom"),polarity));
+        JSONArray joined=answer.optJSONArray("conditionalSolutions");
+        if(joined!=null&&joined.length()>0){
+            // Only witnesses of the complete shared binding can answer an
+            // open-role question; an unrelated partial match is not enough.
+            for(int i=0;i<joined.length();i++){JSONObject row=joined.optJSONObject(i);if(row==null)continue;
+                collectClaims(row.optJSONArray("evidence"),id,claims);
+                collectClaims(row.optJSONArray("contraryEvidence"),id,claims);
+            }
+        }else{
+            for(int i=0;i<conjuncts.length();i++){JSONObject row=conjuncts.optJSONObject(i);if(row==null)return null;
+                JSONObject query=row.optJSONObject("query");JSONArray args=query==null?null:query.optJSONArray("arguments");
+                if(args==null)return null;
+                for(int k=0;k<args.length();k++){
+                    JSONObject term=args.optJSONObject(k);if(term!=null&&term.has("var"))return null;
+                }
+                // Grounded contrary-only source questions still have useful
+                // conditional evidence. Never turn partial open-role rows into a joint answer.
+                collectClaims(row.optJSONArray("conditional"),id,claims);
             }
         }
         StringBuilder output=new StringBuilder("Native document evidence · conditional, not independently verified");

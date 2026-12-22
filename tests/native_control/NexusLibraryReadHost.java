@@ -82,6 +82,11 @@ public final class NexusLibraryReadHost {
             case "wrong-contract"->result.putExtra("contract","unrecognized fixture");
             case "extra-data"->result.putExtra("another","not part of the selection");
             case "modified-bytes"->screen.resolver.content=new byte[256];
+            case "mutated-after-verification"->{
+                screen.resolver.readFinished=()->content[0]=42;
+                onProject=()->{try{require(android.os.ParcelFileDescriptor.presentedFirstByte()==0);}
+                    catch(java.io.IOException failed){throw new AssertionError(failed);}};
+            }
             case "truncated-file"->screen.resolver.content=new byte[255];
             case "other-revision"->nativeRevision=OTHER;
             case "out-of-scope"->screen.resolver.refusal="OUT_OF_SCOPE";
@@ -125,7 +130,7 @@ public final class NexusLibraryReadHost {
                 if(name.equals("modified-bytes"))require(notice.contains("approved bytes"));
                 if(name.equals("other-revision"))require(notice.contains("revision differs"));
             }
-            case "exact","original"->{visible();require(projections==1&&screen.resolver.opens==1&&screen.resolver.lists==3);}
+            case "exact","original","mutated-after-verification"->{visible();require(projections==1&&screen.resolver.opens==1&&screen.resolver.lists==3);}
             case "idle-revocation"->{
                 visible();screen.resolver.refusal="REVOKED";
                 settle();blank();require(projections==1&&notice.contains("cleared"));

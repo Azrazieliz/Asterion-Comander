@@ -78,13 +78,13 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
             let atoms:Vec<Atom>=typed(&s["meaning"]["atoms"])?;
             let cp=(!s["pending"].is_null()).then_some(&s["pending"]);
             let out=workspace::query::execute(&k,&atoms,s["time"].as_i64(),cp,&grant,
-                workspace::query::Projection::Bindings,None,cancel)?;
+                workspace::query::Projection::SourceConditional,None,cancel)?;
             if out["complete"]==true{
                 let mut answer=out["answer"].clone();
                 // Document facts deliberately remain hypotheses. A grounded
                 // conditional receipt is useful evidence but never a world
-                // fact or permission. For open roles preserve the candidates
-                // and do not claim a jointly verified conditional binding.
+                // fact or permission. The native join returns conditional
+                // bindings separately and preserves contrary source evidence.
                 if answer["status"]=="unknown"&&answer["conjuncts"].as_array().is_some_and(|rows|
                     !rows.is_empty()&&rows.iter().all(|row|matches!(row["status"].as_str(),Some("conditional"|"supported")))&&
                     rows.iter().any(|row|row["status"]=="conditional")){
