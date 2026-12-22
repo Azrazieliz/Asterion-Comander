@@ -38,6 +38,10 @@ fn negative_evidence_and_unknown_answers_have_distinct_authority(){
     assert_eq!(negative["answer"],"Nexus does not preserve source.");assert_eq!(negative["objectiveComplete"],true);
     let unknown=finish(request("Does Nexus preserve source?","question/unknown"),20000);
     assert_eq!(unknown["answers"]["status"],"unknown","{}",brief(&unknown));assert_eq!(unknown["objectiveComplete"],false);
+    let gap=&unknown["answers"]["evidenceGap"];assert_eq!(gap["schema"],"asterion.control.evidence-gap/1");
+    assert_eq!(gap["candidateObservation"]["predicate"],"preserve");assert_eq!(gap["observationEstablished"],false);
+    assert_eq!(gap["externalSearchProposal"]["requiresOwnerReview"],true);assert_eq!(gap["externalSearchProposal"]["externalFetchPerformed"],false);
+    assert!(gap["externalSearchProposal"]["query"].as_str().unwrap().to_lowercase().contains("nexus"));
     assert_eq!(unknown["answers"]["hypothesesAreFacts"],false);assert_eq!(unknown["context"]["knowledge"]["bases"],json!([]));
 }
 #[test]

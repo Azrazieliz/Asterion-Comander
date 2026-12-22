@@ -598,7 +598,7 @@ public final class AssistantActivity extends Activity {
                             JSONObject proposal=m.state.equals("completed")?AssistantCapabilities.proposal(m.text):null;
                             if(proposal!=null)turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
                         }catch(Exception ignored){}
-                        if(!m.visual&&!sourced&&m.state.equals("completed"))try{
+                        if(!m.visual&&!sourced&&(m.state.equals("completed")||m.state.equals("unresolved")))try{
                             String query=AssistantResearchPlan.parse(m.text);
                             if(query!=null)secondary.add(new TurnAction("Review search",()->reviewResearch(c,m,query)));
                         }catch(IllegalArgumentException ignored){}

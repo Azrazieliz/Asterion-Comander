@@ -1136,6 +1136,51 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         _=>return continue_step(s,grant,time,cancel),
     }Ok(())
 }
+/// Turn a completed abductive investigation into the next evidence objective.
+/// Prefer a missing observation that distinguishes competing explanations;
+/// if all alternatives need the same condition, test that prerequisite first.
+/// The result is a question, not a fact, URL, command or permission to fetch.
+fn acquisition_gap(s:&Interaction,explanations:&Value)->Result<Value,String>{
+    let rows=explanations.as_array().ok_or("E_INVARIANT: abductive explanations")?;
+    let alternatives=rows.len();let mut counts:BTreeMap<String,(Atom,usize)>=BTreeMap::new();
+    for row in rows{
+        let assumptions:Vec<Atom>=decode(&row["assumptions"],"missing explanation conditions")?;
+        let mut unique=BTreeSet::new();
+        for atom in assumptions{
+            let key=atom.key();if unique.insert(key.clone()){let value=counts.entry(key).or_insert((atom,0));value.1+=1;}
+        }
+    }
+    // An unsolved relation is itself an evidence need when the current rule
+    // graph supplies no more informative alternative. Do not invent a cause.
+    if counts.is_empty(){for atom in atoms(&s.meaning)?{counts.insert(atom.key(),(atom,0));}}
+    let best=counts.values().max_by_key(|(atom,count)|{
+        let split=(*count).min(alternatives.saturating_sub(*count));
+        let grounded=atom.arguments.iter().filter(|v|semantic::variables(v).is_empty()).count();
+        (split,grounded,*count)
+    });
+    let Some((observation,count))=best else{return Ok(Value::Null);};
+    let labels=dialogue::labels(s);let mut terms=Vec::new();let mut reviewable=true;let mut entity_count=0;
+    let admissible=|term:&str|!term.trim().is_empty()&&term.chars().count()<=128&&!term.chars().any(|c|c.is_control()||matches!(c,'`'|'@'|'/'|'\\'|'\u{2028}'|'\u{2029}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
+    let predicate=observation.predicate.replace('_'," ");
+    if admissible(&predicate){terms.push(predicate);}else{reviewable=false;}
+    for term in &observation.arguments{
+        let text=match term{Value::String(value)=>labels[value.as_str()].as_str().unwrap_or(value).to_owned(),Value::Number(n)=>n.to_string(),_=>continue};
+        let lower=text.to_lowercase();
+        // Deictic and private identifiers are better investigated locally.
+        if ["i","me","my","you","your","we","our"].contains(&lower.split_whitespace().next().unwrap_or(""))||!admissible(&text){reviewable=false;continue;}
+        if !terms.contains(&text){terms.push(text);entity_count+=1;}
+    }
+    let query=terms.join(" ");
+    let proposal=if reviewable&&entity_count>0&&query.chars().count()<=500{
+        json!({"query":query,"requiresOwnerReview":true,"externalFetchPerformed":false,"utteranceSource":s.source,"derivedFrom":"typed unresolved semantic observation"})
+    }else{Value::Null};
+    Ok(json!({"schema":"asterion.control.evidence-gap/1","state":"evidence-required","utteranceSource":s.source,
+        "originalGoal":atoms(&s.meaning)?,"candidateObservation":observation,"alternativesEnumerated":alternatives,
+        "alternativesContainingAssumption":count,"alternativesWithoutAssumption":alternatives.saturating_sub(*count),"distinctMissingObservations":counts.len(),
+        "selectionCriterion":"maximize separation of enumerated alternatives, then grounded arguments and shared support",
+        "observationEstablished":false,"sourceTruthEstablished":false,"externalSearchProposal":proposal,"externalEffectsAuthorized":false}))
+}
+
 /// A planning world uses only supported observed facts initially. A second,
 /// explicitly conditional search may use attributed hypotheses without
 /// promoting them into the actual world or silently choosing contradictions.
@@ -1251,7 +1296,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.abduce",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(true),Value::Null);
             s.answers["hypotheses"]=result["explanations"].clone();s.answers["hypothesesAreFacts"]=json!(false);
             if result["state"]=="blocked"{reject(s,"missing-evidence-search",result);}
-            else if result["complete"]==true{s.pending=None;s.phase="realize".into();s.blocker=Value::Null;}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
+            else if result["complete"]==true{s.pending=None;s.answers["evidenceGap"]=acquisition_gap(s,&result["explanations"])?;s.phase="realize".into();s.blocker=Value::Null;}else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["reason"].clone();}
         },
         "plan"=>{
             let conditional=s.answers["planningProjection"]=="source-conditional";

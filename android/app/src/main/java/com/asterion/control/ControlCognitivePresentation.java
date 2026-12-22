@@ -250,6 +250,8 @@ public final class ControlCognitivePresentation {
             String findings=partialGroundedConditions(envelope,result,answers);
             message=findings==null?"There isn’t enough evidence to answer this.":
                 "I could verify part of that, but not the whole request:\n"+findings;
+            String research=verifiedResearchGap(result,answers);
+            if(research!=null)message=inertAnswer(message)+"\nI identified a missing observation to investigate. No search has run yet.\n```asterion_research\nquery|"+research+"\n```";
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&
             "done".equals(result.opt("phase"))&&Boolean.TRUE.equals(result.opt("objectiveComplete"))&&
             allowsAnswer(result)&&allowsAnswer(envelope)&&answers!=null&&
@@ -609,6 +611,20 @@ public final class ControlCognitivePresentation {
         }
         return true;
     }
+    private static String verifiedResearchGap(JSONObject result,JSONObject answers){
+        if(answers==null||!"unknown".equals(answers.opt("status"))||!Boolean.FALSE.equals(answers.opt("hypothesesAreFacts"))||
+            !INTERACTION.equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("objectiveComplete")))return null;
+        JSONObject gap=answers.optJSONObject("evidenceGap"),grounding=result.optJSONObject("grounding");
+        JSONObject proposal=gap==null?null:gap.optJSONObject("externalSearchProposal");
+        if(gap==null||grounding==null||proposal==null||!"asterion.control.evidence-gap/1".equals(gap.opt("schema"))||
+            !"evidence-required".equals(gap.opt("state"))||gap.optJSONObject("candidateObservation")==null||
+            !Boolean.FALSE.equals(gap.opt("observationEstablished"))||!Boolean.FALSE.equals(gap.opt("sourceTruthEstablished"))||
+            !Boolean.FALSE.equals(gap.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))||
+            !Boolean.TRUE.equals(proposal.opt("requiresOwnerReview"))||!Boolean.FALSE.equals(proposal.opt("externalFetchPerformed"))||
+            !"typed unresolved semantic observation".equals(proposal.opt("derivedFrom")))return null;
+        String root=gap.optString("utteranceSource","");if(root.isBlank()||!root.equals(grounding.opt("utteranceSource"))||!root.equals(proposal.opt("utteranceSource")))return null;
+        try{return AssistantResearchPlan.query(proposal.optString("query",""));}catch(IllegalArgumentException invalid){return null;}
+    }
     private static String verifiedPlanProposal(JSONObject result,JSONObject answers){
         if(answers==null||!"plan-proposal".equals(answers.opt("status"))||!Boolean.TRUE.equals(answers.opt("symbolicallyVerified"))||
             !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(answers.opt("predictedGoalIsObserved"))||
@@ -652,8 +668,10 @@ public final class ControlCognitivePresentation {
     private static String inertAnswer(String answer){
         // Evidence can quote an action-shaped block verbatim. Keep the payload
         // readable, but don't give quoted data the authorization affordance.
-        return AssistantStructured.singleBlock(answer,"asterion_action")==null?answer:
-            ACTION_FENCE.matcher(answer).replaceAll("$1```json");
+        String inert=AssistantStructured.singleBlock(answer,"asterion_action")==null?answer:ACTION_FENCE.matcher(answer).replaceAll("$1```json");
+        for(String fence:new String[]{"asterion_research","asterion_schedule"})if(AssistantStructured.singleBlock(inert,fence)!=null)
+            inert=Pattern.compile("(^|\\R)```"+fence+"(?=\\s|$)").matcher(inert).replaceAll("$1```text");
+        return inert;
     }
     private static JSONObject resumableDiscourse(JSONObject result,boolean historyOff){
         if(!INTERACTION.equals(result.opt("schema"))||!"unresolved".equals(result.opt("state"))
