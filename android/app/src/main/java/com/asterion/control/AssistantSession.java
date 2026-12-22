@@ -107,8 +107,9 @@ final class AssistantSession {
     boolean send(Context context,String prompt){return send(context,prompt,"",null,false);}
     boolean sendDraft(Context context,AssistantConversation owner,String exactDraft){
         if(busy()||conversation!=owner||!owner.draft().equals(exactDraft)||exactDraft.trim().isEmpty())return false;
-        if(owner.researchSelection!=null){
-            status="Not sent. Chat can’t analyze selected captures yet. Your draft was kept.";
+        if(owner.researchSelection!=null&&(!BrowserResearchText.PROJECT.equals(owner.project)||
+                !owner.pendingSourceId.isEmpty()||!exactDraft.strip().equals(owner.researchSelection.prompt()))){
+            status="Use the reviewed comparison draft or detach the captures for another question. Your draft was kept.";
             changed();
             return false;
         }
@@ -138,6 +139,9 @@ final class AssistantSession {
         if(busy())return false;
         Context app=context.getApplicationContext();
         final AssistantConversation target=conversation;
+        final AssistantResearchSelection captures=target.researchSelection;
+        if(captures!=null&&(image!=null||!BrowserResearchText.PROJECT.equals(target.project)||
+                !target.pendingSourceId.isEmpty()||!captures.prompt().equals(prompt.strip())))return false;
         PendingSourceEvidence waiting=pendingSourceEvidence;
         PendingSourceEvidence followup=consumeDraft&&image==null&&waiting!=null&&waiting.matches(target)&&
             validationSection(prompt)?waiting:null;
@@ -150,7 +154,8 @@ final class AssistantSession {
         AssistantConversation.Message response=target.messages.get(target.messages.size()-1);
         response.visual=image!=null;
         AssistantConversation.Message source=target.messages.get(target.messages.size()-2);
-        boolean conversationTurn=source.sourceId.isEmpty()&&image==null;
+        response.captureComparison=captures!=null;
+        boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null;
         boolean retain=ControlAssistantPreferences.saveHistory(app);
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
@@ -191,7 +196,28 @@ final class AssistantSession {
                     return;
                 }
                 String exact=admittedPrompt.strip();
-                if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");
+                if(captures!=null){
+                    String comparison;
+                    try{
+                        comparison=captures.compare(id->ControlAssistantMemory.readProjectSource(app,project,id),request);
+                    }catch(IllegalStateException unavailable){
+                        comparison=null;
+                    }
+                    String report=comparison;
+                    main.post(()->{
+                        if(activeRequest!=request)return;
+                        activeRequest=null;activeNativeInvocation="";
+                        if(conversation!=target||target.researchSelection!=captures||!project.equals(target.project))return;
+                        boolean stopped=request.isCancelled();
+                        String message=stopped?"Comparison stopped.":report==null?
+                            "One or more selected captures could not be verified. No comparison was made.":report;
+                        // Wording differences alone do not establish factual conflicts.
+                        if(!target.update(generation,message,stopped?"cancelled":"unresolved"))return;
+                        status=stopped?"Comparison stopped":report==null?"Capture unavailable":"Wording compared · verify claims";
+                        save(app);changed();
+                    });
+                    return;
+                }
                 if(!source.sourceId.isEmpty()&&followup==null&&DocumentLookup.requested(exact)){
                     if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
                     DocumentLookup.Answer answer;

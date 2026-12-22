@@ -83,7 +83,9 @@ final class DraftSend extends Context {
     }
     static final class ControlAssistantMemory {
         static String original,expected;
+        static Map<String,String> records=new HashMap<>();
         static String readProjectSource(Context app,String project,String id){
+            if(BrowserResearchText.PROJECT.equals(project))return records.get(id);
             check("Study".equals(project)&&id.equals(expected),"Looked up the wrong source");
             if(original==null)throw new IllegalArgumentException("source_missing");
             return original;
@@ -204,7 +206,40 @@ final class DraftSend extends Context {
         else check(answer.text.contains("p. 3")&&answer.text.contains("chars ")&&!answer.text.contains("Unrelated."),
              "Missing source location or unrelated sentence leaked");
     }
+    void compare(String mode)throws Exception{
+        int opened=ControlCognitionRuntime.opens;
+        var owner=conversation;owner.project=BrowserResearchText.PROJECT;
+        List<String> ids=new ArrayList<>(),digests=new ArrayList<>();
+        for(String body:List.of("Results: 41 cases. Results: 10 cases.","Results: 41 cases. Results: 12 cases.","No data.")){
+            String id=UUID.randomUUID().toString();
+            String capture=BrowserResearchText.capture("https://example.test/Results","Results",body,1);
+            ids.add(id);digests.add(BrowserResearchText.sha(capture));ControlAssistantMemory.records.put(id,capture);
+        }
+        owner.researchSelection=new AssistantResearchSelection("Results",ids,digests);
+        String draft=owner.researchSelection.prompt();
+        owner.replaceDraft(draft);composer.setText(draft);submit();
+        check(work.size()==1,"Reviewed browser draft did not reach comparison");
+        if(mode.equals("tamper"))ControlAssistantMemory.records.put(ids.get(1),"changed");
+        if(mode.equals("missing"))ControlAssistantMemory.records.remove(ids.get(2));
+        work.remove().run();
+        if(mode.equals("cancel"))nativeRequests.cancel(activeRequest);
+        main.remove().run();
+        var result=owner.messages.get(1);
+        check(opened==ControlCognitionRuntime.opens&&edits==0&&result.nativeTaskId.isEmpty()&&!owner.running(),
+            "Browser sources became a native task or edit");
+        if(mode.equals("valid")){
+            check(result.text.contains("S1, S2")&&result.text.contains("41 cases")&&result.text.contains("10 cases")
+                &&result.text.contains("12 cases")&&result.text.contains("S3")&&result.text.contains("No literal match")
+                &&result.text.contains("example.test")&&result.text.contains("UTF-16"),"Incorrect comparison "+result.text);
+            check(result.captureComparison&&result.text.contains("Different figures")&&result.state.equals("unresolved"),
+                "Literal comparison misrepresented as a factual verdict");
+            var branch=owner.fork();branch.researchSelection=null;
+            branch.messages.get(1).state="completed";
+            check(branch.modelMessages().isEmpty(),"Detached historical capture entered ordinary conversation context");
+        }else check(!result.text.contains("41 cases")&&!result.state.equals("completed"),"Unverified evidence escaped");
+    }
     public static void main(String[] args)throws Exception{
+        for(String mode:List.of("valid","tamper","missing","cancel"))new DraftSend().compare(mode);
         String longSource="x".repeat(795)+" alpha beta "+"y".repeat(3000);
         var hit=DocumentLookup.read(longSource,"Find \"alpha beta\"",()->false);
         check(hit.complete()&&hit.text().contains("alpha beta")&&hit.text().length()<1000,"Long quote lost or unbounded");

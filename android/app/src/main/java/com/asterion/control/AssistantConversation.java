@@ -14,7 +14,7 @@ final class AssistantConversation {
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;
-        boolean visual;
+        boolean visual,captureComparison;
         String visualEvidence="";
         Message(String id,String role,String text,String state){
             if(!role.equals("user")&&!role.equals("assistant"))throw new IllegalArgumentException("invalid_role");
@@ -86,7 +86,7 @@ final class AssistantConversation {
         copy.title=title+" · revision";copy.project=project;copy.researchSelection=researchSelection;
         for(Message m:messages){Message cloned=new Message(m.id,m.role,m.text,m.state);
             cloned.sourceId=m.sourceId;cloned.sourceName=m.sourceName;cloned.sourceProject=m.sourceProject;
-            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
+            cloned.omittedContextMessages=m.omittedContextMessages;cloned.omittedReferenceBlocks=m.omittedReferenceBlocks;cloned.actionRecord=m.actionRecord;cloned.interfaceState=m.interfaceState;cloned.captureComparison=m.captureComparison;cloned.visual=m.visual;cloned.visualEvidence=m.visualEvidence;copy.messages.add(cloned);}
         return copy;
     }
     boolean running(){return !messages.isEmpty()&&messages.get(messages.size()-1).state.equals("running");}
@@ -123,6 +123,9 @@ final class AssistantConversation {
                 if(i==messages.size()-2&&running()){out.add(m);break;}
                 if(i+1<messages.size()&&messages.get(i+1).role.equals("assistant")&&
                     (messages.get(i+1).state.equals("completed")||messages.get(i+1).state.equals("truncated"))){
+                    // A local comparison embeds untrusted excerpts. Neither the capture
+                    // prompt nor the excerpts become ordinary conversation memory.
+                    if(messages.get(i+1).captureComparison){i++;continue;}
                     out.add(m);
                     Message answer=messages.get(++i);
                     if(answer.visual){

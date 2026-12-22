@@ -526,7 +526,10 @@ public final class AssistantActivity extends Activity {
                 if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
                 if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
-                if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
+                if(m.captureComparison){
+                    TextView comparison=label(m.text,15,text,false);
+                    comparison.setTextIsSelectable(true);answer.addView(comparison);
+                }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
                         artifact->exportArtifact(c,m,artifact),interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
@@ -544,14 +547,15 @@ public final class AssistantActivity extends Activity {
                             if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
                             secondary.add(new TurnAction("Analyze image again",this::chooseImage));
                         }else if(i==c.messages.size()-1){
-                            secondary.add(new TurnAction("Regenerate response",this::retry));
+                            if(!m.captureComparison||c.researchSelection!=null)
+                                secondary.add(new TurnAction("Regenerate response",this::retry));
                             if(sourced){
                                 AssistantConversation.Message previous=c.messages.get(index-1);
                                 secondary.add(new TurnAction("Ask about this source",()->{
                                     if(!idle()||session.conversation!=c||!c.project.equals(previous.sourceProject))return;
                                     c.selectSource(previous.sourceId,previous.sourceName);session.save(this);render();composer.requestFocus();
                                 }));
-                            }else secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
+                            }else if(!m.captureComparison)secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(sourced&&m.state.equals("completed")&&!m.sourceId.isEmpty()&&m.sourceProject.equals(c.project)){
                             AssistantConversation.Message before=c.messages.get(index-1);

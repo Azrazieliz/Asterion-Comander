@@ -79,4 +79,78 @@ final class AssistantResearchSelection {
         receipt.append("These are the exact local records supplied; this does not independently verify the model's interpretation or the source's claims.");
         return new Evidence(ref.toString(),receipt.toString(),preview.toString());
     }
+    /** Compare only the reviewed text. Metadata, including a matching title, is never evidence. */
+    String compare(SourceReader reader,InferenceGate.Request request)throws Exception{
+        List<String> records=new ArrayList<>();
+        resolve(id->{String record=reader.read(id);records.add(record);return record;},request);
+        var literal=java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(term.strip()),
+            java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CASE);
+        var sentenceEnd=java.util.regex.Pattern.compile("[.!?。！？](?=\\s|$)|[\\r\\n]+");
+        var statements=new java.util.LinkedHashMap<String,java.util.LinkedHashSet<String>>();
+        var variants=new java.util.LinkedHashMap<String,java.util.LinkedHashSet<String>>();
+        var numbers=java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])[-+]?\\d+(?:[.,]\\d+)?(?![\\p{L}\\p{N}])");
+        StringBuilder details=new StringBuilder();
+        for(int i=0;i<records.size();i++){
+            String record=records.get(i),label="S"+(i+1);
+            int header=record.indexOf("\n\n");
+            String[] fields=record.substring(0,header).split("\n");
+            String urlPrefix="URL (query/fragment removed): ";
+            if(fields.length!=6||!fields[1].startsWith(urlPrefix)||
+                !fields[4].equals("Visible text SHA-256: "+BrowserResearchText.sha(record.substring(header+2)))||
+                record.length()-header-2>BrowserResearchText.LIMIT)
+                throw new IllegalStateException("selected_research_source_metadata_invalid");
+            int from=header+2,count=0,displayed=0;
+            StringBuilder sample=new StringBuilder();
+            var boundary=sentenceEnd.matcher(record).region(from,record.length());
+            var match=literal.matcher(record);
+            while(from<record.length()){
+                if(request!=null&&request.isCancelled())throw new InterruptedException();
+                int end=boundary.find()?boundary.end():record.length();
+                match.region(from,end);
+                if(match.find()){
+                    count++;
+                    int start=from,stop=end;
+                    while(start<stop&&Character.isWhitespace(record.charAt(start)))start++;
+                    while(stop>start&&Character.isWhitespace(record.charAt(stop-1)))stop--;
+                    String value=record.substring(start,stop);
+                    statements.computeIfAbsent(value,key->new java.util.LinkedHashSet<>()).add(label);
+                    var digits=numbers.matcher(value);
+                    if(digits.find())variants.computeIfAbsent(digits.replaceAll("#"),key->new java.util.LinkedHashSet<>()).add(value);
+                    if(displayed++<3){
+                        int a=Math.max(start,match.start()-150),b=Math.min(stop,match.end()+150);
+                        if(a>start&&Character.isLowSurrogate(record.charAt(a)))a--;
+                        if(b<stop&&Character.isLowSurrogate(record.charAt(b)))b++;
+                        sample.append("\nUTF-16 [").append(a).append(", ").append(b).append(")\n").append(record,a,b).append('\n');
+                    }
+                }
+                from=end;
+            }
+            details.append("\n\n").append(label).append(" · ").append(fields[1].substring(urlPrefix.length()))
+                .append("\n").append(fields[3]).append("\n");
+            if(count==0)details.append("No literal match in captured text.");
+            else details.append("Matching passages shown ").append(Math.min(3,count)).append(" of ").append(count).append(sample);
+        }
+        StringBuilder summary=new StringBuilder("Local capture comparison · ").append(term);
+        int shared=0,different=0;
+        for(var entry:statements.entrySet())if(entry.getValue().size()>1){
+            if(++shared<=3)summary.append("\n\nIdentical text · ").append(String.join(", ",entry.getValue()))
+                .append("\n").append(BrowserResearchText.completePrefix(entry.getKey(),360));
+        }
+        if(shared==0)summary.append("\n\nNo identical matching passages across captures.");
+        for(var group:variants.values()){
+            if(group.size()<2)continue;
+            var labels=new java.util.LinkedHashSet<String>();
+            for(String value:group)labels.addAll(statements.get(value));
+            if(labels.size()<2||++different>3)continue;
+            summary.append("\n\nDifferent figures in matching wording");
+            int shown=0;
+            for(String value:group){
+                if(++shown>4)break;
+                summary.append("\n").append(String.join(", ",statements.get(value))).append(" · ")
+                    .append(BrowserResearchText.completePrefix(value,360));
+            }
+        }
+        return summary.append("\n\nOnly captured wording was compared. Check dates, scope and units before concluding that claims conflict.")
+            .append(details).toString();
+    }
 }

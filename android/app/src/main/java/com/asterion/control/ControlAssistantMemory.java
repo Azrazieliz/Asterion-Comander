@@ -365,7 +365,7 @@ final class ControlAssistantMemory {
             for(AssistantConversation.Message m:conversation.messages){
                 JSONObject entry=new JSONObject().put("id",m.id).put("role",m.role).put("text",m.text).put("state",m.state)
                     .put("omitted_context_messages",m.omittedContextMessages).put("omitted_reference_blocks",m.omittedReferenceBlocks)
-                    .put("visual",m.visual).put("visual_evidence",m.visualEvidence)
+                    .put("capture_comparison",m.captureComparison).put("visual",m.visual).put("visual_evidence",m.visualEvidence)
                     .put("native_task_id",m.nativeTaskId)
                     .put("source_id",m.sourceId).put("source_name",m.sourceName).put("source_project",m.sourceProject);
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
@@ -471,6 +471,7 @@ final class ControlAssistantMemory {
                     out.messages.get(out.messages.size()-1).omittedReferenceBlocks=m.optInt("omitted_reference_blocks",0);
                     AssistantConversation.Message loaded=out.messages.get(out.messages.size()-1);
                     loaded.sourceId=m.optString("source_id");loaded.sourceName=m.optString("source_name");loaded.sourceProject=m.optString("source_project");
+                    loaded.captureComparison=m.optBoolean("capture_comparison",false);
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     loaded.nativeTaskId=m.optString("native_task_id","");
