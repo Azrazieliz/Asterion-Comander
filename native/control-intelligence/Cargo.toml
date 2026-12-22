@@ -8,6 +8,9 @@ crate-type = ["rlib", "cdylib"]
 [[bin]]
 name = "control-kernel"
 path = "src/bin/control-kernel.rs"
+[[bin]]
+name = "control-voice-fit"
+path = "src/bin/control-voice-fit.rs"
 [dependencies]
 asterion-store = { path = "../../shared/asterion-files/native" }
 serde = { version = "1", features = ["derive"] }

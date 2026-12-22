@@ -44,14 +44,24 @@ pub(super) fn investigate(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
         let mut descriptors=serde_json::Map::new();let mut hypotheses=Vec::new();
         let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
         let mut resident=bytes(&model)?.saturating_add(bytes(request)?).saturating_add(bytes(&diagnosis)?).saturating_add(bytes(&prototypes)?);
+        // Every candidate references the same input. Convert byte offsets to
+        // scalar coordinates once, rather than rescanning the sentence for
+        // every unknown surface multiplied by every acquired lexical profile.
+        let boundary_bytes=(input.chars().count() as u64).saturating_add(1)
+            .saturating_mul(std::mem::size_of::<usize>() as u64);
+        resident=resident.saturating_add(boundary_bytes);
+        if resident>memory{return Err("E_RESOURCE_EXHAUSTED: contextual lexical boundary memory".into());}
+        let mut offsets=input.char_indices().map(|(byte,_)|byte).collect::<Vec<_>>();offsets.push(input.len());
         for gap in array(&diagnosis,"unacquiredSurfaces")?{
             let start=gap["byteSpan"][0].as_u64().ok_or("E_LANGUAGE_EVIDENCE: source span")? as usize;
             let end=gap["byteSpan"][1].as_u64().ok_or("E_LANGUAGE_EVIDENCE: source span")? as usize;
             let surface=input.get(start..end).ok_or("E_LANGUAGE_EVIDENCE: UTF8 source boundary")?;
+            let a=offsets.binary_search(&start).map_err(|_|"E_LANGUAGE_EVIDENCE: lexical start scalar boundary")?;
+            let z=offsets.binary_search(&end).map_err(|_|"E_LANGUAGE_EVIDENCE: lexical end scalar boundary")?;
             for prototype in prototypes.values(){
                 cancelled(cancel)?;
                 let id=digest("control-provisional-lexical-reference",&json!({"binding":binding,"span":[start,end],"profile":prototype}))?;
-                let descriptor=json!({"sourceWork":source,"sourceRoots":roots,"text":input,"lexicalSpan":[input[..start].chars().count(),input[..end].chars().count()],
+                let descriptor=json!({"sourceWork":source,"sourceRoots":roots,"lexicalSpan":[a,z],
                     "lexeme":format!("investigated:{id}"),"lemma":surface,"language":prototype["language"],"category":prototype["category"],"features":prototype["features"]});
                 let mut hypothesis=descriptor.clone();hypothesis["meaning"]=json!({"kind":"unresolved-lexical-reference","surface":surface,
                     "hypothesis":id,"category":prototype["category"],"sourceByteSpan":[start,end],"actualMeaningKnown":false});
@@ -60,7 +70,8 @@ pub(super) fn investigate(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
                 descriptors.insert(id,descriptor);hypotheses.push(hypothesis);
             }
         }
-        let temporary=if hypotheses.is_empty(){json!(model)}else{acquisition::extend_lexicon(&json!({"model":model,"observations":hypotheses}),cancel)?["model"].clone()};
+        drop(offsets); // The shared acquisition owns its own one-source index.
+        let temporary=if hypotheses.is_empty(){json!(model)}else{json!(acquisition::extend_shared_source(&model,&hypotheses,input,cancel)?)};
         (temporary,Value::Object(descriptors),diagnosis)
     };
     parse_request["model"]=temporary.clone();
@@ -76,9 +87,16 @@ pub(super) fn investigate(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
         // returned proposition. That does not make the word itself understood.
         unresolved(&interpretation["tree"],&mut references);
     }
-    let objectives=references.iter().map(|(id,reference)|json!({"kind":"acquire-executable-or-observational-meaning","surface":reference["surface"],
-        "structurallySupportedCategory":reference["category"],"lexicalEvidence":descriptors[id],"actualMeaningKnown":false,
-        "requirements":["attributed original operational evidence","candidate construction","source-disjoint evaluation"]})).collect::<Vec<_>>();
+    let objectives=references.iter().map(|(id,reference)|{
+        // Reconstruct the public attributed observation only for actual
+        // structurally relevant unknown references, not every candidate.
+        // Old authenticated checkpoints already carry the full literal.
+        let mut evidence=descriptors[id].clone();
+        if evidence.get("text").is_none() {evidence["text"]=json!(input);}
+        json!({"kind":"acquire-executable-or-observational-meaning","surface":reference["surface"],
+            "structurallySupportedCategory":reference["category"],"lexicalEvidence":evidence,"actualMeaningKnown":false,
+            "requirements":["attributed original operational evidence","candidate construction","source-disjoint evaluation"]})
+    }).collect::<Vec<_>>();
     let checkpoint=if parsed["state"]=="suspended"{
         let body=json!({"binding":binding,"model":temporary,"descriptors":descriptors,"diagnosis":diagnosis,"parse":parsed["checkpoint"]});
         let mut checkpoint=body.clone();checkpoint["schema"]=json!("asterion.control.language-investigation/1");

@@ -12,9 +12,9 @@ pub const BANDS:usize=48;
 pub const DIM:usize=BANDS*2+3;
 pub const MAX_SAMPLES:usize=480_000;
 pub const MAX_FRAMES:usize=1500;
-const MAX_BATCH:usize=8;
-const MAX_BATCH_FRAMES:usize=6000;
-const MAX_EVIDENCE:usize=50_000;
+pub const MAX_BATCH:usize=8;
+pub const MAX_BATCH_FRAMES:usize=6000;
+pub const MAX_EVIDENCE:usize=50_000;
 const MIN_GATE:f64=0.05;
 const GATE_RANGE:f64=0.90;
 fn hash(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}

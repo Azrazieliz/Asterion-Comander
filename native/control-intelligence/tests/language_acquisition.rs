@@ -651,7 +651,23 @@ fn unfamiliar_lexical_roles_are_investigated_from_raw_context_without_assigning_
         let result=dispatch(request.clone()).unwrap();
         if result["state"]=="suspended"{
             request["checkpoint"]=serde_json::from_slice::<Value>(&serde_json::to_vec(&result["checkpoint"]).unwrap()).unwrap();
-            if checkpoints==0{let mut changed=request.clone();changed["sourceRoots"]=json!(["substituted-original"]);assert!(dispatch(changed).is_err());}
+            if checkpoints==0{
+                assert!(request["checkpoint"]["descriptors"].as_object().unwrap().values().all(|row|row.get("text").is_none()),
+                    "New investigation cursor duplicated the same source literal per candidate");
+                let mut changed=request.clone();changed["sourceRoots"]=json!(["substituted-original"]);assert!(dispatch(changed).is_err());
+                // Predecessor checkpoints stored the complete original
+                // literal per descriptor. Their authenticated cursors remain valid.
+                let mut old=request.clone();
+                for row in old["checkpoint"]["descriptors"].as_object_mut().unwrap().values_mut(){
+                    row["text"]=json!("Nova repairs Nexus.");
+                }
+                let cp=&old["checkpoint"];
+                let body=json!({"binding":cp["binding"],"model":cp["model"],"descriptors":cp["descriptors"],
+                    "diagnosis":cp["diagnosis"],"parse":cp["parse"]});
+                old["checkpoint"]["digest"]=json!(asterion_store::operative::digest("control-language-investigation-checkpoint",&body).unwrap());
+                let resumed=dispatch(old).unwrap();
+                assert!(matches!(resumed["state"].as_str(),Some("suspended"|"partially-interpreted"|"ambiguous-partial-interpretation")));
+            }
             checkpoints+=1;continue;
         }
         assert!(checkpoints>0,"contextual inference must serialize its actual partial chart");
@@ -660,7 +676,9 @@ fn unfamiliar_lexical_roles_are_investigated_from_raw_context_without_assigning_
         let objectives=result["learningObjectives"].as_array().unwrap();
         assert!(objectives.iter().any(|row|row["surface"]=="Nova"&&row["structurallySupportedCategory"]=="entity"),"{result}");
         assert!(objectives.iter().any(|row|row["surface"]=="repairs"&&row["structurallySupportedCategory"]=="proposition"),"{result}");
-        assert!(objectives.iter().all(|row|row["actualMeaningKnown"]==false&&row["lexicalEvidence"].get("meaning").is_none()));
+        assert!(objectives.iter().all(|row|row["actualMeaningKnown"]==false&&row["lexicalEvidence"].get("meaning").is_none()&&
+            row["lexicalEvidence"]["text"]=="Nova repairs Nexus."));
+
         assert_eq!(parse(&model,"Nova repairs Nexus.","en")["state"],"unresolved");return;
     }
     panic!("finite regression watchdog; contextual inference has no lifetime grant cap");

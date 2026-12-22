@@ -223,15 +223,47 @@ impl MeaningFit {
 }
 
 pub(super) fn extend_lexicon(request: &Value,cancel:&AtomicBool)->Result<Value,String>{
-    let mut model=read_model(request)?;
+    let model=read_model(request)?;
     let previous=model.revision.clone();
-    for row in array(request,"observations")? {
+    let model=extend_lexicon_rows(model,array(request,"observations")?,None,cancel)?;
+    Ok(json!({"state":"acquired","model":model,"predecessorRevision":previous,"scope":"annotated lexical evidence; semantic ambiguity retained",
+        "generalLanguageQualified":false,"canonicalWrite":false}))
+}
+
+/// Internal source-attributed investigation already owns the exact original
+/// literal. Reusing its scalar boundary table avoids cloning the entire
+/// sentence into every lexical hypothesis. The public admission contract
+/// continues to require each observation's own exact source text.
+pub(super) fn extend_shared_source(model:&LanguageModel,rows:&[Value],literal:&str,cancel:&AtomicBool)->Result<LanguageModel,String>{
+    if literal.is_empty(){return Err("E_LANGUAGE_ALIGNMENT: original lexical text required".into());}
+    extend_lexicon_rows(model.clone(),rows,Some(literal),cancel)
+}
+
+fn extend_lexicon_rows(mut model:LanguageModel,rows:&[Value],shared:Option<&str>,cancel:&AtomicBool)->Result<LanguageModel,String>{
+    let mut index=BTreeMap::new();
+    for(i,lexeme)in array(&model.grammar,"lexemes")?.iter().enumerate(){
+        let id=text(lexeme,"id")?.to_owned();
+        if index.insert(id,i).is_some(){return Err("E_LANGUAGE_IDENTITY: duplicate lexical identity".into());}
+    }
+    let mut evidence:BTreeSet<_>=std::mem::take(&mut model.evidence).into_iter().collect();
+    let mut works:BTreeSet<_>=std::mem::take(&mut model.source_works).into_iter().collect();
+    let mut indexed_literal:Option<&str>=None;
+    let mut boundaries=Vec::<usize>::new();
+    for row in rows {
         cancelled(cancel)?;let sources=source_ids(row)?;
-        let lexeme=text(row,"lexeme")?;let literal=text(row,"text")?;
+        let lexeme=text(row,"lexeme")?;let literal=match shared{Some(literal)=>literal,None=>text(row,"text")?};
         let pair=row["lexicalSpan"].as_array().filter(|v|v.len()==2).ok_or("E_LANGUAGE_ALIGNMENT: original lexical span")?;
-        let chars=literal.chars().collect::<Vec<_>>();
-        let a=pair[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: start")? as usize;let z=pair[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: end")? as usize;
-        let surface=chars.get(a..z).filter(|s|!s.is_empty()).ok_or("E_LANGUAGE_ALIGNMENT: actual source lexical form")?.iter().collect::<String>();
+        // A single exact-source cache covers contiguous annotations while
+        // retaining only one scalar table for unrelated source documents.
+        if indexed_literal!=Some(literal){
+            boundaries.clear();boundaries.extend(literal.char_indices().map(|(byte,_)|byte));boundaries.push(literal.len());
+            indexed_literal=Some(literal);
+        }
+        let a=pair[0].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_LANGUAGE_ALIGNMENT: start")?;
+        let z=pair[1].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_LANGUAGE_ALIGNMENT: end")?;
+        let start=boundaries.get(a).ok_or("E_LANGUAGE_ALIGNMENT: actual source lexical form")?;
+        let end=boundaries.get(z).ok_or("E_LANGUAGE_ALIGNMENT: actual source lexical form")?;
+        let surface=literal.get(*start..*end).filter(|s|!s.is_empty()).ok_or("E_LANGUAGE_ALIGNMENT: actual source lexical form")?;
         let category=text(row,"category")?;let language=text(row,"language")?;let lemma=text(row,"lemma")?;
         let features=feature_values(&row["features"])?;
         if !array(&model.grammar,"categories")?.iter().any(|c|c==category){return Err("E_LANGUAGE_ACQUISITION: new category requires syntax evidence".into());}
@@ -242,20 +274,22 @@ pub(super) fn extend_lexicon(request: &Value,cancel:&AtomicBool)->Result<Value,S
         let form=json!({"id":digest("control-acquired-lexical-form",&json!({"lexeme":lexeme,"surface":surface,"features":features,"sources":sources}))?,
             "features":features,"text":surface,"cost":0});
         let lexemes=model.grammar["lexemes"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexicon")?;
-        if let Some(existing)=lexemes.iter_mut().find(|v|v["id"]==lexeme){
+        if let Some(&position)=index.get(lexeme){
+            let existing=&mut lexemes[position];
             if existing["category"]!=category || existing["language"]!=language || existing["lemma"]!=lemma {return Err("E_LANGUAGE_IDENTITY: lexical identity changed".into());}
             let forms=existing["forms"].as_array_mut().ok_or("E_LANGUAGE_MODEL: lexical forms")?;
             if !forms.iter().any(|f|f["text"]==form["text"]&&f["features"]==form["features"]){forms.push(form);}
-        }else{lexemes.push(json!({"id":lexeme,"lemma":lemma,"language":language,"category":category,"forms":[form]}));}
+        }else{
+            index.insert(lexeme.into(),lexemes.len());
+            lexemes.push(json!({"id":lexeme,"lemma":lemma,"language":language,"category":category,"forms":[form]}));
+        }
         add(&mut model.lexical_meanings,lexeme,row.get("meaning").cloned().ok_or("E_LANGUAGE_ALIGNMENT: grounded lexical meaning")?,&sources);
-        model.evidence.extend(sources);model.source_works.push(text(row,"sourceWork")?.into());
+        evidence.extend(sources);works.insert(text(row,"sourceWork")?.into());
     }
-    model.evidence.sort();model.evidence.dedup();model.source_works.sort();model.source_works.dedup();
+    model.evidence=evidence.into_iter().collect();model.source_works=works.into_iter().collect();
     let mut grammar=model.grammar.clone();grammar.as_object_mut().unwrap().remove("revision");
     model.grammar["revision"]=json!(digest("control-extended-WP09-grammar",&grammar)?);
-    let model=seal_model(model)?;
-    Ok(json!({"state":"acquired","model":model,"predecessorRevision":previous,"scope":"annotated lexical evidence; semantic ambiguity retained",
-        "generalLanguageQualified":false,"canonicalWrite":false}))
+    seal_model(model)
 }
 
 pub(super) fn acquire_morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
