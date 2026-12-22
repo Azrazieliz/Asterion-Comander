@@ -62,6 +62,13 @@ fn match_recipe(recipe:&Value,meaning:&Value,children:&mut BTreeMap<String,Value
 
 fn choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<Choice>,String>{
     let language=request.get("language").and_then(Value::as_str);let mut out=Vec::new();
+    let mut morphology=BTreeMap::<(&str,&str),Vec<&Value>>::new();
+    if model.grammar["morphology"]["schema"]=="asterion.morphology/1"{
+        for rule in array(&model.grammar["morphology"],"rules")?{
+            cancelled(cancel)?;
+            morphology.entry((text(rule,"category")?,text(rule,"language")?)).or_default().push(rule);
+        }
+    }
     for lexical in array(&model.grammar,"lexemes")?{
         cancelled(cancel)?;
         if language.is_some_and(|l|lexical["language"]!=l){continue;}
@@ -69,8 +76,7 @@ fn choices(model:&LanguageModel,request:&Value,cancel:&AtomicBool)->Result<Vec<C
         let mut forms=array(lexical,"forms")?.clone();
         if model.grammar["morphology"]["schema"]=="asterion.morphology/1"{
             let mut used=BTreeSet::new();
-            for rule in array(&model.grammar["morphology"],"rules")?{
-                if rule["category"]!=lexical["category"]||rule["language"]!=lexical["language"]{continue;}
+            for &rule in morphology.get(&(text(lexical,"category")?,text(lexical,"language")?)).into_iter().flatten(){
                 let key=digest("generation-morphology-features",&rule["features"])?;
                 if !used.insert(key)||forms.iter().any(|f|f["features"]==rule["features"]){continue;}
                 let applied=native("text.apply-morphology",json!({"morphology":model.grammar["morphology"],"request":{
@@ -187,10 +193,55 @@ fn complete_child_yields(state:&State,plan:&Plan,selection:&[usize],rule:&Value)
     Ok(true)
 }
 
-fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],requested:&Features)->Result<(),String>{
+/// Reconstructible per-grant index; no learned private text is cached across
+/// requests and no cursor format changes. Bucket values are original global
+/// ordinals, not new local indexes, so earlier resumable work remains valid.
+struct GenerationIndex{
+    rules:BTreeMap<String,Vec<usize>>,
+    choices:BTreeMap<String,BTreeMap<String,Vec<usize>>>,
+}
+impl GenerationIndex{
+    fn build(model:&LanguageModel,lexicon:&[Choice],cancel:&AtomicBool)->Result<Self,String>{
+        let mut rules=BTreeMap::<String,Vec<usize>>::new();
+        for (i,rule) in array(&model.grammar,"rules")?.iter().enumerate(){
+            cancelled(cancel)?;
+            // A rule without semantic correspondence cannot expand any
+            // goal. Preserve original ordering among all productive rules.
+            if model.rule_meanings.get(text(rule,"id")?).is_some_and(|values|!values.is_empty()){
+                rules.entry(text(rule,"category")?.to_owned()).or_default().push(i);
+            }
+        }
+        let mut categories=BTreeMap::<&str,&str>::new();
+        for entry in array(&model.grammar,"lexemes")?{
+            cancelled(cancel)?;categories.insert(text(entry,"id")?,text(entry,"category")?);
+        }
+        let mut choices=BTreeMap::<String,BTreeMap<String,Vec<usize>>>::new();
+        for (i,choice) in lexicon.iter().enumerate(){
+            cancelled(cancel)?;
+            let category=*categories.get(choice.lexeme.as_str()).ok_or("E_LANGUAGE_MODEL: lexical entry")?;
+            let key=digest("control-generation-choice-meaning",&choice.meaning)?;
+            choices.entry(category.into()).or_default().entry(key).or_default().push(i);
+        }
+        Ok(Self{rules,choices})
+    }
+    fn bytes(&self)->Result<u64,String>{Ok(resident_bytes(&self.rules)?.saturating_add(resident_bytes(&self.choices)?))}
+    fn at_or_after(bucket:Option<&Vec<usize>>,cursor:usize)->Option<usize>{
+        let values=bucket?;values.get(values.partition_point(|&v|v<cursor)).copied()
+    }
+    fn rule(&self,category:&str,cursor:usize)->Option<usize>{Self::at_or_after(self.rules.get(category),cursor)}
+    fn choice(&self,category:&str,meaning:&Value,cursor:usize)->Result<Option<usize>,String>{
+        let key=digest("control-generation-choice-meaning",meaning)?;
+        Ok(Self::at_or_after(self.choices.get(category).and_then(|values|values.get(&key)),cursor))
+    }
+}
+fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],requested:&Features,index:Option<&GenerationIndex>)->Result<(),String>{
     let rules=array(&model.grammar,"rules")?;
     match task{
         Task::Expand{goal,rule,recipe}=>{
+            let (rule,recipe)=if let Some(index)=index{
+                let Some(next)=index.rule(&state.goals[goal].category,rule)else{return Ok(());};
+                (next,if next==rule{recipe}else{0})
+            }else{(rule,recipe)};
             let Some(production)=rules.get(rule)else{return Ok(());};
             if production["category"]!=state.goals[goal].category{state.agenda.push_back(Task::Expand{goal,rule:rule+1,recipe:0});return Ok(());}
             let Some(recipes)=model.rule_meanings.get(text(production,"id")?)else{state.agenda.push_back(Task::Expand{goal,rule:rule+1,recipe:0});return Ok(());};
@@ -205,10 +256,17 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             let production=&rules[rule];
             let has_lexical=array(production,"segments")?.iter().any(|s|s.as_array().is_some_and(|a|a.iter().any(|a|a["lexical"]==true)));
             let selected=if has_lexical{
+                let cursor=if let Some(index)=index{
+                    let Some(next)=index.choice(text(production,"category")?,lexical.as_ref().unwrap_or(&Value::Null),cursor)?else{return Ok(());};next
+                }else{cursor};
                 let Some(choice)=lexicon.get(cursor)else{return Ok(());};
                 state.agenda.push_back(Task::Plan{goal,rule,recipe,children:children.clone(),lexical:lexical.clone(),cursor:cursor+1});
-                let entry=array(&model.grammar,"lexemes")?.iter().find(|e|e["id"]==choice.lexeme).ok_or("E_LANGUAGE_MODEL: lexical entry")?;
-                if entry["category"]!=production["category"]||lexical.as_ref().is_some_and(|value|value!=&choice.meaning)||lexical.is_none()&&!choice.meaning.is_null(){return Ok(());}
+                // Even an index hit must match the complete original meaning.
+                if lexical.as_ref().is_some_and(|value|value!=&choice.meaning)||lexical.is_none()&&!choice.meaning.is_null(){return Ok(());}
+                if index.is_none(){
+                    let entry=array(&model.grammar,"lexemes")?.iter().find(|e|e["id"]==choice.lexeme).ok_or("E_LANGUAGE_MODEL: lexical entry")?;
+                    if entry["category"]!=production["category"]{return Ok(());}
+                }
                 Some(choice.clone())
             }else{if cursor>0||lexical.is_some(){return Ok(());}None};
             let mut dependencies=Vec::new();
@@ -262,7 +320,17 @@ fn step(state:&mut State,task:Task,model:&LanguageModel,lexicon:&[Choice],reques
             let key=digest("control-language-generation-features",&json!({"features":features,"yieldArity":derivation.segments.as_ref().map(Vec::len)}))?;let goal=construction.goal;
             if let Some(previous)=state.goals[goal].best.get(&key){
                 let previous=&state.goals[goal].derivations[*previous];
-                if (previous.cost,previous.nodes,&previous.segments)<= (derivation.cost,derivation.nodes,&derivation.segments){return Ok(());}
+                let old=(previous.cost,previous.nodes,&previous.segments);
+                let new=(derivation.cost,derivation.nodes,&derivation.segments);
+                if old<new{return Ok(());}
+                if old==new{
+                    // Equal acquired surfaces are not selected by how many
+                    // unrelated candidates happened to precede a viable one.
+                    // Stable evidence and native tree identity settle the tie.
+                    if previous.evidence<derivation.evidence{return Ok(());}
+                    if previous.evidence==derivation.evidence&&
+                        digest("control-language-generation-tree-tie",&previous.tree)?<=digest("control-language-generation-tree-tie",&derivation.tree)?{return Ok(());}
+                }
             }
             let index=state.goals[goal].derivations.len();state.goals[goal].derivations.push(derivation);state.goals[goal].best.insert(key,index);
             state.agenda.push_back(Task::Changed{goal,derivation:index,cursor:0,extent:state.goals[goal].dependents.len()});
@@ -330,7 +398,8 @@ impl Journal{
     }
 }
 
-pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{realize_indexed(request,cancel,true)}
+fn realize_indexed(request:&Value,cancel:&AtomicBool,allow_index:bool)->Result<Value,String>{
     let model=read_model(request)?;let meaning=request.get("meaning").ok_or("E_LANGUAGE_INPUT: grounded meaning")?;
     let mut requested=request.get("features").map(feature_values).transpose()?.unwrap_or_default();
     if let Some(language)=request["language"].as_str(){if model.grammar["featureDomains"].get("language").is_some(){requested.insert("language".into(),language.into());}}
@@ -348,6 +417,16 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut consumed=0u64;let mut suspended=None;
     let mut resident=resident_bytes(&state)?.saturating_add(resident_bytes(&model)?).saturating_add(resident_bytes(&lexicon)?);
+    // Only build the optional index when the physical grant has room. The
+    // old streaming cursor remains available with a smaller resident budget.
+    let estimate=(array(&model.grammar,"rules")?.len()as u64).saturating_mul(384)
+        .saturating_add((lexicon.len()as u64).saturating_mul(640)).saturating_add(4096);
+    let mut index=None;
+    if allow_index&&!state.agenda.is_empty()&&resident.saturating_add(estimate)<=memory{
+        let prepared=GenerationIndex::build(&model,&lexicon,cancel)?;
+        let bytes=prepared.bytes()?;
+        if resident.saturating_add(bytes)<=memory{resident=resident.saturating_add(bytes);index=Some(prepared);}
+    }
     // Admission before every growth transition. A candidate transition is
     // staged separately and committed only when the granted resident memory
     // can retain it; the original continuation survives a rejected admission.
@@ -362,7 +441,7 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         if resident.saturating_add(staging)>memory{suspended=Some("memory");break;}
         state.agenda.pop_front();let journal=Journal::before(&state,&task,&model)?;
-        step(&mut state,task.clone(),&model,&lexicon,&requested)?;
+        step(&mut state,task.clone(),&model,&lexicon,&requested,index.as_ref())?;
         let next=resident as i128-resident_bytes(&task)? as i128+journal.delta(&state)?;
         if next<0||next>memory as i128{journal.rollback(&mut state);state.agenda.push_front(task);suspended=Some("memory");break;}
         resident=next as u64;state.total_work=state.total_work.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: generation progress counter")?;consumed+=1;
@@ -396,8 +475,37 @@ pub(super) fn realize(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let checkpoint=if !complete{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?}else{Value::Null};
     Ok(json!({"state":if !complete{"suspended"}else if candidates.is_empty(){"unresolved"}else{"realized"},"text":selected["text"],"meaning":meaning,
         "selected":selected,"alternatives":candidates,"generationCheckpoint":checkpoint,"suspension":suspended,"verificationDiagnostic":verification_error,"policyBoundary":policy_boundary(verification_error.as_deref()),
-        "progress":{"grantWork":consumed,"totalWork":state.total_work,"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len(),"realizationCursor":state.realization_cursor},
+        "progress":{"grantWork":consumed,"totalWork":state.total_work,"ordinalIndexUsed":index.is_some(),"semanticGoals":state.goals.len(),"candidatePlans":state.plans.len(),"pendingTransitions":state.agenda.len(),"realizationCursor":state.realization_cursor},
         "modelRevision":model.revision,"generalLanguageQualified":false,"worldFactsAsserted":false,
-        "derivationSelection":"cost, finite tree node count, exact acquired yield; segment arities remain distinct",
+        "derivationSelection":"cost, finite tree node count, exact acquired yield, stable evidence and tree identity; segment arities remain distinct",
         "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+}
+
+#[cfg(test)]
+mod indexed_tests{
+    use super::*;
+    #[test]
+    fn exact_generation_index_preserves_surface_and_resumes_global_ordinals(){
+        let cancel=AtomicBool::new(false);
+        let model=super::super::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),&cancel).unwrap()["model"].clone();
+        let parsed=super::super::parse(&json!({"model":model,"text":"Control uses Knowledge.","language":"en","grant":{"work":100000,"memoryBytes":268435456u64}}),&cancel).unwrap();
+        assert_eq!(parsed["state"],"understood");
+        let meaning=parsed["interpretations"][0]["meaning"].clone();
+        let mut request=json!({"model":model,"meaning":meaning,"language":"en","grant":{"work":100000,"memoryBytes":268435456u64}});
+        let baseline=realize_indexed(&request,&cancel,false).unwrap();
+        let indexed=realize_indexed(&request,&cancel,true).unwrap();
+        assert_eq!(baseline["state"],"realized");assert_eq!(indexed["state"],"realized");
+        assert_eq!(indexed["text"],baseline["text"]);assert_eq!(indexed["meaning"],baseline["meaning"]);
+        assert_eq!(indexed["selected"]["evidence"],baseline["selected"]["evidence"]);
+        assert_eq!(indexed["selected"]["tree"],baseline["selected"]["tree"]);
+        assert_eq!(indexed["progress"]["ordinalIndexUsed"],true);
+        assert!(indexed["progress"]["totalWork"].as_u64().unwrap()<baseline["progress"]["totalWork"].as_u64().unwrap());
+        request["grant"]["work"]=json!(7);
+        let pending=realize_indexed(&request,&cancel,false).unwrap();assert_eq!(pending["state"],"suspended");
+        request["generationCheckpoint"]=pending["generationCheckpoint"].clone();request["grant"]["work"]=json!(100000);
+        let resumed=realize_indexed(&request,&cancel,true).unwrap();
+        assert_eq!(resumed["state"],"realized");assert_eq!(resumed["text"],indexed["text"]);
+        assert_eq!(resumed["meaning"],indexed["meaning"]);
+        eprintln!("generation transitions baseline={} indexed={}",baseline["progress"]["totalWork"],indexed["progress"]["totalWork"]);
+    }
 }

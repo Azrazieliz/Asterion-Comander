@@ -64,7 +64,10 @@ fn resumed_input_identity_and_original_time_cannot_drift(){
 #[test]
 fn one_step_cognitive_grants_preserve_total_search_and_answer_work(){
     let mut q=request("What does Control use?","question/grants");q["facts"]=json!([fact("available","use",json!(["control","knowledge"]),false,"observation/use")]);
-    let single=finish(q.clone(),500000);let renewed=finish(q,257);
+    // Indexed lexical realization now completes this request in less than
+    // the historical 257-work slice. Force a genuinely interrupted search
+    // with an even smaller grant; preserve all exact-work/revision assertions.
+    let single=finish(q.clone(),500000);let renewed=finish(q,17);
     assert_eq!(renewed["answer"],single["answer"]);assert_eq!(renewed["answers"],single["answers"]);
     assert_eq!(renewed["progress"]["workTotal"],single["progress"]["workTotal"]);
     assert!(renewed["progress"]["revision"].as_u64().unwrap()>single["progress"]["revision"].as_u64().unwrap());
