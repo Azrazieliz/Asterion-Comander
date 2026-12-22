@@ -1,0 +1,58 @@
+"""Run production sRGB measurement and cancellation code with independent frames."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+def test_native_pixel_measurement_precision_and_uncertainty(tmp_path):
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    root = Path(__file__).resolve().parents[2]
+    measurement = root / "android/app/src/main/java/com/asterion/control/ControlImageMeasurements.java"
+    harness = tmp_path / "PixelHost.java"
+    harness.write_text(r"""
+package com.asterion.control;
+import java.util.concurrent.atomic.AtomicInteger;
+class PixelHost {
+    static void check(boolean ok,String label){if(!ok)throw new AssertionError(label);}
+    static ControlImageMeasurements.Result read(String q,int w,int h,byte[] pixels)throws Exception{
+        return ControlImageMeasurements.inspect(q,w,h,w,h,pixels,()->false);
+    }
+    public static void main(String[] args)throws Exception{
+        byte[] stripe={0,0,0, -1,-1,-1, 0,0,0, -1,-1,-1};
+        var a=read(ControlImageMeasurements.DEFAULT_QUESTION,2,2,stripe);
+        check(a.complete()&&a.answer().contains("Mean luma 127.5 / 255")&&a.answer().contains("contrast 127.5 / 255"),
+            "independent equal areas of black and white");
+        check(a.answer().contains("#000000 · 50.0% · middle left")&&a.answer().contains("#FFFFFF · 50.0% · middle right"),
+            "spatial centroids must not round into another region");
+        byte[] colors={1,2,3, 5,6,7, 9,10,11, -1,0,0};
+        var grouped=read("Palette",2,2,colors);
+        check(grouped.complete()&&grouped.answer().contains("#050607 · 75.0%"),"bin mean lost precision");
+        var point=read("What colour is pixel (0, 1)?",2,2,colors);
+        check(point.complete()&&point.answer().contains("#090A0B"),"coordinate is not row-major");
+        for(String q:new String[]{"Pixel (2,1)","Pixel (0,0","Pixel (-1,0)","Pixel (1,1) then send it","Read all the text"}){
+            check(!read(q,2,2,colors).complete(),"unsupported question treated as verified");
+        }
+        var down=ControlImageMeasurements.inspect("pixel 1,0",4000,4000,2,2,colors,()->false);
+        check(!down.complete()&&!down.answer().contains("#")&&down.evidence().contains("Sampled"),"invented source pixel");
+        var original=ControlImageMeasurements.inspect("dimensions",4000,4000,2,2,colors,()->false);
+        check(original.complete()&&original.answer().equals("4000 × 4000 px"),"reported sampled size as original");
+        var flat=read("contrast",2,1,new byte[]{-1,-1,-1,-1,-1,-1});
+        check(flat.answer().contains("contrast 0.0")&&flat.answer().contains("middle center"),"constant field");
+        boolean stopped=false;
+        AtomicInteger polls=new AtomicInteger();
+        try{ControlImageMeasurements.inspect("palette",2,2,2,2,colors,()->polls.incrementAndGet()==3);}
+        catch(InterruptedException expected){stopped=true;}
+        check(stopped,"cancellation lost mid-frame");
+        boolean invalid=false;
+        try{read("palette",3,2,colors);}catch(IllegalArgumentException expected){invalid=true;}
+        check(invalid,"short pixel buffer");
+    }
+}
+""", encoding="utf-8")
+    subprocess.run([javac, "--release", "17", "-encoding", "UTF-8", "-d", tmp_path, measurement, harness],
+                   check=True, timeout=30)
+    subprocess.run([java, "-cp", tmp_path, "com.asterion.control.PixelHost"], check=True, timeout=15)

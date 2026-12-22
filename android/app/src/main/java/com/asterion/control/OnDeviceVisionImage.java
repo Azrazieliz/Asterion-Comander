@@ -10,10 +10,11 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 
 final class OnDeviceVisionImage implements AutoCloseable {
-    final int width,height;
+    final int width,height,originalWidth,originalHeight;
     final byte[] rgb;
     final String sha256;
-    private OnDeviceVisionImage(int w,int h,byte[] rgb)throws Exception{
+    private OnDeviceVisionImage(int w,int h,int originalWidth,int originalHeight,byte[] rgb)throws Exception{
+        this.originalWidth=originalWidth;this.originalHeight=originalHeight;
         this.width=w;this.height=h;this.rgb=rgb;
         MessageDigest hash=MessageDigest.getInstance("SHA-256");
         hash.update(ByteBuffer.allocate(8).putInt(w).putInt(h).array());
@@ -24,19 +25,39 @@ final class OnDeviceVisionImage implements AutoCloseable {
     static OnDeviceVisionImage read(Context c,Uri uri,int maxSide,InferenceGate.Request request)throws Exception{
         if(uri==null||!"content".equals(uri.getScheme()))throw new SecurityException("document_provider_required");
         if(request.isCancelled())throw new InterruptedException("user_cancelled");
-        byte[] source;
-        try(InputStream input=c.getContentResolver().openInputStream(uri)){
-            if(input==null)throw new java.io.IOException("no_image_stream");
-            source=input.readNBytes((32<<20)+1);
-        }
+        // A provider can return an unknown length or a short read. Keep
+        // the compressed bytes bounded and wipe each replaced buffer too.
+        final int limit=32<<20;
+        byte[] source=new byte[65536];
         Bitmap bitmap=null;
         try{
-            if(source.length==0||source.length>(32<<20))throw new IllegalArgumentException("image_input_budget");
+            int used=0;
+            try(InputStream input=c.getContentResolver().openInputStream(uri)){
+                if(input==null)throw new java.io.IOException("no_image_stream");
+                while(true){
+                    if(request.isCancelled())throw new InterruptedException("user_cancelled");
+                    if(used==source.length){
+                        if(used==limit){
+                            if(input.read()!=-1)throw new IllegalArgumentException("image_input_budget");
+                            break;
+                        }
+                        byte[] larger=Arrays.copyOf(source,used*2);
+                        Arrays.fill(source,(byte)0);source=larger;
+                    }
+                    int read=input.read(source,used,source.length-used);
+                    if(read<0)break;
+                    if(read==0)throw new java.io.IOException("image_stream_stalled");
+                    used+=read;
+                }
+            }
+            if(used==0)throw new IllegalArgumentException("image_input_budget");
+            int[] original=new int[2];
             if(request.isCancelled())throw new InterruptedException("user_cancelled");
-            bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(source)),(decoder,info,src)->{
+            bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(source,0,used).slice()),(decoder,info,src)->{
                 int w=info.getSize().getWidth(),h=info.getSize().getHeight();
                 if(w<1||h<1||(long)w*h>64000000L)throw new IllegalArgumentException("image_dimension_budget");
                 if(info.isAnimated())throw new IllegalArgumentException("animated_image_requires_frame_selection");
+                original[0]=w;original[1]=h;
                 double scale=Math.min(1.0,(double)maxSide/Math.max(w,h));
                 decoder.setTargetSize(Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale)));
                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
@@ -57,7 +78,7 @@ final class OnDeviceVisionImage implements AutoCloseable {
                         rgb[at+2]=(byte)(((p&255)*a+255*(255-a)+127)/255);
                     }
                 }
-                OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,rgb);complete=true;return image;
+                OnDeviceVisionImage image=new OnDeviceVisionImage(w,h,original[0],original[1],rgb);complete=true;return image;
             }finally{Arrays.fill(row,0);if(!complete)Arrays.fill(rgb,(byte)0);}
         }finally{Arrays.fill(source,(byte)0);if(bitmap!=null)bitmap.recycle();}
     }

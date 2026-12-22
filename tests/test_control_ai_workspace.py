@@ -250,7 +250,12 @@ def test_historical_native_image_engine_is_not_a_fallback_in_current_chat():
     assert 'projector_identity_mismatch' in profile and 'visual_text_artifact_collision' in profile
     assert 'response.visual=image!=null' in session
     assert '!message.visual' in session
-    assert 'native_visual_understanding_not_acquired' in session
+    assert 'try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(' in session
+    assert 'ControlImageMeasurements.inspect(' in session
+    assert 'measurement.complete()?"completed":"unresolved"' in session
+    picker=(JAVA/"AssistantActivity.java").read_text(encoding="utf-8").split("private void chooseImage()",1)[1].split("private void openSourcePicker",1)[0]
+    assert 'OnDeviceVisionProfile' not in picker and 'hasNativeVision' not in picker
+    assert 'openSourcePicker(AssistantSourceIntake.Kind.IMAGE' in picker
     assert 'OnDeviceLlm.generateImage' not in session
     assert 'visual.evidence' not in session
 

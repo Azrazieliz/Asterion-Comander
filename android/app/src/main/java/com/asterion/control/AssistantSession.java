@@ -170,7 +170,26 @@ final class AssistantSession {
             boolean retainedCallStarted=false;
             try{
                 nativeRequests.begin(request);
-                if(image!=null)throw new IllegalStateException("native_visual_understanding_not_acquired");
+                if(image!=null){
+                    ControlImageMeasurements.Result measurement;
+                    try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
+                        measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
+                            frame.width,frame.height,frame.rgb,request::isCancelled);
+                    }
+                    // Release the decoded buffer before queuing the UI callback.
+                    // A pixel measurement carries no action or memory authority.
+                    main.post(()->{
+                        if(activeRequest!=request)return;
+                        activeRequest=null;activeNativeInvocation="";
+                        boolean stopped=request.isCancelled();
+                        String state=stopped?"cancelled":measurement.complete()?"completed":"unresolved";
+                        if(conversation!=target||!target.update(generation,stopped?"Image analysis stopped.":measurement.answer(),state))return;
+                        if(!stopped)response.visualEvidence=measurement.evidence();
+                        status=stopped?"Stopped":measurement.complete()?"Image measured locally":"Image question unresolved";
+                        save(app);changed();
+                    });
+                    return;
+                }
                 ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);runtime.recoverPendingDeletions();
                 String exact=admittedPrompt.strip();
                 if(target.researchSelection!=null)throw new IllegalStateException("capture_binding_unavailable");

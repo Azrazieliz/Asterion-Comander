@@ -62,6 +62,16 @@ final class DraftSend extends Context {
     void save(Context app){saves++;}
     void notice(String text){throw new AssertionError(text);}
     static class ControlAssistantPreferences {static boolean saveHistory(Context app){return true;}}
+    static final class OnDeviceVisionImage implements AutoCloseable{
+        static int closes;
+        int originalWidth=4,width=4,originalHeight=1,height=1;
+        byte[] rgb={-1,0,0,-1,0,0,-1,0,0,0,0,-1};
+        static OnDeviceVisionImage read(Context c,android.net.Uri uri,int side,InferenceGate.Request request){
+            check(side==2048,"Unexpected decoding budget");
+            return new OnDeviceVisionImage();
+        }
+        public void close(){Arrays.fill(rgb,(byte)0);closes++;}
+    }
     static class ControlNativeCognition {static final String OPERATION="cognition.test";}
     static class ControlCognitionRuntime {
         static int opens;
@@ -143,7 +153,32 @@ final class DraftSend extends Context {
             owner.draft().isEmpty()&&composer.text.isEmpty()&&work.size()==1&&saves==1,
             "An explicit unbound send no longer admits exactly one turn");
     }
+    void runImage(String question,boolean stop,boolean verified){
+        int opens=ControlCognitionRuntime.opens,closed=OnDeviceVisionImage.closes;
+        check(send(this,question,"",new android.net.Uri(),false),"Image not admitted");
+        work.remove().run();
+        check(OnDeviceVisionImage.closes==closed+1,"Image retained until or after delivery");
+        if(stop)nativeRequests.cancel(activeRequest);
+        main.remove().run();
+        var result=conversation.messages.get(1);
+        check(result.visual&&result.nativeTaskId.isEmpty()&&opens==ControlCognitionRuntime.opens,
+            "Image called an unsupported model or retained a native task");
+        check(activeRequest==null&&activeNativeInvocation.isEmpty()&&!conversation.running(),"Image work still active");
+        if(stop){
+            check(result.state.equals("cancelled")&&!result.text.contains("#FF0000")&&result.visualEvidence.isEmpty(),
+                "Cancelled image published evidence");
+        }else{
+            check(result.state.equals(verified?"completed":"unresolved"),"Unsupported interpretation reported complete");
+            check(result.text.contains("#FF0000")&&result.text.contains("75.0%")&&result.text.contains("#0000FF")
+                &&result.visualEvidence.contains("sRGB"),"Actual pixels were not measured");
+            if(verified)check(conversation.modelMessages().get(1).text.contains("Historical local pixel measurements"),
+                "Measurement was mislabeled as a model prediction");
+        }
+    }
     public static void main(String[] args){
+        new DraftSend().runImage(ControlImageMeasurements.DEFAULT_QUESTION,false,true);
+        new DraftSend().runImage("What brand is the red item?",false,false);
+        new DraftSend().runImage("palette",true,false);
         new DraftSend().run(false);
         new DraftSend().run(true);
         new DraftSend().runDetached();
@@ -152,7 +187,7 @@ final class DraftSend extends Context {
 }
 """, encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate")]
+               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "ControlImageMeasurements")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, uri, host, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DraftSend"],

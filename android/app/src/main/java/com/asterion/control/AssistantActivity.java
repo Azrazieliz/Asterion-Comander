@@ -1633,14 +1633,12 @@ public final class AssistantActivity extends Activity {
         if(!session.conversation.pendingSourceId.isEmpty()){notice("Remove the attached text document before attaching an image.");return;}
         if(!idle())return;
         try{
-            OnDeviceVisionProfile.read(this);
-            if(!OnDeviceLlm.hasNativeVision()){notice("Native visual engine unavailable.");return;}
             if(session.conversation.researchSelection!=null){
-                notice("Open a new conversation for visual analysis; selected browser captures are not read by the visual model.");return;
+                notice("Open a new conversation before selecting an image with browser captures attached.");return;
             }
             openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE));
-        }catch(Exception unavailable){notice("Signed visual profile or image picker unavailable.");}
+        }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
     private void openSourcePicker(AssistantSourceIntake.Kind kind,Intent picker){
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
@@ -1819,9 +1817,9 @@ public final class AssistantActivity extends Activity {
     }
     private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
-        if(question.length()==0)question.setText("Describe the image and answer what can be determined from it.");
+        if(question.length()==0)question.setText(ControlImageMeasurements.DEFAULT_QUESTION);
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Actual decoded image pixels will be analyzed on this phone by the signed visual model. The image is resized to its budget; no pixel copy is kept in chat history. Model observations may be wrong.",14,muted,false));
+        fields.addView(label("Control measures size, color groups and contrast locally. For an exact color, enter Pixel (x, y) using zero-based coordinates from the top left. Images over 2048 px per side are sampled. Text and objects are not recognized. History can keep the question and measurements, never the image.",14,muted,false));
         fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();

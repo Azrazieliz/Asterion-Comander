@@ -126,11 +126,14 @@ final class AssistantConversation {
                     out.add(m);
                     Message answer=messages.get(++i);
                     if(answer.visual){
-                        // This is a historical model observation, never pixels,
+                        // This is a historical observation, never pixels,
                         // executable structured data or authorization.
                         String evidence=answer.visualEvidence.replace("<","\\u003c").replace(">","\\u003e");
                         String observed=answer.text.replace("<","\\u003c").replace(">","\\u003e");
-                        out.add(new Message(answer.id,answer.role,"Historical local visual model observation (unverified interpretation):\n"+
+                        String label=answer.visualEvidence.startsWith("Local pixel measurements · ")?
+                            "Historical local pixel measurements (image no longer attached)":
+                            "Historical local visual model observation (unverified interpretation)";
+                        out.add(new Message(answer.id,answer.role,label+"\n"+
                             evidence+"\n"+observed,answer.state));
                     }else if(!m.sourceId.isEmpty()){
                         // The document itself was supplied only for that turn.
