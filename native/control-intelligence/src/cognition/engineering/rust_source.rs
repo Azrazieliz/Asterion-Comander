@@ -205,17 +205,58 @@ fn rust_literal(value:&Value)->Result<String,String>{
         Value::Object(o)=>format!("{{{}}}",o.iter().map(|(k,v)|Ok(format!("{k:?}: {}",rust_literal(v)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
         _=>return Err("E_UNSUPPORTED: Rust floating-point reconstruction requires an admitted numeric profile".into())})
 }
-struct Emitter{parameters:BTreeMap<String,Projection>,functions:BTreeMap<String,Vec<Projection>>,call_names:BTreeMap<String,String>}
+#[derive(Clone)]
+struct Emitter{parameters:BTreeMap<String,Projection>,functions:BTreeMap<String,Vec<Projection>>,call_names:BTreeMap<String,String>,
+    lexical:BTreeMap<String,(String,Projection)>,next_local:usize}
 impl Emitter{
     fn original_input<'a>(&self,node:&'a Value)->Result<(&'a str,Projection),String>{
         let name=node["path"].as_str().and_then(|v|v.strip_prefix('/')).filter(|v|!v.contains('/')&&!v.contains('~')).ok_or("E_SCOPE: Rust native input must name an exact original parameter")?;
         let ty=*self.parameters.get(name).ok_or("E_SCOPE: Rust reconstructed input not in original signature")?;Ok((name,ty))
+    }
+    fn lexical_value(&self,node:&Value)->Result<(&str,Projection),String>{
+        let id=nonempty(node,"name")?;
+        self.lexical.get(&id).map(|(name,ty)|(name.as_str(),*ty)).ok_or_else(||"E_SCOPE: reconstructed Rust lexical identity is outside its original scope".into())
+    }
+    fn local_projection(&self,node:&Value)->Projection{
+        match node["op"].as_str(){
+            Some("input")=>self.original_input(node).map(|(_,ty)|match ty{Projection::BorrowedValue=>Projection::Value,other=>other}).unwrap_or(Projection::Value),
+            Some("var")=>self.lexical_value(node).map(|(_,ty)|ty).unwrap_or(Projection::Value),
+            Some("const") if node["value"].is_boolean()=>Projection::Bool,
+            Some("const") if node["value"].is_string()=>Projection::Str,
+            Some("compare"|"and"|"or")=>Projection::Bool,
+            _=>Projection::Value,
+        }
+    }
+    fn local_name(&mut self)->Result<String,String>{
+        loop{
+            let name=format!("__asterion_local_{}",self.next_local);
+            self.next_local=self.next_local.checked_add(1).ok_or("E_RESOURCE: Rust reconstruction lexical identity counter")?;
+            if !self.parameters.contains_key(&name)&&!self.functions.contains_key(&name)&&!self.call_names.values().any(|path|path==&name){return Ok(name);}
+        }
+    }
+    fn let_value(&self,node:&Value,depth:usize)->Result<String,String>{
+        let bindings=node["bindings"].as_array().ok_or("E_TYPE: Rust lexical reconstruction bindings")?;
+        let mut scope=self.clone();let mut statements=Vec::new();
+        for binding in bindings{
+            let id=nonempty(binding,"name")?;let value=required(binding,"value")?;
+            let ty=scope.local_projection(value);
+            let expression=scope.argument(value,ty,depth+1)?;
+            let name=scope.local_name()?;
+            statements.push(format!("let {name} = {expression};"));
+            // WP09 bindings are sequential. The next expression sees exactly
+            // the new lexical identity; earlier shadowed names are not reused.
+            scope.lexical.insert(id,(name,ty));
+        }
+        let result=scope.value(&node["body"],depth+1)?;
+        Ok(format!("{{ {} {result} }}",statements.join(" ")))
     }
     fn value(&self,node:&Value,depth:usize)->Result<String,String>{
         if depth>256{return Err("E_RESOURCE: Rust reconstruction stack admission".into());}
         Ok(match node["op"].as_str().unwrap_or(""){
             "const"=>format!("::serde_json::json!({})",rust_literal(&node["value"]) ?),
             "input"=>{let (name,_)=self.original_input(node)?;format!("::serde_json::json!({name})")},
+            "var"=>{let (name,ty)=self.lexical_value(node)?;if ty==Projection::Value{format!("{name}.clone()")}else{format!("::serde_json::json!({name})")}},
+            "let"=>self.let_value(node,depth+1)?,
             "record"=>format!("::serde_json::json!({{{}}})",node["fields"].as_object().ok_or("E_TYPE: Rust record reconstruction")?.iter().map(|(k,v)|Ok(format!("{k:?}: {}",self.value(v,depth+1)?))).collect::<Result<Vec<_>,String>>()?.join(", ")),
             "array"=>format!("::serde_json::json!([{}])",node["items"].as_array().ok_or("E_TYPE: Rust array reconstruction")?.iter().map(|v|self.value(v,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ")),
             "if"=>format!("(if {} {{ {} }} else {{ {} }})",self.boolean(&node["condition"],depth+1)?,self.value(&node["then"],depth+1)?,self.value(&node["else"],depth+1)?),
@@ -233,6 +274,7 @@ impl Emitter{
         Ok(match node["op"].as_str().unwrap_or(""){
             "const"=>node["value"].as_bool().ok_or("E_TYPE: Rust boolean reconstruction")?.to_string(),
             "input"=>{let (name,ty)=self.original_input(node)?;if ty!=Projection::Bool{return Err("E_TYPE: Rust condition not original bool parameter".into());}name.into()},
+            "var"=>{let (name,ty)=self.lexical_value(node)?;if ty!=Projection::Bool{return Err("E_TYPE: Rust lexical condition is not an admitted bool".into());}name.into()},
             "compare" if node["operator"]=="in"=>{
                 let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: Rust raw equality reconstruction")?;
                 if args[1]["op"]!="array"{return Err("E_UNSUPPORTED: Rust membership is not singleton raw equality".into());}
@@ -252,10 +294,12 @@ impl Emitter{
             Projection::Str|Projection::String=>match node["op"].as_str(){
                 Some("const")=>{let v=node["value"].as_str().ok_or("E_TYPE: Rust string argument")?;Ok(if expected==Projection::String{format!("{v:?}.to_owned()")}else{format!("{v:?}")})},
                 Some("input")=>{let (n,ty)=self.original_input(node)?;match (ty,expected){(Projection::Str,Projection::Str)=>Ok(n.into()),(Projection::String,Projection::Str)=>Ok(format!("{n}.as_str()")),(Projection::String,Projection::String)=>Ok(format!("{n}.clone()")),(Projection::Str,Projection::String)=>Ok(format!("{n}.to_owned()")),_=>Err("E_TYPE: Rust dynamic string argument requires typed projection".into())}},
+                Some("var")=>{let(n,ty)=self.lexical_value(node)?;match (ty,expected){(Projection::String,Projection::String)=>Ok(format!("{n}.clone()")),(Projection::Str,Projection::Str)=>Ok(n.into()),(Projection::String,Projection::Str)=>Ok(format!("&{n}")),_=>Err("E_TYPE: Rust lexical string projection changed".into())}},
                 _=>Err("E_UNSUPPORTED: Rust dynamic string argument reconstruction".into()),
             },
             integer=>{
                 if node["op"]=="input"{let(n,ty)=self.original_input(node)?;if ty!=integer{return Err("E_TYPE: Rust integer argument type changed".into());}return Ok(n.into());}
+                if node["op"]=="var"{let(n,ty)=self.lexical_value(node)?;if ty!=integer{return Err("E_TYPE: Rust lexical integer projection changed".into());}return Ok(n.into());}
                 if node["op"]!="const"{return Err("E_UNSUPPORTED: Rust integer expression requires exact overflow semantics".into());}
                 let v=&node["value"];let suffix=match integer{
                     Projection::I64 if v.as_i64().is_some()=>"i64",Projection::U64 if v.as_u64().is_some()=>"u64",
@@ -294,7 +338,7 @@ pub(crate) fn propose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         functions.insert(name,signature);
     }}
-    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new()};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
+    let emitter=Emitter{parameters,functions,call_names:BTreeMap::new(),lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
     let binding=&original["binding"];let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: Rust original body outside exact source")?;
     if binding["originalBody"]!=old{return Err("E_REVISION: Rust original body changed".into());}
@@ -363,7 +407,7 @@ pub(super) fn linked_patch(snapshot:&Value,original:&Value,candidate:&Value,canc
         let types=original_signature(unit,&nonempty(symbol,"symbol")?)?.into_iter().map(|(_,ty)|ty).collect::<Vec<_>>();
         functions.insert(id.clone(),types);call_names.insert(id,name);
     }
-    let emitter=Emitter{parameters,functions,call_names};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
+    let emitter=Emitter{parameters,functions,call_names,lexical:BTreeMap::new(),next_local:0};let expression=emitter.value(&native["body"],0).map_err(super::repository_revision::candidate_error)?;
     let start=binding["bodyStartByte"].as_u64().ok_or("E_SOURCE: original linked Rust body start")? as usize;let end=binding["bodyEndByte"].as_u64().ok_or("E_SOURCE: original linked Rust body end")? as usize;
     let old=source.get(start..end).ok_or("E_SOURCE: original linked Rust body span")?;if binding["originalBody"]!=old{return Err("E_REVISION: original linked Rust body changed".into());}
     let replacement=format!("{{\n    {expression}\n}}");let revised=format!("{}{replacement}{}",&source[..start],&source[end..]);

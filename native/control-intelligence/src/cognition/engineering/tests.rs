@@ -504,3 +504,27 @@ fn repository_selection_retries_only_on_disjoint_selection_not_final_evaluation(
     assert_eq!(rejected["selectionAssessment"],success["selectionAssessment"]);
     assert_eq!(rejected["assessment"].as_array().unwrap().len(),5);
 }
+
+#[test]
+fn rust_repair_preserves_sequential_local_values_and_typed_owned_calls(){
+    let source="use serde_json::{json, Value};\nfn pack(name: &str, ready: bool) -> Value { json!({\"name\": name, \"ready\": ready}) }\nfn build(__asterion_local_0: &str) -> Value { let name = __asterion_local_0; let ready = false; let row = pack(name, ready); row }";
+    let imported=execute_cancelable(&json!({"operation":"cognition.engineering.rust.import","source":source,"sourcePath":"src/task.rs","entry":"build"}),&stop()).unwrap();
+    let fit=seek(execute_cancelable(&json!({"operation":"cognition.engineering.repair","program":imported["program"],
+        "grammar":{"schema":"asterion.control.program-productions/1","start":"object","functions":{},"sourceDigests":{},
+            "productions":[production("observed-readiness","boolean",json!({"op":"const","value":true}))]},
+        "observations":[row("fit-a",json!({"__asterion_local_0":"alpha"}),json!({"name":"alpha","ready":true})),row("fit-b",json!({"__asterion_local_0":"beta"}),json!({"name":"beta","ready":true}))],
+        "grant":{"steps":10000,"executionSteps":128,"memoryBytes":256<<20}}),&stop()).unwrap(),10000);
+    assert_eq!(fit["state"],"candidate");assert_eq!(fit["candidate"]["program"]["body"]["op"],"let");
+    let proposal=execute_cancelable(&json!({"operation":"cognition.engineering.rust.propose_repair","source":source,"sourcePath":"src/task.rs","entry":"build","sourceSha256":imported["binding"]["sourceSha256"],"candidate":fit["candidate"],
+        "cases":[{"id":"unseen-local","sourceRoot":"independent:rust-local","partition":"evaluation","input":{"__asterion_local_0":"gamma"},"output":{"name":"gamma","ready":true}}]}),&stop()).unwrap();
+    let body=proposal["patch"]["after"].as_str().unwrap();
+    assert!(body.contains("let __asterion_local_1 = __asterion_local_0;"),"{body}");
+    assert!(body.contains("let __asterion_local_2 = true;"),"{body}");
+    assert!(body.contains("pack(__asterion_local_1, __asterion_local_2)"),"{body}");
+    assert_eq!(proposal["originalOwnedHelpersPreserved"],true);
+    for (role,passed) in [("originalBehavior",false),("constructedBehavior",true),("relinkedBehavior",true)]{
+        let assessed=evaluation::resume_evaluation(&proposal["assessmentJobs"][role],&json!({"steps":100,"executionSteps":128,"memoryBytes":64<<20}),&stop()).unwrap();
+        assert_eq!(assessed["passed"],passed,"{role}: {assessed}");
+    }
+    assert_eq!(proposal["publicationAuthorized"],false);
+}
