@@ -2402,7 +2402,7 @@ public final class MainActivity extends Activity {
   private void showAssistantSettingsWorkspace(){
     OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
     page.row("settings","Reasoning and preferences","Current effort: "+ControlAssistantPreferences.effort(this),()->{page.dialog.dismiss();showPhoneAiPreferences();});
-    page.row("activity","Model status","Installed and resident model state",()->{page.dialog.dismiss();showPhoneAiStatus();});
+    page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();showPhoneAiStatus();});
     page.heading("Memory");
     page.row("storage","Remember","Save an explicit fact or correction",()->{page.dialog.dismiss();showAiRemember();});
     page.row("storage","Review memories","Manage saved local knowledge",()->{page.dialog.dismiss();showAiMemoryReview();});

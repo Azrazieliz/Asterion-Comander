@@ -312,7 +312,7 @@ public final class AssistantActivity extends Activity {
                 try{
                     // Linking is not enough: verify the same JNI call used by Chat accepts our ABI.
                     JSONObject report=NativeControlKernel.call(new JSONObject().put("operation","foundation.inspect"));
-                    return "asterion.control.kernel/1".equals(report.opt("schema"))&&report.optInt("nativeAbi",0)==1;
+                    return NativeControlKernel.compatible(report.opt("schema"),report.opt("nativeAbi"));
                 }catch(Exception|LinkageError unavailable){return false;}
             }
             public void attach(ControlCognitionRuntime runtime){runtime.attach();}
@@ -878,7 +878,7 @@ public final class AssistantActivity extends Activity {
         page.heading("Conversation");
         page.row("storage","Project",session.conversation.project,()->{page.dialog.dismiss();changeProject();});
         page.row("settings","Memory and history","Manage local preferences",()->{page.dialog.dismiss();startActivity(new Intent(this,MainActivity.class).putExtra("assistant_settings",true));});
-        page.row("activity","Installed model","Actual runtime and residency status",()->{page.dialog.dismiss();ModelStatusWorkspace.show(this,session.work);});
+        page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();ModelStatusWorkspace.show(this,session.work);});
         page.row("speaker","Voice language",VoiceLanguageSettings.locale(this),()->{page.dialog.dismiss();VoiceLanguageSettings.show(this,()->notice("Voice language saved"));});
         page.gap(12);
         LinearLayout advanced=DesignSystem.vertical(this);advanced.setVisibility(View.GONE);

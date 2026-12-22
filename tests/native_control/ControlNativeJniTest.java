@@ -18,6 +18,24 @@ public final class ControlNativeJniTest {
         JSONObject identity=NativeControlKernel.call(call("foundation.inspect"));
         require(identity.getString("wp09Revision").equals("0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"),"shared source identity");
         require(!identity.getBoolean("generalIntelligenceQualified"),"qualification must remain unclaimed");
+        var inspection=NativeControlKernel.inspect();
+        require(inspection.sharedRevision().equals(identity.getString("wp09Revision")),"status must bind both native reports");
+        require(Boolean.FALSE.equals(inspection.external()),"unexpected external intelligence");
+        require(Boolean.FALSE.equals(inspection.intelligenceQualified()),"loading cannot imply qualification");
+        require(Boolean.FALSE.equals(inspection.deviceQualified()),"host was presented as a qualified phone");
+        JSONObject cognition=NativeControlKernel.call(call("cognition.inspect"));
+        JSONObject incomplete=new JSONObject(identity.toString()).put("voiceAcquired","true").put("sourceDirtyAtBuild","true");
+        incomplete.remove("acceleration");
+        var missingFields=NativeControlKernel.Inspection.from(incomplete,cognition);
+        require(missingFields.voice()==null&&missingFields.acceleration()==null&&!Boolean.TRUE.equals(missingFields.pinned()),
+            "malformed or absent status became verified");
+        for(Object bad:new Object[]{"1",1.3,2,JSONObject.NULL}){
+            require(!NativeControlKernel.compatible(identity.opt("schema"),bad),"coerced an incompatible ABI");
+        }
+        boolean mismatch=false;
+        try{NativeControlKernel.Inspection.from(identity,new JSONObject(cognition.toString()).put("wp09Revision","0".repeat(40)));}
+        catch(IllegalStateException expected){mismatch=true;}
+        require(mismatch,"inconsistent revisions shown as the current runtime");
         JSONObject evaluated=NativeControlKernel.call(call("foundation.evaluate").put("source","map(values, item => item * factor)")
             .put("inputs",new JSONObject().put("values",new JSONArray(new long[]{11,-13,29})).put("factor",17)));
         require(evaluated.getJSONArray("result").toString().equals("[187,-221,493]"),"typed source computation did not cross JNI");

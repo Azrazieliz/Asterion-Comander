@@ -22,6 +22,46 @@ public final class NativeControlKernel {
             .put("third_party_intelligence",false).put("empirical_qualification",false);}
         catch(Exception impossible){throw new IllegalStateException(impossible);}
     }
+    static boolean compatible(Object schema,Object abi){
+        return "asterion.control.kernel/1".equals(schema)&&(Integer.valueOf(1).equals(abi)||Long.valueOf(1).equals(abi));
+    }
+
+    /** Read only the loaded kernel. Package inventory, cache entries and
+     * historical jobs cannot establish the capabilities of this process. */
+    static Inspection inspect()throws Exception{
+        JSONObject foundation=call(new JSONObject().put("operation","foundation.inspect"));
+        JSONObject cognition=call(new JSONObject().put("operation","cognition.inspect"));
+        return Inspection.from(foundation,cognition);
+    }
+    record Inspection(String system,String architecture,String revision,String sharedRevision,
+                      Boolean pinned,Boolean external,Boolean language,Boolean voice,Boolean acceleration,
+                      Boolean deviceQualified,Boolean intelligenceQualified){
+        private static Boolean flag(JSONObject object,String key){
+            return object!=null&&object.opt(key) instanceof Boolean b?b:null;
+        }
+        private static String revision(JSONObject report,String key){
+            return report.opt(key) instanceof String id&&id.matches("[0-9a-f]{40}")?id:null;
+        }
+        static Inspection from(JSONObject foundation,JSONObject cognition){
+            if(!compatible(foundation.opt("schema"),foundation.opt("nativeAbi"))||
+               !"asterion.control.cognition/1".equals(cognition.opt("schema")))
+                throw new IllegalStateException("incompatible_native_report");
+            String shared=revision(foundation,"wp09Revision");
+            if(shared==null||!shared.equals(revision(cognition,"wp09Revision")))
+                throw new IllegalStateException("inconsistent_native_revisions");
+            JSONObject host=foundation.optJSONObject("host");
+            String revision=revision(foundation,"controlSourceRevision");
+            Boolean pinned=flag(foundation,"explicitSourceIdentityPin");
+            if(Boolean.TRUE.equals(pinned)&&(revision==null||!"false".equals(foundation.opt("sourceDirtyAtBuild"))||
+                revision(foundation,"controlSourceTree")==null))pinned=null;
+            Boolean qualified=flag(foundation,"generalIntelligenceQualified");
+            if(!java.util.Objects.equals(qualified,flag(cognition,"generalIntelligenceQualified")))qualified=null;
+            return new Inspection(host==null?null:host.optString("os",null),host==null?null:host.optString("architecture",null),
+                revision,shared,pinned,flag(cognition,"externalIntelligence"),flag(foundation,"languageAcquired"),
+                flag(foundation,"voiceAcquired"),flag(foundation.optJSONObject("acceleration"),"actualDeviceQualified"),
+                flag(cognition,"targetDeviceQualified"),qualified);
+        }
+    }
     public static JSONObject call(JSONObject request)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
         return result(invoke(request.toString()));
