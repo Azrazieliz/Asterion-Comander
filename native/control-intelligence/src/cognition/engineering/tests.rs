@@ -262,3 +262,39 @@ fn active_experiments_choose_predicted_disagreement_without_inventing_observatio
     assert_eq!(result["state"],"proposed");assert_eq!(result["experiment"]["input"],json!([2,1,2]));
     assert_eq!(result["experiment"]["distinctOutcomes"],2);assert_eq!(result["observationsAcquired"],false);assert_eq!(result["actionAuthorized"],false);
 }
+
+#[test]
+fn native_repair_reconstructs_original_repository_module_and_relinks_caller(){
+    let source="FLAG = 'unrelated'\n\ndef entry(name):\n    return {\"name\": name, \"ready\": False}\n\ndef untouched(value):\n    return value\n";
+    let caller="from .policy import entry as build\n\ndef compose(name):\n    return {\"task\": build(name)}\n";
+    let snapshot=json!({"repositoryId":"isolated/project-work","revision":"original","files":[
+        {"path":"pkg/policy.py","module":"pkg.policy","source":source},
+        {"path":"pkg/caller.py","module":"pkg.caller","source":caller}]});
+    let entry=json!({"module":"pkg.policy","symbol":"entry"});
+    let consumer=json!({"module":"pkg.caller","symbol":"compose"});
+    let original=execute_cancelable(&json!({"operation":"cognition.engineering.repository.import","snapshot":snapshot,"entry":entry}),&stop()).unwrap();
+    let candidate=seek(execute_cancelable(&json!({"operation":"cognition.engineering.repair","program":original["program"],
+        "grammar":{"schema":"asterion.control.program-productions/1","start":"record","functions":{},"sourceDigests":{},"productions":[production("observed-readiness","boolean",json!({"op":"const","value":true}))]},
+        "observations":[row("repair-one",json!({"name":"delta"}),json!({"name":"delta","ready":true})),row("repair-two",json!({"name":"gamma"}),json!({"name":"gamma","ready":true}))],
+        "grant":{"steps":10000,"executionSteps":128,"memoryBytes":256<<20}}),&stop()).unwrap(),10000);
+    assert_eq!(candidate["state"],"candidate","{candidate}");
+    let request=json!({"operation":"cognition.engineering.repository.propose_repair","snapshot":snapshot,"entry":entry,"snapshotDigest":original["snapshotDigest"],"candidate":candidate["candidate"],"checks":[
+        {"entry":entry,"cases":[{"id":"independent-target","sourceRoot":"independent:target","partition":"evaluation","input":{"name":"élan"},"output":{"name":"élan","ready":true}}]},
+        {"entry":consumer,"cases":[{"id":"independent-caller","sourceRoot":"independent:caller","partition":"evaluation","input":{"name":"alpha"},"output":{"task":{"name":"alpha","ready":true}}}]}
+    ],"grant":{"memoryBytes":256<<20}});
+    let repair=execute_cancelable(&request,&stop()).unwrap();
+    assert_eq!(repair["state"],"repository-revision-proposed");
+    assert_eq!(repair["patch"]["sourcePath"],"pkg/policy.py");
+    let text=repair["patch"]["replacementSource"].as_str().unwrap();
+    assert!(text.contains("def untouched(value):\n    return value\n"));
+    assert!(text.contains("FLAG = 'unrelated'"));
+    for (i,job) in repair["assessmentJobs"].as_array().unwrap().iter().enumerate(){
+        let old=evaluation::resume_evaluation(&job["originalBehavior"],&json!({"steps":100,"executionSteps":1000}),&stop()).unwrap();
+        let new=evaluation::resume_evaluation(&job["relinkedBehavior"],&json!({"steps":100,"executionSteps":1000}),&stop()).unwrap();
+        assert_eq!(old["passed"],false);assert_eq!(new["passed"],true,"{new}");
+        if i==0{let native=evaluation::resume_evaluation(&job["constructedBehavior"],&json!({"steps":100,"executionSteps":1000}),&stop()).unwrap();assert_eq!(native["passed"],true);}
+    }
+    let mut stale=request.clone();stale["snapshot"]["files"][1]["source"]=json!(format!("{caller}\n# changed revision"));
+    assert!(execute_cancelable(&stale,&stop()).unwrap_err().starts_with("E_REVISION:"));
+    assert_eq!(repair["publicationAuthorized"],false);
+}

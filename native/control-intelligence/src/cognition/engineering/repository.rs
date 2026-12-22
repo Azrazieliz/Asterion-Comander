@@ -885,11 +885,13 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     }
     let mut joined = String::new();
     let mut line_offsets = BTreeMap::new();
+    let mut byte_offsets = BTreeMap::new();
     let mut closure = Vec::new();
     let mut lines = 0u64;
     for module in &linker.used_modules {
         let unit = &units[module];
         line_offsets.insert(module.clone(), lines);
+        byte_offsets.insert(module.clone(), joined.len());
         joined.push_str(unit.source);
         let terminated=unit.source.ends_with('\n')||unit.source.ends_with('\r');
         if !unit.source.ends_with('\n') {joined.push('\n');}
@@ -918,6 +920,23 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let linked = python_source::import(
         &json!({"source":joined,"sourcePath":"<exact-repository-closure>","definitions":definitions,"entry":qualified(&entry_module,&entry_symbol)}),
     )?;
+    // Recover the exact original-module coordinates rather than treating
+    // the synthetic joined closure as an editable file.
+    let origin=&units[&entry_module];
+    let base=byte_offsets[&entry_module] as u64;
+    let mut original_binding=linked["binding"].clone();
+    for key in ["definitionStartByte","expressionStartByte","expressionEndByte"]{
+        let local=original_binding[key].as_u64().and_then(|v|v.checked_sub(base))
+            .filter(|v|*v<=origin.source.len() as u64&&origin.source.is_char_boundary(*v as usize))
+            .ok_or("E_INVARIANT: linked source span outside original defining unit")?;
+        original_binding[key]=json!(local);
+    }
+    let start=original_binding["expressionStartByte"].as_u64().unwrap() as usize;
+    let end=original_binding["expressionEndByte"].as_u64().unwrap() as usize;
+    if start>end||original_binding["originalExpression"]!=origin.source[start..end]{return Err("E_INVARIANT: linked expression differs from original defining module".into());}
+    original_binding["entry"]=json!(entry_symbol);original_binding["sourcePath"]=json!(origin.path);
+    original_binding["module"]=json!(entry_module);original_binding["sourceSha256"]=json!(origin.sha256);
+    original_binding["parserAuthority"]=json!(if origin.syntax.is_none(){"native RustPython syntax from exact original bytes"}else{"supplied host syntax"});
     let semantics = analysis::analyze_program(&linked["program"], request.get("inputTypes"))?;
     let supplied = units
         .iter()
@@ -928,7 +947,7 @@ pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, Stri
     let closure_identity = json!({"repositoryId":repository,"revision":revision,"sourceClosure":closure,"entry":entry});
     Ok(
         json!({"state":"linked","schema":"asterion.control.repository-semantics/1","repositoryId":repository,"revision":revision,
-        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],
+        "snapshotDigest":digest("control.engineering.repository-snapshot",&identity)?,"closureDigest":digest("control.engineering.repository-closure",&closure_identity)?,"sourceUnits":supplied,"entry":entry,"sourceClosure":closure,"resolvedSymbols":source_symbols,"dependencyRoutes":dependency_routes,"binding":linked["binding"],"originalEntryBinding":original_binding,
         "providedSourceUnits":files.len(),"semanticallyReachedSourceUnits":linker.used_modules.len(),
         "semanticallyBoundSourceUnits":units.values().filter(|unit|unit.linked.get().is_some()).count(),"program":linked["program"],"programDigest":linked["binding"]["programDigest"],"semantics":semantics,
         "parserAuthority":if linker.used_modules.iter().all(|module|units[module].syntax.is_none()) {"native RustPython syntax from exact reached source bytes; native lexical linkage and lowering"} else {"native or supplied host syntax; native lexical linkage and lowering"},
