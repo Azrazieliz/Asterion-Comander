@@ -21,18 +21,21 @@ final class ControlReviewedEvidence {
     static final class Validation{
         private final Context app;private final java.util.List<Pin> pins;
         private final java.util.List<ControlRepositoryEvidence.Lease> repositories;
-        Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories){
-            this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);
+        private final java.util.List<ControlWorkEvidence.Lease> work;
+        Validation(Context app,java.util.List<Pin> pins,java.util.List<ControlRepositoryEvidence.Lease> repositories,java.util.List<ControlWorkEvidence.Lease> work){
+            this.app=app;this.pins=java.util.List.copyOf(pins);this.repositories=java.util.List.copyOf(repositories);this.work=java.util.List.copyOf(work);
         }
         boolean current(){
             try{for(Pin pin:pins)if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,pin.project(),pin.id(),pin.sha256()))return false;
-                for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;return true;}
+                for(ControlRepositoryEvidence.Lease repository:repositories)if(!repository.current())return false;
+                for(ControlWorkEvidence.Lease item:work)if(!item.current())return false;return true;}
             catch(Exception unavailable){return false;}
         }
     }
     private final Context app;
     private final ArrayList<Pin> pins=new ArrayList<>();
     private final ArrayList<ControlRepositoryEvidence.Lease> repositories=new ArrayList<>();
+    private final ArrayList<ControlWorkEvidence.Lease> work=new ArrayList<>();
     private final HashSet<String> roots=new HashSet<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
@@ -63,7 +66,7 @@ final class ControlReviewedEvidence {
         String language=SourceStructureLookup.language(name);
         addProject(project,id,null,language.isEmpty()?"document":"code-source",language,name);
     }
-    void documents(String project,AssistantProjectSelection selected,BooleanSupplier cancelled)throws Exception{
+    void documents(String project,String conversation,AssistantProjectSelection selected,BooleanSupplier cancelled)throws Exception{
         if(selected==null)return;
         if(!project.equals(selected.project))throw new SecurityException("selected_document_scope");
         Runtime runtime=Runtime.getRuntime();
@@ -76,13 +79,19 @@ final class ControlReviewedEvidence {
             String language=SourceStructureLookup.language(ref.name());
             addProject(project,ref.id(),ref.sha256(),language.isEmpty()?"document":"code-source",language,ref.name());
         }
-        ControlCognitionRuntime cognition=selected.repositories.isEmpty()?null:ControlCognitionRuntime.get(app);
+        ControlCognitionRuntime cognition=selected.repositories.isEmpty()&&selected.work.isEmpty()?null:ControlCognitionRuntime.get(app);
         for(AssistantProjectSelection.RepositoryRef ref:selected.repositories){
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
             ControlRepositoryEvidence.Admission admission=cognition.reviewedRepository(project,ref.taskId(),ref.snapshotDigest());
             addRepositoryLease(admission.lease());
             JSONArray evidence=admission.evidence();
             for(int i=0;i<evidence.length();i++){JSONObject row=evidence.getJSONObject(i);if(roots.add(row.getString("sourceRoot")))sources.put(row);}
+        }
+        for(AssistantProjectSelection.WorkRef ref:selected.work){
+            if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
+            ControlWorkEvidence.Admission admission=cognition.reviewedWork(project,conversation,ref.taskId(),ref.resultDigest());
+            addWorkLease(admission.lease());JSONObject row=admission.evidence();
+            if(roots.add(row.getString("sourceRoot")))sources.put(row);
         }
     }
     void captures(AssistantResearchSelection selected)throws Exception{
@@ -103,8 +112,12 @@ final class ControlReviewedEvidence {
         for(ControlRepositoryEvidence.Lease prior:repositories)if(prior.taskId().equals(lease.taskId())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project()))return;
         repositories.add(lease);
     }
-    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);}}
-    Validation validation(){return new Validation(app,pins,repositories);}
+    private void addWorkLease(ControlWorkEvidence.Lease lease){
+        for(ControlWorkEvidence.Lease prior:work)if(prior.id().equals(lease.id())&&prior.digest().equals(lease.digest())&&prior.project().equals(lease.project())&&prior.conversation().equals(lease.conversation()))return;
+        work.add(lease);
+    }
+    void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);}}
+    Validation validation(){return new Validation(app,pins,repositories,work);}
     boolean current(){return validation().current();}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){

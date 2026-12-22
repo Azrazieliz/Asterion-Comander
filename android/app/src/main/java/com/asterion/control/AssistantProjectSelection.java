@@ -8,14 +8,19 @@ import java.util.List;
 final class AssistantProjectSelection {
     record Ref(String id,String name,String sha256,long bytes){}
     record RepositoryRef(String taskId,String name,String snapshotDigest){}
+    record WorkRef(String taskId,String name,String resultDigest){}
     final String project;
     final List<Ref> refs;
     final List<RepositoryRef> repositories;
+    final List<WorkRef> work;
     AssistantProjectSelection(String project,List<Ref> refs){
         this(project,refs,List.of());
     }
     AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories){
-        if(project==null||project.isBlank()||refs==null||repositories==null||(refs.isEmpty()&&repositories.isEmpty()))throw new IllegalArgumentException("empty_project_selection");
+        this(project,refs,repositories,List.of());
+    }
+    AssistantProjectSelection(String project,List<Ref> refs,List<RepositoryRef> repositories,List<WorkRef> work){
+        if(project==null||project.isBlank()||refs==null||repositories==null||work==null||(refs.isEmpty()&&repositories.isEmpty()&&work.isEmpty()))throw new IllegalArgumentException("empty_project_selection");
         HashSet<String> ids=new HashSet<>();
         for(Ref r:refs){
             if(r==null||r.id()==null||!r.id().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
@@ -29,7 +34,13 @@ final class AssistantProjectSelection {
                 !repository.snapshotDigest().matches("[0-9a-f]{64}")||!taskIds.add(repository.taskId()))
                 throw new IllegalArgumentException("invalid_repository_selection");
         }
-        this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);
+        HashSet<String> workIds=new HashSet<>();
+        for(WorkRef selected:work){
+            if(selected==null||selected.taskId()==null||!selected.taskId().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||
+                selected.name()==null||selected.name().isBlank()||selected.resultDigest()==null||
+                !selected.resultDigest().matches("[0-9a-f]{64}")||!workIds.add(selected.taskId()))throw new IllegalArgumentException("invalid_work_selection");
+        }
+        this.project=project;this.refs=List.copyOf(refs);this.repositories=List.copyOf(repositories);this.work=List.copyOf(work);
     }
     boolean contains(String id){return refs.stream().anyMatch(r->r.id().equals(id));}
     long bytes(){
@@ -38,6 +49,7 @@ final class AssistantProjectSelection {
     String summary(){
         String documents=refs.isEmpty()?"":refs.size()+" reviewed project source"+(refs.size()==1?"":"s");
         String repos=repositories.isEmpty()?"":repositories.size()+" indexed repositor"+(repositories.size()==1?"y":"ies");
-        return documents.isEmpty()?repos:repos.isEmpty()?documents:documents+" + "+repos;
+        String workLabel=work.isEmpty()?"":work.size()+" native work result"+(work.size()==1?"":"s");
+        return java.util.stream.Stream.of(documents,repos,workLabel).filter(s->!s.isEmpty()).collect(java.util.stream.Collectors.joining(" + "));
     }
 }

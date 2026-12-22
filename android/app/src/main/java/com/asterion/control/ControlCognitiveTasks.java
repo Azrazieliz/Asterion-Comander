@@ -822,6 +822,18 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             .put("health",copy(health)).put("persistenceProblem",persistenceProblem).put("persistenceRetryable",retryableWrite);
     }
     public synchronized JSONObject task(String id)throws Exception{return publicTask(requireTask(id));}
+    /** Bound reviewed Work result; reject withdrawal or any changed receipt. */
+    synchronized boolean reviewedResultCurrent(String id,String digest,String project,String conversation){
+        try{
+            JSONObject row=requireTask(id),request=row.optJSONObject("request"),result=row.optJSONObject("result");
+            if(active.containsKey(id)||!java.util.Set.of("completed","blocked").contains(row.optString("status"))||
+                row.optBoolean("deletionPending",false)||!row.optString("requestedControl","").isEmpty()||
+                request==null||result==null||!project.equals(request.optString("project","General"))||
+                !request.optString("conversation_id","").isEmpty()&&!conversation.equals(request.opt("conversation_id"))||
+                !digest.equals(requestSha256(result)))return false;
+            requireEvidenceAvailable(request);requireEvidenceAvailable(result);return true;
+        }catch(Exception unavailable){return false;}
+    }
     /** Exact settled repository index identity, without copying its entire result on every reasoning quantum. */
     synchronized boolean repositoryIndexCurrent(String id,String digest,String project){
         try{

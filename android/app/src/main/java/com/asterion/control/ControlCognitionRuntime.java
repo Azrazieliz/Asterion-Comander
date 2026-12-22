@@ -359,6 +359,17 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.request(cognition,project,repositoryId,revision,sources);
         return submit(new JSONObject().put("objective","Index repository "+repositoryId+" at "+revision).put("request",request),false,true);
     }
+    JSONArray reviewedWorkChoices(String project,String conversation)throws Exception{
+        JSONArray result=new JSONArray(),rows=tasks.snapshot().optJSONArray("tasks");
+        for(int i=0;rows!=null&&i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i),choice=ControlWorkEvidence.selection(row,project,conversation);
+            if(choice!=null&&tasks.reviewedResultCurrent(choice.getString("taskId"),choice.getString("resultDigest"),project,conversation))result.put(choice);
+        }
+        return result;
+    }
+    ControlWorkEvidence.Admission reviewedWork(String project,String conversation,String task,String digest)throws Exception{
+        return ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
+    }
     JSONArray reviewedRepositoryChoices(String project)throws Exception{
         JSONArray result=new JSONArray(),rows=tasks.snapshot().optJSONArray("tasks");
         for(int i=0;rows!=null&&i<rows.length();i++){

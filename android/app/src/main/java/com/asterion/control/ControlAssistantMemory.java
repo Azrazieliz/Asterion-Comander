@@ -147,7 +147,9 @@ final class ControlAssistantMemory {
         JSONArray repositories=new JSONArray();
         for(AssistantProjectSelection.RepositoryRef ref:selected.repositories)repositories.put(new JSONObject()
             .put("taskId",ref.taskId()).put("name",ref.name()).put("snapshotDigest",ref.snapshotDigest()));
-        return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories);
+        JSONArray work=new JSONArray();for(AssistantProjectSelection.WorkRef ref:selected.work)work.put(new JSONObject()
+            .put("taskId",ref.taskId()).put("name",ref.name()).put("resultDigest",ref.resultDigest()));
+        return new JSONObject().put("project",selected.project).put("sources",rows).put("repositories",repositories).put("work",work);
     }
     private static AssistantProjectSelection decodeReviewedSelection(JSONObject value)throws Exception{
         if(value==null)return null;
@@ -158,7 +160,10 @@ final class ControlAssistantMemory {
         JSONArray repoRows=value.optJSONArray("repositories");ArrayList<AssistantProjectSelection.RepositoryRef> repositories=new ArrayList<>();
         for(int i=0;repoRows!=null&&i<repoRows.length();i++){JSONObject r=repoRows.getJSONObject(i);
             repositories.add(new AssistantProjectSelection.RepositoryRef(r.getString("taskId"),r.getString("name"),r.getString("snapshotDigest")));}
-        return new AssistantProjectSelection(value.getString("project"),refs,repositories);
+        JSONArray workRows=value.optJSONArray("work");ArrayList<AssistantProjectSelection.WorkRef> work=new ArrayList<>();
+        for(int i=0;workRows!=null&&i<workRows.length();i++){JSONObject r=workRows.getJSONObject(i);
+            work.add(new AssistantProjectSelection.WorkRef(r.getString("taskId"),r.getString("name"),r.getString("resultDigest")));}
+        return new AssistantProjectSelection(value.getString("project"),refs,repositories,work);
     }
     static JSONArray projectSources(Context c,String project)throws Exception{
         synchronized(LOCK){

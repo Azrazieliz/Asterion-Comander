@@ -206,7 +206,7 @@ final class AssistantSession {
                         if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
                         evidence.document(project,source.sourceId,source.sourceName);
                     }
-                    evidence.documents(project,reviewedSources,request::isCancelled);
+                    evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);

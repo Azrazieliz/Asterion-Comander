@@ -1746,11 +1746,12 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis","Select multiple project sources for analysis","Attach indexed repositories","Attach native work results"},(dialog,which)->{
                 if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==6){showReviewedProjectSelection(original.project);return;}
                 if(which==7){showReviewedRepositorySelection(original.project);return;}
+                if(which==8){showReviewedWorkSelection(original.project);return;}
                 if(which==4){chooseImage();return;}
                 if(which==5){chooseCameraImage();return;}
                 if(which==3){
@@ -1800,9 +1801,10 @@ public final class AssistantActivity extends Activity {
                                 }
                                 AssistantProjectSelection prior=owner.pendingReviewedSources;
                                 java.util.List<AssistantProjectSelection.RepositoryRef> repos=prior==null?java.util.List.of():prior.repositories;
-                                if(chosen.isEmpty()&&repos.isEmpty()){notice("Select at least one source, or cancel.");return;}
+                                java.util.List<AssistantProjectSelection.WorkRef> work=prior==null?java.util.List.of():prior.work;
+                                if(chosen.isEmpty()&&repos.isEmpty()&&work.isEmpty()){notice("Select at least one source, or cancel.");return;}
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen,repos));session.save(this);
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,chosen,repos,work));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
                                     owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
                                     notice("Could not save your selection. Previous attachments were kept.");
@@ -1849,12 +1851,13 @@ public final class AssistantActivity extends Activity {
                                 AssistantProjectSelection prior=owner.pendingReviewedSources;
                                 java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
                                 if(existingIndividual!=null)documents.add(existingIndividual);
-                                if(repos.isEmpty()&&documents.isEmpty()){notice("Select at least one repository, or cancel.");return;}
+                                java.util.List<AssistantProjectSelection.WorkRef> work=prior==null?java.util.List.of():prior.work;
+                                if(repos.isEmpty()&&documents.isEmpty()&&work.isEmpty()){notice("Select at least one repository, or cancel.");return;}
                                 String id=owner.pendingSourceId,name=owner.pendingSourceName;
                                 // A previously selected individual document remains
                                 // selected as a reviewed exact identity when possible.
                                 if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available. Review it before changing the attachments.");return;}
-                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos));session.save(this);
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work));session.save(this);
                                 if(!session.persistenceIssue.isEmpty()){
                                     owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
                                     notice("Could not save your selection. Previous attachments were kept.");
@@ -1864,6 +1867,57 @@ public final class AssistantActivity extends Activity {
                         }).setNegativeButton("Cancel",null).show();
                 });
             }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native repository indexes unavailable.");});}
+        });
+    }
+    private void showReviewedWorkSelection(String scope){
+        AssistantConversation owner=session.conversation;AssistantConversation.Review review=owner.review();String pendingId=owner.pendingSourceId;
+        session.work.execute(()->{
+            try{
+                JSONArray choices=ControlCognitionRuntime.get(this).reviewedWorkChoices(scope,owner.id);
+                AssistantProjectSelection.Ref individual=null;
+                if(!pendingId.isEmpty()){
+                    JSONArray documents=ControlAssistantMemory.projectSources(this,scope);
+                    for(int i=0;i<documents.length();i++){JSONObject row=documents.getJSONObject(i);
+                        if(pendingId.equals(row.opt("id"))){individual=new AssistantProjectSelection.Ref(pendingId,row.getString("name"),row.getString("sha256"),row.getLong("bytes"));break;}
+                    }
+                }
+                final AssistantProjectSelection.Ref existingIndividual=individual;
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||!review.matches(session.conversation)||!scope.equals(owner.project))return;
+                    if(choices.length()==0){notice("No current, reviewable native work results in this conversation or project.");return;}
+                    String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];
+                    for(int i=0;i<labels.length;i++){
+                        JSONObject row=choices.optJSONObject(i);labels[i]=row.optString("name")+" · "+row.optString("state");
+                        if(owner.pendingReviewedSources!=null)for(AssistantProjectSelection.WorkRef ref:owner.pendingReviewedSources.work)
+                            if(ref.taskId().equals(row.opt("taskId"))&&ref.resultDigest().equals(row.opt("resultDigest")))checked[i]=true;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Native work results for this objective")
+                        .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
+                        .setPositiveButton("Use selected",(d,w)->{
+                            if(!managementCurrent(review)||!scope.equals(owner.project))return;
+                            try{
+                                java.util.ArrayList<AssistantProjectSelection.WorkRef> work=new java.util.ArrayList<>();
+                                for(int i=0;i<checked.length;i++)if(checked[i]){
+                                    JSONObject row=choices.getJSONObject(i);
+                                    work.add(new AssistantProjectSelection.WorkRef(row.getString("taskId"),row.getString("name"),row.getString("resultDigest")));
+                                }
+                                AssistantProjectSelection prior=owner.pendingReviewedSources;
+                                java.util.ArrayList<AssistantProjectSelection.Ref> documents=new java.util.ArrayList<>(prior==null?java.util.List.of():prior.refs);
+                                if(existingIndividual!=null)documents.add(existingIndividual);
+                                java.util.List<AssistantProjectSelection.RepositoryRef> repos=prior==null?java.util.List.of():prior.repositories;
+                                if(work.isEmpty()&&documents.isEmpty()&&repos.isEmpty()){notice("Select at least one result, or cancel.");return;}
+                                String id=owner.pendingSourceId,name=owner.pendingSourceName;
+                                if(!id.isEmpty()&&existingIndividual==null){notice("The selected document is no longer available.");return;}
+                                owner.selectReviewedSources(new AssistantProjectSelection(scope,documents,repos,work));session.save(this);
+                                if(!session.persistenceIssue.isEmpty()){
+                                    owner.pendingReviewedSources=prior;owner.pendingSourceId=id;owner.pendingSourceName=name;
+                                    notice("Could not save your selection. Previous attachments were kept.");
+                                }else session.clearReviewedContext(owner);
+                                render();composer.requestFocus();
+                            }catch(Exception invalid){notice("Selected work identities could not be saved.");}
+                        }).setNegativeButton("Cancel",null).show();
+                });
+            }catch(Exception unavailable){runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice("Native work results unavailable.");});}
         });
     }
     private void showProjectSources(String scope){

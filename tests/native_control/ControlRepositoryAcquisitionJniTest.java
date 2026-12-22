@@ -149,6 +149,22 @@ public final class ControlRepositoryAcquisitionJniTest {
         JSONArray rustCases=new JSONArray().put(new JSONObject().put("entry",rustEntry).put("cases",new JSONArray().put(observation("held-rust-target","evaluation","élan",false))))
             .put(new JSONObject().put("entry",rustCaller).put("cases",new JSONArray().put(observation("held-rust-caller","evaluation","alpha",true))));
         String sourceRunDigest=ControlCognitiveTasks.requestSha256(sourceRunResult);
+        JSONArray workChoices=runtime.reviewedWorkChoices("Repository integration","reviewed-native-repo-chat");
+        check(workChoices.toString().contains(sourceRun)&&runtime.reviewedWorkChoices("Other project","reviewed-native-repo-chat").length()==0,
+            "Selected native Work evidence crossed project scope");
+        ControlWorkEvidence.Admission runEvidence=runtime.reviewedWork("Repository integration","reviewed-native-repo-chat",sourceRun,sourceRunDigest);
+        JSONObject workReviewed=runtime.converseReviewedEvidence(new JSONObject(reviewedRequest.toString()).put("objectiveId","reviewed-source-computation").put("requestId","reviewed-source-computation"),
+            reviewed.getJSONObject("context"),new JSONArray().put(runEvidence.evidence()),()->admitted.lease().current()&&runEvidence.lease().current(),false,()->false);
+        JSONArray workFacts=workReviewed.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");boolean observedValue=false,retainedIndex=false;
+        for(int i=0;i<workFacts.length();i++){JSONObject f=workFacts.getJSONObject(i),atom=f.getJSONObject("atom");
+            if("work_native_computed_value".equals(atom.opt("predicate"))&&"observed".equals(f.opt("epistemic"))){
+                JSONObject value=new JSONObject(atom.getJSONArray("arguments").getString(1));
+                observedValue="owned original".equals(value.opt("name"))&&!value.getBoolean("ready");
+            }
+            if("declares".equals(atom.opt("predicate"))&&"build".equals(atom.getJSONArray("arguments").optString(1)))retainedIndex=true;
+        }
+        check(observedValue&&retainedIndex&&!workReviewed.getBoolean("externalEffectsAuthorized"),
+            "Shared conversation did not combine actual source index and exact computation result");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
@@ -172,6 +188,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(!admitted.lease().current(),"Original source revocation left reviewed repository evidence available");
         boolean executionRevoked=false;try{work.task(sourceRun);}catch(IllegalArgumentException expected){executionRevoked=true;}
         check(executionRevoked,"Revoked repository source left the original source computation available");
+        check(!runEvidence.lease().current(),"Revoked original execution left its reviewed Work result lease available");
         boolean correctionRevoked=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);}
         catch(SecurityException|IllegalArgumentException expected){correctionRevoked=true;}
