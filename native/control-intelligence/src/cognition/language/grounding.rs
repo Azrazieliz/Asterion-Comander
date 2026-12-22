@@ -129,12 +129,19 @@ pub(super) fn ground(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
 pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let model=read_model(request)?;let lexeme=text(request,"lexeme")?;
     let candidates=model.lexical_meanings.get(lexeme).into_iter().flatten().filter(|row|row.value["kind"]=="executable-concept"&&
-        request.get("programDigest").is_none_or(|pin|pin==&row.value["programDigest"])).collect::<Vec<_>>();
+        request.get("programDigest").is_none_or(|pin|pin==&row.value["programDigest"])&&
+        request.get("evidenceDigest").is_none_or(|pin|pin==&row.value["evidenceDigest"])).collect::<Vec<_>>();
     if candidates.len()!=1{return Ok(json!({"state":if candidates.is_empty(){"unresolved"}else{"ambiguous-operational-meaning"},
         "alternatives":candidates.iter().map(|row|&row.value["programDigest"]).collect::<Vec<_>>(),"executionPerformed":false}));}
     let meaning=&candidates[0].value;
     if meaning["programDigest"]!=engineering::digest("control.engineering.source",&meaning["program"])?{return Err("E_LANGUAGE_GROUNDING: executable lexical revision mismatch".into());}
-    let binding=digest("control-language-apply-grounding",&json!({"model":model.revision,"lexeme":lexeme,"program":meaning["programDigest"],"input":request["input"]}))?;
+    let semantics=engineering::analyze_program(&meaning["program"],None)?;
+    if semantics["pure"]!=true||semantics["lexicallyClosed"]!=true{
+        return Err("E_LANGUAGE_GROUNDING: grounded executable concept must remain isolated and closed".into());
+    }
+    let mut identity=json!({"model":model.revision,"lexeme":lexeme,"program":meaning["programDigest"],"input":request["input"]});
+    if let Some(pin)=request.get("evidenceDigest"){identity["evidenceDigest"]=pin.clone();}
+    let binding=digest("control-language-apply-grounding",&identity)?;
     let state=if let Some(checkpoint)=request.get("checkpoint"){
         if checkpoint["schema"]!="asterion.control.grounded-application/1"||checkpoint["binding"]!=binding{return Err("E_LANGUAGE_GROUNDING: changed application continuation".into());}
         checkpoint["machine"].clone()
@@ -152,5 +159,5 @@ pub(super) fn apply(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     };
     Ok(json!({"state":result["state"],"result":result["result"],"receipt":result["receipt"],"blocker":result["blocker"],
         "checkpoint":{"schema":"asterion.control.grounded-application/1","binding":binding,"machine":result["checkpoint"]},
-        "programDigest":meaning["programDigest"],"sourceEvidence":candidates[0].sources,"externalEffectsAuthorized":false}))
+        "programDigest":meaning["programDigest"],"evidenceDigest":meaning["evidenceDigest"],"sourceEvidence":candidates[0].sources,"externalEffectsAuthorized":false}))
 }

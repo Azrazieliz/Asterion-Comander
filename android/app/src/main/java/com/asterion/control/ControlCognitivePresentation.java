@@ -261,6 +261,11 @@ public final class ControlCognitivePresentation {
                    certificate!=null&&Boolean.TRUE.equals(certificate.opt("certificate_recomputed")))
                     return new Reply(linear(exact,4000,"fr".equals(result.opt("responseLanguage"))),"completed");
             }
+            if("grounded-concept-computed".equals(status)&&answer!=null&&meaning!=null&&"apply-concept".equals(meaning.opt("act"))&&
+                noEffects&&Boolean.TRUE.equals(answers.opt("executionObserved"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
+                answers.opt("programDigest") instanceof String program&&!program.isBlank()&&program.equals(meaning.opt("programDigest"))&&
+                answers.opt("evidenceDigest") instanceof String evidence&&!evidence.isBlank()&&evidence.equals(meaning.opt("evidenceDigest")))
+                return new Reply(answer,"completed");
             if("translated".equals(status)&&answer!=null&&meaning!=null&&"translate".equals(meaning.opt("act"))&&
                 noEffects&&Boolean.TRUE.equals(answers.opt("semanticTransfer"))&&Boolean.FALSE.equals(answers.opt("worldFactsAsserted"))&&
                 Boolean.FALSE.equals(answers.opt("generalTranslationQualified"))&&answers.opt("targetLanguage") instanceof String target&&
@@ -313,6 +318,17 @@ public final class ControlCognitivePresentation {
         }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
                 &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
             message="I couldn’t tell which part of the relationship you’re asking about. Please name who or what you mean, and what you want to find out.";
+        }else if("linguistic-acquisition-required".equals(kind)){
+            JSONObject plan=result.optJSONObject("capabilityPlans");JSONArray objectives=plan==null?null:plan.optJSONArray("learningObjectives");
+            java.util.LinkedHashSet<String> surfaces=new java.util.LinkedHashSet<>();
+            if(objectives!=null)for(int i=0;i<objectives.length()&&surfaces.size()<3;i++){
+                JSONObject row=objectives.optJSONObject(i);if(row==null)continue;String value=row.optString("surface","").strip();
+                if(!value.isEmpty()&&value.length()<=80)surfaces.add("“"+value+"”");
+            }
+            message=surfaces.isEmpty()?"I could not establish the meaning of this request from the language knowledge I have. Please give me more context.":
+                "I found a possible sentence structure, but I need evidence about what "+String.join(", ",surfaces)+" means here.";
+            JSONArray candidates=plan==null?null:plan.optJSONArray("knownReferenceCandidates");
+            if(candidates!=null&&candidates.length()>0)message+=" I found possible references in the available knowledge, but haven't established which meaning is intended.";
         }else if("linguistic-evidence".equals(kind)||"linguistic-or-formal-evidence".equals(kind)){
             JSONObject detail=blocker.optJSONObject("detail");
             JSONObject linguistic=detail==null?null:detail.optJSONObject("linguistic");

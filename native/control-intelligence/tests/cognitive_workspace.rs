@@ -992,3 +992,67 @@ fn reviewed_source_revocation_removes_pending_external_text(){
     let revoked=dispatch(json!({"operation":"cognition.interact","checkpoint":pending["checkpoint"],"removeSources":["reviewed/revoked"]})).unwrap();
     assert_eq!(revoked["objectiveComplete"],false);assert!(!revoked.to_string().contains("Distinct private fixture delta seventeen"));
 }
+
+#[test]
+fn acquired_compositional_objective_selects_and_executes_a_grounded_concept(){
+    // Two distinct pure operational concepts are grounded on actual
+    // disjoint input/output observations; neither is a predefined chat mode.
+    let grounded=|label:&str,verb:&str|{
+        let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","body":{"op":"record","fields":{
+            "task":{"op":"const","value":label},"item":{"op":"input"}}}});
+        let id=format!("review-fixture:{label}");
+        let mut q=json!({"operation":"cognition.language.ground","model":model(),
+            "lexicalEvidence":[{"sourceWork":format!("lexical:{label}"),"sourceRoots":[format!("lexical-source:{label}")],"text":verb,
+                "lexicalSpan":[0,verb.chars().count()],"lexeme":id,"lemma":verb.to_ascii_lowercase(),"language":"en",
+                "category":"utterance","features":{"language":"en"}}],
+            "candidates":[{"program":program}],
+            "observations":[{"id":format!("fit:{label}"),"sourceRoot":format!("execution-fit:{label}"),"partition":"fit","input":"original","output":{"task":label,"item":"original"}}],
+            "evaluation":[{"id":format!("eval:{label}"),"sourceRoot":format!("execution-eval:{label}"),"partition":"evaluation","input":"independent","output":{"task":label,"item":"independent"}}],
+            "grant":{"steps":50000,"executionSteps":50000,"memoryBytes":268435456u64}});
+        let result=loop{let r=dispatch(q.clone()).unwrap();if r["state"]!="suspended"{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+        assert_eq!(result["state"],"grounded-within-observations");
+        assert_eq!(result["supportedCandidateIndices"],json!([0]));
+        assert_eq!(result["candidateResults"][0]["evaluation"]["passed"],true);
+        result["model"]["lexicalMeanings"][&id][0]["value"].clone()
+    };
+    let review=grounded("review","Review");
+    let summarize=grounded("summarize","Summarize");
+    let row=|id:&str,verb:&str,label:&str,item:&str,concept:&Value,part:&str|{
+        let source=format!("{verb} {item}.");
+        let meaning=json!({"act":"apply-concept","concept":concept,"input":item.to_ascii_lowercase()});
+        let features=json!({"language":"en","number":"singular"});
+        let end=source.chars().count();let ve=verb.chars().count();
+        let roots=if part=="fit"{json!([format!("alignment:{id}"),format!("execution-fit:{label}"),format!("execution-eval:{label}")])}
+            else{json!([format!("independent-alignment:{id}")])};
+        json!({"id":id,"sourceWork":format!("source:{id}"),"sourceRoots":roots,"partition":part,"language":"en","text":source,"events":[],
+            "tree":{"root":"objective","nodes":[
+                {"id":"object","category":"entity","features":features,"children":[],"lexeme":format!("fixture:entity:{}",item.to_ascii_lowercase()),
+                    "lemma":item,"language":"en","lexicalFeatures":features,"lexicalSpan":[ve+1,end-1],"spans":[[ve+1,end-1]],
+                    "meaning":item.to_ascii_lowercase(),"lexicalMeaning":item.to_ascii_lowercase()},
+                {"id":"objective","category":"utterance","features":features,"children":[{"role":"object","id":"object"}],
+                    "lexeme":format!("review-fixture:{label}"),"lemma":verb.to_ascii_lowercase(),"language":"en","lexicalFeatures":features,
+                    "lexicalSpan":[0,ve],"spans":[[0,end]],"meaning":meaning,"lexicalMeaning":concept,
+                    "semanticAlignment":{"/concept":"$lexical","/input":"object"}}
+            ]}})
+    };
+    let observations=vec![row("fit-review","Review","review","Alpha",&review,"fit"),
+        row("fit-summarize","Summarize","summarize","Beta",&summarize,"fit"),
+        row("held-composition","Review","review","Beta",&review,"selection")];
+    let acquired=dispatch(json!({"operation":"cognition.language.acquire","observations":observations,
+        "policy":{"maximumObservations":20,"minimumFitWorks":2,"minimumSelectionWorks":1,"maximumRules":100,"maximumLexemes":100,
+        "costScale":1000,"minimumSelectionExactFraction":1.0,
+        "grammarLimits":{"maximumNodes":512,"maximumStatesPerNode":1000,"maximumCombinations":1000000,"maximumSegments":8,"maximumTextBytes":65536}}})).unwrap();
+    assert_eq!(acquired["state"],"fitted");
+    assert!(acquired["semanticSelection"].as_array().unwrap().iter().all(|row|row["exact"]==true));
+    let mut objective=request("Summarize Alpha.","owner/unfamiliar-operational-composition");objective["model"]=acquired["model"].clone();
+    let result=finish(objective,20000);
+    assert_eq!(result["answers"]["status"],"grounded-concept-computed","{}",brief(&result));
+    assert_eq!(result["answers"]["result"],json!({"task":"summarize","item":"alpha"}));
+    assert_eq!(result["grounding"]["worldEffectsExecuted"],false);
+    assert_eq!(result["objectiveComplete"],true);
+    let mut unknown=request("Review UnseenArtifact.","owner/unfamiliar-lexical-object");unknown["model"]=acquired["model"].clone();
+    let partial=finish(unknown,20000);
+    assert_ne!(partial["answers"]["status"],"grounded-concept-computed");
+    assert_eq!(partial["objectiveComplete"],false);
+    assert_eq!(partial["capabilityPlans"]["kind"],"linguistic-acquisition","{}",brief(&partial));
+}

@@ -46,7 +46,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"grounded-concept"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -139,7 +139,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"))||s.meaning["composition"]==LEARNED_CONTEXT||
+    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"))||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
@@ -177,7 +177,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"))||s.phase=="adapt"||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"))||s.phase=="adapt"||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -202,6 +202,49 @@ fn atoms(value:&Value)->Result<Vec<Atom>,String>{
     let rows=value.get("atoms").ok_or("E_SEMANTIC_GAP: acquired speech act lacks compositional atoms")?;
     let a:Vec<Atom>=decode(rows,"interpreted atoms")?;if a.is_empty(){return Err("E_SEMANTIC_GAP: no interpreted proposition".into());}
     for atom in &a{atom.validate(false)?;}Ok(a)
+}
+/// Resolve an acquired operational composition only to a unique exact
+/// grounded concept in the active model. The utterance is never a program
+/// transport; arbitrary code or an ungrounded lexical alias cannot run here.
+fn concept_reference(s:&Interaction)->Result<(String,String,String,Value),String>{
+    let concept=&s.meaning["concept"];
+    if concept["kind"]!="executable-concept"{return Err("E_SEMANTIC_GAP: acquired executable concept required".into());}
+    let program=nonempty(concept,"programDigest")?;
+    let evidence=nonempty(concept,"evidenceDigest")?;
+    let input=s.meaning.get("input").cloned().ok_or("E_SEMANTIC_GAP: composed concept input missing")?;
+    if !semantic::variables(&input).is_empty(){return Err("E_SEMANTIC_GAP: unresolved concept input bindings".into());}
+    let mut stack=vec![&input];
+    while let Some(value)=stack.pop(){
+        if value["kind"]=="unresolved-lexical-reference"{return Err("E_SEMANTIC_GAP: unknown lexical concept input".into());}
+        match value{Value::Array(v)=>stack.extend(v),Value::Object(v)=>stack.extend(v.values()),_=>{}}
+    }
+    let mut candidates=BTreeSet::new();
+    if let Some(lexical)=s.model["lexicalMeanings"].as_object(){
+        for (id,rows) in lexical{
+            if s.meaning.get("lexeme").is_some_and(|pin|pin!=&json!(id)){continue;}
+            for row in rows.as_array().into_iter().flatten(){
+                let value=&row["value"];
+                if value["kind"]=="executable-concept"&&value["programDigest"]==program&&value["evidenceDigest"]==evidence
+                    &&concept.get("program").is_none_or(|p|p==&value["program"]){
+                    candidates.insert(id.clone());
+                }
+            }
+        }
+    }
+    if candidates.len()!=1{return Err("E_SEMANTIC_GAP: absent or ambiguous acquired operational concept".into());}
+    Ok((candidates.into_iter().next().unwrap(),program,evidence,input))
+}
+fn known_reference_candidates(s:&Interaction,objectives:&Value)->Vec<Value>{
+    let surfaces=objectives.as_array().into_iter().flatten().filter_map(|row|row["surface"].as_str()).collect::<BTreeSet<_>>();
+    let mut matches=BTreeMap::new();
+    for fact in &s.knowledge.bases{
+        for (index,term) in fact.atom.arguments.iter().enumerate(){
+            let Some(name)=term.as_str().filter(|v|surfaces.contains(v))else{continue;};
+            matches.entry(name.to_owned()).or_insert_with(Vec::new).push(json!({"predicate":fact.atom.predicate,"argumentIndex":index,
+                "epistemic":fact.epistemic,"sources":fact.sources,"actualReferenceResolved":false}));
+        }
+    }
+    matches.into_iter().map(|(surface,candidates)|json!({"surface":surface,"candidates":candidates})).collect()
 }
 fn experience(s:&mut Interaction,mechanism:&str,work:u64,resolved:Option<bool>,gap:Value){
     let sources=dependencies(s);let e=s.experiences.entry(mechanism.into()).or_default();e.dependencies.extend(sources);e.invocations=e.invocations.saturating_add(1);e.work=e.work.saturating_add(work);
@@ -874,8 +917,78 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         // no durable computational progress. Retain the source
                         // and wait for a different grant instead of retrying it.
                         s.blocker=json!({"kind":"formal-primitive-admission","detail":error,"renewableGrantRequired":true});
-                    }else{experience(s,"foundation.formal",1,Some(false),json!({"detail":error}));let linguistic=s.blocker.clone();reject(s,"linguistic-or-formal-evidence",json!({"linguistic":linguistic,"formalDiagnostic":error}));}
+                    }else{
+                        experience(s,"foundation.formal",1,Some(false),json!({"detail":error}));let linguistic=s.blocker.clone();
+                        if linguistic["kind"]=="linguistic-evidence"{
+                            s.phase="linguistic-investigate".into();s.pending=None;s.blocker=Value::Null;
+                        }else{reject(s,"linguistic-or-formal-evidence",json!({"linguistic":linguistic,"formalDiagnostic":error}));}
+                    }
                 }
+            }
+        },
+        "linguistic-investigate"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+            if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
+            let mut local_grant=grant.clone();local_grant["memoryBytes"]=json!(limit-parent);
+            let mut request=json!({"operation":"cognition.language.investigate","model":s.model,"text":s.text,
+                "sourceWork":s.source,"sourceRoots":[s.source],"grant":local_grant});
+            if s.language!="auto"{request["language"]=json!(s.language);}
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=language::execute_cancelable(&request,cancel)?;
+            let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);
+            let suspended=result["state"]=="suspended";
+            experience(s,"language.investigate",used,(!suspended).then_some(false),json!({"structuralSearch":result["state"],"unknowns":result["learningObjectives"].as_array().map_or(0,Vec::len)}));
+            if suspended{
+                s.pending=Some(result["checkpoint"].clone());
+                s.blocker=json!({"kind":result["blocker"],"policyBoundary":result["policyBoundary"],"detail":result["verificationDiagnostic"]});
+            }else{
+                s.pending=None;
+                let objectives=&result["learningObjectives"];
+                let references=known_reference_candidates(s,objectives);
+                let counts=objectives.as_array().map_or(0,Vec::len);
+                s.capability_plans=json!({"kind":"linguistic-acquisition","learningObjectives":objectives,"knownReferenceCandidates":references,
+                    "structuralSearchComplete":result["completeStructuralSearch"],"persistentModelChanged":false,"actualMeaningKnown":false,
+                    "worldFactsAsserted":false,"externalEffectsAuthorized":false});
+                s.answers=json!({"status":"linguistic-acquisition-required","learningObjectiveCount":counts,"actualMeaningKnown":false});
+                reject(s,"linguistic-acquisition-required",json!({"learningObjectiveCount":counts,"structuralSearchComplete":result["completeStructuralSearch"]}));
+            }
+        },
+        "grounded-concept"=>{
+            let (lexeme,program,evidence,input)=concept_reference(s)?;
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+            if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
+            let mut request=json!({"operation":"cognition.language.apply_grounded","model":s.model,"lexeme":lexeme,
+                "programDigest":program,"evidenceDigest":evidence,"input":input,
+                "grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=language::execute_cancelable(&request,cancel)?;
+            if result["externalEffectsAuthorized"]==true{return Err("E_PERMISSION: grounded concept attempted external effects".into());}
+            let suspended=result["state"]=="suspended";let completed=result["state"]=="completed";
+            let used=result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0);
+            experience(s,"language.grounded-concept",if completed{used.max(1)}else{used},(!suspended).then_some(completed),Value::Null);
+            if suspended{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if let Some(needed)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(needed.saturating_add(parent));}
+            }else if completed&&result["programDigest"]==program&&result["evidenceDigest"]==evidence&&result["externalEffectsAuthorized"]==false{
+                s.pending=None;
+                let value=result["result"].clone();let roots=result["sourceEvidence"].as_array().ok_or("E_EVIDENCE: grounded concept source evidence")?;
+                if roots.is_empty(){return Err("E_EVIDENCE: grounded concept has no source evidence".into());}
+                s.meaning["programDigest"]=json!(program);s.meaning["evidenceDigest"]=json!(evidence);
+                s.meaning["operandSources"]=json!(roots);
+                if !s.discourse.is_object(){s.discourse=json!({});}
+                let mut value_sources=roots.clone();value_sources.push(json!(s.source));value_sources.sort_by_key(Value::to_string);value_sources.dedup();
+                s.discourse["lastValue"]=value.clone();s.discourse["lastValueSource"]=json!(s.source);
+                s.discourse["lastValueSources"]=json!(value_sources);s.discourse["lastInvocation"]=Value::Null;
+                if let Some(record)=s.discourse.as_object_mut(){record.remove("exactValueSource");record.remove("lastQuantity");}
+                let text=value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string());
+                s.answers=json!({"status":"grounded-concept-computed","result":value,"programDigest":program,"evidenceDigest":evidence,
+                    "receipt":result["receipt"],"sourceEvidence":roots,"executionObserved":true,"externalEffectsAuthorized":false});
+                s.responses.push(json!({"state":"computed","text":text,"groundedConcept":true,"externalEffectsAuthorized":false}));
+                s.blocker=Value::Null;s.phase="done".into();
+            }else{
+                s.pending=None;reject(s,"operational-concept-evidence",json!({"state":result["state"],"alternatives":result["alternatives"],"externalEffectsAuthorized":false}));
             }
         },
         "interpret"=>{
@@ -898,6 +1011,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     s.phase="reason".into();
                 },
                 "query"|"count-query"|"alternative-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
+                "apply-concept"=>{match concept_reference(s){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),
             }
         },
@@ -1115,7 +1229,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     }
     s.turn=s.turn.checked_add(1).ok_or("E_RESOURCE: exact cognitive continuation counter")?;
     let answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
-    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"));
+    let completed=s.phase=="done"&&matches!(s.answers["status"].as_str(),Some("supported"|"refuted"|"attributed-rule-retained"|"formal-computed"|"linear-solved"|"learning-updated"|"translated"|"grounded-concept-computed"));
     let status=match s.phase.as_str(){"done"=>"answered","blocked"=>"unresolved","awaiting-action"=>"awaiting-action","deleted"=>"deleted",_=>"suspended"};
     let sources=dependencies(&s);
     // A verified answer to a proposed query establishes the answer, not the
