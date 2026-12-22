@@ -175,6 +175,42 @@ public final class ControlCognitiveTasksTest {
         File state=new File(directory,"cognitive-tasks.sealed");byte[] content=Files.readAllBytes(state.toPath());content[content.length-4]^=1;Files.write(state.toPath(),content);
         boolean rejected=false;try(ControlCognitiveTasks ignored=new ControlCognitiveTasks(directory,(r,e)->success(2),codec())){}catch(Exception expected){rejected=true;}check(rejected,"Tampered task evidence accepted or silently replaced by fresh empty state");
     }
+    private static void retainedLanguageModelAcrossUpgrade(File directory)throws Exception{
+        SecretKeySpec key=new SecretKeySpec(new byte[32],"AES");
+        ControlCognitiveStore store=new ControlCognitiveStore(directory,key);
+        ControlNativeCognition adapter=new ControlNativeCognition(store);
+        java.lang.reflect.Method prepare=ControlNativeCognition.class.getDeclaredMethod("prepare",JSONObject.class,ControlNativeCognition.Kernel.class);
+        java.lang.reflect.Method publish=ControlNativeCognition.class.getDeclaredMethod("prepareContextPublication",JSONObject.class,JSONObject.class,JSONObject.class);
+        prepare.setAccessible(true);publish.setAccessible(true);
+        // This fixture exercises host identity and encrypted source retention,
+        // not language inference or the quality of a native model.
+        JSONObject oldModel=new JSONObject().put("revision","model-old").put("evidence",new JSONArray().put("grammar-root"))
+            .put("sourceWorks",new JSONArray()).put("grammar",new JSONObject().put("testMarker","old-model"));
+        JSONObject bootstrap=new JSONObject().put("model",oldModel).put("originalSources",new JSONArray())
+            .put("annotationProducer","host-test");
+        JSONObject first=new JSONObject().put("objectiveId","first").put("conversation_id","pinned-language")
+            .put("project","General").put("text","first request").put("language","en").put("requestId","first");
+        JSONObject prepared=(JSONObject)prepare.invoke(adapter,first,(ControlNativeCognition.Kernel)(input->bootstrap));
+        String modelSource=prepared.getString("retainedLanguageModelSource");
+        JSONObject context=new JSONObject().put("modelRevision","model-old").put("knowledge",new JSONObject())
+            .put("selfModel",new JSONObject()).put("sourceDependencies",new JSONArray().put(prepared.getString("sourceId")).put("grammar-root"));
+        JSONObject result=new JSONObject().put("context",context).put("state","completed");
+        JSONObject publication=(JSONObject)publish.invoke(adapter,prepared,result,store.metadataSnapshot());
+        store.apply("memory.put",publication,"conversation:pinned-language");
+        JSONObject second=new JSONObject(first.toString()).put("objectiveId","second").put("requestId","second").put("text","second request");
+        JSONObject continued=(JSONObject)prepare.invoke(new ControlNativeCognition(store),second,
+            (ControlNativeCognition.Kernel)(input->{throw new AssertionError("Pinned language revision was replaced by bootstrap");}));
+        check(modelSource.equals(continued.getString("retainedLanguageModelSource")),"Model source identity changed");
+        check(oldModel.toString().equals(continued.getJSONObject("nativeRequest").getJSONObject("model").toString()),"Retained model bytes changed");
+        check(continued.getString("modelRevision").equals("model-old"),"Conversation changed grammar revision");
+        store.apply("source.delete",new JSONObject().put("id",modelSource),"device:control");
+        java.lang.reflect.Method read=ControlNativeCognition.class.getDeclaredMethod("readPinnedModel",String.class,String.class,String.class,String.class);
+        read.setAccessible(true);boolean revoked=false;
+        try{read.invoke(adapter,modelSource,"model-old",prepared.getString("retainedLanguageModelDigest"),
+            prepared.getString("retainedLanguageModelTextSha256"));}
+        catch(java.lang.reflect.InvocationTargetException expected){revoked=expected.getCause() instanceof SecurityException;}
+        check(revoked,"Deleted language model was silently reacquired from an old pin");
+    }
     private static void liveAuthenticatedRootFence(File directory)throws Exception{
         try(ControlCognitiveTasks tasks=new ControlCognitiveTasks(directory,(r,e)->success(1),codec())){
             tasks.submit(specification("retained","reasoning.proof",true));
@@ -523,7 +559,7 @@ public final class ControlCognitiveTasksTest {
             pressureDuringWriteOutage(new File(base,"pressure-outage-"+mode),mode);
         for(String mode:new String[]{"pair","memory","aggregate","pause","cancel","memory-drop","idle","thermal","dependency","reopen"})
             fairDrain(new File(base,"fair-drain-"+mode),mode);
-        exactSealedCoordinates(new File(base,"exact-coordinates"));liveAuthenticatedRootFence(new File(base,"live-root"));ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
+        exactSealedCoordinates(new File(base,"exact-coordinates"));liveAuthenticatedRootFence(new File(base,"live-root"));retainedLanguageModelAcrossUpgrade(new File(base,"retained-language"));ordinaryCompletionEvidence(new File(base,"ordinary-completion"));partialReceipt(new File(base,"partial-receipt"));
         crashRecovery(new File(base,"crash-safe"),"safe");crashRecovery(new File(base,"crash-effect"),"unsafe");
         System.out.println(checks+" durable worker behavior assertions passed; actual parallel execution and crash recovery tested; no phone/intelligence qualification claimed");
     }

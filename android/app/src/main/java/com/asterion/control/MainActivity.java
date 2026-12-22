@@ -4419,8 +4419,21 @@ public final class MainActivity extends Activity {
         boolean ready=direct.optBoolean("connected"),validated=network.optBoolean("validated");
         title.setText(ready?"Authenticated relay connected":direct.optString("phase","offline").replace('_',' '));
         title.setTextColor(ready?DesignSystem.TEAL:DesignSystem.WARNING);
-        networkText.setText(network.optString("network","offline")+" · "+(validated?"Internet validated":"Internet not validated")+
-          (network.optBoolean("metered")?" · Metered":"")+
+        JSONObject route=network.optJSONObject("route_evidence");
+        String topology="\nRoute details unavailable";
+        if(route!=null&&route.optBoolean("available")){
+          String transports=(route.optBoolean("wifi_present")?" Wi-Fi":"")+(route.optBoolean("cellular_present")?" Cellular":"")+(route.optBoolean("vpn_present")?" VPN":"");
+          topology="\nObserved routes:"+(transports.isEmpty()?" none":transports);
+          if(route.optBoolean("link_properties_available")){
+            String families=(route.optBoolean("ipv4_default_route")?" IPv4":"")+(route.optBoolean("ipv6_default_route")?" IPv6":"");
+            topology+="\nDefault route:"+(families.isEmpty()?" none observed":families)+
+              " · MTU "+(route.optInt("mtu")>0?String.valueOf(route.optInt("mtu")):"unknown")+
+              " · DNS "+route.optInt("dns_count");
+          }
+          topology+="\nNAT and independent reachability: not measured";
+        }
+        networkText.setText(network.optString("network","offline")+" · "+(validated?"OS internet validated":"OS internet not validated")+
+          (network.optBoolean("metered")?" · Metered":"")+topology+
           "\nLocal agent: "+(AgentService.running&&AgentService.listenerReady?"Ready":AgentService.running?"Starting":"Stopped"));
         long time=direct.optLong("wire_last_authenticated_frame_ms",0);
         last.setText("Last authenticated response\n"+(time>0?incidentTime(time):"None observed"));
