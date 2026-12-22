@@ -147,7 +147,10 @@ pub(super) fn selection_target(row:&Value)->Result<&Value,String>{
 }
 
 pub(super) fn complete_acquisition(request:&Value,acquired:&Value,model:LanguageModel,cancel:&AtomicBool)->Result<Value,String>{
-    let rows=array(request,"observations")?;
+    complete_acquisition_rows(request,array(request,"observations")?,acquired,model,cancel)
+}
+
+pub(super) fn complete_acquisition_rows(request:&Value,rows:&[Value],acquired:&Value,model:LanguageModel,cancel:&AtomicBool)->Result<Value,String>{
     let mut semantic_selection=Vec::new();
     for row in rows.iter().filter(|r|r["partition"]=="selection" && request["evaluateSemanticSelection"]!=false) {
         cancelled(cancel)?;

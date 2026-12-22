@@ -12,7 +12,7 @@ struct State {
     // currently installed code when an older exact import resumes.
     #[serde(default,skip_serializing_if="is_false")]
     english_relational_default:bool,
-    observations:Vec<Value>,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
+    observations:Value,source_documents:Vec<Value>,unresolved_alignments:Vec<Value>,
     acquisition:Option<Value>,selection_cursor:usize,selection_checkpoint:Option<Value>,selection:Vec<Value>,
     source_observations:usize,induction_attempts:u64,total_work:u64,state_digest:String,
     #[serde(default)] grammar_fit:Option<asterion_store::native_program::linguistic_acquisition::GrammarFit>,
@@ -23,8 +23,25 @@ struct State {
     #[serde(default)] native_admission:Value,
 }
 fn is_false(value:&bool)->bool{!*value}
-fn bytes<T:Serialize>(value:&T)->Result<u64,String>{Ok((serde_json::to_vec(value).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256))}
-fn seal(state:&mut State)->Result<(),String>{state.state_digest.clear();state.state_digest=digest("control-language-learning-checkpoint",&serde_json::to_value(&*state).map_err(|e|e.to_string())?)?;Ok(())}
+// A resident estimate must not allocate another serialized copy of the
+// very corpus it is trying to admit. Count the same wire bytes in place.
+fn bytes<T:Serialize>(value:&T)->Result<u64,String>{
+    #[derive(Default)] struct Counter(u64);
+    impl std::io::Write for Counter{
+        fn write(&mut self,chunk:&[u8])->std::io::Result<usize>{self.0=self.0.saturating_add(chunk.len()as u64);Ok(chunk.len())}
+        fn flush(&mut self)->std::io::Result<()>{Ok(())}
+    }
+    let mut counter=Counter::default();
+    serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;
+    Ok(counter.0.saturating_mul(4).saturating_add(256))
+}
+fn seal(state:&mut State)->Result<Value,String>{
+    state.state_digest.clear();
+    let mut encoded=serde_json::to_value(&*state).map_err(|e|e.to_string())?;
+    state.state_digest=digest("control-language-learning-checkpoint",&encoded)?;
+    encoded["stateDigest"]=json!(state.state_digest);
+    Ok(encoded)
+}
 fn charge(state:&mut State,consumed:&mut u64,work:u64)->Result<(),String>{state.total_work=state.total_work.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning progress overflow")?;*consumed=consumed.checked_add(work).ok_or("E_LANGUAGE_RESOURCE: learning grant overflow")?;Ok(())}
 fn physical(error:&str)->bool{["E_RESOURCE","E_BUDGET","E_LIMIT","E_CANCELLED"].iter().any(|prefix|error.starts_with(prefix))}
 
@@ -40,11 +57,11 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let identity=digest("control-language-learning-input",&json!({"documents":documents,"observations":observations,"criteria":criteria}))?;
     let mut state=if let Some(value)=request.get("checkpoint"){
         let mut state:State=serde_json::from_value(value.clone()).map_err(|e|format!("E_LANGUAGE_LEARNING_CHECKPOINT: {e}"))?;
-        if state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
+        if !state.observations.is_array()||state.schema!="asterion.control.language.learn/1"||state.input_digest!=identity{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: changed original sources or acceptance criteria".into());}
         let expected=state.state_digest.clone();seal(&mut state)?;if expected!=state.state_digest{return Err("E_LANGUAGE_LEARNING_CHECKPOINT: corrupted serialized computation".into());}state
     }else{State{schema:"asterion.control.language.learn/1".into(),input_digest:identity,phase:"sources".into(),source_cursor:0,byte_offset:0,sentence_ordinal:0,document_open:false,
         english_relational_default:documents.is_some(),
-        observations:Vec::new(),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
+        observations:Value::Array(Vec::new()),source_documents:Vec::new(),unresolved_alignments:Vec::new(),acquisition:None,selection_cursor:0,selection_checkpoint:None,selection:Vec::new(),
         source_observations:0,induction_attempts:0,total_work:0,state_digest:String::new(),grammar_fit:None,meaning_fit:None,native_fit:None,native_work:0,committed_induction_steps:0,native_admission:Value::Null}};
     let work=request["grant"]["work"].as_u64().unwrap_or(100000);let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
     let mut resident=bytes(&state)?.saturating_add(bytes(sources)?).saturating_add(65536);let mut consumed=0u64;let mut suspension=None;let mut diagnostic=None;
@@ -58,7 +75,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 let source=&sources[state.source_cursor];
                 if documents.is_none(){
                     let extra=bytes(source)?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
-                    state.observations.push(source.clone());state.source_observations+=1;state.source_cursor+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;continue;
+                    state.observations.as_array_mut().unwrap().push(source.clone());state.source_observations+=1;state.source_cursor+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;continue;
                 }
                 let original=text(source,"text")?;
                 if !state.document_open{
@@ -82,7 +99,7 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     "originalBlockSha256":asterion_store::persistence::hash(block.as_bytes()),"retainedSourceSha256":source["sourceSha256"]}))};
                 let extra=bytes(match &entry{Ok(row)|Err(row)=>row})?;if resident.saturating_add(extra)>memory{suspension=Some("memory");break;}
                 let record=state.source_documents.last_mut().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: source receipt")?;
-                match entry{Ok(row)=>{record["acceptedSentences"]=json!(record["acceptedSentences"].as_u64().unwrap_or(0)+1);state.observations.push(row);state.source_observations+=1;},
+                match entry{Ok(row)=>{record["acceptedSentences"]=json!(record["acceptedSentences"].as_u64().unwrap_or(0)+1);state.observations.as_array_mut().unwrap().push(row);state.source_observations+=1;},
                     Err(row)=>{record["rejectedSentences"]=json!(record["rejectedSentences"].as_u64().unwrap_or(0)+1);state.unresolved_alignments.push(row);}}
                 state.byte_offset=next;state.sentence_ordinal+=1;resident+=extra;charge(&mut state,&mut consumed,1)?;
             },
@@ -91,16 +108,16 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 let primitive=request["grant"]["primitiveWork"].as_u64().unwrap_or(limits.work);
                 let available=memory.saturating_sub(resident);
                 let mut numerical=asterion_store::owned_inference::Budget::new(available,primitive);
-                let rows=json!(state.observations);
+                let rows=&state.observations;
                 if state.grammar_fit.is_none(){
                     state.induction_attempts=state.induction_attempts.checked_add(1).ok_or("E_LANGUAGE_RESOURCE: induction attempt receipt")?;
-                    match asterion_store::native_program::linguistic_acquisition::GrammarFit::start(&rows,&request["policy"],&mut numerical,cancel){
+                    match asterion_store::native_program::linguistic_acquisition::GrammarFit::start(rows,&request["policy"],&mut numerical,cancel){
                         Ok(fit)=>state.grammar_fit=Some(fit),
                         Err(error)=>{let error=error.to_string();if physical(&error){state.native_work=state.native_work.saturating_add(numerical.work);diagnostic=Some(error);suspension=Some("induction-resource");break;}return Err(error);}
                     }
                 }
                 let fit=state.grammar_fit.as_mut().unwrap();let before=fit.total_steps;
-                let advanced=fit.advance(&rows,&request["policy"],work-consumed,&mut numerical,cancel);
+                let advanced=fit.advance(rows,&request["policy"],work-consumed,&mut numerical,cancel);
                 let used=fit.total_steps-before;
                 state.committed_induction_steps=state.committed_induction_steps.checked_add(used).ok_or("E_LANGUAGE_RESOURCE: induction progress overflow")?;
                 state.native_work=state.native_work.checked_add(numerical.work).ok_or("E_LANGUAGE_RESOURCE: native work count")?;
@@ -118,25 +135,25 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "semantics"=>{
                 let meaning=state.meaning_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: semantic fit state")?;
                 let fitted=state.native_fit.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: native grammar")?;
-                if meaning.row_cursor<state.observations.len(){
-                    let delta=meaning.prepare_step(&state.observations,&fitted["grammar"],cancel)?;
+                if meaning.row_cursor<state.observations.as_array().unwrap().len(){
+                    let delta=meaning.prepare_step(state.observations.as_array().unwrap(),&fitted["grammar"],cancel)?;
                     let required=resident.saturating_add(delta.growth(meaning)?);
                     if required.saturating_add(delta.staging_bytes()?)>memory{suspension=Some("memory");break;}
                     if cancel.load(Ordering::Acquire){suspension=Some("cancelled");break;}
                     state.meaning_fit.as_mut().unwrap().apply_step(delta);
                     resident=required;charge(&mut state,&mut consumed,1)?;continue;
                 }
-                let model=meaning.clone().finish(&state.observations,fitted["grammar"].clone())?;
-                let mut fit=request.clone();fit.as_object_mut().unwrap().remove("checkpoint");fit["observations"]=json!(state.observations);fit["evaluateSemanticSelection"]=json!(false);
-                let mut acquired=acquisition::complete_acquisition(&fit,fitted,model,cancel)?;acquired["nativeAdmission"]=state.native_admission.clone();
-                let selection=state.observations.iter().filter(|row|row["partition"]=="selection").cloned().collect::<Vec<_>>();
+                let model=meaning.clone().finish(state.observations.as_array().unwrap(),fitted["grammar"].clone())?;
+                let fit=json!({"evaluateSemanticSelection":false});
+                let mut acquired=acquisition::complete_acquisition_rows(&fit,state.observations.as_array().unwrap(),fitted,model,cancel)?;acquired["nativeAdmission"]=state.native_admission.clone();
+                let selection=state.observations.as_array().unwrap().iter().filter(|row|row["partition"]=="selection").cloned().collect::<Vec<_>>();
                 let next=resident.saturating_sub(bytes(&state.observations)?).saturating_sub(bytes(meaning)?).saturating_sub(bytes(fitted)?).saturating_add(bytes(&selection)?).saturating_add(bytes(&acquired)?);
                 if next>memory{suspension=Some("memory");break;}
-                state.observations=selection;state.acquisition=Some(acquired);state.meaning_fit=None;state.native_fit=None;state.phase="selection".into();resident=next;
+                state.observations=Value::Array(selection);state.acquisition=Some(acquired);state.meaning_fit=None;state.native_fit=None;state.phase="selection".into();resident=next;
                 charge(&mut state,&mut consumed,1)?;
             },
             "selection"=>{
-                if state.selection_cursor>=state.observations.len(){state.phase="done".into();continue;}
+                if state.selection_cursor>=state.observations.as_array().unwrap().len(){state.phase="done".into();continue;}
                 let row=&state.observations[state.selection_cursor];
                 let expected=acquisition::selection_target(row)?;
                 let acquired=state.acquisition.as_ref().ok_or("E_LANGUAGE_LEARNING_CHECKPOINT: fitted model")?;
@@ -164,13 +181,15 @@ pub(super) fn learn(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "importedObservations":state.source_observations,"selectionCursor":state.selection_cursor,"inductionAttempts":state.induction_attempts,"committedInductionSteps":state.committed_induction_steps,"grammarPhase":state.grammar_fit.as_ref().map(|fit|fit.phase.clone()),"residentEstimateBytes":resident});
     let model=if complete{acquired.map(|v|v["model"].clone()).unwrap_or(Value::Null)}else{Value::Null};
     let surface=if complete{acquired.map(|v|v["surfaceSelection"].clone()).unwrap_or(Value::Null)}else{Value::Null};
-    let checkpoint=if complete{Value::Null}else{seal(&mut state)?;serde_json::to_value(&state).map_err(|e|e.to_string())?};
+    let checkpoint=if complete{Value::Null}else{seal(&mut state)?};
     let admission_reason=match suspension{Some("induction-resource"|"selection-resource")=>Some(if diagnostic.as_deref().is_some_and(|error|error.contains("memory")){"memory"}else if diagnostic.as_deref().is_some_and(|error|error.starts_with("E_CANCELLED")){"cancelled"}else{"primitive-grant"}),_=>suspension};
-    Ok(json!({"state":status,"phase":state.phase,"model":model,"checkpoint":checkpoint,"progress":progress,"suspension":suspension,"reason":admission_reason,"diagnostic":diagnostic,"policyBoundary":policy_boundary(diagnostic.as_deref()),
+    let mut result=json!({"state":status,"phase":state.phase,"model":model,"progress":progress,"suspension":suspension,"reason":admission_reason,"diagnostic":diagnostic,"policyBoundary":policy_boundary(diagnostic.as_deref()),
         "surfaceSelectionState":surface_state,"surfaceSelection":surface,"semanticSelection":state.selection,"semanticSelectionExact":semantic_exact,
         "sourceDocuments":state.source_documents,"unresolvedAlignments":state.unresolved_alignments,
         "selectionParametersUpdated":false,"generalLanguageQualified":false,"worldFactsAsserted":false,"rawTextUnderstood":false,
         "inductionBoundary":{"atomic":false,"internalInductionCheckpoint":true,"semanticInductionCheckpoint":true,"minimumCommitUnit":"one aligned node, rule, or independent surface comparison","resourceFailureRetainsPriorSourceWork":true,"nativeAdmission":state.native_admission,
             "committedInductionSteps":state.committed_induction_steps,"nativeWork":state.native_work,"workAccounting":"source, grammar-node, semantic-node and selection transitions; native primitive work separately accounted"},
-        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"}))
+        "checkpointAuthority":"host-owned durable cognition; digest detects corruption, not an authorization signature"});
+    result["checkpoint"]=checkpoint;
+    Ok(result)
 }
