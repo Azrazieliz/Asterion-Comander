@@ -161,11 +161,12 @@ fn licensed_token_end(source:&str,end:usize,misc:&str)->bool{
         ||misc.split('|').any(|entry|entry=="SpaceAfter=No"))
 }
 
-fn english_observation(output:&mut Vec<Value>,limit:usize,document:&Value,sentence:&str,roots:&[Value],
+fn original_lexical_observation(output:&mut Vec<Value>,limit:usize,document:&Value,sentence:&str,roots:&[Value],
                        fields:&[&str],span:(usize,usize))->Result<bool,String>{
     let observation=(||->Option<Value>{
     if fields[2].is_empty()||fields[2]=="_"||fields[3].is_empty()||fields[3]=="_"{return None;}
-    let mut features=Features::from([("language".into(),"en".into())]);
+    let language=document["language"].as_str()?;
+    let mut features=Features::from([("language".into(),language.into())]);
     if fields[5]!="_"{
         for feature in fields[5].split('|'){
             let (key,value)=feature.split_once('=')?;
@@ -174,7 +175,7 @@ fn english_observation(output:&mut Vec<Value>,limit:usize,document:&Value,senten
     }
     Some(json!({"id":format!("{}:{sentence}:token-{}",document["id"].as_str()?,fields[0]),
         "sourceWork":document["sourceWork"],"sourceRoots":roots,"partition":document["partition"],
-        "lemma":fields[2],"surface":fields[1],"language":"en","category":fields[3],"features":features,
+        "lemma":fields[2],"surface":fields[1],"language":language,"category":fields[3],"features":features,
         "originalSentenceId":sentence,"sourceByteSpan":span,"sourceDocumentSha256":document["sourceSha256"]}))
     })();
     let Some(observation)=observation else{return Ok(false);};
@@ -183,7 +184,7 @@ fn english_observation(output:&mut Vec<Value>,limit:usize,document:&Value,senten
     Ok(true)
 }
 
-fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:&mut Vec<Value>,limit:usize,
+fn original_lexical_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:&mut Vec<Value>,limit:usize,
                  cancel:&AtomicBool)->Result<Vec<&'static str>,String>{
     let mut source=None;let mut identifier=None;let mut rows=Vec::new();
     for line in block.lines(){
@@ -231,7 +232,7 @@ fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:
             }
             if exact&&offset==end{
                 for(row,span)in candidates{
-                    if !english_observation(output,limit,document,identifier,roots,row,span)?{
+                    if !original_lexical_observation(output,limit,document,identifier,roots,row,span)?{
                         withheld.push("missing-or-invalid-original-lexical-features");
                     }
                 }
@@ -247,7 +248,7 @@ fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:
         if !licensed_token_end(source,span.1,fields[9]){
             withheld.push("unlicensed-original-token-boundary");break;
         }
-        if !english_observation(output,limit,document,identifier,roots,fields,span)?{
+        if !original_lexical_observation(output,limit,document,identifier,roots,fields,span)?{
             withheld.push("missing-or-invalid-original-lexical-features");
         }
         cursor=span.1;index+=1;expected+=1;
@@ -259,7 +260,7 @@ fn english_block(block:&str,document:&Value,ordinal:usize,roots:&[Value],output:
     Ok(withheld)
 }
 
-fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
+fn original_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
     ->Result<(Vec<Value>,Value,Value),String>{
     let mut observations=Vec::new();let mut receipts=Vec::new();let mut issues=Vec::new();
     for document in documents{
@@ -268,7 +269,7 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
         let hash=asterion_store::persistence::hash(original.as_bytes());
         if text(document,"sourceSha256")?!=hash{return Err("E_LANGUAGE_EVIDENCE: original corpus bytes differ from pinned source digest".into());}
         if !matches!(text(document,"partition")?,"fit"|"selection"){return Err("E_LANGUAGE_EVIDENCE: original corpus partition".into());}
-        text(document,"id")?;text(document,"sourceWork")?;
+        text(document,"id")?;text(document,"sourceWork")?;text(document,"language")?;
         let mut roots=array(document,"sourceRoots")?.clone();
         if roots.is_empty(){return Err("E_LANGUAGE_EVIDENCE: missing original corpus roots".into());}
         if !roots.iter().any(|root|root==hash.as_str()){roots.push(json!(hash));}
@@ -283,7 +284,7 @@ fn english_morphology_sources(documents:&[Value],limit:usize,cancel:&AtomicBool)
             let block=original.get(start..end).ok_or("E_LANGUAGE_ALIGNMENT: corpus block boundary")?;
             start=offset;if block.trim().is_empty(){continue;}
             let previous=observations.len();
-            let withheld=english_block(block,document,ordinal,&roots,&mut observations,limit,cancel)?;
+            let withheld=original_lexical_block(block,document,ordinal,&roots,&mut observations,limit,cancel)?;
             ordinal+=1;
             if observations.len()==previous{rejected+=1;}else{accepted+=1;if !withheld.is_empty(){partial+=1;}}
             if !withheld.is_empty(){
@@ -450,37 +451,58 @@ fn attach_english_morphology(request:&Value,reply:&mut Value,documents:&[Value],
     Ok(())
 }
 
+// Inspect exact lexical evidence without fitting any parameters. This is
+// the same alignment pass consumed by morphology, so independent scorers
+// need not reconstruct token identities from only complete dependency trees.
+pub(super) fn import_lexical(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let documents=array(request,"documents")?;
+    let limit=request["policy"]["maximumObservations"].as_u64().and_then(|value|usize::try_from(value).ok())
+        .ok_or("E_LANGUAGE_INPUT: morphology observation admission")?;
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel)?;
+    Ok(json!({"state":"imported","observations":observations,"corpusDocuments":receipts,"unresolvedAlignments":issues,
+        "alignmentScope":"exact-original-token-spans-independent-of-dependency-replay","selectionUsedToFit":false,
+        "canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false}))
+}
+
 pub(super) fn morphology(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let documents=array(request,"documents")?;
-    if !documents.is_empty()&&documents.iter().all(|document|document["language"]=="en"){
-        let limit=request["policy"]["maximumObservations"].as_u64().and_then(|value|usize::try_from(value).ok())
-            .ok_or("E_LANGUAGE_INPUT: morphology observation admission")?;
-        let (observations,receipts,issues)=english_morphology_sources(documents,limit,cancel)?;
-        let count=observations.len();
-        let result=native("text.acquire-morphology",json!({"observations":observations,"policy":request["policy"]}),request,cancel)?;
-        let mut reply=json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
-            "lexicalObservationCount":count,"corpusDocuments":receipts,"unresolvedAlignments":issues,
-            "alignmentScope":"exact-english-token-spans-independent-of-dependency-replay",
-            "selectionUsedToFit":false,"canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
-        attach_english_morphology(request,&mut reply,documents,&observations,cancel)?;
-        return Ok(reply);
-    }
-    let mut imported=import(request,cancel)?;let mut observations=Vec::new();
-    let sentences=imported["observations"].take();
-    let Value::Array(sentences)=sentences else{return Err("E_LANGUAGE_ALIGNMENT: corpus observations".into());};
-    for sentence in sentences{
-        cancelled(cancel)?;
-        let chars=text(&sentence,"text")?.chars().collect::<Vec<_>>();
-        for node in array(&sentence["tree"],"nodes")?{
-            if node["lexeme"].is_null(){continue;}let span=node["lexicalSpan"].as_array().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical span")?;
-            let start=span[0].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical start")? as usize;let end=span[1].as_u64().ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical end")? as usize;
-            let surface=chars.get(start..end).ok_or("E_LANGUAGE_ALIGNMENT: corpus lexical extent")?.iter().collect::<String>();
-            observations.push(json!({"id":format!("{}:{}",text(&sentence,"id")?,text(node,"id")?),"sourceWork":sentence["sourceWork"],"sourceRoots":sentence["sourceRoots"],"partition":sentence["partition"],
-                "lemma":node["lemma"],"surface":surface,"language":sentence["language"],"category":node["category"],"features":node["lexicalFeatures"]}));
+    let limit=request["policy"]["maximumObservations"].as_u64().and_then(|value|usize::try_from(value).ok())
+        .ok_or("E_LANGUAGE_INPUT: morphology observation admission")?;
+    let english=!documents.is_empty()&&documents.iter().all(|document|document["language"]=="en");
+    // Literal lexical evidence is independent of whether the whole
+    // dependency tree can replay. This matters for fused German tokens,
+    // language-specific segmentation, and partially annotated originals.
+    // The existing independently qualified English-only model attachment
+    // remains separate; no other language is implicitly installed.
+    let (observations,receipts,issues)=original_morphology_sources(documents,limit,cancel)?;
+    let count=observations.len();
+    let result=native("text.acquire-morphology",json!({"observations":observations,"policy":request["policy"]}),request,cancel)?;
+    let alignment=if english{"exact-english-token-spans-independent-of-dependency-replay"}else{"exact-original-token-spans-independent-of-dependency-replay"};
+    let mut reply=json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
+        "lexicalObservationCount":count,"corpusDocuments":receipts,"unresolvedAlignments":issues,
+        "alignmentScope":alignment,"selectionUsedToFit":false,"canonicalWrite":false,"generalLanguageQualified":false,"worldFactsAsserted":false});
+    if english{attach_english_morphology(request,&mut reply,documents,&observations,cancel)?;}
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod original_lexical_tests{
+    use super::*;
+    #[test]
+    fn fused_original_keeps_surrounding_literal_forms_without_inventing_components(){
+        let text="# sent_id = fit-1\n# text = Wir warten im Garten.\n1\tWir\twir\tPRON\t_\t_\t2\tnsubj\t_\t_\n2\twarten\twarten\tVERB\t_\t_\t0\troot\t_\t_\n3-4\tim\t_\t_\t_\t_\t_\t_\t_\t_\n3\tin\tin\tADP\t_\t_\t5\tcase\t_\t_\n4\tdem\tder\tDET\t_\tCase=Dat\t5\tdet\t_\t_\n5\tGarten\tGarten\tNOUN\t_\t_\t2\tobl\t_\tSpaceAfter=No\n6\t.\t.\tPUNCT\t_\t_\t2\tpunct\t_\t_\n\n";
+        let hash=asterion_store::persistence::hash(text.as_bytes());
+        let source=json!({"id":"fit-original","sourceWork":"fit-work","sourceSha256":hash,"sourceRoots":[hash],"partition":"fit","language":"de","text":text});
+        let (rows,receipts,issues)=original_morphology_sources(&[source],16,&AtomicBool::new(false)).unwrap();
+        let actual=rows.iter().map(|row|row["surface"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(actual,["Wir","warten","Garten","."]);
+        assert!(rows.iter().all(|row|row["language"]=="de"&&row["features"]["language"]=="de"&&row["partition"]=="fit"));
+        assert_eq!(receipts[0]["partiallyAlignedSentences"],1);
+        assert!(issues[0]["withheldReasons"].as_array().unwrap().iter().any(|reason|reason=="multiword-component-forms-do-not-replay-original-token"));
+        for row in rows{
+            let a=row["sourceByteSpan"][0].as_u64().unwrap() as usize;
+            let z=row["sourceByteSpan"][1].as_u64().unwrap() as usize;
+            assert_eq!(&"Wir warten im Garten."[a..z],row["surface"].as_str().unwrap());
         }
     }
-    let result=native("text.acquire-morphology",json!({"observations":observations,"policy":request["policy"]}),request,cancel)?;
-    Ok(json!({"state":result["state"],"morphology":result["morphology"],"selection":result["selection"],"exactFraction":result["exactFraction"],
-        "lexicalObservationCount":observations.len(),"corpusDocuments":imported["documents"],"unresolvedAlignments":imported["unresolvedAlignments"],
-        "selectionUsedToFit":false,"generalLanguageQualified":false,"worldFactsAsserted":false}))
 }

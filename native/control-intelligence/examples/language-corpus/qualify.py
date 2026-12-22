@@ -71,7 +71,7 @@ def invoke(request):
 build = invoke({"operation": "foundation.inspect"})
 native_build = {key: build[key] for key in ("controlSourceRevision", "sourceDirtyAtBuild", "wp09Revision", "host")}
 started = time.perf_counter()
-imported = invoke({"operation": "cognition.language.import_conllu", "documents": documents})
+imported = None if args.mode == "morphology" else invoke({"operation": "cognition.language.import_conllu", "documents": documents})
 args.continuations.mkdir(parents=True, exist_ok=True)
 if args.mode == "morphology":
     policy = {"maximumObservations": 100000, "minimumFitWorks": 2, "minimumSelectionWorks": 1,
@@ -81,17 +81,14 @@ if args.mode == "morphology":
                        "policy": policy, "limits": {"work": 50000000, "read_bytes": 67108864,
                        "output_bytes": 67108864, "memory_bytes": 536870912, "depth": 256, "branches": 1000000}})
     (args.continuations / "morphology-response.json").write_text(json.dumps(acquired, ensure_ascii=False))
-    lexical = {}
-    fit_lemmas = set()
-    for row in imported["observations"]:
-        for node in row["tree"]["nodes"]:
-            if node.get("lexeme") is not None:
-                start, end = node["lexicalSpan"]
-                lexical[row["id"] + ":" + node["id"]] = {
-                    "lemma": node["lemma"], "surface": row["text"][start:end],
-                    "language": row["language"], "category": node["category"]}
-                if row["partition"] == "fit":
-                    fit_lemmas.add((row["language"], node["lemma"]))
+    lexical_import = invoke({"operation": "cognition.language.import_corpus_lexical",
+                             "documents": documents, "policy": policy})
+    if lexical_import["corpusDocuments"] != acquired["corpusDocuments"]:
+        raise RuntimeError("Independent lexical source alignment changed")
+    lexical = {row["id"]: row for row in lexical_import["observations"]}
+    if len(lexical) != acquired["lexicalObservationCount"]:
+        raise RuntimeError("Duplicate or missing original lexical observation")
+    fit_lemmas = {(row["language"], row["lemma"]) for row in lexical.values() if row["partition"] == "fit"}
     selected = acquired["selection"]
     def independently_novel(row):
         value = lexical[row["id"]]
