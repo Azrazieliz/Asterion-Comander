@@ -482,6 +482,24 @@ public final class ControlCognitionRuntime {
             });}
         finally{conversationalCancellation.remove();}
     }
+    JSONObject analyzeSelectedSource(String project,String sourceId,String original,String language,String invocation,
+                                     java.util.function.BooleanSupplier cancelled)throws Exception{
+        String digest=sha256(original);
+        if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,sourceId,digest))
+            throw new SecurityException("selected_source_revision_revoked");
+        JSONObject request=new JSONObject().put("operation","reasoning.analyze_source").put("requestId",invocation)
+            .put("files",new JSONArray().put(new JSONObject().put("path","selected-source").put("language",language)
+                .put("source",original).put("revision",digest)));
+        request.put("memory_bytes",resourceReservation(request));
+        conversationalCancellation.set(cancelled);
+        try{
+            JSONObject result=cognitiveQuantum(request);
+            if(cancelled.getAsBoolean())throw new InterruptedException("source_analysis_cancelled");
+            if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,sourceId,digest))
+                throw new SecurityException("selected_source_revision_revoked");
+            return result;
+        }finally{conversationalCancellation.remove();}
+    }
     JSONObject answerSelectedDocument(String project,String sourceId,String original,String question,String invocation,
                                       java.util.function.BooleanSupplier cancelled)throws Exception{
         String digest=sha256(original);

@@ -42,6 +42,17 @@ public final class ControlDocumentQuestionJniTest {
         catch(InterruptedException expected){stopped=true;}
         require(stopped,"Document Stop ignored");
         require(DocumentLookup.nativeQuestion("Does Nexus use memory?")&&!DocumentLookup.nativeQuestion("Quote page 3"),"Explicit lookup route changed");
+        String code="class Calculator { int add(int left, int right) { return left+right; } int twice(int x) { return add(x,x); } }";
+        JSONObject structure=NativeControlKernel.call(new JSONObject().put("operation","reasoning.analyze_source")
+            .put("files",new org.json.JSONArray().put(new JSONObject().put("path","selected-source").put("language","java").put("source",code))));
+        require(SourceStructureLookup.requested("List functions","Calculator.java")&&!SourceStructureLookup.requested("Replace add","Calculator.java"),
+            "Code source query was not clearly separated from editing");
+        DocumentLookup.Answer inventory=SourceStructureLookup.present(code,"selected-source","java","List functions",structure);
+        require(inventory!=null&&inventory.complete()&&inventory.text().contains("function add")&&
+            inventory.text().contains("function twice")&&inventory.text().contains("not compiler-resolved")&&
+            inventory.text().contains("candidate"),"Native source structure was not presented with lexical limits");
+        require(SourceStructureLookup.present(code+" ", "selected-source","java","List functions",structure)==null,
+            "Changed source received prior code structure");
         System.out.println("Actual native document question and source readback passed");
     }
 }

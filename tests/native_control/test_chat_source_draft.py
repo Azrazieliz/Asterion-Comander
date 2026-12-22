@@ -74,12 +74,18 @@ final class DraftSend extends Context {
     }
     static class ControlNativeCognition {static final String OPERATION="cognition.test";}
     static class ControlCognitionRuntime {
-        static int opens,documentReads;
+        static int opens,documentReads,structureReads;
         static ControlCognitionRuntime get(Context app){opens++;return new ControlCognitionRuntime();}
         void recoverPendingDeletions(){}
         JSONObject converse(JSONObject args,BooleanSupplier cancel){throw new AssertionError("Unexpected inference");}
         JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel,List<AssistantActionRecord> receipts){throw new AssertionError();}
         JSONObject executeCancellable(JSONObject args,BooleanSupplier cancel){throw new AssertionError();}
+        JSONObject analyzeSelectedSource(String project,String id,String source,String language,String invocation,BooleanSupplier cancel){
+            check("Study".equals(project)&&ControlAssistantMemory.expected.equals(id)&&source.equals(ControlAssistantMemory.original)&&"java".equals(language),
+                "Source structure lost exact selected code or scope");
+            structureReads++;
+            throw new IllegalStateException("Native analyzer absent in draft-only fixture");
+        }
         JSONObject answerSelectedDocument(String project,String id,String source,String question,String invocation,BooleanSupplier cancel){
             check("Study".equals(project)&&ControlAssistantMemory.expected.equals(id)&&source.equals(ControlAssistantMemory.original),
                 "Document question lost its selected source authority");
@@ -249,6 +255,20 @@ final class DraftSend extends Context {
             check(branch.modelMessages().isEmpty(),"Detached historical capture entered ordinary conversation context");
         }else check(!result.text.contains("41 cases")&&!result.state.equals("completed"),"Unverified evidence escaped");
     }
+    void sourceStructure(){
+        var owner=conversation;owner.project="Study";String code="class Calculator { int add(int left,int right){return left+right;} }";
+        String id=UUID.randomUUID().toString();ControlAssistantMemory.expected=id;ControlAssistantMemory.original=code;
+        owner.selectSource(id,"Calculator.java");String question="List functions";composer.setText(question);owner.replaceDraft(question);
+        int reads=ControlCognitionRuntime.structureReads;
+        check(sendDraft(this,owner,question),"Owner-selected code structure request refused");
+        while(!work.isEmpty())work.remove().run();
+        while(!main.isEmpty())main.remove().run();
+        check(ControlCognitionRuntime.structureReads==reads+1&&edits==0&&owner.messages.size()==2,
+            "Explicit code inspection entered the wrong route");
+        var result=owner.messages.get(1);
+        check(result.state.equals("unresolved")&&result.text.contains("native structural analyzer could not verify")&&!result.text.contains("return left"),
+            "Unavailable analyzer fabricated code evidence");
+    }
     public static void main(String[] args)throws Exception{
         for(String mode:List.of("valid","tamper","missing","cancel"))new DraftSend().compare(mode);
         String longSource="x".repeat(795)+" alpha beta "+"y".repeat(3000);
@@ -266,6 +286,7 @@ final class DraftSend extends Context {
         new DraftSend().document("What does the document say about uranium?","No matching","Beryl",false,false);
         new DraftSend().document("Find Beryl","stopped","Beryl",true,false);
         new DraftSend().document("Find Beryl","no longer available","Beryl",false,true);
+        new DraftSend().sourceStructure();
         new DraftSend().runImage(ControlImageMeasurements.DEFAULT_QUESTION,false,true);
         new DraftSend().runImage("What brand is the red item?",false,false);
         new DraftSend().runImage("palette",true,false);
@@ -277,7 +298,7 @@ final class DraftSend extends Context {
 }
 """, encoding="utf-8")
     classes = [src / f"{name}.java" for name in ("AssistantConversation", "AssistantActionRecord",
-               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "ControlImageMeasurements", "DocumentEvidence", "DocumentLookup")]
+               "AssistantInterfaceState", "AssistantResearchSelection", "BrowserResearchText", "InferenceGate", "ControlImageMeasurements", "DocumentEvidence", "DocumentLookup", "SourceStructureLookup")]
     subprocess.run([java, "-m", "jdk.compiler/com.sun.tools.javac.Main", "-encoding", "UTF-8", "-cp", jar,
                     "-d", tmp_path, uri, host, *classes], check=True, timeout=30)
     subprocess.run([java, "-cp", os.pathsep.join((str(tmp_path), jar)), "com.asterion.control.DraftSend"],

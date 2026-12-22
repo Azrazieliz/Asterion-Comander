@@ -218,7 +218,7 @@ final class AssistantSession {
                     });
                     return;
                 }
-                if(!source.sourceId.isEmpty()&&followup==null&&DocumentLookup.requested(exact)){
+                if(!source.sourceId.isEmpty()&&followup==null&&(DocumentLookup.requested(exact)||SourceStructureLookup.requested(exact,source.sourceName))){
                     if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
                     DocumentLookup.Answer answer;
                     String revisionPin="";
@@ -226,7 +226,17 @@ final class AssistantSession {
                         String original=ControlAssistantMemory.readProjectSource(app,project,source.sourceId);
                         revisionPin=DocumentLookup.sourceDigest(original);
                         answer=null;
-                        if(DocumentLookup.nativeQuestion(exact)){
+                        if(SourceStructureLookup.requested(exact,source.sourceName)){
+                            try{
+                                String language=SourceStructureLookup.language(source.sourceName);
+                                JSONObject structure=ControlCognitionRuntime.get(app).analyzeSelectedSource(project,source.sourceId,original,language,invocation,request::isCancelled);
+                                answer=SourceStructureLookup.present(original,"selected-source",language,exact,structure);
+                            }catch(InterruptedException stopped){throw stopped;}
+                            catch(SecurityException revoked){throw revoked;}
+                            catch(Exception|LinkageError unavailable){/* Do not invent source analysis. */}
+                            if(answer==null)answer=new DocumentLookup.Answer("The native structural analyzer could not verify this selected source.",false);
+                        }
+                        if(answer==null&&DocumentLookup.nativeQuestion(exact)){
                             try{
                                 ControlCognitionRuntime reader=ControlCognitionRuntime.get(app);
                                 JSONObject read=reader.answerSelectedDocument(project,source.sourceId,original,exact,invocation,request::isCancelled);
@@ -255,8 +265,8 @@ final class AssistantSession {
                         }catch(Exception unavailable){}
                         String shown=stopped?"Search stopped.":current?result.text():"The selected revision is no longer available.";
                         if(!target.update(generation,shown,stopped?"cancelled":current&&result.complete()?"completed":"unresolved"))return;
-                        status=stopped?"Search stopped":!current?"Source unavailable":result.complete()?"Source match"
-                            :result.text().startsWith("Native document evidence")?"Native document evidence · conditional":"Source search · review evidence";
+                        status=stopped?"Search stopped":!current?"Source unavailable":result.text().startsWith("Native source structure")?"Native source structure · lexical":
+                            result.complete()?"Source match":result.text().startsWith("Native document evidence")?"Native document evidence · conditional":"Source search · review evidence";
                         save(app);changed();
                     });
                     return;
