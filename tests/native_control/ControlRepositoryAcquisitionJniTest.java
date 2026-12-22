@@ -133,8 +133,11 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("repository-revision-assessed".equals(rustReport.opt("state"))&&rustReport.getJSONObject("detail").getBoolean("declaredCasesPassed"),"Native mixed repository Rust repair not assessed: "+rustReport);
         check("src/task.rs".equals(rustReport.getJSONObject("proposal").getJSONObject("patch").opt("sourcePath"))&&rustReport.getJSONArray("assessment").length()==5&&!rustReport.getBoolean("publicationAuthorized"),"Rust proposal lost source identity or assessment scope");
         check(!rustTask.getJSONObject("request").has("snapshot")&&!rustTask.toString().contains(marker),"A retained Rust repair duplicated unrelated original source bytes");
+        JSONObject affect=runtime.snapshot().getJSONObject("affect");
+        check(affect.getJSONObject("interests").optDouble("cognition.engineering.repository.repair_workflow",0)>0,"Actual assessed native work did not contribute to shared Elysium experience");
         runtime.execute(new JSONObject().put("operation","source.delete").put("id",other.sourceId()));
         removed=false;try{work.task(rustRepair);}catch(IllegalArgumentException expected){removed=true;}check(removed,"Revoked mixed snapshot unit left Rust repair accessible");
+        check(!runtime.snapshot().getJSONObject("affect").getJSONObject("interests").has("cognition.engineering.repository.repair_workflow"),"Revoked repair source left Elysium's derived interest behind");
         System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true)
             .put("androidDeviceExecuted",false).put("generalIntelligenceQualified",false));
     }

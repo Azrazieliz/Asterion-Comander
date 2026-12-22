@@ -17,6 +17,49 @@ import java.util.Map;
 public final class ControlAffect {
     private ControlAffect() {}
 
+    /** Grounded event appraisal shared by native Work, Chat and Elysium.
+     * Success of a finite computation, a conditional plan and a failed goal
+     * remain different experiences. This is expressive state, never authority
+     * over facts, permissions, native evaluations, or subjective emotion. */
+    record EventAppraisal(String topic,JSONObject dimensions){}
+    static EventAppraisal appraise(String operation,JSONObject result,JSONObject records,long elapsed,boolean completed)throws Exception{
+        boolean cognitive=operation.startsWith("cognition."),objective=completed&&result.optBoolean("objectiveComplete",!cognitive);
+        JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning"),plan=result.optJSONObject("plan"),detail=result.optJSONObject("detail");
+        String state=result.optString("state",""),status=answers==null?"":answers.optString("status",""),act=meaning==null?"":meaning.optString("act","");
+        String topic=operation;
+        if(("cognition.interact".equals(operation)||"cognition.converse".equals(operation))&&act.matches("[A-Za-z][A-Za-z0-9_-]{0,63}"))topic="conversation."+act;
+        int prior=0;for(Iterator<String> it=records.keys();it.hasNext();){JSONObject row=records.optJSONObject(it.next());if(row!=null&&"experience".equals(row.optString("category"))&&row.optBoolean("active",true)&&topic.equals(row.optString("topic")))prior++;}
+        double novelty=1.0/(1.0+Math.sqrt(prior));
+        boolean explicitProof=result.optBoolean("verified",false)||result.optBoolean("proof_verified",false);
+        boolean nativeValue=answers!=null&&"grounded-concept-computed".equals(status)&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&
+            (Boolean.TRUE.equals(answers.opt("executionObserved"))||Boolean.TRUE.equals(answers.opt("resultEstablished")))&&answers.optJSONArray("sourceEvidence")!=null;
+        boolean nativeGoal=Boolean.TRUE.equals(result.opt("independentReplayVerified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            nativeValue&&Boolean.TRUE.equals(answers.opt("independentReplayVerified"));
+        boolean nativeQuery=answers!=null&&Boolean.TRUE.equals(answers.opt("closureComplete"))&&("supported".equals(status)||"refuted".equals(status))&&objective;
+        boolean proposed=plan!=null&&"plan_found".equals(plan.opt("state"))&&Boolean.FALSE.equals(plan.opt("hostAuthorityGranted"))&&
+            plan.optJSONObject("verification")!=null&&Boolean.TRUE.equals(plan.getJSONObject("verification").opt("verified"))&&Boolean.FALSE.equals(plan.getJSONObject("verification").opt("executionObserved"));
+        boolean assessed="repository-revision-assessed".equals(state)&&detail!=null&&Boolean.TRUE.equals(detail.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"));
+        boolean candidate="generalized-and-validated-on-supplied-evidence".equals(state)&&Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked"))&&Boolean.FALSE.equals(result.opt("hostAuthorityGranted"));
+        boolean inquiry=answers!=null&&answers.optJSONObject("evidenceGap")!=null&&Boolean.FALSE.equals(answers.getJSONObject("evidenceGap").opt("observationEstablished"));
+        boolean partialMeaning=answers!=null&&"linguistic-acquisition-required".equals(status)&&!objective;
+        boolean conditional=proposed&&(answers==null||Boolean.TRUE.equals(answers.opt("conditional")))||
+            answers!=null&&Boolean.TRUE.equals(answers.opt("hypotheticalComputationComplete"));
+        boolean refuted="repository-revision-rejected".equals(state)||"hypothesis-refuted".equals(state);
+        double progress=!completed?-.5:objective?1:assessed?.7:candidate?.6:proposed?.45:inquiry?.2:partialMeaning?.15:refuted?-.25:0;
+        double uncertainty=!completed?1:nativeGoal?.12:conditional?.72:proposed?.55:assessed||candidate?.45:nativeValue||nativeQuery||explicitProof?.22:inquiry||partialMeaning?.9:1;
+        if(!cognitive&&objective&&explicitProof)uncertainty=.05;
+        JSONObject nativeProgress=result.optJSONObject("progress");long work=nativeProgress==null?0:Math.max(nativeProgress.optLong("workTotal",0),nativeProgress.optLong("nativeStepsTotal",0));
+        double effort=Math.min(1,Math.max(Math.log1p(Math.max(0,elapsed))/Math.log1p(3600000),Math.log1p(Math.max(0,work))/Math.log1p(1000000)));
+        double agency=!completed?.1:objective||nativeValue||nativeGoal?1:assessed||candidate?.75:proposed?.6:inquiry||partialMeaning?.35:.3;
+        // Independent failure after a fit is new contradictory evidence, not
+        // a negative interaction with the owner. Never manufacture feedback.
+        double surprise=refuted?.65:0;
+        JSONObject extra=new JSONObject().put("verified_computation",nativeGoal||nativeValue||nativeQuery||explicitProof?1:0)
+            .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1);
+        return new EventAppraisal(topic,new JSONObject().put("progress",progress).put("uncertainty",uncertainty).put("effort",effort)
+            .put("agency",agency).put("novelty",novelty).put("surprise",surprise).put("dimensions",extra));
+    }
+
     public static JSONObject derive(JSONArray records,long nowMs) throws Exception {
         List<JSONObject> experience=new ArrayList<>();
         for(int i=0;i<records.length();i++) {
