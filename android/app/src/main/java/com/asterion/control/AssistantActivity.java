@@ -69,6 +69,9 @@ public final class AssistantActivity extends Activity {
     private String liveText="";
     private boolean alive=true;
     private final AssistantSourceIntake sourceIntake=new AssistantSourceIntake();
+    private AssistantSourceIntake.Attempt cameraAttempt;
+    private android.net.Uri cameraUri;
+
     private boolean artifactOutcomeLost;
     private AlertDialog sourceReviewDialog;
     private java.util.concurrent.Future<?> sourceReviewRead;
@@ -171,7 +174,7 @@ public final class AssistantActivity extends Activity {
         send.setAlpha(stopping||ready?1f:.48f);
     }
     private void updateStatus(String value){status.setText(value);status.setVisibility(value==null||value.isBlank()?View.GONE:View.VISIBLE);}
-    @Override public void onCreate(Bundle state){super.onCreate(state);
+    @Override public void onCreate(Bundle state){super.onCreate(state);ControlCameraCaptureProvider.clearOrphans(this);
         artifactOutcomeLost=state!=null&&state.getBoolean("artifact_export_in_progress",false)&&
             !session.processInstance.equals(state.getString("assistant_process",""));
         if(state!=null){
@@ -470,7 +473,7 @@ public final class AssistantActivity extends Activity {
         persistDraftOnLeave();super.onPause();
     }
     @Override protected void onDestroy(){
-        closeNativeConversation();chatStartup.stop();alive=false;landingCharacter.destroy();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
+        closeNativeConversation();chatStartup.stop();alive=false;landingCharacter.destroy();discardPendingCamera();sourceIntake.close();cancelTextAttachment();attachmentReader.shutdownNow();
         stopDictation();session.listeners.remove(observer);
         stopAnswerSpeech();if(speech!=null)speech.shutdown();super.onDestroy();
     }
@@ -486,6 +489,7 @@ public final class AssistantActivity extends Activity {
     private void render(){
         if(!alive)return;
         AssistantConversation c=session.conversation;
+        if(cameraAttempt!=null&&!cameraAttempt.belongsTo(c))discardPendingCamera();
         sourceIntake.retireIfMoved(c);
         if(textAttachment.pending()&&!textAttachment.owns(c,c.revision,c.project))cancelTextAttachment();
         if(answerSpeech.active()&&!answerSpeech.belongsTo(c,c.revision))stopAnswerSpeech();
@@ -865,7 +869,7 @@ public final class AssistantActivity extends Activity {
             .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{
                 if(!managementCurrent(review))return;
                 if(session.deleteReviewedConversation(this,review)){
-                    cancelTextAttachment();sourceIntake.close();stopDictation();stopAnswerSpeech();
+                    cancelTextAttachment();discardPendingCamera();sourceIntake.close();stopDictation();stopAnswerSpeech();
                 }
             }).show();
     }
@@ -1050,6 +1054,11 @@ public final class AssistantActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
+        if(request==220){
+            if(alive&&!isFinishing())notice(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED
+                ?"Camera permission granted. Tap Take a photo again to open the camera.":"Camera permission denied. No photo was taken.");
+            return;
+        }
         if(request!=219)return;
         dictationPermissionPending=false;
         if(!alive||isFinishing())return;
@@ -1644,6 +1653,51 @@ public final class AssistantActivity extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
+    private void chooseCameraImage(){
+        if(!idle())return;
+        if(session.conversation.researchSelection!=null){notice("Open a new conversation before taking a photo with browser captures attached.");return;}
+        if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},220);return;
+        }
+        AssistantSourceIntake.Attempt attempt=null;
+        try{
+            attempt=sourceIntake.open(session.conversation,AssistantSourceIntake.Kind.IMAGE);
+            cameraAttempt=attempt;cameraUri=ControlCameraCaptureProvider.allocate(this);
+            Intent capture=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT,cameraUri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            capture.setClipData(ClipData.newRawUri("Control camera output",cameraUri));
+            startActivityForResult(capture,attempt.requestCode);
+        }catch(Exception unavailable){
+            if(attempt!=null)sourceIntake.cancel(attempt);
+            discardPendingCamera();notice("The camera could not be opened. No photo was used.");
+        }
+    }
+    private void discardPendingCamera(){
+        if(cameraAttempt!=null)sourceIntake.cancel(cameraAttempt);
+        android.net.Uri uri=cameraUri;cameraAttempt=null;cameraUri=null;
+        ControlCameraCaptureProvider.discard(this,uri);
+    }
+    private boolean cameraOwns(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        return cameraAttempt==attempt&&cameraUri!=null&&cameraUri.equals(uri);
+    }
+    private boolean readyCamera(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        return cameraOwns(attempt,uri)&&checkSelfPermission(android.Manifest.permission.CAMERA)==
+            android.content.pm.PackageManager.PERMISSION_GRANTED&&ControlCameraCaptureProvider.ready(this,uri);
+    }
+    private void acceptCameraPhoto(int code,int result){
+        AssistantSourceIntake.Attempt attempt=sourceIntake.pendingPicker(code);
+        android.net.Uri uri=cameraUri;
+        ControlCameraCaptureProvider.revoke(this,uri);
+        if(result!=RESULT_OK||attempt==null||attempt!=cameraAttempt||!sourceIntake.enterReview(attempt,session.conversation,
+            alive&&!session.busy()&&readyCamera(attempt,uri))){
+            discardPendingCamera();
+            if(result==RESULT_OK)notice("Photo unavailable, expired, too large, or camera permission changed. Nothing was sent.");
+            return;
+        }
+        reviewImageSource(attempt,uri);
+    }
     private void openSourcePicker(AssistantSourceIntake.Kind kind,Intent picker){
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantSourceIntake.Attempt attempt=null;
@@ -1667,10 +1721,11 @@ public final class AssistantActivity extends Activity {
         if(sourceIntake.active()){notice("Finish or close the current source selection first.");return;}
         AssistantConversation original=session.conversation;
         new AlertDialog.Builder(this).setTitle("Attach or manage project sources")
-            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally"},(dialog,which)->{
+            .setItems(new String[]{"Attach small text to next message","Import searchable project text (up to 2 MiB)","Manage imported project sources","Import PDF text by page range","Analyze a selected image locally","Take a photo for local analysis"},(dialog,which)->{
                 if(!idle()||original!=session.conversation)return;
                 if(which==2){showProjectSources(session.conversation.project);return;}
                 if(which==4){chooseImage();return;}
+                if(which==5){chooseCameraImage();return;}
                 if(which==3){
                     if(android.os.Build.VERSION.SDK_INT<35){notice("PDF text extraction requires Android 15 or newer.");return;}
                     openSourcePicker(AssistantSourceIntake.Kind.PDF,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf")
@@ -1816,7 +1871,8 @@ public final class AssistantActivity extends Activity {
         }
     }
     private boolean admitSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        if(sourceIntake.admit(attempt,session.conversation,alive&&!session.busy()&&hasSourceDocumentGrant(uri)))return true;
+        if(sourceIntake.admit(attempt,session.conversation,alive&&!session.busy()&&
+            (cameraOwns(attempt,uri)?readyCamera(attempt,uri):hasSourceDocumentGrant(uri))))return true;
         notice("Source was not used. Reopen it from the intended conversation.");return false;
     }
     private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
@@ -1827,13 +1883,21 @@ public final class AssistantActivity extends Activity {
         fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
-        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnDismissListener(d->{sourceIntake.cancel(attempt);if(cameraOwns(attempt,uri))discardPendingCamera();});
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String prompt=question.getText().toString().strip();
             if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
             String originalDraft=attempt.owner.draft();
             if(admitSource(attempt,uri)){
-                if(!session.sendImage(this,attempt,prompt,uri))notice("Image analysis was not admitted. No draft was cleared.");
+                boolean captured=cameraOwns(attempt,uri);
+                // Hand off before send changes the conversation revision.
+                // The worker owns disposal after a successful admission.
+                if(captured){cameraAttempt=null;cameraUri=null;}
+                boolean sent=false;
+                try{sent=session.sendImage(this,attempt,prompt,uri);}
+                catch(RuntimeException unavailable){notice("Image analysis could not start.");}
+                finally{if(captured&&!sent)ControlCameraCaptureProvider.discard(this,uri);}
+                if(!sent)notice("Image analysis was not admitted. No draft was cleared.");
                 else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&
                         composer.getText().toString().equals(originalDraft))composer.setText("");
             }
@@ -1875,6 +1939,7 @@ public final class AssistantActivity extends Activity {
         if(request==ElysiumCharacterPicker.REQUEST){landingCharacter.receive(result,data);return;}
         if(AssistantTextAttachment.isPickerRequest(request)){onDraftTextSelection(request,result,data);return;}
         if(AssistantArtifactExport.isPickerRequest(request)){onExportDestination(request,result,data);return;}
+        if(cameraAttempt!=null&&cameraAttempt.requestCode==request){acceptCameraPhoto(request,result);return;}
         if(AssistantSourceIntake.isPickerRequest(request)){acceptSelectedSource(request,result,data);return;}
         if(request==215||request==216||request==217||request==218||
                 request>=231&&request<=233||request>=241&&request<=243){

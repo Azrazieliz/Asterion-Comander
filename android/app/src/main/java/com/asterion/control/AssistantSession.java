@@ -177,6 +177,7 @@ final class AssistantSession {
                 nativeRequests.begin(request);
                 if(image!=null){
                     ControlImageMeasurements.Result measurement;
+                    ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
                     try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
                         measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
                             frame.width,frame.height,frame.rgb,request::isCancelled);
@@ -326,7 +327,7 @@ final class AssistantSession {
                     if(recoverable&&!runtimeMissing){recoverNativeWork(app);return;}
                     changed();
                 });
-            }finally{nativeRequests.end(request);}
+            }finally{ControlCameraCaptureProvider.discard(app,image);nativeRequests.end(request);}
         });
         return true;
     }

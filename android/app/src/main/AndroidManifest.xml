@@ -53,6 +53,10 @@
       <!-- Isolate website cookies/storage from the authenticated Control dashboard. -->
       <activity android:name=".BrowserActivity" android:exported="false"
           android:process=":asterion_browser" android:screenOrientation="unspecified"/>
+      <!-- User-initiated single camera output; no exported directory or background capture. -->
+      <provider android:name=".ControlCameraCaptureProvider"
+          android:authorities="${applicationId}.camera.capture"
+          android:exported="false" android:grantUriPermissions="true"/>
       <!-- Same-UID internal access to the existing main-process signed transfer authority. -->
       <provider android:name=".BrowserDownloadProvider"
           android:authorities="${applicationId}.browser.download.internal"
