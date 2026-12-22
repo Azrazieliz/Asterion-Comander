@@ -12,7 +12,7 @@ import org.json.JSONObject;
 final class ControlLanguageTrial {
     private ControlLanguageTrial(){}
     static boolean retained(JSONObject request){return "cognition.interact".equals(request.opt("operation"))&&Boolean.TRUE.equals(request.opt("retainedLanguageTrial"));}
-    private static JSONObject candidate(ControlCognitiveTasks tasks,String taskId,String revision)throws Exception{
+    static JSONObject candidate(ControlCognitiveTasks tasks,String taskId,String revision)throws Exception{
         JSONObject task=tasks.task(taskId),result=task.optJSONObject("result");
         String status=task.optString("status"),operation=task.optString("operation");
         if(!operation.startsWith("cognition.language.")||!("completed".equals(status)||"blocked".equals(status))||

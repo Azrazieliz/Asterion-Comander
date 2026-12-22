@@ -148,6 +148,48 @@ final class ControlRepositoryAcquisition {
     }
     static JSONObject groundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String executionId,String digest,
                                        String name,String language,JSONArray evaluation)throws Exception{
+        return groundingRequest(tasks,store,executionId,digest,name,language,evaluation,"","");
+    }
+    static boolean hasGroundingBase(JSONObject request){return GROUND_OPERATION.equals(request.opt("operation"))&&request.optString("baseModelTaskId","").length()>0;}
+    private static JSONObject baseCandidate(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject task=ControlLanguageTrial.candidate(tasks,request.getString("baseModelTaskId"),request.getString("baseModelRevision"));
+        JSONObject parent=task.getJSONObject("request"),result=task.getJSONObject("result"),model=result.getJSONObject("model");
+        if(!"grounded-within-observations".equals(result.opt("state"))||
+            !request.getString("project").equals(parent.optString("project","General"))||
+            !request.getString("baseModelDigest").equals(ControlCognitiveTasks.requestSha256(model))||
+            request.getLong("baseModelBytes")!=model.toString().getBytes(StandardCharsets.UTF_8).length)
+            throw new SecurityException("Prior acquired mechanism model changed or is not independently supported");
+        JSONObject metadata=store.metadataSnapshot();
+        for(String field:new String[]{"baseModelSourceIds","baseModelRecordIds"}){
+            JSONArray ids=request.getJSONArray(field);JSONObject current=metadata.getJSONObject(field.equals("baseModelSourceIds")?"sources":"records");
+            for(int i=0;i<ids.length();i++)if(!current.has(ids.getString(i)))throw new SecurityException("Prior acquired model evidence revoked");
+        }
+        JSONObject evidence=ControlNativeCognition.evidenceDependencies(metadata,parent,model);
+        if(!ControlCognitiveTasks.requestSha256(evidence).equals(ControlCognitiveTasks.requestSha256(new JSONObject()
+            .put("source_ids",request.getJSONArray("baseModelSourceIds")).put("record_ids",request.getJSONArray("baseModelRecordIds")))))
+            throw new SecurityException("Prior acquired model source dependencies changed");
+        return task;
+    }
+    static JSONObject hydrateGroundingBase(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        validateGroundingCurrent(tasks,store,request);
+        return baseCandidate(tasks,store,request).getJSONObject("result").getJSONObject("model");
+    }
+    static JSONArray groundingBases(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project)throws Exception{
+        JSONArray choices=new JSONArray(),rows=tasks.snapshot().getJSONArray("tasks");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i),request=row.optJSONObject("request"),result=row.optJSONObject("result");
+            if(request==null||result==null||!project.equals(request.optString("project","General"))||!"grounded-within-observations".equals(result.opt("state")))continue;
+            JSONObject model=result.optJSONObject("model");if(model==null||!model.optString("revision","").matches("[a-f0-9]{64}"))continue;
+            try{
+                ControlLanguageTrial.candidate(tasks,row.getString("id"),model.getString("revision"));
+                validateGroundingCurrent(tasks,store,request);
+                choices.put(new JSONObject().put("taskId",row.getString("id")).put("revision",model.getString("revision")).put("name",row.optString("objective","Acquired native model")));
+            }catch(SecurityException|IllegalArgumentException unavailable){/* Withdrawn candidates cannot be selected. */}
+        }
+        return choices;
+    }
+    static JSONObject groundingRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String executionId,String digest,
+                                       String name,String language,JSONArray evaluation,String baseTaskId,String baseRevision)throws Exception{
         if(name==null||name.isBlank()||language==null||!language.matches("[a-z]{2,3}")||evaluation==null||evaluation.length()==0)
             throw new IllegalArgumentException("Name the reusable mechanism and provide separate independent observations");
         JSONObject task=checkedExecution(tasks,store,executionId,digest),prior=task.getJSONObject("request"),result=task.getJSONObject("result");
@@ -161,11 +203,26 @@ final class ControlRepositoryAcquisition {
             .put("lemma",name.toLowerCase(Locale.ROOT)).put("language",language).put("category","utterance").put("features",new JSONObject().put("language",language));
         JSONObject fit=new JSONObject().put("id","observed-original:"+digest).put("sourceRoot","execution:"+executionId+":"+digest)
             .put("partition","fit").put("input",prior.get("input")).put("output",result.get("result"));
-        return next.put("operation",GROUND_OPERATION).put("groundedFromExecutionTaskId",executionId).put("groundedFromExecutionDigest",digest).put("expectedSourceIdentity",result.getJSONObject("identity"))
+        next.put("operation",GROUND_OPERATION).put("groundedFromExecutionTaskId",executionId).put("groundedFromExecutionDigest",digest).put("expectedSourceIdentity",result.getJSONObject("identity"))
             .put("lexicalEvidence",new JSONArray().put(label)).put("observations",new JSONArray().put(fit)).put("evaluation",new JSONArray(evaluation.toString()));
+        if(baseTaskId!=null&&!baseTaskId.isBlank()){
+            JSONObject predecessor=ControlLanguageTrial.candidate(tasks,baseTaskId,baseRevision),parent=predecessor.getJSONObject("request"),base=predecessor.getJSONObject("result").getJSONObject("model");
+            if(!next.getString("project").equals(parent.optString("project","General"))||!"grounded-within-observations".equals(predecessor.getJSONObject("result").opt("state")))
+                throw new SecurityException("Select an independently supported model in this project");
+            validateGroundingCurrent(tasks,store,parent);
+            JSONObject evidence=ControlNativeCognition.evidenceDependencies(store.metadataSnapshot(),parent,base);
+            JSONArray sources=evidence.getJSONArray("source_ids"),records=evidence.getJSONArray("record_ids");
+            next.put("baseModelTaskId",baseTaskId).put("baseModelRevision",baseRevision).put("baseModelDigest",ControlCognitiveTasks.requestSha256(base))
+                .put("baseModelBytes",base.toString().getBytes(StandardCharsets.UTF_8).length).put("baseModelSourceIds",sources).put("baseModelRecordIds",records).put("record_ids",records);
+            java.util.TreeSet<String> joined=new java.util.TreeSet<>();JSONArray original=next.getJSONArray("sourceDependencies");
+            for(int i=0;i<original.length();i++)joined.add(original.getString(i));for(int i=0;i<sources.length();i++)joined.add(sources.getString(i));
+            next.put("sourceDependencies",new JSONArray(joined));baseCandidate(tasks,store,next);
+        }
+        return next;
     }
     static void validateGroundingCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        if(!GROUND_OPERATION.equals(request.opt("operation")))return;
+        Set<String> visited=new HashSet<>();
+        while(GROUND_OPERATION.equals(request.opt("operation"))){
         JSONObject task=checkedExecution(tasks,store,request.getString("groundedFromExecutionTaskId"),request.getString("groundedFromExecutionDigest"));
         JSONObject prior=task.getJSONObject("request"),result=task.getJSONObject("result"),fit=request.getJSONArray("observations").getJSONObject(0);
         if(!request.getString("project").equals(prior.getString("project"))||
@@ -180,6 +237,10 @@ final class ControlRepositoryAcquisition {
             .equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("input",prior.get("input")).put("output",result.get("result")))))
             throw new SecurityException("repository_grounding_original_observation_changed");
         validateCurrent(store,request);
+        if(!hasGroundingBase(request))break;
+        if(!visited.add(request.getString("baseModelTaskId")))throw new SecurityException("Cyclic acquired model dependency");
+        request=baseCandidate(tasks,store,request).getJSONObject("request");
+        }
     }
     /** Select possible mechanisms from the actual original index. These are
      * only candidates; native linkage independently admits each pure closure. */

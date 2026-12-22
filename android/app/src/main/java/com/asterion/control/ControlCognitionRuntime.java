@@ -110,6 +110,10 @@ public final class ControlCognitionRuntime {
                 if(request.has("snapshot"))throw new SecurityException("retained_repository_sources_must_be_host_loaded");
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(cognition,request));
+                if(ControlRepositoryAcquisition.hasGroundingBase(request)){
+                    if(request.has("model"))throw new SecurityException("retained_grounding_model_must_be_host_loaded");
+                    request.put("model",ControlRepositoryAcquisition.hydrateGroundingBase(tasks,cognition,request));
+                }
             }
             if(ControlLanguageTrial.retained(request)){
                 if(request.has("model"))throw new SecurityException("retained_language_trial_model_must_be_host_loaded");
@@ -409,8 +413,12 @@ public final class ControlCognitionRuntime {
         return submitRepositoryRepair(request.getString("indexedFromTaskId"),request.getString("retainedIndexDigest"),
             request.getJSONObject("entry"),new JSONArray(),fit,checks);
     }
+    JSONArray repositoryGroundingBases(String project)throws Exception{return ControlRepositoryAcquisition.groundingBases(tasks,cognition,project);}
     String submitRepositoryGrounding(String executionId,String digest,String name,String language,JSONArray evaluation)throws Exception{
-        JSONObject request=ControlRepositoryAcquisition.groundingRequest(tasks,cognition,executionId,digest,name,language,evaluation);
+        return submitRepositoryGrounding(executionId,digest,name,language,evaluation,"","");
+    }
+    String submitRepositoryGrounding(String executionId,String digest,String name,String language,JSONArray evaluation,String baseTaskId,String baseRevision)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.groundingRequest(tasks,cognition,executionId,digest,name,language,evaluation,baseTaskId,baseRevision);
         return submit(new JSONObject().put("objective","Acquire reusable source mechanism: "+name).put("request",request)
             .put("dependencies",new JSONArray().put(executionId)),false,true);
     }
@@ -608,6 +616,11 @@ public final class ControlCognitionRuntime {
         }
         if(ControlLanguageTrial.retained(request)&&!request.has("model")){
             long extent=request.optLong("candidateBytes",-1);
+            if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
+            bytes+=extent;
+        }
+        if(ControlRepositoryAcquisition.hasGroundingBase(request)&&!request.has("model")){
+            long extent=request.optLong("baseModelBytes",-1);
             if(extent<1||extent>Long.MAX_VALUE-bytes)return -1;
             bytes+=extent;
         }

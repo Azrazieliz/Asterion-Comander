@@ -183,6 +183,27 @@ public final class ControlRepositoryAcquisitionJniTest {
         try{runtime.submit(new JSONObject().put("objective","Forged grounding request").put("request",groundingTask.getJSONObject("request")));}
         catch(SecurityException expected){forgedGrounding=true;}
         check(forgedGrounding,"Generic submission admitted a retained source grounding");
+        String baseRevision=groundingResult.getJSONObject("model").getString("revision");
+        check(runtime.repositoryGroundingBases("Repository integration").toString().contains(groundingId)&&
+            runtime.repositoryGroundingBases("Separate project").length()==0,"Acquired model selection crossed project scope");
+        String callerRun=runtime.submitRepositoryExecution(rustIndex,rustIndexResult.getString("snapshotDigest"),rustCaller,new JSONObject().put("name","second mechanism"));
+        JSONObject callerRunResult=await(work,callerRun).getJSONObject("result");
+        JSONArray callerEvaluation=new JSONArray().put(new JSONObject().put("id","held-caller-function").put("sourceRoot","independent:caller-function")
+            .put("partition","evaluation").put("input",new JSONObject().put("name","separate caller observation"))
+            .put("output",new JSONObject().put("task",new JSONObject().put("name","separate caller observation").put("ready",false))));
+        boolean wrongBase=false;try{runtime.submitRepositoryGrounding(callerRun,ControlCognitiveTasks.requestSha256(callerRunResult),"ComposeRecord","en",callerEvaluation,groundingId,"0".repeat(64));}
+        catch(SecurityException expected){wrongBase=true;}
+        check(wrongBase,"Changed predecessor model revision was accepted");
+        String chainedId=runtime.submitRepositoryGrounding(callerRun,ControlCognitiveTasks.requestSha256(callerRunResult),"ComposeRecord","en",callerEvaluation,groundingId,baseRevision);
+        JSONObject chainedTask=await(work,chainedId);
+        if(!chainedTask.has("result"))throw new AssertionError("Chained acquisition failed: "+chainedTask.opt("status")+" / "+chainedTask.opt("reason")+" / "+chainedTask.opt("error"));
+        JSONObject chained=chainedTask.getJSONObject("result");
+        check("grounded-within-observations".equals(chained.opt("state"))&&baseRevision.equals(chained.opt("predecessorRevision"))&&!chained.getBoolean("activationAuthorized"),
+            "Actual second mechanism did not extend the exact predecessor model candidate: "+chained.opt("state"));
+        JSONObject oldMeanings=groundingResult.getJSONObject("model").getJSONObject("lexicalMeanings"),newMeanings=chained.getJSONObject("model").getJSONObject("lexicalMeanings");
+        boolean priorRetained=false;for(java.util.Iterator<String> keys=oldMeanings.keys();keys.hasNext();){String key=keys.next();if(key.startsWith("repository-concept:")&&newMeanings.has(key))priorRetained=true;}
+        check(priorRetained&&newMeanings.length()>oldMeanings.length()&&!chainedTask.getJSONObject("request").has("model")&&
+            !chainedTask.getJSONObject("checkpoint").getJSONObject("nativeComputation").has("model"),"Chained mechanism lost prior competence or duplicated retained model bytes");
         boolean unchangedRejected=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,sourceRunResult.get("result"),rustCases);}
         catch(IllegalArgumentException expected){unchangedRejected=true;}
@@ -209,6 +230,8 @@ public final class ControlRepositoryAcquisitionJniTest {
         check(!runEvidence.lease().current(),"Revoked original execution left its reviewed Work result lease available");
         boolean groundingRevoked=false;try{work.task(groundingId);}catch(IllegalArgumentException expected){groundingRevoked=true;}
         check(groundingRevoked,"Revoked original execution left a dependent grounded concept available");
+        boolean chainedRevoked=false;try{work.task(chainedId);}catch(IllegalArgumentException expected){chainedRevoked=true;}
+        check(chainedRevoked,"Revoked source left an exact successor acquired model available");
 
         boolean correctionRevoked=false;
         try{runtime.submitRepositoryCorrection(sourceRun,sourceRunDigest,new JSONObject().put("name","owned original").put("ready",true),rustCases);}

@@ -1889,6 +1889,15 @@ public final class ControlCognitionActivity extends Activity {
         form.addView(text("Acquire this exact source-linked computation as a reusable native mechanism. The observed original execution supplies fit evidence. Separate independent observations are required; no model is activated automatically.",14,DesignSystem.MUTED,false));
         EditText name=editor("Mechanism name",false),language=editor("Language code",false),evaluation=editor("Independent cases: id, sourceRoot, input, output, partition (evaluation)",true);
         name.setText(entry.optString("symbol",""));language.setText("en");form.addView(name);form.addView(language);
+        String[] baseId={""},baseRevision={""};TextView baseLabel=text("Base: new native model candidate",14,DesignSystem.TEXT,true);form.addView(baseLabel);
+        form.addView(button("Choose acquired model to extend",()->perform(()->new JSONObject().put("choices",runtime.repositoryGroundingBases(request.optString("project","General"))),r->{
+            if(!form.isAttachedToWindow())return;
+            JSONArray choices=r.optJSONArray("choices");int count=choices==null?0:choices.length();
+            String[] labels=new String[count+1],ids=new String[count+1],revisions=new String[count+1];
+            labels[0]="New native model candidate";ids[0]="";revisions[0]="";
+            for(int i=0;i<count;i++){JSONObject choice=choices.optJSONObject(i);labels[i+1]=choice.optString("name","Acquired native model");ids[i+1]=choice.optString("taskId","");revisions[i+1]=choice.optString("revision","");}
+            new AlertDialog.Builder(this).setTitle("Retained model candidate").setItems(labels,(d,i)->{baseId[0]=ids[i];baseRevision[0]=revisions[i];baseLabel.setText("Base: "+labels[i]);}).setNegativeButton("Cancel",null).show();
+        })));
         gap(form,12);form.addView(text("Observed original result",14,DesignSystem.TEXT,true));form.addView(text(summary(actual.opt("result"),2500),14,DesignSystem.TEXT,false));
         gap(form,12);form.addView(text("Independent observations",14,DesignSystem.TEXT,true));form.addView(evaluation);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
@@ -1899,7 +1908,8 @@ public final class ControlCognitionActivity extends Activity {
                 JSONArray cases=new JSONArray(evaluation.getText().toString());
                 if(label.isEmpty()||!locale.matches("[a-z]{2,3}")||cases.length()==0){showNotice("Provide a name and separate independent observations.");return;}
                 String id=task.getString("id"),digest=ControlCognitiveTasks.requestSha256(actual);
-                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryGrounding(id,digest,label,locale,cases)),r->{select("Work");toast("Native reusable mechanism acquisition queued");refresh();});
+                String prior=baseId[0],revision=baseRevision[0];
+                dialog.dismiss();perform(()->new JSONObject().put("id",runtime.submitRepositoryGrounding(id,digest,label,locale,cases,prior,revision)),r->{select("Work");toast("Native reusable mechanism acquisition queued");refresh();});
             }catch(Exception invalid){showNotice("Enter valid independent observation cases.");}
         }));dialog.show();
     }
