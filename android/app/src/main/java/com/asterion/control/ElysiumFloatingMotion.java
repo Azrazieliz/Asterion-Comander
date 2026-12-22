@@ -74,6 +74,7 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
             }else sample=initial?null:clock.sample(System.nanoTime());
             int clip=source.selected().timeline().selected().index();
             ElysiumCharacter.Request request=state.sample(clip,initial?0:sample.phase());pending=request;
+            final long sampledFrames=lastFrames;
             worker.execute(()->{
                 ElysiumCharacter.Frame frame=null;Bitmap bitmap=null;
                 try(ParcelFileDescriptor file=borrow()){
@@ -85,16 +86,19 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
                     bitmap=Bitmap.createBitmap(frame.argb(),frame.width(),frame.height(),Bitmap.Config.ARGB_8888);
                 }catch(Exception|LinkageError unavailable){frame=null;bitmap=null;}
                 ElysiumCharacter.Frame result=frame;Bitmap pixels=bitmap;
-                ui.post(()->{
-                    if(stopped||pending!=request)return;pending=null;
-                    if(!source.authority().current()||pixels==null||!state.accept(request,result)){fail.run();return;}
+                boolean posted=ui.post(()->{
+                    if(stopped||pending!=request){discard(pixels);return;}pending=null;
+                    if(!source.authority().current()||pixels==null||!state.accept(request,result)){discard(pixels);fail.run();return;}
                     // Rendering can finish after Stop, a route change, or a
                     // stalled output. Never present that late pose as speech.
                     if(speech!=null){
                         AudioPosition now=speech.position();
-                        if(now==null){stop();return;}
-                        if(now.rate()==0){schedule();return;}
-                        if(now.frames()<lastFrames||now.rate()!=audioRate){stop();return;}
+                        if(now==null){discard(pixels);stop();return;}
+                        if(now.rate()==0){discard(pixels);schedule();return;}
+                        if(now.frames()<sampledFrames||now.rate()!=audioRate){discard(pixels);stop();return;}
+                        if(!ElysiumPlaybackClock.presentationCurrent(sampledFrames,now.frames(),audioRate)){
+                            discard(pixels);schedule();return;
+                        }
                     }
                     draw.accept(pixels);if(stopped)return;
                     try{
@@ -105,9 +109,16 @@ final class ElysiumFloatingMotion implements ElysiumFloatingCharacter.Motion {
                         schedule();
                     }catch(RuntimeException invalidClip){fail.run();}
                 });
+                if(!posted){
+                    discard(pixels);signal.cancel();
+                    // No UI turn can adopt this descriptor or frame again.
+                    synchronized(this){if(pinned!=null){try{pinned.close();}catch(IOException ignored){}pinned=null;}}
+                    worker.shutdown();
+                }
             });
         }catch(RuntimeException|LinkageError unavailable){fail.run();}
     }
+    private static void discard(Bitmap unpresented){if(unpresented!=null)unpresented.recycle();}
     private void schedule(){if(!ui.postDelayed(next,80))fail.run();}
     @Override public void stop(){
         if(stopped)return;

@@ -100,6 +100,7 @@ public class AccessibilityNodeInfo {public static final int ACTION_ACCESSIBILITY
 public class Bitmap {
     public enum Config { ARGB_8888 }
     public int[] argb;
+    public boolean recycled; public void recycle(){if(recycled)throw new AssertionError("Double recycle");recycled=true;}
     public static Bitmap createBitmap(int[] pixels,int w,int h,Config config){
         if(pixels.length!=w*h||config!=Config.ARGB_8888)throw new AssertionError();
         Bitmap b=new Bitmap();b.argb=pixels;return b;

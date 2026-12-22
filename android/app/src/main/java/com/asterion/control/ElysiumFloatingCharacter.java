@@ -46,8 +46,8 @@ final class ElysiumFloatingCharacter {
         final Motion linked;
         try{
             linked=start.start(selected,pixels->{
-                if(frame!=selected||motionOwner!=owner)return;
-                if(!eligible.getAsBoolean()||!selected.authority().current()){ended();return;}
+                if(frame!=selected||motionOwner!=owner){if(pixels!=null)pixels.recycle();return;}
+                if(!eligible.getAsBoolean()||!selected.authority().current()){if(pixels!=null)pixels.recycle();ended();return;}
                 draw.accept(pixels,selected.selected().displayName());
             },()->{if(frame==selected&&motionOwner==owner)ended();});
         }catch(RuntimeException|LinkageError unavailable){

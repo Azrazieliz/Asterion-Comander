@@ -74,16 +74,25 @@ final class DraftSend extends Context {
     }
     static class ControlNativeCognition {static final String OPERATION="cognition.test";}
     static class ControlCognitionRuntime {
-        static int opens;
+        static int opens,documentReads;
         static ControlCognitionRuntime get(Context app){opens++;return new ControlCognitionRuntime();}
         void recoverPendingDeletions(){}
         JSONObject converse(JSONObject args,BooleanSupplier cancel){throw new AssertionError("Unexpected inference");}
         JSONObject converseTransient(JSONObject args,JSONObject history,BooleanSupplier cancel,List<AssistantActionRecord> receipts){throw new AssertionError();}
         JSONObject executeCancellable(JSONObject args,BooleanSupplier cancel){throw new AssertionError();}
+        JSONObject answerSelectedDocument(String project,String id,String source,String question,String invocation,BooleanSupplier cancel){
+            check("Study".equals(project)&&ControlAssistantMemory.expected.equals(id)&&source.equals(ControlAssistantMemory.original),
+                "Document question lost its selected source authority");
+            documentReads++;
+            throw new IllegalStateException("Native document executor absent in draft-only fixture");
+        }
     }
     static final class ControlAssistantMemory {
         static String original,expected;
         static Map<String,String> records=new HashMap<>();
+        static boolean projectSourceRevisionCurrent(Context app,String project,String id,String sha)throws Exception{
+            return original!=null&&DocumentLookup.sourceDigest(readProjectSource(app,project,id)).equals(sha);
+        }
         static String readProjectSource(Context app,String project,String id){
             if(BrowserResearchText.PROJECT.equals(project))return records.get(id);
             check("Study".equals(project)&&id.equals(expected),"Looked up the wrong source");
@@ -186,7 +195,7 @@ final class DraftSend extends Context {
         }
     }
     void document(String question,String required,String forbidden,boolean stop,boolean remove){
-        int opens=ControlCognitionRuntime.opens;
+        int opens=ControlCognitionRuntime.opens,reads=ControlCognitionRuntime.documentReads;
         var owner=conversation;owner.project="Study";
         String id=ControlAssistantMemory.expected=UUID.randomUUID().toString();
         ControlAssistantMemory.original=remove?null:"PDF text extraction (not image or OCR analysis)\nOriginal PDF SHA-256: sample\n"+
@@ -194,7 +203,9 @@ final class DraftSend extends Context {
             "[PDF page 4]\nSilica is abundant.\n";
         owner.selectSource(id,"Paper");owner.replaceDraft(question);composer.setText(question);submit();
         work.remove().run();
-        check(edits==0&&opens==ControlCognitionRuntime.opens,"Question entered edit/inference route");
+        int expectedNative=DocumentLookup.nativeQuestion(question)&&!remove?1:0;
+        check(edits==0&&opens+expectedNative==ControlCognitionRuntime.opens&&
+            reads+expectedNative==ControlCognitionRuntime.documentReads,"Question entered the wrong document or edit route");
         if(stop)nativeRequests.cancel(activeRequest);
         main.remove().run();
         var answer=owner.messages.get(1);

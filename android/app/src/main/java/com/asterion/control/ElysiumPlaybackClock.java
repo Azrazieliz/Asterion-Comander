@@ -22,5 +22,13 @@ final class ElysiumPlaybackClock {
         return BigInteger.valueOf(frames).multiply(BigInteger.valueOf(1_000_000_000L))
             .divide(BigInteger.valueOf(rate)).min(BigInteger.valueOf(duration)).longValueExact();
     }
+    /** A rendered pose can miss its presentation turn without acquiring
+     * authority to depict an older audio position. Allow three normal 80 ms
+     * refresh intervals, then request the actual next device position. */
+    static boolean presentationCurrent(long requestedFrame,long currentFrame,int sampleRate){
+        if(requestedFrame<0||currentFrame<requestedFrame||sampleRate<8000||sampleRate>96000)return false;
+        long maxFrames=(long)sampleRate*240/1000;
+        return currentFrame-requestedFrame<=maxFrames;
+    }
     void stop(){ended=true;}
 }

@@ -1,6 +1,10 @@
 package com.asterion.control;
 
 import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +44,78 @@ final class DocumentLookup {
         // An exact replacement can itself end in punctuation.
         if(q.matches("(?isu)^(?:replace|rename|change|repair|fix|insert|delete|append|remove|edit|update)\\b.*"))return false;
         return READ.matcher(q).find()||q.endsWith("?")||q.endsWith("？");
+    }
+    static boolean nativeQuestion(String prompt){
+        String q=prompt.strip();
+        if(!requested(q)||PAGE.matcher(q).find()||QUOTE.matcher(q).find())return false;
+        return q.matches("(?isu)^(?:what|which|who|where|why|how|does|do|is|are|did|has|was|were|est-ce|qui|que|quel(?:le)?|où|comment|pourquoi|combien)\\b.*");
+    }
+    static String sourceDigest(String text)throws Exception{
+        StringBuilder hash=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)))
+            hash.append(String.format(Locale.ROOT,"%02x",b&255));return hash.toString();
+    }
+    private record ConditionalClaim(JSONObject atom,boolean matching){}
+    private static boolean sameAtom(JSONObject a,JSONObject b){
+        return a!=null&&b!=null&&a.optString("predicate").equals(b.optString("predicate"))&&
+            a.opt("negative") instanceof Boolean&&a.opt("negative").equals(b.opt("negative"))&&
+            a.optJSONArray("arguments")!=null&&b.optJSONArray("arguments")!=null&&
+            a.optJSONArray("arguments").toString().equals(b.optJSONArray("arguments").toString());
+    }
+    /** Show only source passages whose replayed native atom appears in the
+     * exact question receipt. Never promote a source claim to world truth. */
+    static Answer nativeEvidence(String source,String id,JSONObject receipt)throws Exception{
+        if(receipt==null||!"completed".equals(receipt.opt("state"))||
+            !Boolean.TRUE.equals(receipt.opt("proofReplayCompleted"))||
+            !Boolean.FALSE.equals(receipt.opt("sourceTruthIndependentlyEstablished"))||
+            !Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized")))return null;
+        byte[] bytes=source.getBytes(StandardCharsets.UTF_8);
+        String hash=sourceDigest(source);
+        JSONObject document=receipt.optJSONObject("document"),answer=receipt.optJSONObject("answer");
+        if(document==null||answer==null||!id.equals(document.opt("sourceRoot"))||
+            !hash.equals(document.opt("sourceSha256")))return null;
+        JSONArray conjuncts=answer.optJSONArray("conjuncts"),records=document.optJSONArray("records");
+        if(conjuncts==null||records==null)return null;
+        List<ConditionalClaim> claims=new ArrayList<>();
+        for(int i=0;i<conjuncts.length();i++){JSONObject row=conjuncts.optJSONObject(i);if(row==null)continue;
+            JSONArray conditional=row.optJSONArray("conditional");if(conditional==null)continue;
+            for(int j=0;j<conditional.length();j++){JSONObject proof=conditional.optJSONObject(j);if(proof==null)continue;
+                JSONArray sources=proof.optJSONArray("sources");boolean fromSource=false;
+                for(int k=0;sources!=null&&k<sources.length();k++)if(id.equals(sources.optString(k)))fromSource=true;
+                if(fromSource&&proof.opt("supportsRequestedPolarity") instanceof Boolean polarity&&proof.optJSONObject("atom")!=null)
+                    claims.add(new ConditionalClaim(proof.optJSONObject("atom"),polarity));
+            }
+        }
+        StringBuilder output=new StringBuilder("Native document evidence · conditional, not independently verified");
+        int shown=0,total=0;boolean matching=false,contrary=false;
+        for(ConditionalClaim claim:claims){if(claim.matching())matching=true;else contrary=true;}
+        for(int i=0;i<records.length();i++){JSONObject row=records.optJSONObject(i);
+            if(row==null||!"understood".equals(row.opt("state"))||!id.equals(row.opt("sourceRoot"))||
+                !hash.equals(row.opt("sourceSha256")))continue;
+            JSONArray interpretations=row.optJSONArray("interpretations");
+            JSONObject proof=interpretations==null||interpretations.length()!=1?null:interpretations.optJSONObject(0);
+            if(proof==null||!Boolean.TRUE.equals(proof.opt("surfaceReplayed")))continue;
+            JSONObject meaning=proof.optJSONObject("meaning");JSONArray atoms=meaning==null?null:meaning.optJSONArray("atoms");
+            boolean supports=false,opposes=false;
+            for(int j=0;atoms!=null&&j<atoms.length();j++)for(ConditionalClaim claim:claims)
+                if(sameAtom(atoms.optJSONObject(j),claim.atom())){if(claim.matching())supports=true;else opposes=true;}
+            if(!supports&&!opposes)continue;
+            Object from=row.opt("byteStart"),to=row.opt("byteEnd");
+            if(!(from instanceof Integer||from instanceof Long)||!(to instanceof Integer||to instanceof Long))continue;
+            long a=((Number)from).longValue(),z=((Number)to).longValue();
+            if(a<0||z<=a||z>bytes.length)continue;
+            String passage=new String(bytes,(int)a,(int)(z-a),StandardCharsets.UTF_8);
+            if(!java.util.Arrays.equals(passage.getBytes(StandardCharsets.UTF_8),java.util.Arrays.copyOfRange(bytes,(int)a,(int)z)))continue;
+            total++;
+            if(shown>=3)continue;
+            if(passage.length()>800){int end=800;if(Character.isHighSurrogate(passage.charAt(end-1)))end--;passage=passage.substring(0,end)+" […]";}
+            output.append("\n\n").append(supports&&opposes?"Mixed source claims":supports?"Matching source claim":"Contrary source claim")
+                .append(" [bytes ").append(a).append("–").append(z).append("]\n").append(passage);
+            shown++;
+        }
+        if(shown==0)return null;
+        if(matching&&contrary)output.append("\n\nBoth matching and contrary conditional evidence was found. Review the source before drawing a conclusion.");
+        if(total>shown)output.append("\n\nShowing ").append(shown).append(" of ").append(total).append(" direct matching passages.");
+        return new Answer(output.toString(),false);
     }
     private static final Comparator<DocumentEvidence.Span> BEST=Comparator
         .comparingInt((DocumentEvidence.Span s)->s.score).reversed().thenComparingInt(s->s.start);

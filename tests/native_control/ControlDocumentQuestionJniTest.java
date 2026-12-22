@@ -1,0 +1,34 @@
+package com.asterion.control;
+
+import org.json.JSONObject;
+
+/** Actual native document dispatch, trusted transient continuation and exact
+ * source display boundary. No Android device or independent truth claim. */
+public final class ControlDocumentQuestionJniTest {
+    private static void require(boolean value,String reason){if(!value)throw new AssertionError(reason);}
+    public static void main(String[] args)throws Exception{
+        require(NativeControlKernel.available(),"Missing actual native runtime");
+        String source="Nexus uses memory. Unknown qzx.",id="source:document-native-host";
+        JSONObject request=new JSONObject().put("operation","cognition.language.document.question")
+            .put("sourceRoot",id).put("sourceRevision","1").put("sourceSha256",DocumentLookup.sourceDigest(source))
+            .put("sourceText",source).put("language","en").put("question","Does Nexus use memory?")
+            .put("questionLanguage","en").put("questionSource","question:document-native-host")
+            .put("memory_bytes",1L<<30);
+        JSONObject result=ControlNativeCognition.runTransientDocument(request,NativeControlKernel::callAuthenticatedContinuation,
+            ()->false,null);
+        require("completed".equals(result.opt("state")),"Native source question unresolved: "+result.opt("blocker"));
+        require("conditional".equals(result.getJSONObject("answer").opt("status")),"Source was not retained as conditional");
+        DocumentLookup.Answer reading=DocumentLookup.nativeEvidence(source,id,result);
+        require(reading!=null&&reading.text().contains("Nexus uses memory.")&&reading.text().contains("not independently verified")&&!reading.complete(),
+            "Native proof was not connected to its original source passage");
+        require(!reading.text().contains("Unknown qzx"),"Unresolved unrelated source passage presented as evidence");
+        require(DocumentLookup.nativeEvidence(source+" Changed",id,result)==null,"Changed source received prior answer");
+        require(DocumentLookup.nativeEvidence(source,"other-source",result)==null,"Wrong source received prior answer");
+        boolean stopped=false;
+        try{ControlNativeCognition.runTransientDocument(request,q->{throw new AssertionError("Cancelled request dispatched");},()->true,null);}
+        catch(InterruptedException expected){stopped=true;}
+        require(stopped,"Document Stop ignored");
+        require(DocumentLookup.nativeQuestion("Does Nexus use memory?")&&!DocumentLookup.nativeQuestion("Quote page 3"),"Explicit lookup route changed");
+        System.out.println("Actual native document question and source readback passed");
+    }
+}

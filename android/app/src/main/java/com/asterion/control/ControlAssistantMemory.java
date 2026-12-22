@@ -156,6 +156,17 @@ final class ControlAssistantMemory {
             return out;
         }
     }
+    /** A transient native reader must retain the exact selected source,
+     * without reopening an unrelated filename or copying it into history. */
+    static boolean projectSourceRevisionCurrent(Context c,String project,String id,String sha)throws Exception{
+        synchronized(LOCK){
+            Database helper=new Database(c.getApplicationContext());
+            try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery(
+                    "SELECT sha256 FROM project_source WHERE id=? AND project=?",new String[]{id,project})){
+                return row.moveToFirst()&&sha.equals(row.getString(0));
+            }finally{helper.close();}
+        }
+    }
     /** Read one complete encrypted source, with exact span and digest checks. */
     static String readProjectSource(Context c,String project,String id)throws Exception{
         synchronized(LOCK){

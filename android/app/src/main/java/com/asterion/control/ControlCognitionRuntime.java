@@ -481,6 +481,34 @@ public final class ControlCognitionRuntime {
             });}
         finally{conversationalCancellation.remove();}
     }
+    JSONObject answerSelectedDocument(String project,String sourceId,String original,String question,String invocation,
+                                      java.util.function.BooleanSupplier cancelled)throws Exception{
+        String digest=sha256(original);
+        JSONObject request=new JSONObject().put("operation","cognition.language.document.question")
+            .put("sourceRoot",sourceId).put("sourceRevision",digest).put("sourceSha256",digest).put("sourceText",original)
+            .put("question",question).put("questionSource","question:"+invocation).put("requestId",invocation);
+        request.put("memory_bytes",resourceReservation(request));
+        conversationalCancellation.set(cancelled);
+        try{return ControlNativeCognition.runTransientDocument(request,quantum->{
+            if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,sourceId,digest))
+                throw new SecurityException("selected_document_revision_revoked");
+            JSONObject result=cognitiveQuantum(quantum);
+            if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,sourceId,digest))
+                throw new SecurityException("selected_document_revision_revoked");
+            return result;
+        },cancelled,(grant,reservation,blocker)->{
+            while(true){
+                if(cancelled.getAsBoolean())throw new InterruptedException("document_question_cancelled");
+                if(!ControlAssistantMemory.projectSourceRevisionCurrent(app,project,sourceId,digest))
+                    throw new SecurityException("selected_document_revision_revoked");
+                if(hostActive.get())updateDeviceHealth();
+                JSONObject decision=tasks.transientRenewal(grant,reservation,blocker);
+                if("renew".equals(decision.opt("state"))&&hostActive.get())return decision.getJSONObject("renewal");
+                if(!pendingAdmission(decision)&&!"renew".equals(decision.opt("state")))return null;
+                Thread.sleep(500);
+            }
+        });}finally{conversationalCancellation.remove();}
+    }
     /** Natural text owns a durable task. UI detachment does not discard its cursor. */
     public JSONObject converse(JSONObject original,java.util.function.BooleanSupplier cancelled)throws Exception{
         JSONObject request=new JSONObject(original.toString()).put("operation",ControlNativeCognition.OPERATION);

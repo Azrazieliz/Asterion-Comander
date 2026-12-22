@@ -221,22 +221,42 @@ final class AssistantSession {
                 if(!source.sourceId.isEmpty()&&followup==null&&DocumentLookup.requested(exact)){
                     if(!project.equals(source.sourceProject))throw new SecurityException("selected_document_scope");
                     DocumentLookup.Answer answer;
+                    String revisionPin="";
                     try{
                         String original=ControlAssistantMemory.readProjectSource(app,project,source.sourceId);
-                        answer=DocumentLookup.read(original,exact,request::isCancelled);
+                        revisionPin=DocumentLookup.sourceDigest(original);
+                        answer=null;
+                        if(DocumentLookup.nativeQuestion(exact)){
+                            try{
+                                ControlCognitionRuntime reader=ControlCognitionRuntime.get(app);
+                                JSONObject read=reader.answerSelectedDocument(project,source.sourceId,original,exact,invocation,request::isCancelled);
+                                answer=DocumentLookup.nativeEvidence(original,source.sourceId,read);
+                            }catch(InterruptedException stopped){throw stopped;}
+                            catch(SecurityException revoked){throw revoked;}
+                            catch(Exception|LinkageError unsupported){/* Exact extractive lookup remains available without asserting meaning. */}
+                        }
+                        if(answer==null){
+                            if(!original.equals(ControlAssistantMemory.readProjectSource(app,project,source.sourceId)))
+                                throw new SecurityException("selected_document_revision_revoked");
+                            answer=DocumentLookup.read(original,exact,request::isCancelled);
+                        }
                     }catch(IllegalArgumentException absent){
                         if(!"source_missing".equals(absent.getMessage()))throw absent;
                         answer=new DocumentLookup.Answer("The selected revision is no longer available.",false);
                     }
-                    DocumentLookup.Answer result=answer;
+                    DocumentLookup.Answer result=answer;String pinnedRevision=revisionPin;
                     main.post(()->{
                         if(activeRequest!=request)return;
                         activeRequest=null;activeNativeInvocation="";
                         if(conversation!=target||!project.equals(target.project))return;
-                        boolean stopped=request.isCancelled();
-                        if(!target.update(generation,stopped?"Search stopped.":result.text(),
-                                stopped?"cancelled":result.complete()?"completed":"unresolved"))return;
-                        status=stopped?"Search stopped":result.complete()?"Source match":"Source search · review evidence";
+                        boolean stopped=request.isCancelled();boolean current=false;
+                        if(!stopped&&!pinnedRevision.isEmpty())try{
+                            current=ControlAssistantMemory.projectSourceRevisionCurrent(app,project,source.sourceId,pinnedRevision);
+                        }catch(Exception unavailable){}
+                        String shown=stopped?"Search stopped.":current?result.text():"The selected revision is no longer available.";
+                        if(!target.update(generation,shown,stopped?"cancelled":current&&result.complete()?"completed":"unresolved"))return;
+                        status=stopped?"Search stopped":!current?"Source unavailable":result.complete()?"Source match"
+                            :result.text().startsWith("Native document evidence")?"Native document evidence · conditional":"Source search · review evidence";
                         save(app);changed();
                     });
                     return;

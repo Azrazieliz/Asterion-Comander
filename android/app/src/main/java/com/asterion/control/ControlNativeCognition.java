@@ -527,6 +527,36 @@ final class ControlNativeCognition {
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled)throws Exception{
         return runTransient(original,context,kernel,cancelled,null);
     }
+    /** Source-only question work is transient even when ordinary Chat
+     * history is enabled. Reuse the same native continuation and physical
+     * admission rather than admitting a caller-supplied checkpoint. */
+    static JSONObject runTransientDocument(JSONObject original,Kernel kernel,java.util.function.BooleanSupplier cancelled,
+                                           VolatileAdmission admission)throws Exception{
+        if(!"cognition.language.document.question".equals(original.opt("operation"))||original.has("checkpoint"))
+            throw new SecurityException("invalid_transient_document_request");
+        JSONObject request=copy(original);
+        long reservation=request.optLong("memory_bytes",32L<<20);
+        JSONObject grant=new JSONObject().put("work",20000).put("memoryBytes",Math.max(1,reservation/4));
+        request.put("grant",grant);
+        while(true){
+            if(cancelled.getAsBoolean())throw new InterruptedException("document_question_cancelled");
+            JSONObject result=kernel.call(request);
+            if(!"suspended".equals(result.opt("state")))return result;
+            JSONObject checkpoint=result.optJSONObject("checkpoint");
+            boolean stop=stalled(request.optJSONObject("checkpoint"),checkpoint,result);
+            if(stop&&checkpoint!=null&&admission!=null&&policyBoundary(result)==null&&result.optJSONObject("blocker")!=null){
+                JSONObject renewal=admission.renew(grant,reservation,result.getJSONObject("blocker"));
+                if(renewal!=null){
+                    JSONObject changes=renewal.getJSONObject("grant");String before=ControlCognitiveTasks.requestSha256(grant);long old=reservation;
+                    for(java.util.Iterator<String> it=changes.keys();it.hasNext();){String field=it.next();grant.put(field,changes.get(field));}
+                    reservation=renewal.getLong("memoryBytes");request.put("memory_bytes",reservation);
+                    stop=old==reservation&&before.equals(ControlCognitiveTasks.requestSha256(grant));
+                }
+            }
+            if(stop||checkpoint==null)return result;
+            request.put("checkpoint",checkpoint);
+        }
+    }
     /** History-off conversations retain only the caller's live in-memory context. */
     static JSONObject runTransient(JSONObject original,JSONObject context,Kernel kernel,java.util.function.BooleanSupplier cancelled,
                                    VolatileAdmission admission)throws Exception{
