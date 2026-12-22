@@ -323,6 +323,10 @@ public final class ControlCognitivePresentation {
         }else if("linguistic-ambiguity".equals(kind)&&blocker.optJSONObject("detail")!=null
                 &&"argument-role-ambiguity".equals(blocker.optJSONObject("detail").opt("kind"))){
             message="I couldn’t tell which part of the relationship you’re asking about. Please name who or what you mean, and what you want to find out.";
+        }else if(("counterfactual-evaluated".equals(status)||"causal-model-evaluated".equals(status))&&INTERACTION.equals(result.opt("schema"))&&
+            Boolean.TRUE.equals(answers.opt("hypotheticalComputationComplete"))&&Boolean.FALSE.equals(answers.opt("causalIdentificationEstablished"))&&
+            Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&result.opt("answer") instanceof String hypothetical&&!hypothetical.isBlank()){
+            message=hypothetical;
         }else if("linguistic-acquisition-required".equals(kind)){
             JSONObject plan=result.optJSONObject("capabilityPlans");JSONArray objectives=plan==null?null:plan.optJSONArray("learningObjectives");
             java.util.LinkedHashSet<String> surfaces=new java.util.LinkedHashSet<>();

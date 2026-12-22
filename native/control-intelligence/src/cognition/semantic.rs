@@ -4,6 +4,7 @@ mod terms;
 mod reason;
 mod learning;
 mod causal;
+mod hypothetical;
 mod proof;
 pub use terms::{anti_unify, substitute, substitute_atom, unify, unify_atom, variables, Atom, Bindings};
 pub use reason::{Belief,Epistemic,Fact,Interval,Rule,ReasonState};
@@ -19,6 +20,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "cognition.semantic.analogy"=>learning::analogy(q),
         "cognition.semantic.abduce"=>learning::abduce(q,cancel),
         "cognition.semantic.causal"=>causal::execute(q,cancel),
+        "cognition.semantic.hypothetical"=>hypothetical::execute(q,cancel),
         _=>Err("E_UNSUPPORTED: semantic operation".into()),
     }
 }

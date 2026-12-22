@@ -46,7 +46,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"grounded-concept"|"grounded-composition"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"formal"|"translate"|"linguistic-investigate"|"grounded-concept"|"grounded-composition"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"formulate"|"explain"|"investigate"|"plan"|"regress"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources"]{
@@ -139,7 +139,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"))||s.meaning["composition"]==LEARNED_CONTEXT||
+    let context_bound=matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||s.meaning["composition"]==LEARNED_CONTEXT||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
@@ -177,7 +177,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if s.meaning["composition"]=="relational-discourse/1"||s.meaning["composition"]==LEARNED_CONTEXT||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"))||s.phase=="adapt"||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"counterfactual-query"|"causal-query"))||s.phase=="adapt"||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -1027,6 +1027,75 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }else{s.pending=None;reject(s,"operational-composition-evidence",json!({"state":result["state"],"blocker":result["blocker"],
                 "completedStepResults":result["stepResults"],"externalEffectsAuthorized":false}));}
         },
+        "counterfactual"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            if held>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
+            let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":atoms(&s.meaning)?,
+                "assumptions":s.meaning.get("assumptions").cloned().unwrap_or(json!([])),
+                "retract":s.meaning.get("retract").cloned().unwrap_or(json!([])),
+                "replaceOpposites":s.meaning.get("replaceOpposites").cloned().unwrap_or(json!(false)),
+                "sourceRoot":s.source,"time":time,"grant":{"work":grant["work"],"memoryBytes":limit-held}});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=semantic::execute_cancelable(&request,cancel)?;
+            let complete=result["complete"]==true;
+            experience(s,"semantic.hypothetical",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),complete.then_some(true),Value::Null);
+            if complete&&result["baseModified"]==false&&result["externalEffectsAuthorized"]==false{
+                s.pending=None;
+                let factual=&result["factual"];let alternative=&result["alternative"];
+                let describe=|answer:&Value|match answer["status"].as_str().unwrap_or("unknown"){
+                    "supported"=>"supported by the branch evidence","conditional"=>"supported only under the conditional evidence",
+                    "refuted"=>"explicitly refuted by the branch evidence","inconsistent"=>"conflicting evidence",_=>"not established",
+                };
+                let mut answer=format!("Factual context: {}. With the stated hypothetical changes: {}.",
+                    describe(factual),describe(alternative));
+                let mut bindings=Vec::new();
+                for field in ["solutions","conditionalSolutions"]{
+                    for row in alternative[field].as_array().into_iter().flatten(){
+                        if let Some(values)=row["bindings"].as_object().filter(|v|!v.is_empty()){
+                            let record=json!(values);if !bindings.contains(&record){bindings.push(record);}
+                        }
+                    }
+                }
+                if !bindings.is_empty(){answer.push_str(&format!(" Hypothetical bindings: {}.",json!(bindings)));}
+                answer.push_str(" This is an evaluated symbolic alternative, not an observed outcome or a proven causal relationship.");
+                s.answers=json!({"status":"counterfactual-evaluated","hypotheticalComputationComplete":true,
+                    "factual":factual,"alternative":alternative,"assumptions":result["assumptions"],"retractedAtoms":result["retractedAtoms"],
+                    "baseModified":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
+                s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();
+            }else if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
+                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(held));}
+            }else{s.pending=None;reject(s,"hypothetical-proof",result["blocker"].clone());}
+        },
+        "causal-evaluate"=>{
+            let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            if held>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
+            let mut request=json!({"operation":"cognition.semantic.causal","model":s.meaning["causalModel"],"query":s.meaning["query"],
+                "evidence":s.meaning.get("evidence").cloned().unwrap_or(json!({})),
+                "intervention":s.meaning.get("intervention").cloned().unwrap_or(json!({})),
+                "workGrant":grant["work"],"memoryBytes":limit-held,"primitiveWork":grant["primitiveWork"].as_u64().unwrap_or(1000000)});
+            if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
+            let result=semantic::execute_cancelable(&request,cancel)?;
+            let complete=result["complete"]==true;
+            experience(s,"semantic.causal",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),complete.then_some(result["state"]=="model-evaluated"),Value::Null);
+            if complete&&result["state"]=="model-evaluated"&&result["causalIdentificationEstablished"]==false&&result["interventionIsObservation"]==false{
+                s.pending=None;
+                let outcomes=result["distribution"].as_array().ok_or("E_CAUSAL: model distribution missing")?.iter()
+                    .map(|row|json!({"values":row["values"],"probability":row["probability"]})).collect::<Vec<_>>();
+                let answer=format!("Under the supplied structural model and original background cases: {}. These are conditional model outcomes, not an independently established causal relationship.",json!(outcomes));
+                s.answers=json!({"status":"causal-model-evaluated","hypotheticalComputationComplete":true,
+                    "distribution":result["distribution"],"factualEvidenceMass":result["factualEvidenceMass"],
+                    "causalIdentificationEstablished":false,"interventionIsObservation":false,"externalEffectsAuthorized":false});
+                s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();
+            }else if result["state"]=="suspended"{
+                s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();
+                if s.blocker.is_null(){s.blocker=json!({"kind":"renewable-work-grant"});}
+                if let Some(n)=s.blocker["minimumMemoryBytes"].as_u64(){s.blocker["minimumMemoryBytes"]=json!(n.saturating_add(held));}
+            }else{s.pending=None;reject(s,"causal-model-evidence",result);}
+        },
         "interpret"=>{
             experience(s,"semantic.interpret",1,None,Value::Null);
             let act=s.meaning["act"].as_str().unwrap_or("");
@@ -1049,6 +1118,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "query"|"count-query"|"alternative-query"|"goal"=>{atoms(&s.meaning)?;s.phase="reason".into();},
                 "apply-concept"=>{match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))}},
                 "compose-concepts"=>s.phase="grounded-composition".into(),
+                "counterfactual-query"=>{atoms(&s.meaning)?;s.phase="counterfactual".into();},
+                "causal-query"=>s.phase="causal-evaluate".into(),
                 _=>reject(s,"semantic-speech-act",s.meaning.clone()),
             }
         },

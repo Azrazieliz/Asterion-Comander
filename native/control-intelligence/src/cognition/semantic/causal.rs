@@ -38,6 +38,8 @@ fn validate(model:&Model)->Result<(Vec<usize>,BTreeSet<String>),String>{
     let mut all=external.clone();for m in &model.mechanisms{
         if m.variable.is_empty()||!all.insert(m.variable.clone())||m.sources.is_empty()||m.sources.iter().any(String::is_empty){return Err("E_MODEL: unique endogenous variable and explicit mechanism evidence".into());}
         if m.program["schema"]!="asterion.program/1"||m.program["numericPolicy"]!="strict-reference-v1"{return Err("E_MODEL: actual WP09 structural program required".into());}
+        let semantics=crate::cognition::engineering::analyze_program(&m.program,None)?;
+        if semantics["pure"]!=true||semantics["lexicallyClosed"]!=true{return Err("E_MODEL: isolated closed structural mechanism required".into());}
     }
     for m in &model.mechanisms{if m.parents.iter().any(|p|!all.contains(p)||p==&m.variable){return Err("E_CAUSAL: unknown or self-dependent parent".into());}}
     let mut ready=external;let mut order=Vec::new();let mut remaining=(0..model.mechanisms.len()).collect::<BTreeSet<_>>();
