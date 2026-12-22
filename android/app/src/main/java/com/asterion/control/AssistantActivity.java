@@ -557,7 +557,14 @@ public final class AssistantActivity extends Activity {
                     else{
                         if(!m.text.isBlank())tools.addView(answerAudioControl(c,m));
                         if(m.visual){
-                            if(!m.visualEvidence.isBlank())turn.addView(label(m.visualEvidence,12,muted,false));
+                            if(!m.visualEvidence.isBlank()){
+                                String exactEvidence=m.visualEvidence;
+                                TextView evidence=label(ControlImageMeasurements.displayEvidence(exactEvidence),12,muted,false);
+                                evidence.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Exact image measurement evidence")
+                                    .setMessage(exactEvidence+"\n\nThe photograph itself is not retained in conversation history.")
+                                    .setPositiveButton("Close",null).show());
+                                turn.addView(evidence);
+                            }
                             secondary.add(new TurnAction("Analyze image again",this::chooseImage));
                         }else if(i==c.messages.size()-1){
                             if(!m.captureComparison||c.researchSelection!=null)

@@ -177,10 +177,12 @@ final class AssistantSession {
                 nativeRequests.begin(request);
                 if(image!=null){
                     ControlImageMeasurements.Result measurement;
+                    String frameIdentity;
                     ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
                     try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
                         measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
                             frame.width,frame.height,frame.rgb,request::isCancelled);
+                        frameIdentity=frame.sha256;
                     }
                     // Release the decoded buffer before queuing the UI callback.
                     // A pixel measurement carries no action or memory authority.
@@ -190,7 +192,7 @@ final class AssistantSession {
                         boolean stopped=request.isCancelled();
                         String state=stopped?"cancelled":measurement.complete()?"completed":"unresolved";
                         if(conversation!=target||!target.update(generation,stopped?"Image analysis stopped.":measurement.answer(),state))return;
-                        if(!stopped)response.visualEvidence=measurement.evidence();
+                        if(!stopped)response.visualEvidence=ControlImageMeasurements.bindFrameEvidence(measurement.evidence(),frameIdentity);
                         status=stopped?"Stopped":measurement.complete()?"Image measured locally":"Image question unresolved";
                         save(app);changed();
                     });

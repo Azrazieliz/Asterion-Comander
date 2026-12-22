@@ -57,6 +57,12 @@ class PixelHost {
         try{ControlImageMeasurements.inspect("connected color regions",128,128,128,128,new byte[128*128*3],()->regionPolls.incrementAndGet()==3);}
         catch(InterruptedException expected){regionStopped=true;}
         check(regionStopped,"cancellation lost during connected region traversal");
+        String identity="a".repeat(64),evidence=ControlImageMeasurements.bindFrameEvidence("Local pixel measurements · Sampled",identity);
+        check(evidence.endsWith(identity)&&ControlImageMeasurements.displayEvidence(evidence).endsWith("sample "+"a".repeat(12)),
+            "exact sample identity lost or displayed as original-file identity");
+        boolean incorrectIdentity=false;
+        try{ControlImageMeasurements.bindFrameEvidence("evidence","wrong");}catch(IllegalArgumentException expected){incorrectIdentity=true;}
+        check(incorrectIdentity,"unverified frame digest admitted");
         boolean stopped=false;
         AtomicInteger polls=new AtomicInteger();
         try{ControlImageMeasurements.inspect("palette",2,2,2,2,colors,()->polls.incrementAndGet()==3);}

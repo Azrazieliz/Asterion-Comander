@@ -16,6 +16,20 @@ final class ControlImageMeasurements {
     record Result(String answer,String evidence,boolean complete){}
     private ControlImageMeasurements(){}
 
+    // Identity covers the decoded sample dimensions and exact RGB bytes.
+    // It does not claim the compressed original was retained.
+    static String bindFrameEvidence(String evidence,String sampleSha256){
+        if(sampleSha256==null||!sampleSha256.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("invalid_sample_identity");
+        return evidence+" · sample SHA-256 "+sampleSha256;
+    }
+    static String displayEvidence(String evidence){
+        int marker=evidence.lastIndexOf(" · sample SHA-256 ");
+        if(marker<0)return evidence;
+        String id=evidence.substring(marker+" · sample SHA-256 ".length());
+        return id.matches("[0-9a-f]{64}")?evidence.substring(0,marker)+" · sample "+id.substring(0,12):evidence;
+    }
+
+
     private static String hex(long r,long g,long b){
         return String.format(Locale.ROOT,"#%02X%02X%02X",r,g,b);
     }
